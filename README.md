@@ -82,7 +82,7 @@ npm start                     # http://127.0.0.1:8000
 
 ## Your first five minutes
 
-1. Choose **Create an Attorney** (or **Surprise me**), customize your character
+1. Choose **Create an Attorney Offline** (or **Surprise me**), customize your character
    and enter the firm.
 2. Open **Journal** for a guided first assignment, or **BarMail** at your office
    computer for a quick ethics question.

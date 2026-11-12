@@ -1003,3 +1003,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .settings-row output { font: 12px Verdana, sans-serif; text-align: right; color: #55504a; }
 .settings-note { font: 12px/1.5 Verdana, sans-serif; color: #5e594f; margin-top: 12px; }
 @media (max-width: 760px) { #zoom-tools { bottom: 60px; } }
+
+/* ---------- title screen copy (0.10) ---------- */
+.title-mission { font: italic 600 17px/1.4 Georgia, serif; margin: 0 0 14px; }
+.title-count { margin: 0 0 8px; color: var(--navy); font: 700 15px/1.3 system-ui, sans-serif; }
+.title-jurisdictions { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; padding: 0; }
+.title-jurisdictions li { border: 1px solid rgba(184,145,47,0.7); background: rgba(255,255,255,0.45); border-radius: 999px; padding: 4px 11px; font: 12px/1.2 Verdana, sans-serif; color: #243b4b; }
+.title-also { margin: 0 0 18px; color: #55504a; font: 13px/1.4 system-ui, sans-serif; }
+
+/* ---------- zen garden, desk naming (0.10) ---------- */
+#panel-inner.zen-panel { width: min(680px, calc(100vw - 24px)); background: #efe8d6; }
+.zen-panel #panel-header { background: #2f4a3c; color: #f3e9d2; }
+.zen-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 10px; }
+.zen-head h4 { margin: 0 0 2px; font-size: 19px; color: #2f4a3c; }
+.zen-head p { margin: 0; font: 13px/1.4 Verdana, sans-serif; color: #55504a; }
+.zen-score { text-align: right; font: 11px Verdana, sans-serif; color: #55504a; }
+.zen-score b { display: block; font: 700 22px Georgia, serif; color: #2f4a3c; }
+#zen-canvas { display: block; width: auto; max-width: 100%; height: auto; max-height: 52vh; margin: 0 auto; border-radius: 10px; touch-action: none; cursor: crosshair; box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
+.zen-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.zen-tools button { font-size: 13px; padding: 6px 12px; }
+.zen-tools label { font: 12px Verdana, sans-serif; margin-right: auto; }
+.zen-note { font: italic 14px/1.4 Georgia, serif; color: #2f4a3c; margin: 10px 0 0; min-height: 20px; }
+.desk-name-form { display: grid; gap: 10px; }
+.desk-name-form label { font-weight: bold; }
+.desk-name-form input { font: 16px Georgia, serif; padding: 8px 10px; border: 2px solid var(--brass); border-radius: 4px; background: #fffaf0; }
+.desk-name-form p { margin: 0; font: 12px/1.5 Verdana, sans-serif; color: #5e594f; }

@@ -62,7 +62,7 @@ export class Actor {
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
     if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
     const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
-    const walking = this.walking && !seated;
+    const walking = (this.walking || this.activity === 'treadmill') && !seated;
     const stride = walking ? Math.sin(t * 9) : 0;
     const breath = Math.sin(t * 1.7) * 0.15;
     const skin = PAL.skin[look.skin ?? 0] || PAL.skin[0];

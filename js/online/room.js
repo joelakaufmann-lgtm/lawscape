@@ -2,7 +2,7 @@
 // server message through `applyRoomMessage` and reacts to the returned
 // effects; nothing here touches the DOM, the canvas or the network.
 
-import { clampLabel, deskSeats } from './protocol.js';
+import { clampLabel, deskSeats, sanitizeDeskLabel } from './protocol.js';
 
 export function newRoom() {
   return { me: null, meLabel: '', players: {}, desks: {}, seq: 0, connected: false };
@@ -37,7 +37,7 @@ export function applyRoomMessage(room, msg) {
     }
     room.desks = {};
     for (const [deskId, holder] of Object.entries(msg.desks || {})) {
-      if (holder && holder.pid) room.desks[deskId] = { pid: String(holder.pid), name: clampLabel(holder.name || 'Attorney'), since: holder.since || 0 };
+      if (holder && holder.pid) room.desks[deskId] = { pid: String(holder.pid), name: clampLabel(holder.name || 'Attorney'), since: holder.since || 0, label: sanitizeDeskLabel(holder.label) };
     }
     room.seq = Number.isFinite(msg.seq) ? msg.seq : 0;
     room.connected = true;
@@ -84,7 +84,7 @@ export function applyRoomMessage(room, msg) {
       if (msg.pid) {
         const pid = String(msg.pid);
         freeDesksHeldBy(room, pid);
-        room.desks[deskId] = { pid, name: clampLabel(msg.name || 'Attorney'), since: msg.at || 0 };
+        room.desks[deskId] = { pid, name: clampLabel(msg.name || 'Attorney'), since: msg.at || 0, label: sanitizeDeskLabel(msg.label) };
         const holder = room.players[pid];
         if (holder) {
           const seat = deskSeats()[deskId];

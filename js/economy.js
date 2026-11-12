@@ -23,7 +23,7 @@ import {
   DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE,
   WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS,
   ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS,
-  SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS,
+  SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS,
   DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES,
   moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier,
 } from './data/work.js';
@@ -238,6 +238,28 @@ export function eatSnack(player, ctx) {
   const before = player.ethics;
   healPlayer(player, SNACK_ETHICS_RESTORE);
   return { healed: player.ethics - before };
+}
+
+// Linda's zen garden: settling a pattern is free and calming, on a cooldown.
+export function settleZenGarden(player, ctx) {
+  activeRun(player);
+  if (player.zone !== 'linda_office') throw new Error('The zen garden is in Linda Firestone’s office.');
+  const since = player.lastZenAt ? ctx.now - player.lastZenAt : Infinity;
+  if (since < ZEN_COOLDOWN_MS) return { healed: 0, waitMs: ZEN_COOLDOWN_MS - since };
+  player.lastZenAt = ctx.now;
+  const before = player.ethics;
+  healPlayer(player, ZEN_ETHICS_RESTORE);
+  return { healed: player.ethics - before, waitMs: 0 };
+}
+
+// Jim's restricted file cabinet. The attorney is screened from the matter;
+// reading it anyway is a knowing conflict breach and ends the run at once.
+export function openConflictedFile(player) {
+  activeRun(player);
+  if (player.zone !== 'corner_office') throw new Error('The restricted files are in Jim Hardsell’s corner office.');
+  player.ethics = 0;
+  player.runStatus = 'ended';
+  return { disbarred: true };
 }
 
 // Briefcase Dash credits are server-owned: five gold buys three rounds, and

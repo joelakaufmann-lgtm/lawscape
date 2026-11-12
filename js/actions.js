@@ -10,7 +10,7 @@ import { orderBarDrink } from './lounge.js';
 import { saveSidebarDraft } from './data/sidebar.js';
 import {
   answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop,
-  rest, drinkCoffee, drinkEspresso, eatSnack, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
+  rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
   arcadeInsertCoin, arcadeStartRound, adoptPet, setPracticePack, setZone, setAppearance, createCharacter,
 } from './economy.js';
 
@@ -31,6 +31,8 @@ const HANDLERS = {
   arcade_round: (p) => arcadeStartRound(p),
   adopt_pet: (p, a) => adoptPet(p, a),
   take_moneybags: (p) => takeMoneybags(p),
+  zen_garden: (p, _a, ctx) => settleZenGarden(p, ctx),
+  open_conflicted_file: (p) => openConflictedFile(p),
   drink_whiskey: (p, _a, ctx) => drinkWhiskey(p, ctx),
   bar_drink: (p, a, ctx) => {
     const { drink, slowUntil } = orderBarDrink(p, a.id, ctx.now);

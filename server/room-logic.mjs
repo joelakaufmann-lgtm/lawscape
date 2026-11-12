@@ -62,7 +62,7 @@ export function playerView(conn, now = Date.now()) {
 export function desksOf(room) {
   const desks = {};
   for (const conn of room.conns.values()) {
-    if (conn.desk) desks[conn.desk] = { pid: conn.pid, name: conn.name, since: conn.deskSince };
+    if (conn.desk) desks[conn.desk] = { pid: conn.pid, name: conn.name, since: conn.deskSince, label: conn.deskLabel || '' };
   }
   return desks;
 }
@@ -83,7 +83,7 @@ export function createConnection({ cid, pid, name, look = null, streak = 0, docu
     streak: Number.isInteger(streak) ? streak : 0,
     documentsReviewed: Number.isInteger(documentsReviewed) ? documentsReviewed : 0,
     joined: false, zone: null, x: 0, y: 0, path: [], pathFrom: null, pathAt: now, facing: 1,
-    activity: null, desk: null, deskSince: 0, status: { kind: 'idle' }, label: '', look,
+    activity: null, desk: null, deskLabel: '', deskSince: 0, status: { kind: 'idle' }, label: '', look,
     lastAt: now, bucket: { tokens: LIMITS.burst, at: now }, violations: [],
   };
 }
@@ -248,10 +248,11 @@ function sit(room, fx, conn, msg, now) {
   if (!near(expectedPosition(conn, now), seat, SIT_RANGE)) { error(fx, conn.cid, 'bad_desk', 'too far from the desk'); return fx; }
   if (conn.desk && conn.desk !== msg.desk) releaseDesk(room, fx, conn);
   conn.desk = msg.desk;
+  conn.deskLabel = msg.label || '';
   conn.deskSince = now;
   conn.x = seat.x; conn.y = seat.y; conn.path = []; conn.pathFrom = null; conn.pathAt = now;
   conn.activity = 'sitting';
-  broadcast(room, fx, { t: 'desk', deskId: msg.desk, pid: conn.pid, name: conn.name });
+  broadcast(room, fx, { t: 'desk', deskId: msg.desk, pid: conn.pid, name: conn.name, label: conn.deskLabel });
   return fx;
 }
 
@@ -284,7 +285,7 @@ export function onProgress(room, pid, { name, streak, documentsReviewed } = {}) 
     if (Number.isInteger(streak)) conn.streak = streak;
     if (Number.isInteger(documentsReviewed)) conn.documentsReviewed = documentsReviewed;
     refreshLabel(room, fx, conn);
-    if (conn.desk) broadcast(room, fx, { t: 'desk', deskId: conn.desk, pid: conn.pid, name: conn.name });
+    if (conn.desk) broadcast(room, fx, { t: 'desk', deskId: conn.desk, pid: conn.pid, name: conn.name, label: conn.deskLabel || '' });
   }
   return fx;
 }

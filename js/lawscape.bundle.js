@@ -20,7 +20,7 @@
     const { tipPool, docReviewActive } = require("js/economy.js");
     const { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes } = require("js/online/client.js");
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
-    const { deriveStatus, deskSeats } = require("js/online/protocol.js");
+    const { deriveStatus, deskSeats, sanitizeDeskLabel } = require("js/online/protocol.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster } = require("js/ui/online.js");
     const { ZONES } = require("js/world/zones.js");
     const { PROPS } = require("js/world/props.js");
@@ -35,12 +35,13 @@
     const { pendingAttempt, taskAttempts, capstoneReady } = require("js/apprenticeship.js");
     const { WRITING_TASKS, CAPSTONE, COSMETICS } = require("js/data/apprenticeship.js");
     const { PET_COST, PET_KINDS, DEFAULT_PET_NAME } = require("js/data/pets.js");
-    const { ALL_MAIL_SCENARIOS, canAccessBarMail, practiceInbox, billableMessageOpen } = require("js/data/mail.js");
+    const { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, billableMessageOpen } = require("js/data/mail.js");
     const { missedScenarios, buildStudyList } = require("js/study-list.js");
     const { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard } = require("js/lounge.js");
     const { appearanceLook, normalizeAppearance, randomAppearance, randomGender } = require("js/data/appearance.js");
     const { mountAppearanceEditor } = require("js/ui/appearance.js");
     const { mountArcade } = require("js/ui/arcade.js");
+    const { mountZenGarden } = require("js/ui/zengarden.js");
     const { SIDEBAR_ROOM, SIDEBAR_TOPICS, sidebarTopic } = require("js/data/sidebar.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
@@ -88,7 +89,7 @@
       onPractice: (pack) => {
         if (!inGame) return;
         act({ type: 'set_practice_pack', id: pack }).then(() => {
-          if (!canAccessBarMail(state, !!claimedDesk)) enterZone('office');
+          if (!mailWork()) { if (online) { toast(DESK_ONLY); return; } enterZone('office'); }
           openEmail(pack === 'canada' ? 'all' : 'practice');
         }).catch(() => {});
       },
@@ -97,14 +98,20 @@
       notify: toast,
     });
 
+    // BarMail access. Online, the inbox opens at a claimed Associates' Floor desk;
+    // the Work Phone shows it read-only everywhere else.
+    const mailAccess = () => canAccessBarMail(state, !!claimedDesk, !!online);
+    const mailWork = () => canWorkBarMail(state, !!claimedDesk, !!online);
+    const DESK_ONLY = 'Online, that needs a desk. Claim one on the Associates’ Floor and open BarMail there.';
+
     function playerLook() {
       return appearanceLook(state, state.apprenticeship.equipped);
     }
 
     // Online presence hooks: solo play ignores them.
-    function onlineSitRequest(deskId) {
+    function onlineSitRequest(deskId, label = '') {
       if (!online || !online.client.connected) return false;
-      online.client.sendSit(deskId);
+      online.client.sendSit(deskId, label);
       toast('Claiming the desk…');
       return true;
     }
@@ -126,21 +133,47 @@
     }
 
     function buildNpcs() {
-      if (zone.id === 'sidebar') zone.props.find((prop) => prop.type === 'scoreboard').entries = readBillableBoard();
+      for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = boardEntries();
       if (zone.id === 'courtroom') zone.props.find((prop) => prop.type === 'judgebench').awake = judgeAwake();
       npcs = (zone.npcs || []).map((def) => {
         const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def, speed: def.speed || 3 });
         if (def.seated) actor.activity = 'sitting';
         if (def.facing) actor.facing = def.facing;
-        return { def, actor, wander: def.wander ? { nextAt: 0 } : null };
+        return { def, actor, wander: def.wander ? { nextAt: 0 } : null, routine: def.routine ? { phase: 'seated', nextAt: now() + def.routine.firstAfterMs } : null };
       });
     }
 
     // Wandering NPCs (the apartment pet) stroll to a random free tile every few
     // seconds; everyone else stays put.
+    // A routine NPC (Linda and her treadmill) leaves her chair on a timer, walks
+    // to a spot, stays busy there for a while, then walks back and sits down.
+    function updateRoutine(npc, dt, t) {
+      const { routine, actor, def } = npc, plan = def.routine;
+      actor.update(dt);
+      if (routine.phase === 'seated' && t >= routine.nextAt) {
+        const path = findPath(isWalkable, zone.w, zone.h, def.x, def.y, plan.via.x, plan.via.y);
+        if (!path || !path.length) { routine.nextAt = t + 10000; return; }
+        actor.activity = null;
+        routine.phase = 'going';
+        actor.setPath(path, () => {
+          actor.x = plan.spot.x; actor.y = plan.spot.y; actor.activity = plan.activity; actor.facing = 1;
+          routine.phase = 'busy'; routine.nextAt = now() + plan.forMs;
+        });
+      } else if (routine.phase === 'busy' && t >= routine.nextAt) {
+        const path = findPath(isWalkable, zone.w, zone.h, plan.via.x, plan.via.y, plan.back.x, plan.back.y);
+        actor.activity = null; actor.x = plan.via.x; actor.y = plan.via.y;
+        routine.phase = 'returning';
+        const sit = () => { actor.x = def.x; actor.y = def.y; actor.activity = 'sitting'; routine.phase = 'seated'; routine.nextAt = now() + plan.everyMs; };
+        if (path && path.length) actor.setPath(path, sit); else sit();
+      }
+    }
+
+    function boardEntries() { return online?.board?.length ? online.board : readBillableBoard(); }
+
     function updateNpcs(dt) {
       const t = now();
       for (const npc of npcs) {
+        if (npc.routine) { updateRoutine(npc, dt, t); continue; }
         if (!npc.wander || (npc.def.visible && !npc.def.visible())) continue;
         npc.actor.update(dt);
         if (npc.actor.walking || t < npc.wander.nextAt) continue;
@@ -381,9 +414,9 @@
     function updateQuickActions() {
       const mail = $('btn-mail');
       if (!mail) return;
-      const access = canAccessBarMail(state, !!claimedDesk);
+      const access = mailAccess();
       mail.disabled = !access;
-      mail.title = hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
+      mail.title = online && !mailWork() ? (access ? 'BarMail on your work phone: read only until you sit at an Associates’ Floor desk (B)' : 'Online, BarMail runs at the desks on the Associates’ Floor') : hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
       const room = $('room-action');
       room.classList.toggle('hidden', !['sidebar', 'courtroom'].includes(state.zone));
       room.textContent = state.zone === 'sidebar' ? 'The Sidebar · Table notes' : 'Talk to Derek Balam';
@@ -424,6 +457,13 @@
         case 'watch_tv': watchTV(); break;
         case 'whiskey': offerWhiskey(); break;
         case 'moneybags_safe': openMoneybagsSafe(); break;
+        case 'conflict_files': openConflictedFiles(); break;
+        case 'zen_garden': openZenGarden(); break;
+        case 'treadmill': toast('Linda’s walking treadmill. She would notice the settings changing.'); break;
+        case 'go_associates':
+          showDialogue({ name: 'Workstations', text: 'The online firm keeps its computers on the Associates’ Floor. Claim a desk there to open BarMail.',
+            choices: [{ label: 'Go to the Associates’ Floor', fn: () => enterZone('associates', { x: 16, y: 6 }) }, { label: 'Stay here' }] });
+          break;
         default: break;
       }
     }
@@ -634,15 +674,17 @@
     let lastMailFolder = 'all';
 
     function openEmail(folder = lastMailFolder, taskId = null) {
-      if (!canAccessBarMail(state, !!claimedDesk)) {
-        toast('BarMail is on your office computer. The Work Phone unlocks access everywhere.');
+      if (!mailAccess()) {
+        toast(online ? 'Online, BarMail runs at the desks on the Associates’ Floor. Claim one and sit down.' : 'BarMail is on your office computer. The Work Phone unlocks access everywhere.');
         return;
       }
+      if (taskId && !mailWork()) { toast(DESK_ONLY); return; }
       if (docReview.active) stopDocumentReview(false);
       desk.close(); desk.releaseWriting(); hideDialogue(); player?.stop();
       $('panel').classList.add('hidden');
       $('email').classList.remove('hidden');
-      $('email-appname').textContent = state.zone === 'associates' && claimedDesk ? `BarMail — Open Desk ${claimedDesk}`
+      $('email-appname').textContent = !mailWork() ? 'BarMail — Work Phone · read only'
+        : state.zone === 'associates' && claimedDesk ? `BarMail — Open Desk ${claimedDesk}`
         : hasUpgrade('work_phone') && state.zone !== 'office' ? 'BarMail — Work Phone' : 'BarMail — Office Computer';
       mailFolder = folder;
       if (folder !== 'writing' || !taskId) lastMailFolder = folder;
@@ -692,7 +734,8 @@
     }
 
     function openScenario(id) {
-      if (!canAccessBarMail(state, !!claimedDesk)) return;
+      if (!mailAccess()) return;
+      if (!mailWork()) { toast(DESK_ONLY); return; }
       const scenario = practiceInbox(state,ALL_MAIL_SCENARIOS).unread.find((item) => item.id === id);
       if (!scenario) return;
       desk.releaseWriting();
@@ -916,7 +959,7 @@
       if (docReview.active) stopDocumentReview(false);
       player?.stop();
       hideDialogue();
-      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel');
+      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel');
       $('panel-title').textContent = title;
       $('panel-tabs').innerHTML = '';
       $('panel-body').innerHTML = '';
@@ -1493,8 +1536,21 @@
     function sitAtDesk(prop) {
       if (!prop || state.zone !== 'associates') return;
       if (prop.occupant && prop.deskId !== claimedDesk) { toast(`That desk is claimed by ${prop.occupant}.`); return; }
-      if (onlineSitRequest(prop.deskId)) return; // the room service answers with a desk message
-      seatAtDesk(prop);
+      if (claimedDesk === prop.deskId) { seatAtDesk(prop); return; }
+      // Claiming a desk starts with the name that goes on its brass plate.
+      const body = openPanel(`Claim open desk ${prop.deskId}`);
+      body.innerHTML = `<form id="desk-name-form" class="desk-name-form"><label for="desk-name">Name this desk</label>
+        <input id="desk-name" type="text" maxlength="24" autocomplete="off" placeholder="e.g. Appeals Corner" value="${escapeHtml(prefs.deskLabel)}">
+        <p>The name appears on the brass plate with yours while you work here${online ? ', and every attorney on the floor can read it' : ''}. Leave it blank to keep “Desk ${prop.deskId}”.</p>
+        <button type="submit" class="primary">Claim the desk</button></form>`;
+      $('desk-name').focus();
+      $('desk-name-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const label = setPref('deskLabel', sanitizeDeskLabel($('desk-name').value));
+        $('panel').classList.add('hidden');
+        if (onlineSitRequest(prop.deskId, label)) return; // the room service answers with a desk message
+        seatAtDesk(prop);
+      });
     }
 
     function seatAtDesk(prop) {
@@ -1505,6 +1561,7 @@
       player.stop();
       player.x = prop.seat.x; player.y = prop.seat.y; player.facing = 1; player.activity = 'sitting';
       claimedDesk = prop.deskId;
+      applyDeskOccupancy();
       updateQuickActions();
       showDialogue({ name: `Open desk ${prop.deskId}`, text: 'You settle in at an open desk on the Associates’ Floor. BarMail and the active files are within reach while you are seated.',
         choices: [{ label: 'Open BarMail', fn: () => openEmail() }, { label: 'Review documents', fn: startDocumentReview }, { label: 'Stand up', fn: stopWatchingTV }],
@@ -1516,6 +1573,7 @@
       const deskId = claimedDesk;
       claimedDesk = null;
       onlineStandRequest(deskId);
+      applyDeskOccupancy();
       updateQuickActions();
     }
 
@@ -1562,6 +1620,41 @@
           + `${MONEYBAGS_ETHICS_DAMAGE} Ethics. Your Ethics maximum is permanently capped at 50. `
           + 'The first two upgrade purchases may pass unnoticed. '
           + 'A third will expose the missing client funds.',
+      });
+    }
+
+    // Jim's restricted cabinet: a screened matter. Looking is the violation.
+    function openConflictedFiles() {
+      showDialogue({
+        name: 'File Cabinet — Restricted Matter',
+        text: 'A red tab on the top drawer reads “ETHICAL WALL — DO NOT OPEN.” You are conflicted out of this case. Should you look anyway?',
+        choices: [
+          { label: 'Look anyway', fn: () => {
+            act({ type: 'open_conflicted_file' }).then(() => {
+              sfx('disbar');
+              gameOver('You were screened from the matter and opened the file anyway. Knowingly breaching an ethical wall to read a conflicted client’s confidences is not a close call. '
+                + 'The Presiding Disciplinary Judge entered an order of immediate disbarment. Your license, your office, your gold, and your upgrades are forfeit.');
+            }).catch(() => {});
+          } },
+          { label: 'Leave the drawer shut' },
+        ],
+      });
+    }
+
+    function openZenGarden() {
+      const body = openPanel('Linda’s Zen Garden');
+      $('panel-inner').classList.add('zen-panel');
+      mountZenGarden(body, {
+        onRake: () => sfx('rake'),
+        onClose: () => $('panel').classList.add('hidden'),
+        onSettled: (pattern, say) => {
+          sfx('chime');
+          act({ type: 'zen_garden' }).then(({ result }) => {
+            say(result.healed ? `${pattern.name} is settled. You feel steadier: +${result.healed} Ethics.`
+              : result.waitMs ? `${pattern.name} is settled. The calm is its own reward for now; the garden restores Ethics again in ${Math.ceil(result.waitMs / 60000)} min.`
+              : `${pattern.name} is settled. Your Ethics is already full.`);
+          }).catch(() => say(`${pattern.name} is settled.`));
+        },
       });
     }
 
@@ -1826,7 +1919,7 @@
         moveBy(...moves[key]);
       } else if (key === 'j' && !overlayOpen()) {
         desk.open();
-      } else if (key === 'b' && canAccessBarMail(state, !!claimedDesk) && !overlayOpen()) {
+      } else if (key === 'b' && mailAccess() && !overlayOpen()) {
         openEmail();
       } else if (key === 'r' && !overlayOpen()) {
         openRecord();
@@ -1850,6 +1943,18 @@
     // ---------------------------------------------------------------------------
     // Title flow + attorney creator
     // ---------------------------------------------------------------------------
+    // The title screen states the real question total and the packs behind it.
+    function renderTitleFacts() {
+      const packs = PRACTICE_PACKS.filter((pack) => pack.sourceType);
+      const total = PRACTICE_PACKS.find((pack) => !pack.sourceType)?.count || 0;
+      $('title-count').textContent = total >= 200 ? `${total} questions and growing` : 'Nearly 200 questions and growing';
+      const names = { juris: 'LawScape originals', sqe: 'England & Wales' };
+      const order = ['ca', 'ny', 'canada', 'mpre', 'sqe', 'juris'];
+      $('title-jurisdictions').innerHTML = order.map((id) => packs.find((pack) => pack.id === id)).filter(Boolean)
+        .map((pack) => `<li title="${pack.count} questions">${escapeHtml(names[pack.id] || pack.label)}</li>`).join('');
+    }
+    renderTitleFacts();
+
     function refreshTitleButtons() {
       $('btn-continue').classList.toggle('hidden', !hasSave());
       $('btn-reset').classList.toggle('hidden', !hasSave());
@@ -2174,6 +2279,7 @@
       for (const prop of deskProps()) {
         const holder = online ? deskOccupant(online.room, prop.deskId) : null;
         prop.occupant = holder ? (holder.pid === online.room.me?.pid ? state.name : holder.name) : (claimedDesk === prop.deskId ? state.name : null);
+        prop.deskLabel = holder ? holder.label || '' : (claimedDesk === prop.deskId ? prefs.deskLabel : '');
       }
     }
 
@@ -2315,7 +2421,8 @@
       get state() { return state; },
       get player() { return player; },
       get zone() { return zone; },
-      targetAt, isWalkable, renderer,
+      targetAt, isWalkable, renderer, enterZone, runAction,
+      get npcs() { return npcs; },
       currentDifficulty,
       billableStudyActive,
       formatBillableTime,
@@ -2419,6 +2526,7 @@
         drunkPenaltyFor: 0,    // slowUntil value of the drinking episode already charged at work
         lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
         lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
+        lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
         missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
         pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
         upgrades: [],
@@ -2509,7 +2617,7 @@
       if (!Array.isArray(next.upgrades)) next.upgrades = [];
       const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
       next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
-      for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt']) {
+      for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
         if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
       }
       if (!next.packCorrect || typeof next.packCorrect !== 'object' || Array.isArray(next.packCorrect)) next.packCorrect = {};
@@ -11369,7 +11477,7 @@
     const { saveCanadaDraft, commitCanadaEmail } = require("js/canada.js");
     const { orderBarDrink } = require("js/lounge.js");
     const { saveSidebarDraft } = require("js/data/sidebar.js");
-    const { answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, adoptPet, setPracticePack, setZone, setAppearance, createCharacter, } = require("js/economy.js");
+    const { answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, adoptPet, setPracticePack, setZone, setAppearance, createCharacter, } = require("js/economy.js");
 
     const HANDLERS = {
       answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
@@ -11388,6 +11496,8 @@
       arcade_round: (p) => arcadeStartRound(p),
       adopt_pet: (p, a) => adoptPet(p, a),
       take_moneybags: (p) => takeMoneybags(p),
+      zen_garden: (p, _a, ctx) => settleZenGarden(p, ctx),
+      open_conflicted_file: (p) => openConflictedFile(p),
       drink_whiskey: (p, _a, ctx) => drinkWhiskey(p, ctx),
       bar_drink: (p, a, ctx) => {
         const { drink, slowUntil } = orderBarDrink(p, a.id, ctx.now);
@@ -11577,7 +11687,12 @@
       const seconds = totalSeconds % 60;
       return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
     }
-    Object.assign(exports, { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, STREAK_GOLD_STEP, STREAK_GOLD_CAP, LAWYER_ASSISTANCE_PHONE, LAWYER_ASSISTANCE_URL, ETHICS_TIPS, rileyHintEligible, wrongAnswerDamage, streakMultiplier, moneybagsAuditTriggered, formatBillableTime });
+
+    // Linda Firestone's tabletop zen garden: a settled pattern restores a little
+    // Ethics, at most once per cooldown.
+    const ZEN_ETHICS_RESTORE = 3;
+    const ZEN_COOLDOWN_MS = 5 * 60 * 1000;
+    Object.assign(exports, { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, STREAK_GOLD_STEP, STREAK_GOLD_CAP, LAWYER_ASSISTANCE_PHONE, LAWYER_ASSISTANCE_URL, ETHICS_TIPS, rileyHintEligible, wrongAnswerDamage, streakMultiplier, moneybagsAuditTriggered, formatBillableTime, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS });
   },
   "js/data/sidebar.js": (exports, require) => {
     // Room/topic IDs are stable attachment points for the room service. Live
@@ -11621,7 +11736,7 @@
     const { findHrCategory } = require("js/data/feedback.js");
     const { PET_COST, petKind, sanitizePetName } = require("js/data/pets.js");
     const { ZONES } = require("js/world/zones.js");
-    const { COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier, } = require("js/data/work.js");
+    const { COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier, } = require("js/data/work.js");
 
     const GENDERS = ['male', 'female', 'nonbinary'];
     const STUDY_TICK_MAX_MS = 10_000;
@@ -11835,6 +11950,28 @@
       return { healed: player.ethics - before };
     }
 
+    // Linda's zen garden: settling a pattern is free and calming, on a cooldown.
+    function settleZenGarden(player, ctx) {
+      activeRun(player);
+      if (player.zone !== 'linda_office') throw new Error('The zen garden is in Linda Firestone’s office.');
+      const since = player.lastZenAt ? ctx.now - player.lastZenAt : Infinity;
+      if (since < ZEN_COOLDOWN_MS) return { healed: 0, waitMs: ZEN_COOLDOWN_MS - since };
+      player.lastZenAt = ctx.now;
+      const before = player.ethics;
+      healPlayer(player, ZEN_ETHICS_RESTORE);
+      return { healed: player.ethics - before, waitMs: 0 };
+    }
+
+    // Jim's restricted file cabinet. The attorney is screened from the matter;
+    // reading it anyway is a knowing conflict breach and ends the run at once.
+    function openConflictedFile(player) {
+      activeRun(player);
+      if (player.zone !== 'corner_office') throw new Error('The restricted files are in Jim Hardsell’s corner office.');
+      player.ethics = 0;
+      player.runStatus = 'ended';
+      return { disbarred: true };
+    }
+
     // Briefcase Dash credits are server-owned: five gold buys three rounds, and
     // each round is consumed when a run starts.
     function arcadeInsertCoin(player) {
@@ -11990,7 +12127,7 @@
       Object.assign(player, normalizeAppearance(appearance || {}));
       return { runId: player.runId, name: player.name };
     }
-    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, arcadeInsertCoin, arcadeStartRound, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, createCharacter });
+    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, createCharacter });
   },
   "js/data/mail.js": (exports, require) => {
     const { SCENARIOS } = require("js/data/ethics.js");
@@ -12000,10 +12137,19 @@
     const ALL_MAIL_SCENARIOS = [...SCENARIOS, ...CANADA_SCENARIOS];
 
     // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
-    // on the Associates' Floor once the player has claimed one.
-    function canAccessBarMail(player, seatedAtDesk = false) {
-      return player.zone === 'office' || player.upgrades.includes('work_phone')
-        || (player.zone === 'associates' && seatedAtDesk);
+    // on the Associates' Floor once the player has claimed one. In the online firm
+    // the main office has no computer: the inbox opens at a claimed desk, and the
+    // Work Phone shows it read-only.
+    function canAccessBarMail(player, seatedAtDesk = false, online = false) {
+      const atDesk = player.zone === 'associates' && seatedAtDesk;
+      if (online) return atDesk || player.upgrades.includes('work_phone');
+      return player.zone === 'office' || player.upgrades.includes('work_phone') || atDesk;
+    }
+    // Answering questions, writing and opening chambers mail: online, only a
+    // claimed Associates' Floor desk will do.
+    function canWorkBarMail(player, seatedAtDesk = false, online = false) {
+      if (online) return player.zone === 'associates' && seatedAtDesk;
+      return canAccessBarMail(player, seatedAtDesk, false);
     }
     function scenarioMatchesPack(scenario, pack) {
       if (pack === 'canada') return scenario.sourceType === 'canada-style';
@@ -12024,7 +12170,7 @@
     function billableMessageOpen({ inGame, visible, mailOpen, messageOpen }) {
       return inGame && visible && mailOpen && messageOpen;
     }
-    Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, scenarioMatchesPack, practiceInbox, billableMessageOpen });
+    Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, scenarioMatchesPack, practiceInbox, billableMessageOpen });
   },
   "js/data/feedback.js": (exports, require) => {
     // Email HR — LawScape's bug-report and feedback channel, played in character.
@@ -12120,7 +12266,11 @@
     // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
     // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-    const { hasUpgrade, state } = require("js/state.js");
+    const { hasUpgrade, state, persistenceMode } = require("js/state.js");
+
+    // The online firm has no computer in the main office: attorneys work from
+    // the Associates' Floor.
+    const onlineFirm = () => persistenceMode() === 'server';
 
     const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
@@ -12137,11 +12287,13 @@
           return 'w';
         },
         props: [
-          { type: 'desk', x: 6, y: 1,
+          { type: 'desk', x: 6, y: 1, visible: () => !onlineFirm(),
             tier: () => (hasUpgrade('subscription') ? 1 : 0),
             monitors: () => (hasUpgrade('monitor') ? 2 : 1),
             phone: () => hasUpgrade('work_phone'),
             interact: { label: 'Your Computer — BarMail', action: 'email' } },
+          { type: 'floorsign', x: 6, y: 1, text: 'WORKSTATIONS', visible: onlineFirm,
+            interact: { label: 'Workstations are on the Associates’ Floor', action: 'go_associates' } },
           { type: 'caseboard', x: 2, y: 1,
             interact: { label: 'Case Board — Your Record', action: 'record' } },
           { type: 'bookshelf', x: 10, y: 1, full: () => hasUpgrade('subscription'),
@@ -12160,7 +12312,7 @@
             interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso' } },
           { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
           { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
-          { type: 'fridge', x: 12, y: 3, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
+          { type: 'fridge', x: 1, y: 1, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
             interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
         ],
         portals: [
@@ -12205,6 +12357,8 @@
             interact: { label: 'Mr. Hardsell’s Safe — Client Gold', action: 'moneybags_safe' } },
           { type: 'barcart', x: 8, y: 1,
             interact: { label: 'Bar Cart — Decanter and Glass', action: 'whiskey' } },
+          { type: 'filecabinet', x: 1, y: 3,
+            interact: { label: 'File Cabinet — Restricted Matter', action: 'conflict_files' } },
         ],
         portals: [
           { x: 5, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 2 } },
@@ -12235,6 +12389,10 @@
           { type: 'officechair', x: 4, y: 2 },
           { type: 'bookshelf', x: 7, y: 1, full: true, label: 'CASE REPORTS' },
           { type: 'plant', x: 1, y: 5 },
+          { type: 'zengarden', x: 1, y: 3,
+            interact: { label: 'Zen Garden — Rake the Sand', action: 'zen_garden' } },
+          { type: 'treadmill', x: 7, y: 4,
+            interact: { label: 'Walking Treadmill — Linda’s', action: 'treadmill' } },
         ],
         portals: [
           { x: 4, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 5 } },
@@ -12242,7 +12400,9 @@
         npcs: [
           { id: 'linda', name: 'Linda Firestone, Partner', x: 4, y: 2, seated: true,
             look: { suit: '#6e2436', gender: 'female', skin: 1, hair: 2, hairStyle: 1, eye: 1 },
-            icon: 'dot', talk: 'linda' },
+            icon: 'dot', talk: 'linda',
+            // Every so often Linda leaves her chair for a spell on the walking treadmill.
+            routine: { firstAfterMs: 25000, everyMs: 95000, forMs: 32000, via: { x: 6, y: 5 }, spot: { x: 7, y: 5 }, back: { x: 5, y: 2 }, activity: 'treadmill' } },
         ],
       },
 
@@ -12359,9 +12519,13 @@
         props: [
           ...[['A1', 2, 3], ['A2', 6, 3], ['A3', 10, 3], ['A4', 14, 3], ['B1', 2, 8], ['B2', 6, 8], ['B3', 10, 8], ['B4', 14, 8]]
             .map(([deskId, x, y]) => ({
-              type: 'opendesk', x, y, deskId, seat: { x, y: y + 1 }, occupant: null, monitors: () => 1,
-              interact: { label: (prop) => prop.occupant ? `Open desk ${deskId} — ${prop.occupant}` : `Open desk ${deskId} — Sit down`, action: 'desk_sit' },
+              type: 'opendesk', x, y, deskId, seat: { x, y: y - 1 }, screen: 'n', occupant: null, deskLabel: '', monitors: () => 1,
+              interact: { label: (prop) => prop.occupant ? `${prop.deskLabel || `Open desk ${deskId}`} — ${prop.occupant}` : `Open desk ${deskId} — Sit down`, action: 'desk_sit' },
             })),
+          // One chair per desk, on the seat tile behind it.
+          ...[[2, 2], [6, 2], [10, 2], [14, 2], [2, 7], [6, 7], [10, 7], [14, 7]].map(([x, y]) => ({ type: 'officechair', x, y })),
+          { type: 'scoreboard', x: 12, y: 1, title: 'FIRM BOARD',
+            interact: { label: 'Billable Hours — Firm High Scores', action: 'high_scores' } },
           { type: 'bookshelf', x: 16, y: 1, full: () => true, label: 'FIRM LIBRARY',
             interact: { label: 'Firm Library — Rule Library', action: 'rules' } },
           { type: 'noticeboard', x: 4, y: 0 },
@@ -12657,7 +12821,7 @@
         sendJoin: (zone, x, y) => send('join', { zone, x, y }),
         sendZone: (zone, x, y) => send('zone', { zone, x, y }),
         sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
-        sendSit: (desk) => send('sit', { desk }),
+        sendSit: (desk, label = '') => send('sit', { desk, label }),
         sendStand: () => send('stand'),
         sendStatus: (next) => { if (sameStatus(next, lastStatus)) return false; lastStatus = next; return send('status', next); },
         sendLook: (appearance, equipped) => send('look', { appearance, equipped }),
@@ -12713,6 +12877,7 @@
       burst: 40,
       tilesPerSecond: 5,
       labelChars: 40,
+      deskLabelChars: 24,
       nameChars: 40,
       roomCapacity: 10,
       idleMs: 120_000,
@@ -12728,6 +12893,11 @@
     function clampLabel(value) {
       const text = String(value ?? '').replace(/\s+/g, ' ').trim();
       return text.length > LIMITS.labelChars ? `${text.slice(0, LIMITS.labelChars - 1)}…` : text;
+    }
+
+    // The name an attorney gives their desk when claiming it: one short line.
+    function sanitizeDeskLabel(raw) {
+      return String(raw ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.deskLabelChars);
     }
 
     // Desk seats on the Associates' Floor, keyed by desk id.
@@ -12768,7 +12938,7 @@
         }
         case 'sit': {
           if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
-          return { ok: true, msg: { t: 'sit', seq, desk: raw.desk } };
+          return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
         }
         case 'stand':
         case 'resync':
@@ -12838,14 +13008,14 @@
       if (seated || kind === 'desk' || kind === 'lounge') return 'sitting';
       return null;
     }
-    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, STATUS_KINDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
+    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, STATUS_KINDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeDeskLabel, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
   },
   "js/online/room.js": (exports, require) => {
     // Pure room-state reducer for online presence. The browser feeds every
     // server message through `applyRoomMessage` and reacts to the returned
     // effects; nothing here touches the DOM, the canvas or the network.
 
-    const { clampLabel, deskSeats } = require("js/online/protocol.js");
+    const { clampLabel, deskSeats, sanitizeDeskLabel } = require("js/online/protocol.js");
 
     function newRoom() {
       return { me: null, meLabel: '', players: {}, desks: {}, seq: 0, connected: false };
@@ -12880,7 +13050,7 @@
         }
         room.desks = {};
         for (const [deskId, holder] of Object.entries(msg.desks || {})) {
-          if (holder && holder.pid) room.desks[deskId] = { pid: String(holder.pid), name: clampLabel(holder.name || 'Attorney'), since: holder.since || 0 };
+          if (holder && holder.pid) room.desks[deskId] = { pid: String(holder.pid), name: clampLabel(holder.name || 'Attorney'), since: holder.since || 0, label: sanitizeDeskLabel(holder.label) };
         }
         room.seq = Number.isFinite(msg.seq) ? msg.seq : 0;
         room.connected = true;
@@ -12927,7 +13097,7 @@
           if (msg.pid) {
             const pid = String(msg.pid);
             freeDesksHeldBy(room, pid);
-            room.desks[deskId] = { pid, name: clampLabel(msg.name || 'Attorney'), since: msg.at || 0 };
+            room.desks[deskId] = { pid, name: clampLabel(msg.name || 'Attorney'), since: msg.at || 0, label: sanitizeDeskLabel(msg.label) };
             const holder = room.players[pid];
             if (holder) {
               const seat = deskSeats()[deskId];
@@ -13413,7 +13583,7 @@
         if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
         if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
         const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
-        const walking = this.walking && !seated;
+        const walking = (this.walking || this.activity === 'treadmill') && !seated;
         const stride = walking ? Math.sin(t * 9) : 0;
         const breath = Math.sin(t * 1.7) * 0.15;
         const skin = PAL.skin[look.skin ?? 0] || PAL.skin[0];
@@ -14189,10 +14359,23 @@
     function workstation(ctx,ox,oy,prop={},executive=false) {
       const w=executive?3:2, lift=33;
       table(ctx,ox,oy,w,1,executive?'#70513a':'#87684d',lift);
-      box(ctx,ox,oy,-.3,-.18,.5,.58,26,'#72553e',3);
-      face(ctx,ox,oy,-.3,.4,3,()=>{
-        for(let y=-24;y<-4;y+=8){ctx.strokeStyle='#453c31';ctx.lineWidth=.6;ctx.strokeRect(1,y,14,7);ctx.fillStyle='#bba474';ctx.fillRect(5,y+3,6,1.2);}
-      });
+      const base=executive?'#70513a':'#87684d';
+      if(prop.screen==='n'){
+        // The sitter is on the far side, so the drawers open that way. Visitors
+        // see a plain modesty panel with a single inlaid frame.
+        box(ctx,ox,oy,-.3,-.18,.5,.4,26,'#72553e',3);
+        box(ctx,ox,oy,-.3,.3,w-.36,.06,25,shade(base,-.06),4);
+        face(ctx,ox,oy,-.3,.36,4,()=>{
+          const span=(w-.36)*32;
+          ctx.strokeStyle='#3d2c1f';ctx.lineWidth=.6;ctx.strokeRect(3,-22,span-6,19);
+          ctx.strokeStyle='#c9a36a44';ctx.lineWidth=.5;ctx.strokeRect(4.2,-20.8,span-8.4,16.6);
+        });
+      } else {
+        box(ctx,ox,oy,-.3,-.18,.5,.58,26,'#72553e',3);
+        face(ctx,ox,oy,-.3,.4,3,()=>{
+          for(let y=-24;y<-4;y+=8){ctx.strokeStyle='#453c31';ctx.lineWidth=.6;ctx.strokeRect(1,y,14,7);ctx.fillStyle='#bba474';ctx.fillRect(5,y+3,6,1.2);}
+        });
+      }
       const monitors=typeof prop.monitors==='function'?prop.monitors():1;
       for(let i=0;i<monitors;i++)monitor(ctx,ox,oy,.25+i*.88,-.16,lift+4,prop.screen==='n');
       surface(ctx,ox,oy,.28,.32,lift+5,()=>{
@@ -14253,11 +14436,11 @@
             bands(ctx,2,-74,54,40,'#24443a',-.06);
             ctx.fillStyle='#ffffff0d';for(const [x,y] of [[8,-66],[34,-48],[44,-62]])ctx.fillRect(x,y,9,1);
             ctx.fillStyle='#e4cf94';ctx.font='bold 5px Georgia';ctx.textAlign='center';ctx.fillText('BILLABLE HOURS',29,-66);
-            ctx.font='3.3px Verdana';ctx.fillStyle='#c8b98d';ctx.fillText('HALL OF FAME',29,-61);
+            ctx.font='3.3px Verdana';ctx.fillStyle='#c8b98d';ctx.fillText(prop.title||'HALL OF FAME',29,-61);
             stroke(ctx,[[10,-58.5],[48,-58.5]],'#c8b98d66',.5);ctx.textAlign='left';
             const entries=(prop.entries || []).slice(0,3);
             if (!entries.length) { ctx.font='3px Verdana';ctx.fillStyle='#afc0a3';ctx.fillText('NO COMPLETED RUNS',12,-47); }
-            entries.forEach((entry,i)=>{ctx.fillStyle='#e8e3d3';ctx.font='3.4px Verdana';ctx.fillText(`${i+1}  ${entry.name.slice(0,11)}`,6,-52+i*6.5);const minutes=Math.floor(entry.billableMs/60000);ctx.fillText(`${minutes}m`,46,-52+i*6.5);});
+            entries.forEach((entry,i)=>{ctx.fillStyle='#e8e3d3';ctx.font='3.4px Verdana';ctx.fillText(`${i+1}  ${entry.name.slice(0,11)}`,6,-52+i*6.5);const minutes=Math.floor(entry.billableMs/60000);ctx.fillText(minutes>=60?`${Math.floor(minutes/60)}h${String(minutes%60).padStart(2,'0')}`:`${minutes}m`,44,-52+i*6.5);});
             roundRect(ctx,4,-35.4,50,1.6,.5,'#6b5233');roundRect(ctx,12,-36.6,5,1.2,.4,'#ece6d6');
             for(const x of [10,48]){ctx.fillStyle=PAL.brass;ctx.fillRect(x,-77.5,1,3.5);}
           });
@@ -14491,6 +14674,88 @@
       },
 
       // ---- Law Office ----------------------------------------------------------
+      // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
+      filecabinet: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy) {
+          box(ctx,ox,oy,-.32,-.32,.64,.64,3,'#2c3134');
+          box(ctx,ox,oy,-.3,-.3,.6,.6,58,'#5d676b',3);
+          face(ctx,ox,oy,-.3,.3,3,()=>{
+            for(let i=0;i<4;i++){
+              const y=-56+i*14;
+              roundRect(ctx,1,y,17.2,12.6,1,'#727d80');ctx.strokeStyle='#3e474a';ctx.lineWidth=.6;ctx.strokeRect(1,y,17.2,12.6);
+              ctx.fillStyle='#e6e1cf';ctx.fillRect(5.5,y+2,8,3.4);
+              roundRect(ctx,6.5,y+8,6,1.6,.6,'#c9ccc0');
+              ctx.fillStyle='#ffffff22';ctx.fillRect(1.4,y+.5,16.4,.6);
+            }
+            // Red "restricted" tab and a lock on the top drawer.
+            ctx.fillStyle='#a3262c';ctx.fillRect(5.5,-54,8,3.4);ctx.fillStyle='#f3e9d2';ctx.font='bold 2.2px Verdana';ctx.fillText('RESTR.',6,-51.4);
+            ctx.fillStyle='#d9b656';ctx.beginPath();ctx.arc(16,-51.5,1.1,0,Math.PI*2);ctx.fill();
+          });
+          papers(ctx,ox,oy,-.2,-.18,62);
+        },
+      },
+      // Free-standing brass sign. `text` is the single line on the board.
+      floorsign: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop) {
+          box(ctx,ox,oy,-.22,-.12,.44,.24,3,'#6e5a2c');
+          box(ctx,ox,oy,-.03,-.03,.06,.06,38,'#b8912f',3);
+          const c=p(ox,oy,0,0);
+          ctx.save();ctx.translate(c.x,c.y-58);
+          roundRect(ctx,-25,-12,50,26,2,'#6e5a2c');roundRect(ctx,-23.5,-10.5,47,23,1.5,'#1f3a5f');
+          ctx.fillStyle='#f3e9d2';ctx.textAlign='center';
+          ctx.font='bold 5px Georgia';ctx.fillText(String(prop.text||'NOTICE'),0,-2);
+          ctx.font='3.6px Verdana';ctx.fillStyle='#d9b656';ctx.fillText('ASSOCIATES’ FLOOR →',0,6);
+          ctx.textAlign='start';ctx.restore();
+        },
+      },
+      // A low side table carrying a tabletop zen garden: sand tray, rake, two stones.
+      zengarden: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy) {
+          for(const [u,v] of [[-.3,-.3],[.24,-.3],[-.3,.24],[.24,.24]])box(ctx,ox,oy,u,v,.07,.07,22,'#3b2a1d');
+          box(ctx,ox,oy,-.36,-.36,.72,.72,4,'#4a3423',22);
+          box(ctx,ox,oy,-.3,-.3,.6,.6,3,'#2f2116',26);
+          surface(ctx,ox,oy,-.27,-.27,29,()=>{
+            const g=ctx.createLinearGradient(0,0,17,17);g.addColorStop(0,'#f1e6c8');g.addColorStop(1,'#d9c79d');
+            ctx.fillStyle=g;ctx.fillRect(0,0,17.3,17.3);
+            for(let y=1.5;y<17;y+=2){stroke(ctx,[[.8,y],[16.5,y]],'#b9a57a88',.5);}
+            ctx.strokeStyle='#b9a57aaa';ctx.lineWidth=.5;
+            for(const r of [2.6,4.2]){ctx.beginPath();ctx.arc(5,6,r,0,Math.PI*2);ctx.stroke();}
+            ctx.beginPath();ctx.arc(12.5,12,2.8,0,Math.PI*2);ctx.stroke();
+          });
+          const a=p(ox,oy,-.12,-.08), b=p(ox,oy,.14,.12);
+          ball(ctx,a.x,a.y-30.5,2.6,'#6f716b');ball(ctx,b.x,b.y-30,1.9,'#55574f');
+          // The little wooden rake leaning across the tray.
+          const r0=p(ox,oy,.02,.26), r1=p(ox,oy,.3,-.18);
+          stroke(ctx,[[r0.x,r0.y-30],[r1.x,r1.y-33]],'#8a6238',1.1);
+          stroke(ctx,[[r0.x-3,r0.y-30.6],[r0.x+3,r0.y-28.6]],'#8a6238',1.4);
+        },
+      },
+      // Linda's walking treadmill: a long deck running toward the back wall, with
+      // a console on an upright at the far end. Anchor is the far (north) tile.
+      treadmill: {
+        w:1,h:2,solid:true,
+        draw(ctx,ox,oy,_prop,t=0) {
+          box(ctx,ox,oy,-.3,-.34,.6,1.7,4,'#2b3034');
+          box(ctx,ox,oy,-.3,-.34,.6,1.7,3,'#3b4247',4);
+          surface(ctx,ox,oy,-.24,-.26,7.2,()=>{
+            ctx.fillStyle='#16191c';ctx.fillRect(0,0,15.4,49);
+            // The belt's seams scroll toward the back of the deck.
+            const offset=(t*26)%7;
+            for(let y=-7+offset;y<49;y+=7){if(y<0)continue;ctx.fillStyle='#ffffff14';ctx.fillRect(0,y,15.4,.9);}
+            ctx.fillStyle='#d9b65666';ctx.fillRect(0,0,.9,49);ctx.fillRect(14.5,0,.9,49);
+          });
+          for(const u of [-.28,.22]) box(ctx,ox,oy,u,-.3,.06,.06,40,'#8f999c',7);
+          box(ctx,ox,oy,-.3,-.34,.6,.1,7,'#22272b',44);
+          face(ctx,ox,oy,-.3,-.24,44,()=>{
+            roundRect(ctx,2,-6.4,15,5.4,1,'#0f1418');
+            ctx.fillStyle='#7fe0b0';ctx.font='3.2px Verdana';ctx.fillText('2.4 mph',3.2,-2.4);
+          });
+          for(const u of [-.3,.26]) box(ctx,ox,oy,u,-.26,.05,.5,2.4,'#aab3b5',38);
+        },
+      },
       desk: { w: 2, h: 1, solid: true, draw(ctx,ox,oy,prop) { workstation(ctx,ox,oy,prop); } },
       executivedesk: { w: 3, h: 1, solid: true, draw(ctx,ox,oy,prop) { workstation(ctx,ox,oy,prop,true); } },
       filingstation: {
@@ -14618,16 +14883,25 @@
         },
       },
       bookshelf: {
-        w: 2, h: 1, solid: true,
+        w: 2, h: 1, solid: true, noShadow: true,
         draw(ctx,ox,oy,prop) {
           const full=typeof prop.full==='function'?prop.full():true;
-          // The face is 1.8 tiles (57.6 px) wide: a centred upright splits it into
-          // two bays and books are laid out per bay so they never cross an upright.
+          // A full-height case standing against the back wall: plinth on the floor,
+          // carcass with real depth, cornice on top. The face is 1.8 tiles (57.6 px)
+          // wide; a centre upright splits it into two bays.
           const W=57.6, label=prop.label||'ETHICS TREATISES';
-          box(ctx,ox,oy,-.4,-.22,1.8,.44,72,'#71503a',4);
-          face(ctx,ox,oy,-.4,.22,4,()=>{
-            ctx.fillStyle='#312c25';ctx.fillRect(1.5,-68,W-3,65);
-            for(const x of [0,W/2-1,W-2]){ctx.fillStyle='#a78154';ctx.fillRect(x,-68,2,65);}
+          // Contact shadow thrown forward onto the floor.
+          surface(ctx,ox,oy,-.42,.02,0,()=>{
+            const g=ctx.createLinearGradient(0,0,0,13);g.addColorStop(0,'rgba(10,8,14,.38)');g.addColorStop(1,'rgba(10,8,14,0)');
+            ctx.fillStyle=g;ctx.fillRect(0,0,59,13);
+          });
+          box(ctx,ox,oy,-.42,-.5,1.84,.53,6,'#4d3626');
+          box(ctx,ox,oy,-.4,-.5,1.8,.5,68,'#71503a',6);
+          face(ctx,ox,oy,-.4,0,6,()=>{
+            ctx.fillStyle='#241f1a';ctx.fillRect(1.5,-66,W-3,64);
+            // Depth: the back panel is lighter toward the bottom of each bay.
+            for(let row=0;row<3;row++){const g=ctx.createLinearGradient(0,-26-row*21,0,-5-row*21);g.addColorStop(0,'rgba(0,0,0,.45)');g.addColorStop(1,'rgba(90,66,44,.25)');ctx.fillStyle=g;ctx.fillRect(1.5,-26-row*21,W-3,21);}
+            for(const x of [0,W/2-1,W-2]){ctx.fillStyle='#a78154';ctx.fillRect(x,-67,2,66);ctx.fillStyle='#00000030';ctx.fillRect(x+2,-67,1,66);}
             const bays=[[2.5,W/2-1],[W/2+1,W-2.5]];
             for(let row=0;row<3;row++) {
               const base=-5-row*21, perBay=full?5:row===0?2:0;
@@ -14637,15 +14911,15 @@
                   ctx.fillStyle=['#703e3d','#283e51','#485943','#9a7846'][(n+row)%4];ctx.fillRect(x,base-height,3.5,height);
                   ctx.fillStyle='#ddc385';ctx.fillRect(x+.3,base-height+2,2.9,.7);ctx.fillRect(x+.3,base-2,2.9,.7);
                   ctx.fillStyle='#ddcda1';ctx.fillRect(x+.8,base-height+5,1.8,3);
-                  ctx.fillStyle='#ffffff12';ctx.fillRect(x+.3,base-height,.5,height);
+                  ctx.fillStyle='#ffffff1c';ctx.fillRect(x+.3,base-height,.5,height);
+                  ctx.fillStyle='#00000030';ctx.fillRect(x+3,base-height,.5,height);
                 }
               });
               ctx.fillStyle='#a37d51';ctx.fillRect(0,base,W,2);ctx.fillStyle='#483524';ctx.fillRect(0,base+2,W,1);
             }
-            ctx.fillStyle='#ccb474';ctx.fillRect(W/2-17,-74,34,5);ctx.fillStyle='#302f27';ctx.font='3.4px Verdana';ctx.textAlign='center';ctx.fillText(label,W/2,-70.5);ctx.textAlign='start';
+            ctx.fillStyle='#ccb474';ctx.fillRect(W/2-17,-73,34,5);ctx.fillStyle='#302f27';ctx.font='3.4px Verdana';ctx.textAlign='center';ctx.fillText(label,W/2,-69.5);ctx.textAlign='start';
           });
-          box(ctx,ox,oy,-.46,-.27,1.92,.54,4,'#93734b',76);
-          box(ctx,ox,oy,-.44,-.26,1.88,.52,5,'#71503a');
+          box(ctx,ox,oy,-.45,-.5,1.9,.56,4,'#93734b',74);
         },
       },
       clientchair: {
@@ -14765,10 +15039,15 @@
       // once a player has claimed it (prop.occupant is set by main.js).
       opendesk: { w: 2, h: 1, solid: true, draw(ctx,ox,oy,prop) {
         workstation(ctx,ox,oy,prop);
-        face(ctx,ox,oy,.8,.39,37,()=>{
-          roundRect(ctx,0,-4,26,5,1,prop.occupant?'#b69b58':'#8a7d63');
-          ctx.fillStyle='#423d32';ctx.font='4px Verdana';
-          ctx.fillText(String(prop.occupant||prop.deskId||'OPEN').toUpperCase().slice(0,10),3,0);
+        // Brass plate on the aisle side: the desk's own name over who is working there.
+        face(ctx,ox,oy,.5,.39,31,()=>{
+          const taken=!!prop.occupant;
+          roundRect(ctx,0,-10,38,11,1,taken?'#b69b58':'#8a7d63');
+          ctx.strokeStyle='#5b4a26';ctx.lineWidth=.4;ctx.strokeRect(.6,-9.4,36.8,9.8);
+          ctx.fillStyle='#2f2a20';ctx.textAlign='center';
+          ctx.font='bold 3.6px Verdana';ctx.fillText(String(prop.deskLabel||`DESK ${prop.deskId||''}`).toUpperCase().slice(0,16),19,-5.6);
+          ctx.font='3.2px Verdana';ctx.fillText(String(prop.occupant||'open').slice(0,18),19,-1.6);
+          ctx.textAlign='start';
         });
       } },
       conftable: {
@@ -16376,6 +16655,229 @@
       return { best: sessionBest, isNew: true };
     }
     Object.assign(exports, { ARCADE, newArcadeRun, arcadeMeters, playerBox, stepArcade, readArcadeBest, recordArcadeScore });
+  },
+  "js/ui/zengarden.js": (exports, require) => {
+    // Zen garden view: a sand tray drawn on its own canvas inside the panel.
+    // Rules live in js/zengarden.js; this file only draws and reads the pointer.
+
+    const { ZEN, ZEN_PATTERNS, ACROSS, DOWN, FALLING, RISING, newGarden, zenPattern, isStone, rake, directionFromDrag, targetAt, zenScore, zenSettled } = require("js/zengarden.js");
+
+    const CELL = 40;
+
+    function grooves(ctx, x, y, direction, color, light) {
+      if (!direction) return;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x, y, CELL, CELL); ctx.clip();
+      ctx.translate(x + CELL / 2, y + CELL / 2);
+      ctx.rotate({ [ACROSS]: 0, [DOWN]: Math.PI / 2, [FALLING]: Math.PI / 4, [RISING]: -Math.PI / 4 }[direction]);
+      for (let offset = -CELL; offset <= CELL; offset += 8) {
+        ctx.strokeStyle = color; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(-CELL, offset); ctx.lineTo(CELL, offset); ctx.stroke();
+        ctx.strokeStyle = light; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-CELL, offset + 2); ctx.lineTo(CELL, offset + 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawStone(ctx, cx, cy, seed) {
+      ctx.fillStyle = 'rgba(40,32,20,0.3)';
+      ctx.beginPath(); ctx.ellipse(cx + 3, cy + 5, 17, 9, 0, 0, Math.PI * 2); ctx.fill();
+      const g = ctx.createRadialGradient(cx - 5, cy - 7, 2, cx, cy, 19);
+      g.addColorStop(0, '#a9aaa2'); g.addColorStop(0.6, '#6d6f69'); g.addColorStop(1, '#474944');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(cx, cy, 15 + (seed % 3), 12 + (seed % 2) * 2, 0.3 * seed, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(109,140,96,0.5)';
+      ctx.beginPath(); ctx.ellipse(cx + 5, cy + 5, 5, 2.5, 0.4, 0, Math.PI * 2); ctx.fill();
+    }
+
+    function mountZenGarden(body, { onSettled, onRake, onClose }) {
+      let garden = newGarden(0);
+      let showGuide = true, celebrated = false, last = null, alive = true;
+      body.innerHTML = `
+        <div class="zen-head"><div><h4 id="zen-name"></h4><p id="zen-hint"></p></div><div class="zen-score"><b id="zen-score">0%</b><span>settled</span></div></div>
+        <canvas id="zen-canvas" aria-label="Zen garden sand tray. Drag to rake the sand."></canvas>
+        <div class="zen-tools"><button id="zen-smooth" type="button">Smooth the sand</button><button id="zen-next" type="button">Next pattern</button><label><input id="zen-guide" type="checkbox" checked> Show the pattern</label><button id="zen-done" type="button">Step away</button></div>
+        <p class="zen-note" id="zen-note" role="status" aria-live="polite">Drag across the sand. The grooves follow the direction you rake.</p>`;
+      const canvas = body.querySelector('#zen-canvas');
+      const ctx = canvas.getContext('2d');
+      const width = ZEN.cols * CELL, height = ZEN.rows * CELL, frame = 16;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = (width + frame * 2) * dpr; canvas.height = (height + frame * 2) * dpr;
+      canvas.style.aspectRatio = `${width + frame * 2} / ${height + frame * 2}`;
+
+      function refresh() {
+        const pattern = zenPattern(garden), score = zenScore(garden);
+        body.querySelector('#zen-name').textContent = pattern.name;
+        body.querySelector('#zen-hint').textContent = pattern.hint;
+        body.querySelector('#zen-score').textContent = `${Math.round(score * 100)}%`;
+        if (zenSettled(garden) && !celebrated) {
+          celebrated = true;
+          onSettled(pattern, (message) => { if (alive) body.querySelector('#zen-note').textContent = message; });
+        }
+        draw();
+      }
+
+      function draw() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        // Dark wooden tray.
+        const wood = ctx.createLinearGradient(0, 0, 0, height + frame * 2);
+        wood.addColorStop(0, '#5b3f2a'); wood.addColorStop(1, '#3a2617');
+        ctx.fillStyle = wood; ctx.beginPath(); ctx.roundRect(0, 0, width + frame * 2, height + frame * 2, 10); ctx.fill();
+        ctx.translate(frame, frame);
+        const sand = ctx.createLinearGradient(0, 0, width, height);
+        sand.addColorStop(0, '#efe3c4'); sand.addColorStop(1, '#dccba3');
+        ctx.fillStyle = sand; ctx.fillRect(0, 0, width, height);
+        // Fine grain.
+        for (let i = 0; i < 900; i++) {
+          ctx.fillStyle = i % 2 ? 'rgba(120,96,60,0.10)' : 'rgba(255,255,255,0.18)';
+          ctx.fillRect((i * 97) % width, (i * 53 + (i % 7) * 31) % height, 1.2, 1.2);
+        }
+        for (let y = 0; y < garden.rows; y++) {
+          for (let x = 0; x < garden.cols; x++) {
+            if (isStone(garden, x, y)) continue;
+            const have = garden.cells[y * garden.cols + x], want = targetAt(garden, x, y);
+            if (showGuide && have !== want) grooves(ctx, x * CELL, y * CELL, want, 'rgba(63,93,75,0.07)', 'rgba(63,93,75,0)');
+            grooves(ctx, x * CELL, y * CELL, have, 'rgba(112,86,48,0.8)', 'rgba(255,250,232,0.85)');
+          }
+        }
+        garden.stones.forEach((stone, i) => drawStone(ctx, stone.x * CELL + CELL / 2, stone.y * CELL + CELL / 2, i + 1));
+        // Inner shadow of the tray rim.
+        const rim = ctx.createLinearGradient(0, 0, 0, 14);
+        rim.addColorStop(0, 'rgba(30,18,8,0.35)'); rim.addColorStop(1, 'rgba(30,18,8,0)');
+        ctx.fillStyle = rim; ctx.fillRect(0, 0, width, 14);
+      }
+
+      const cellAt = (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const scale = (width + frame * 2) / rect.width;
+        const px = (event.clientX - rect.left) * scale - frame, py = (event.clientY - rect.top) * scale - frame;
+        return { px, py, x: Math.floor(px / CELL), y: Math.floor(py / CELL) };
+      };
+      canvas.addEventListener('pointerdown', (event) => { canvas.setPointerCapture(event.pointerId); last = cellAt(event); event.preventDefault(); });
+      canvas.addEventListener('pointermove', (event) => {
+        if (!last) return;
+        const here = cellAt(event);
+        const dx = here.px - last.px, dy = here.py - last.py;
+        if (Math.hypot(dx, dy) < 10) return;
+        const direction = directionFromDrag(dx, dy);
+        // Comb every cell under the stroke, not just where the pointer was sampled.
+        let changed = false;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (CELL / 3)));
+        for (let i = 0; i <= steps; i++) {
+          const px = last.px + dx * i / steps, py = last.py + dy * i / steps;
+          changed = rake(garden, Math.floor(px / CELL), Math.floor(py / CELL), direction) || changed;
+        }
+        last = here;
+        if (changed) { onRake?.(); refresh(); }
+      });
+      for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { last = null; });
+
+      const restart = (index) => { garden = newGarden(index); celebrated = false; body.querySelector('#zen-note').textContent = 'Fresh sand. Take your time.'; refresh(); };
+      body.querySelector('#zen-smooth').addEventListener('click', () => restart(garden.patternIndex));
+      body.querySelector('#zen-next').addEventListener('click', () => restart((garden.patternIndex + 1) % ZEN_PATTERNS.length));
+      body.querySelector('#zen-guide').addEventListener('change', (event) => { showGuide = event.target.checked; draw(); });
+      body.querySelector('#zen-done').addEventListener('click', () => { alive = false; onClose(); });
+      refresh();
+    }
+    Object.assign(exports, { mountZenGarden });
+  },
+  "js/zengarden.js": (exports, require) => {
+    // Tabletop zen garden — rules only, no canvas, so they can be tested.
+    //
+    // The tray is a grid of sand cells with a few stones. Dragging the rake across
+    // a cell combs its grooves in the direction of travel. Each pattern asks for a
+    // particular combing; the garden is "settled" when most cells match.
+
+    const ZEN = { cols: 14, rows: 9, settleAt: 0.9 };
+
+    // Groove directions.
+    const SMOOTH = 0;
+    const ACROSS = 1;
+    const DOWN = 2;
+    const FALLING = 3;
+    const RISING = 4;
+
+    const STONE_SETS = [
+      [{ x: 3, y: 2 }, { x: 10, y: 6 }],
+      [{ x: 7, y: 4 }],
+      [{ x: 2, y: 6 }, { x: 6, y: 2 }, { x: 11, y: 4 }],
+    ];
+
+    // Tangent of a circle around (cx, cy), snapped to one of the four groove directions.
+    function ringDirection(x, y, cx, cy) {
+      const angle = Math.atan2(y - cy, x - cx) + Math.PI / 2;
+      const turn = ((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4;
+      return [ACROSS, FALLING, DOWN, RISING][turn];
+    }
+
+    const ZEN_PATTERNS = [
+      { id: 'still', name: 'Still Water', hint: 'Comb every row straight across.',
+        target: () => ACROSS },
+      { id: 'rain', name: 'Falling Rain', hint: 'Comb the left half straight down and the right half across.',
+        target: (x, _y, garden) => (x < garden.cols / 2 ? DOWN : ACROSS) },
+      { id: 'ripples', name: 'Ripples', hint: 'Circle each stone within two cells; comb the open sand across.',
+        target: (x, y, garden) => {
+          let best = null, bestDistance = Infinity;
+          for (const stone of garden.stones) {
+            const distance = Math.hypot(x - stone.x, y - stone.y);
+            if (distance < bestDistance) { best = stone; bestDistance = distance; }
+          }
+          return best && bestDistance <= 2.3 ? ringDirection(x, y, best.x, best.y) : ACROSS;
+        } },
+    ];
+
+    function newGarden(patternIndex = 0) {
+      const index = ((Math.trunc(patternIndex) % ZEN_PATTERNS.length) + ZEN_PATTERNS.length) % ZEN_PATTERNS.length;
+      const garden = {
+        cols: ZEN.cols, rows: ZEN.rows, patternIndex: index,
+        stones: STONE_SETS[index % STONE_SETS.length].map((stone) => ({ ...stone })),
+        cells: new Array(ZEN.cols * ZEN.rows).fill(SMOOTH),
+        strokes: 0,
+      };
+      return garden;
+    }
+
+    const zenPattern = (garden) => ZEN_PATTERNS[garden.patternIndex];
+    const isStone = (garden, x, y) => garden.stones.some((stone) => stone.x === x && stone.y === y);
+    const inTray = (garden, x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < garden.cols && y < garden.rows;
+
+    // Direction of a rake stroke from its screen movement (y grows downward).
+    function directionFromDrag(dx, dy) {
+      if (!dx && !dy) return SMOOTH;
+      const turn = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 4) + 4) % 4;
+      return [ACROSS, FALLING, DOWN, RISING][turn];
+    }
+
+    // Comb one cell. Returns true when the sand changed.
+    function rake(garden, x, y, direction) {
+      if (!inTray(garden, x, y) || isStone(garden, x, y)) return false;
+      if (![ACROSS, DOWN, FALLING, RISING].includes(direction)) return false;
+      const index = y * garden.cols + x;
+      if (garden.cells[index] === direction) return false;
+      garden.cells[index] = direction;
+      garden.strokes += 1;
+      return true;
+    }
+
+    function targetAt(garden, x, y) {
+      return zenPattern(garden).target(x, y, garden);
+    }
+
+    // Share of sand cells combed the way the pattern asks, 0..1.
+    function zenScore(garden) {
+      let sand = 0, matched = 0;
+      for (let y = 0; y < garden.rows; y++) {
+        for (let x = 0; x < garden.cols; x++) {
+          if (isStone(garden, x, y)) continue;
+          sand += 1;
+          if (garden.cells[y * garden.cols + x] === targetAt(garden, x, y)) matched += 1;
+        }
+      }
+      return sand ? matched / sand : 0;
+    }
+
+    const zenSettled = (garden) => zenScore(garden) >= ZEN.settleAt;
+    Object.assign(exports, { ZEN, SMOOTH, ACROSS, DOWN, FALLING, RISING, ZEN_PATTERNS, newGarden, zenPattern, isStone, directionFromDrag, rake, targetAt, zenScore, zenSettled });
   },
   "js/data/rules.js": (exports, require) => {
     // Generated from the local Ethics Agents authoring corpus and the verbatim extracts under content/references.

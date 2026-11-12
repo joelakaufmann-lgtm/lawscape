@@ -11,7 +11,7 @@ import { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState
 import { tipPool, docReviewActive } from './economy.js';
 import { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes } from './online/client.js';
 import { newRoom, applyRoomMessage, playersInZone, deskOccupant } from './online/room.js';
-import { deriveStatus, deskSeats } from './online/protocol.js';
+import { deriveStatus, deskSeats, sanitizeDeskLabel } from './online/protocol.js';
 import { setOnlineStatus, hideOnlineStatus, renderRoster } from './ui/online.js';
 import { ZONES } from './world/zones.js';
 import { PROPS } from './world/props.js';
@@ -26,12 +26,13 @@ import { createApprenticeshipUI, escapeHtml } from './ui/apprenticeship.js';
 import { pendingAttempt, taskAttempts, capstoneReady } from './apprenticeship.js';
 import { WRITING_TASKS, CAPSTONE, COSMETICS } from './data/apprenticeship.js';
 import { PET_COST, PET_KINDS, DEFAULT_PET_NAME } from './data/pets.js';
-import { ALL_MAIL_SCENARIOS, canAccessBarMail, practiceInbox, billableMessageOpen } from './data/mail.js';
+import { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, billableMessageOpen } from './data/mail.js';
 import { missedScenarios, buildStudyList } from './study-list.js';
 import { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard } from './lounge.js';
 import { appearanceLook, normalizeAppearance, randomAppearance, randomGender } from './data/appearance.js';
 import { mountAppearanceEditor } from './ui/appearance.js';
 import { mountArcade } from './ui/arcade.js';
+import { mountZenGarden } from './ui/zengarden.js';
 import { SIDEBAR_ROOM, SIDEBAR_TOPICS, sidebarTopic } from './data/sidebar.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES } from './data/upgrades.js';
 import { RULE_LIBRARY } from './data/rules.js';
@@ -99,7 +100,7 @@ const desk = createApprenticeshipUI({
   onPractice: (pack) => {
     if (!inGame) return;
     act({ type: 'set_practice_pack', id: pack }).then(() => {
-      if (!canAccessBarMail(state, !!claimedDesk)) enterZone('office');
+      if (!mailWork()) { if (online) { toast(DESK_ONLY); return; } enterZone('office'); }
       openEmail(pack === 'canada' ? 'all' : 'practice');
     }).catch(() => {});
   },
@@ -108,14 +109,20 @@ const desk = createApprenticeshipUI({
   notify: toast,
 });
 
+// BarMail access. Online, the inbox opens at a claimed Associates' Floor desk;
+// the Work Phone shows it read-only everywhere else.
+const mailAccess = () => canAccessBarMail(state, !!claimedDesk, !!online);
+const mailWork = () => canWorkBarMail(state, !!claimedDesk, !!online);
+const DESK_ONLY = 'Online, that needs a desk. Claim one on the Associates’ Floor and open BarMail there.';
+
 function playerLook() {
   return appearanceLook(state, state.apprenticeship.equipped);
 }
 
 // Online presence hooks: solo play ignores them.
-function onlineSitRequest(deskId) {
+function onlineSitRequest(deskId, label = '') {
   if (!online || !online.client.connected) return false;
-  online.client.sendSit(deskId);
+  online.client.sendSit(deskId, label);
   toast('Claiming the desk…');
   return true;
 }
@@ -137,21 +144,47 @@ function isWalkable(x, y) {
 }
 
 function buildNpcs() {
-  if (zone.id === 'sidebar') zone.props.find((prop) => prop.type === 'scoreboard').entries = readBillableBoard();
+  for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = boardEntries();
   if (zone.id === 'courtroom') zone.props.find((prop) => prop.type === 'judgebench').awake = judgeAwake();
   npcs = (zone.npcs || []).map((def) => {
     const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def, speed: def.speed || 3 });
     if (def.seated) actor.activity = 'sitting';
     if (def.facing) actor.facing = def.facing;
-    return { def, actor, wander: def.wander ? { nextAt: 0 } : null };
+    return { def, actor, wander: def.wander ? { nextAt: 0 } : null, routine: def.routine ? { phase: 'seated', nextAt: now() + def.routine.firstAfterMs } : null };
   });
 }
 
 // Wandering NPCs (the apartment pet) stroll to a random free tile every few
 // seconds; everyone else stays put.
+// A routine NPC (Linda and her treadmill) leaves her chair on a timer, walks
+// to a spot, stays busy there for a while, then walks back and sits down.
+function updateRoutine(npc, dt, t) {
+  const { routine, actor, def } = npc, plan = def.routine;
+  actor.update(dt);
+  if (routine.phase === 'seated' && t >= routine.nextAt) {
+    const path = findPath(isWalkable, zone.w, zone.h, def.x, def.y, plan.via.x, plan.via.y);
+    if (!path || !path.length) { routine.nextAt = t + 10000; return; }
+    actor.activity = null;
+    routine.phase = 'going';
+    actor.setPath(path, () => {
+      actor.x = plan.spot.x; actor.y = plan.spot.y; actor.activity = plan.activity; actor.facing = 1;
+      routine.phase = 'busy'; routine.nextAt = now() + plan.forMs;
+    });
+  } else if (routine.phase === 'busy' && t >= routine.nextAt) {
+    const path = findPath(isWalkable, zone.w, zone.h, plan.via.x, plan.via.y, plan.back.x, plan.back.y);
+    actor.activity = null; actor.x = plan.via.x; actor.y = plan.via.y;
+    routine.phase = 'returning';
+    const sit = () => { actor.x = def.x; actor.y = def.y; actor.activity = 'sitting'; routine.phase = 'seated'; routine.nextAt = now() + plan.everyMs; };
+    if (path && path.length) actor.setPath(path, sit); else sit();
+  }
+}
+
+function boardEntries() { return online?.board?.length ? online.board : readBillableBoard(); }
+
 function updateNpcs(dt) {
   const t = now();
   for (const npc of npcs) {
+    if (npc.routine) { updateRoutine(npc, dt, t); continue; }
     if (!npc.wander || (npc.def.visible && !npc.def.visible())) continue;
     npc.actor.update(dt);
     if (npc.actor.walking || t < npc.wander.nextAt) continue;
@@ -392,9 +425,9 @@ function moveBy(dx, dy) {
 function updateQuickActions() {
   const mail = $('btn-mail');
   if (!mail) return;
-  const access = canAccessBarMail(state, !!claimedDesk);
+  const access = mailAccess();
   mail.disabled = !access;
-  mail.title = hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
+  mail.title = online && !mailWork() ? (access ? 'BarMail on your work phone: read only until you sit at an Associates’ Floor desk (B)' : 'Online, BarMail runs at the desks on the Associates’ Floor') : hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
   const room = $('room-action');
   room.classList.toggle('hidden', !['sidebar', 'courtroom'].includes(state.zone));
   room.textContent = state.zone === 'sidebar' ? 'The Sidebar · Table notes' : 'Talk to Derek Balam';
@@ -435,6 +468,13 @@ function runAction(action, prop = null) {
     case 'watch_tv': watchTV(); break;
     case 'whiskey': offerWhiskey(); break;
     case 'moneybags_safe': openMoneybagsSafe(); break;
+    case 'conflict_files': openConflictedFiles(); break;
+    case 'zen_garden': openZenGarden(); break;
+    case 'treadmill': toast('Linda’s walking treadmill. She would notice the settings changing.'); break;
+    case 'go_associates':
+      showDialogue({ name: 'Workstations', text: 'The online firm keeps its computers on the Associates’ Floor. Claim a desk there to open BarMail.',
+        choices: [{ label: 'Go to the Associates’ Floor', fn: () => enterZone('associates', { x: 16, y: 6 }) }, { label: 'Stay here' }] });
+      break;
     default: break;
   }
 }
@@ -645,15 +685,17 @@ let mailMode = 'inbox', mailFolder = 'all', writingTaskId = null, questionAnswer
 let lastMailFolder = 'all';
 
 function openEmail(folder = lastMailFolder, taskId = null) {
-  if (!canAccessBarMail(state, !!claimedDesk)) {
-    toast('BarMail is on your office computer. The Work Phone unlocks access everywhere.');
+  if (!mailAccess()) {
+    toast(online ? 'Online, BarMail runs at the desks on the Associates’ Floor. Claim one and sit down.' : 'BarMail is on your office computer. The Work Phone unlocks access everywhere.');
     return;
   }
+  if (taskId && !mailWork()) { toast(DESK_ONLY); return; }
   if (docReview.active) stopDocumentReview(false);
   desk.close(); desk.releaseWriting(); hideDialogue(); player?.stop();
   $('panel').classList.add('hidden');
   $('email').classList.remove('hidden');
-  $('email-appname').textContent = state.zone === 'associates' && claimedDesk ? `BarMail — Open Desk ${claimedDesk}`
+  $('email-appname').textContent = !mailWork() ? 'BarMail — Work Phone · read only'
+    : state.zone === 'associates' && claimedDesk ? `BarMail — Open Desk ${claimedDesk}`
     : hasUpgrade('work_phone') && state.zone !== 'office' ? 'BarMail — Work Phone' : 'BarMail — Office Computer';
   mailFolder = folder;
   if (folder !== 'writing' || !taskId) lastMailFolder = folder;
@@ -703,7 +745,8 @@ function renderInbox() {
 }
 
 function openScenario(id) {
-  if (!canAccessBarMail(state, !!claimedDesk)) return;
+  if (!mailAccess()) return;
+  if (!mailWork()) { toast(DESK_ONLY); return; }
   const scenario = practiceInbox(state,ALL_MAIL_SCENARIOS).unread.find((item) => item.id === id);
   if (!scenario) return;
   desk.releaseWriting();
@@ -927,7 +970,7 @@ function openPanel(title) {
   if (docReview.active) stopDocumentReview(false);
   player?.stop();
   hideDialogue();
-  $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel');
+  $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel');
   $('panel-title').textContent = title;
   $('panel-tabs').innerHTML = '';
   $('panel-body').innerHTML = '';
@@ -1504,8 +1547,21 @@ function deskById(id) { return deskProps().find((prop) => prop.deskId === id) ||
 function sitAtDesk(prop) {
   if (!prop || state.zone !== 'associates') return;
   if (prop.occupant && prop.deskId !== claimedDesk) { toast(`That desk is claimed by ${prop.occupant}.`); return; }
-  if (onlineSitRequest(prop.deskId)) return; // the room service answers with a desk message
-  seatAtDesk(prop);
+  if (claimedDesk === prop.deskId) { seatAtDesk(prop); return; }
+  // Claiming a desk starts with the name that goes on its brass plate.
+  const body = openPanel(`Claim open desk ${prop.deskId}`);
+  body.innerHTML = `<form id="desk-name-form" class="desk-name-form"><label for="desk-name">Name this desk</label>
+    <input id="desk-name" type="text" maxlength="24" autocomplete="off" placeholder="e.g. Appeals Corner" value="${escapeHtml(prefs.deskLabel)}">
+    <p>The name appears on the brass plate with yours while you work here${online ? ', and every attorney on the floor can read it' : ''}. Leave it blank to keep “Desk ${prop.deskId}”.</p>
+    <button type="submit" class="primary">Claim the desk</button></form>`;
+  $('desk-name').focus();
+  $('desk-name-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const label = setPref('deskLabel', sanitizeDeskLabel($('desk-name').value));
+    $('panel').classList.add('hidden');
+    if (onlineSitRequest(prop.deskId, label)) return; // the room service answers with a desk message
+    seatAtDesk(prop);
+  });
 }
 
 function seatAtDesk(prop) {
@@ -1516,6 +1572,7 @@ function seatAtDesk(prop) {
   player.stop();
   player.x = prop.seat.x; player.y = prop.seat.y; player.facing = 1; player.activity = 'sitting';
   claimedDesk = prop.deskId;
+  applyDeskOccupancy();
   updateQuickActions();
   showDialogue({ name: `Open desk ${prop.deskId}`, text: 'You settle in at an open desk on the Associates’ Floor. BarMail and the active files are within reach while you are seated.',
     choices: [{ label: 'Open BarMail', fn: () => openEmail() }, { label: 'Review documents', fn: startDocumentReview }, { label: 'Stand up', fn: stopWatchingTV }],
@@ -1527,6 +1584,7 @@ function releaseDesk() {
   const deskId = claimedDesk;
   claimedDesk = null;
   onlineStandRequest(deskId);
+  applyDeskOccupancy();
   updateQuickActions();
 }
 
@@ -1573,6 +1631,41 @@ function showMoneybagsAftermath() {
       + `${MONEYBAGS_ETHICS_DAMAGE} Ethics. Your Ethics maximum is permanently capped at 50. `
       + 'The first two upgrade purchases may pass unnoticed. '
       + 'A third will expose the missing client funds.',
+  });
+}
+
+// Jim's restricted cabinet: a screened matter. Looking is the violation.
+function openConflictedFiles() {
+  showDialogue({
+    name: 'File Cabinet — Restricted Matter',
+    text: 'A red tab on the top drawer reads “ETHICAL WALL — DO NOT OPEN.” You are conflicted out of this case. Should you look anyway?',
+    choices: [
+      { label: 'Look anyway', fn: () => {
+        act({ type: 'open_conflicted_file' }).then(() => {
+          sfx('disbar');
+          gameOver('You were screened from the matter and opened the file anyway. Knowingly breaching an ethical wall to read a conflicted client’s confidences is not a close call. '
+            + 'The Presiding Disciplinary Judge entered an order of immediate disbarment. Your license, your office, your gold, and your upgrades are forfeit.');
+        }).catch(() => {});
+      } },
+      { label: 'Leave the drawer shut' },
+    ],
+  });
+}
+
+function openZenGarden() {
+  const body = openPanel('Linda’s Zen Garden');
+  $('panel-inner').classList.add('zen-panel');
+  mountZenGarden(body, {
+    onRake: () => sfx('rake'),
+    onClose: () => $('panel').classList.add('hidden'),
+    onSettled: (pattern, say) => {
+      sfx('chime');
+      act({ type: 'zen_garden' }).then(({ result }) => {
+        say(result.healed ? `${pattern.name} is settled. You feel steadier: +${result.healed} Ethics.`
+          : result.waitMs ? `${pattern.name} is settled. The calm is its own reward for now; the garden restores Ethics again in ${Math.ceil(result.waitMs / 60000)} min.`
+          : `${pattern.name} is settled. Your Ethics is already full.`);
+      }).catch(() => say(`${pattern.name} is settled.`));
+    },
   });
 }
 
@@ -1837,7 +1930,7 @@ document.addEventListener('keydown', (event) => {
     moveBy(...moves[key]);
   } else if (key === 'j' && !overlayOpen()) {
     desk.open();
-  } else if (key === 'b' && canAccessBarMail(state, !!claimedDesk) && !overlayOpen()) {
+  } else if (key === 'b' && mailAccess() && !overlayOpen()) {
     openEmail();
   } else if (key === 'r' && !overlayOpen()) {
     openRecord();
@@ -1861,6 +1954,18 @@ document.addEventListener('keydown', (event) => {
 // ---------------------------------------------------------------------------
 // Title flow + attorney creator
 // ---------------------------------------------------------------------------
+// The title screen states the real question total and the packs behind it.
+function renderTitleFacts() {
+  const packs = PRACTICE_PACKS.filter((pack) => pack.sourceType);
+  const total = PRACTICE_PACKS.find((pack) => !pack.sourceType)?.count || 0;
+  $('title-count').textContent = total >= 200 ? `${total} questions and growing` : 'Nearly 200 questions and growing';
+  const names = { juris: 'LawScape originals', sqe: 'England & Wales' };
+  const order = ['ca', 'ny', 'canada', 'mpre', 'sqe', 'juris'];
+  $('title-jurisdictions').innerHTML = order.map((id) => packs.find((pack) => pack.id === id)).filter(Boolean)
+    .map((pack) => `<li title="${pack.count} questions">${escapeHtml(names[pack.id] || pack.label)}</li>`).join('');
+}
+renderTitleFacts();
+
 function refreshTitleButtons() {
   $('btn-continue').classList.toggle('hidden', !hasSave());
   $('btn-reset').classList.toggle('hidden', !hasSave());
@@ -2185,6 +2290,7 @@ function applyDeskOccupancy() {
   for (const prop of deskProps()) {
     const holder = online ? deskOccupant(online.room, prop.deskId) : null;
     prop.occupant = holder ? (holder.pid === online.room.me?.pid ? state.name : holder.name) : (claimedDesk === prop.deskId ? state.name : null);
+    prop.deskLabel = holder ? holder.label || '' : (claimedDesk === prop.deskId ? prefs.deskLabel : '');
   }
 }
 
@@ -2326,7 +2432,8 @@ window.LS = {
   get state() { return state; },
   get player() { return player; },
   get zone() { return zone; },
-  targetAt, isWalkable, renderer,
+  targetAt, isWalkable, renderer, enterZone, runAction,
+  get npcs() { return npcs; },
   currentDifficulty,
   billableStudyActive,
   formatBillableTime,

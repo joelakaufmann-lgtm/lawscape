@@ -3,25 +3,27 @@ import assert from 'node:assert/strict';
 import { ZONES } from '../js/world/zones.js';
 import { PROPS } from '../js/world/props.js';
 import { findPath } from '../js/engine/pathfind.js';
-import { canAccessBarMail } from '../js/data/mail.js';
+import { canAccessBarMail, canWorkBarMail } from '../js/data/mail.js';
 import { freshState } from '../js/state.js';
 
 const zone = ZONES.associates;
 const walk = (x, y) => x > 0 && y > 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x'
   && !zone.props.some((prop) => { const def = PROPS[prop.type]; return def.solid && x >= prop.x && x < prop.x + def.w && y >= prop.y && y < prop.y + def.h; });
 
-test('the Associates’ Floor has eight uniquely named open desks with free seats in front of them', () => {
+test('the Associates’ Floor has eight uniquely named open desks, each with a chair behind it', () => {
   const desks = zone.props.filter((prop) => prop.type === 'opendesk');
   assert.equal(desks.length, 8);
   assert.equal(new Set(desks.map((d) => d.deskId)).size, 8);
   for (const desk of desks) {
-    assert.equal(desk.seat.y, desk.y + 1); assert.equal(desk.seat.x, desk.x);
-    assert.ok(walk(desk.seat.x, desk.seat.y), `${desk.deskId} seat must be walkable`);
+    assert.equal(desk.seat.y, desk.y - 1); assert.equal(desk.seat.x, desk.x);
+    assert.equal(desk.screen, 'n', 'the monitor faces the seated attorney');
+    assert.ok(zone.props.some((prop) => prop.type === 'officechair' && prop.x === desk.seat.x && prop.y === desk.seat.y), `${desk.deskId} has a chair on its seat tile`);
     assert.equal(desk.occupant, null);
     assert.equal(desk.interact.action, 'desk_sit');
     assert.match(desk.interact.label(desk), /Sit down/);
     assert.match(desk.interact.label({ ...desk, occupant: 'Pat' }), /Pat/);
-    assert.ok(findPath(walk, zone.w, zone.h, zone.spawn.x, zone.spawn.y, desk.seat.x, desk.seat.y), `${desk.deskId} reachable`);
+    assert.match(desk.interact.label({ ...desk, occupant: 'Pat', deskLabel: 'Appeals Corner' }), /Appeals Corner — Pat/);
+    assert.ok(findPath(walk, zone.w, zone.h, zone.spawn.x, zone.spawn.y, desk.x, desk.y + 1), `${desk.deskId} reachable from the aisle`);
   }
 });
 
@@ -44,4 +46,18 @@ test('BarMail opens at a claimed open desk but nowhere else on the floor without
   assert.equal(canAccessBarMail(player, true), true);
   assert.equal(canAccessBarMail({ ...player, zone: 'sidebar' }, true), false);
   assert.equal(canAccessBarMail({ ...player, upgrades: ['work_phone'] }), true);
+});
+
+test('online, the main office has no computer: work needs a claimed desk and the phone is read-only', () => {
+  const player = { ...freshState(), zone: 'office' };
+  assert.equal(canAccessBarMail(player, false, false), true, 'solo keeps the office computer');
+  assert.equal(canAccessBarMail(player, false, true), false);
+  assert.equal(canWorkBarMail(player, false, true), false);
+  const phone = { ...player, upgrades: ['work_phone'] };
+  assert.equal(canAccessBarMail(phone, false, true), true, 'the phone still shows the inbox');
+  assert.equal(canWorkBarMail(phone, false, true), false, 'but cannot answer or write');
+  assert.equal(canWorkBarMail({ ...player, zone: 'associates' }, true, true), true);
+  assert.equal(canWorkBarMail(phone, false, false), true, 'solo phone is unchanged');
+  const computer = ZONES.office.props.find((prop) => prop.type === 'desk');
+  assert.equal(typeof computer.visible, 'function'); assert.equal(computer.visible(), true, 'visible in solo mode');
 });

@@ -41,6 +41,7 @@ export const LIMITS = {
   burst: 40,
   tilesPerSecond: 5,
   labelChars: 40,
+  deskLabelChars: 24,
   nameChars: 40,
   roomCapacity: 10,
   idleMs: 120_000,
@@ -56,6 +57,11 @@ export function sanitizeName(value) {
 export function clampLabel(value) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > LIMITS.labelChars ? `${text.slice(0, LIMITS.labelChars - 1)}…` : text;
+}
+
+// The name an attorney gives their desk when claiming it: one short line.
+export function sanitizeDeskLabel(raw) {
+  return String(raw ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.deskLabelChars);
 }
 
 // Desk seats on the Associates' Floor, keyed by desk id.
@@ -96,7 +102,7 @@ export function validateClientMessage(raw) {
     }
     case 'sit': {
       if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
-      return { ok: true, msg: { t: 'sit', seq, desk: raw.desk } };
+      return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
     }
     case 'stand':
     case 'resync':

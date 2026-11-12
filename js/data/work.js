@@ -69,3 +69,8 @@ export function formatBillableTime(milliseconds = 0) {
   const seconds = totalSeconds % 60;
   return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
+
+// Linda Firestone's tabletop zen garden: a settled pattern restores a little
+// Ethics, at most once per cooldown.
+export const ZEN_ETHICS_RESTORE = 3;
+export const ZEN_COOLDOWN_MS = 5 * 60 * 1000;

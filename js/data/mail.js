@@ -5,10 +5,19 @@ import { CANADA_SCENARIOS } from './canada.js';
 export const ALL_MAIL_SCENARIOS = [...SCENARIOS, ...CANADA_SCENARIOS];
 
 // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
-// on the Associates' Floor once the player has claimed one.
-export function canAccessBarMail(player, seatedAtDesk = false) {
-  return player.zone === 'office' || player.upgrades.includes('work_phone')
-    || (player.zone === 'associates' && seatedAtDesk);
+// on the Associates' Floor once the player has claimed one. In the online firm
+// the main office has no computer: the inbox opens at a claimed desk, and the
+// Work Phone shows it read-only.
+export function canAccessBarMail(player, seatedAtDesk = false, online = false) {
+  const atDesk = player.zone === 'associates' && seatedAtDesk;
+  if (online) return atDesk || player.upgrades.includes('work_phone');
+  return player.zone === 'office' || player.upgrades.includes('work_phone') || atDesk;
+}
+// Answering questions, writing and opening chambers mail: online, only a
+// claimed Associates' Floor desk will do.
+export function canWorkBarMail(player, seatedAtDesk = false, online = false) {
+  if (online) return player.zone === 'associates' && seatedAtDesk;
+  return canAccessBarMail(player, seatedAtDesk, false);
 }
 export function scenarioMatchesPack(scenario, pack) {
   if (pack === 'canada') return scenario.sourceType === 'canada-style';

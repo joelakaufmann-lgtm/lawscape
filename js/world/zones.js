@@ -10,7 +10,11 @@
 // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
 // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-import { hasUpgrade, state } from '../state.js';
+import { hasUpgrade, state, persistenceMode } from '../state.js';
+
+// The online firm has no computer in the main office: attorneys work from
+// the Associates' Floor.
+const onlineFirm = () => persistenceMode() === 'server';
 
 const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
@@ -27,11 +31,13 @@ export const ZONES = {
       return 'w';
     },
     props: [
-      { type: 'desk', x: 6, y: 1,
+      { type: 'desk', x: 6, y: 1, visible: () => !onlineFirm(),
         tier: () => (hasUpgrade('subscription') ? 1 : 0),
         monitors: () => (hasUpgrade('monitor') ? 2 : 1),
         phone: () => hasUpgrade('work_phone'),
         interact: { label: 'Your Computer — BarMail', action: 'email' } },
+      { type: 'floorsign', x: 6, y: 1, text: 'WORKSTATIONS', visible: onlineFirm,
+        interact: { label: 'Workstations are on the Associates’ Floor', action: 'go_associates' } },
       { type: 'caseboard', x: 2, y: 1,
         interact: { label: 'Case Board — Your Record', action: 'record' } },
       { type: 'bookshelf', x: 10, y: 1, full: () => hasUpgrade('subscription'),
@@ -50,7 +56,7 @@ export const ZONES = {
         interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso' } },
       { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
       { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
-      { type: 'fridge', x: 12, y: 3, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
+      { type: 'fridge', x: 1, y: 1, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
         interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
     ],
     portals: [
@@ -95,6 +101,8 @@ export const ZONES = {
         interact: { label: 'Mr. Hardsell’s Safe — Client Gold', action: 'moneybags_safe' } },
       { type: 'barcart', x: 8, y: 1,
         interact: { label: 'Bar Cart — Decanter and Glass', action: 'whiskey' } },
+      { type: 'filecabinet', x: 1, y: 3,
+        interact: { label: 'File Cabinet — Restricted Matter', action: 'conflict_files' } },
     ],
     portals: [
       { x: 5, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 2 } },
@@ -125,6 +133,10 @@ export const ZONES = {
       { type: 'officechair', x: 4, y: 2 },
       { type: 'bookshelf', x: 7, y: 1, full: true, label: 'CASE REPORTS' },
       { type: 'plant', x: 1, y: 5 },
+      { type: 'zengarden', x: 1, y: 3,
+        interact: { label: 'Zen Garden — Rake the Sand', action: 'zen_garden' } },
+      { type: 'treadmill', x: 7, y: 4,
+        interact: { label: 'Walking Treadmill — Linda’s', action: 'treadmill' } },
     ],
     portals: [
       { x: 4, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 5 } },
@@ -132,7 +144,9 @@ export const ZONES = {
     npcs: [
       { id: 'linda', name: 'Linda Firestone, Partner', x: 4, y: 2, seated: true,
         look: { suit: '#6e2436', gender: 'female', skin: 1, hair: 2, hairStyle: 1, eye: 1 },
-        icon: 'dot', talk: 'linda' },
+        icon: 'dot', talk: 'linda',
+        // Every so often Linda leaves her chair for a spell on the walking treadmill.
+        routine: { firstAfterMs: 25000, everyMs: 95000, forMs: 32000, via: { x: 6, y: 5 }, spot: { x: 7, y: 5 }, back: { x: 5, y: 2 }, activity: 'treadmill' } },
     ],
   },
 
@@ -249,9 +263,13 @@ export const ZONES = {
     props: [
       ...[['A1', 2, 3], ['A2', 6, 3], ['A3', 10, 3], ['A4', 14, 3], ['B1', 2, 8], ['B2', 6, 8], ['B3', 10, 8], ['B4', 14, 8]]
         .map(([deskId, x, y]) => ({
-          type: 'opendesk', x, y, deskId, seat: { x, y: y + 1 }, occupant: null, monitors: () => 1,
-          interact: { label: (prop) => prop.occupant ? `Open desk ${deskId} — ${prop.occupant}` : `Open desk ${deskId} — Sit down`, action: 'desk_sit' },
+          type: 'opendesk', x, y, deskId, seat: { x, y: y - 1 }, screen: 'n', occupant: null, deskLabel: '', monitors: () => 1,
+          interact: { label: (prop) => prop.occupant ? `${prop.deskLabel || `Open desk ${deskId}`} — ${prop.occupant}` : `Open desk ${deskId} — Sit down`, action: 'desk_sit' },
         })),
+      // One chair per desk, on the seat tile behind it.
+      ...[[2, 2], [6, 2], [10, 2], [14, 2], [2, 7], [6, 7], [10, 7], [14, 7]].map(([x, y]) => ({ type: 'officechair', x, y })),
+      { type: 'scoreboard', x: 12, y: 1, title: 'FIRM BOARD',
+        interact: { label: 'Billable Hours — Firm High Scores', action: 'high_scores' } },
       { type: 'bookshelf', x: 16, y: 1, full: () => true, label: 'FIRM LIBRARY',
         interact: { label: 'Firm Library — Rule Library', action: 'rules' } },
       { type: 'noticeboard', x: 4, y: 0 },

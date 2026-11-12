@@ -14,7 +14,7 @@ function connect(room, n, now = T0, extra = {}) {
   return { cid, fx };
 }
 
-function joined(room, n, zone = 'associates', x = 9, y = 11, now = T0) {
+function joined(room, n, zone = 'associates', x = 10, y = 9, now = T0) {
   const { cid } = connect(room, n, now);
   const fx = onMessage(room, cid, msg('join', { zone, x, y }), now);
   return { cid, fx };
@@ -61,7 +61,8 @@ test('walkability skips per-player upgrade props and blocks solid shared furnitu
   assert.equal(walkable('associates', 0, 5), false, 'wall rim');
   assert.equal(walkable('associates', 18, 5), false, 'out of bounds');
   assert.equal(walkable('office', 9, 8), true, 'second paralegal desk is a per-player upgrade');
-  assert.equal(walkable('office', 6, 1), false, 'the office desk is shared furniture');
+  assert.equal(walkable('office', 6, 1), true, 'the office computer exists only in solo play');
+  assert.equal(walkable('office', 2, 1), false, 'the case board is shared furniture');
   assert.equal(walkable('street', 4, 2), true, 'street spawn');
   assert.equal(walkable('street', 0, 2), false, 'tree at the west end');
   assert.equal(walkable('street', 1, 0), true, 'no wall rim outdoors');
@@ -70,7 +71,7 @@ test('walkability skips per-player upgrade props and blocks solid shared furnitu
 
 test('move: good path is accepted and broadcast to everyone but the sender', () => {
   const room = createRoom();
-  const a = joined(room, 1);
+  const a = joined(room, 1, 'associates', 9, 11);
   const b = joined(room, 2);
   const fx = onMessage(room, a.cid, msg('move', { path: [[9, 10], [9, 9], [9, 8]] }), T0 + 10);
   assert.equal(fx.unicast.length, 0);
@@ -89,7 +90,7 @@ test('move: good path is accepted and broadcast to everyone but the sender', () 
 
 test('move: non-adjacent steps, teleports, and paths through solid props are refused', () => {
   const room = createRoom();
-  const { cid } = joined(room, 1);
+  const { cid } = joined(room, 1, 'associates', 9, 11);
   const strip = (conn) => JSON.stringify({ ...conn, lastAt: 0, bucket: null });
   const before = strip(room.conns.get(cid));
   let fx = onMessage(room, cid, msg('move', { path: [[9, 10], [9, 8]] }), T0);
@@ -130,15 +131,15 @@ test('validatePath exposes the raw rule', () => {
 test('sit/stand: claims are acked to everyone, taken desks refused, desks released on zone change and leave', () => {
   const room = createRoom();
   const a = joined(room, 1);
-  const b = joined(room, 2, 'associates', 11, 11);
+  const b = joined(room, 2, 'associates', 11, 9);
   const seat = deskSeats().B3;
   let fx = onMessage(room, a.cid, msg('sit', { desk: 'B3' }), T0);
   assert.equal(fx.broadcast.length, 1);
-  assert.deepEqual({ ...fx.broadcast[0].msg, seq: 0 }, { v: 1, t: 'desk', deskId: 'B3', pid: 'p1', name: 'Player 1', seq: 0 });
+  assert.deepEqual({ ...fx.broadcast[0].msg, seq: 0 }, { v: 1, t: 'desk', deskId: 'B3', pid: 'p1', name: 'Player 1', label: '', seq: 0 });
   assert.equal(fx.broadcast[0].except, undefined, 'the sender receives the desk ack');
   const conn = room.conns.get(a.cid);
   assert.deepEqual([conn.x, conn.y, conn.activity, conn.desk], [seat.x, seat.y, 'sitting', 'B3']);
-  assert.deepEqual(snapshotFor(room, b.cid).desks, { B3: { pid: 'p1', name: 'Player 1', since: T0 } });
+  assert.deepEqual(snapshotFor(room, b.cid).desks, { B3: { pid: 'p1', name: 'Player 1', since: T0, label: '' } });
 
   fx = onMessage(room, b.cid, msg('sit', { desk: 'B3' }), T0);
   assert.equal(fx.unicast[0].msg.code, 'desk_taken');

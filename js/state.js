@@ -75,6 +75,7 @@ export function freshState() {
     drunkPenaltyFor: 0,    // slowUntil value of the drinking episode already charged at work
     lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
     lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
+    lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
     missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
     pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
     upgrades: [],
@@ -165,7 +166,7 @@ export function normalizeSave(data) {
   if (!Array.isArray(next.upgrades)) next.upgrades = [];
   const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
   next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
-  for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt']) {
+  for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
     if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
   }
   if (!next.packCorrect || typeof next.packCorrect !== 'object' || Array.isArray(next.packCorrect)) next.packCorrect = {};

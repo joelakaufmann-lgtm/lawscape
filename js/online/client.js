@@ -195,7 +195,7 @@ export function createPresenceClient({ onMessage = null, onState = null } = {}) 
     sendJoin: (zone, x, y) => send('join', { zone, x, y }),
     sendZone: (zone, x, y) => send('zone', { zone, x, y }),
     sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
-    sendSit: (desk) => send('sit', { desk }),
+    sendSit: (desk, label = '') => send('sit', { desk, label }),
     sendStand: () => send('stand'),
     sendStatus: (next) => { if (sameStatus(next, lastStatus)) return false; lastStatus = next; return send('status', next); },
     sendLook: (appearance, equipped) => send('look', { appearance, equipped }),
