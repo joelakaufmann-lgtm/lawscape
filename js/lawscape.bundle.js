@@ -14,6 +14,8 @@
 
     const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed } = require("js/state.js");
     const { now } = require("js/clock.js");
+    const { prefs, setPref, ZOOM_MIN, ZOOM_MAX } = require("js/prefs.js");
+    const { unlockAudio, setMusicZone, applyAudioPrefs, sfx } = require("js/audio/music.js");
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
     const { tipPool, docReviewActive } = require("js/economy.js");
     const { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes } = require("js/online/client.js");
@@ -56,6 +58,7 @@
     // ---------------------------------------------------------------------------
     const canvas = $('world');
     const renderer = new WorldRenderer(canvas);
+    renderer.setZoom(prefs.zoom);
 
     let zone = null;
     let player = null;
@@ -171,6 +174,8 @@
       buildNpcs();
       applyDeskOccupancy();
       setZoneName(zone.name);
+      setMusicZone(zone.id);
+      sfx('door');
       updateQuickActions();
       hover = null;
       hoverLabel(null);
@@ -247,6 +252,7 @@
 
     canvas.addEventListener('click', (e) => {
       if (!inGame || overlayOpen()) return;
+      if (performance.now() - pinch.endedAt < 350) return;
       if (docReview.active) {
         stopDocumentReview();
         toast('Document review stopped. Click again to move.');
@@ -277,6 +283,80 @@
       if (!path) { toast("You can't reach that."); return; }
       walkTo(path, run ? () => run() : null);
     });
+
+    // ---------------------------------------------------------------------------
+    // Zoom (wheel, +/- keys, HUD buttons, pinch) and sound controls
+    // ---------------------------------------------------------------------------
+    function setZoom(value) {
+      setPref('zoom', renderer.setZoom(value));
+      refreshZoomTools();
+    }
+    function refreshZoomTools() {
+      $('zoom-reset').textContent = `${Math.round(renderer.zoom * 100)}%`;
+      $('zoom-out').disabled = renderer.zoom <= ZOOM_MIN;
+      $('zoom-in').disabled = renderer.zoom >= ZOOM_MAX;
+      $('btn-mute').classList.toggle('muted', prefs.muted);
+      $('btn-mute').title = prefs.muted ? 'Sound is off (M)' : 'Sound is on (M)';
+    }
+    function toggleMute() {
+      setPref('muted', !prefs.muted);
+      unlockAudio();
+      applyAudioPrefs();
+      refreshZoomTools();
+      toast(prefs.muted ? 'Sound off.' : 'Sound on.');
+    }
+    canvas.addEventListener('wheel', (event) => {
+      if (!inGame || overlayOpen()) return;
+      event.preventDefault();
+      setZoom(renderer.zoom * Math.exp(-event.deltaY * 0.0015));
+    }, { passive: false });
+    $('zoom-in').addEventListener('click', () => setZoom(renderer.zoom + 0.2));
+    $('zoom-out').addEventListener('click', () => setZoom(renderer.zoom - 0.2));
+    $('zoom-reset').addEventListener('click', () => setZoom(1));
+    $('btn-mute').addEventListener('click', toggleMute);
+
+    // Two fingers on the canvas pinch the zoom; the tap that follows a pinch is
+    // swallowed so it does not also send the attorney walking.
+    const pinch = { points: new Map(), startDistance: 0, startZoom: 1, endedAt: 0 };
+    const pinchDistance = () => { const [a, b] = [...pinch.points.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'touch') return;
+      pinch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pinch.points.size === 2) { pinch.startDistance = pinchDistance(); pinch.startZoom = renderer.zoom; }
+    });
+    canvas.addEventListener('pointermove', (event) => {
+      if (!pinch.points.has(event.pointerId)) return;
+      pinch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pinch.points.size === 2 && pinch.startDistance > 0 && inGame && !overlayOpen()) setZoom(pinch.startZoom * pinchDistance() / pinch.startDistance);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+      canvas.addEventListener(type, (event) => {
+        if (pinch.points.size === 2) pinch.endedAt = performance.now();
+        pinch.points.delete(event.pointerId);
+      });
+    }
+
+    // Browsers hold audio until the first gesture; any click or key starts the score.
+    for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { unlockAudio(); }, { passive: true });
+
+    function openSettings() {
+      const body = openPanel('Settings');
+      const row = (id, label, value) => `<label class="settings-row" for="${id}"><span>${label}</span><input id="${id}" type="range" min="0" max="100" value="${Math.round(value * 100)}"><output>${Math.round(value * 100)}%</output></label>`;
+      body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-sfx', 'Sound effects', prefs.sfx)}
+        <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
+        <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
+        <p class="settings-note">The score is original and synthesized in your browser. These settings stay in this browser and are separate from your attorney, so a reset or a disbarment never changes them.</p>`;
+      const bind = (id, apply) => $(id).addEventListener('input', (event) => {
+        const value = Number(event.target.value) / 100;
+        apply(value);
+        event.target.nextElementSibling.textContent = `${Math.round(value * 100)}%`;
+      });
+      bind('set-music', (value) => { setPref('music', value); applyAudioPrefs(); });
+      bind('set-sfx', (value) => { setPref('sfx', value); applyAudioPrefs(); sfx('click'); });
+      bind('set-zoom', (value) => setZoom(value));
+      $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
+    }
+    $('btn-settings').addEventListener('click', openSettings);
 
     // Every local walk also tells the room where this attorney is heading.
     function walkTo(path, onArrive = null) {
@@ -1756,6 +1836,14 @@
         openHelp();
       } else if (key === 'o' && online && !overlayOpen()) {
         openRoster();
+      } else if ((key === '+' || key === '=') && !overlayOpen()) {
+        setZoom(renderer.zoom + 0.2);
+      } else if ((key === '-' || key === '_') && !overlayOpen()) {
+        setZoom(renderer.zoom - 0.2);
+      } else if (key === '0' && !overlayOpen()) {
+        setZoom(1);
+      } else if (key === 'm') {
+        toggleMute();
       }
     });
 
@@ -1868,8 +1956,10 @@
       }
       buildNpcs();
       setZoneName(zone.name);
+      setMusicZone(zone.id);
       updateQuickActions();
       updateHUD();
+      refreshZoomTools();
       $('hud').classList.remove('hidden');
       inGame = true;
       desk.tick();
@@ -2134,6 +2224,7 @@
     // Game loop
     // ---------------------------------------------------------------------------
     let lastT = performance.now();
+    let lastStepAt = 0;
     let rafId = 0, fallbackId = 0;
 
     // Schedule the next frame via rAF, with a timer fallback so the game keeps
@@ -2155,6 +2246,7 @@
         desk.tick();
         player.speed = PLAYER_BASE_SPEED * movementMultiplier(state, now());
         player.update(dt);
+        if (player.walking && frameNow - lastStepAt > 290) { lastStepAt = frameNow; sfx('step'); }
         updateNpcs(dt);
         updateDocumentReview(now());
         trackBillableStudy(dt);
@@ -2177,8 +2269,7 @@
       const ctx = renderer.ctx;
       const s = gridToScreen(clickFx.x, clickFx.y);
       const a = 1 - age / 500;
-      ctx.setTransform(renderer.dpr, 0, 0, renderer.dpr, 0, 0);
-      ctx.translate(renderer.cam.x, renderer.cam.y);
+      renderer.applyWorldTransform(ctx);
       ctx.strokeStyle = `rgba(255,222,0,${a})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -10691,14 +10782,37 @@
       shirts: ['#f3eee1', '#c8d8e6', '#d4c6d8', '#e2c9c1', '#d4d9d0', '#363b45'],
     };
 
-    // Lighten (amt > 0) or darken (amt < 0) a hex color. Used to fake 3-tone flat shading.
+    // Lighten (amt > 0) or darken (amt < 0) a hex color. Results are memoized:
+    // the lit-surface helpers call this several times per face, every frame.
+    const SHADES = new Map();
     function shade(hex, amt) {
-      const n = parseInt(hex.slice(1), 16);
+      const key = hex + amt;
+      let out = SHADES.get(key);
+      if (out) return out;
       const f = (v) => Math.max(0, Math.min(255, Math.round(v + amt * 255)));
-      const r = f((n >> 16) & 255), g = f((n >> 8) & 255), b = f(n & 255);
-      return `rgb(${r},${g},${b})`;
+      let r, g, b;
+      if (hex.charCodeAt(0) === 35) {
+        const n = parseInt(hex.slice(1, 7), 16);
+        r = f((n >> 16) & 255); g = f((n >> 8) & 255); b = f(n & 255);
+      } else {
+        // Already-shaded "rgb(r,g,b)" strings can be shaded again.
+        const parts = hex.match(/\d+/g) || [128, 128, 128];
+        r = f(+parts[0]); g = f(+parts[1]); b = f(+parts[2]);
+      }
+      out = `rgb(${r},${g},${b})`;
+      if (SHADES.size > 4000) SHADES.clear();
+      SHADES.set(key, out);
+      return out;
     }
-    Object.assign(exports, { PAL, shade });
+
+    // A two-stop linear gradient between two shades of one hex color.
+    function litGradient(ctx, x0, y0, x1, y1, hex, from, to) {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, shade(hex, from));
+      g.addColorStop(1, shade(hex, to));
+      return g;
+    }
+    Object.assign(exports, { PAL, shade, litGradient });
   },
   "js/canada.js": (exports, require) => {
     const { CANADA_PACK, CANADA_DIGEST } = require("js/data/canada.js");
@@ -10779,6 +10893,318 @@
 
     function clockOffset() { return offset; }
     Object.assign(exports, { now, setServerNow, clockOffset });
+  },
+  "js/prefs.js": (exports, require) => {
+    // Per-browser preferences: zoom, sound levels, the name on your desk plate.
+    // Kept apart from the character save so a reset, a disbarment or the online
+    // account never touches them.
+
+    const PREFS_KEY = 'lawscape_prefs_v1';
+    const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '' };
+
+    const ZOOM_MIN = 0.6;
+    const ZOOM_MAX = 2;
+
+    const clamp = (value, low, high, fallback) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : fallback;
+    };
+
+    function normalizePrefs(raw = {}) {
+      const source = raw && typeof raw === 'object' ? raw : {};
+      return {
+        zoom: clamp(source.zoom, ZOOM_MIN, ZOOM_MAX, DEFAULTS.zoom),
+        music: clamp(source.music, 0, 1, DEFAULTS.music),
+        sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
+        muted: !!source.muted,
+        deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
+      };
+    }
+
+    function read() {
+      try { return normalizePrefs(JSON.parse(globalThis.localStorage?.getItem(PREFS_KEY) || '{}')); }
+      catch { return normalizePrefs(); }
+    }
+
+    // One shared object: callers read fields directly and write through setPref.
+    const prefs = read();
+
+    function setPref(key, value) {
+      Object.assign(prefs, normalizePrefs({ ...prefs, [key]: value }));
+      try { globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode: keep the session value */ }
+      return prefs[key];
+    }
+    Object.assign(exports, { ZOOM_MIN, ZOOM_MAX, normalizePrefs, prefs, setPref });
+  },
+  "js/audio/music.js": (exports, require) => {
+    // Original score, synthesized in the browser. No audio files: every theme is
+    // a short chord chart plus a melody line, played by a small Web Audio band
+    // (pad, bass, lead, light percussion) through a shared echo.
+    //
+    // Browsers only allow sound after a user gesture, so nothing starts until
+    // unlockAudio() runs from a click or key press.
+
+    const { prefs } = require("js/prefs.js");
+
+    let ctx = null;
+    let musicBus = null, sfxBus = null, echo = null;
+    let timer = null;
+    let current = null;      // { id, theme, step, nextAt, gain }
+    let wanted = 'office';
+
+    const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
+
+    // Chords are MIDI note lists; `lead` holds one melody note (or 0 for a rest)
+    // per eighth note, eight to the bar, looping over the whole progression.
+    const THEMES = {
+      // Warm and unhurried: the firm's main floor.
+      office: {
+        bpm: 84, swing: 0, pad: 'triangle', leadWave: 'triangle', drums: 'soft',
+        chords: [[53, 57, 60, 64], [50, 53, 57, 60], [55, 58, 62, 65], [48, 52, 55, 58]],
+        lead: [72, 0, 69, 0, 65, 0, 69, 72, 74, 0, 72, 0, 69, 0, 0, 0, 70, 0, 67, 0, 65, 0, 62, 65, 67, 0, 64, 0, 60, 0, 0, 0],
+      },
+      // Corner offices: slower, darker wood, a little gravitas.
+      partner: {
+        bpm: 72, swing: 0, pad: 'sawtooth', leadWave: 'sine', drums: 'none',
+        chords: [[50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 59], [45, 49, 52, 55]],
+        lead: [69, 0, 0, 65, 0, 0, 62, 0, 65, 0, 0, 0, 0, 0, 0, 0, 67, 0, 0, 64, 0, 0, 60, 0, 61, 0, 0, 64, 0, 0, 0, 0],
+      },
+      // Associates' Floor: a steady study beat.
+      associates: {
+        bpm: 78, swing: 0.12, pad: 'triangle', leadWave: 'sine', drums: 'lofi',
+        chords: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]],
+        lead: [76, 0, 72, 0, 0, 69, 0, 0, 72, 0, 0, 0, 69, 0, 67, 0, 71, 0, 67, 0, 0, 64, 0, 0, 67, 0, 0, 0, 62, 0, 0, 0],
+      },
+      // Juris Avenue: old brass town meets neon — brisk, in a minor key.
+      street: {
+        bpm: 104, swing: 0, pad: 'sawtooth', leadWave: 'square', drums: 'drive',
+        chords: [[50, 53, 57, 60], [50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 58]],
+        lead: [74, 0, 0, 72, 0, 69, 0, 0, 65, 0, 69, 0, 72, 0, 0, 0, 74, 0, 0, 77, 0, 74, 0, 0, 72, 0, 67, 0, 69, 0, 0, 0],
+      },
+      // Courtroom: slow organ, room for the echo.
+      courtroom: {
+        bpm: 58, swing: 0, pad: 'square', leadWave: 'triangle', drums: 'none',
+        chords: [[45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59], [40, 47, 52, 56]],
+        lead: [0, 0, 69, 0, 0, 0, 72, 0, 0, 0, 69, 0, 65, 0, 0, 0, 0, 0, 67, 0, 0, 0, 71, 0, 0, 0, 68, 0, 64, 0, 0, 0],
+      },
+      // The Sidebar: after-hours swing with a walking bass.
+      sidebar: {
+        bpm: 112, swing: 0.3, pad: 'triangle', leadWave: 'triangle', drums: 'swing', walk: true,
+        chords: [[50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59], [45, 49, 52, 55]],
+        lead: [0, 72, 0, 74, 77, 0, 74, 0, 71, 0, 0, 67, 0, 71, 74, 0, 0, 72, 0, 67, 64, 0, 67, 0, 69, 0, 0, 64, 0, 61, 0, 0],
+      },
+      // Home: a music-box lullaby.
+      apartment: {
+        bpm: 70, swing: 0, pad: 'sine', leadWave: 'sine', drums: 'none', high: true,
+        chords: [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]],
+        lead: [76, 0, 79, 0, 76, 0, 72, 0, 76, 0, 72, 0, 69, 0, 0, 0, 77, 0, 72, 0, 69, 0, 72, 0, 74, 0, 71, 0, 67, 0, 0, 0],
+      },
+    };
+
+    const ZONE_THEMES = {
+      office: 'office', conference_room: 'office',
+      corner_office: 'partner', linda_office: 'partner',
+      associates: 'associates', street: 'street', courtroom: 'courtroom', sidebar: 'sidebar',
+      apartment: 'apartment', lobby: 'apartment', hallway: 'apartment',
+    };
+
+    function levels() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      musicBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.music * 0.5, t, 0.08);
+      sfxBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.sfx * 0.8, t, 0.03);
+    }
+
+    // Call after changing prefs.music / prefs.sfx / prefs.muted.
+    function applyAudioPrefs() { levels(); }
+
+    function audioContext() { return ctx; }
+    function sfxOutput() { return sfxBus; }
+
+    // Start (or resume) the audio engine. Safe to call on every gesture.
+    function unlockAudio() {
+      const AudioCtor = globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (!AudioCtor) return false;
+      if (!ctx) {
+        ctx = new AudioCtor();
+        const out = ctx.createDynamicsCompressor();
+        out.connect(ctx.destination);
+        musicBus = ctx.createGain(); musicBus.gain.value = 0; musicBus.connect(out);
+        sfxBus = ctx.createGain(); sfxBus.gain.value = 0; sfxBus.connect(out);
+        // A soft two-tap echo stands in for a room.
+        echo = ctx.createGain(); echo.gain.value = 0.28;
+        const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
+        const feedback = ctx.createGain(); feedback.gain.value = 0.34;
+        const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
+        echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(musicBus);
+        levels();
+        timer = setInterval(schedule, 60);
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return true;
+    }
+
+    // Pick the theme for a zone; the change crossfades on the next scheduler tick.
+    function setMusicZone(zoneId) {
+      wanted = ZONE_THEMES[zoneId] || 'office';
+    }
+
+    function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0.2, cutoff = 0, detune = 0 } = {}) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = wave; osc.frequency.value = freq; osc.detune.value = detune;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(level, at + attack);
+      gain.gain.setValueAtTime(level, at + Math.max(attack, length - release * 0.5));
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + length + release);
+      let node = osc;
+      if (cutoff) {
+        const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = cutoff;
+        osc.connect(filter); node = filter;
+      }
+      node.connect(gain); gain.connect(dest);
+      osc.start(at); osc.stop(at + length + release + 0.05);
+    }
+
+    let noiseBuffer = null;
+    function noise(at, length, level, dest, highpass = 6000) {
+      if (!noiseBuffer) {
+        noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource(); src.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = highpass;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(level, at);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+      src.connect(filter); filter.connect(gain); gain.connect(dest);
+      src.start(at); src.stop(at + length + 0.02);
+    }
+
+    function kick(at, level, dest) {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.setValueAtTime(120, at); osc.frequency.exponentialRampToValueAtTime(42, at + 0.14);
+      gain.gain.setValueAtTime(level, at); gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+      osc.connect(gain); gain.connect(dest); osc.start(at); osc.stop(at + 0.25);
+    }
+
+    // One eighth-note step of a theme.
+    function playStep(track, step, at) {
+      const { theme, gain } = track;
+      const eighth = 30 / theme.bpm;
+      const bars = theme.chords.length;
+      const bar = Math.floor(step / 8) % bars, beat = step % 8;
+      const chord = theme.chords[bar];
+      const when = at + (beat % 2 ? theme.swing * eighth : 0);
+      const lift = theme.high ? 12 : 0;
+
+      if (beat === 0) {
+        chord.forEach((note, i) => {
+          voice(theme.pad, midi(note + lift), when, eighth * 7.4, 0.05, gain, { attack: 0.5, release: 0.9, cutoff: 1400, detune: i % 2 ? 6 : -6 });
+        });
+        voice(theme.pad, midi(chord[0] + lift), when, eighth * 7.4, 0.02, echo, { attack: 0.6, release: 1, cutoff: 900 });
+      }
+      // Bass: roots on the strong beats, or a walking line through the chord.
+      if (theme.walk) {
+        if (beat % 2 === 0) {
+          const walk = [chord[0], chord[1], chord[2], chord[1] + 1][beat / 2] - 12;
+          voice('triangle', midi(walk), when, eighth * 1.6, 0.16, gain, { attack: 0.01, release: 0.12, cutoff: 700 });
+        }
+      } else if (beat === 0 || beat === 5) {
+        voice('triangle', midi(chord[0] - 12), when, eighth * (beat ? 2.4 : 4), 0.15, gain, { attack: 0.02, release: 0.25, cutoff: 600 });
+      }
+      const note = theme.lead[step % theme.lead.length];
+      if (note) {
+        voice(theme.leadWave, midi(note + lift), when, eighth * 1.5, theme.leadWave === 'square' ? 0.035 : 0.075, gain, { attack: 0.015, release: 0.3, cutoff: 3200 });
+        voice(theme.leadWave, midi(note + lift), when, eighth * 1.2, 0.03, echo, { attack: 0.02, release: 0.3, cutoff: 2400 });
+      }
+      switch (theme.drums) {
+        case 'soft': if (beat % 4 === 2) noise(when, 0.05, 0.03, gain, 7000); break;
+        case 'lofi':
+          if (beat === 0 || beat === 5) kick(when, 0.3, gain);
+          if (beat === 2 || beat === 6) noise(when, 0.12, 0.09, gain, 2500);
+          noise(when, 0.03, 0.03, gain, 8000);
+          break;
+        case 'drive':
+          if (beat % 4 === 0) kick(when, 0.3, gain);
+          if (beat % 4 === 2) noise(when, 0.1, 0.07, gain, 3000);
+          if (beat % 2) noise(when, 0.03, 0.035, gain, 9000);
+          break;
+        case 'swing':
+          noise(when, beat % 2 ? 0.04 : 0.09, beat % 4 === 2 ? 0.07 : 0.04, gain, 6500);
+          if (beat === 0) kick(when, 0.16, gain);
+          break;
+        default: break;
+      }
+    }
+
+    function startTrack(id) {
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.6);
+      gain.connect(musicBus);
+      return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain };
+    }
+
+    function schedule() {
+      if (!ctx || ctx.state !== 'running') return;
+      if (!current || current.id !== wanted) {
+        if (current) {
+          const old = current.gain;
+          old.gain.cancelScheduledValues(ctx.currentTime);
+          old.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+          setTimeout(() => old.disconnect(), 4000);
+        }
+        current = startTrack(wanted);
+      }
+      // A background tab throttles timers; skip ahead instead of bunching notes.
+      if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
+      const eighth = 30 / current.theme.bpm;
+      while (current.nextAt < ctx.currentTime + 0.25) {
+        playStep(current, current.step, current.nextAt);
+        current.step += 1;
+        current.nextAt += eighth;
+      }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Sound effects: short synthesized cues on their own volume bus.
+    // ---------------------------------------------------------------------------
+    const lastPlayed = {};
+
+    function sfx(name) {
+      if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0) return;
+      const t = ctx.currentTime;
+      if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
+      lastPlayed[name] = t;
+      const out = sfxBus;
+      const tone = (wave, note, at, length, level, opts) => voice(wave, midi(note), t + at, length, level, out, opts);
+      switch (name) {
+        case 'step': noise(t, 0.05, 0.05, out, 1800); break;
+        case 'click': tone('square', 84, 0, 0.03, 0.05, { attack: 0.002, release: 0.03 }); break;
+        case 'door':
+          tone('triangle', 43, 0, 0.12, 0.3, { attack: 0.005, release: 0.2, cutoff: 500 });
+          noise(t + 0.02, 0.14, 0.08, out, 900);
+          break;
+        case 'mail': tone('sine', 81, 0, 0.12, 0.16); tone('sine', 88, 0.11, 0.22, 0.16); break;
+        case 'coin': tone('square', 88, 0, 0.05, 0.06); tone('square', 93, 0.06, 0.16, 0.06); break;
+        case 'good': tone('triangle', 72, 0, 0.1, 0.14); tone('triangle', 76, 0.09, 0.1, 0.14); tone('triangle', 79, 0.18, 0.3, 0.14); break;
+        case 'bad': tone('sawtooth', 50, 0, 0.18, 0.1, { cutoff: 700 }); tone('sawtooth', 46, 0.16, 0.36, 0.1, { cutoff: 600 }); break;
+        case 'gavel':
+          for (const at of [0, 0.22]) { voice('triangle', 150, t + at, 0.05, 0.4, out, { attack: 0.002, release: 0.12, cutoff: 900 }); noise(t + at, 0.05, 0.14, out, 1200); }
+          break;
+        case 'bell': tone('sine', 76, 0, 0.3, 0.2, { release: 0.6 }); tone('sine', 72, 0.34, 0.5, 0.2, { release: 0.9 }); break;
+        case 'chat': tone('sine', 86, 0, 0.05, 0.08, { attack: 0.004, release: 0.08 }); break;
+        case 'rake': noise(t, 0.22, 0.05, out, 3000); break;
+        case 'chime': tone('sine', 84, 0, 0.5, 0.12, { release: 1.2 }); tone('sine', 91, 0.02, 0.5, 0.06, { release: 1.2 }); break;
+        case 'disbar':
+          for (let i = 0; i < 4; i++) tone('sawtooth', 57 - i * 4, i * 0.24, 0.3, 0.12, { cutoff: 800 });
+          break;
+        default: break;
+      }
+    }
+    Object.assign(exports, { applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, sfx });
   },
   "js/progress.js": (exports, require) => {
     // Client-side progress dispatch.
@@ -13577,7 +14003,7 @@
     //   prop   — the zone's prop entry ({type, x, y, ...extras})
     //   t      — time in seconds, for subtle animation (water, glows)
 
-    const { PAL, shade } = require("js/engine/palette.js");
+    const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawSleepingJudge } = require("js/entities/robots.js");
 
     // Screen offset of a point (u, v) tiles away from the anchor tile center.
@@ -13591,15 +14017,29 @@
       const N = p(ox, oy, x, y), E = p(ox, oy, x + w, y);
       const S = p(ox, oy, x + w, y + h), W = p(ox, oy, x, y + h);
       const top = z + lift;
+      // Thin slabs and trims stay flat; anything with real height gets lit faces
+      // that fall off toward the floor, a bright top edge and a contact line.
+      const lit = z >= 9 && color.charCodeAt(0) === 35;
       // left face (W -> S)
-      ctx.fillStyle = shade(color, -0.1);
+      ctx.fillStyle = lit ? litGradient(ctx, 0, S.y - top, 0, S.y - lift, color, -0.04, -0.17) : shade(color, -0.1);
       quad(ctx, W.x, W.y - top, S.x, S.y - top, S.x, S.y - lift, W.x, W.y - lift);
       // right face (S -> E)
-      ctx.fillStyle = shade(color, -0.22);
+      ctx.fillStyle = lit ? litGradient(ctx, 0, S.y - top, 0, S.y - lift, color, -0.17, -0.3) : shade(color, -0.22);
       quad(ctx, S.x, S.y - top, E.x, E.y - top, E.x, E.y - lift, S.x, S.y - lift);
       // top face
-      ctx.fillStyle = shade(color, 0.08);
+      ctx.fillStyle = lit ? litGradient(ctx, N.x, N.y - top, S.x, S.y - top, color, 0.13, 0.05) : shade(color, 0.08);
       quad(ctx, N.x, N.y - top, E.x, E.y - top, S.x, S.y - top, W.x, W.y - top);
+      if (!lit) return;
+      ctx.lineWidth = 0.7;
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      ctx.beginPath(); ctx.moveTo(W.x, W.y - top); ctx.lineTo(S.x, S.y - top); ctx.lineTo(E.x, E.y - top); ctx.stroke();
+      ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+      ctx.beginPath(); ctx.moveTo(S.x, S.y - top + 0.6); ctx.lineTo(S.x, S.y - lift); ctx.stroke();
+      if (lift < 4) {
+        ctx.strokeStyle = 'rgba(8,8,14,0.3)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(W.x, W.y - lift); ctx.lineTo(S.x, S.y - lift); ctx.lineTo(E.x, E.y - lift); ctx.stroke();
+      }
     }
 
     function quad(ctx, x1, y1, x2, y2, x3, y3, x4, y4) {
@@ -13615,12 +14055,19 @@
       ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, Math.PI * 2); ctx.fill();
     }
 
+    // Soft contact shadow: a dark core under the object fading to nothing.
     function shadow(ctx, ox, oy, w = 1, h = 1) {
-      ctx.fillStyle = 'rgba(20,20,28,0.25)';
-      ctx.beginPath();
-      const c = p(ox, oy, (w - 1) / 2 + 0.5 - 0.5, (h - 1) / 2 + 0.5 - 0.5);
-      ctx.ellipse(c.x, c.y, w * 26, h * 13, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const c = p(ox, oy, (w - 1) / 2, (h - 1) / 2);
+      ctx.save();
+      ctx.translate(c.x + 3, c.y + 2);
+      ctx.scale(w * 30, h * 15);
+      const g = ctx.createRadialGradient(0, 0, 0.25, 0, 0, 1);
+      g.addColorStop(0, 'rgba(10,10,18,0.34)');
+      g.addColorStop(0.7, 'rgba(10,10,18,0.12)');
+      g.addColorStop(1, 'rgba(10,10,18,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
 
     // Books along a shelf face for bookshelves / library stacks.
@@ -13671,7 +14118,9 @@
       for(let i=0;i<steps;i++){ctx.fillStyle=shade(top,(i/(steps-1))*(bottom-0));ctx.fillRect(x,y+h*i/steps,w,h/steps+.3);}
     }
     function glow(ctx,x,y,r,rgb,alpha) {
-      for(const k of [1,.7,.45]){ctx.fillStyle=`rgba(${rgb},${alpha*(1.15-k)})`;ctx.beginPath();ctx.arc(x,y,r*k,0,Math.PI*2);ctx.fill();}
+      const g=ctx.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,`rgba(${rgb},${Math.min(1,alpha*1.5)})`);g.addColorStop(.45,`rgba(${rgb},${alpha*.5})`);g.addColorStop(1,`rgba(${rgb},0)`);
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
     }
     function bottle(ctx,x,base,color,tall=12) {
       ctx.fillStyle=shade(color,-.15);ctx.fillRect(x,base-tall,4,tall);
@@ -14732,7 +15181,7 @@
     // pass of props + actors (painter's algorithm). Also owns the camera.
 
     const { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } = require("js/engine/iso.js");
-    const { PAL, shade } = require("js/engine/palette.js");
+    const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { PROPS, shadow } = require("js/world/props.js");
 
     const TILE_COLORS = {
@@ -14778,6 +15227,10 @@
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
         this.cam = { x: 0, y: 0 };
+        this.zoom = 1;
+        this.focus = null;      // smoothed world point the camera looks at
+        this.focusZone = null;
+        this.lastT = 0;
         this.resize();
         window.addEventListener('resize', () => this.resize());
       }
@@ -14789,23 +15242,50 @@
         this.dpr = dpr;
       }
 
-      // Mouse (CSS px) -> fractional grid coords, using the current camera.
-      screenToWorld(mx, my) {
-        return screenToGrid(mx - this.cam.x, my - this.cam.y);
+      setZoom(value) {
+        this.zoom = Math.max(0.6, Math.min(2, Math.round(value * 100) / 100));
+        return this.zoom;
       }
 
-      render(zone, player, npcs, hover, t, remotes = []) {
+      // World space -> device pixels: screen = (world + cam) * zoom.
+      applyWorldTransform(ctx = this.ctx) {
+        const k = this.dpr * this.zoom;
+        ctx.setTransform(k, 0, 0, k, this.cam.x * k, this.cam.y * k);
+      }
+
+      // Mouse (CSS px) -> fractional grid coords, using the current camera.
+      screenToWorld(mx, my) {
+        return screenToGrid(mx / this.zoom - this.cam.x, my / this.zoom - this.cam.y);
+      }
+
+      // Grid coords -> CSS px on the canvas (for DOM overlays such as speech bubbles).
+      worldToScreen(gx, gy) {
+        const s = gridToScreen(gx, gy);
+        return { x: (s.x + this.cam.x) * this.zoom, y: (s.y + this.cam.y) * this.zoom };
+      }
+
+      render(zone, player, npcs, hover, t, remotes = [], extras = []) {
         const { ctx } = this;
         const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+        if (this.canvas.width !== Math.round(w * (window.devicePixelRatio || 1))) this.resize();
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        ctx.fillStyle = zone.outdoor ? '#2a3441' : '#17141c';
-        ctx.fillRect(0, 0, w, h);
+        this.drawBackdrop(zone, w, h, t);
 
-        // camera follows the player, offset a bit upward so UI has room
+        // The camera eases toward the player and snaps on a zone change.
         const pp = gridToScreen(player.x, player.y);
-        this.cam.x = w / 2 - pp.x;
-        this.cam.y = h / 2 - pp.y + 40;
-        ctx.translate(this.cam.x, this.cam.y);
+        const dt = Math.min(0.1, Math.max(0, t - this.lastT));
+        this.lastT = t;
+        if (!this.focus || this.focusZone !== zone.id || Math.hypot(pp.x - this.focus.x, pp.y - this.focus.y) > 420) {
+          this.focus = { x: pp.x, y: pp.y };
+          this.focusZone = zone.id;
+        } else {
+          const k = 1 - Math.exp(-dt * 9);
+          this.focus.x += (pp.x - this.focus.x) * k;
+          this.focus.y += (pp.y - this.focus.y) * k;
+        }
+        this.cam.x = w / (2 * this.zoom) - this.focus.x;
+        this.cam.y = h / (2 * this.zoom) - this.focus.y + 40;
+        this.applyWorldTransform();
 
         // ---- distant skyline behind an outdoor zone ----
         if (zone.outdoor) this.drawSkyline(zone);
@@ -14824,6 +15304,9 @@
             this.drawFloorDetail(zone, ch, x, y, s, c);
           }
         }
+
+        this.drawFloorEdge(zone);
+        this.drawRoomLight(zone, t);
 
         // ---- portal glow tiles ----
         for (const portal of zone.portals) {
@@ -14888,6 +15371,7 @@
           drawables.push({ depth: actorDepth(zone, remote.actor), kind: 'remote', remote });
         }
         drawables.push({ depth: actorDepth(zone, player), kind: 'player' });
+        for (const extra of extras) drawables.push({ depth: extra.depth, kind: 'extra', extra });
 
         drawables.sort((a, b) => a.depth - b.depth);
 
@@ -14902,6 +15386,8 @@
             const s = gridToScreen(d.npc.actor.x, d.npc.actor.y);
             d.npc.actor.draw(ctx, s.x, s.y, t, false);
             this.drawIndicator(d.npc.def, s, t);
+          } else if (d.kind === 'extra') {
+            d.extra.draw(ctx, t);
           } else if (d.kind === 'remote') {
             const s = gridToScreen(d.remote.actor.x, d.remote.actor.y);
             d.remote.actor.draw(ctx, s.x, s.y, t, false);
@@ -14914,12 +15400,113 @@
         // Name tags last, so another attorney's name is never hidden behind furniture.
         for (const remote of remotes) this.drawNameTag(remote, gridToScreen(remote.actor.x, remote.actor.y));
 
+        // Screen-space finish: a soft vignette pulls the eye to the room.
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.78);
+        vg.addColorStop(0, 'rgba(6,8,14,0)');
+        vg.addColorStop(1, zone.outdoor ? 'rgba(6,8,14,0.42)' : 'rgba(6,8,14,0.5)');
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, w, h);
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       }
 
-      // Parchment tag above another player's head: display name plus status line.
-      drawNameTag(remote, s) {
+      // Behind the world: a dusk sky outdoors, a dim studio falloff indoors.
+      drawBackdrop(zone, w, h, t) {
         const { ctx } = this;
+        if (zone.outdoor) {
+          const sky = ctx.createLinearGradient(0, 0, 0, h);
+          sky.addColorStop(0, '#141c33');
+          sky.addColorStop(0.38, '#3a3f66');
+          sky.addColorStop(0.62, '#b0707a');
+          sky.addColorStop(0.8, '#e8a56f');
+          sky.addColorStop(1, '#2a3441');
+          ctx.fillStyle = sky;
+          ctx.fillRect(0, 0, w, h);
+          // A few fixed stars high in the sky.
+          for (let i = 0; i < 46; i++) {
+            const x = ((i * 197 + 61) % 1000) / 1000 * w, y = ((i * 89 + 17) % 300) / 1000 * h;
+            ctx.fillStyle = `rgba(255,244,214,${0.25 + 0.3 * Math.abs(Math.sin(t * 0.7 + i))})`;
+            ctx.fillRect(x, y, 1.2, 1.2);
+          }
+          return;
+        }
+        const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
+        g.addColorStop(0, '#2a2533');
+        g.addColorStop(1, '#0f0d14');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // The floor is a slab with thickness: its two camera-facing edges get a lit
+      // side, which makes each room read as a built set instead of a flat decal.
+      drawFloorEdge(zone) {
+        const { ctx } = this;
+        const depth = zone.outdoor ? 10 : 16;
+        const filled = (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x';
+        for (let y = 0; y < zone.h; y++) {
+          for (let x = 0; x < zone.w; x++) {
+            if (!filled(x, y)) continue;
+            const s = gridToScreen(x, y);
+            const S = { x: s.x, y: s.y + TILE_H / 2 }, E = { x: s.x + TILE_W / 2, y: s.y }, W = { x: s.x - TILE_W / 2, y: s.y };
+            const base = TILE_COLORS[zone.tile(x, y)] || PAL.stone;
+            if (!filled(x, y + 1)) {
+              ctx.fillStyle = litGradient(ctx, 0, W.y, 0, S.y + depth, base, -0.2, -0.42);
+              ctx.beginPath(); ctx.moveTo(W.x, W.y); ctx.lineTo(S.x, S.y); ctx.lineTo(S.x, S.y + depth); ctx.lineTo(W.x, W.y + depth); ctx.closePath(); ctx.fill();
+            }
+            if (!filled(x + 1, y)) {
+              ctx.fillStyle = litGradient(ctx, 0, E.y, 0, S.y + depth, base, -0.3, -0.5);
+              ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(E.x, E.y); ctx.lineTo(E.x, E.y + depth); ctx.lineTo(S.x, S.y + depth); ctx.closePath(); ctx.fill();
+            }
+          }
+        }
+      }
+
+      // Indoor light: darkness gathered where floor meets wall, a warm pool
+      // from the ceiling in the middle, and daylight spilling in below each window.
+      drawRoomLight(zone, t) {
+        if (zone.outdoor || !zone.walls) return;
+        const { ctx } = this;
+        const N = gridToScreen(0.5, 0.5), E = gridToScreen(zone.w - 0.5, 0.5);
+        const S = gridToScreen(zone.w - 0.5, zone.h - 0.5), W = gridToScreen(0.5, zone.h - 0.5);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(N.x, N.y - TILE_H / 2); ctx.lineTo(E.x + TILE_W / 2, E.y); ctx.lineTo(S.x, S.y + TILE_H / 2); ctx.lineTo(W.x - TILE_W / 2, W.y);
+        ctx.closePath(); ctx.clip();
+        // Tile space covering the whole room: 32 units per tile, origin at the back corner.
+        const o = gridToScreen(0.5, 0.5);
+        ctx.transform(1, 0.5, -1, 0.5, o.x, o.y - TILE_H / 2);
+        const fw = (zone.w - 1) * 32, fh = (zone.h - 1) * 32;
+        let g = ctx.createLinearGradient(0, 0, 0, 58);
+        g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, fw, 58);
+        g = ctx.createLinearGradient(0, 0, 58, 0);
+        g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 58, fh);
+        const cx = fw / 2, cy = fh / 2, r = Math.max(fw, fh) * 0.62;
+        g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        g.addColorStop(0, 'rgba(255,226,170,0.16)'); g.addColorStop(1, 'rgba(255,226,170,0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, fw, fh);
+        for (const prop of zone.props) {
+          if (prop.type !== 'wallwindow' || (prop.visible && !prop.visible())) continue;
+          // Windows sit on the back wall (y = 0); light falls forward and slightly east.
+          const x0 = (prop.x - 0.5) * 32 + 4;
+          g = ctx.createLinearGradient(0, 0, 0, 150);
+          g.addColorStop(0, 'rgba(255,238,200,0.3)'); g.addColorStop(1, 'rgba(255,238,200,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 26, 0); ctx.lineTo(x0 + 66, 150); ctx.lineTo(x0 + 22, 150); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Parchment tag above another player's head: display name plus status line.
+      drawNameTag(remote, at) {
+        const { ctx } = this;
+        // Tags keep one size on screen at every zoom level.
+        const k = 1 / this.zoom;
+        ctx.save();
+        ctx.translate(at.x, at.y - 92);
+        ctx.scale(k, k);
+        const s = { x: 0, y: 92 };
         const name = String(remote.name || 'Attorney');
         const label = String(remote.label || '');
         ctx.font = 'bold 11px Verdana, sans-serif';
@@ -14944,6 +15531,7 @@
           ctx.fillText(label, s.x, y + 25);
         }
         ctx.textAlign = 'start';
+        ctx.restore();
       }
 
       // A seeded row of dark towers along the back of the street so the empty
@@ -15036,7 +15624,8 @@
           ctx.lineTo(b.x, b.y - z0); ctx.lineTo(a.x, a.y - z0);
           ctx.closePath(); ctx.fill();
         };
-        const left = shade(d.color, -0.08), right = shade(d.color, -0.2);
+        const left = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.02, -0.14);
+        const right = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.14, -0.27);
         quad(W, S, 0, zc, left);
         quad(S, E, 0, zc, right);
         ctx.fillStyle = shade(d.color, 0.05);

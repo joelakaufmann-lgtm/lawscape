@@ -7,7 +7,7 @@
 //   prop   — the zone's prop entry ({type, x, y, ...extras})
 //   t      — time in seconds, for subtle animation (water, glows)
 
-import { PAL, shade } from '../engine/palette.js';
+import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawSleepingJudge } from '../entities/robots.js';
 
 // Screen offset of a point (u, v) tiles away from the anchor tile center.
@@ -21,15 +21,29 @@ export function box(ctx, ox, oy, x, y, w, h, z, color, lift = 0) {
   const N = p(ox, oy, x, y), E = p(ox, oy, x + w, y);
   const S = p(ox, oy, x + w, y + h), W = p(ox, oy, x, y + h);
   const top = z + lift;
+  // Thin slabs and trims stay flat; anything with real height gets lit faces
+  // that fall off toward the floor, a bright top edge and a contact line.
+  const lit = z >= 9 && color.charCodeAt(0) === 35;
   // left face (W -> S)
-  ctx.fillStyle = shade(color, -0.1);
+  ctx.fillStyle = lit ? litGradient(ctx, 0, S.y - top, 0, S.y - lift, color, -0.04, -0.17) : shade(color, -0.1);
   quad(ctx, W.x, W.y - top, S.x, S.y - top, S.x, S.y - lift, W.x, W.y - lift);
   // right face (S -> E)
-  ctx.fillStyle = shade(color, -0.22);
+  ctx.fillStyle = lit ? litGradient(ctx, 0, S.y - top, 0, S.y - lift, color, -0.17, -0.3) : shade(color, -0.22);
   quad(ctx, S.x, S.y - top, E.x, E.y - top, E.x, E.y - lift, S.x, S.y - lift);
   // top face
-  ctx.fillStyle = shade(color, 0.08);
+  ctx.fillStyle = lit ? litGradient(ctx, N.x, N.y - top, S.x, S.y - top, color, 0.13, 0.05) : shade(color, 0.08);
   quad(ctx, N.x, N.y - top, E.x, E.y - top, S.x, S.y - top, W.x, W.y - top);
+  if (!lit) return;
+  ctx.lineWidth = 0.7;
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.beginPath(); ctx.moveTo(W.x, W.y - top); ctx.lineTo(S.x, S.y - top); ctx.lineTo(E.x, E.y - top); ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+  ctx.beginPath(); ctx.moveTo(S.x, S.y - top + 0.6); ctx.lineTo(S.x, S.y - lift); ctx.stroke();
+  if (lift < 4) {
+    ctx.strokeStyle = 'rgba(8,8,14,0.3)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(W.x, W.y - lift); ctx.lineTo(S.x, S.y - lift); ctx.lineTo(E.x, E.y - lift); ctx.stroke();
+  }
 }
 
 function quad(ctx, x1, y1, x2, y2, x3, y3, x4, y4) {
@@ -45,12 +59,19 @@ function ball(ctx, x, y, r, color) {
   ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.55, 0, Math.PI * 2); ctx.fill();
 }
 
+// Soft contact shadow: a dark core under the object fading to nothing.
 export function shadow(ctx, ox, oy, w = 1, h = 1) {
-  ctx.fillStyle = 'rgba(20,20,28,0.25)';
-  ctx.beginPath();
-  const c = p(ox, oy, (w - 1) / 2 + 0.5 - 0.5, (h - 1) / 2 + 0.5 - 0.5);
-  ctx.ellipse(c.x, c.y, w * 26, h * 13, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const c = p(ox, oy, (w - 1) / 2, (h - 1) / 2);
+  ctx.save();
+  ctx.translate(c.x + 3, c.y + 2);
+  ctx.scale(w * 30, h * 15);
+  const g = ctx.createRadialGradient(0, 0, 0.25, 0, 0, 1);
+  g.addColorStop(0, 'rgba(10,10,18,0.34)');
+  g.addColorStop(0.7, 'rgba(10,10,18,0.12)');
+  g.addColorStop(1, 'rgba(10,10,18,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
 }
 
 // Books along a shelf face for bookshelves / library stacks.
@@ -101,7 +122,9 @@ function bands(ctx,x,y,w,h,top,bottom,steps=6) {
   for(let i=0;i<steps;i++){ctx.fillStyle=shade(top,(i/(steps-1))*(bottom-0));ctx.fillRect(x,y+h*i/steps,w,h/steps+.3);}
 }
 function glow(ctx,x,y,r,rgb,alpha) {
-  for(const k of [1,.7,.45]){ctx.fillStyle=`rgba(${rgb},${alpha*(1.15-k)})`;ctx.beginPath();ctx.arc(x,y,r*k,0,Math.PI*2);ctx.fill();}
+  const g=ctx.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,`rgba(${rgb},${Math.min(1,alpha*1.5)})`);g.addColorStop(.45,`rgba(${rgb},${alpha*.5})`);g.addColorStop(1,`rgba(${rgb},0)`);
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
 }
 function bottle(ctx,x,base,color,tall=12) {
   ctx.fillStyle=shade(color,-.15);ctx.fillRect(x,base-tall,4,tall);

@@ -31,10 +31,33 @@ export const PAL = {
   shirts: ['#f3eee1', '#c8d8e6', '#d4c6d8', '#e2c9c1', '#d4d9d0', '#363b45'],
 };
 
-// Lighten (amt > 0) or darken (amt < 0) a hex color. Used to fake 3-tone flat shading.
+// Lighten (amt > 0) or darken (amt < 0) a hex color. Results are memoized:
+// the lit-surface helpers call this several times per face, every frame.
+const SHADES = new Map();
 export function shade(hex, amt) {
-  const n = parseInt(hex.slice(1), 16);
+  const key = hex + amt;
+  let out = SHADES.get(key);
+  if (out) return out;
   const f = (v) => Math.max(0, Math.min(255, Math.round(v + amt * 255)));
-  const r = f((n >> 16) & 255), g = f((n >> 8) & 255), b = f(n & 255);
-  return `rgb(${r},${g},${b})`;
+  let r, g, b;
+  if (hex.charCodeAt(0) === 35) {
+    const n = parseInt(hex.slice(1, 7), 16);
+    r = f((n >> 16) & 255); g = f((n >> 8) & 255); b = f(n & 255);
+  } else {
+    // Already-shaded "rgb(r,g,b)" strings can be shaded again.
+    const parts = hex.match(/\d+/g) || [128, 128, 128];
+    r = f(+parts[0]); g = f(+parts[1]); b = f(+parts[2]);
+  }
+  out = `rgb(${r},${g},${b})`;
+  if (SHADES.size > 4000) SHADES.clear();
+  SHADES.set(key, out);
+  return out;
+}
+
+// A two-stop linear gradient between two shades of one hex color.
+export function litGradient(ctx, x0, y0, x1, y1, hex, from, to) {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, shade(hex, from));
+  g.addColorStop(1, shade(hex, to));
+  return g;
 }

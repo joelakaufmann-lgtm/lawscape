@@ -2,7 +2,7 @@
 // pass of props + actors (painter's algorithm). Also owns the camera.
 
 import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.js';
-import { PAL, shade } from './palette.js';
+import { PAL, shade, litGradient } from './palette.js';
 import { PROPS, shadow } from '../world/props.js';
 
 const TILE_COLORS = {
@@ -48,6 +48,10 @@ export class WorldRenderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.cam = { x: 0, y: 0 };
+    this.zoom = 1;
+    this.focus = null;      // smoothed world point the camera looks at
+    this.focusZone = null;
+    this.lastT = 0;
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -59,23 +63,50 @@ export class WorldRenderer {
     this.dpr = dpr;
   }
 
-  // Mouse (CSS px) -> fractional grid coords, using the current camera.
-  screenToWorld(mx, my) {
-    return screenToGrid(mx - this.cam.x, my - this.cam.y);
+  setZoom(value) {
+    this.zoom = Math.max(0.6, Math.min(2, Math.round(value * 100) / 100));
+    return this.zoom;
   }
 
-  render(zone, player, npcs, hover, t, remotes = []) {
+  // World space -> device pixels: screen = (world + cam) * zoom.
+  applyWorldTransform(ctx = this.ctx) {
+    const k = this.dpr * this.zoom;
+    ctx.setTransform(k, 0, 0, k, this.cam.x * k, this.cam.y * k);
+  }
+
+  // Mouse (CSS px) -> fractional grid coords, using the current camera.
+  screenToWorld(mx, my) {
+    return screenToGrid(mx / this.zoom - this.cam.x, my / this.zoom - this.cam.y);
+  }
+
+  // Grid coords -> CSS px on the canvas (for DOM overlays such as speech bubbles).
+  worldToScreen(gx, gy) {
+    const s = gridToScreen(gx, gy);
+    return { x: (s.x + this.cam.x) * this.zoom, y: (s.y + this.cam.y) * this.zoom };
+  }
+
+  render(zone, player, npcs, hover, t, remotes = [], extras = []) {
     const { ctx } = this;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (this.canvas.width !== Math.round(w * (window.devicePixelRatio || 1))) this.resize();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = zone.outdoor ? '#2a3441' : '#17141c';
-    ctx.fillRect(0, 0, w, h);
+    this.drawBackdrop(zone, w, h, t);
 
-    // camera follows the player, offset a bit upward so UI has room
+    // The camera eases toward the player and snaps on a zone change.
     const pp = gridToScreen(player.x, player.y);
-    this.cam.x = w / 2 - pp.x;
-    this.cam.y = h / 2 - pp.y + 40;
-    ctx.translate(this.cam.x, this.cam.y);
+    const dt = Math.min(0.1, Math.max(0, t - this.lastT));
+    this.lastT = t;
+    if (!this.focus || this.focusZone !== zone.id || Math.hypot(pp.x - this.focus.x, pp.y - this.focus.y) > 420) {
+      this.focus = { x: pp.x, y: pp.y };
+      this.focusZone = zone.id;
+    } else {
+      const k = 1 - Math.exp(-dt * 9);
+      this.focus.x += (pp.x - this.focus.x) * k;
+      this.focus.y += (pp.y - this.focus.y) * k;
+    }
+    this.cam.x = w / (2 * this.zoom) - this.focus.x;
+    this.cam.y = h / (2 * this.zoom) - this.focus.y + 40;
+    this.applyWorldTransform();
 
     // ---- distant skyline behind an outdoor zone ----
     if (zone.outdoor) this.drawSkyline(zone);
@@ -94,6 +125,9 @@ export class WorldRenderer {
         this.drawFloorDetail(zone, ch, x, y, s, c);
       }
     }
+
+    this.drawFloorEdge(zone);
+    this.drawRoomLight(zone, t);
 
     // ---- portal glow tiles ----
     for (const portal of zone.portals) {
@@ -158,6 +192,7 @@ export class WorldRenderer {
       drawables.push({ depth: actorDepth(zone, remote.actor), kind: 'remote', remote });
     }
     drawables.push({ depth: actorDepth(zone, player), kind: 'player' });
+    for (const extra of extras) drawables.push({ depth: extra.depth, kind: 'extra', extra });
 
     drawables.sort((a, b) => a.depth - b.depth);
 
@@ -172,6 +207,8 @@ export class WorldRenderer {
         const s = gridToScreen(d.npc.actor.x, d.npc.actor.y);
         d.npc.actor.draw(ctx, s.x, s.y, t, false);
         this.drawIndicator(d.npc.def, s, t);
+      } else if (d.kind === 'extra') {
+        d.extra.draw(ctx, t);
       } else if (d.kind === 'remote') {
         const s = gridToScreen(d.remote.actor.x, d.remote.actor.y);
         d.remote.actor.draw(ctx, s.x, s.y, t, false);
@@ -184,12 +221,113 @@ export class WorldRenderer {
     // Name tags last, so another attorney's name is never hidden behind furniture.
     for (const remote of remotes) this.drawNameTag(remote, gridToScreen(remote.actor.x, remote.actor.y));
 
+    // Screen-space finish: a soft vignette pulls the eye to the room.
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.78);
+    vg.addColorStop(0, 'rgba(6,8,14,0)');
+    vg.addColorStop(1, zone.outdoor ? 'rgba(6,8,14,0.42)' : 'rgba(6,8,14,0.5)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, w, h);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  // Parchment tag above another player's head: display name plus status line.
-  drawNameTag(remote, s) {
+  // Behind the world: a dusk sky outdoors, a dim studio falloff indoors.
+  drawBackdrop(zone, w, h, t) {
     const { ctx } = this;
+    if (zone.outdoor) {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#141c33');
+      sky.addColorStop(0.38, '#3a3f66');
+      sky.addColorStop(0.62, '#b0707a');
+      sky.addColorStop(0.8, '#e8a56f');
+      sky.addColorStop(1, '#2a3441');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+      // A few fixed stars high in the sky.
+      for (let i = 0; i < 46; i++) {
+        const x = ((i * 197 + 61) % 1000) / 1000 * w, y = ((i * 89 + 17) % 300) / 1000 * h;
+        ctx.fillStyle = `rgba(255,244,214,${0.25 + 0.3 * Math.abs(Math.sin(t * 0.7 + i))})`;
+        ctx.fillRect(x, y, 1.2, 1.2);
+      }
+      return;
+    }
+    const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
+    g.addColorStop(0, '#2a2533');
+    g.addColorStop(1, '#0f0d14');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // The floor is a slab with thickness: its two camera-facing edges get a lit
+  // side, which makes each room read as a built set instead of a flat decal.
+  drawFloorEdge(zone) {
+    const { ctx } = this;
+    const depth = zone.outdoor ? 10 : 16;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x';
+    for (let y = 0; y < zone.h; y++) {
+      for (let x = 0; x < zone.w; x++) {
+        if (!filled(x, y)) continue;
+        const s = gridToScreen(x, y);
+        const S = { x: s.x, y: s.y + TILE_H / 2 }, E = { x: s.x + TILE_W / 2, y: s.y }, W = { x: s.x - TILE_W / 2, y: s.y };
+        const base = TILE_COLORS[zone.tile(x, y)] || PAL.stone;
+        if (!filled(x, y + 1)) {
+          ctx.fillStyle = litGradient(ctx, 0, W.y, 0, S.y + depth, base, -0.2, -0.42);
+          ctx.beginPath(); ctx.moveTo(W.x, W.y); ctx.lineTo(S.x, S.y); ctx.lineTo(S.x, S.y + depth); ctx.lineTo(W.x, W.y + depth); ctx.closePath(); ctx.fill();
+        }
+        if (!filled(x + 1, y)) {
+          ctx.fillStyle = litGradient(ctx, 0, E.y, 0, S.y + depth, base, -0.3, -0.5);
+          ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(E.x, E.y); ctx.lineTo(E.x, E.y + depth); ctx.lineTo(S.x, S.y + depth); ctx.closePath(); ctx.fill();
+        }
+      }
+    }
+  }
+
+  // Indoor light: darkness gathered where floor meets wall, a warm pool
+  // from the ceiling in the middle, and daylight spilling in below each window.
+  drawRoomLight(zone, t) {
+    if (zone.outdoor || !zone.walls) return;
+    const { ctx } = this;
+    const N = gridToScreen(0.5, 0.5), E = gridToScreen(zone.w - 0.5, 0.5);
+    const S = gridToScreen(zone.w - 0.5, zone.h - 0.5), W = gridToScreen(0.5, zone.h - 0.5);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(N.x, N.y - TILE_H / 2); ctx.lineTo(E.x + TILE_W / 2, E.y); ctx.lineTo(S.x, S.y + TILE_H / 2); ctx.lineTo(W.x - TILE_W / 2, W.y);
+    ctx.closePath(); ctx.clip();
+    // Tile space covering the whole room: 32 units per tile, origin at the back corner.
+    const o = gridToScreen(0.5, 0.5);
+    ctx.transform(1, 0.5, -1, 0.5, o.x, o.y - TILE_H / 2);
+    const fw = (zone.w - 1) * 32, fh = (zone.h - 1) * 32;
+    let g = ctx.createLinearGradient(0, 0, 0, 58);
+    g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, fw, 58);
+    g = ctx.createLinearGradient(0, 0, 58, 0);
+    g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 58, fh);
+    const cx = fw / 2, cy = fh / 2, r = Math.max(fw, fh) * 0.62;
+    g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, 'rgba(255,226,170,0.16)'); g.addColorStop(1, 'rgba(255,226,170,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, fw, fh);
+    for (const prop of zone.props) {
+      if (prop.type !== 'wallwindow' || (prop.visible && !prop.visible())) continue;
+      // Windows sit on the back wall (y = 0); light falls forward and slightly east.
+      const x0 = (prop.x - 0.5) * 32 + 4;
+      g = ctx.createLinearGradient(0, 0, 0, 150);
+      g.addColorStop(0, 'rgba(255,238,200,0.3)'); g.addColorStop(1, 'rgba(255,238,200,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 26, 0); ctx.lineTo(x0 + 66, 150); ctx.lineTo(x0 + 22, 150); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Parchment tag above another player's head: display name plus status line.
+  drawNameTag(remote, at) {
+    const { ctx } = this;
+    // Tags keep one size on screen at every zoom level.
+    const k = 1 / this.zoom;
+    ctx.save();
+    ctx.translate(at.x, at.y - 92);
+    ctx.scale(k, k);
+    const s = { x: 0, y: 92 };
     const name = String(remote.name || 'Attorney');
     const label = String(remote.label || '');
     ctx.font = 'bold 11px Verdana, sans-serif';
@@ -214,6 +352,7 @@ export class WorldRenderer {
       ctx.fillText(label, s.x, y + 25);
     }
     ctx.textAlign = 'start';
+    ctx.restore();
   }
 
   // A seeded row of dark towers along the back of the street so the empty
@@ -306,7 +445,8 @@ export class WorldRenderer {
       ctx.lineTo(b.x, b.y - z0); ctx.lineTo(a.x, a.y - z0);
       ctx.closePath(); ctx.fill();
     };
-    const left = shade(d.color, -0.08), right = shade(d.color, -0.2);
+    const left = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.02, -0.14);
+    const right = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.14, -0.27);
     quad(W, S, 0, zc, left);
     quad(S, E, 0, zc, right);
     ctx.fillStyle = shade(d.color, 0.05);

@@ -5,6 +5,8 @@
 
 import { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed } from './state.js';
 import { now } from './clock.js';
+import { prefs, setPref, ZOOM_MIN, ZOOM_MAX } from './prefs.js';
+import { unlockAudio, setMusicZone, applyAudioPrefs, sfx } from './audio/music.js';
 import { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } from './progress.js';
 import { tipPool, docReviewActive } from './economy.js';
 import { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes } from './online/client.js';
@@ -67,6 +69,7 @@ const $ = (id) => document.getElementById(id);
 // ---------------------------------------------------------------------------
 const canvas = $('world');
 const renderer = new WorldRenderer(canvas);
+renderer.setZoom(prefs.zoom);
 
 let zone = null;
 let player = null;
@@ -182,6 +185,8 @@ function enterZone(id, pos = null) {
   buildNpcs();
   applyDeskOccupancy();
   setZoneName(zone.name);
+  setMusicZone(zone.id);
+  sfx('door');
   updateQuickActions();
   hover = null;
   hoverLabel(null);
@@ -258,6 +263,7 @@ canvas.addEventListener('mousemove', (e) => {
 
 canvas.addEventListener('click', (e) => {
   if (!inGame || overlayOpen()) return;
+  if (performance.now() - pinch.endedAt < 350) return;
   if (docReview.active) {
     stopDocumentReview();
     toast('Document review stopped. Click again to move.');
@@ -288,6 +294,80 @@ canvas.addEventListener('click', (e) => {
   if (!path) { toast("You can't reach that."); return; }
   walkTo(path, run ? () => run() : null);
 });
+
+// ---------------------------------------------------------------------------
+// Zoom (wheel, +/- keys, HUD buttons, pinch) and sound controls
+// ---------------------------------------------------------------------------
+function setZoom(value) {
+  setPref('zoom', renderer.setZoom(value));
+  refreshZoomTools();
+}
+function refreshZoomTools() {
+  $('zoom-reset').textContent = `${Math.round(renderer.zoom * 100)}%`;
+  $('zoom-out').disabled = renderer.zoom <= ZOOM_MIN;
+  $('zoom-in').disabled = renderer.zoom >= ZOOM_MAX;
+  $('btn-mute').classList.toggle('muted', prefs.muted);
+  $('btn-mute').title = prefs.muted ? 'Sound is off (M)' : 'Sound is on (M)';
+}
+function toggleMute() {
+  setPref('muted', !prefs.muted);
+  unlockAudio();
+  applyAudioPrefs();
+  refreshZoomTools();
+  toast(prefs.muted ? 'Sound off.' : 'Sound on.');
+}
+canvas.addEventListener('wheel', (event) => {
+  if (!inGame || overlayOpen()) return;
+  event.preventDefault();
+  setZoom(renderer.zoom * Math.exp(-event.deltaY * 0.0015));
+}, { passive: false });
+$('zoom-in').addEventListener('click', () => setZoom(renderer.zoom + 0.2));
+$('zoom-out').addEventListener('click', () => setZoom(renderer.zoom - 0.2));
+$('zoom-reset').addEventListener('click', () => setZoom(1));
+$('btn-mute').addEventListener('click', toggleMute);
+
+// Two fingers on the canvas pinch the zoom; the tap that follows a pinch is
+// swallowed so it does not also send the attorney walking.
+const pinch = { points: new Map(), startDistance: 0, startZoom: 1, endedAt: 0 };
+const pinchDistance = () => { const [a, b] = [...pinch.points.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'touch') return;
+  pinch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinch.points.size === 2) { pinch.startDistance = pinchDistance(); pinch.startZoom = renderer.zoom; }
+});
+canvas.addEventListener('pointermove', (event) => {
+  if (!pinch.points.has(event.pointerId)) return;
+  pinch.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinch.points.size === 2 && pinch.startDistance > 0 && inGame && !overlayOpen()) setZoom(pinch.startZoom * pinchDistance() / pinch.startDistance);
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+  canvas.addEventListener(type, (event) => {
+    if (pinch.points.size === 2) pinch.endedAt = performance.now();
+    pinch.points.delete(event.pointerId);
+  });
+}
+
+// Browsers hold audio until the first gesture; any click or key starts the score.
+for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { unlockAudio(); }, { passive: true });
+
+function openSettings() {
+  const body = openPanel('Settings');
+  const row = (id, label, value) => `<label class="settings-row" for="${id}"><span>${label}</span><input id="${id}" type="range" min="0" max="100" value="${Math.round(value * 100)}"><output>${Math.round(value * 100)}%</output></label>`;
+  body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-sfx', 'Sound effects', prefs.sfx)}
+    <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
+    <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
+    <p class="settings-note">The score is original and synthesized in your browser. These settings stay in this browser and are separate from your attorney, so a reset or a disbarment never changes them.</p>`;
+  const bind = (id, apply) => $(id).addEventListener('input', (event) => {
+    const value = Number(event.target.value) / 100;
+    apply(value);
+    event.target.nextElementSibling.textContent = `${Math.round(value * 100)}%`;
+  });
+  bind('set-music', (value) => { setPref('music', value); applyAudioPrefs(); });
+  bind('set-sfx', (value) => { setPref('sfx', value); applyAudioPrefs(); sfx('click'); });
+  bind('set-zoom', (value) => setZoom(value));
+  $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
+}
+$('btn-settings').addEventListener('click', openSettings);
 
 // Every local walk also tells the room where this attorney is heading.
 function walkTo(path, onArrive = null) {
@@ -1767,6 +1847,14 @@ document.addEventListener('keydown', (event) => {
     openHelp();
   } else if (key === 'o' && online && !overlayOpen()) {
     openRoster();
+  } else if ((key === '+' || key === '=') && !overlayOpen()) {
+    setZoom(renderer.zoom + 0.2);
+  } else if ((key === '-' || key === '_') && !overlayOpen()) {
+    setZoom(renderer.zoom - 0.2);
+  } else if (key === '0' && !overlayOpen()) {
+    setZoom(1);
+  } else if (key === 'm') {
+    toggleMute();
   }
 });
 
@@ -1879,8 +1967,10 @@ function startGame() {
   }
   buildNpcs();
   setZoneName(zone.name);
+  setMusicZone(zone.id);
   updateQuickActions();
   updateHUD();
+  refreshZoomTools();
   $('hud').classList.remove('hidden');
   inGame = true;
   desk.tick();
@@ -2145,6 +2235,7 @@ function openRoster() {
 // Game loop
 // ---------------------------------------------------------------------------
 let lastT = performance.now();
+let lastStepAt = 0;
 let rafId = 0, fallbackId = 0;
 
 // Schedule the next frame via rAF, with a timer fallback so the game keeps
@@ -2166,6 +2257,7 @@ function loop(frameNow) {
     desk.tick();
     player.speed = PLAYER_BASE_SPEED * movementMultiplier(state, now());
     player.update(dt);
+    if (player.walking && frameNow - lastStepAt > 290) { lastStepAt = frameNow; sfx('step'); }
     updateNpcs(dt);
     updateDocumentReview(now());
     trackBillableStudy(dt);
@@ -2188,8 +2280,7 @@ function drawClickFx(frameNow) {
   const ctx = renderer.ctx;
   const s = gridToScreen(clickFx.x, clickFx.y);
   const a = 1 - age / 500;
-  ctx.setTransform(renderer.dpr, 0, 0, renderer.dpr, 0, 0);
-  ctx.translate(renderer.cam.x, renderer.cam.y);
+  renderer.applyWorldTransform(ctx);
   ctx.strokeStyle = `rgba(255,222,0,${a})`;
   ctx.lineWidth = 3;
   ctx.beginPath();
