@@ -166,12 +166,13 @@ await check('socket: bad path yields error bad_move; good path is relayed to the
 });
 
 await check('socket: desk claim is visible to a second socket and released on close', async () => {
-  a.send({ t: 'sit', desk: 'B3' });
+  await sleep(700); // let A finish walking up to the desk: the chair is behind it
+  a.send({ t: 'sit', desk: 'B3', label: 'Smoke <Desk>' });
   const ack = await a.next(is('desk'));
-  expect(ack.deskId === 'B3' && ack.name === 'Smoke Tester', `desk ack ${JSON.stringify(ack)}`);
+  expect(ack.deskId === 'B3' && ack.name === 'Smoke Tester' && ack.label === 'Smoke Desk', `desk ack ${JSON.stringify(ack)}`);
   const c = await connect(email(3));
   const snap = await c.next(is('snapshot'));
-  expect(snap.desks.B3?.name === 'Smoke Tester', `desk in snapshot: ${JSON.stringify(snap.desks)}`);
+  expect(snap.desks.B3?.name === 'Smoke Tester' && snap.desks.B3?.label === 'Smoke Desk', `desk in snapshot: ${JSON.stringify(snap.desks)}`);
   c.send({ t: 'join', zone: 'associates', x: 11, y: 11 });
   c.send({ t: 'sit', desk: 'B3' });
   const taken = await c.next(is('error'));
@@ -183,6 +184,42 @@ await check('socket: desk claim is visible to a second socket and released on cl
   expect(left.reason === 'left', `leave reason ${left.reason}`);
   c.close();
   await sleep(200);
+});
+
+await check('apartments are assigned and the doorbell admits a guest until the host leaves', async () => {
+  for (const s of sockets) s.close();
+  await sleep(400);
+  // Fixed identities keep their units from one smoke run to the next.
+  const host = await connect('smoke-host@example.com'), guest = await connect('smoke-guest@example.com');
+  const hostSnap = await host.next(is('snapshot')), guestSnap = await guest.next(is('snapshot'));
+  if (!hostSnap.you.unit || !guestSnap.you.unit) {
+    console.log('     SKIP (all ten units are held by earlier smoke runs; delete .wrangler/state to free them)');
+    host.close(); guest.close(); return;
+  }
+  expect(hostSnap.you.unit !== guestSnap.you.unit, `units ${hostSnap.you.unit} / ${guestSnap.you.unit}`);
+  expect(Object.keys(guestSnap.units).length >= 2, `register in the snapshot: ${JSON.stringify(guestSnap.units)}`);
+  const floor = Math.ceil(hostSnap.you.unit / 2);
+  host.send({ t: 'join', zone: 'hallway', inst: floor, x: 5, y: 2 });
+  guest.send({ t: 'join', zone: 'hallway', inst: floor, x: 5, y: 2 });
+  await sleep(150);
+  guest.send({ t: 'zone', zone: 'apartment', inst: hostSnap.you.unit, x: 4, y: 7 });
+  const locked = await guest.next(is('error'));
+  expect(locked.code === 'locked', `uninvited entry: ${locked.code}`);
+  host.send({ t: 'zone', zone: 'apartment', inst: hostSnap.you.unit, x: 4, y: 7 });
+  await sleep(150);
+  guest.send({ t: 'ring', unit: hostSnap.you.unit });
+  const bell = await host.next(is('ring'));
+  expect(bell.pid === guestSnap.you.pid, JSON.stringify(bell));
+  host.send({ t: 'admit', pid: bell.pid, ok: true });
+  const admitted = await guest.next(is('admitted'));
+  expect(admitted.ok === true && admitted.unit === hostSnap.you.unit && admitted.home && Array.isArray(admitted.home.upgrades), JSON.stringify(admitted));
+  guest.send({ t: 'zone', zone: 'apartment', inst: hostSnap.you.unit, x: 4, y: 7 });
+  await sleep(150);
+  host.send({ t: 'zone', zone: 'hallway', inst: floor, x: 5, y: 2 });
+  const evict = await guest.next(is('evict'));
+  expect(evict.zone === 'hallway' && evict.inst === floor, JSON.stringify(evict));
+  host.close(); guest.close();
+  await sleep(300);
 });
 
 await check(`socket: the ${LIMITS.roomCapacity + 1}th distinct player is closed with 4003`, async () => {
@@ -261,45 +298,102 @@ await holmesCheck('bad bodies are rejected before any quota is spent', async () 
   expect(seen.body.remaining.player === 2, `remaining after bad bodies: ${JSON.stringify(seen.body.remaining)}`);
 });
 
-await holmesCheck('two answers, a growing transcript, then quota_player', async () => {
+// Questions are taken under advisement: the request returns 202 at once and
+// the ruling arrives in the attorney's BarMail (account.holmesMail).
+const mailOf = async (who) => { const res = await api('/api/account/state', who); const body = await res.json(); return body.state?.holmesMail || []; };
+async function waitMail(who, count, ms = 8000) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const mail = await mailOf(who);
+    if (mail.length >= count) return mail;
+    if (Date.now() > until) throw new Error(`expected ${count} chambers mail, have ${mail.length}`);
+    await sleep(150);
+  }
+}
+
+await holmesCheck('two questions are queued, answered by BarMail, then quota_player', async () => {
   const first = await ask(email(1), 'May I keep a client file after the engagement ends?');
-  expect(first.res.status === 200 && first.body.ok === true, `${first.res.status} ${JSON.stringify(first.body).slice(0, 200)}`);
-  expect(typeof first.body.answer === 'string' && first.body.answer.includes('[stub]'), 'stub answer text');
-  expect(first.body.remaining.player === 1 && first.body.transcript.length === 1, JSON.stringify(first.body.remaining));
+  expect(first.res.status === 202 && first.body.ok === true && first.body.queued === true, `${first.res.status} ${JSON.stringify(first.body).slice(0, 200)}`);
+  expect(first.body.answer === undefined, 'the bench does not answer live');
+  expect(first.body.remaining.player === 1, JSON.stringify(first.body.remaining));
+  let mail = await waitMail(email(1), 1);
+  expect(mail[0].kind === 'answer' && mail[0].a.includes('[stub]') && mail[0].q.includes('client file') && mail[0].read === false, JSON.stringify(mail[0]).slice(0, 200));
   const second = await ask(email(1), 'And if the client objects?');
-  expect(second.res.status === 200 && second.body.transcript.length === 2 && second.body.remaining.player === 0, JSON.stringify(second.body).slice(0, 200));
-  expect(second.body.transcript[0].q.includes('client file') && second.body.transcript[1].q.includes('objects'), 'transcript order');
+  expect(second.res.status === 202 && second.body.remaining.player === 0, JSON.stringify(second.body).slice(0, 200));
+  mail = await waitMail(email(1), 2);
+  expect(mail[0].q.includes('objects') && mail[1].q.includes('client file'), 'newest ruling first');
   const third = await ask(email(1), 'One more?');
   expect(third.res.status === 429 && third.body.code === 'quota_player', `${third.res.status} ${JSON.stringify(third.body)}`);
   const seen = await status(email(1));
-  expect(seen.body.remaining.player === 0 && seen.body.transcript.length === 2, JSON.stringify(seen.body));
+  expect(seen.body.remaining.player === 0 && seen.body.transcript.length === 2 && seen.body.pending === 0, JSON.stringify(seen.body));
+  const read = await post('/api/account/act', email(1), { clientId: 'smoke-holmes-read', seq: 1, action: { type: 'read_holmes_mail', id: mail[0].id } });
+  expect(read.status === 200 && (await read.json()).state.holmesMail[0].read === true, 'opening a ruling marks it read');
 });
 
-await holmesCheck('a refusal counts against the quota', async () => {
+await holmesCheck('a refusal arrives by mail and counts against the quota', async () => {
   await attorney(email(4), 'Refused Smoke');
   const { res, body } = await ask(email(4), '!refuse anything at all');
-  expect(res.status === 422 && body.code === 'refused', `${res.status} ${JSON.stringify(body)}`);
-  expect(body.remaining.player === 1, JSON.stringify(body.remaining));
+  expect(res.status === 202 && body.queued, `${res.status} ${JSON.stringify(body)}`);
+  const mail = await waitMail(email(4), 1);
+  expect(mail[0].kind === 'refused', JSON.stringify(mail[0]));
+  const seen = await status(email(4));
+  expect(seen.body.remaining.player === 1, JSON.stringify(seen.body.remaining));
 });
 
-await holmesCheck('a provider error is not charged', async () => {
+await holmesCheck('a provider error arrives as a notice and is not charged', async () => {
   await attorney(email(7), 'Error Smoke');
-  const { res, body } = await ask(email(7), '!error please');
-  expect(res.status === 502 && body.code === 'provider_error', `${res.status} ${JSON.stringify(body)}`);
-  expect(body.remaining.player === 2, JSON.stringify(body.remaining));
+  const { res } = await ask(email(7), '!error please');
+  expect(res.status === 202, `${res.status}`);
+  const mail = await waitMail(email(7), 1);
+  expect(mail[0].kind === 'error', JSON.stringify(mail[0]));
+  const seen = await status(email(7));
+  expect(seen.body.remaining.player === 2, JSON.stringify(seen.body.remaining));
 });
 
-await holmesCheck('the in-flight cap answers busy while another matter is heard', async () => {
+await holmesCheck('the in-flight cap answers busy while another matter is under advisement', async () => {
   await attorney(email(5), 'Slow Smoke');
   await attorney(email(6), 'Patient Smoke');
   const [one, two] = await Promise.all([ask(email(5), '!slow a long matter'), ask(email(6), '!slow another matter')]);
   const statuses = [one.res.status, two.res.status].sort();
-  expect(statuses[0] === 200 && statuses[1] === 503, `statuses ${statuses.join(',')}: ${JSON.stringify([one.body, two.body]).slice(0, 300)}`);
+  expect(statuses[0] === 202 && statuses[1] === 503, `statuses ${statuses.join(',')}: ${JSON.stringify([one.body, two.body]).slice(0, 300)}`);
   const busy = one.res.status === 503 ? one.body : two.body;
   expect(busy.code === 'busy', `busy code ${busy.code}`);
+  const asker = one.res.status === 202 ? email(5) : email(6);
+  const again = await ask(asker, 'A second matter while the first is pending?');
+  expect(again.res.status === 503 && again.body.code === 'busy', 'one matter per attorney at a time');
+  await waitMail(asker, 1, 10000);
   const retry = await ask(email(5), 'Is the bench free now?');
   const retry6 = await ask(email(6), 'Is the bench free now?');
-  expect([retry.res.status, retry6.res.status].includes(200), 'the bench is free again after the slow matter');
+  expect([retry.res.status, retry6.res.status].includes(202), 'the bench is free again after the slow matter');
+});
+
+await check('chat reaches the same room only', async () => {
+  for (const s of sockets) s.close();
+  await sleep(400);
+  const one = await connect(email(21)), two = await connect(email(22)), away = await connect(email(23));
+  const snap = await one.next(is('snapshot'));
+  await two.next(is('snapshot')); await away.next(is('snapshot'));
+  one.send({ t: 'join', zone: 'street', x: 4, y: 2 });
+  two.send({ t: 'join', zone: 'street', x: 5, y: 2 });
+  away.send({ t: 'join', zone: 'office', x: 6, y: 10 });
+  await sleep(200);
+  let sawAway = false;
+  away.next(is('chat'), 1500).then(() => { sawAway = true; }).catch(() => {});
+  one.send({ t: 'chat', text: '  hello   avenue ' });
+  const line = await two.next(is('chat'));
+  expect(line.text === 'hello avenue' && line.pid === snap.you.pid, JSON.stringify(line));
+  const echo = await one.next(is('chat'));
+  expect(echo.text === 'hello avenue', 'the sender sees their own line');
+  await sleep(300);
+  expect(sawAway === false, 'chat stayed in its room');
+  for (const s of [one, two, away]) s.close();
+  await sleep(300);
+});
+
+await check('the firm board lists runs by billable time', async () => {
+  const res = await api('/api/board', email(1));
+  const body = await res.json();
+  expect(res.status === 200 && body.ok && Array.isArray(body.rows) && typeof body.you === 'string', JSON.stringify(body).slice(0, 200));
 });
 
 for (const s of sockets) s.close();

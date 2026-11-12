@@ -76,6 +76,7 @@ export function freshState() {
     lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
     lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
     lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
+    holmesMail: [],        // rulings from chambers (online; written by the server only)
     missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
     pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
     upgrades: [],
@@ -129,6 +130,15 @@ export function damagePlayer(player, n) {
 }
 
 export function hasUpgrade(id) { return playerHasUpgrade(state, id); }
+
+// While visiting another attorney's apartment the furniture on screen is
+// theirs: `home` is { upgrades: [ids], pet } from the room service, or null
+// when the apartment shown is the player's own.
+let homeView = null;
+export function setHomeView(home) { homeView = home && typeof home === 'object' ? { upgrades: Array.isArray(home.upgrades) ? home.upgrades : [], pet: home.pet || null } : null; }
+export function visitingHome() { return !!homeView; }
+export function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
+export function homePet() { return homeView ? homeView.pet : state.pet; }
 export function maxEthics() { return playerMaxEthics(state); }
 export function healEthics(n) { healPlayer(state, n); }
 export function damageEthics(n) { return damagePlayer(state, n); }
@@ -178,6 +188,10 @@ export function normalizeSave(data) {
   if (!Array.isArray(next.seen)) next.seen = [];
   next.missed = Array.isArray(next.missed)
     ? next.missed.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isInteger(m.choiceIndex)).map((m) => ({ id: m.id, choiceIndex: m.choiceIndex, at: Number.isFinite(m.at) ? m.at : 0 })).slice(-MISSED_LIMIT)
+    : [];
+  next.holmesMail = Array.isArray(next.holmesMail)
+    ? next.holmesMail.filter((m) => m && typeof m === 'object' && typeof m.id === 'string').slice(0, 20)
+      .map((m) => ({ id: m.id, q: String(m.q ?? ''), a: String(m.a ?? ''), kind: m.kind === 'refused' || m.kind === 'error' ? m.kind : 'answer', truncated: !!m.truncated, at: Number.isFinite(m.at) ? m.at : 0, read: !!m.read }))
     : [];
   if (!next.pos || !Number.isFinite(next.pos.x) || !Number.isFinite(next.pos.y)) next.pos = { x: 6, y: 10 };
   next.ethics = Math.min(next.ethics, playerMaxEthics(next));

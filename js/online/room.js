@@ -2,16 +2,16 @@
 // server message through `applyRoomMessage` and reacts to the returned
 // effects; nothing here touches the DOM, the canvas or the network.
 
-import { clampLabel, deskSeats, sanitizeDeskLabel } from './protocol.js';
+import { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat } from './protocol.js';
 
 export function newRoom() {
-  return { me: null, meLabel: '', players: {}, desks: {}, seq: 0, connected: false };
+  return { me: null, meLabel: '', players: {}, desks: {}, units: {}, seq: 0, connected: false };
 }
 
 function record(p) {
   const seat = p.desk ? deskSeats()[p.desk] : null;
   return {
-    pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, x: Number(p.x) || 0, y: Number(p.y) || 0,
+    pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
     path: Array.isArray(p.path) ? p.path.map((s) => ({ x: s[0], y: s[1] })) : [], facing: p.facing === -1 ? -1 : 1,
     activity: p.activity || null, desk: p.desk || null, label: clampLabel(p.label || ''), look: p.look || null,
     ...(seat ? { x: seat.x, y: seat.y } : {}),
@@ -26,10 +26,19 @@ function freeDesksHeldBy(room, pid) {
   return freed;
 }
 
+function unitsOf(raw) {
+  const units = {};
+  for (const [unit, name] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    if (/^\d+$/.test(unit)) units[Number(unit)] = clampLabel(name || 'Attorney');
+  }
+  return units;
+}
+
 export function applyRoomMessage(room, msg) {
   if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
   if (msg.t === 'snapshot') {
-    room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney') } : null;
+    room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0 } : null;
+    room.units = unitsOf(msg.units);
     room.players = {};
     for (const p of Array.isArray(msg.players) ? msg.players : []) {
       if (!p || String(p.pid) === room.me?.pid) continue;
@@ -65,7 +74,7 @@ export function applyRoomMessage(room, msg) {
     }
     case 'zone': {
       if (mine || !player) return [];
-      player.zone = msg.zone; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
+      player.zone = msg.zone; player.inst = Number.isInteger(msg.inst) ? msg.inst : 0; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
       if (player.desk) { player.desk = null; player.activity = null; }
       return [{ type: 'teleport', pid: player.pid }];
     }
@@ -115,6 +124,22 @@ export function applyRoomMessage(room, msg) {
       player.look = msg.look || null;
       return [{ type: 'look', pid: player.pid }];
     }
+    // Room-scoped or personal notices: no sequence number, nothing to reconcile.
+    case 'chat':
+      return [{ type: 'chat', pid: String(msg.pid), mine: !!mine, name: clampLabel(msg.name || 'Attorney'), text: sanitizeChat(msg.text), at: Number(msg.at) || 0 }];
+    case 'units':
+      room.units = unitsOf(msg.units);
+      return [{ type: 'units' }];
+    case 'ring':
+      return [{ type: 'ring', pid: String(msg.pid), name: clampLabel(msg.name || 'Attorney') }];
+    case 'rung':
+      return [{ type: 'rung', unit: Number(msg.unit) || 0, home: !!msg.home }];
+    case 'admitted':
+      return [{ type: 'admitted', unit: Number(msg.unit) || 0, ok: !!msg.ok, host: clampLabel(msg.host || 'Attorney'), home: msg.home && typeof msg.home === 'object' ? msg.home : null }];
+    case 'evict':
+      return [{ type: 'evict', zone: String(msg.zone || 'hallway'), inst: Number(msg.inst) || 1, x: Number(msg.x) || 0, y: Number(msg.y) || 0, host: clampLabel(msg.host || 'Your host') }];
+    case 'mail':
+      return [{ type: 'mail', from: String(msg.from || '') }];
     case 'error':
       return [{ type: 'error', code: String(msg.code || 'error'), detail: String(msg.detail || '') }];
     default:
@@ -122,8 +147,8 @@ export function applyRoomMessage(room, msg) {
   }
 }
 
-export function playersInZone(room, zone) {
-  return Object.values(room.players).filter((p) => p.zone === zone);
+export function playersInZone(room, zone, inst = null) {
+  return Object.values(room.players).filter((p) => p.zone === zone && (inst === null || (p.inst || 0) === inst));
 }
 
 export function deskOccupant(room, deskId) {

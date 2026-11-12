@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, applyRoomMessage, playersInZone, deskOccupant, roomSummary } from '../js/online/room.js';
-import { validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus, deskSeats, SHARED_ZONES, LIMITS, clampLabel } from '../js/online/protocol.js';
+import { validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus, deskSeats, SHARED_ZONES, LIMITS, clampLabel, unitLabel, floorOfUnit } from '../js/online/protocol.js';
 
 const player = (pid, extra = {}) => ({ pid, name: `Attorney ${pid}`, zone: 'office', x: 3, y: 4, path: [], facing: 1, activity: null, desk: null, label: '', look: null, ...extra });
 function joined() {
@@ -62,9 +62,22 @@ test('status messages clamp labels, set poses and keep the local label separatel
 });
 
 test('client messages are validated against zones, adjacency, desks and whitelists', () => {
-  assert.equal(SHARED_ZONES.includes('apartment'), false); assert.ok(SHARED_ZONES.includes('associates')); assert.ok(SHARED_ZONES.includes('street'));
+  assert.ok(SHARED_ZONES.includes('apartment')); assert.ok(SHARED_ZONES.includes('hallway')); assert.ok(SHARED_ZONES.includes('associates')); assert.ok(SHARED_ZONES.includes('street'));
   assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'street', x: 4, y: 2 }).ok, true);
-  assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'apartment', x: 1, y: 1 }).code, 'bad_zone');
+  assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'apartment', x: 3, y: 3 }).code, 'bad_zone', 'apartments are numbered');
+  assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'apartment', inst: 11, x: 3, y: 3 }).code, 'bad_zone');
+  assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'apartment', inst: 4, x: 3, y: 3 }).msg.inst, 4);
+  assert.equal(validateClientMessage({ v: 1, t: 'zone', zone: 'hallway', inst: 5, x: 5, y: 2 }).ok, true);
+  assert.equal(validateClientMessage({ v: 1, t: 'zone', zone: 'hallway', inst: 6, x: 5, y: 2 }).code, 'bad_zone');
+  assert.equal(validateClientMessage({ v: 1, t: 'zone', zone: 'office', inst: 2, x: 6, y: 10 }).code, 'bad_zone', 'ordinary rooms have one copy');
+  assert.equal(validateClientMessage({ v: 1, t: 'chat', text: ' hello\u0007 there ' }).msg.text, 'hello there');
+  assert.equal(validateClientMessage({ v: 1, t: 'chat', text: '' }).code, 'bad_message');
+  assert.equal(validateClientMessage({ v: 1, t: 'ring', unit: 3 }).ok, true);
+  assert.equal(validateClientMessage({ v: 1, t: 'ring', unit: 0 }).code, 'bad_zone');
+  assert.equal(validateClientMessage({ v: 1, t: 'admit', pid: 'abcdef012345' }).msg.ok, true);
+  assert.equal(validateClientMessage({ v: 1, t: 'admit', pid: '<script>' }).code, 'bad_message');
+  assert.equal(validateClientMessage({ v: 1, t: 'sit', desk: 'A1', label: '  Appeals <b>Corner</b>  ' }).msg.label, 'Appeals bCorner/b');
+  assert.deepEqual([unitLabel(1), unitLabel(2), unitLabel(9), unitLabel(10), floorOfUnit(10)], ['1A', '1B', '5A', '5B', 5]);
   assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'office', x: 0, y: 5 }).code, 'bad_move');
   assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'office', x: 6, y: 10, seq: 2 }).ok, true);
   assert.equal(validateClientMessage({ v: 2, t: 'join', zone: 'office', x: 6, y: 10 }).code, 'bad_message');
@@ -99,4 +112,24 @@ test('status labels are composed from trusted numbers and derived from interface
   assert.equal(sameStatus({ kind: 'study', pack: 'ca' }, { kind: 'study', pack: 'ca' }), true);
   assert.equal(sameStatus({ kind: 'study', pack: 'ca' }, { kind: 'study' }), false);
   assert.equal(activityForStatus('review', false), 'reviewing'); assert.equal(activityForStatus('idle', true), 'sitting'); assert.equal(activityForStatus('idle', false), null);
+});
+
+test('room notices: chat lines, the apartment register, doorbells and chambers mail become effects', () => {
+  const room = newRoom();
+  applyRoomMessage(room, { t: 'snapshot', seq: 3, you: { pid: 'me', name: 'Me', unit: 4 }, players: [player('a', { zone: 'hallway', inst: 2 })], desks: {}, units: { 4: 'Me', 3: 'Attorney a', x: 'junk' } });
+  assert.equal(room.me.unit, 4); assert.deepEqual(room.units, { 3: 'Attorney a', 4: 'Me' });
+  assert.equal(room.players.a.inst, 2);
+  assert.equal(playersInZone(room, 'hallway', 2).length, 1); assert.equal(playersInZone(room, 'hallway', 1).length, 0);
+  assert.deepEqual(applyRoomMessage(room, { t: 'chat', pid: 'a', name: 'Attorney a', text: 'hi', at: 5 }), [{ type: 'chat', pid: 'a', mine: false, name: 'Attorney a', text: 'hi', at: 5 }]);
+  assert.equal(applyRoomMessage(room, { t: 'chat', pid: 'me', name: 'Me', text: 'yo', at: 6 })[0].mine, true);
+  assert.equal(room.seq, 3, 'notices carry no sequence number');
+  assert.deepEqual(applyRoomMessage(room, { t: 'units', units: { 1: 'New Tenant' } }), [{ type: 'units' }]);
+  assert.deepEqual(room.units, { 1: 'New Tenant' });
+  assert.deepEqual(applyRoomMessage(room, { t: 'ring', pid: 'a', name: 'Attorney a' }), [{ type: 'ring', pid: 'a', name: 'Attorney a' }]);
+  assert.deepEqual(applyRoomMessage(room, { t: 'rung', unit: 3, home: false }), [{ type: 'rung', unit: 3, home: false }]);
+  assert.equal(applyRoomMessage(room, { t: 'admitted', unit: 3, ok: true, host: 'Attorney a', home: { upgrades: [], pet: null } })[0].ok, true);
+  assert.deepEqual(applyRoomMessage(room, { t: 'evict', zone: 'hallway', inst: 2, x: 5, y: 2, host: 'Attorney a' }), [{ type: 'evict', zone: 'hallway', inst: 2, x: 5, y: 2, host: 'Attorney a' }]);
+  assert.deepEqual(applyRoomMessage(room, { t: 'mail', from: 'holmes' }), [{ type: 'mail', from: 'holmes' }]);
+  applyRoomMessage(room, { t: 'zone', seq: 4, pid: 'a', zone: 'apartment', inst: 3, x: 4, y: 7 });
+  assert.deepEqual([room.players.a.zone, room.players.a.inst], ['apartment', 3]);
 });

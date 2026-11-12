@@ -107,8 +107,12 @@ exporting the accounts first.
   row, and the ledger adds one row per action (trimmed to 200 per client).
 - WebSocket messages count as requests at 20:1 for incoming messages; the hibernation
   ping/pong pair is answered without waking the object and is not billed as a request.
-- A question to Justice Holmes is one Worker request, two Durable Object requests and one
-  outbound subrequest. The 10 to 40 s wait for the model is wall-clock, not CPU time.
+- A question to Justice Holmes is one Worker request and two Durable Object requests to
+  queue it, then one alarm in the Holmes object that makes the outbound model call and two
+  more Durable Object requests (the ruling into the player's account, a notice to the
+  room). The 10 to 40 s wait for the model is wall-clock, not CPU time.
+- A chat line is one incoming WebSocket message and one outgoing message per attorney in
+  the same room. Chat is limited to 5 lines per 10 s per connection and 200 characters.
 - Workers Static Assets are free and unlimited; keep `dist/` under the 25 MiB per-file
   limit (`release:check` already guards the package).
 
@@ -118,12 +122,21 @@ exporting the accounts first.
   plus the SQLite `ledger(client_id, seq, response, at)` idempotency table. Characters are
   the same documents the solo game keeps in `localStorage`, mutated only through
   `js/actions.js`. Finished runs are appended to `runs`.
-- **FirmRoom DO** (`main`): nothing. Presence lives in each socket's attachment and is
+- **FirmRoom DO** (`main`): presence is not stored. It lives in each socket's attachment and is
   rebuilt from `ctx.getWebSockets()`; a restart empties the room and clients re-join.
+  Two small SQLite tables are stored: `units(unit, pid, name, home, at)`, the register of
+  who holds which of the ten apartments (assigned on first connect; a unit is reassigned
+  only when the building is full and its tenant has been away 30 days), and
+  `board(run_id, pid, name, minutes, cases, ended, at)`, the firm's billable-hours board
+  (one row per run, the top 200 kept). Chat is never stored.
   The broadcast `seq` is carried in attachments so it survives hibernation but restarts
   reset it — clients treat a smaller `seq` after a `snapshot` as a new epoch.
-- **Holmes DO** (`main`): `usage(day, email, count, at)` per UTC day and
-  `transcript(email, turns, at)` with each player's last three exchanges. See
+- **Holmes DO** (`main`): `usage(day, email, count, at)` per UTC day,
+  `transcript(email, turns, at)` with each player's last three exchanges, and
+  `pending(id, email, question, context, at)`, the questions under advisement (a row lives
+  only until the alarm has answered it). The ruling itself is written into the player's
+  Account document as `character.holmesMail` (latest 20), through an internal route that
+  no browser action can reach. See
   [Justice Holmes at the bench](#justice-holmes-at-the-bench-anthropic-api).
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
@@ -196,8 +209,13 @@ Ethics.
 
 ## Known limitations
 
-- One shared room (`main`): every zone except the apartment is one presence space, and
-  the room is not sharded by jurisdiction or firm.
+- One shared room (`main`). Every zone is a presence space; the apartment hallway has
+  one copy per floor and each apartment one copy per unit, carried as `inst` in presence.
+  The room is not sharded by jurisdiction or firm.
+- Chat is scoped to a room copy, rate limited and sanitized, but not moderated: there is no
+  mute, block or report. That is a fit for a small invited group, not a public server.
+- The building has ten apartments. With more than ten accounts, the eleventh has no unit
+  until a tenant has been away for 30 days.
 - Presence is best-effort: the server validates paths (walkable tiles, no teleporting
   ahead of a 4 tiles/s clock) but does not simulate collisions between players.
 - Rate limits are per connection (20 msg/s, burst 40, three strikes in a minute close

@@ -77,6 +77,8 @@ async function handleApi(request, env, ctx, url, identity) {
     return relay(response);
   }
 
+  if (route === 'GET /api/board') return relay(await firmRoom(env).fetch(internal('/internal/board', email)));
+
   // The bench: Justice Holmes answers from the Holmes Durable Object, which
   // owns every quota. The browser only ever sends the question text.
   if (route === 'GET /api/ask-holmes') return relay(await holmesBench(env).fetch(internal('/internal/status', email)));

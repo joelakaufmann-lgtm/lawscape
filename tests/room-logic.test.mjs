@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle, snapshotFor, createConnection } from '../server/room-logic.mjs';
+import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle, snapshotFor, createConnection, claimUnit } from '../server/room-logic.mjs';
 import { walkable, expectedPosition, validatePath } from '../server/movement.mjs';
 import { LIMITS, CLOSE_CODES, composeStatusLabel, deskSeats } from '../js/online/protocol.js';
 
@@ -24,11 +24,12 @@ test('connect sends a snapshot carrying the room seq and the joined roster', () 
   const room = createRoom();
   const a = joined(room, 1);
   const b = connect(room, 2);
-  assert.equal(b.fx.unicast.length, 1);
-  const snap = b.fx.unicast[0].msg;
+  const snap = b.fx.unicast.find((entry) => entry.cid === 'c2').msg;
   assert.equal(snap.t, 'snapshot');
   assert.equal(snap.seq, room.seq);
-  assert.deepEqual(snap.you, { pid: 'p2', name: 'Player 2' });
+  assert.deepEqual(snap.you, { pid: 'p2', name: 'Player 2', unit: 2 });
+  assert.deepEqual(snap.units, { 1: 'Player 1', 2: 'Player 2' });
+  assert.deepEqual(b.fx.unicast.filter((entry) => entry.msg.t === 'units').map((entry) => entry.cid), ['c1'], 'the other attorney learns about the new tenant');
   assert.equal(snap.players.length, 1);
   assert.equal(snap.players[0].pid, 'p1');
   assert.equal(snap.players[0].label, composeStatusLabel('idle', { zone: 'associates' }, {}));
@@ -42,7 +43,9 @@ test('join requires a shared zone and a walkable tile; a second join acts like z
   const room = createRoom();
   const { cid } = connect(room, 1);
   let fx = onMessage(room, cid, msg('join', { zone: 'apartment', x: 3, y: 3 }), T0);
-  assert.equal(fx.unicast[0].msg.code, 'bad_zone');
+  assert.equal(fx.unicast[0].msg.code, 'bad_zone', 'an apartment needs its unit number');
+  fx = onMessage(room, cid, msg('join', { zone: 'apartment', inst: 7, x: 3, y: 3 }), T0);
+  assert.equal(fx.unicast[0].msg.code, 'locked', 'someone else’s apartment');
   fx = onMessage(room, cid, msg('join', { zone: 'associates', x: 0, y: 5 }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_move');
   fx = onMessage(room, cid, msg('move', { path: [[9, 10]] }), T0);
@@ -308,5 +311,65 @@ test('a worst-case connection record fits a Durable Object attachment', () => {
   conn.pathFrom = [17, 12]; conn.status = { kind: 'journal', taskId: 'capstone', pack: 'canada' };
   conn.look = { skin: 6, hair: 17, hairStyle: 15, eye: 5, facialHair: 6, faceShape: 2, suitColor: '#1f3a5f', tieColor: '#6e2436', shirtColor: '#f3eee1', outfit: 'trousers', silhouette: 'tailored', glasses: true, equipped: ['tie-brass', 'case-oxblood', 'pin-silver', 'frames-tortoise'] };
   conn.violations = [T0, T0, T0]; conn.desk = 'B3'; conn.deskSince = T0;
+  conn.deskLabel = 'D'.repeat(LIMITS.deskLabelChars); conn.unit = 10; conn.inst = 10; conn.guestOf = 10; conn.chatAt = Array(LIMITS.chatPerWindow).fill(T0);
   assert.ok(JSON.stringify({ cid: conn.cid, seq: 1e9, conn }).length < 1900);
+});
+
+test('chat reaches only the attorneys in the same room and is rate limited without counting as abuse', () => {
+  const room = createRoom();
+  const a = joined(room, 1), b = joined(room, 2), c = joined(room, 3, 'office', 6, 10);
+  let fx = onMessage(room, a.cid, msg('chat', { text: '  Anyone seen the   Henderson file?\n ' }), T0);
+  assert.equal(fx.broadcast.length, 0, 'chat is never broadcast to the whole firm');
+  assert.deepEqual(fx.unicast.map((entry) => entry.cid).sort(), [a.cid, b.cid].sort());
+  assert.deepEqual({ ...fx.unicast[0].msg }, { v: 1, t: 'chat', pid: 'p1', name: 'Player 1', text: 'Anyone seen the Henderson file?', at: T0 });
+  assert.equal(onMessage(room, a.cid, msg('chat', { text: '   ' }), T0).unicast[0].msg.code, 'bad_message');
+  assert.equal(onMessage(room, a.cid, msg('chat', { text: 'x'.repeat(500) }), T0).unicast[0].msg.text.length, LIMITS.chatChars);
+  for (let i = 0; i < LIMITS.chatPerWindow - 2; i++) onMessage(room, a.cid, msg('chat', { text: `line ${i}` }), T0 + i);
+  fx = onMessage(room, a.cid, msg('chat', { text: 'one too many' }), T0 + 50);
+  assert.equal(fx.unicast[0].msg.code, 'chat_rate');
+  assert.equal(room.conns.get(a.cid).violations.length, 0);
+  fx = onMessage(room, a.cid, msg('chat', { text: 'later' }), T0 + LIMITS.chatWindowMs + 100);
+  assert.equal(fx.unicast[0].msg.t, 'chat');
+  void c;
+});
+
+test('apartments: each attorney keeps a unit, the register reuses and reclaims, guests need a doorbell and a host at home', () => {
+  const units = {};
+  assert.equal(claimUnit(units, 'p1', 'One', 10), 1);
+  assert.equal(claimUnit(units, 'p2', 'Two', 20), 2);
+  assert.equal(claimUnit(units, 'p1', 'One Renamed', 30), 1, 'the same attorney keeps their unit');
+  assert.equal(units[1].name, 'One Renamed');
+  for (let n = 3; n <= 10; n++) assert.equal(claimUnit(units, `p${n}`, `N${n}`, 40 + n), n);
+  assert.equal(claimUnit(units, 'p11', 'Late', 100), 0, 'a full building has no room while everyone is recent');
+  assert.equal(claimUnit(units, 'p11', 'Late', 20 + 31 * 24 * 60 * 60 * 1000), 2, 'the longest-absent tenant’s unit is reassigned after 30 days');
+
+  const room = createRoom();
+  const host = connect(room, 1), guest = connect(room, 2);
+  for (const { cid } of [host, guest]) onMessage(room, cid, msg('join', { zone: 'hallway', inst: 1, x: 5, y: 2 }), T0); // both on floor 1
+  const hostConn = room.conns.get(host.cid), guestConn = room.conns.get(guest.cid);
+  assert.equal(hostConn.unit, 1); assert.equal(guestConn.unit, 2);
+  assert.deepEqual([hostConn.zone, hostConn.inst], ['hallway', 1]);
+  // Ringing an empty apartment.
+  let fx = onMessage(room, guest.cid, msg('ring', { unit: 1 }), T0);
+  assert.deepEqual({ ...fx.unicast[0].msg }, { v: 1, t: 'rung', unit: 1, home: false });
+  // The host goes home; the guest cannot walk in uninvited.
+  onMessage(room, host.cid, msg('zone', { zone: 'apartment', inst: 1, x: 4, y: 7 }), T0);
+  assert.equal(onMessage(room, guest.cid, msg('zone', { zone: 'apartment', inst: 1, x: 4, y: 7 }), T0).unicast[0].msg.code, 'locked');
+  fx = onMessage(room, guest.cid, msg('ring', { unit: 1 }), T0);
+  assert.deepEqual(fx.unicast.map((entry) => [entry.cid, entry.msg.t]), [[host.cid, 'ring'], [guest.cid, 'rung']]);
+  // Declined, then admitted.
+  fx = onMessage(room, host.cid, msg('admit', { pid: 'p2', ok: false }), T0);
+  assert.equal(fx.unicast[0].msg.ok, false);
+  assert.equal(onMessage(room, guest.cid, msg('zone', { zone: 'apartment', inst: 1, x: 4, y: 7 }), T0).unicast[0].msg.code, 'locked');
+  room.units[1].home = { upgrades: ['mattress'], pet: null };
+  fx = onMessage(room, host.cid, msg('admit', { pid: 'p2', ok: true }), T0);
+  assert.deepEqual({ ...fx.unicast[0].msg }, { v: 1, t: 'admitted', unit: 1, ok: true, host: 'Player 1', home: { upgrades: ['mattress'], pet: null } });
+  fx = onMessage(room, guest.cid, msg('zone', { zone: 'apartment', inst: 1, x: 4, y: 7 }), T0);
+  assert.equal(fx.broadcast[0].msg.t, 'zone'); assert.equal(fx.broadcast[0].msg.inst, 1);
+  assert.equal(guestConn.zone, 'apartment');
+  // The host steps out: the guest is shown to the hallway on that floor.
+  fx = onMessage(room, host.cid, msg('zone', { zone: 'hallway', inst: 1, x: 5, y: 2 }), T0);
+  assert.deepEqual([guestConn.zone, guestConn.inst, guestConn.guestOf], ['hallway', 1, 0]);
+  assert.ok(fx.unicast.some((entry) => entry.cid === guest.cid && entry.msg.t === 'evict'));
+  assert.equal(onMessage(room, guest.cid, msg('admit', { pid: 'p1', ok: true }), T0).unicast[0].msg.code, 'not_home', 'only a tenant at home answers the door');
 });

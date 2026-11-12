@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ZONES, tileBlocked } from '../js/world/zones.js';
+import { homeHas, homePet, setHomeView, visitingHome } from '../js/state.js';
 import { PROPS } from '../js/world/props.js';
 import { findPath } from '../js/engine/pathfind.js';
 
-test('the local world contains nine playable zones including The Sidebar, the Associates’ Floor and the street', () => {
+test('the local world contains eleven zones including The Sidebar, the Associates’ Floor, the street and The Tudor', () => {
   assert.deepEqual(
     Object.keys(ZONES),
-    ['office', 'corner_office', 'linda_office', 'conference_room', 'courtroom', 'sidebar', 'associates', 'street', 'apartment'],
+    ['office', 'corner_office', 'linda_office', 'conference_room', 'courtroom', 'sidebar', 'associates', 'street', 'lobby', 'hallway', 'apartment'],
   );
 });
 
@@ -23,7 +24,7 @@ test('every building door opens onto the street and each street door leads back 
   assert.ok(street.w >= 40 && street.h <= 12, 'the street reads side-on: wide and shallow');
   for (const landmark of ['bldg_tower', 'bldg_tudor', 'bldg_court', 'bldg_tavern']) assert.equal(street.props.filter((prop) => prop.type === landmark).length, 1, landmark);
   assert.ok(street.props.filter((prop) => PROPS[prop.type].backdrop).length >= 8, 'a mix of old and new buildings lines the avenue');
-  for (const id of ['office', 'associates', 'apartment', 'courtroom', 'sidebar']) {
+  for (const id of ['office', 'associates', 'lobby', 'courtroom', 'sidebar']) {
     const door = ZONES[id].portals.find((portal) => portal.to === 'street');
     assert.ok(door && !door.travel, `${id} should lead to the street`);
     assert.ok(walkIn(street)(door.dest.x, door.dest.y), `${id} street arrival tile`);
@@ -35,7 +36,7 @@ test('every building door opens onto the street and each street door leads back 
     assert.ok(walkIn(target)(door.dest.x, door.dest.y), `${door.to} arrival tile`);
     assert.notEqual(findPath(walkIn(street), street.w, street.h, street.spawn.x, street.spawn.y, door.x, door.y), null, door.label);
   }
-  assert.deepEqual(street.portals.map((portal) => portal.to), ['office', 'apartment', 'courtroom', 'sidebar']);
+  assert.deepEqual(street.portals.map((portal) => portal.to), ['office', 'lobby', 'courtroom', 'sidebar']);
   assert.ok(Object.values(ZONES).every((zone) => zone.portals.every((portal) => !portal.travel)), 'no teleport-only exits remain');
 });
 
@@ -214,4 +215,24 @@ test('Juris Avenue has a road only cars use, a crosswalk, and a park you can wal
   // Every corner of the park path is reachable from the law office door.
   for (const [x, y] of [[2, 10], [41, 10], [22, 8], [23, 9], [35, 9], [14, 7]]) assert.notEqual(findPath(walk, street.w, street.h, street.spawn.x, street.spawn.y, x, y), null, `park tile ${x},${y}`);
   assert.ok(!walk(9, 8), 'the pond is water');
+});
+
+test('The Tudor: lobby with a lift and mailboxes, a hallway with two doors, apartments that open onto the hallway', () => {
+  const { lobby, hallway, apartment } = ZONES;
+  assert.equal(lobby.props.filter((prop) => prop.interact?.action === 'elevator').length, 1);
+  assert.ok(lobby.props.some((prop) => prop.interact?.action === 'directory'));
+  const doors = hallway.props.filter((prop) => prop.type === 'aptdoor');
+  assert.deepEqual(doors.map((door) => door.side), [0, 1], 'two apartments per floor');
+  assert.ok(doors.every((door) => door.interact.action === 'apt_door' && walkIn(hallway)(door.x, 1)), 'each door can be reached from the corridor');
+  assert.ok(hallway.props.some((prop) => prop.interact?.action === 'elevator'));
+  assert.ok(walkIn(hallway)(hallway.spawn.x, hallway.spawn.y));
+  assert.deepEqual(apartment.portals.map((portal) => portal.to), ['hallway']);
+  assert.equal(homeHas('mattress'), false);
+  setHomeView({ upgrades: ['mattress', 'cityview'], pet: { kind: 'cat', name: 'Brief' } });
+  try {
+    assert.equal(visitingHome(), true); assert.equal(homeHas('mattress'), true); assert.equal(homePet().name, 'Brief');
+    assert.equal(apartment.props.find((prop) => prop.type === 'bigbed').visible(), true, 'a guest sees the host’s furniture');
+    assert.equal(apartment.npcs.find((npc) => npc.id === 'pet').visible(), true);
+  } finally { setHomeView(null); }
+  assert.equal(apartment.props.find((prop) => prop.type === 'bigbed').visible(), false);
 });

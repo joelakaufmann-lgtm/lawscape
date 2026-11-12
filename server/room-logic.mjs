@@ -10,8 +10,9 @@
 
 import {
   PROTOCOL_VERSION, LIMITS, CLOSE_CODES, validateClientMessage, composeStatusLabel, activityForStatus,
-  deskSeats, sanitizeName,
+  deskSeats, sanitizeName, UNITS, floorOfUnit,
 } from '../js/online/protocol.js';
+import { ZONES } from '../js/world/zones.js';
 import { validatePath, plausiblePositions, expectedPosition, near } from './movement.mjs';
 
 const V = PROTOCOL_VERSION;
@@ -19,16 +20,43 @@ const SIT_RANGE = 2;
 const VIOLATION_WINDOW_MS = 60_000;
 const VIOLATIONS_BEFORE_CLOSE = 3;
 
-export function createRoom({ seq = 0 } = {}) {
-  return { seq, conns: new Map() };
+// `units` is the apartment register: unit number -> { pid, name, at, home }.
+// The adapter loads it from storage and saves it again when `fx.units` is set.
+export function createRoom({ seq = 0, units = {} } = {}) {
+  return { seq, conns: new Map(), units };
 }
 
-function effects() { return { unicast: [], broadcast: [], close: [] }; }
+function effects() { return { unicast: [], broadcast: [], close: [], units: false }; }
+
+const REASSIGN_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
+// Give `pid` an apartment: the one they already hold, else the lowest free
+// unit, else the unit whose tenant has been away longest (30 days or more).
+export function claimUnit(units, pid, name, now) {
+  for (let unit = 1; unit <= UNITS; unit++) {
+    if (units[unit]?.pid === pid) { units[unit] = { ...units[unit], name, at: now }; return unit; }
+  }
+  for (let unit = 1; unit <= UNITS; unit++) {
+    if (!units[unit]) { units[unit] = { pid, name, at: now, home: null }; return unit; }
+  }
+  let oldest = 0;
+  for (let unit = 1; unit <= UNITS; unit++) if (!oldest || units[unit].at < units[oldest].at) oldest = unit;
+  if (oldest && now - units[oldest].at >= REASSIGN_AFTER_MS) { units[oldest] = { pid, name, at: now, home: null }; return oldest; }
+  return 0;
+}
+
+const unitNames = (units) => Object.fromEntries(Object.entries(units).map(([unit, tenant]) => [unit, tenant.name]));
+// The register changes rarely; it is sent as a plain notice (no room sequence).
+function tellUnits(room, fx, except = null) {
+  for (const conn of room.conns.values()) if (conn.cid !== except) fx.unicast.push({ cid: conn.cid, msg: { v: V, t: 'units', units: unitNames(room.units) } });
+}
+const sameRoom = (a, b) => a.zone === b.zone && (a.inst || 0) === (b.inst || 0);
 
 function merge(into, more) {
   into.unicast.push(...more.unicast);
   into.broadcast.push(...more.broadcast);
   into.close.push(...more.close);
+  into.units = into.units || more.units;
   return into;
 }
 
@@ -55,7 +83,7 @@ export function playerView(conn, now = Date.now()) {
   return {
     pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y,
     path: arrived ? [] : conn.path.map(([x, y]) => [x, y]),
-    facing: conn.facing, activity: conn.activity, desk: conn.desk, label: conn.label, look: conn.look,
+    inst: conn.inst || 0, facing: conn.facing, activity: conn.activity, desk: conn.desk, label: conn.label, look: conn.look,
   };
 }
 
@@ -71,7 +99,8 @@ export function snapshotFor(room, cid, now = Date.now()) {
   const me = room.conns.get(cid);
   return {
     v: V, t: 'snapshot', seq: room.seq,
-    you: { pid: me?.pid ?? null, name: me?.name ?? 'Attorney' },
+    you: { pid: me?.pid ?? null, name: me?.name ?? 'Attorney', unit: me?.unit || 0 },
+    units: unitNames(room.units),
     players: [...room.conns.values()].filter((conn) => conn.joined).map((conn) => playerView(conn, now)),
     desks: desksOf(room),
   };
@@ -82,7 +111,7 @@ export function createConnection({ cid, pid, name, look = null, streak = 0, docu
     cid, pid, name: sanitizeName(name),
     streak: Number.isInteger(streak) ? streak : 0,
     documentsReviewed: Number.isInteger(documentsReviewed) ? documentsReviewed : 0,
-    joined: false, zone: null, x: 0, y: 0, path: [], pathFrom: null, pathAt: now, facing: 1,
+    joined: false, zone: null, inst: 0, unit: 0, guestOf: 0, chatAt: [], x: 0, y: 0, path: [], pathFrom: null, pathAt: now, facing: 1,
     activity: null, desk: null, deskLabel: '', deskSince: 0, status: { kind: 'idle' }, label: '', look,
     lastAt: now, bucket: { tokens: LIMITS.burst, at: now }, violations: [],
   };
@@ -108,7 +137,13 @@ export function onConnect(room, info, now) {
   }
   const conn = createConnection(info, now);
   room.conns.set(conn.cid, conn);
+  // Every attorney keeps one apartment in The Tudor; the register is persisted.
+  const before = JSON.stringify(unitNames(room.units));
+  conn.unit = claimUnit(room.units, conn.pid, conn.name, now);
+  if (conn.unit && info.home) room.units[conn.unit].home = info.home;
+  fx.units = true;
   fx.unicast.push({ cid: conn.cid, msg: snapshotFor(room, conn.cid, now) });
+  if (JSON.stringify(unitNames(room.units)) !== before) tellUnits(room, fx, conn.cid);
   return fx;
 }
 
@@ -127,6 +162,7 @@ export function onLeave(room, cid, reason = 'left', now = Date.now()) {
   if (!conn) return fx;
   releaseDesk(room, fx, conn);
   room.conns.delete(cid);
+  showGuestsOut(room, fx, conn, now);
   if (conn.joined) broadcast(room, fx, { t: 'left', pid: conn.pid, reason });
   void now;
   return fx;
@@ -183,6 +219,9 @@ export function onMessage(room, cid, raw, now) {
     case 'move': return conn.joined ? move(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'sit': return conn.joined ? sit(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'stand': return conn.joined ? stand(room, fx, conn) : notJoined(fx, cid);
+    case 'chat': return conn.joined ? chat(room, fx, conn, msg, now) : notJoined(fx, cid);
+    case 'ring': return conn.joined ? ring(room, fx, conn, msg) : notJoined(fx, cid);
+    case 'admit': return conn.joined ? admit(room, fx, conn, msg) : notJoined(fx, cid);
     case 'status': return setStatus(room, fx, conn, msg);
     case 'look': return setLook(room, fx, conn, msg);
     default: error(fx, cid, 'bad_message'); return fx;
@@ -191,13 +230,41 @@ export function onMessage(room, cid, raw, now) {
 
 function notJoined(fx, cid) { error(fx, cid, 'not_joined', 'send join first'); return fx; }
 
-function place(conn, zone, x, y, now) {
-  conn.zone = zone; conn.x = x; conn.y = y;
+function place(conn, zone, x, y, now, inst = 0) {
+  conn.zone = zone; conn.inst = inst; conn.x = x; conn.y = y;
   conn.path = []; conn.pathFrom = null; conn.pathAt = now;
 }
 
+const isHome = (conn) => conn.joined && conn.zone === 'apartment' && conn.unit > 0 && conn.inst === conn.unit;
+const hostOf = (room, unit) => [...room.conns.values()].find((conn) => conn.unit === unit && isHome(conn)) || null;
+
+// An apartment door opens for its tenant, and for a guest the tenant has let
+// in while the tenant is still at home.
+function mayEnter(room, conn, msg) {
+  if (msg.zone !== 'apartment') return true;
+  if (conn.unit === msg.inst) return true;
+  return conn.guestOf === msg.inst && !!hostOf(room, msg.inst);
+}
+
+// When the tenant steps out (or disconnects), visitors are shown to the hallway.
+function showGuestsOut(room, fx, host, now) {
+  if (!host.unit) return;
+  const spot = ZONES.hallway.spawn, floor = floorOfUnit(host.unit);
+  for (const guest of room.conns.values()) {
+    if (guest.cid === host.cid) continue;
+    if (guest.guestOf === host.unit) guest.guestOf = 0;
+    if (!guest.joined || guest.zone !== 'apartment' || guest.inst !== host.unit) continue;
+    place(guest, 'hallway', spot.x, spot.y, now, floor);
+    guest.activity = null;
+    broadcast(room, fx, { t: 'zone', pid: guest.pid, zone: 'hallway', inst: floor, x: spot.x, y: spot.y });
+    unicast(fx, guest.cid, { t: 'evict', zone: 'hallway', inst: floor, x: spot.x, y: spot.y, host: host.name });
+    refreshLabel(room, fx, guest);
+  }
+}
+
 function join(room, fx, conn, msg, now) {
-  place(conn, msg.zone, msg.x, msg.y, now);
+  if (!mayEnter(room, conn, msg)) { error(fx, conn.cid, 'locked', 'that apartment is not yours'); return fx; }
+  place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
   conn.joined = true; conn.facing = 1; conn.activity = null; conn.desk = null;
   conn.status = { kind: 'idle' };
   conn.label = labelFor(conn);
@@ -206,9 +273,13 @@ function join(room, fx, conn, msg, now) {
 }
 
 function changeZone(room, fx, conn, msg, now) {
+  if (!mayEnter(room, conn, msg)) { error(fx, conn.cid, 'locked', 'that apartment is not yours'); return fx; }
   releaseDesk(room, fx, conn);
-  place(conn, msg.zone, msg.x, msg.y, now);
-  broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, x: conn.x, y: conn.y });
+  const wasHome = isHome(conn);
+  place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
+  if (wasHome && !isHome(conn)) showGuestsOut(room, fx, conn, now);
+  if (!(conn.zone === 'apartment' && conn.inst === conn.guestOf)) conn.guestOf = 0;
+  broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y });
   refreshLabel(room, fx, conn);
   return fx;
 }
@@ -262,6 +333,38 @@ function stand(room, fx, conn) {
   return fx;
 }
 
+// Chat reaches only the people in the same room (zone and instance), the
+// sender included. Nothing is stored. Too many lines too fast are dropped
+// with a notice rather than counted as abuse.
+function chat(room, fx, conn, msg, now) {
+  conn.chatAt = (conn.chatAt || []).filter((at) => now - at < LIMITS.chatWindowMs);
+  if (conn.chatAt.length >= LIMITS.chatPerWindow) { error(fx, conn.cid, 'chat_rate', 'chatting too fast'); return fx; }
+  conn.chatAt.push(now);
+  for (const other of room.conns.values()) {
+    if (other.joined && sameRoom(other, conn)) unicast(fx, other.cid, { t: 'chat', pid: conn.pid, name: conn.name, text: msg.text, at: now });
+  }
+  return fx;
+}
+
+// Doorbell: ring from the hallway outside; the tenant, if home, is asked.
+function ring(room, fx, conn, msg) {
+  if (conn.zone !== 'hallway' || conn.inst !== floorOfUnit(msg.unit)) { error(fx, conn.cid, 'bad_zone', 'ring from the hallway outside'); return fx; }
+  const host = hostOf(room, msg.unit);
+  if (!host || host.pid === conn.pid) { unicast(fx, conn.cid, { t: 'rung', unit: msg.unit, home: false }); return fx; }
+  unicast(fx, host.cid, { t: 'ring', pid: conn.pid, name: conn.name });
+  unicast(fx, conn.cid, { t: 'rung', unit: msg.unit, home: true });
+  return fx;
+}
+
+function admit(room, fx, conn, msg) {
+  if (!isHome(conn)) { error(fx, conn.cid, 'not_home', 'answer the door from your apartment'); return fx; }
+  const guest = [...room.conns.values()].find((other) => other.pid === msg.pid && other.joined);
+  if (!guest || guest.zone !== 'hallway' || guest.inst !== floorOfUnit(conn.unit)) return fx;
+  if (msg.ok) guest.guestOf = conn.unit;
+  unicast(fx, guest.cid, { t: 'admitted', unit: conn.unit, ok: !!msg.ok, host: conn.name, home: msg.ok ? room.units[conn.unit]?.home || { upgrades: [], pet: null } : null });
+  return fx;
+}
+
 function setStatus(room, fx, conn, msg) {
   conn.status = { kind: msg.kind, pack: msg.pack, taskId: msg.taskId };
   conn.label = labelFor(conn);
@@ -277,8 +380,16 @@ function setLook(room, fx, conn, msg) {
 }
 
 // Trusted numbers from the account service (never from the client).
-export function onProgress(room, pid, { name, streak, documentsReviewed } = {}) {
+export function onProgress(room, pid, { name, streak, documentsReviewed, home } = {}) {
   const fx = effects();
+  for (const tenant of Object.values(room.units)) {
+    if (tenant.pid !== pid) continue;
+    if (home && typeof home === 'object') { tenant.home = home; fx.units = true; }
+    if (typeof name === 'string' && sanitizeName(name) !== tenant.name) {
+      tenant.name = sanitizeName(name); fx.units = true;
+      tellUnits(room, fx);
+    }
+  }
   for (const conn of room.conns.values()) {
     if (conn.pid !== pid) continue;
     if (typeof name === 'string') conn.name = sanitizeName(name);

@@ -8,6 +8,7 @@
 import { freshState, normalizeSave } from '../js/state.js';
 import { applyAction, isAction } from '../js/actions.js';
 import { normalizeAppearance } from '../js/data/appearance.js';
+import { APARTMENT_UPGRADES } from '../js/data/upgrades.js';
 
 export const DOC_VERSION = 1;
 export const MAX_CLIENT_ID_CHARS = 64;
@@ -68,7 +69,47 @@ export function presenceOf(doc) {
     look: { ...normalizeAppearance(character), equipped: [...(character.apprenticeship?.equipped ?? [])] },
     streak: character.streak ?? 0,
     documentsReviewed: character.documentsReviewed ?? 0,
+    home: homeOf(character),
   };
+}
+
+// What a visitor sees in this attorney's apartment: furniture upgrades and the pet.
+export function homeOf(character) {
+  const owned = Array.isArray(character?.upgrades) ? character.upgrades : [];
+  const pet = character?.pet ? { kind: character.pet.kind, name: character.pet.name } : null;
+  return { upgrades: APARTMENT_UPGRADES.map((item) => item.id).filter((id) => owned.includes(id)), pet };
+}
+
+// The line this attorney's current run earns on the firm's billable-hours
+// board. Minutes, not milliseconds, so the board is not rewritten every tick.
+export function boardRowOf(doc) {
+  const character = doc.character;
+  if (!character?.runId) return null;
+  return {
+    runId: String(character.runId), name: character.name,
+    minutes: Math.floor((character.billableStudyMs || 0) / 60000), billableMs: character.billableStudyMs || 0,
+    casesDone: character.casesDone || 0, ended: character.runStatus === 'ended',
+  };
+}
+
+export const HOLMES_MAIL_LIMIT = 20;
+
+// A reply from chambers, written by the Holmes service (never by a client
+// action, so an answer cannot be forged from the browser).
+export function deliverHolmesMail(doc, mail, now) {
+  const character = doc.character;
+  if (!character || !mail || typeof mail !== 'object') return false;
+  const entry = {
+    id: String(mail.id || `h-${now}`).slice(0, 40),
+    q: String(mail.q || '').slice(0, 600),
+    a: String(mail.a || '').slice(0, 4200),
+    kind: ['answer', 'refused', 'error'].includes(mail.kind) ? mail.kind : 'answer',
+    truncated: !!mail.truncated, at: now, read: false,
+  };
+  const list = Array.isArray(character.holmesMail) ? character.holmesMail : [];
+  if (list.some((item) => item.id === entry.id)) return false;
+  character.holmesMail = [entry, ...list].slice(0, HOLMES_MAIL_LIMIT);
+  return true;
 }
 
 // Settle due partner replies before handing the document to a reader.

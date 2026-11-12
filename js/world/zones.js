@@ -11,7 +11,7 @@
 // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
 // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-import { hasUpgrade, state, persistenceMode } from '../state.js';
+import { hasUpgrade, state, persistenceMode, homeHas, homePet } from '../state.js';
 
 // The online firm has no computer in the main office: attorneys work from
 // the Associates' Floor.
@@ -346,10 +346,64 @@ export const ZONES = {
     ],
     portals: [
       { x: 4, y: 1, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
-      { x: 12, y: 1, label: 'The Tudor — Apartments', to: 'apartment', dest: { x: 4, y: 8 } },
+      { x: 12, y: 1, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
       { x: 21, y: 1, label: 'Courthouse', to: 'courtroom', dest: { x: 6, y: 10 } },
       { x: 29, y: 1, label: 'The Sidebar — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
     ],
+    npcs: [],
+  },
+
+  // ------------------------------------------------------------------- LOBBY
+  // The Tudor's ground floor: mailboxes, a lift to the five apartment floors.
+  lobby: {
+    id: 'lobby',
+    name: 'The Tudor — Lobby',
+    w: 9, h: 7,
+    walls: 'burgundy',
+    spawn: { x: 4, y: 5 },
+    tile(x, y) {
+      if (inRect(x, y, 3, 2, 5, 5)) return 'r';
+      return (x + y) % 2 ? 'm' : 'M';
+    },
+    props: [
+      { type: 'elevator', x: 4, y: 0, interact: { label: 'Lift — Choose a Floor', action: 'elevator' } },
+      { type: 'mailboxes', x: 1, y: 0, interact: { label: 'Mailboxes — Who Lives Here', action: 'directory' } },
+      { type: 'sconce', x: 3, y: 0 },
+      { type: 'sconce', x: 6, y: 0 },
+      { type: 'plant', x: 1, y: 5 },
+      { type: 'plant', x: 7, y: 1 },
+      { type: 'sofa', x: 6, y: 3 },
+      { type: 'floorlamp', x: 7, y: 5 },
+    ],
+    portals: [
+      { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 2 } },
+    ],
+    npcs: [],
+  },
+
+  // ----------------------------------------------------------------- HALLWAY
+  // One corridor per floor (the floor number is the zone instance): two
+  // apartment doors with name plates and the lift between them.
+  hallway: {
+    id: 'hallway',
+    name: 'The Tudor — Hallway',
+    w: 11, h: 5,
+    walls: 'burgundy',
+    spawn: { x: 5, y: 2 },
+    tile(x, y) {
+      if (y === 2 && x >= 1 && x <= 9) return 'r';
+      return 'w';
+    },
+    props: [
+      { type: 'aptdoor', x: 2, y: 0, side: 0, plate: '', interact: { label: (prop) => prop.hover || 'Apartment door', action: 'apt_door' } },
+      { type: 'elevator', x: 5, y: 0, interact: { label: 'Lift — Choose a Floor', action: 'elevator' } },
+      { type: 'aptdoor', x: 8, y: 0, side: 1, plate: '', interact: { label: (prop) => prop.hover || 'Apartment door', action: 'apt_door' } },
+      { type: 'sconce', x: 3, y: 0 },
+      { type: 'sconce', x: 7, y: 0 },
+      { type: 'plant', x: 1, y: 3 },
+      { type: 'plant', x: 9, y: 3 },
+    ],
+    portals: [],
     npcs: [],
   },
 
@@ -366,34 +420,34 @@ export const ZONES = {
     },
     props: [
       // The Better Mattress swaps the single bed for a 2×2 queen (kitchenette/stove pattern).
-      { type: 'bed', x: 1, y: 1, visible: () => !hasUpgrade('mattress'),
+      { type: 'bed', x: 1, y: 1, visible: () => !homeHas('mattress'),
         interact: { label: 'Bed — Rest (restore Ethics)', action: 'rest' } },
-      { type: 'bigbed', x: 1, y: 1, visible: () => hasUpgrade('mattress'),
+      { type: 'bigbed', x: 1, y: 1, visible: () => homeHas('mattress'),
         interact: { label: 'Queen Bed — Rest (restore Ethics)', action: 'rest' } },
-      { type: 'kitchenette', x: 5, y: 1, visible: () => !hasUpgrade('kitchen'),
+      { type: 'kitchenette', x: 5, y: 1, visible: () => !homeHas('kitchen'),
         interact: { label: 'Ramen Noodles — 5 gold / +5 Ethics', action: 'eat_ramen' } },
-      { type: 'stove', x: 5, y: 1, visible: () => hasUpgrade('kitchen'),
+      { type: 'stove', x: 5, y: 1, visible: () => homeHas('kitchen'),
         interact: { label: 'Kitchen — Cook Meal (5 gold / +30 Ethics)', action: 'cook_meal' } },
-      { type: 'fridge', x: 7, y: 1, visible: () => hasUpgrade('kitchen') },
-      { type: 'coffeemachine', x: 8, y: 1, owned: () => hasUpgrade('coffee'),
+      { type: 'fridge', x: 7, y: 1, visible: () => homeHas('kitchen') },
+      { type: 'coffeemachine', x: 8, y: 1, owned: () => homeHas('coffee'),
         interact: { label: 'Coffee Machine', action: 'flavor_coffee' } },
-      { type: 'wardrobe', x: 1, y: 5, expanded: () => hasUpgrade('wardrobe_rack'), interact: { label: 'Wardrobe', action: 'wardrobe' } },
+      { type: 'wardrobe', x: 1, y: 5, expanded: () => homeHas('wardrobe_rack'), interact: { label: 'Wardrobe', action: 'wardrobe' } },
       { type: 'cabinet', x: 1, y: 4,
         interact: { label: 'Furniture Catalog', action: 'shop_apartment' } },
-      { type: 'wallclock', x: 6, y: 0, visible: () => hasUpgrade('homedesk') },
-      { type: 'wallwindow', x: 3, y: 0, visible: () => hasUpgrade('cityview') },
-      { type: 'sofa', x: 4, y: 5, visible: () => hasUpgrade('cityview'),
+      { type: 'wallclock', x: 6, y: 0, visible: () => homeHas('homedesk') },
+      { type: 'wallwindow', x: 3, y: 0, visible: () => homeHas('cityview') },
+      { type: 'sofa', x: 4, y: 5, visible: () => homeHas('cityview'),
         interact: { label: 'Couch — Sit and Enjoy the City View', action: 'watch_tv' } },
       { type: 'plant', x: 1, y: 7 },
     ],
     portals: [
-      { x: 4, y: 8, label: 'Leave the Apartment — to the street', to: 'street', dest: { x: 12, y: 2 } },
+      { x: 4, y: 8, label: 'Leave the Apartment — to the hallway', to: 'hallway' },
     ],
     npcs: [
       // The adopted pet wanders the apartment once `adopt_pet` has run.
-      { id: 'pet', get name() { return state.pet?.name || 'Pet'; }, x: 6, y: 6,
-        look: () => ({ pet: state.pet }), talk: 'pet', wander: true, speed: 2,
-        visible: () => !!state.pet },
+      { id: 'pet', get name() { return homePet()?.name || 'Pet'; }, x: 6, y: 6,
+        look: () => ({ pet: homePet() }), talk: 'pet', wander: true, speed: 2,
+        visible: () => !!homePet() },
     ],
   },
 };

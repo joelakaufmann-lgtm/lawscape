@@ -650,6 +650,80 @@ export const PROPS = {
       for(const u of [-.3,.26]) box(ctx,ox,oy,u,-.26,.05,.5,2.4,'#aab3b5',38);
     },
   },
+  // Apartment door on the back wall, with a brass plate for the tenant's name.
+  aptdoor: {
+    w: 1, h: 1, solid: false, noShadow: true,
+    draw(ctx, ox, oy, prop) {
+      face(ctx, ox, oy, 0, .5, 0, () => {
+        ctx.fillStyle = '#2a1a12'; ctx.fillRect(-15, -62, 30, 62);
+        const g = ctx.createLinearGradient(-12, 0, 12, 0);
+        g.addColorStop(0, prop?.mine ? '#3d5f4c' : '#5c3626'); g.addColorStop(1, prop?.mine ? '#2c4638' : '#43261a');
+        ctx.fillStyle = g; ctx.fillRect(-12, -59, 24, 59);
+        ctx.strokeStyle = '#00000055'; ctx.lineWidth = .7;
+        for (const [x, y, w, h] of [[-9, -55, 8, 20], [1, -55, 8, 20], [-9, -31, 8, 26], [1, -31, 8, 26]]) ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = PAL.brassLight; ctx.beginPath(); ctx.arc(8, -27, 1.6, 0, Math.PI * 2); ctx.fill();
+        // Doorbell beside the frame.
+        ctx.fillStyle = '#c9b06a'; ctx.fillRect(17, -34, 3.4, 5); ctx.fillStyle = '#3a2a1c'; ctx.beginPath(); ctx.arc(18.7, -31.5, .9, 0, Math.PI * 2); ctx.fill();
+        // Name plate above the door.
+        ctx.fillStyle = '#b69b58'; ctx.fillRect(-15, -73, 30, 9); ctx.strokeStyle = '#5b4a26'; ctx.lineWidth = .4; ctx.strokeRect(-14.5, -72.5, 29, 8);
+        ctx.fillStyle = '#2f2a20'; ctx.textAlign = 'center';
+        const [unit, ...rest] = String(prop?.plate || '').split('|');
+        ctx.font = 'bold 3.6px Georgia'; ctx.fillText(unit || '—', 0, -69.2);
+        ctx.font = '3px Verdana'; ctx.fillText((rest.join(' ') || 'vacant').slice(0, 16), 0, -65.6);
+        ctx.textAlign = 'start';
+      });
+    },
+  },
+  // Brass lift doors with a floor indicator.
+  elevator: {
+    w: 1, h: 1, solid: false, noShadow: true,
+    draw(ctx, ox, oy, prop, t = 0) {
+      face(ctx, ox, oy, 0, .5, 0, () => {
+        ctx.fillStyle = '#3a2f22'; ctx.fillRect(-17, -66, 34, 66);
+        for (const x of [-14, .5]) {
+          const g = ctx.createLinearGradient(x, 0, x + 13.5, 0);
+          g.addColorStop(0, '#d9b656'); g.addColorStop(.5, '#f0d88a'); g.addColorStop(1, '#a8842c');
+          ctx.fillStyle = g; ctx.fillRect(x, -58, 13.5, 58);
+          ctx.strokeStyle = '#7a5f1e'; ctx.lineWidth = .5; ctx.strokeRect(x + 2, -54, 9.5, 22); ctx.strokeRect(x + 2, -28, 9.5, 24);
+        }
+        ctx.fillStyle = '#17120c'; ctx.fillRect(-.6, -58, 1.2, 58);
+        // Indicator arc with a slowly sweeping needle.
+        ctx.fillStyle = '#17120c'; ctx.beginPath(); ctx.arc(0, -66, 9, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = '#d9b656'; ctx.lineWidth = .7; ctx.beginPath(); ctx.arc(0, -66, 7, Math.PI, 0); ctx.stroke();
+        const a = Math.PI + (0.5 + 0.5 * Math.sin(t * 0.4)) * Math.PI;
+        ctx.beginPath(); ctx.moveTo(0, -66); ctx.lineTo(Math.cos(a) * 6, -66 + Math.sin(a) * 6); ctx.stroke();
+        ctx.fillStyle = '#c9b06a'; ctx.fillRect(19, -36, 3.6, 8);
+        ctx.fillStyle = '#7fe0b0'; ctx.beginPath(); ctx.arc(20.8, -34, .9, 0, Math.PI * 2); ctx.fill();
+      });
+    },
+  },
+  // A bank of ten brass mailboxes, one per apartment.
+  mailboxes: {
+    w: 2, h: 1, solid: false, noShadow: true,
+    draw(ctx, ox, oy) {
+      face(ctx, ox, oy, 0, .5, 0, () => {
+        ctx.fillStyle = '#3a2f22'; ctx.fillRect(-12, -58, 54, 30);
+        for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) {
+          const x = -10 + c * 10.2, y = -56 + r * 13.5;
+          const g = ctx.createLinearGradient(0, y, 0, y + 12); g.addColorStop(0, '#e2c56e'); g.addColorStop(1, '#a8842c');
+          ctx.fillStyle = g; ctx.fillRect(x, y, 9, 12);
+          ctx.fillStyle = '#3a2f22'; ctx.fillRect(x + 1.5, y + 2, 6, 1.2); ctx.beginPath(); ctx.arc(x + 4.5, y + 8, 1, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+    },
+  },
+  // Wall lamp with a warm halo.
+  sconce: {
+    w: 1, h: 1, solid: false, noShadow: true,
+    draw(ctx, ox, oy) {
+      const c = p(ox, oy, 0, .5);
+      glow(ctx, c.x, c.y - 52, 30, '255,214,140', .28);
+      face(ctx, ox, oy, 0, .5, 0, () => {
+        ctx.fillStyle = '#b8912f'; ctx.fillRect(-1.2, -50, 2.4, 8);
+        ctx.fillStyle = '#fff1c9'; ctx.beginPath(); ctx.moveTo(-5, -50); ctx.lineTo(5, -50); ctx.lineTo(3.4, -58); ctx.lineTo(-3.4, -58); ctx.closePath(); ctx.fill();
+      });
+    },
+  },
   desk: { w: 2, h: 1, solid: true, draw(ctx,ox,oy,prop) { workstation(ctx,ox,oy,prop); } },
   executivedesk: { w: 3, h: 1, solid: true, draw(ctx,ox,oy,prop) { workstation(ctx,ox,oy,prop,true); } },
   filingstation: {

@@ -10,10 +10,13 @@ and improve your office while protecting your Ethics.
 ![An attorney exploring the LawScape office](media/demo-30s/captures/office-full.png)
 
 Free to play. No account, installation or API key required for the solo game.
-The current release is **0.9.0**: six rule shelves (Nevada, Arizona, California,
-New York, the FLSC Model Code and the SRA Standards), a study-list export, a
-walkable street, a bigger wardrobe, adoptable pets, and California, New York
-and Canada practice. Prefer a quick look first?
+The current release is **0.10.0**: a redrawn world with real lighting, zoom, an
+original synthesized score, a rebuilt Juris Avenue (a glass tower for the firm,
+a domed courthouse, an 1887 Tudor apartment block, driverless traffic and a
+park), a zen garden in Linda's office, and, in the online firm, a chat bar,
+named desks, a shared billable-hours board and a personal apartment for every
+attorney. It keeps the six rule shelves, the study-list export and California,
+New York and Canada practice. Prefer a quick look first?
 [Watch the 30-second demo](media/lawscape-demo-30s.mp4).
 
 ## Three ways to play
@@ -24,8 +27,8 @@ and Canada practice. Prefer a quick look first?
 | **Where** | [joelakaufmann-lgtm.github.io/lawscape](https://joelakaufmann-lgtm.github.io/lawscape/) | [lawscape.joelakaufmann.workers.dev](https://lawscape.joelakaufmann.workers.dev/) | Wherever you deploy it |
 | **Sign-in** | None | Emailed one-time code (Cloudflare Access) | Your choice |
 | **Progress** | Saved in your browser | Saved on the server, per account | Depends on how you run it |
-| **Other players** | No | Yes: shared rooms, open desks, a roster | Yes, if you run the Worker |
-| **AI judge at the bench** | Asleep (scripted) | Yes: Justice Holmes, a few questions a day | Needs your Anthropic key |
+| **Other players** | No | Yes: shared rooms, room chat, named desks, apartments you can visit | Yes, if you run the Worker |
+| **AI judge at the bench** | Asleep (scripted) | Yes: Justice Holmes answers by BarMail, a few questions a day | Needs your Anthropic key |
 
 ### 1. Play solo, no account
 
@@ -41,16 +44,21 @@ An invite-only **online firm** runs on Cloudflare at
 [lawscape.joelakaufmann.workers.dev](https://lawscape.joelakaufmann.workers.dev/).
 Invited players sign in with a one-time code emailed by Cloudflare Access, keep
 their attorney on the server, and see each other walk the firm, the street and
-The Sidebar, claim open desks, and work on the shared Associates' Floor. Every
-rule (gold, Ethics, purchases, arcade credits) runs on the server, so the
+The Sidebar, chat with whoever is in the same room, claim and name open desks,
+and work on the shared Associates' Floor. The online firm has no computer in
+the main office: BarMail runs at those desks. Each attorney has an apartment in
+The Tudor (ten units, two to a floor) and can ring a neighbour's bell to visit.
+Every rule (gold, Ethics, purchases, arcade credits) runs on the server, so the
 browser only sends what you did, never what it is worth. At the courtroom bench
-**Justice Holmes** is awake: ask the Court a question and get a Holmes-inspired
-answer from a Claude model, a few questions per attorney per day.
+**Justice Holmes** is awake: put a question to the Court and its Holmes-inspired
+answer, written by a Claude model, arrives in your BarMail to read at your
+desk. A few questions per attorney per day.
 
 To join, ask the maintainer to add your email to the allow list, then open the
 link above and choose **Play online · invite only**. Your solo save is untouched.
-Shared chat, per-player apartments with invites, and live courtroom hearings are
-still future work. The bench answers questions only; it never grades or pays. See [Playing online](docs/PLAYING.md#playing-online).
+Live courtroom hearings and AI grading are still future work. The bench answers
+questions only; it never grades or pays. Chat is not stored or moderated; the
+firm is a small invited group. See [Playing online](docs/PLAYING.md#playing-online).
 
 ### 3. Run your own version
 

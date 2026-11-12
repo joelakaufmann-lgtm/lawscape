@@ -31,7 +31,21 @@ import { COSMETICS, WRITING_TASKS, CAPSTONE } from '../data/apprenticeship.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
 
 export const PROTOCOL_VERSION = 1;
-export const SHARED_ZONES = Object.keys(ZONES).filter((id) => id !== 'apartment');
+// Every zone is shared. Two of them come in numbered copies ("instances"):
+// the apartment hallway has one per floor, and every attorney has their own
+// apartment unit. Everything else is instance 0.
+export const SHARED_ZONES = Object.keys(ZONES);
+export const FLOORS = 5;
+export const UNITS_PER_FLOOR = 2;
+export const UNITS = FLOORS * UNITS_PER_FLOOR;
+export const floorOfUnit = (unit) => Math.ceil(unit / UNITS_PER_FLOOR);
+export const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UNITS_PER_FLOOR]}`;
+export const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
+export function instanceOk(zone, inst) {
+  if (zone === 'hallway') return Number.isInteger(inst) && inst >= 1 && inst <= FLOORS;
+  if (zone === 'apartment') return Number.isInteger(inst) && inst >= 1 && inst <= UNITS;
+  return inst === 0;
+}
 export const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge'];
 export const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
 export const LIMITS = {
@@ -44,9 +58,12 @@ export const LIMITS = {
   deskLabelChars: 24,
   nameChars: 40,
   roomCapacity: 10,
+  chatChars: 200,
+  chatPerWindow: 5,
+  chatWindowMs: 10_000,
   idleMs: 120_000,
 };
-export const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined'];
+export const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'locked', 'not_home'];
 
 const isInt = (value) => Number.isInteger(value);
 
@@ -57,6 +74,11 @@ export function sanitizeName(value) {
 export function clampLabel(value) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > LIMITS.labelChars ? `${text.slice(0, LIMITS.labelChars - 1)}…` : text;
+}
+
+// One line of chat: no control characters or markup, bounded length.
+export function sanitizeChat(raw) {
+  return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.chatChars);
 }
 
 // The name an attorney gives their desk when claiming it: one short line.
@@ -85,8 +107,10 @@ export function validateClientMessage(raw) {
     case 'join':
     case 'zone': {
       if (!SHARED_ZONES.includes(raw.zone)) return { ok: false, code: 'bad_zone' };
+      const inst = raw.inst === undefined ? 0 : raw.inst;
+      if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
       if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
-      return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, x: raw.x, y: raw.y } };
+      return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y } };
     }
     case 'move': {
       const path = raw.path;
@@ -103,6 +127,19 @@ export function validateClientMessage(raw) {
     case 'sit': {
       if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
       return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
+    }
+    case 'chat': {
+      const text = sanitizeChat(raw.text);
+      if (!text) return { ok: false, code: 'bad_message' };
+      return { ok: true, msg: { t: 'chat', seq, text } };
+    }
+    case 'ring': {
+      if (!instanceOk('apartment', raw.unit)) return { ok: false, code: 'bad_zone' };
+      return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
+    }
+    case 'admit': {
+      if (typeof raw.pid !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(raw.pid)) return { ok: false, code: 'bad_message' };
+      return { ok: true, msg: { t: 'admit', seq, pid: raw.pid, ok: raw.ok !== false } };
     }
     case 'stand':
     case 'resync':

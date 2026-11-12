@@ -1,10 +1,13 @@
 // FirmRoom Durable Object: the single shared presence room ("main"). Thin
 // adapter over server/room-logic.mjs using the WebSocket Hibernation API.
 //
-// Nothing is persisted: each socket's attachment carries its connection
+// Presence is not persisted: each socket's attachment carries its connection
 // record plus the room seq it last saw, and the room is rebuilt from
 // `ctx.getWebSockets()` at the start of every handler. A 60 s alarm closes
 // idle sockets; pings are answered by the runtime without waking the object.
+//
+// Two small SQLite tables do persist: the apartment register (who holds which
+// of the ten units in The Tudor) and the firm's billable-hours board.
 
 import { DurableObject } from 'cloudflare:workers';
 import { LIMITS } from '../js/online/protocol.js';
@@ -35,11 +38,51 @@ export class FirmRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
+    this.units = null;
+    this.ctx.blockConcurrencyWhile(async () => {
+      const sql = this.ctx.storage.sql;
+      sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
+      sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
+    });
+  }
+
+  loadUnits() {
+    if (this.units) return this.units;
+    this.units = {};
+    for (const row of this.ctx.storage.sql.exec('SELECT unit, pid, name, home, at FROM units').toArray()) {
+      let home = null;
+      try { home = row.home ? JSON.parse(row.home) : null; } catch { home = null; }
+      this.units[Number(row.unit)] = { pid: row.pid, name: row.name, at: Number(row.at), home };
+    }
+    return this.units;
+  }
+
+  saveUnits(units) {
+    const sql = this.ctx.storage.sql;
+    sql.exec('DELETE FROM units');
+    for (const [unit, tenant] of Object.entries(units)) {
+      sql.exec('INSERT INTO units (unit, pid, name, home, at) VALUES (?, ?, ?, ?, ?)', Number(unit), tenant.pid, tenant.name, tenant.home ? JSON.stringify(tenant.home) : null, tenant.at);
+    }
+  }
+
+  // One line per run on the firm board; a run keeps climbing until it ends.
+  recordRun(pid, run, now) {
+    if (!run || typeof run.runId !== 'string' || !Number.isInteger(run.minutes)) return;
+    const sql = this.ctx.storage.sql;
+    sql.exec(`INSERT INTO board (run_id, pid, name, minutes, cases, ended, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(run_id) DO UPDATE SET name = excluded.name, minutes = excluded.minutes, cases = excluded.cases, ended = excluded.ended, at = excluded.at`,
+    run.runId.slice(0, 64), pid, String(run.name || 'Attorney').slice(0, LIMITS.nameChars), run.minutes, Number.isInteger(run.casesDone) ? run.casesDone : 0, run.ended ? 1 : 0, now);
+    sql.exec('DELETE FROM board WHERE run_id NOT IN (SELECT run_id FROM board ORDER BY minutes DESC, at DESC LIMIT 200)');
+  }
+
+  boardRows() {
+    return this.ctx.storage.sql.exec('SELECT pid, name, minutes, cases, ended, at FROM board ORDER BY minutes DESC, at ASC LIMIT 10').toArray()
+      .map((row) => ({ pid: row.pid, name: row.name, billableMs: Number(row.minutes) * 60000, casesDone: Number(row.cases), ended: !!row.ended, at: Number(row.at) }));
   }
 
   // Rebuild the live room from the hibernated sockets' attachments.
   rebuild() {
-    const room = createRoom();
+    const room = createRoom({ units: this.loadUnits() });
     const sockets = new Map();
     for (const ws of this.ctx.getWebSockets()) {
       const att = readAttachment(ws);
@@ -81,6 +124,7 @@ export class FirmRoom extends DurableObject {
       try { ws.close(code, reason); } catch { /* already closed */ }
       sockets.delete(cid);
     }
+    if (fx.units) this.saveUnits(room.units);
     this.persist(room, sockets);
   }
 
@@ -97,8 +141,22 @@ export class FirmRoom extends DurableObject {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
       const { room, sockets } = this.rebuild();
-      const fx = onProgress(room, await pidFor(email), body || {});
+      const pid = await pidFor(email);
+      const fx = onProgress(room, pid, body || {});
+      this.recordRun(pid, body?.run, Date.now());
       this.apply(fx, room, sockets);
+      return json({ ok: true });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/internal/board') return json({ ok: true, rows: this.boardRows(), you: await pidFor(email) });
+
+    // A short notice for one player's open sockets (new BarMail from chambers).
+    if (request.method === 'POST' && url.pathname === '/internal/notify') {
+      let body;
+      try { body = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
+      const kind = body?.kind === 'mail' ? 'mail' : null;
+      if (!kind) return json({ ok: false, code: 'bad_request' }, 400);
+      for (const ws of this.ctx.getWebSockets(`email:${email}`)) this.send(ws, { v: 1, t: kind, from: 'holmes' });
       return json({ ok: true });
     }
 

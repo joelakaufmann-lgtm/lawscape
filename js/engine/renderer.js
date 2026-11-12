@@ -224,6 +224,7 @@ export class WorldRenderer {
 
     // Name tags last, so another attorney's name is never hidden behind furniture.
     for (const remote of remotes) this.drawNameTag(remote, gridToScreen(remote.actor.x, remote.actor.y));
+    for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
     // Screen-space finish: a soft vignette pulls the eye to the room.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -322,6 +323,33 @@ export class WorldRenderer {
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 26, 0); ctx.lineTo(x0 + 66, 150); ctx.lineTo(x0 + 22, 150); ctx.closePath(); ctx.fill();
     }
+    ctx.restore();
+  }
+
+  // Speech bubble over whoever just spoke in chat: { x, y, text, lift }.
+  drawBubble(bubble, t) {
+    const { ctx } = this;
+    const at = gridToScreen(bubble.x, bubble.y), k = 1 / this.zoom;
+    const words = String(bubble.text).split(' '), rows = [];
+    ctx.font = '11px Verdana, sans-serif';
+    let row = '';
+    for (const word of words) {
+      const next = row ? `${row} ${word}` : word;
+      if (ctx.measureText(next).width > 170 && row) { rows.push(row); row = word; } else row = next;
+      if (rows.length === 3) break;
+    }
+    if (row && rows.length < 3) rows.push(row); else if (rows.length === 3) rows[2] = `${rows[2].slice(0, 26)}…`;
+    const width = Math.max(...rows.map((text) => ctx.measureText(text).width)) + 16, height = rows.length * 14 + 10;
+    ctx.save();
+    ctx.translate(at.x, at.y - (bubble.lift || 96) + Math.sin(t * 2) * 1.2);
+    ctx.scale(k, k);
+    ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.roundRect(-width / 2, -height - 8, width, height, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-5, -8.6); ctx.lineTo(0, 0); ctx.lineTo(6, -8.6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.fillRect(-5.6, -10.4, 12.4, 2.6);
+    ctx.fillStyle = PAL.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    rows.forEach((text, i) => ctx.fillText(text, 0, -height - 8 + 16 + i * 14));
+    ctx.textAlign = 'start';
     ctx.restore();
   }
 

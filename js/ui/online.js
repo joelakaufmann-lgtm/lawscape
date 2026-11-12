@@ -49,5 +49,5 @@ export function renderRoster(body, room, me) {
     + `<table class="score-table roster-table"><caption>Attorneys online</caption><thead><tr><th scope="col">Attorney</th><th scope="col">Where</th><th scope="col">Desk</th><th scope="col">Status</th></tr></thead><tbody>`
     + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}</th><td>${escapeHtml(zoneName(p.zone))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
     + '</tbody></table>'
-    + '<p class="board-note">Open desks on the Associates’ Floor are claimed one at a time. Chat is not part of this pilot; the Sidebar tables keep local notes only.</p>';
+    + '<p class="board-note">Open desks on the Associates’ Floor are claimed one at a time and carry the name their attorney gave them. The chat bar reaches whoever is in the same room as you.</p>';
 }

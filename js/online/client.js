@@ -62,6 +62,7 @@ export async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 
 // else. A long timeout covers a slow ruling without pinning the tab forever.
 const HOLMES_TIMEOUT_MS = 95_000;
 export function holmesStatus() { return apiFetch('api/ask-holmes'); }
+export function fetchBoard() { return apiFetch('api/board'); }
 export function askHolmes(question) { return apiFetch('api/ask-holmes', { method: 'POST', body: { question }, timeoutMs: HOLMES_TIMEOUT_MS }); }
 
 export function loginUrl() { return url('api/login').href; }
@@ -192,8 +193,11 @@ export function createPresenceClient({ onMessage = null, onState = null } = {}) 
 
   return {
     connect, close, send,
-    sendJoin: (zone, x, y) => send('join', { zone, x, y }),
-    sendZone: (zone, x, y) => send('zone', { zone, x, y }),
+    sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
+    sendZone: (zone, x, y, inst = 0) => send('zone', { zone, x, y, inst }),
+    sendChat: (text) => send('chat', { text }),
+    sendRing: (unit) => send('ring', { unit }),
+    sendAdmit: (pid, ok) => send('admit', { pid, ok }),
     sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
     sendSit: (desk, label = '') => send('sit', { desk, label }),
     sendStand: () => send('stand'),

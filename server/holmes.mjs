@@ -1,5 +1,5 @@
 // Holmes Durable Object: the one bench (idFromName('main')). It owns the daily
-// usage counts, the in-flight reservations, a short transcript per player and
+// usage counts, the queue of questions under advisement, a short transcript per player and
 // the Anthropic client, so the global cap and the concurrency cap are decided
 // in one place. All arithmetic and prompt assembly lives in holmes-logic.mjs.
 //
@@ -10,7 +10,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  readConfig, holmesEnabled, stubEnabled, dayKey, validateQuestion, createInFlight, checkQuota, buildContext,
+  readConfig, holmesEnabled, stubEnabled, dayKey, validateQuestion, checkQuota, buildContext,
   buildMessages, requestFor, parseResponse, classifyError, appendExchange, remainingOf, statusBody, stubResponse,
   STUB_PREFIXES,
 } from './holmes-logic.mjs';
@@ -33,7 +33,6 @@ async function pidFor(email) {
 export class Holmes extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.inFlight = createInFlight();
     this.client = null;
     this.ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS usage (
@@ -41,6 +40,8 @@ export class Holmes extends DurableObject {
         PRIMARY KEY (day, email))`);
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS transcript (
         email TEXT PRIMARY KEY, turns TEXT NOT NULL, at INTEGER NOT NULL)`);
+      this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS pending (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, question TEXT NOT NULL, context TEXT, at INTEGER NOT NULL)`);
     });
   }
 
@@ -87,7 +88,8 @@ export class Holmes extends DurableObject {
     switch (`${request.method} ${url.pathname}`) {
       case 'GET /internal/status': {
         const { used, total } = this.counts(day, email);
-        return json(statusBody({ enabled, used, total, transcript: this.transcriptOf(email), config }));
+        const pending = this.pendingCounts(email).mine;
+        return json({ ...statusBody({ enabled, used: used + pending, total, transcript: this.transcriptOf(email), config }), pending });
       }
       case 'POST /internal/ask':
         return this.ask(request, { email, now, config, enabled, day });
@@ -96,6 +98,16 @@ export class Holmes extends DurableObject {
     }
   }
 
+  pendingCounts(email) {
+    const sql = this.ctx.storage.sql;
+    const all = sql.exec('SELECT COUNT(*) AS n FROM pending').toArray()[0]?.n ?? 0;
+    const mine = sql.exec('SELECT COUNT(*) AS n FROM pending WHERE email = ?', email).toArray()[0]?.n ?? 0;
+    return { all: Number(all), mine: Number(mine) };
+  }
+
+  // The Court takes the question under advisement: it is queued here and
+  // answered from the alarm handler, and the ruling arrives in the attorney's
+  // BarMail. The request itself returns at once.
   async ask(request, { email, now, config, enabled, day }) {
     let body;
     try { body = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
@@ -109,12 +121,32 @@ export class Holmes extends DurableObject {
     // Check and reserve with no await in between: the isolate is single
     // threaded, so nobody else can slip past the cap while we decide.
     const { used, total } = this.counts(day, email);
-    const refused = checkQuota({ used, total, inFlight: this.inFlight.size(), playerInFlight: this.inFlight.has(email) }, config);
+    const pending = this.pendingCounts(email);
+    const refused = checkQuota({ used, total, inFlight: pending.all, playerInFlight: pending.mine > 0 }, config);
     if (refused) return json({ ...refused.body, remaining: remainingOf({ used, total }, config) }, refused.status);
-    this.inFlight.reserve(email);
+    this.ctx.storage.sql.exec('INSERT INTO pending (email, question, context, at) VALUES (?, ?, ?, ?)', email, valid.question, JSON.stringify(context), now);
+    await this.ctx.storage.setAlarm(Date.now());
+    return json({ ok: true, queued: true, remaining: remainingOf({ used: used + 1, total: total + 1 }, config) }, 202);
+  }
 
-    const stub = stubEnabled(this.env);
-    const question = valid.question;
+  async alarm() {
+    const rows = this.ctx.storage.sql.exec('SELECT id, email, question, context, at FROM pending ORDER BY id LIMIT 4').toArray();
+    for (const row of rows) {
+      try { await this.rule(row); }
+      catch (error) { console.error('holmes delivery error', error?.message ?? error); }
+      finally { this.ctx.storage.sql.exec('DELETE FROM pending WHERE id = ?', row.id); }
+    }
+    const left = this.ctx.storage.sql.exec('SELECT COUNT(*) AS n FROM pending').toArray()[0]?.n ?? 0;
+    if (Number(left) > 0) await this.ctx.storage.setAlarm(Date.now() + 250);
+  }
+
+  // Answer one queued question and post the ruling to the attorney's BarMail.
+  async rule(row) {
+    const email = row.email, question = row.question;
+    const now = Date.now(), day = dayKey(now), config = readConfig(this.env), stub = stubEnabled(this.env);
+    let context = {};
+    try { context = JSON.parse(row.context || '{}') || {}; } catch { context = {}; }
+    let mail;
     try {
       const transcript = this.transcriptOf(email);
       const messages = buildMessages({ transcript, question, context: buildContext(context), transcriptTurns: config.transcriptTurns });
@@ -132,28 +164,30 @@ export class Holmes extends DurableObject {
         input_tokens: usage.input_tokens ?? null, output_tokens: usage.output_tokens ?? null,
         cache_read_input_tokens: usage.cache_read_input_tokens ?? null, cache_creation_input_tokens: usage.cache_creation_input_tokens ?? null,
       }));
-
       if (parsed.kind === 'refused') {
         this.recordUse(day, email, now);
-        return json({ ok: false, code: 'refused', remaining: remainingOf(this.counts(day, email), config) }, 422);
-      }
-      if (parsed.kind === 'empty') {
+        mail = { kind: 'refused', a: 'The Court declines to address that question. It counts toward today\u2019s questions.' };
+      } else if (parsed.kind === 'empty') {
         this.recordUse(day, email, now);
-        return json({ ok: false, code: 'provider_error', remaining: remainingOf(this.counts(day, email), config) }, 502);
+        mail = { kind: 'error', a: 'The Court began to answer and produced nothing. It counts toward today\u2019s questions; put the matter again.' };
+      } else {
+        this.recordUse(day, email, now, appendExchange(transcript, { q: question, a: parsed.text, at: now }, config.transcriptTurns));
+        mail = { kind: 'answer', a: parsed.text, truncated: parsed.truncated };
       }
-      const next = appendExchange(transcript, { q: question, a: parsed.text, at: now }, config.transcriptTurns);
-      this.recordUse(day, email, now, next);
-      return json({
-        ok: true, answer: parsed.text, truncated: parsed.truncated,
-        remaining: remainingOf(this.counts(day, email), config), transcript: next,
-      });
     } catch (error) {
       const info = classifyError(error);
       if (info.countsAsUse) this.recordUse(day, email, now);
       console.error(info.auth ? 'holmes auth failure: check the ANTHROPIC_API_KEY secret' : 'holmes provider error', error?.status ?? '', error?.name ?? '', error?.message ?? error);
-      return json({ ok: false, code: info.code, remaining: remainingOf(this.counts(day, email), config) }, info.status);
-    } finally {
-      this.inFlight.release(email);
+      mail = { kind: 'error', a: info.countsAsUse
+        ? 'The Court took too long to rule. It counts toward today\u2019s questions; put the matter again.'
+        : 'Chambers could not be reached, so the Court has not ruled. This did not use one of today\u2019s questions; put the matter again.' };
     }
+    const headers = { 'Content-Type': 'application/json', 'X-Lawscape-Email': email };
+    await this.env.ACCOUNT.get(this.env.ACCOUNT.idFromName(email)).fetch(new Request('https://lawscape.internal/internal/holmes-mail', {
+      method: 'POST', headers, body: JSON.stringify({ id: `h-${row.id}-${row.at}`, q: question, ...mail }),
+    }));
+    await this.env.FIRM.get(this.env.FIRM.idFromName('main')).fetch(new Request('https://lawscape.internal/internal/notify', {
+      method: 'POST', headers, body: JSON.stringify({ kind: 'mail' }),
+    })).catch(() => {});
   }
 }

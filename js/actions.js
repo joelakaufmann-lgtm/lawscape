@@ -61,6 +61,12 @@ const HANDLERS = {
   apprenticeship_request_jurisdiction: (p, a) => requestJurisdiction(p, a.label, a.topic, a.help),
   canada_draft: (p, a) => { saveCanadaDraft(p, a.id, a.text); return { saved: true }; },
   canada_commit_email: (p, a, ctx) => commitCanadaEmail(p, a.id, ctx.now),
+  // Opening a ruling from chambers only marks it read; the text was written by the server.
+  read_holmes_mail: (p, a) => {
+    const mail = (p.holmesMail || []).find((item) => item.id === String(a.id));
+    if (mail) mail.read = true;
+    return { read: !!mail };
+  },
   settle: () => ({}),
   create_character: (p, a, ctx) => createCharacter(p, a, ctx),
 };
@@ -68,7 +74,7 @@ const HANDLERS = {
 export const ACTION_TYPES = Object.keys(HANDLERS);
 
 // Frequent or draft-only actions skip the settle pass and the rollback snapshot.
-const LIGHT = new Set(['study_tick', 'settle', 'set_zone', 'set_sidebar_draft', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
+const LIGHT = new Set(['study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'set_sidebar_draft', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
 
 export function isAction(type) { return Object.hasOwn(HANDLERS, type); }
 

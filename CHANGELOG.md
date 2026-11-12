@@ -1,20 +1,78 @@
 # LawScape changelog
 
-## Unreleased
+## 0.10.0 — November 11, 2026
 
-- **Justice Holmes at the bench (online firm only).** The courtroom's sleeping AI
-  judge wakes as Justice Oliver Wendell Holmes Jr. when the operator stores an
-  Anthropic API key as a Worker secret. Players approach the bench, type a
-  question and get a Holmes-inspired answer from Claude Opus 5.5, built from the
-  evidence-based profile under `content/holmes/` (no invented quotations,
-  confidence tiers, the Buck v. Bell tripwire, a plain "not legal advice" line).
-  A new `Holmes` Durable Object owns every quota: per-player and firm-wide daily
-  caps, an in-flight cap, question length, all `HOLMES_*` vars in
-  `wrangler.jsonc`. Refusals and timeouts count; provider errors do not. The
-  browser sends only the question text; the server keeps each player's last
-  three exchanges. Solo play is unchanged and the judge sleeps without a key.
+- **A better-looking world.** Every surface is lit with gradients instead of
+  three flat tones: soft contact shadows, edge highlights, a floor slab with
+  thickness, light pooling under windows, darkness gathered at the walls and a
+  screen vignette. The camera eases after your attorney instead of snapping.
+- **Zoom.** Mouse wheel, `+` / `-` / `0`, the buttons at the bottom left, or a
+  two-finger pinch, from 60% to 200%. Name tags and speech bubbles keep one
+  size on screen.
+- **Music and sound.** An original score synthesized in the browser (no audio
+  files): themes for the office, the partners, the Associates' Floor, Juris
+  Avenue, the courtroom, The Sidebar and home, crossfading as you move, plus
+  light effects. A new **Settings** panel holds music and effect volume; `M`
+  mutes. Preferences live in their own browser key, apart from the save.
+- **Juris Avenue, rebuilt.** The firm now occupies a tall tapering glass tower
+  with a glowing crown; the courthouse is Beaux-Arts limestone under a
+  copper-green dome and a gilded statue; the apartments are an 1887 Boston
+  Tudor block in brick and brownstone with gables, bay windows, chimneys and a
+  corner turret; The Sidebar is a cast-iron tavern front under neon. Old brick
+  walk-ups stand beside glass and Art Deco towers under a dusk skyline.
+  Driverless cars, cabs and parcel vans run both lanes and stop at the
+  crosswalk for anyone crossing. Across the road is a park you can walk
+  through: paths, a fountain, a pond, a bandstand, benches and trees.
+- **Title screen.** "A new way to learn legal ethics." under the name, the
+  question total and the jurisdictions read from the pack data (196 today,
+  shown as "Nearly 200 questions and growing"), a single line about the
+  synthetic writing assignments, and **Create an Attorney Offline**.
+- **Main office.** The snack fridge stands in the corner by the filing
+  cabinets. In the online firm the office has no computer: a sign points to
+  the Associates' Floor, where BarMail runs at the desks. Online, the Work
+  Phone shows the inbox read-only. Solo play is unchanged.
+- **Linda Firestone's office.** A tabletop zen garden mini-game (rake the sand
+  to match three patterns; settling one restores 3 Ethics, at most every five
+  minutes). Linda now leaves her chair every so often for a walking treadmill.
+  The bookshelf is rebuilt as a proper case standing against the wall.
+- **Partner desks** show a plain panel to visitors; the drawers face the partner.
+- **Jim Hardsell's office.** A file cabinet for a matter you are screened from.
+  "You are conflicted out of this case. Should you look anyway?" Looking is an
+  immediate disbarment.
+- **Associates' Floor.** Every desk has a chair, behind the desk. Claiming a
+  desk asks for a name; the brass plate shows the desk's name and who is
+  working there, and other attorneys see both. A billable-hours board hangs on
+  the wall: the firm's shared board online, the local board in solo play.
+- **Chat (online).** A chat bar at the bottom left; `Enter` focuses it. Lines
+  reach the attorneys in the same room, appear as speech bubbles, are limited
+  to 200 characters and five per ten seconds, and are never stored.
+- **Shared billable-hours board (online).** Counted by the server, one line per
+  run, live while the attorney is practicing and fixed at disbarment.
+- **Apartments (online and solo).** The street door now opens on The Tudor's
+  lobby: mailboxes, a lift, five floors with two apartments each. Every online
+  attorney is assigned one of the ten units and keeps it. Ring a neighbour's
+  bell; if they are home and let you in you can visit, see their furniture and
+  pet, and are shown out when they leave. This also fixes online attorneys
+  appearing to stand at the street door while at home.
+- **Justice Holmes answers by BarMail (online firm only).** The courtroom's
+  sleeping AI judge wakes as Justice Oliver Wendell Holmes Jr. when the operator
+  stores an Anthropic API key as a Worker secret. Players put a question at the
+  bench; the Court takes it under advisement and the Holmes-inspired answer
+  from Claude Opus 5.5 arrives in a Chambers folder in BarMail, readable at an
+  Associates' Floor desk. It is built from the evidence-based profile under
+  `content/holmes/` (no invented quotations, confidence tiers, the Buck v. Bell
+  tripwire, a plain "not legal advice" line). A `Holmes` Durable Object owns
+  every quota (per-player and firm-wide daily caps, an in-flight cap, question
+  length, all `HOLMES_*` vars in `wrangler.jsonc`), queues each question and
+  answers it from an alarm. Refusals and timeouts count; provider errors do
+  not. The ruling is written to the account by the server, never by a browser
+  action. Solo play is unchanged and the judge sleeps without a key.
   `HOLMES_STUB=1` in `.dev.vars` gives free canned rulings for local play and
   the smoke test. Runbook: `docs/ONLINE.md` → Justice Holmes at the bench.
+- **Under the hood.** Two zones (`lobby`, `hallway`) and numbered zone copies
+  (`inst`) in the presence protocol; new messages `chat`, `ring`, `admit`;
+  `GET /api/board`; the FirmRoom object now stores the apartment register and
+  the board. The road and the pond are unwalkable tiles on client and server.
 
 ## 0.9.0 — October 30, 2026
 

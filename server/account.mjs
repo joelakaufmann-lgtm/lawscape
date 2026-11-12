@@ -4,13 +4,16 @@
 // client.
 
 import { DurableObject } from 'cloudflare:workers';
-import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf } from './account-logic.mjs';
+import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
 
 const LEDGER_ROWS_PER_CLIENT = 200;
 
 function progressOf(doc) {
   const presence = presenceOf(doc);
-  return { name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed };
+  const row = boardRowOf(doc);
+  // `run` omits the raw millisecond count on purpose: it changes every tick.
+  return { name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed, home: presence.home,
+    run: row ? { runId: row.runId, name: row.name, minutes: row.minutes, casesDone: row.casesDone, ended: row.ended } : null };
 }
 
 function json(body, status = 200) {
@@ -69,6 +72,13 @@ export class Account extends DurableObject {
         const res = settleOnRead(doc, now);
         if (res.changed) await this.ctx.storage.put('doc', doc);
         return json(res.body, res.status);
+      }
+      case 'POST /internal/holmes-mail': {
+        let mail;
+        try { mail = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
+        const delivered = deliverHolmesMail(doc, mail, now);
+        if (delivered) await this.ctx.storage.put('doc', doc);
+        return json({ ok: true, delivered });
       }
       case 'POST /internal/act': {
         let body;

@@ -34,7 +34,7 @@
       <div id="online-status" class="hidden" role="status" aria-live="polite"></div>
       <div id="hud-buttons" aria-label="Quick actions">
         <button id="btn-journal" class="hud-action" aria-label="Open apprenticeship journal" aria-keyshortcuts="J"><span aria-hidden="true">✎</span><span>Journal</span></button>
-        <button id="btn-mail" class="hud-action" aria-label="Open BarMail" aria-keyshortcuts="B"><span aria-hidden="true">✉</span><span>BarMail</span></button>
+        <button id="btn-mail" class="hud-action" aria-label="Open BarMail" aria-keyshortcuts="B"><span aria-hidden="true">✉</span><span>BarMail</span><span id="mail-badge" class="hidden" aria-label="unread mail from chambers"></span></button>
         <button id="btn-record" class="hud-action" aria-label="Open professional record" aria-keyshortcuts="R"><span aria-hidden="true">▣</span><span>Record</span></button>
         <button id="btn-travel" class="hud-action" aria-label="Open travel menu" aria-keyshortcuts="T"><span aria-hidden="true">↗</span><span>Travel</span></button>
         <button id="btn-help" class="hud-action" aria-label="How to play" aria-keyshortcuts="H"><span aria-hidden="true">?</span><span>Help</span></button>
@@ -55,6 +55,12 @@
       </div>
       <div id="review-progress"><span id="review-progress-fill"></span></div>
       <div id="review-time">Next cycle in 1:00</div>
+    </div>
+
+    <!-- Chat bar (online firm only) -->
+    <div id="chat" class="hidden" aria-label="Room chat">
+      <div id="chat-log" role="log" aria-live="polite" aria-label="Chat messages"></div>
+      <form id="chat-form" autocomplete="off"><input id="chat-input" type="text" maxlength="200" placeholder="Press Enter to chat with this room" aria-label="Chat message" enterkeyhint="send"><button type="submit" aria-label="Send chat message">Send</button></form>
     </div>
 
     <div id="toast" class="hidden" role="status" aria-live="polite"></div>
@@ -175,7 +181,7 @@
         <p class="disclaimer">LawScape is a fictional educational game. It is not legal advice
         and does not create an attorney-client relationship. US and England-and-Wales rules
         are simplified for gameplay — always read the operative text.</p>
-        <p class="hr-note">Version <span id="game-version">0.9.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.10.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 

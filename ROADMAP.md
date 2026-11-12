@@ -5,13 +5,18 @@ Updated October 30, 2026 · Release 0.9.0 · Direction: Astra Plan v1.4
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
 an original classic RPG: inspect the record, make a judgment, send a useful
-reply, and build a practice. Release 0.7.0 ships the invite-only Cloudflare
-pilot (presence, the Associates' Floor and server-owned progress); live grading
-and room chat are the next major work. The local release stays single-player.
+reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
+pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
+added room chat, the shared billable-hours board and personal apartments; live
+grading is the next major work. The local release stays single-player.
 
 ## Available now — local firm apprenticeship
 
-- Nine isometric locations: the main office, Jim and Linda's offices, the
+- **0.10.0:** gradient lighting and zoom, an original synthesized score, a
+  rebuilt Juris Avenue with landmark buildings, driverless traffic and a park,
+  Linda's zen garden and treadmill, Jim's conflicted file cabinet, The Tudor's
+  lobby and hallways.
+- Eleven isometric locations: the main office, Jim and Linda's offices, the
   Associates' Floor, Juris Avenue, the
   conference room, apartment, courtroom, and **The Sidebar** lounge.
 - **Derek Balam, Bailiff**: a uniformed courtroom NPC with a badge and
@@ -177,9 +182,10 @@ avatars, name tags, desk plates and the roster; the Worker verifies Cloudflare
 Access sign-ins; one FirmRoom Durable Object owns membership, positions, desks
 and ordered broadcasts; one Account Durable Object per email owns progress
 through the shared reducer with an idempotent action ledger. Operator steps,
-quotas and rollback live in [docs/ONLINE.md](docs/ONLINE.md). Still open from
-the original pilot scope: room chat, the shared billable-hours board, and
-labeled AI agents. The table below records the deployed responsibilities.
+quotas and rollback live in [docs/ONLINE.md](docs/ONLINE.md). Room chat, the shared
+billable-hours board and personal apartments with doorbell visits arrived in
+0.10.0. Still open from the original pilot scope: labeled AI agents and chat
+moderation tools. The table below records the deployed responsibilities.
 
 | Component | Planned responsibility |
 | --- | --- |
