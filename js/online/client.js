@@ -31,21 +31,24 @@ export async function detectServer() {
     const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) return false;
     const data = await response.json();
-    return data?.online === true;
+    // The health document doubles as the feature list: `holmes` says whether
+    // the courtroom bench is awake (the Worker holds an Anthropic key).
+    return data?.online === true ? { online: true, holmes: data.holmes === true } : false;
   } catch { return false; } finally { clearTimeout(timer); }
 }
 
 // Same-origin JSON call. An expired Access session answers with a redirect
 // to the login page, which a manual-redirect fetch reports as opaque.
-export async function apiFetch(path, { method = 'GET', body = null } = {}) {
+export async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0 } = {}) {
   let response;
   try {
     response = await fetch(url(path), {
       method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
       headers: body ? { 'content-type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
+      signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
     });
-  } catch (error) { throw new Error('network'); }
+  } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
   if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
     return { ok: false, status: response.status, expired: true, data: null };
   }
@@ -53,6 +56,13 @@ export async function apiFetch(path, { method = 'GET', body = null } = {}) {
   try { data = await response.json(); } catch { data = null; }
   return { ok: response.ok, status: response.status, expired: false, data };
 }
+
+// Justice Holmes at the courtroom bench (online firm only). The Worker owns
+// the key and every quota; the browser sends the question text and nothing
+// else. A long timeout covers a slow ruling without pinning the tab forever.
+const HOLMES_TIMEOUT_MS = 95_000;
+export function holmesStatus() { return apiFetch('api/ask-holmes'); }
+export function askHolmes(question) { return apiFetch('api/ask-holmes', { method: 'POST', body: { question }, timeoutMs: HOLMES_TIMEOUT_MS }); }
 
 export function loginUrl() { return url('api/login').href; }
 export function goToLogin() { location.assign(loginUrl()); }

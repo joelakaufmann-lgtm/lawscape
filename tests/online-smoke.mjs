@@ -67,12 +67,15 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 const sockets = [];
 async function connect(who) { const s = await open(who); sockets.push(s); return s; }
 
+let holmesUp = false;
 await check('health is public', async () => {
   const res = await fetch(`${BASE}/health`);
   expect(res.status === 200, `status ${res.status}`);
   expect(res.headers.get('content-type')?.includes('application/json'), 'json content type');
   const body = await res.json();
   expect(body.ok === true && body.online === true && body.v === 1, JSON.stringify(body));
+  expect(typeof body.holmes === 'boolean', `health.holmes should be a boolean: ${JSON.stringify(body)}`);
+  holmesUp = body.holmes;
 });
 
 await check('me reports the dev identity', async () => {
@@ -202,6 +205,101 @@ await check(`socket: the ${LIMITS.roomCapacity + 1}th distinct player is closed 
   expect(closed && closed.code === CLOSE_CODES.full, `extra socket close: ${JSON.stringify(closed)}`);
   for (const s of room) s.close();
   await sleep(300);
+});
+
+// Justice Holmes at the bench. These run against HOLMES_STUB=1 with the caps
+// from .dev.vars.example (two questions per player, one in flight) and never
+// spend tokens; with no key and no stub they only confirm the judge sleeps.
+async function holmesCheck(name, fn) {
+  await check(`ask-holmes: ${name}`, async () => {
+    if (!holmesUp) { console.log('     SKIP (health.holmes is false: set HOLMES_STUB=1 in .dev.vars)'); return; }
+    await fn();
+  });
+}
+const ask = async (who, question) => { const res = await post('/api/ask-holmes', who, { question }); return { res, body: await res.json() }; };
+const status = async (who) => { const res = await api('/api/ask-holmes', who); return { res, body: await res.json() }; };
+
+async function attorney(who, name) {
+  const res = await post('/api/account/act', who, { clientId: `smoke-holmes-${name}`, seq: 1, action: { type: 'create_character', name, gender: 'male', appearance: { skin: 2 } } });
+  expect(res.status === 200, `create ${name}: ${res.status}`);
+}
+
+await check('ask-holmes: the bench sleeps without a key or the stub', async () => {
+  if (holmesUp) { console.log('     SKIP (the bench is awake in this run)'); return; }
+  await attorney(email(8), 'Sleepy Smoke');
+  const { res, body } = await ask(email(8), 'Is the court in session?');
+  expect(res.status === 503 && body.code === 'holmes_asleep', `${res.status} ${JSON.stringify(body)}`);
+  const seen = await status(email(8));
+  expect(seen.body.enabled === false, JSON.stringify(seen.body));
+});
+
+await check('ask-holmes: unauthenticated identities are refused', async () => {
+  const res = await fetch(`${BASE}/api/ask-holmes?dev_email=not-an-email`);
+  expect(res.status === 401, `status ${res.status}`);
+});
+
+await holmesCheck('status before any question', async () => {
+  const { res, body } = await status(email(1));
+  expect(res.status === 200 && body.ok && body.enabled === true, JSON.stringify(body));
+  expect(body.remaining.player === 2 && body.limits.perPlayer === 2 && body.limits.maxQuestionChars === 500, JSON.stringify(body));
+  expect(Array.isArray(body.transcript) && body.transcript.length === 0, 'empty transcript');
+});
+
+await holmesCheck('an account without an attorney cannot approach the bench', async () => {
+  const { res, body } = await ask(email(2), 'May I?');
+  expect(res.status === 404 && body.code === 'no_character', `${res.status} ${JSON.stringify(body)}`);
+});
+
+await holmesCheck('bad bodies are rejected before any quota is spent', async () => {
+  let res = await post('/api/ask-holmes', email(1), {});
+  expect(res.status === 400 && (await res.json()).code === 'bad_request', `missing question: ${res.status}`);
+  res = await post('/api/ask-holmes', email(1), { question: '   ' });
+  expect(res.status === 400 && (await res.json()).code === 'bad_question', `blank question: ${res.status}`);
+  res = await post('/api/ask-holmes', email(1), { question: 'x'.repeat(501) });
+  expect(res.status === 400 && (await res.json()).code === 'bad_question', `long question: ${res.status}`);
+  const seen = await status(email(1));
+  expect(seen.body.remaining.player === 2, `remaining after bad bodies: ${JSON.stringify(seen.body.remaining)}`);
+});
+
+await holmesCheck('two answers, a growing transcript, then quota_player', async () => {
+  const first = await ask(email(1), 'May I keep a client file after the engagement ends?');
+  expect(first.res.status === 200 && first.body.ok === true, `${first.res.status} ${JSON.stringify(first.body).slice(0, 200)}`);
+  expect(typeof first.body.answer === 'string' && first.body.answer.includes('[stub]'), 'stub answer text');
+  expect(first.body.remaining.player === 1 && first.body.transcript.length === 1, JSON.stringify(first.body.remaining));
+  const second = await ask(email(1), 'And if the client objects?');
+  expect(second.res.status === 200 && second.body.transcript.length === 2 && second.body.remaining.player === 0, JSON.stringify(second.body).slice(0, 200));
+  expect(second.body.transcript[0].q.includes('client file') && second.body.transcript[1].q.includes('objects'), 'transcript order');
+  const third = await ask(email(1), 'One more?');
+  expect(third.res.status === 429 && third.body.code === 'quota_player', `${third.res.status} ${JSON.stringify(third.body)}`);
+  const seen = await status(email(1));
+  expect(seen.body.remaining.player === 0 && seen.body.transcript.length === 2, JSON.stringify(seen.body));
+});
+
+await holmesCheck('a refusal counts against the quota', async () => {
+  await attorney(email(4), 'Refused Smoke');
+  const { res, body } = await ask(email(4), '!refuse anything at all');
+  expect(res.status === 422 && body.code === 'refused', `${res.status} ${JSON.stringify(body)}`);
+  expect(body.remaining.player === 1, JSON.stringify(body.remaining));
+});
+
+await holmesCheck('a provider error is not charged', async () => {
+  await attorney(email(7), 'Error Smoke');
+  const { res, body } = await ask(email(7), '!error please');
+  expect(res.status === 502 && body.code === 'provider_error', `${res.status} ${JSON.stringify(body)}`);
+  expect(body.remaining.player === 2, JSON.stringify(body.remaining));
+});
+
+await holmesCheck('the in-flight cap answers busy while another matter is heard', async () => {
+  await attorney(email(5), 'Slow Smoke');
+  await attorney(email(6), 'Patient Smoke');
+  const [one, two] = await Promise.all([ask(email(5), '!slow a long matter'), ask(email(6), '!slow another matter')]);
+  const statuses = [one.res.status, two.res.status].sort();
+  expect(statuses[0] === 200 && statuses[1] === 503, `statuses ${statuses.join(',')}: ${JSON.stringify([one.body, two.body]).slice(0, 300)}`);
+  const busy = one.res.status === 503 ? one.body : two.body;
+  expect(busy.code === 'busy', `busy code ${busy.code}`);
+  const retry = await ask(email(5), 'Is the bench free now?');
+  const retry6 = await ask(email(6), 'Is the bench free now?');
+  expect([retry.res.status, retry6.res.status].includes(200), 'the bench is free again after the slow matter');
 });
 
 for (const s of sockets) s.close();

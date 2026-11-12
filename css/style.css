@@ -820,6 +820,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sidebar-compose-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sidebar-compose-actions button { font: 11px/1.5 Verdana, sans-serif; padding: 9px; }
 .sidebar-compose-actions button:disabled { color: #56645b; background: #d6d5c5; border-color: #b8baac; opacity: 1; cursor: not-allowed; }
+/* The bench: Justice Holmes Q&A (online firm only). Shares the sidebar skin. */
+.holmes-panel .sidebar-banner { border-left-color: #2f4c43; }
+.holmes-court { padding: 12px 6px 4px; }
+.holmes-transcript { max-height: 46vh; overflow-y: auto; padding-right: 4px; }
+.holmes-transcript blockquote { margin: 14px 0; background: #e2dbc5; border-left: 2px solid #b79756; padding: 13px 15px; font: 15px/1.6 Georgia, serif; }
+.holmes-transcript blockquote.holmes-you { background: #ece6d6; border-left-color: #7d8f84; font: 13px/1.6 Verdana, sans-serif; }
+.holmes-transcript blockquote span { display: block; font: bold 10px/1.6 Verdana, sans-serif; margin-bottom: 6px; color: #516355; }
+.holmes-transcript blockquote p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.holmes-court label { display: block; font: bold 12px/1.6 Verdana, sans-serif; margin: 16px 0 8px; }
+#holmes-question { width: 100%; resize: vertical; min-height: 84px; padding: 12px; background: #faf5e9; color: #243b34; border: 1px solid #a9ae98; font: 13px/1.6 Verdana, sans-serif; }
+#holmes-remaining, #holmes-status, .holmes-disclaimer { font: 11px/1.6 Verdana, sans-serif; color: #52635a; }
+#holmes-status[data-tone="busy"] { color: #8a4b1f; }
+.holmes-disclaimer { margin-top: 14px; padding-top: 10px; border-top: 1px solid #cdc5ad; }
 @media (max-width: 700px) {
   #room-action { top: 145px; left: 8px; font-size: 11px; }
   .sidebar-layout { grid-template-columns: 1fr; gap: 4px; }

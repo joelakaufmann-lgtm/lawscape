@@ -42,7 +42,9 @@ export function drawRobotButler(ctx,x,y,t) {
   ctx.restore();
 }
 
-export function drawSleepingJudge(ctx,x,y,t) {
+// `awake` is true only in the online firm when the Worker has an Anthropic
+// key: the eyes light up, the sway settles and the snores stop.
+export function drawSleepingJudge(ctx,x,y,t,awake=false) {
   ctx.save();ctx.translate(x,y);
   // A tall padded judicial chair; the bench is drawn in front by the caller.
   rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
@@ -52,15 +54,26 @@ export function drawSleepingJudge(ctx,x,y,t) {
   polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
   for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
   polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');
-  ctx.save();ctx.translate(1,-70);ctx.rotate(.18+Math.sin(t*.9)*.025);
+  ctx.save();ctx.translate(1,-70);ctx.rotate(awake?Math.sin(t*.6)*.01:.18+Math.sin(t*.9)*.025);
   rounded(ctx,-8,-18,16,18,4,'#9fb1b7');rounded(ctx,-6,-16,12,12,3,'#c5cfce');
-  // Closed eyelids on a dim robot faceplate.
-  rounded(ctx,-6,-13,12,6,2,'#34505a');
-  line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
-  line(ctx,[[-2,-4],[2,-4]],'#637978',.8);ctx.restore();
+  if (awake) {
+    // Lit eyes on an attentive faceplate, the standby light now green.
+    rounded(ctx,-6,-13,12,6,2,'#1d3a40');
+    oval(ctx,-3,-10,1.6,1.3,'#a6eee0');oval(ctx,3,-10,1.6,1.3,'#a6eee0');
+    line(ctx,[[-2,-4],[2,-4]],'#8fb0ad',.8);
+  } else {
+    // Closed eyelids on a dim robot faceplate.
+    rounded(ctx,-6,-13,12,6,2,'#34505a');
+    line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
+    line(ctx,[[-2,-4],[2,-4]],'#637978',.8);
+  }
+  ctx.restore();
   oval(ctx,-11,-38,3,2,'#bcc9c6');oval(ctx,11,-38,3,2,'#bcc9c6');
-  ctx.fillStyle='#bbcdcc';ctx.font='italic 11px Georgia';ctx.textAlign='center';
-  ctx.fillText('z',23,-91-Math.sin(t)*2);ctx.fillText('Z',31,-101-Math.sin(t)*2);
+  oval(ctx,0,-45,1.4,1.4,awake?'#7be3a2':'#b7a65a');
+  if (!awake) {
+    ctx.fillStyle='#bbcdcc';ctx.font='italic 11px Georgia';ctx.textAlign='center';
+    ctx.fillText('z',23,-91-Math.sin(t)*2);ctx.fillText('Z',31,-101-Math.sin(t)*2);
+  }
   ctx.restore();
 }
 

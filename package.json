@@ -5,7 +5,7 @@
   "description": "A browser-based legal ethics RPG.",
   "type": "module",
   "scripts": {
-    "prebuild": "npm run rules:build && npm run mpre:build && npm run sqe:build && npm run states:build && node scripts/build-guides.mjs && node scripts/build-canada.mjs && node scripts/build-canada-review.mjs",
+    "prebuild": "npm run rules:build && npm run mpre:build && npm run sqe:build && npm run states:build && node scripts/build-guides.mjs && node scripts/build-canada.mjs && node scripts/build-canada-review.mjs && npm run holmes:build",
     "build": "node scripts/build.mjs && node scripts/package-site.mjs",
     "check": "node scripts/check.mjs",
     "release:check": "node scripts/check-release.mjs",
@@ -18,7 +18,8 @@
     "online:dev": "npm run build && wrangler dev",
     "online:check": "node scripts/check-online.mjs",
     "online:smoke": "node tests/online-smoke.mjs",
-    "online:deploy": "npm run build && npm test && npm run release:check && npm run online:check && wrangler deploy"
+    "online:deploy": "npm run build && npm test && npm run release:check && npm run online:check && wrangler deploy",
+    "holmes:build": "node scripts/build-holmes.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -32,6 +33,7 @@
     "javascript"
   ],
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.3.0",
     "jose": "6.2.14",
     "wrangler": "4.155.0"
   }

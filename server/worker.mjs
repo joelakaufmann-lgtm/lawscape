@@ -7,8 +7,10 @@
 import { identify } from './access.mjs';
 import { FirmRoom } from './firm-room.mjs';
 import { Account } from './account.mjs';
+import { Holmes } from './holmes.mjs';
+import { holmesEnabled } from './holmes-logic.mjs';
 
-export { FirmRoom, Account };
+export { FirmRoom, Account, Holmes };
 
 const MAX_BODY_BYTES = 64 * 1024;
 const JSON_HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
@@ -26,6 +28,10 @@ function accountFor(env, email) {
 
 function firmRoom(env) {
   return env.FIRM.get(env.FIRM.idFromName('main'));
+}
+
+function holmesBench(env) {
+  return env.HOLMES.get(env.HOLMES.idFromName('main'));
 }
 
 function internal(path, email, init = {}) {
@@ -71,6 +77,23 @@ async function handleApi(request, env, ctx, url, identity) {
     return relay(response);
   }
 
+  // The bench: Justice Holmes answers from the Holmes Durable Object, which
+  // owns every quota. The browser only ever sends the question text.
+  if (route === 'GET /api/ask-holmes') return relay(await holmesBench(env).fetch(internal('/internal/status', email)));
+  if (route === 'POST /api/ask-holmes') {
+    const body = await readJsonBody(request);
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.question !== 'string') return badRequest();
+    const bench = await accountFor(env, email).fetch(internal('/internal/bench', email));
+    if (!bench.ok) return relay(bench);
+    const context = await bench.json();
+    const response = await holmesBench(env).fetch(internal('/internal/ask', email, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Lawscape-Context': JSON.stringify({ name: context.name, ethics: context.ethics, practicePack: context.practicePack }) },
+      body: JSON.stringify({ question: body.question }),
+    }));
+    return relay(response);
+  }
+
   return json({ ok: false, code: 'not_found' }, 404);
 }
 
@@ -112,7 +135,7 @@ export default {
 
     // /health sits outside the Access-protected paths so the title screen can detect
     // the server before anyone logs in; /api/health stays for local tooling.
-    if (url.pathname === '/health' || url.pathname === '/api/health') return json({ ok: true, online: true, v: 1 });
+    if (url.pathname === '/health' || url.pathname === '/api/health') return json({ ok: true, online: true, v: 1, holmes: holmesEnabled(env) });
     if (url.pathname === '/api/logout') return Response.redirect(new URL('/cdn-cgi/access/logout', url).toString(), 302);
 
     if (url.pathname === '/ws' || url.pathname.startsWith('/api/')) {

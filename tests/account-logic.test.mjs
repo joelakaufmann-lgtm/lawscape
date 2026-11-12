@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  freshDoc, loadDoc, createMemoryLedger, applyAccountAction, settleOnRead, presenceOf, meOf, validateEnvelope,
+  freshDoc, loadDoc, createMemoryLedger, applyAccountAction, settleOnRead, presenceOf, meOf, validateEnvelope, benchContextOf,
 } from '../server/account-logic.mjs';
 import { PARTNER_DELAY_MS } from '../js/apprenticeship.js';
 import { WRITING_TASKS } from '../js/data/apprenticeship.js';
@@ -180,4 +180,15 @@ test('loadDoc normalises partial documents from storage', () => {
   assert.deepEqual(loaded.session, { lastSeq: {} });
   assert.deepEqual(loaded.runs, []);
   assert.equal(loadDoc(undefined, 'y@example.com', T0).character, null);
+});
+
+test('benchContextOf exposes only what the bench may know about the attorney', () => {
+  const { doc, act, create } = account();
+  assert.equal(benchContextOf(doc), null);
+  create();
+  act({ type: 'set_practice_pack', id: 'sqe' });
+  const context = benchContextOf(doc);
+  assert.deepEqual(context, { name: 'Ada Counsel', ethics: doc.character.ethics, practicePack: 'sqe' });
+  assert.equal(typeof context.ethics, 'number');
+  assert.equal('email' in context, false);
 });

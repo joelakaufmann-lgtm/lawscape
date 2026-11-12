@@ -799,14 +799,14 @@ export const PROPS = {
     draw(ctx,ox,oy,prop,t) {
       // Raised dais, dedicated chair and sleeping judge behind the woodwork.
       box(ctx,ox,oy,-.52,-.5,3.04,1,7,'#8b7559');
-      const c=p(ox,oy,1,-.2);drawSleepingJudge(ctx,c.x,c.y-5,t);
+      const c=p(ox,oy,1,-.2);drawSleepingJudge(ctx,c.x,c.y-5,t,!!prop.awake);
       box(ctx,ox,oy,-.45,-.2,2.9,.65,43,'#765039',7);
       face(ctx,ox,oy,-.45,.45,7,()=>{
         for(const x of [4,34,64]){ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(x,-37,23,31);ctx.strokeStyle='#4d3429';ctx.strokeRect(x+2,-35,19,27);}
       });
       box(ctx,ox,oy,-.51,-.26,3.02,.78,4,'#99724d',50);
       const g=p(ox,oy,1.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-55,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-58],[g.x+7,g.y-65]],'#654631',2);roundRect(ctx,g.x+3,g.y-69,9,5,1,'#5e3e28');
-      face(ctx,ox,oy,.2,.45,54,()=>{roundRect(ctx,0,-1,50,9,1,'#202f36');ctx.fillStyle='#d4c392';ctx.font='4.4px Verdana';ctx.fillText('COURT NOT IN SESSION',2,5);});
+      face(ctx,ox,oy,.2,.45,54,()=>{roundRect(ctx,0,-1,50,9,1,prop.awake?'#1f3f33':'#202f36');ctx.fillStyle=prop.awake?'#bfe8c6':'#d4c392';ctx.font='4.4px Verdana';ctx.fillText(prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',2,5);});
     },
   },
   witnessstand: {

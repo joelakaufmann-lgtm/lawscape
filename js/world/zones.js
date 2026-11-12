@@ -177,7 +177,7 @@ export const ZONES = {
       return 'M';
     },
     props: [
-      { type: 'judgebench', x: 5, y: 1, interact: { label: 'Sleeping AI Judge — Court Not in Session', action: 'judge' } },
+      { type: 'judgebench', x: 5, y: 1, interact: { label: (prop) => prop.awake ? 'Approach the bench — Justice Holmes' : 'Sleeping AI Judge — Court Not in Session', action: 'judge' } },
       { type: 'witnessstand', x: 2, y: 3 },
       { type: 'clerkcounter', x: 9, y: 3 },
       { type: 'counseltable', x: 3, y: 6 },

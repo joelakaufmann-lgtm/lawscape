@@ -1,5 +1,21 @@
 # LawScape changelog
 
+## Unreleased
+
+- **Justice Holmes at the bench (online firm only).** The courtroom's sleeping AI
+  judge wakes as Justice Oliver Wendell Holmes Jr. when the operator stores an
+  Anthropic API key as a Worker secret. Players approach the bench, type a
+  question and get a Holmes-inspired answer from Claude Opus 5.5, built from the
+  evidence-based profile under `content/holmes/` (no invented quotations,
+  confidence tiers, the Buck v. Bell tripwire, a plain "not legal advice" line).
+  A new `Holmes` Durable Object owns every quota: per-player and firm-wide daily
+  caps, an in-flight cap, question length, all `HOLMES_*` vars in
+  `wrangler.jsonc`. Refusals and timeouts count; provider errors do not. The
+  browser sends only the question text; the server keeps each player's last
+  three exchanges. Solo play is unchanged and the judge sleeps without a key.
+  `HOLMES_STUB=1` in `.dev.vars` gives free canned rulings for local play and
+  the smoke test. Runbook: `docs/ONLINE.md` → Justice Holmes at the bench.
+
 ## 0.9.0 — October 30, 2026
 
 - **Three new treatise shelves, verbatim:** the New York Rules of Professional

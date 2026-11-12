@@ -5,3 +5,14 @@
 # can act as several players. Production never reads this file.
 ACCESS_AUD=
 DEV_IDENTITY_EMAIL=dev@example.com
+
+# Justice Holmes at the bench. HOLMES_STUB=1 answers with a free canned ruling so the
+# smoke test and local play never spend tokens (questions starting with !refuse, !error
+# or !slow exercise those paths). The small caps below let the smoke test hit the quota
+# codes; production keeps the numbers in wrangler.jsonc. Put a real key here instead of
+# the stub to try the model locally. Both are ignored whenever ACCESS_AUD is set.
+HOLMES_STUB=1
+HOLMES_DAILY_PER_PLAYER=2
+HOLMES_DAILY_TOTAL=1000
+HOLMES_MAX_IN_FLIGHT=1
+# ANTHROPIC_API_KEY=

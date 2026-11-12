@@ -4,7 +4,7 @@
 // client.
 
 import { DurableObject } from 'cloudflare:workers';
-import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf } from './account-logic.mjs';
+import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf } from './account-logic.mjs';
 
 const LEDGER_ROWS_PER_CLIENT = 200;
 
@@ -61,6 +61,10 @@ export class Account extends DurableObject {
         return json(meOf(doc, email));
       case 'GET /internal/presence':
         return json(presenceOf(doc));
+      case 'GET /internal/bench': {
+        const context = benchContextOf(doc);
+        return context ? json({ ok: true, ...context }) : json({ ok: false, code: 'no_character' }, 404);
+      }
       case 'GET /internal/state': {
         const res = settleOnRead(doc, now);
         if (res.changed) await this.ctx.storage.put('doc', doc);

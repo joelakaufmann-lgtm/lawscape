@@ -25,6 +25,7 @@ and Canada practice. Prefer a quick look first?
 | **Sign-in** | None | Emailed one-time code (Cloudflare Access) | Your choice |
 | **Progress** | Saved in your browser | Saved on the server, per account | Depends on how you run it |
 | **Other players** | No | Yes: shared rooms, open desks, a roster | Yes, if you run the Worker |
+| **AI judge at the bench** | Asleep (scripted) | Yes: Justice Holmes, a few questions a day | Needs your Anthropic key |
 
 ### 1. Play solo, no account
 
@@ -42,12 +43,14 @@ Invited players sign in with a one-time code emailed by Cloudflare Access, keep
 their attorney on the server, and see each other walk the firm, the street and
 The Sidebar, claim open desks, and work on the shared Associates' Floor. Every
 rule (gold, Ethics, purchases, arcade credits) runs on the server, so the
-browser only sends what you did, never what it is worth.
+browser only sends what you did, never what it is worth. At the courtroom bench
+**Justice Holmes** is awake: ask the Court a question and get a Holmes-inspired
+answer from a Claude model, a few questions per attorney per day.
 
 To join, ask the maintainer to add your email to the allow list, then open the
 link above and choose **Play online · invite only**. Your solo save is untouched.
 Shared chat, per-player apartments with invites, and live courtroom hearings are
-still future work. See [Playing online](docs/PLAYING.md#playing-online).
+still future work. The bench answers questions only; it never grades or pays. See [Playing online](docs/PLAYING.md#playing-online).
 
 ### 3. Run your own version
 
@@ -71,6 +74,8 @@ npm start                     # http://127.0.0.1:8000
   a small group. The step-by-step runbook is [docs/ONLINE.md](docs/ONLINE.md):
   `npm install` (Wrangler and `jose` only), create the Access application, set
   the team domain and audience in `wrangler.jsonc`, then `npm run online:deploy`.
+  To wake Justice Holmes, store your own Anthropic key as a Worker secret; the
+  daily caps are plain vars.
 - **Your own questions:** packs are Markdown and JSON under `content/` compiled
   by the `scripts/build-*.mjs` scripts, with source notes and review status.
   [CONTRIBUTING.md](CONTRIBUTING.md) explains the authoring and review standard.

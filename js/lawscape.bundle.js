@@ -16,7 +16,7 @@
     const { now } = require("js/clock.js");
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
     const { tipPool, docReviewActive } = require("js/economy.js");
-    const { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient } = require("js/online/client.js");
+    const { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes } = require("js/online/client.js");
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
     const { deriveStatus, deskSeats } = require("js/online/protocol.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster } = require("js/ui/online.js");
@@ -67,7 +67,9 @@
     const PLAYER_BASE_SPEED = 4;
     let watchReturnPos = null;
     let claimedDesk = null;   // deskId while seated at an Associates' Floor desk
-    let online = null;        // { client, room, remotes: Map<pid, {actor, record}>, status } while playing online
+    let online = null;        // { client, room, remotes: Map<pid, {actor, record}>, status, holmes } while playing online
+    let serverFeatures = null; // the Worker's /health document while this page is served by it
+    const judgeAwake = () => !!online?.holmes; // Justice Holmes answers only in the online firm with a key set
     let creatorMode = 'solo'; // which account the attorney creator will write to
     let lastStatusAt = 0;
 
@@ -122,6 +124,7 @@
 
     function buildNpcs() {
       if (zone.id === 'sidebar') zone.props.find((prop) => prop.type === 'scoreboard').entries = readBillableBoard();
+      if (zone.id === 'courtroom') zone.props.find((prop) => prop.type === 'judgebench').awake = judgeAwake();
       npcs = (zone.npcs || []).map((def) => {
         const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def, speed: def.speed || 3 });
         if (def.seated) actor.activity = 'sitting';
@@ -305,7 +308,7 @@
       room.classList.toggle('hidden', !['sidebar', 'courtroom'].includes(state.zone));
       room.textContent = state.zone === 'sidebar' ? 'The Sidebar · Table notes' : 'Talk to Derek Balam';
       $('room-service').classList.toggle('hidden', !['sidebar','courtroom'].includes(state.zone));
-      $('room-service').textContent = state.zone === 'sidebar' ? 'Order a drink' : 'Sleeping AI judge';
+      $('room-service').textContent = state.zone === 'sidebar' ? 'Order a drink' : judgeAwake() ? 'Ask Justice Holmes' : 'Sleeping AI judge';
       $('room-board').classList.toggle('hidden', state.zone !== 'sidebar');
       $('room-arcade').classList.toggle('hidden', state.zone !== 'sidebar');
       $('room-roster').classList.toggle('hidden', !online);
@@ -833,7 +836,7 @@
       if (docReview.active) stopDocumentReview(false);
       player?.stop();
       hideDialogue();
-      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel');
+      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel');
       $('panel-title').textContent = title;
       $('panel-tabs').innerHTML = '';
       $('panel-body').innerHTML = '';
@@ -924,12 +927,93 @@
     }
 
     function openJudgeStatus() {
+      if (judgeAwake()) return openHolmesBench();
       showDialogue({ name: 'The Honorable A.I. — Standby Judge',
         text: 'The judge is asleep in a high-backed chair behind the bench. A small light reads STANDBY. Court is not in session. This is a scripted preview: no AI judge is connected and no hearing or grading is taking place.',
         choices: [{ label: 'Read the future court docket', fn: () => showDialogue({ name: 'Future court docket',
           text: 'A later build will connect different AI judge agents to reviewed hearing records and jurisdiction-specific court exercises. Judge profiles, evidence-grounded rulings, review controls and evaluation are roadmap work. For now, let the judge sleep.',
         }) }, { label: 'Quietly step away.' }],
       });
+    }
+
+    // The bench. Justice Holmes answers from the Worker, which owns the key and
+    // every quota; this panel only shows the server-held transcript and sends the
+    // question text. Online firm only: solo play keeps the sleeping judge.
+    const HOLMES_TITLE = 'The Bench — Justice Oliver Wendell Holmes Jr.';
+    const HOLMES_ERRORS = {
+      quota_player: 'You have used today\'s questions. The bench reopens at midnight UTC.',
+      quota_global: 'The Court has heard its last question for today. The bench reopens at midnight UTC.',
+      busy: 'Another attorney is at the bench. Try again in a moment.',
+      refused: 'The Court declines to address that question.',
+      provider_error: 'The Court could not be reached. Try again shortly.',
+      timeout: 'The Court is taking too long to rule. Try again shortly.',
+      network: 'The Court could not be reached. Check your connection and try again.',
+      bad_question: 'Put the question in words, at most a few sentences.',
+      no_character: 'Create an attorney before approaching the bench.',
+    };
+
+    function openHolmesBench() {
+      if (!online) return openJudgeStatus();
+      const body = openPanel(HOLMES_TITLE);
+      $('panel-inner').classList.add('sidebar-panel', 'holmes-panel');
+      body.innerHTML = '<p class="help-lede">The bailiff calls your matter…</p>';
+      holmesStatus().then((res) => {
+        if (res.expired) return handleExpiredSession();
+        if (!res.ok || !res.data?.ok) throw new Error(res.data?.code || 'network');
+        if (!res.data.enabled) { online.holmes = false; buildNpcs(); updateQuickActions(); $('panel').classList.add('hidden'); return openJudgeStatus(); }
+        renderHolmesBench(body, res.data);
+      }).catch((error) => {
+        body.innerHTML = `<p class="help-lede">${escapeHtml(HOLMES_ERRORS[error.message] || HOLMES_ERRORS.network)}</p>`;
+      });
+    }
+
+    function renderHolmesBench(body, data, notice = '') {
+      const { remaining, limits, transcript } = data;
+      const exhausted = remaining.player <= 0;
+      if (exhausted && !notice) notice = remaining.global <= 0 ? HOLMES_ERRORS.quota_global : HOLMES_ERRORS.quota_player;
+      const turns = transcript.map((turn) => `<blockquote class="holmes-you"><span>${escapeHtml(state.name)} · asked</span><p>${escapeHtml(turn.q)}</p></blockquote>`
+        + `<blockquote><span>Justice Holmes · the bench</span><p>${escapeHtml(turn.a)}</p></blockquote>`).join('');
+      body.innerHTML = `
+        <div class="sidebar-banner"><span class="sidebar-mode">ONLINE · LIMITED SEATS</span><h2>The Court is in session.</h2><p>A robot judge in a high-backed chair, reasoning in the manner of Oliver Wendell Holmes Jr. Ask about a dilemma, a rule, or how Holmes would weigh a question about law and machines. The bench answers; it does not grade, reward or touch your Ethics.</p></div>
+        <section class="holmes-court" aria-labelledby="holmes-heading"><h3 id="holmes-heading">Your matters today</h3>
+          <div class="holmes-transcript">${turns || '<p class="sidebar-empty">No question put to the Court yet today.</p>'}</div>
+          <label for="holmes-question">Your question to the Court</label><textarea id="holmes-question" maxlength="${limits.maxQuestionChars}" rows="3" placeholder="May it please the Court…" ${exhausted ? 'disabled' : ''}></textarea>
+          <p id="holmes-remaining">${remaining.player} of ${limits.perPlayer} questions left today · ${remaining.global} left for the whole firm · the bench reopens at midnight UTC</p>
+          <div class="sidebar-compose-actions"><button type="button" id="holmes-ask" ${exhausted ? 'disabled' : ''}>Ask the Court</button></div>
+          <p id="holmes-status" role="status">${escapeHtml(notice)}</p>
+          <p class="holmes-disclaimer">Holmes-inspired analysis generated by an AI model for a game. Not legal advice and not the historical judge. Quotations may be imperfect; verify any citation before relying on it. A real question goes to a licensed lawyer or your jurisdiction's ethics line.</p>
+        </section>`;
+      const question = $('holmes-question');
+      const button = $('holmes-ask');
+      const status = $('holmes-status');
+      const submit = () => {
+        const text = question.value.trim();
+        if (!text) { status.textContent = HOLMES_ERRORS.bad_question; return; }
+        button.disabled = true; question.disabled = true;
+        status.dataset.tone = ''; status.textContent = 'The Court is considering…';
+        askHolmes(text).then((res) => {
+          if (res.expired) return handleExpiredSession();
+          if (res.ok && res.data?.ok) {
+            renderHolmesBench(body, { ...data, remaining: res.data.remaining, transcript: res.data.transcript }, res.data.truncated ? 'The Court ran out of time mid-ruling; the answer above is cut short.' : '');
+            const scroll = body.querySelector('.holmes-transcript');
+            if (scroll) scroll.scrollTop = scroll.scrollHeight;
+            return;
+          }
+          const code = res.data?.code || 'provider_error';
+          if (code === 'holmes_asleep') { online.holmes = false; buildNpcs(); updateQuickActions(); $('panel').classList.add('hidden'); return openJudgeStatus(); }
+          if (res.data?.remaining) data = { ...data, remaining: res.data.remaining };
+          status.dataset.tone = 'busy'; status.textContent = HOLMES_ERRORS[code] || HOLMES_ERRORS.provider_error;
+          const spent = data.remaining.player <= 0;
+          button.disabled = spent; question.disabled = spent;
+          $('holmes-remaining').textContent = `${data.remaining.player} of ${limits.perPlayer} questions left today · ${data.remaining.global} left for the whole firm · the bench reopens at midnight UTC`;
+        }).catch((error) => {
+          status.dataset.tone = 'busy'; status.textContent = HOLMES_ERRORS[error.message] || HOLMES_ERRORS.network;
+          button.disabled = false; question.disabled = false;
+        });
+      };
+      button.onclick = submit;
+      question.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') submit(); });
+      if (!exhausted) question.focus();
     }
 
     function openRuleLibrary() {
@@ -1812,7 +1896,7 @@
         if (!session.ok) { toast(session.network ? 'The firm server is not reachable right now.' : 'The online firm is unavailable right now.'); return; }
         const transport = createAccountTransport({ onExpired: handleExpiredSession });
         configureProgress({ mode: 'online', transport, onDelivered: (delivered) => desk.handleDelivered(delivered) });
-        online = { client: null, room: newRoom(), remotes: new Map(), status: 'offline', transport, email: session.data.email };
+        online = { client: null, room: newRoom(), remotes: new Map(), status: 'offline', transport, email: session.data.email, holmes: !!serverFeatures?.holmes };
         $('title-screen').classList.add('hidden');
         if (!session.data.hasCharacter || session.data.runStatus === 'ended') { openOnlineCreator(session.data.runStatus === 'ended'); return; }
         try {
@@ -2123,6 +2207,7 @@
     if (serverPossible()) {
       detectServer().then((up) => {
         if (!up) return;
+        serverFeatures = up;
         $('btn-online').classList.remove('hidden');
         $('online-note').classList.remove('hidden');
         const params = new URLSearchParams(location.search);
@@ -11776,7 +11861,7 @@
           return 'M';
         },
         props: [
-          { type: 'judgebench', x: 5, y: 1, interact: { label: 'Sleeping AI Judge — Court Not in Session', action: 'judge' } },
+          { type: 'judgebench', x: 5, y: 1, interact: { label: (prop) => prop.awake ? 'Approach the bench — Justice Holmes' : 'Sleeping AI Judge — Court Not in Session', action: 'judge' } },
           { type: 'witnessstand', x: 2, y: 3 },
           { type: 'clerkcounter', x: 9, y: 3 },
           { type: 'counseltable', x: 3, y: 6 },
@@ -11982,21 +12067,24 @@
         const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
         if (!response.ok) return false;
         const data = await response.json();
-        return data?.online === true;
+        // The health document doubles as the feature list: `holmes` says whether
+        // the courtroom bench is awake (the Worker holds an Anthropic key).
+        return data?.online === true ? { online: true, holmes: data.holmes === true } : false;
       } catch { return false; } finally { clearTimeout(timer); }
     }
 
     // Same-origin JSON call. An expired Access session answers with a redirect
     // to the login page, which a manual-redirect fetch reports as opaque.
-    async function apiFetch(path, { method = 'GET', body = null } = {}) {
+    async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0 } = {}) {
       let response;
       try {
         response = await fetch(url(path), {
           method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
           headers: body ? { 'content-type': 'application/json' } : {},
           body: body ? JSON.stringify(body) : undefined,
+          signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
         });
-      } catch (error) { throw new Error('network'); }
+      } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
       if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
         return { ok: false, status: response.status, expired: true, data: null };
       }
@@ -12004,6 +12092,13 @@
       try { data = await response.json(); } catch { data = null; }
       return { ok: response.ok, status: response.status, expired: false, data };
     }
+
+    // Justice Holmes at the courtroom bench (online firm only). The Worker owns
+    // the key and every quota; the browser sends the question text and nothing
+    // else. A long timeout covers a slow ruling without pinning the tab forever.
+    const HOLMES_TIMEOUT_MS = 95_000;
+    function holmesStatus() { return apiFetch('api/ask-holmes'); }
+    function askHolmes(question) { return apiFetch('api/ask-holmes', { method: 'POST', body: { question }, timeoutMs: HOLMES_TIMEOUT_MS }); }
 
     function loginUrl() { return url('api/login').href; }
     function goToLogin() { location.assign(loginUrl()); }
@@ -12146,7 +12241,7 @@
         get connected() { return !!ws && ws.readyState === WebSocket.OPEN; },
       };
     }
-    Object.assign(exports, { serverPossible, detectServer, apiFetch, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
+    Object.assign(exports, { serverPossible, detectServer, apiFetch, holmesStatus, askHolmes, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
   },
   "js/online/protocol.js": (exports, require) => {
     // Online presence protocol shared by the browser client and the room service.
@@ -13243,7 +13338,9 @@
       ctx.restore();
     }
 
-    function drawSleepingJudge(ctx,x,y,t) {
+    // `awake` is true only in the online firm when the Worker has an Anthropic
+    // key: the eyes light up, the sway settles and the snores stop.
+    function drawSleepingJudge(ctx,x,y,t,awake=false) {
       ctx.save();ctx.translate(x,y);
       // A tall padded judicial chair; the bench is drawn in front by the caller.
       rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
@@ -13253,15 +13350,26 @@
       polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
       for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
       polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');
-      ctx.save();ctx.translate(1,-70);ctx.rotate(.18+Math.sin(t*.9)*.025);
+      ctx.save();ctx.translate(1,-70);ctx.rotate(awake?Math.sin(t*.6)*.01:.18+Math.sin(t*.9)*.025);
       rounded(ctx,-8,-18,16,18,4,'#9fb1b7');rounded(ctx,-6,-16,12,12,3,'#c5cfce');
-      // Closed eyelids on a dim robot faceplate.
-      rounded(ctx,-6,-13,12,6,2,'#34505a');
-      line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
-      line(ctx,[[-2,-4],[2,-4]],'#637978',.8);ctx.restore();
+      if (awake) {
+        // Lit eyes on an attentive faceplate, the standby light now green.
+        rounded(ctx,-6,-13,12,6,2,'#1d3a40');
+        oval(ctx,-3,-10,1.6,1.3,'#a6eee0');oval(ctx,3,-10,1.6,1.3,'#a6eee0');
+        line(ctx,[[-2,-4],[2,-4]],'#8fb0ad',.8);
+      } else {
+        // Closed eyelids on a dim robot faceplate.
+        rounded(ctx,-6,-13,12,6,2,'#34505a');
+        line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
+        line(ctx,[[-2,-4],[2,-4]],'#637978',.8);
+      }
+      ctx.restore();
       oval(ctx,-11,-38,3,2,'#bcc9c6');oval(ctx,11,-38,3,2,'#bcc9c6');
-      ctx.fillStyle='#bbcdcc';ctx.font='italic 11px Georgia';ctx.textAlign='center';
-      ctx.fillText('z',23,-91-Math.sin(t)*2);ctx.fillText('Z',31,-101-Math.sin(t)*2);
+      oval(ctx,0,-45,1.4,1.4,awake?'#7be3a2':'#b7a65a');
+      if (!awake) {
+        ctx.fillStyle='#bbcdcc';ctx.font='italic 11px Georgia';ctx.textAlign='center';
+        ctx.fillText('z',23,-91-Math.sin(t)*2);ctx.fillText('Z',31,-101-Math.sin(t)*2);
+      }
       ctx.restore();
     }
 
@@ -14261,14 +14369,14 @@
         draw(ctx,ox,oy,prop,t) {
           // Raised dais, dedicated chair and sleeping judge behind the woodwork.
           box(ctx,ox,oy,-.52,-.5,3.04,1,7,'#8b7559');
-          const c=p(ox,oy,1,-.2);drawSleepingJudge(ctx,c.x,c.y-5,t);
+          const c=p(ox,oy,1,-.2);drawSleepingJudge(ctx,c.x,c.y-5,t,!!prop.awake);
           box(ctx,ox,oy,-.45,-.2,2.9,.65,43,'#765039',7);
           face(ctx,ox,oy,-.45,.45,7,()=>{
             for(const x of [4,34,64]){ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(x,-37,23,31);ctx.strokeStyle='#4d3429';ctx.strokeRect(x+2,-35,19,27);}
           });
           box(ctx,ox,oy,-.51,-.26,3.02,.78,4,'#99724d',50);
           const g=p(ox,oy,1.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-55,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-58],[g.x+7,g.y-65]],'#654631',2);roundRect(ctx,g.x+3,g.y-69,9,5,1,'#5e3e28');
-          face(ctx,ox,oy,.2,.45,54,()=>{roundRect(ctx,0,-1,50,9,1,'#202f36');ctx.fillStyle='#d4c392';ctx.font='4.4px Verdana';ctx.fillText('COURT NOT IN SESSION',2,5);});
+          face(ctx,ox,oy,.2,.45,54,()=>{roundRect(ctx,0,-1,50,9,1,prop.awake?'#1f3f33':'#202f36');ctx.fillStyle=prop.awake?'#bfe8c6':'#d4c392';ctx.font='4.4px Verdana';ctx.fillText(prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',2,5);});
         },
       },
       witnessstand: {

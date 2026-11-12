@@ -15,9 +15,12 @@ and room chat are the next major work. The local release stays single-player.
   Associates' Floor, Juris Avenue, the
   conference room, apartment, courtroom, and **The Sidebar** lounge.
 - **Derek Balam, Bailiff**: a uniformed courtroom NPC with a badge and
-  conversation. The Honorable A.I. sleeps in a high-backed judicial chair behind
-  the raised bench. The court-closed notice and status dialogue make clear that
-  this is a scripted preview; no AI judge service or hearing is running.
+  conversation. In solo play the Honorable A.I. sleeps in a high-backed judicial
+  chair behind the raised bench, and the court-closed notice makes clear that
+  this is a scripted preview. In the online firm the judge wakes as **Justice
+  Holmes** when the operator has set an Anthropic key: a question-and-answer
+  bench with per-player and firm-wide daily caps, no grading and no rewards.
+  Live hearings are still roadmap work.
 - Detailed desks and computer equipment, bound treatise shelves, drawer
   cabinets, upholstered chairs and sofa, conference/counsel tables and seating.
 - **Unified BarMail:** open subject lines for practice questions or partner
@@ -162,6 +165,9 @@ Acceptance: attorney review of the benchmark and error policy; tested duplicate
 jobs, reloads, timeouts, invalid citations, tampered run IDs, provider outages
 and ended runs; explicit identification of authored versus live feedback. No
 API key, grading secret, or authoritative reward computation in the browser.
+The Holmes bench already follows that rule (key and quotas in the Worker, the
+browser sends only the question text) but deliberately stops short of grading:
+it is the first live model in the game and it changes nothing a player owns.
 
 ## Shipped in 0.7.0 — ten-person Cloudflare multiplayer pilot
 

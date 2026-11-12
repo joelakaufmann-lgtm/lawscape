@@ -53,6 +53,13 @@ export function meOf(doc, email) {
   return { ok: true, email, name: character?.name ?? null, hasCharacter: !!character, runStatus: character?.runStatus ?? null };
 }
 
+// What the bench may know about the attorney: name, Ethics and study pack.
+export function benchContextOf(doc) {
+  const character = doc.character;
+  if (!character) return null;
+  return { name: character.name, ethics: character.ethics ?? null, practicePack: character.practicePack ?? null };
+}
+
 export function presenceOf(doc) {
   const character = doc.character;
   if (!character) return { ...DEFAULT_PRESENCE };

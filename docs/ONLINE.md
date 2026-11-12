@@ -93,8 +93,9 @@ and passes, because there is nothing it can validate.
 
 `npx wrangler deployments list` shows recent versions; `npx wrangler rollback` (optionally
 with a version id) restores a previous one. Durable Object storage is not rolled back:
-the `v1` migration only creates classes, and account documents are forward-compatible
-(`normalizeSave` fills missing fields). Never delete a class in a migration without
+the `v1` and `v2` migrations only create classes, and account documents are
+forward-compatible (`normalizeSave` fills missing fields). The `v2` `Holmes` class is
+additive and safe to leave in place. Never delete a class in a migration without
 exporting the accounts first.
 
 ## Free-plan quotas to keep in mind
@@ -106,6 +107,8 @@ exporting the accounts first.
   row, and the ledger adds one row per action (trimmed to 200 per client).
 - WebSocket messages count as requests at 20:1 for incoming messages; the hibernation
   ping/pong pair is answered without waking the object and is not billed as a request.
+- A question to Justice Holmes is one Worker request, two Durable Object requests and one
+  outbound subrequest. The 10 to 40 s wait for the model is wall-clock, not CPU time.
 - Workers Static Assets are free and unlimited; keep `dist/` under the 25 MiB per-file
   limit (`release:check` already guards the package).
 
@@ -119,6 +122,9 @@ exporting the accounts first.
   rebuilt from `ctx.getWebSockets()`; a restart empties the room and clients re-join.
   The broadcast `seq` is carried in attachments so it survives hibernation but restarts
   reset it — clients treat a smaller `seq` after a `snapshot` as a new epoch.
+- **Holmes DO** (`main`): `usage(day, email, count, at)` per UTC day and
+  `transcript(email, turns, at)` with each player's last three exchanges. See
+  [Justice Holmes at the bench](#justice-holmes-at-the-bench-anthropic-api).
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
 
@@ -133,6 +139,60 @@ exporting the accounts first.
   `npx wrangler durable-objects` tooling — there is no admin endpoint on purpose.
 - Capacity: `LIMITS.roomCapacity` (10) distinct players can be on the floor at once; the
   eleventh socket is closed with code 4003.
+
+## Justice Holmes at the bench (Anthropic API)
+
+The courtroom's AI judge wakes only when the Worker holds an Anthropic API key. Solo play
+(GitHub Pages, `file://`) never calls any model, and the key never leaves the Worker: the
+browser sends the question text, the `Holmes` Durable Object decides every quota and makes
+the one outbound call. The bench answers questions; it never grades, rewards or changes
+Ethics.
+
+1. Create a key at console.anthropic.com. A workspace of its own with a monthly spend
+   limit is the safest home for it. Store it as a Worker secret:
+
+   ```sh
+   npx wrangler secret put ANTHROPIC_API_KEY
+   ```
+
+   Secrets survive redeploys. `/health` reports `"holmes": true` once the key is set and
+   players see the judge awake on their next visit. To put the judge back to sleep without
+   a deploy: `npx wrangler secret delete ANTHROPIC_API_KEY` (the client falls back to the
+   scripted "court not in session" dialog). If `wrangler tail` shows
+   `holmes auth failure`, the key is missing or was rotated.
+2. Seats are capped in `wrangler.jsonc` → `vars` and read on every request:
+
+   | Var | Default | Meaning |
+   | --- | --- | --- |
+   | `HOLMES_DAILY_PER_PLAYER` | 10 | Questions per signed-in player per UTC day |
+   | `HOLMES_DAILY_TOTAL` | 100 | Questions for the whole firm per UTC day |
+   | `HOLMES_MAX_IN_FLIGHT` | 2 | Questions the bench will hear at the same time (one per player) |
+   | `HOLMES_MAX_QUESTION_CHARS` | 500 | Longest question accepted |
+   | `HOLMES_MODEL` | `claude-opus-5-5` | Model id sent to the Messages API |
+   | `HOLMES_EFFORT` | `medium` | `low`, `medium` or `high` reasoning effort |
+
+   Days roll over at midnight UTC with no alarm: every count is keyed by its day. Answers,
+   safety refusals and timeouts count against the quota because tokens may have been
+   spent; provider errors before a response do not. Worst-case daily spend is
+   `HOLMES_DAILY_TOTAL` questions, each with the ~14k-token persona (cached when two asks
+   land within five minutes) and at most 1,024 output tokens. Check current Anthropic
+   pricing rather than assuming a number, and keep the workspace spend limit.
+3. The `Holmes` Durable Object (`main`, migration `v2`) keeps `usage(day, email, count,
+   at)` and the last three exchanges per player in `transcript(email, turns, at)`.
+   Yesterday's usage rows are deleted lazily; transcripts older than 48 hours go too. There
+   is no admin route; use `npx wrangler durable-objects` tooling if a player asks for their
+   rows to be removed.
+4. Local development: `HOLMES_STUB=1` in `.dev.vars` answers with a free canned ruling so
+   `npm run online:smoke` and local play never spend tokens. Questions starting `!refuse`,
+   `!error` and `!slow` simulate those paths. The stub is ignored whenever `ACCESS_AUD` is
+   set, so it can never answer in production. Put a real key in `.dev.vars` instead of the
+   stub to try the model locally. `npm run online:check` fails if `ANTHROPIC_API_KEY`,
+   `sk-ant-` or `HOLMES_STUB` ever appears in `wrangler.jsonc`.
+5. The persona (`server/holmes-persona.mjs`) is generated by `npm run holmes:build` (part
+   of `prebuild`) from `content/holmes/`: the game frame, the Holmes voice and guardrails,
+   and the evidence-based judicial profile. Commit the output. Each ask logs one
+   `holmes usage` line with token counts; `cache_read_input_tokens > 0` on a second ask
+   confirms the persona is served from the prompt cache.
 
 ## Known limitations
 

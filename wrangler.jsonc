@@ -9,6 +9,10 @@
 //     `npx wrangler secret put ACCESS_AUD` (a secret overrides the empty var).
 //   Leave both empty for local development; never put the dev identity e-mail here (it belongs
 //   in the gitignored .dev.vars file, see .dev.vars.example).
+//   - ANTHROPIC_API_KEY: the Anthropic key that wakes Justice Holmes at the courtroom bench.
+//     Always a secret (`npx wrangler secret put ANTHROPIC_API_KEY`), never a var here; without
+//     it the judge sleeps. HOLMES_STUB (free canned answers) belongs in .dev.vars only.
+//   - HOLMES_*: the seat limits below protect API spend; days roll over at midnight UTC.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "lawscape",
@@ -22,15 +26,23 @@
   "durable_objects": {
     "bindings": [
       { "name": "FIRM", "class_name": "FirmRoom" },
-      { "name": "ACCOUNT", "class_name": "Account" }
+      { "name": "ACCOUNT", "class_name": "Account" },
+      { "name": "HOLMES", "class_name": "Holmes" }
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["FirmRoom", "Account"] }
+    { "tag": "v1", "new_sqlite_classes": ["FirmRoom", "Account"] },
+    { "tag": "v2", "new_sqlite_classes": ["Holmes"] }
   ],
   "vars": {
     "ACCESS_TEAM_DOMAIN": "dry-dust-26a4.cloudflareaccess.com",
-    "ACCESS_AUD": "175d13a57b51a2a954434984482dda00e6b3fdb2a124d73561ed1049d9304a4a"
+    "ACCESS_AUD": "175d13a57b51a2a954434984482dda00e6b3fdb2a124d73561ed1049d9304a4a",
+    "HOLMES_MODEL": "claude-opus-5-5",
+    "HOLMES_EFFORT": "medium",
+    "HOLMES_DAILY_PER_PLAYER": "10",
+    "HOLMES_DAILY_TOTAL": "100",
+    "HOLMES_MAX_IN_FLIGHT": "2",
+    "HOLMES_MAX_QUESTION_CHARS": "500"
   },
   "observability": { "enabled": true }
 }
