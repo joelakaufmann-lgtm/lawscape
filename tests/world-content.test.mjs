@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ZONES } from '../js/world/zones.js';
+import { ZONES, tileBlocked } from '../js/world/zones.js';
 import { PROPS } from '../js/world/props.js';
 import { findPath } from '../js/engine/pathfind.js';
 
@@ -13,15 +13,16 @@ test('the local world contains nine playable zones including The Sidebar, the As
 });
 
 // Walkability that honours upgrade-gated props (none owned in tests).
-const walkIn = (zone) => (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x'
+const walkIn = (zone) => (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h && !tileBlocked(zone.tile(x, y))
   && !(zone.walls && (x === 0 || y === 0))
   && !zone.props.some((prop) => { if (prop.visible && !prop.visible()) return false; const def = PROPS[prop.type]; return def.solid && x >= prop.x && x < prop.x + def.w && y >= prop.y && y < prop.y + def.h; });
 
 test('every building door opens onto the street and each street door leads back inside', () => {
   const street = ZONES.street;
   assert.equal(street.outdoor, true); assert.equal(street.walls, undefined);
-  assert.ok(street.w >= 30 && street.h <= 6, 'the street reads side-on: wide and shallow');
-  assert.ok(street.props.filter((prop) => prop.type === 'facade').length >= 4);
+  assert.ok(street.w >= 40 && street.h <= 12, 'the street reads side-on: wide and shallow');
+  for (const landmark of ['bldg_tower', 'bldg_tudor', 'bldg_court', 'bldg_tavern']) assert.equal(street.props.filter((prop) => prop.type === landmark).length, 1, landmark);
+  assert.ok(street.props.filter((prop) => PROPS[prop.type].backdrop).length >= 8, 'a mix of old and new buildings lines the avenue');
   for (const id of ['office', 'associates', 'apartment', 'courtroom', 'sidebar']) {
     const door = ZONES[id].portals.find((portal) => portal.to === 'street');
     assert.ok(door && !door.travel, `${id} should lead to the street`);
@@ -200,4 +201,17 @@ test('the new lounge and courtroom interactions are reachable from their entranc
     }
     for (const exit of zone.portals) assert.notEqual(findPath(walk,zone.w,zone.h,zone.spawn.x,zone.spawn.y,exit.x,exit.y), null);
   }
+});
+
+test('Juris Avenue has a road only cars use, a crosswalk, and a park you can walk around', () => {
+  const street = ZONES.street, walk = walkIn(street);
+  const road = []; for (let x = 0; x < street.w; x++) for (let y = 0; y < street.h; y++) if (street.tile(x, y) === 'a') road.push([x, y]);
+  assert.ok(road.length > 60); assert.ok(road.every(([x, y]) => !walk(x, y)), 'nobody walks in the road');
+  const { x0, x1, y0, y1 } = street.crossing;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { assert.equal(street.tile(x, y), 'c'); assert.ok(walk(x, y)); }
+  assert.ok(street.traffic.length >= 2 && street.traffic.every((lane) => street.tile(0, lane.y) === 'a' && lane.cars > 0));
+  for (const type of ['fountain', 'gazebo', 'bench', 'tree']) assert.ok(street.props.some((prop) => prop.type === type && prop.y >= 7), `park ${type}`);
+  // Every corner of the park path is reachable from the law office door.
+  for (const [x, y] of [[2, 10], [41, 10], [22, 8], [23, 9], [35, 9], [14, 7]]) assert.notEqual(findPath(walk, street.w, street.h, street.spawn.x, street.spawn.y, x, y), null, `park tile ${x},${y}`);
+  assert.ok(!walk(9, 8), 'the pond is water');
 });

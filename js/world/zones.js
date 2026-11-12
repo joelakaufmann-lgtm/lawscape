@@ -4,7 +4,8 @@
 // offices and conference room; every building door opens onto the street.
 //
 // Tile chars: 'w' wood  'r' rug  'm'/'M' marble  'p' pavement  'a' asphalt
-//             'x' void (never walkable)
+//             'c' crosswalk  '.'/',' grass  'd' gravel path  'o' pond
+//             'x' void (never walkable; so are 'a' and 'o', see tileBlocked)
 // Prop extras: `facing:'n'` (chairs/benches open toward the back wall),
 // `screen:'n'` (desk monitors face the person seated north of the desk),
 // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
@@ -17,6 +18,9 @@ import { hasUpgrade, state, persistenceMode } from '../state.js';
 const onlineFirm = () => persistenceMode() === 'server';
 
 const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+
+// Tiles nobody can stand on: void, the road (cars only) and open water.
+export function tileBlocked(ch) { return ch === 'x' || ch === 'a' || ch === 'o'; }
 
 export const ZONES = {
   // ------------------------------------------------------------------ OFFICE
@@ -201,7 +205,7 @@ export const ZONES = {
       { type: 'bench', x: 8, y: 8, facing: 'n' },
     ],
     portals: [
-      { x: 6, y: 10, label: 'Leave the Courtroom — to the street', to: 'street', dest: { x: 20, y: 2 } },
+      { x: 6, y: 10, label: 'Leave the Courtroom — to the street', to: 'street', dest: { x: 21, y: 2 } },
     ],
     npcs: [
       { id: 'derek_balam', name: 'Derek Balam, Bailiff', x: 10, y: 5,
@@ -242,7 +246,7 @@ export const ZONES = {
       { type: 'arcade', x: 8, y: 1,
         interact: { label: 'Briefcase Dash — Arcade Cabinet', action: 'arcade' } },
     ],
-    portals: [{ x: 7, y: 11, label: 'Leave The Sidebar — to the street', to: 'street', dest: { x: 28, y: 2 } }],
+    portals: [{ x: 7, y: 11, label: 'Leave The Sidebar — to the street', to: 'street', dest: { x: 29, y: 2 } }],
     npcs: [
       { id: 'sidebar_host', name: 'B.A.R.T., Robotic Butler & Bartender', x: 5, y: 2,
         look: { robotButler: true },
@@ -287,36 +291,64 @@ export const ZONES = {
   },
 
   // ------------------------------------------------------------------ STREET
-  // A long, shallow sidewalk that reads side-on: facades along the top row,
-  // the road below. Every building door is a portal in front of its doorway.
+  // Juris Avenue: buildings along the back row, a wide pavement, a two-lane
+  // road for the driverless traffic, and a small park on the far side reached
+  // by the crosswalk in front of the courthouse.
   street: {
     id: 'street',
     name: 'Juris Avenue',
-    w: 32, h: 6,
+    w: 44, h: 11,
     outdoor: true,
     spawn: { x: 4, y: 2 },
+    crossing: { x0: 21, x1: 22, y0: 4, y1: 5 },
+    traffic: [{ y: 4, dir: 1, speed: 3.4, cars: 3 }, { y: 5, dir: -1, speed: 2.9, cars: 3 }],
     tile(x, y) {
-      return y <= 3 ? 'p' : 'a';
+      if (y <= 3) return 'p';
+      if (y <= 5) return x === 21 || x === 22 ? 'c' : 'a';
+      if (y === 6) return 'p';
+      if (inRect(x, y, 7, 8, 11, 9)) return 'o';
+      if (y === 10 && x >= 2 && x <= 41) return 'd';
+      if ((x === 21 || x === 22) && y >= 7) return 'd';
+      if (inRect(x, y, 23, 7, 27, 9) || inRect(x, y, 31, 7, 35, 9)) return 'd';
+      return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
     },
     props: [
-      { type: 'facade', x: 2, y: 0, style: 'office' },
-      { type: 'facade', x: 10, y: 0, style: 'apartment' },
-      { type: 'facade', x: 18, y: 0, style: 'court' },
-      { type: 'facade', x: 26, y: 0, style: 'sidebar' },
-      { type: 'lamppost', x: 8, y: 2 },
-      { type: 'lamppost', x: 16, y: 2 },
-      { type: 'lamppost', x: 24, y: 2 },
+      { type: 'bldg_tower', x: 2, y: 0 },
+      { type: 'bldg_brick2', x: 8, y: 0 },
+      { type: 'bldg_tudor', x: 10, y: 0 },
+      { type: 'bldg_glass2', x: 16, y: 0 },
+      { type: 'bldg_court', x: 18, y: 0 },
+      { type: 'bldg_stone2', x: 25, y: 0 },
+      { type: 'bldg_tavern', x: 27, y: 0 },
+      { type: 'bldg_glass4', x: 32, y: 0 },
+      { type: 'bldg_brick4', x: 36, y: 0 },
+      { type: 'bldg_deco4', x: 40, y: 0 },
       { type: 'tree', x: 0, y: 2 },
-      { type: 'tree', x: 31, y: 2 },
+      { type: 'lamppost', x: 8, y: 3 },
+      { type: 'lamppost', x: 17, y: 3 },
+      { type: 'lamppost', x: 26, y: 3 },
+      { type: 'lamppost', x: 35, y: 3 },
+      { type: 'lamppost', x: 43, y: 3 },
       { type: 'planter', x: 7, y: 1 },
       { type: 'planter', x: 15, y: 1 },
-      { type: 'planter', x: 23, y: 1 },
+      { type: 'planter', x: 25, y: 1 },
+      { type: 'planter', x: 33, y: 1 },
+      // The park.
+      { type: 'fountain', x: 24, y: 7 },
+      { type: 'gazebo', x: 32, y: 7 },
+      { type: 'bench', x: 17, y: 9 },
+      { type: 'bench', x: 28, y: 9 },
+      { type: 'bench', x: 37, y: 9 },
+      { type: 'lamppost', x: 20, y: 7 },
+      { type: 'lamppost', x: 30, y: 9 },
+      { type: 'lamppost', x: 13, y: 9 },
+      ...[[1, 7], [3, 8], [5, 7], [13, 7], [15, 8], [18, 7], [29, 7], [38, 7], [40, 8], [42, 7], [0, 9], [43, 9], [6, 9], [12, 8]].map(([x, y]) => ({ type: 'tree', x, y })),
     ],
     portals: [
       { x: 4, y: 1, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
-      { x: 12, y: 1, label: 'Apartments — Your Apartment', to: 'apartment', dest: { x: 4, y: 8 } },
-      { x: 20, y: 1, label: 'Courthouse', to: 'courtroom', dest: { x: 6, y: 10 } },
-      { x: 28, y: 1, label: 'The Sidebar — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+      { x: 12, y: 1, label: 'The Tudor — Apartments', to: 'apartment', dest: { x: 4, y: 8 } },
+      { x: 21, y: 1, label: 'Courthouse', to: 'courtroom', dest: { x: 6, y: 10 } },
+      { x: 29, y: 1, label: 'The Sidebar — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
     ],
     npcs: [],
   },

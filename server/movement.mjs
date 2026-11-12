@@ -5,7 +5,7 @@
 // paralegal desk) that other players may not have, so the shared floor
 // treats them as walkable.
 
-import { ZONES } from '../js/world/zones.js';
+import { ZONES, tileBlocked } from '../js/world/zones.js';
 import { PROPS } from '../js/world/props.js';
 import { LIMITS } from '../js/online/protocol.js';
 
@@ -16,7 +16,7 @@ export function walkable(zoneId, x, y) {
   const zone = ZONES[zoneId];
   if (!zone || !Number.isInteger(x) || !Number.isInteger(y)) return false;
   if (x < 0 || y < 0 || x >= zone.w || y >= zone.h) return false;
-  if (zone.tile(x, y) === 'x') return false;
+  if (tileBlocked(zone.tile(x, y))) return false;
   if (zone.walls && (x === 0 || y === 0)) return false;
   for (const prop of zone.props) {
     if (typeof prop.visible === 'function') continue;

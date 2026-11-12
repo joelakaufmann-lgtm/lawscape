@@ -13,13 +13,14 @@ import { serverPossible, detectServer, fetchSession, goToLogin, createAccountTra
 import { newRoom, applyRoomMessage, playersInZone, deskOccupant } from './online/room.js';
 import { deriveStatus, deskSeats, sanitizeDeskLabel } from './online/protocol.js';
 import { setOnlineStatus, hideOnlineStatus, renderRoster } from './ui/online.js';
-import { ZONES } from './world/zones.js';
+import { ZONES, tileBlocked } from './world/zones.js';
 import { PROPS } from './world/props.js';
 import { PAL } from './engine/palette.js';
 import { gridToScreen } from './engine/iso.js';
 import { WorldRenderer } from './engine/renderer.js';
 import { findPath, adjacentTile } from './engine/pathfind.js';
 import { Actor } from './entities/actor.js';
+import { createTraffic } from './entities/vehicles.js';
 import { updateHUD, setZoneName, toast, hoverLabel, drawMinimap } from './ui/hud.js';
 import { showDialogue, hideDialogue, dialogueOpen } from './ui/dialogue.js';
 import { createApprenticeshipUI, escapeHtml } from './ui/apprenticeship.js';
@@ -75,6 +76,7 @@ renderer.setZoom(prefs.zoom);
 let zone = null;
 let player = null;
 let npcs = [];
+let traffic = null;       // driverless cars, on zones that have a road
 let hover = null;         // { tiles, label, run } — current mouse target
 let clickFx = null;       // { x, y, at } — OSRS yellow X on click
 let inGame = false;
@@ -132,7 +134,7 @@ function currentZone() { return ZONES[state.zone] || ZONES.office; }
 
 function isWalkable(x, y) {
   if (x < 0 || y < 0 || x >= zone.w || y >= zone.h) return false;
-  if (zone.tile(x, y) === 'x') return false;
+  if (tileBlocked(zone.tile(x, y))) return false;
   if (zone.walls && (x === 0 || y === 0)) return false;
   for (const prop of zone.props) {
     if (prop.visible && !prop.visible()) continue;
@@ -144,6 +146,7 @@ function isWalkable(x, y) {
 }
 
 function buildNpcs() {
+  traffic = createTraffic(zone, now());
   for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = boardEntries();
   if (zone.id === 'courtroom') zone.props.find((prop) => prop.type === 'judgebench').awake = judgeAwake();
   npcs = (zone.npcs || []).map((def) => {
@@ -2370,7 +2373,8 @@ function loop(frameNow) {
     state.pos = { x: player.tileX, y: player.tileY };
     const t = frameNow / 1000;
     const remotes = online ? tickOnline(dt) : [];
-    renderer.render(zone, player, npcs, hover, t, remotes);
+    traffic?.update(dt, (x, y) => (player.tileX === x && player.tileY === y) || remotes.some((remote) => remote.actor.tileX === x && remote.actor.tileY === y));
+    renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
     drawClickFx(frameNow);
     drawMinimap(zone, player, isWalkable, remotes);
     updateHUD();

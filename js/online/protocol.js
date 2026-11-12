@@ -25,7 +25,7 @@
 //   pong     {}
 // player = { pid, name, zone, x, y, path, facing, activity, desk, label, look }
 
-import { ZONES } from '../world/zones.js';
+import { ZONES, tileBlocked } from '../world/zones.js';
 import { normalizeAppearance } from '../data/appearance.js';
 import { COSMETICS, WRITING_TASKS, CAPSTONE } from '../data/apprenticeship.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
@@ -73,7 +73,7 @@ export function deskSeats() {
 
 function tileInZone(zone, x, y) {
   const def = ZONES[zone];
-  return !!def && isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < def.w && y < def.h && def.tile(x, y) !== 'x'
+  return !!def && isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < def.w && y < def.h && !tileBlocked(def.tile(x, y))
     && !(def.walls && (x === 0 || y === 0));
 }
 

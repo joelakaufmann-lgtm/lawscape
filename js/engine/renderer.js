@@ -15,7 +15,10 @@ const TILE_COLORS = {
   'r': PAL.burgundy,
   'g': '#5e7a68',
   'p': '#b3ada0',   // street pavement
-  'a': '#454a52',   // street asphalt
+  'a': '#3b4048',   // street asphalt
+  'c': '#3b4048',   // crosswalk (painted in drawFloorDetail)
+  'd': '#cdbd98',   // gravel park path
+  'o': '#3f7f9c',   // pond
 };
 
 const WALL_COLORS = {
@@ -122,7 +125,7 @@ export class WorldRenderer {
         // tiny per-tile variation keeps large floors from looking flat
         ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
         ctx.fill();
-        this.drawFloorDetail(zone, ch, x, y, s, c);
+        this.drawFloorDetail(zone, ch, x, y, s, c, t);
       }
     }
 
@@ -179,7 +182,8 @@ export class WorldRenderer {
       const def = PROPS[prop.type];
       if (!def) continue;
       drawables.push({
-        depth: (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1,
+        // Buildings line the back row: always behind everything, left to right.
+        depth: def.backdrop ? -100 + prop.x * 0.01 : (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1,
         kind: 'prop', prop, def,
       });
     }
@@ -236,11 +240,13 @@ export class WorldRenderer {
     const { ctx } = this;
     if (zone.outdoor) {
       const sky = ctx.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(0, '#141c33');
-      sky.addColorStop(0.38, '#3a3f66');
-      sky.addColorStop(0.62, '#b0707a');
-      sky.addColorStop(0.8, '#e8a56f');
-      sky.addColorStop(1, '#2a3441');
+      // Dusk above the rooftops, fading to evening haze below the street.
+      sky.addColorStop(0, '#111830');
+      sky.addColorStop(0.22, '#2f3560');
+      sky.addColorStop(0.42, '#8a5f7c');
+      sky.addColorStop(0.55, '#d08e6f');
+      sky.addColorStop(0.72, '#4a4560');
+      sky.addColorStop(1, '#141a28');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
       // A few fixed stars high in the sky.
@@ -355,23 +361,31 @@ export class WorldRenderer {
     ctx.restore();
   }
 
-  // A seeded row of dark towers along the back of the street so the empty
-  // background reads as a city block rather than a void.
+  // Two hazy rows of city behind the avenue: old water towers and spires
+  // among needle-thin towers with beacon lights.
   drawSkyline(zone) {
     const { ctx } = this;
-    for (let x = -4; x <= zone.w + 4; x++) {
-      const seed = (x * 73 + 11) % 17;
-      const s = gridToScreen(x, -1.5);
-      const height = 90 + seed * 9, width = 26 + (seed % 4) * 6;
-      ctx.fillStyle = seed % 3 === 0 ? '#1f2730' : '#232c36';
-      ctx.fillRect(s.x - width / 2, s.y - height - 40, width, height);
-      ctx.fillStyle = 'rgba(233,213,138,0.35)';
-      for (let wy = 0; wy < height - 20; wy += 14) if ((seed + wy) % 5 !== 0) ctx.fillRect(s.x - width / 2 + 6, s.y - height - 32 + wy, 4, 5);
+    for (const layer of [{ back: -9, step: 2, tall: 300, color: ['#4a4a72', '#3c3f66'], alpha: 0.5 }, { back: -4.5, step: 1.5, tall: 210, color: ['#2b3350', '#232a44'], alpha: 0.9 }]) {
+      for (let x = -10; x <= zone.w + 6; x += layer.step) {
+        const seed = Math.abs(Math.round(x * 73 + layer.back * 31 + 11)) % 23;
+        const s = gridToScreen(x, layer.back);
+        const height = layer.tall * (0.45 + (seed % 9) / 12), width = 30 + (seed % 5) * 9;
+        const g = ctx.createLinearGradient(0, s.y - height, 0, s.y);
+        g.addColorStop(0, layer.color[0]); g.addColorStop(1, layer.color[1]);
+        ctx.globalAlpha = layer.alpha; ctx.fillStyle = g;
+        ctx.fillRect(s.x - width / 2, s.y - height, width, height + 40);
+        if (seed % 4 === 0) { ctx.beginPath(); ctx.moveTo(s.x - width / 2, s.y - height); ctx.lineTo(s.x, s.y - height - 30 - seed); ctx.lineTo(s.x + width / 2, s.y - height); ctx.fill(); }
+        else if (seed % 4 === 1) { ctx.fillRect(s.x - 1, s.y - height - 26, 2, 26); ctx.fillStyle = 'rgba(255,90,80,0.9)'; ctx.fillRect(s.x - 1.5, s.y - height - 28, 3, 3); }
+        else if (seed % 4 === 2) { ctx.fillRect(s.x - 8, s.y - height - 16, 16, 12); ctx.fillRect(s.x - 6, s.y - height - 4, 2, 4); ctx.fillRect(s.x + 4, s.y - height - 4, 2, 4); }
+        ctx.fillStyle = 'rgba(255,221,150,0.5)';
+        for (let wy = 10; wy < height - 10; wy += 13) for (let wx = 5; wx < width - 6; wx += 8) if ((seed * 7 + wy * 3 + wx) % 6 === 0) ctx.fillRect(s.x - width / 2 + wx, s.y - height + wy, 3.5, 5);
+      }
     }
+    ctx.globalAlpha = 1;
   }
 
   // Surface detail in tile space: x runs along +u, y along +v, 32 units per tile.
-  drawFloorDetail(zone, ch, x, y, s, base) {
+  drawFloorDetail(zone, ch, x, y, s, base, t = 0) {
     const { ctx } = this;
     ctx.save();
     ctx.transform(1, 0.5, -1, 0.5, s.x, s.y - TILE_H / 2);
@@ -379,11 +393,41 @@ export class WorldRenderer {
       // Paving slabs with seams, and a kerb edge where the pavement meets the road.
       ctx.fillStyle = 'rgba(0,0,0,0.12)';
       ctx.fillRect(0, 15.5, 32, 0.8); ctx.fillRect(15.5, 0, 0.8, 32);
-      if (y + 1 < zone.h && zone.tile(x, y + 1) === 'a') { ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(0, 28, 32, 4); }
-    } else if (ch === 'a') {
+      if (y + 1 < zone.h && ['a', 'c'].includes(zone.tile(x, y + 1))) { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 28, 32, 4); }
+      if (y > 0 && ['a', 'c'].includes(zone.tile(x, y - 1))) { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, 32, 4); }
+    } else if (ch === 'a' || ch === 'c') {
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
       for (let i = 0; i < 3; i++) ctx.fillRect((x * 13 + y * 7 + i * 11) % 30, (x * 5 + i * 9) % 30, 1.5, 1.5);
-      if (y > 0 && zone.tile(x, y - 1) === 'a' && (y + 1 >= zone.h || zone.tile(x, y + 1) !== 'a')) { ctx.fillStyle = '#d9c98a'; ctx.fillRect(6, 0, 14, 1.4); }
+      // Wet-look sheen: the road picks up a little of the dusk sky.
+      ctx.fillStyle = 'rgba(190,150,170,0.05)'; ctx.fillRect(0, 8, 32, 10);
+      const roadAbove = y > 0 && ['a', 'c'].includes(zone.tile(x, y - 1)), roadBelow = y + 1 < zone.h && ['a', 'c'].includes(zone.tile(x, y + 1));
+      if (ch === 'c') { ctx.fillStyle = 'rgba(240,236,220,0.85)'; for (let i = 3; i < 32; i += 10) ctx.fillRect(i, 0, 5.5, 32); }
+      else {
+        if (roadAbove && !roadBelow) { /* far lane edge */ }
+        if (roadBelow && !roadAbove && x % 2 === 0) { ctx.fillStyle = '#d9c98a'; ctx.fillRect(4, 30.4, 18, 1.6); }
+        // Glowing guide strips for the driverless cars.
+        if (!roadAbove) { ctx.fillStyle = 'rgba(120,230,255,0.35)'; ctx.fillRect(0, 2.5, 32, 0.9); }
+        if (!roadBelow) { ctx.fillStyle = 'rgba(120,230,255,0.35)'; ctx.fillRect(0, 28.6, 32, 0.9); }
+      }
+    } else if (ch === '.' || ch === ',') {
+      for (let i = 0; i < 7; i++) {
+        const gx = (x * 17 + y * 29 + i * 13) % 30, gy = (x * 23 + y * 11 + i * 7) % 30;
+        ctx.fillStyle = i % 2 ? 'rgba(170,210,130,0.28)' : 'rgba(30,70,40,0.25)';
+        ctx.fillRect(gx, gy, 1, 2.6);
+      }
+    } else if (ch === 'd') {
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.3)' : 'rgba(110,90,60,0.3)';
+        ctx.fillRect((x * 19 + y * 7 + i * 11) % 30, (x * 5 + y * 13 + i * 17) % 30, 1.6, 1.6);
+      }
+    } else if (ch === 'o') {
+      const shimmer = ctx.createLinearGradient(0, 0, 32, 32);
+      shimmer.addColorStop(0, 'rgba(180,225,240,0.28)'); shimmer.addColorStop(1, 'rgba(20,50,80,0.25)');
+      ctx.fillStyle = shimmer; ctx.fillRect(0, 0, 32, 32);
+      ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 0.7;
+      const k = (t * 0.6 + ((x * 3 + y * 5) % 7) / 7) % 1;
+      ctx.beginPath(); ctx.moveTo(4 + k * 10, 10 + ((x + y) % 3) * 6); ctx.lineTo(16 + k * 10, 10 + ((x + y) % 3) * 6); ctx.stroke();
+      if ((x * 5 + y * 3) % 6 === 0) { ctx.fillStyle = '#5b9560'; ctx.beginPath(); ctx.arc(20, 22, 4, 0.4, Math.PI * 2); ctx.lineTo(20, 22); ctx.fill(); }
     } else if (ch === 'w') {
       // Four boards per tile, each with its own tone, seams and staggered end joints.
       for (let row = 0; row < 4; row++) {

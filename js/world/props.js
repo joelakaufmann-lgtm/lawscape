@@ -9,6 +9,7 @@
 
 import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawSleepingJudge } from '../entities/robots.js';
+import { BUILDINGS } from './buildings.js';
 
 // Screen offset of a point (u, v) tiles away from the anchor tile center.
 function p(ox, oy, u, v) {
@@ -369,20 +370,33 @@ export const PROPS = {
     },
   },
   // ---- Justice Square -----------------------------------------------------
+  // Tiered park fountain with a rippling basin and falling jets.
   fountain: {
     w: 2, h: 2, solid: true,
-    draw(ctx, ox, oy, prop, t) {
-      box(ctx, ox, oy, -0.5, -0.5, 2, 2, 10, PAL.stone);
-      // water surface with a shimmer
+    draw(ctx, ox, oy, prop, t = 0) {
       const c = p(ox, oy, 0.5, 0.5);
-      ctx.fillStyle = PAL.water;
-      ctx.beginPath(); ctx.ellipse(c.x, c.y - 10, 44, 22, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.beginPath();
-      ctx.ellipse(c.x + Math.sin(t * 1.5) * 6, c.y - 12, 14, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      box(ctx, ox, oy, 0.28, 0.28, 0.44, 0.44, 34, PAL.marble);
-      ball(ctx, c.x, c.y - 44 - Math.abs(Math.sin(t * 2)) * 2, 7, PAL.brass);
+      const ring = (ry, rx, z, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(c.x, c.y - z, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
+      ring(27, 54, 0, '#6f6a61'); ctx.fillStyle = '#8d877c'; ctx.fillRect(c.x - 54, c.y - 10, 108, 10);
+      ring(27, 54, 10, '#b3ac9f'); ring(23, 47, 10, '#8d877c');
+      const water = ctx.createRadialGradient(c.x - 12, c.y - 16, 4, c.x, c.y - 9, 48);
+      water.addColorStop(0, '#9fd0e0'); water.addColorStop(1, '#3f7f9c');
+      ctx.fillStyle = water; ctx.beginPath(); ctx.ellipse(c.x, c.y - 9, 45, 22, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 0.8;
+      for (let i = 0; i < 3; i++) { const k = (t * 0.5 + i / 3) % 1; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(c.x, c.y - 9, 10 + k * 34, 5 + k * 17, 0, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+      // Pedestal, upper bowl and finial.
+      box(ctx, ox, oy, 0.36, 0.36, 0.28, 0.28, 30, '#c9c2b4', 8);
+      ring(8, 17, 38, '#8d877c'); ring(6.5, 14, 39, '#7fbdd2');
+      box(ctx, ox, oy, 0.44, 0.44, 0.12, 0.12, 14, '#c9c2b4', 40);
+      ball(ctx, c.x, c.y - 58, 3.4, PAL.brass);
+      // Jets arcing from the bowl into the basin.
+      ctx.strokeStyle = 'rgba(220,244,255,0.75)'; ctx.lineWidth = 1.2;
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3 + 0.3, ex = c.x + Math.cos(a) * 30, ey = c.y - 9 + Math.sin(a) * 15;
+        ctx.setLineDash([3, 3]); ctx.lineDashOffset = -t * 22;
+        ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * 12, c.y - 40 + Math.sin(a) * 5); ctx.quadraticCurveTo((c.x + ex) / 2 + Math.cos(a) * 8, c.y - 46, ex, ey); ctx.stroke();
+      }
+      ctx.setLineDash([]);
     },
   },
   noticeboard: {
@@ -416,32 +430,78 @@ export const PROPS = {
       face(ctx,ox,oy,-.38,n?.38:-.17,0,()=>{for(const y of [-27,-37])stroke(ctx,[[2,y],[55,y]],'#dfc18a44',.7);});
     },
   },
+  // Cast-iron gas-style lamp with a warm halo and a pool of light on the ground.
   lamppost: {
     w: 1, h: 1, solid: true,
     draw(ctx, ox, oy, prop, t) {
-      box(ctx, ox, oy, -0.1, -0.1, 0.2, 0.2, 58, PAL.ink);
       const c = p(ox, oy, 0, 0);
-      const glow = 0.5 + Math.sin(t * 3 + ox) * 0.08;
-      ctx.fillStyle = `rgba(217,182,86,${glow * 0.35})`;
-      ctx.beginPath(); ctx.arc(c.x, c.y - 62, 13, 0, Math.PI * 2); ctx.fill();
-      ball(ctx, c.x, c.y - 62, 6, PAL.brassLight);
+      const flick = 0.9 + Math.sin(t * 5 + ox * 0.1) * 0.05;
+      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(1, 0.5);
+      const pool = ctx.createRadialGradient(0, 0, 4, 0, 0, 78);
+      pool.addColorStop(0, `rgba(255,214,140,${0.3 * flick})`); pool.addColorStop(1, 'rgba(255,214,140,0)');
+      ctx.fillStyle = pool; ctx.beginPath(); ctx.arc(0, 0, 78, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      box(ctx, ox, oy, -0.16, -0.16, 0.32, 0.32, 5, '#23262b');
+      box(ctx, ox, oy, -0.09, -0.09, 0.18, 0.18, 9, '#2b2f35', 5);
+      box(ctx, ox, oy, -0.045, -0.045, 0.09, 0.09, 52, '#2b2f35', 14);
+      stroke(ctx, [[c.x - 8, c.y - 60], [c.x + 8, c.y - 60]], '#2b2f35', 1.6);
+      glow(ctx, c.x, c.y - 74, 34, '255,214,140', 0.34 * flick);
+      // Lantern: four glass panes under a little iron roof.
+      ctx.fillStyle = `rgba(255,232,170,${flick})`;
+      ctx.beginPath(); ctx.moveTo(c.x - 5, c.y - 66); ctx.lineTo(c.x + 5, c.y - 66); ctx.lineTo(c.x + 6.5, c.y - 80); ctx.lineTo(c.x - 6.5, c.y - 80); ctx.closePath(); ctx.fill();
+      stroke(ctx, [[c.x, c.y - 66], [c.x, c.y - 80]], '#2b2f35', 0.8);
+      ctx.fillStyle = '#1d2025'; ctx.beginPath(); ctx.moveTo(c.x - 8, c.y - 80); ctx.lineTo(c.x + 8, c.y - 80); ctx.lineTo(c.x, c.y - 89); ctx.closePath(); ctx.fill();
+      ctx.fillRect(c.x - 0.7, c.y - 93, 1.4, 5);
     },
   },
   tree: {
     w: 1, h: 1, solid: true,
-    draw(ctx, ox, oy) {
-      box(ctx, ox, oy, -0.12, -0.12, 0.24, 0.24, 26, PAL.woodDark);
-      const c = p(ox, oy, 0, 0);
-      ball(ctx, c.x, c.y - 44, 20, PAL.grassDark);
-      ball(ctx, c.x - 8, c.y - 52, 12, PAL.grass);
+    draw(ctx, ox, oy, prop, t = 0) {
+      const c = p(ox, oy, 0, 0), seed = ((prop?.x || 0) * 7 + (prop?.y || 0) * 13) % 5;
+      const sway = Math.sin(t * 0.9 + seed) * 1.2;
+      // Trunk with a fork.
+      ctx.strokeStyle = '#4a3323'; ctx.lineCap = 'round';
+      ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(c.x, c.y - 1); ctx.lineTo(c.x + sway * 0.3, c.y - 34); ctx.stroke();
+      ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(c.x, c.y - 24); ctx.lineTo(c.x - 11 + sway, c.y - 44); ctx.moveTo(c.x, c.y - 28); ctx.lineTo(c.x + 12 + sway, c.y - 46); ctx.stroke();
+      ctx.strokeStyle = '#6b4c34'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(c.x - 1.6, c.y - 3); ctx.lineTo(c.x - 1.2 + sway * 0.3, c.y - 32); ctx.stroke();
+      // Canopy: overlapping clumps, dark underneath, lit from the upper left.
+      const greens = [['#2f5a3a', '#4f8a57'], ['#3a6b3f', '#6aa35f'], ['#2b5236', '#5b9560']][seed % 3];
+      const clumps = [[0, -52, 21], [-15, -46, 15], [15, -47, 15], [-7, -64, 15], [9, -66, 14], [0, -74, 11]];
+      for (const [dx, dy, r] of clumps) {
+        const x = c.x + dx + sway, y = c.y + dy + (seed - 2);
+        const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+        g.addColorStop(0, greens[1]); g.addColorStop(1, greens[0]);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
     },
   },
   planter: {
     w: 1, h: 1, solid: true,
     draw(ctx, ox, oy) {
-      box(ctx, ox, oy, -0.3, -0.3, 0.6, 0.6, 12, PAL.stone);
+      box(ctx, ox, oy, -0.32, -0.32, 0.64, 0.64, 12, '#8d877c');
+      box(ctx, ox, oy, -0.35, -0.35, 0.7, 0.7, 2.4, '#a39c8f', 12);
       const c = p(ox, oy, 0, 0);
-      ball(ctx, c.x, c.y - 20, 12, PAL.archiveGreen);
+      for (const [dx, dy, r, color] of [[-6, -20, 8, '#3f6b4a'], [6, -21, 8, '#4c7c52'], [0, -26, 9, '#5b9560']]) ball(ctx, c.x + dx, c.y + dy, r, color);
+      for (const [dx, dy] of [[-7, -24], [4, -29], [8, -19], [-1, -19]]) { ctx.fillStyle = '#e8b4c8'; ctx.beginPath(); ctx.arc(c.x + dx, c.y + dy, 1.6, 0, Math.PI * 2); ctx.fill(); }
+    },
+  },
+  // Octagonal park bandstand: eight posts under a pointed copper roof.
+  gazebo: {
+    w: 2, h: 2, solid: true,
+    draw(ctx, ox, oy) {
+      box(ctx, ox, oy, -0.4, -0.4, 1.8, 1.8, 6, '#b9ae98');
+      const posts = [[-0.3, -0.3], [0.5, -0.38], [1.3, -0.3], [1.38, 0.5], [1.3, 1.3], [0.5, 1.38], [-0.3, 1.3], [-0.38, 0.5]];
+      for (const [u, v] of posts.slice(0, 4)) box(ctx, ox, oy, u - 0.04, v - 0.04, 0.08, 0.08, 46, '#f1ece0', 6);
+      // Low railing between the back posts.
+      for (const z of [14, 20]) box(ctx, ox, oy, -0.3, -0.34, 1.6, 0.04, 1.6, '#e2dccd', z);
+      for (const [u, v] of posts.slice(4)) box(ctx, ox, oy, u - 0.04, v - 0.04, 0.08, 0.08, 46, '#f1ece0', 6);
+      const c = p(ox, oy, 0.5, 0.5), top = { x: c.x, y: c.y - 96 };
+      const eave = posts.map(([u, v]) => { const q = p(ox, oy, 0.5 + (u - 0.5) * 1.22, 0.5 + (v - 0.5) * 1.22); return { x: q.x, y: q.y - 52 }; });
+      for (let i = 0; i < 8; i++) {
+        const a = eave[i], b = eave[(i + 1) % 8];
+        ctx.fillStyle = ['#5f9c88', '#6fa893', '#7fb8a2', '#6fa893', '#4f8a78', '#3f7566', '#356358', '#4a8272'][i];
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(top.x, top.y); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#d9b656'; ctx.fillRect(top.x - 0.7, top.y - 9, 1.4, 9); ctx.beginPath(); ctx.arc(top.x, top.y - 10, 2, 0, Math.PI * 2); ctx.fill();
     },
   },
   // Building facades framing the square. Doorway gap is drawn dark; the
@@ -1254,3 +1314,6 @@ export const PROPS = {
     },
   },
 };
+
+// Juris Avenue's buildings live in their own module.
+Object.assign(PROPS, BUILDINGS);
