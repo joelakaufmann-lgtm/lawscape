@@ -2,7 +2,7 @@
 // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
 import { PAL, shade } from '../engine/palette.js';
-import { drawRobotButler, drawPet } from './robots.js';
+import { drawRobotButler, drawRobotGuard, drawPet } from './robots.js';
 
 export class Actor {
   constructor(x, y, look = {}, opts = {}) {
@@ -60,6 +60,7 @@ export class Actor {
   draw(ctx, sx, sy, t, isPlayer = false) {
     const look = this.look;
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
+    if (look.robotGuard) { drawRobotGuard(ctx,sx,sy,t); return; }
     if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
     const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
     const walking = (this.walking || this.activity === 'treadmill') && !seated;

@@ -1052,3 +1052,33 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .directory-list div.mine { background: rgba(63,93,75,0.16); border-color: var(--green); }
 .directory-list small { display: block; font: 11px Verdana, sans-serif; color: #5e594f; }
 @media (max-width: 760px) { #chat { bottom: 100px; } }
+
+/* Deposition practice (conference room) */
+#panel-inner.depo-panel { width: min(880px, calc(100vw - 24px)); background: #ece6d8; color: #27332f; }
+.depo-panel #panel-header { background: #2c3e3a; color: #f3e9d2; }
+.depo-banner { border-left-color: #7a5a2c; }
+.depo-banner h2 { font-size: 24px; }
+.depo-file { margin: 10px 0 4px; font: 12px/1.6 Verdana, sans-serif; }
+.depo-file summary { cursor: pointer; font-weight: bold; }
+.depo-file ol { margin: 6px 0 0; padding-left: 20px; }
+.depo-roles { margin-top: 8px !important; font-size: 12px !important; color: #4e5c56; }
+.depo-court { padding: 12px 6px 4px; }
+.depo-transcript { max-height: 34vh; min-height: 120px; cursor: pointer; }
+.depo-transcript blockquote { margin: 10px 0; font: 14px/1.6 Georgia, serif; }
+.depo-transcript blockquote.depo-you { background: #e4e8df; border-left-color: #5f7d6c; font: 13px/1.6 Verdana, sans-serif; }
+.depo-transcript blockquote.depo-examiner, .depo-transcript blockquote.depo-defender { background: #e8dccb; border-left-color: #a2653a; }
+.depo-transcript blockquote.depo-witness { background: #f4efe2; border-left-color: #b79756; }
+.depo-transcript blockquote.depo-note { background: #ddd9cf; border-left-color: #6b6b66; font: 12px/1.6 Verdana, sans-serif; color: #3f4a46; }
+.depo-typing::after { content: '▍'; margin-left: 1px; animation: depo-caret 0.8s steps(1) infinite; color: #7a5a2c; }
+@keyframes depo-caret { 50% { opacity: 0; } }
+.depo-prompt h3 { margin: 14px 0 6px; font: bold 13px/1.5 Verdana, sans-serif; }
+.depo-prompt blockquote.depo-live { margin: 6px 0 10px; background: #f8f3e6; border-left: 3px solid #a2653a; padding: 12px 14px; font: 15px/1.6 Georgia, serif; }
+.depo-prompt blockquote span { display: block; font: bold 10px/1.6 Verdana, sans-serif; margin-bottom: 4px; color: #6d4a2c; }
+.depo-prompt blockquote p, .depo-prompt .depo-hint { margin: 0; }
+.depo-hint { font: 12px/1.6 Verdana, sans-serif; color: #52635a; margin-bottom: 8px !important; }
+.depo-verdict { font: 15px/1.6 Georgia, serif; margin: 4px 0 8px; }
+.depo-prompt ul { margin: 0 0 10px; padding-left: 20px; font: 12px/1.7 Verdana, sans-serif; }
+.depo-actions { margin-top: 8px; }
+.depo-actions button { max-width: 100%; text-align: left; }
+.depo-actions button.depo-none { background: #3f5a4c; border-color: #3f5a4c; color: #f3e9d2; }
+@media (max-width: 720px) { .depo-transcript { max-height: 28vh; } .depo-banner h2 { font-size: 20px; } }

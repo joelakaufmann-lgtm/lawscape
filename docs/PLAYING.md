@@ -42,12 +42,12 @@ guidance, and export your responses from a committed email. They are not graded.
 
 Click or tap a floor tile to walk. Select a highlighted person or object to walk
 over and interact. WASD and arrow keys also move. Every building door opens onto
-**Juris Avenue**, a street with the law office, the apartments, the courthouse
-and The Sidebar; walk along it and step into a doorway. **Travel** (or T) is a
+**Juris Avenue**, a street with the law office, the apartments, the Supreme
+Court and Shannon’s; walk along it and step into a doorway. **Travel** (or T) is a
 quick-travel shortcut. Close a panel with its close button or Escape.
 
 Explore your office, Jim's corner office, Linda's office, the conference room,
-the Associates' Floor, the courtroom, The Sidebar, Juris Avenue and its park,
+the Associates' Floor, the Supreme Court, Shannon’s, Juris Avenue and its park,
 and The Tudor, where your apartment is (lobby, lift, a hallway on each floor).
 Scroll, pinch or press `+` and `-` to zoom; `0` resets it. **Settings** has
 music and sound-effect volume; `M` mutes. Linda keeps a tabletop zen garden you
@@ -55,13 +55,28 @@ can rake (settling a pattern restores a little Ethics every few minutes), and
 Jim keeps a file cabinet for a matter you are screened from. Leave it shut:
 opening it is an immediate disbarment. Cars on the avenue drive themselves and
 stop at the crosswalk, which is the way across to the park.
-The courtroom has a bailiff and, in solo play, a sleeping robot judge. In the
-online firm the judge is awake as **Justice Holmes**: approach the bench to put
-a question to the Court; the answer comes by BarMail (see [Playing online](#playing-online)). Live hearings are planned.
-The Sidebar offers seating, drinks, local table notes, a local completed-run
+The **Supreme Court** stands at the crosswalk: climb the steps between the two
+seated statues into the Great Hall, where busts of the sixteen former Chief
+Justices line the walls, then pass the bronze doors into the courtroom. It is
+laid out like the real one, and every plaque, bust and statue reads aloud when
+you select it: the nine-seat bench (A), the Clerk (B) and the Marshal (C), the
+lectern and counsel tables (D), the press (E), the justices' guests (F), the bar
+section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
+the bailiff, where everyone sits. In solo play a robot judge sleeps in the
+Chief Justice's chair. In the online firm the judge is awake as **Justice
+Holmes**: approach the bench to put a question to the Court; the answer comes
+by BarMail (see [Playing online](#playing-online)). Live hearings are planned;
+the witness stand is a simulation addition the real Court does not have.
+
+The **conference table** opens **Deposition Practice**, a preview: defend a
+witness and object when a question is leading, speculative, mischaracterizes
+testimony or invades privilege, or take the deposition and deal with opposing
+counsel's objections. Answers are typed out as if spoken. It awards no gold and
+costs no Ethics.
+Shannon’s offers seating, drinks, local table notes, a local completed-run
 billable-time board and the Briefcase Dash arcade cabinet: insert 5 gold for
 three rounds, then press Space to jump caterpillars and the down arrow to duck
-butterflies on the walk to the office. Drinks at The Sidebar cost no Ethics but
+butterflies on the walk to the office. Drinks at Shannon’s cost no Ethics but
 slow you down; arriving at the firm or the courthouse while still impaired costs
 10 Ethics, once per drink. Your apartment, the street and the lounge are safe,
 and the office Espresso Machine upgrade sobers you up.
@@ -87,7 +102,7 @@ you can adopt a cat or a dog from the apartment furniture catalog and name it.
 writing drafts and progress. A local completed-run billable-time record can
 remain on the board. It is a study score, not a verified online ranking.
 
-Sidebar alcoholic drinks slow movement for 40 seconds without Ethics damage.
+Shannon’s alcoholic drinks slow movement for 40 seconds without Ethics damage.
 Jim's office drinks have different consequences, explained when you interact.
 
 ## Writing, files and feedback
@@ -139,7 +154,7 @@ sends a one-time code to your invited email; nothing else is collected.
   to everyone in the same room. Lines are up to 200 characters, are not
   stored, and appear as a speech bubble over your attorney.
 - **Billable-hours board.** The board on the Associates' Floor and in The
-  Sidebar ranks the firm's runs by billable time, counted by the server.
+  Shannon’s ranks the firm's runs by billable time, counted by the server.
 - **Apartments.** Every attorney has a unit in The Tudor: ten apartments, two
   to a floor. Enter from Juris Avenue, check the mailboxes to see who lives
   where, and take the lift. Your own door opens for you. Ring a neighbour's
@@ -163,7 +178,7 @@ sends a one-time code to your invited email; nothing else is collected.
   midnight UTC. The bench never grades you or touches your gold or Ethics, and
   nothing it says is legal advice. If the judge is asleep, the key is not set.
 - AI grading, live hearings and other AI agents are not part of this pilot.
-  Chat is not moderated or saved. Sidebar table notes stay private to your
+  Chat is not moderated or saved. Shannon’s table notes stay private to your
   account.
 
 Use **BarMail → Email HR · Report a bug** to prepare a report. Review and submit

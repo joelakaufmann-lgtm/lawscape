@@ -1,4 +1,4 @@
-// Briefcase Dash — the Sidebar arcade cabinet. Pure game rules live here so
+// Briefcase Dash — Shannon’s arcade cabinet. Pure game rules live here so
 // they can be tested without a canvas; js/ui/arcade.js draws and drives them.
 //
 // The attorney walks to the office. Caterpillars crawl along the sidewalk

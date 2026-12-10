@@ -6,7 +6,7 @@ import { applyAction, ACTION_TYPES, isAction } from '../js/actions.js';
 import { ALL_MAIL_SCENARIOS, practiceInbox } from '../js/data/mail.js';
 import { WRITING_TASKS } from '../js/data/apprenticeship.js';
 import { PARTNER_DELAY_MS } from '../js/apprenticeship.js';
-import { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, MONEYBAGS_SAFE_GOLD, RILEY_HINT_COST, LINDA_TIP_COST } from '../js/data/work.js';
+import { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, MONEYBAGS_SAFE_GOLD, RILEY_HINT_COST, LINDA_TIP_COST, DRUNK_PENALTY_ZONES } from '../js/data/work.js';
 import { STUDY_TICK_MAX_MS } from '../js/economy.js';
 
 const ctx = (now, rng = () => 0) => ({ now, rng });
@@ -114,6 +114,7 @@ test('arriving at the firm or court impaired costs 10 Ethics once per drink; hom
   p.ethics = 10; p.zone = 'sidebar'; run(p, { type: 'bar_drink', id: 'ale' }, 60_000);
   const out = run(p, { type: 'set_zone', zone: 'courtroom' }, 61_000);
   assert.equal(out.result.disbarred, true); assert.equal(out.ended, true); assert.equal(p.runStatus, 'ended');
+  assert.ok(DRUNK_PENALTY_ZONES.includes('great_hall'), 'arriving drunk at the Supreme Court’s Great Hall costs Ethics too');
 });
 
 test('the office espresso machine heals on a cooldown and sobers an impaired attorney', () => {
@@ -132,7 +133,7 @@ test('the office espresso machine heals on a cooldown and sobers an impaired att
 
 test('Briefcase Dash costs 5 gold for three rounds and credits are consumed per run', () => {
   const p = freshState(); p.zone = 'office'; p.gold = 10;
-  assert.throws(() => run(p, { type: 'arcade_play' }), /Sidebar/);
+  assert.throws(() => run(p, { type: 'arcade_play' }), /Shannon’s/);
   p.zone = 'sidebar'; p.gold = 3; assert.throws(() => run(p, { type: 'arcade_play' }), /need 5 gold/);
   p.gold = 10; assert.deepEqual(run(p, { type: 'arcade_play' }).result, { cost: 5, credits: 3 }); assert.equal(p.gold, 5);
   assert.throws(() => run(p, { type: 'arcade_play' }), /still have credits/);

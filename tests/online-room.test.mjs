@@ -98,7 +98,7 @@ test('client messages are validated against zones, adjacency, desks and whitelis
 test('status labels are composed from trusted numbers and derived from interface context', () => {
   assert.equal(composeStatusLabel('study', { pack: 'canada' }, { streak: 2 }), 'Studying Canada · streak x2');
   assert.equal(composeStatusLabel('review', {}, { documentsReviewed: 4 }), 'Document review · cycle 5');
-  assert.equal(composeStatusLabel('idle', { zone: 'sidebar' }), 'Exploring The Sidebar — Local Lounge');
+  assert.equal(composeStatusLabel('idle', { zone: 'sidebar' }), 'Exploring Shannon’s — Local Lounge');
   assert.equal(composeStatusLabel('journal', { taskId: 'missing' }), 'In the journal');
   assert.ok(composeStatusLabel('study', { pack: 'sqe' }, { streak: 123456 }).length <= LIMITS.labelChars);
   assert.equal(clampLabel('  a   b  '), 'a b');

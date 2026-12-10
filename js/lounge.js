@@ -9,7 +9,7 @@ export const BAR_DRINKS = [
 
 export function orderBarDrink(player, id, now) {
   const drink = BAR_DRINKS.find((item) => item.id === id);
-  if (!drink || player.zone !== 'sidebar' || player.runStatus === 'ended' || player.ethics <= 0) throw new Error('Drinks are served in The Sidebar during an active run.');
+  if (!drink || player.zone !== 'sidebar' || player.runStatus === 'ended' || player.ethics <= 0) throw new Error('Drinks are served at Shannon’s during an active run.');
   if (player.apprenticeship.attempts.some((a) => a.status === 'pending')) throw new Error('Wait for your partner reply before making purchases.');
   if (player.gold < drink.cost) throw new Error(`You need ${drink.cost} gold for that drink.`);
   player.gold -= drink.cost;

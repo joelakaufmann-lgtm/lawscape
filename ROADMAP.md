@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated October 30, 2026 · Release 0.9.0 · Direction: Astra Plan v1.4
+Updated December 9, 2026 · Release 0.10.0 (Supreme Court and deposition preview unreleased) · Direction: Astra Plan v1.4
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -16,23 +16,31 @@ grading is the next major work. The local release stays single-player.
   rebuilt Juris Avenue with landmark buildings, driverless traffic and a park,
   Linda's zen garden and treadmill, Jim's conflicted file cabinet, The Tudor's
   lobby and hallways.
-- Eleven isometric locations: the main office, Jim and Linda's offices, the
-  Associates' Floor, Juris Avenue, the
-  conference room, apartment, courtroom, and **The Sidebar** lounge.
+- **Unreleased:** the courthouse becomes the **Supreme Court of the United
+  States**: a marble west front, a Great Hall of Chief Justice busts and a
+  courtroom laid out section by section like the real one (nine-seat bench,
+  Clerk, Marshal, lectern, press, justices' guests, bar, brass rail, public
+  gallery), every plaque readable. A **deposition practice preview** at the
+  conference table. The Sidebar is now **Shannon's**; The Tudor's lobby has a
+  robot security guard.
+- Twelve isometric locations: the main office, Jim and Linda's offices, the
+  Associates' Floor, Juris Avenue, the conference room, apartment, the Supreme
+  Court's Great Hall and courtroom, and **Shannon’s** lounge.
 - **Derek Balam, Bailiff**: a uniformed courtroom NPC with a badge and
   conversation. In solo play the Honorable A.I. sleeps in a high-backed judicial
   chair behind the raised bench, and the court-closed notice makes clear that
   this is a scripted preview. In the online firm the judge wakes as **Justice
   Holmes** when the operator has set an Anthropic key: a question-and-answer
   bench with per-player and firm-wide daily caps, no grading and no rewards.
-  Live hearings are still roadmap work.
+  Live hearings are still roadmap work. The bench has nine seats and brass
+  nameplates ready for them.
 - Detailed desks and computer equipment, bound treatise shelves, drawer
   cabinets, upholstered chairs and sofa, conference/counsel tables and seating.
 - **Unified BarMail:** open subject lines for practice questions or partner
   writing assignments inside one computer interface. Committed writing and
   partner feedback stay in the email conversation. The **Work Phone** replaces
   the prior Office Upgrade and grants inbox access in every zone.
-- **B.A.R.T., robot butler and bartender:** three alcoholic drinks at The Sidebar
+- **B.A.R.T., robot butler and bartender:** three alcoholic drinks at Shannon’s
   apply zero Ethics damage and 40 seconds of half-speed movement. Water is free
   and has no effect. Drinks in Jim's office retain their existing consequences.
 - **Billable-hours high scores:** the local top ten completed, disbarred runs
@@ -52,7 +60,7 @@ grading is the next major work. The local release stays single-player.
   authored checklist feedback. Free-text replies and notes are retained for
   self-comparison; they are not AI graded. These new exercises use fictional
   State of Juris office policies and do not deduct Ethics.
-- **The Sidebar local preview:** an explorable bar, seats, scripted robot bartender,
+- **Shannon’s local preview:** an explorable bar, seats, scripted robot bartender,
   commons, evidence/writing tables and an AI & agents table. Topic drafts save
   in the current browser. No shared messages, live agents, other-player
   presence, or network transport exists. Drafts will never auto-send later.
@@ -66,7 +74,7 @@ grading is the next major work. The local release stays single-player.
   rationale on every pack; a missed-question study list with Markdown export;
   score-conditioned partner feedback (0.9.0).
 - **Juris Avenue:** a walkable street joining the law office, the apartments,
-  the courthouse and The Sidebar, shared online. Travel stays as a shortcut.
+  the courthouse and Shannon’s, shared online. Travel stays as a shortcut.
 - Wardrobe jewelry and accessories, formal wear behind the Wardrobe Rack, an
   earned barrister's wig, an office espresso machine, adoptable apartment pets,
   a paid arcade cabinet, a streak gold multiplier and an impaired-at-work
@@ -234,6 +242,14 @@ controls; agent attribution and stop/loop limits; a tested spend cap and rollbac
 procedure. Public deployment follows the reviewed private pilot.
 
 ## Following — jurisdiction packs, court, and art
+
+- **Deposition practice, beyond the preview:** the conference-room scaffold
+  grows into a real exercise. More files, one per jurisdiction pack, each with
+  a reviewed objection key; an AI opposing counsel and witness through the
+  Worker on the same pattern as the Holmes bench (identified model, caps, no
+  instruction channel); scoring and gold only after attorney review; online
+  depositions with a human on each side and a court reporter NPC; transcript
+  export to the journal. The preview stays free of gold and Ethics until then.
 
 - **Global Law Firm:** reviewed packs for California, Nevada and Arizona first,
   followed by contributor-supported jurisdictions, including the planned

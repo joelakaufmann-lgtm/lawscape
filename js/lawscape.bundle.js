@@ -44,6 +44,9 @@
     const { mountAppearanceEditor } = require("js/ui/appearance.js");
     const { mountArcade } = require("js/ui/arcade.js");
     const { mountZenGarden } = require("js/ui/zengarden.js");
+    const { mountDeposition } = require("js/ui/deposition.js");
+    const { startDeposition, depositionFile } = require("js/deposition.js");
+    const { COURT_SEATING } = require("js/data/court.js");
     const { SIDEBAR_ROOM, SIDEBAR_TOPICS, sidebarTopic } = require("js/data/sidebar.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
@@ -141,7 +144,7 @@
     function buildNpcs() {
       traffic = createTraffic(zone, now());
       for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = boardEntries();
-      if (zone.id === 'courtroom') zone.props.find((prop) => prop.type === 'judgebench').awake = judgeAwake();
+      for (const prop of zone.props) if (prop.interact?.action === 'judge') prop.awake = judgeAwake();
       npcs = (zone.npcs || []).map((def) => {
         const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def, speed: def.speed || 3 });
         if (def.seated) actor.activity = 'sitting';
@@ -463,7 +466,7 @@
       mail.title = online && !mailWork() ? (access ? 'BarMail on your work phone: read only until you sit at an Associates’ Floor desk (B)' : 'Online, BarMail runs at the desks on the Associates’ Floor') : hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
       const room = $('room-action');
       room.classList.toggle('hidden', !['sidebar', 'courtroom'].includes(state.zone));
-      room.textContent = state.zone === 'sidebar' ? 'The Sidebar · Table notes' : 'Talk to Derek Balam';
+      room.textContent = state.zone === 'sidebar' ? 'Shannon’s · Table notes' : 'Talk to Derek Balam';
       $('room-service').classList.toggle('hidden', !['sidebar','courtroom'].includes(state.zone));
       $('room-service').textContent = state.zone === 'sidebar' ? 'Order a drink' : judgeAwake() ? 'Ask Justice Holmes' : 'Sleeping AI judge';
       $('room-board').classList.toggle('hidden', state.zone !== 'sidebar');
@@ -506,7 +509,17 @@
         case 'directory': openDirectory(); break;
         case 'apt_door': useApartmentDoor(prop); break;
         case 'zen_garden': openZenGarden(); break;
-        case 'treadmill': toast('Linda’s walking treadmill. She would notice the settings changing.'); break;
+        case 'deposition': openDeposition(); break;
+        case 'court_plaque': openCourtPlaque(prop); break;
+        case 'treadmill': {
+          // Touch Linda's treadmill and Linda notices, whether she is on it or at her desk.
+          const walking = npcs.find((npc) => npc.def.id === 'linda')?.actor.activity === 'treadmill';
+          const lines = walking
+            ? ['Linda, mid-stride, looks at you weird.', 'Linda does not break pace. She does look at you weird.', 'Linda glances down from the console and looks at you weird. “2.4 miles an hour. Do not touch it.”']
+            : ['Linda looks at you weird.', 'Linda looks up from her file and looks at you weird. “That is my treadmill.”', 'Linda looks at you weird and slowly writes something down.'];
+          showDialogue({ name: 'Linda Firestone, Partner', text: lines[Math.floor(Math.random() * lines.length)] });
+          break;
+        }
         case 'go_associates':
           showDialogue({ name: 'Workstations', text: 'The online firm keeps its computers on the Associates’ Floor. Claim a desk there to open BarMail.',
             choices: [{ label: 'Go to the Associates’ Floor', fn: () => enterZone('associates', { x: 16, y: 6 }) }, { label: 'Stay here' }] });
@@ -519,17 +532,28 @@
       if (def.talk === 'bailiff') {
         showDialogue({
           name: def.name,
-          text: 'Derek Balam checks the courtroom clock. “Counselor, welcome. I keep order here. The hearing calendar is still being built, so today you can explore the room. Please keep your briefcase out of the aisle.”',
+          text: 'Derek Balam checks the courtroom clock. “Counselor, welcome to the Supreme Court. I keep order here. The hearing calendar is still being built, so today you can explore the room: the bench, the bar, the press, the gallery. Please keep your briefcase out of the aisle.”',
           choices: [
             { label: 'What is planned for court?', fn: () => showDialogue({ name: def.name,
               text: '“Hearings, witnesses, and opportunities to think before you speak. Future exercises will identify the jurisdiction and the record you are working from. For now, practice your written work with Linda and Jim in the journal.”',
               choices: [{ label: 'Open my journal', fn: () => desk.open() }, { label: 'Thank you, Derek.' }] }) },
-            { label: 'Visit The Sidebar', fn: () => enterZone('sidebar') },
+            { label: 'Where does everyone sit?', fn: () => openCourtSeating() },
+            { label: 'Visit Shannon’s', fn: () => enterZone('sidebar') },
             { label: 'I will take a look around.' },
           ],
         });
       } else if (def.talk === 'sidebar_host') {
         openBartender();
+      } else if (def.talk === 'tudor_guard') {
+        const lines = [
+          'Stay safe out there.',
+          'Evening, counselor. Nothing to report. I like it that way.',
+          'I log every visitor. Tonight it was mostly pizza.',
+          'The lift is slow. I am slower. We get along.',
+          'Doorbells are logged. Stay safe out there.',
+          'Lock your door. Bill your hours. Stay safe out there.',
+        ];
+        showDialogue({ name: def.name, text: lines[Math.floor(Math.random() * lines.length)] });
       } else if (def.talk === 'pet') {
         const pet = state.pet;
         if (!pet) return;
@@ -678,11 +702,14 @@
       if (state.zone !== 'apartment') {
         choices.push({ label: 'Go to the Apartment', fn: () => (myUnit() ? enterZone('apartment') : toast('The Tudor has no free apartment for you yet.')) });
       }
+      if (state.zone !== 'great_hall') {
+        choices.push({ label: 'Go to the Supreme Court — Great Hall', fn: () => enterZone('great_hall') });
+      }
       if (state.zone !== 'courtroom') {
-        choices.push({ label: 'Go to the Courtroom', fn: () => enterZone('courtroom') });
+        choices.push({ label: 'Go to the Supreme Court — Courtroom', fn: () => enterZone('courtroom') });
       }
       if (state.zone !== 'sidebar') {
-        choices.push({ label: 'Go to The Sidebar', fn: () => enterZone('sidebar') });
+        choices.push({ label: 'Go to Shannon’s', fn: () => enterZone('sidebar') });
       }
       choices.push({ label: 'Stay here', fn: () => {} });
       showDialogue({
@@ -977,7 +1004,7 @@
       const archived = online ? { recorded: false } : archiveDisbarredRun(state, now());
       desk.releaseWriting();
       writingTaskId = null;
-      const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Sidebar board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
+      const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Shannon’s board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
       stopDocumentReview(false);
       inGame = false;
       desk.close();
@@ -1004,11 +1031,13 @@
     // ---------------------------------------------------------------------------
     // Shops, record, rest, wardrobe, help
     // ---------------------------------------------------------------------------
+    let depositionView = null;
     function openPanel(title) {
       if (docReview.active) stopDocumentReview(false);
       player?.stop();
       hideDialogue();
-      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel');
+      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel', 'depo-panel');
+      depositionView?.close(); depositionView = null;
       $('panel-title').textContent = title;
       $('panel-tabs').innerHTML = '';
       $('panel-body').innerHTML = '';
@@ -1016,7 +1045,7 @@
       hoverLabel(null);
       return $('panel-body');
     }
-    $('panel-close').addEventListener('click', () => $('panel').classList.add('hidden'));
+    $('panel-close').addEventListener('click', () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; });
 
     function openSidebar(topicId = state.sidebar.topic) {
       const topic = sidebarTopic(topicId);
@@ -1027,7 +1056,7 @@
       body.innerHTML = `
         <div class="sidebar-banner"><span class="sidebar-mode">LOCAL PREVIEW</span><h2>A place to talk shop.</h2><p>A quiet corner of the firm. Pull up a chair and choose a table.</p></div>
         <div class="sidebar-layout"><aside><h3>Conversation tables</h3><nav class="sidebar-topics" aria-label="Conversation tables">${SIDEBAR_TOPICS.map((item) => `<button type="button" data-topic="${item.id}" aria-pressed="${item.id === topic.id}">${item.label}</button>`).join('')}</nav>
-          <h3>${online ? 'In The Sidebar now' : 'In this local room'}</h3><p class="sidebar-person"><strong>${escapeHtml(state.name)}</strong><span>You · ${online ? 'online' : 'local player'}</span></p>${online ? playersInZone(online.room, 'sidebar').map((p) => `<p class="sidebar-person"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.label || 'In the lounge')}</span></p>`).join('') : ''}<p class="sidebar-person"><strong>B.A.R.T.</strong><span>Robot butler · scripted NPC</span></p><p class="sidebar-offline">${online ? 'Use the chat bar to talk with everyone in the lounge. Table notes below stay private to your account.' : `Shared presence runs on the invite-only online build for ${SIDEBAR_ROOM.participantLimit} people; this local copy is single-player.`}</p></aside>
+          <h3>${online ? 'In Shannon’s now' : 'In this local room'}</h3><p class="sidebar-person"><strong>${escapeHtml(state.name)}</strong><span>You · ${online ? 'online' : 'local player'}</span></p>${online ? playersInZone(online.room, 'sidebar').map((p) => `<p class="sidebar-person"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.label || 'In the lounge')}</span></p>`).join('') : ''}<p class="sidebar-person"><strong>B.A.R.T.</strong><span>Robot butler · scripted NPC</span></p><p class="sidebar-offline">${online ? 'Use the chat bar to talk with everyone in the lounge. Table notes below stay private to your account.' : `Shared presence runs on the invite-only online build for ${SIDEBAR_ROOM.participantLimit} people; this local copy is single-player.`}</p></aside>
           <section class="sidebar-conversation" aria-labelledby="sidebar-topic-title"><h3 id="sidebar-topic-title">${topic.label}</h3><p>${topic.prompt}</p>
             <blockquote><span>B.A.R.T. · scripted welcome</span>“No billable clock at this table. Bring a question, a useful observation, or an idea worth testing.”</blockquote>
             <p class="sidebar-empty">No shared messages yet. Your draft stays in this browser.</p>
@@ -1061,7 +1090,7 @@
       watchReturnPos = { x: player.x, y: player.y };
       player.stop();
       player.x = prop.x; player.y = prop.y; player.activity = 'sitting';
-      showDialogue({ name: 'The Sidebar', text: 'You take a seat at the bar. A little distance from the inbox can help.',
+      showDialogue({ name: 'Shannon’s', text: 'You take a seat at the bar. A little distance from the inbox can help.',
         choices: [{ label: 'Open room & chat', fn: () => openSidebar() }, { label: 'Stand up', fn: stopWatchingTV }],
       });
     }
@@ -1095,16 +1124,16 @@
         return;
       }
       const entries = readBillableBoard();
-      const body = openPanel('The Sidebar — Billable Hours Hall of Fame');
+      const body = openPanel('Shannon’s — Billable Hours Hall of Fame');
       body.innerHTML = `<div class="help-lede"><h3>The hours outlive the office.</h3><p>Top 10 completed runs, ranked by billable time before disbarment. This board belongs to this browser; it is not an online or verified ranking.</p></div><p class="board-current">Current run: <b>${escapeHtml(state.name)}</b> · ${formatBillableTime(state.billableStudyMs)} · still practicing</p>`
         + (entries.length ? `<table class="score-table"><caption>Completed local runs</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th></tr></thead><tbody>${entries.map((entry,index) => `<tr><td>${index+1}</td><th scope="row">${escapeHtml(entry.name)}</th><td>${formatBillableTime(entry.billableMs)}</td></tr>`).join('')}</tbody></table>` : '<p class="board-empty">No completed runs yet. A score is recorded when an attorney is disbarred.</p>')
         + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. It pauses in the inbox list, other windows, and hidden tabs. Scores survive character resets; gold, inventory and progress do not. Shared scores will require the future server-backed multiplayer build.</p>';
     }
 
-    // The Sidebar's arcade cabinet: a short runner played in the shared panel.
+    // Shannon’s arcade cabinet: a short runner played in the shared panel.
     function openArcade() {
       if (state.zone !== 'sidebar') return;
-      const body = openPanel('Briefcase Dash — The Sidebar Arcade');
+      const body = openPanel('Briefcase Dash — Shannon’s Arcade');
       $('panel-inner').classList.add('arcade-panel');
       mountArcade(body, {
         look: playerLook(),
@@ -1796,6 +1825,50 @@
       });
     }
 
+    // Deposition practice at the conference table: a scripted file, two modes, no
+    // rewards. The rules are pure (js/deposition.js); the panel types the answers out.
+    // A Supreme Court plaque, bust or statue: a dialogue for a short note, a
+    // panel for the longer reads (the bronze doors, the building, the lines).
+    function openCourtPlaque(prop) {
+      const text = Array.isArray(prop.text) ? prop.text : [prop.text || ''];
+      const title = prop.title || 'Supreme Court of the United States';
+      if (!prop.panel && text.join(' ').length <= 420) {
+        showDialogue({ name: title, text: text.join(' ') });
+        return;
+      }
+      const body = openPanel(title);
+      body.classList.add('sidebar-panel');
+      body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(title)}</h3></div>${text.map((para) => `<p>${escapeHtml(para)}</p>`).join('')}<p class="muted">Supreme Court tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.</p>`;
+    }
+
+    function openCourtSeating() {
+      const body = openPanel('The Courtroom — Who Sits Where');
+      body.classList.add('sidebar-panel');
+      body.innerHTML = `<div class="help-lede"><h3>Sections A to H</h3><p>Derek’s tour of the Supreme Court’s courtroom, from the bench to the three-minute line.</p></div>${COURT_SEATING.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p class="muted">Walk up to any plaque, bust or statue in the Court to read more.</p>`;
+    }
+
+    function openDeposition() {
+      const file = depositionFile('demo');
+      const begin = (mode) => {
+        const body = openPanel(`Deposition Practice — ${file.caption}`);
+        $('panel-inner').classList.add('sidebar-panel', 'depo-panel');
+        depositionView = mountDeposition(body, {
+          session: startDeposition(file.id, mode),
+          onSound: (name) => sfx(name),
+          onClose: () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; },
+        });
+      };
+      showDialogue({
+        name: 'Conference Room — Deposition Practice',
+        text: `${file.caption.replace(/\.$/, "")}. ${file.summary} This is a practice preview with a scripted opposing counsel and witness: nothing here changes your gold or Ethics.`,
+        choices: [
+          { label: 'Defend the witness (object to bad questions)', fn: () => begin('defend') },
+          { label: 'Take the deposition (ask the questions)', fn: () => begin('take') },
+          { label: 'Not now' },
+        ],
+      });
+    }
+
     function openZenGarden() {
       const body = openPanel('Linda’s Zen Garden');
       $('panel-inner').classList.add('zen-panel');
@@ -1863,7 +1936,7 @@
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact; WASD and arrow keys also move. Scroll, pinch or press + and − to zoom (0 resets); M mutes, and Settings has the volume. Online, press Enter to chat with the room. Use <b>Travel</b> for locations and <b>Journal → Wardrobe</b> to change your attorney. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress and Sidebar table notes stay in this browser, with no account or cross-device sync. The Sidebar has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress and Shannon’s table notes stay in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
     }
 
@@ -3267,7 +3340,7 @@
       { id: 'case-oxblood', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
       { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },
       { id: 'earrings-gold', label: 'Gold earrings', price: 50, note: 'Catch the light during cross-examination.', look: { earrings: '#e6c45c' } },
-      { id: 'sunglasses', label: 'Sunglasses', price: 60, note: 'For the walk from the courthouse to The Sidebar.', look: { sunglasses: true } },
+      { id: 'sunglasses', label: 'Sunglasses', price: 60, note: 'For the walk from the courthouse to Shannon’s.', look: { sunglasses: true } },
       { id: 'necklace-pearl', label: 'Pearl necklace', price: 80, note: 'Seven pearls. Zero objections.', look: { necklace: '#f1ecdf' } },
       { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Billable to the tenth of an hour.', look: { watch: '#c9a53a' } },
       { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
@@ -11320,7 +11393,7 @@
         chords: [[45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59], [40, 47, 52, 56]],
         lead: [0, 0, 69, 0, 0, 0, 72, 0, 0, 0, 69, 0, 65, 0, 0, 0, 0, 0, 67, 0, 0, 0, 71, 0, 0, 0, 68, 0, 64, 0, 0, 0],
       },
-      // The Sidebar: after-hours swing with a walking bass.
+      // Shannon’s: after-hours swing with a walking bass.
       sidebar: {
         bpm: 112, swing: 0.3, pad: 'triangle', leadWave: 'triangle', drums: 'swing', walk: true,
         chords: [[50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59], [45, 49, 52, 55]],
@@ -11337,7 +11410,7 @@
     const ZONE_THEMES = {
       office: 'office', conference_room: 'office',
       corner_office: 'partner', linda_office: 'partner',
-      associates: 'associates', street: 'street', courtroom: 'courtroom', sidebar: 'sidebar',
+      associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
       apartment: 'apartment', lobby: 'apartment', hallway: 'apartment',
     };
 
@@ -11806,7 +11879,7 @@
 
     function orderBarDrink(player, id, now) {
       const drink = BAR_DRINKS.find((item) => item.id === id);
-      if (!drink || player.zone !== 'sidebar' || player.runStatus === 'ended' || player.ethics <= 0) throw new Error('Drinks are served in The Sidebar during an active run.');
+      if (!drink || player.zone !== 'sidebar' || player.runStatus === 'ended' || player.ethics <= 0) throw new Error('Drinks are served at Shannon’s during an active run.');
       if (player.apprenticeship.attempts.some((a) => a.status === 'pending')) throw new Error('Wait for your partner reply before making purchases.');
       if (player.gold < drink.cost) throw new Error(`You need ${drink.cost} gold for that drink.`);
       player.gold -= drink.cost;
@@ -11871,8 +11944,8 @@
     const SNACK_COOLDOWN_MS = 120_000;
     const DRUNK_AT_WORK_ETHICS_DAMAGE = 10;
     // Arriving impaired at the firm or the courthouse costs Ethics; home, the
-    // street and The Sidebar never do.
-    const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom'];
+    // street and Shannon’s never do.
+    const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom', 'great_hall'];
     const STREAK_GOLD_STEP = 0.1;
     const STREAK_GOLD_CAP = 1.5;
     const LAWYER_ASSISTANCE_PHONE = '866-828-0022';
@@ -11929,7 +12002,7 @@
     // Room/topic IDs are stable attachment points for the room service. Live
     // presence comes from js/online/*; table chat is not part of the pilot, so no
     // chat transport or agent execution exists here.
-    const SIDEBAR_ROOM = { id: 'sidebar', title: 'The Sidebar', mode: 'local-preview', participantLimit: 10 };
+    const SIDEBAR_ROOM = { id: 'sidebar', title: 'Shannon’s', mode: 'local-preview', participantLimit: 10 };
     const SIDEBAR_TOPICS = [
       { id: 'commons', label: 'The commons', prompt: 'Meet the other attorneys and introduce the work you enjoy practicing.' },
       { id: 'evidence', label: 'Evidence table', prompt: 'Compare how you checked a synthetic file. Mark spoilers and cite the exercise passage.' },
@@ -12207,7 +12280,7 @@
     // each round is consumed when a run starts.
     function arcadeInsertCoin(player) {
       activeRun(player);
-      if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is in The Sidebar.');
+      if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
       if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
       if ((player.arcadeCredits || 0) > 0) throw new Error('You still have credits in the machine.');
       if (player.gold < ARCADE_PLAY_COST) throw new Error(`You need ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds of Briefcase Dash.`);
@@ -12218,7 +12291,7 @@
 
     function arcadeStartRound(player) {
       activeRun(player);
-      if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is in The Sidebar.');
+      if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
       if ((player.arcadeCredits || 0) <= 0) throw new Error(`Insert ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds.`);
       player.arcadeCredits -= 1;
       return { credits: player.arcadeCredits };
@@ -12319,7 +12392,7 @@
 
     // Changing rooms. Arriving at the firm or the courthouse while a drink is
     // still slowing you costs Ethics once per drinking episode; home, the street
-    // and The Sidebar never charge.
+    // and Shannon’s never charge.
     function setZone(player, zone, ctx) {
       if (!ZONES[zone]) throw new Error('Unknown location.');
       player.zone = zone;
@@ -12486,7 +12559,7 @@
   },
   "js/world/zones.js": (exports, require) => {
     // Zone definitions: floor tiles, props, portals, NPCs, and interaction nodes.
-    // The world is an office suite, apartment, courtroom, The Sidebar lounge and
+    // The world is an office suite, apartment, the Supreme Court, Shannon’s lounge and
     // the street that joins the buildings. Office portals lead to the partners'
     // offices and conference room; every building door opens onto the street.
     //
@@ -12499,6 +12572,7 @@
     // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
     const { hasUpgrade, state, persistenceMode, homeHas, homePet } = require("js/state.js");
+    const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
 
     // The online firm has no computer in the main office: attorneys work from
     // the Associates' Floor.
@@ -12508,6 +12582,16 @@
 
     // Tiles nobody can stand on: void, the road (cars only) and open water.
     function tileBlocked(ch) { return ch === 'x' || ch === 'a' || ch === 'o'; }
+
+    // Courtroom plaques: a museum plaque (or a column or rail that carries one)
+    // explaining a lettered section of the Supreme Court's seating chart.
+    const courtPlaque = (x, y, key, type = 'plaque') => {
+      const s = COURT_SECTIONS[key];
+      return { type, x, y, section: s.letter, short: s.title, title: `${s.letter ? `${s.letter}. ` : ''}${s.title}`, text: s.text,
+        interact: { label: `${s.title}${s.letter ? ` — ${s.letter}` : ''}`, action: 'court_plaque' } };
+    };
+    // The Clerk's and the Marshal's desks at either end of the bench.
+    const courtDesk = (x, y, key) => ({ ...courtPlaque(x, y, key, 'clerkcounter'), screen: 'n' });
 
     const ZONES = {
       // ------------------------------------------------------------------ OFFICE
@@ -12654,7 +12738,8 @@
         },
         props: [
           { type: 'tv', x: 4, y: 1 },
-          { type: 'conftable', x: 4, y: 4 },
+          { type: 'conftable', x: 4, y: 4,
+            interact: { label: 'Conference Table — Deposition Practice (preview)', action: 'deposition' } },
           { type: 'clientchair', x: 3, y: 4 },
           { type: 'clientchair', x: 7, y: 4 },
           { type: 'clientchair', x: 4, y: 6, facing: 'n' },
@@ -12671,31 +12756,90 @@
       },
 
       // --------------------------------------------------------------- COURTROOM
+      // -------------------------------------------------------------- GREAT HALL
+      // The Supreme Court's entrance hall: a double row of marble columns, busts
+      // of the former Chief Justices along the walls, and the bronze doors into
+      // the courtroom. Every bust and plaque reads aloud.
+      great_hall: {
+        id: 'great_hall',
+        name: 'Supreme Court — Great Hall',
+        w: 9, h: 19,
+        walls: 'marble',
+        spawn: { x: 4, y: 17 },
+        tile(x) { return x >= 3 && x <= 5 ? 'm' : 'M'; },
+        props: [
+          { type: 'bronzedoors', x: 3, y: 0, title: COURT_PLAQUES.doors.title, text: COURT_PLAQUES.doors.text, panel: true,
+            interact: { label: COURT_PLAQUES.doors.title, action: 'court_plaque' } },
+          { type: 'sconce', x: 1, y: 0 },
+          { type: 'sconce', x: 7, y: 0 },
+          ...CHIEF_JUSTICES.map((chief, i) => ({
+            type: 'bust', x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short,
+            title: `${chief.name}, Chief Justice ${chief.years}`, text: [chief.note],
+            interact: { label: `Bust — ${chief.name} (${chief.years})`, action: 'court_plaque' },
+          })),
+          ...[3, 6, 9, 12, 15].flatMap((y) => [{ type: 'marblecolumn', x: 2, y }, { type: 'marblecolumn', x: 6, y }]),
+          { type: 'plaque', x: 2, y: 17, short: 'THE BUILDING', title: COURT_PLAQUES.building.title, text: COURT_PLAQUES.building.text, panel: true,
+            interact: { label: COURT_PLAQUES.building.title, action: 'court_plaque' } },
+          { type: 'clerkcounter', x: 6, y: 17, title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
+            interact: { label: 'Information Desk — Visiting the Court', action: 'court_plaque' } },
+        ],
+        portals: [
+          { x: 4, y: 1, label: 'The Bronze Doors — into the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
+          { x: 4, y: 18, label: 'Leave the Court — to Juris Avenue', to: 'street', dest: { x: 21, y: 2 } },
+        ],
+        npcs: [],
+      },
+
+      // --------------------------------------------------------------- COURTROOM
+      // Laid out like the Supreme Court's courtroom (SCOTUSblog's seating chart,
+      // sections A–H): the nine-seat bench under red drapes, the Clerk and the
+      // Marshal at either end, counsel tables and the lectern, press to the left,
+      // the justices' guests to the right, the bar section, then the brass rail
+      // and the public gallery. The witness stand is a simulation addition.
       courtroom: {
         id: 'courtroom',
-        name: 'Courtroom — Derek Balam on Duty',
-        w: 13, h: 11,
+        name: 'Supreme Court — Courtroom',
+        w: 24, h: 21,
         walls: 'marble',
-        spawn: { x: 6, y: 9 },
+        spawn: { x: 12, y: 19 },
         tile(x, y) {
-          if (inRect(x, y, 1, 1, 11, 9)) return 'm';
+          if (y <= 14 || (x >= 11 && x <= 13)) return 'm';
           return 'M';
         },
         props: [
-          { type: 'judgebench', x: 5, y: 1, interact: { label: (prop) => prop.awake ? 'Approach the bench — Justice Holmes' : 'Sleeping AI Judge — Court Not in Session', action: 'judge' } },
-          { type: 'witnessstand', x: 2, y: 3 },
-          { type: 'clerkcounter', x: 9, y: 3 },
-          { type: 'counseltable', x: 3, y: 6 },
-          { type: 'counseltable', x: 8, y: 6 },
-          { type: 'bench', x: 2, y: 8, facing: 'n' },
-          { type: 'bench', x: 5, y: 8, facing: 'n' },
-          { type: 'bench', x: 8, y: 8, facing: 'n' },
+          ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
+          { type: 'scotusbench', x: 8, y: 1, interact: { label: (prop) => prop.awake ? 'Approach the bench — Justice Holmes' : 'The Justices’ Bench — Court Not in Session', action: 'judge' } },
+          { type: 'flag', x: 7, y: 1 },
+          { type: 'flag', x: 17, y: 1 },
+          courtDesk(4, 2, 'B'),
+          courtDesk(18, 2, 'C'),
+          ...[3, 8, 13, 18].flatMap((y) => (y === 13 ? [] : [{ type: 'marblecolumn', x: 1, y }]).concat({ type: 'marblecolumn', x: 23, y })),
+          { type: 'witnessstand', x: 6, y: 4, title: COURT_SECTIONS.witness.title, text: COURT_SECTIONS.witness.text,
+            interact: { label: 'Witness Stand (simulation only)', action: 'court_plaque' } },
+          { type: 'lectern', x: 12, y: 5, section: 'D', title: COURT_SECTIONS.D.title, text: COURT_SECTIONS.D.text,
+            interact: { label: 'The Lectern — D', action: 'court_plaque' } },
+          { type: 'counseltable', x: 9, y: 6 },
+          { type: 'counseltable', x: 13, y: 6 },
+          ...[9, 10, 13, 14].map((x) => ({ type: 'clientchair', x, y: 7, facing: 'n' })),
+          ...[5, 7, 9].flatMap((y) => [
+            { type: 'pressbench', x: 2, y, facing: 'e' }, { type: 'pressbench', x: 4, y, facing: 'e' },
+            { type: 'pressbench', x: 20, y, facing: 'w' }, { type: 'pressbench', x: 22, y, facing: 'w' },
+          ]),
+          ...[9, 11, 13].flatMap((y) => [{ type: 'chairrow', x: 9, y, facing: 'n' }, { type: 'chairrow', x: 13, y, facing: 'n' }]),
+          courtPlaque(16, 9, 'G'),
+          courtPlaque(3, 11, 'E'),
+          courtPlaque(21, 11, 'F'),
+          courtPlaque(1, 13, 'columns', 'marblecolumn'),
+          ...[...Array(11)].map((_, i) => ({ type: 'brassrail', x: 1 + i, y: 15 })),
+          ...[...Array(10)].map((_, i) => ({ type: 'brassrail', x: 14 + i, y: 15 })),
+          courtPlaque(13, 15, 'H', 'brassrail'),
+          ...[17, 19].flatMap((y) => [3, 5, 7, 9, 14, 16, 18, 20].map((x) => ({ type: 'bench', x, y, facing: 'n' }))),
         ],
         portals: [
-          { x: 6, y: 10, label: 'Leave the Courtroom — to the street', to: 'street', dest: { x: 21, y: 2 } },
+          { x: 12, y: 20, label: 'Leave the Courtroom — to the Great Hall', to: 'great_hall', dest: { x: 4, y: 2 } },
         ],
         npcs: [
-          { id: 'derek_balam', name: 'Derek Balam, Bailiff', x: 10, y: 5,
+          { id: 'derek_balam', name: 'Derek Balam, Bailiff', x: 18, y: 4,
             look: { suit: '#1f3a5f', shirt: '#c8d8e6', tie: '#34363c', skin: 3, hair: 6, hairStyle: 6, eye: 0, facialHair: 2, faceShape: 1, silhouette: 'relaxed', outfit: 'trousers', badge: true },
             icon: 'dot', talk: 'bailiff' },
         ],
@@ -12703,7 +12847,7 @@
 
       // --------------------------------------------------------------- THE SIDEBAR
       sidebar: {
-        id: 'sidebar', name: 'The Sidebar — Local Lounge',
+        id: 'sidebar', name: 'Shannon’s — Local Lounge',
         w: 14, h: 12, walls: 'green', spawn: { x: 7, y: 10 },
         tile(x, y) {
           if (inRect(x, y, 8, 4, 12, 10) || inRect(x, y, 1, 7, 5, 10)) return 'r';
@@ -12733,7 +12877,7 @@
           { type: 'arcade', x: 8, y: 1,
             interact: { label: 'Briefcase Dash — Arcade Cabinet', action: 'arcade' } },
         ],
-        portals: [{ x: 7, y: 11, label: 'Leave The Sidebar — to the street', to: 'street', dest: { x: 29, y: 2 } }],
+        portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 29, y: 2 } }],
         npcs: [
           { id: 'sidebar_host', name: 'B.A.R.T., Robotic Butler & Bartender', x: 5, y: 2,
             look: { robotButler: true },
@@ -12803,9 +12947,7 @@
           { type: 'bldg_tower', x: 2, y: 0 },
           { type: 'bldg_brick2', x: 8, y: 0 },
           { type: 'bldg_tudor', x: 10, y: 0 },
-          { type: 'bldg_glass2', x: 16, y: 0 },
-          { type: 'bldg_court', x: 18, y: 0 },
-          { type: 'bldg_stone2', x: 25, y: 0 },
+          { type: 'bldg_court', x: 16, y: 0 },
           { type: 'bldg_tavern', x: 27, y: 0 },
           { type: 'bldg_glass4', x: 32, y: 0 },
           { type: 'bldg_brick4', x: 36, y: 0 },
@@ -12818,7 +12960,12 @@
           { type: 'lamppost', x: 43, y: 3 },
           { type: 'planter', x: 7, y: 1 },
           { type: 'planter', x: 15, y: 1 },
-          { type: 'planter', x: 25, y: 1 },
+          { type: 'statue', x: 18, y: 1, variant: 'contemplation', title: COURT_PLAQUES.contemplation.title, text: COURT_PLAQUES.contemplation.text,
+            interact: { label: COURT_PLAQUES.contemplation.title, action: 'court_plaque' } },
+          { type: 'statue', x: 24, y: 1, variant: 'authority', title: COURT_PLAQUES.authority.title, text: COURT_PLAQUES.authority.text,
+            interact: { label: COURT_PLAQUES.authority.title, action: 'court_plaque' } },
+          { type: 'flag', x: 17, y: 1, outdoor: true },
+          { type: 'flag', x: 25, y: 1, outdoor: true },
           { type: 'planter', x: 33, y: 1 },
           // The park.
           { type: 'fountain', x: 24, y: 7 },
@@ -12834,8 +12981,8 @@
         portals: [
           { x: 4, y: 1, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
           { x: 12, y: 1, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
-          { x: 21, y: 1, label: 'Courthouse', to: 'courtroom', dest: { x: 6, y: 10 } },
-          { x: 29, y: 1, label: 'The Sidebar — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+          { x: 21, y: 1, label: 'Supreme Court of the United States', to: 'great_hall', dest: { x: 4, y: 17 } },
+          { x: 29, y: 1, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
         ],
         npcs: [],
       },
@@ -12859,13 +13006,16 @@
           { type: 'sconce', x: 6, y: 0 },
           { type: 'plant', x: 1, y: 5 },
           { type: 'plant', x: 7, y: 1 },
-          { type: 'sofa', x: 6, y: 3 },
           { type: 'floorlamp', x: 7, y: 5 },
         ],
         portals: [
           { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 2 } },
         ],
-        npcs: [],
+        npcs: [
+          // The building's robot security guard keeps the lobby and wishes you well.
+          { id: 'tudor_guard', name: 'S.A.F.E., Robot Security Guard', x: 6, y: 3,
+            look: { robotGuard: true }, icon: 'dot', talk: 'tudor_guard' },
+        ],
       },
 
       // ----------------------------------------------------------------- HALLWAY
@@ -12939,6 +13089,103 @@
       },
     };
     Object.assign(exports, { tileBlocked, ZONES });
+  },
+  "js/data/court.js": (exports, require) => {
+    // The Supreme Court tour: text for the busts in the Great Hall, the lettered
+    // sections of the courtroom and the plaques outside. Short, sourced from the
+    // Court's own building pages and SCOTUSblog's 2020 seating guide; the counts are
+    // approximate and change from term to term. zones.js maps these into props.
+
+    // Every former Chief Justice, in order. The Great Hall of the real building
+    // keeps a marble bust of each along its side walls.
+    const CHIEF_JUSTICES = [
+      { name: 'John Jay', short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
+      { name: 'John Rutledge', short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
+      { name: 'Oliver Ellsworth', short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
+      { name: 'John Marshall', short: 'MARSHALL', years: '1801–1835', note: 'The longest-serving Chief Justice. Marbury v. Madison (1803) established that the Court may strike down laws that conflict with the Constitution.' },
+      { name: 'Roger B. Taney', short: 'TANEY', years: '1836–1864', note: 'Author of Dred Scott v. Sandford (1857), widely regarded as the worst decision in the Court’s history.' },
+      { name: 'Salmon P. Chase', short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
+      { name: 'Morrison R. Waite', short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
+      { name: 'Melville W. Fuller', short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
+      { name: 'Edward D. White', short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
+      { name: 'William Howard Taft', short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
+      { name: 'Charles Evans Hughes', short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
+      { name: 'Harlan F. Stone', short: 'STONE', years: '1941–1946', note: 'As an associate justice he wrote footnote four of Carolene Products (1938), the seed of modern equal-protection review.' },
+      { name: 'Fred M. Vinson', short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
+      { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
+      { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
+      { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
+    ];
+
+    // The courtroom sections, lettered as in the SCOTUSblog seating diagram, plus
+    // the fixtures a visitor asks about.
+    const COURT_SECTIONS = {
+      A: { letter: 'A', title: 'The Justices’ Bench', text: [
+        'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
+        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. In LawScape, Justice Holmes holds the centre seat and the other eight chairs are reserved for future AI justices.',
+      ] },
+      B: { letter: 'B', title: 'Clerk of the Court', text: [
+        'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
+      ] },
+      C: { letter: 'C', title: 'Marshal of the Court', text: [
+        'At the audience’s right sits the Marshal, who keeps order, times each argument with the white and red lights on the lectern, and opens every session with the traditional cry: “Oyez! Oyez! Oyez!”',
+      ] },
+      D: { letter: 'D', title: 'Arguing Counsel Tables and Lectern', text: [
+        'Counsel for each side sit at tables facing the bench. The lawyer arguing stands at the lectern between them, usually for thirty minutes a side. A white light means five minutes remain; a red light means time is up, even mid-sentence.',
+        'Lawyers wear dark business dress. Attorneys from the Office of the Solicitor General still argue in morning coats.',
+      ] },
+      E: { letter: 'E', title: 'Press Section', text: [
+        'Reporters who cover the Court sit along the left wall, perpendicular to the bench: about 36 seats. For the biggest arguments there are overflow press seats between the columns, where you can hear but barely see.',
+      ] },
+      F: { letter: 'F', title: 'Justices’ Box', text: [
+        'Across from the press, along the right wall, are seats for the justices’ guests: retired justices, spouses and invited visitors, about 37 seats. The justices’ law clerks sit farther back on the same side, about 27 of them.',
+      ] },
+      G: { letter: 'G', title: 'Bar Section', text: [
+        'Members of the Supreme Court Bar sit in about 78 chairs in the middle of the room, behind counsel and in front of the brass rail. Lawyers being admitted that morning, and those moving their admission, are seated first; on a big day more than half of these seats are gone before the bar line reaches the door.',
+      ] },
+      H: { letter: 'H', title: 'Public Gallery', text: [
+        'Behind the brass rail are benches for everyone else: about 50 seats for the public line, more reserved for school groups and guests of the arguing lawyers, and at the very back the “three-minute line”, about 25 seats where visitors rotate through for a few minutes each.',
+        'On an average argument day the room seats about 439 people.',
+      ] },
+      witness: { letter: '', title: 'Witness Stand (a LawScape addition)', text: [
+        'The Supreme Court is an appellate court: it hears argument about the law on a record made below, so the real courtroom has no witness stand and no jury box. LawScape keeps a stand here so hearings with witnesses can be simulated.',
+      ] },
+      columns: { letter: '', title: 'The Twenty-Four Columns', text: [
+        'Twenty-four columns of Old Convent Quarry Siena marble from Liguria, Italy, ring the courtroom. The walls and friezes above them are ivory vein marble from Alicante, Spain, and the floor borders are Italian and African marble.',
+        'The friezes carry eighteen lawgivers, from Hammurabi and Moses to Napoleon and John Marshall.',
+      ] },
+      drapes: { letter: '', title: 'The Drapes and Flags', text: [
+        'Heavy red velvet drapes hang behind the bench. At ten o’clock the Marshal’s gavel falls, everyone rises, and the justices enter through the openings in the curtain. The flag of the United States stands at either end of the bench.',
+      ] },
+    };
+
+    // Plaques outside the courtroom: the statues, the doors and the information desk.
+    const COURT_PLAQUES = {
+      contemplation: { title: 'Contemplation of Justice', text: [
+        'James Earle Fraser, 1935. The seated female figure on the north side of the steps holds a small figure of blindfolded Justice in her right hand and a book of laws in her left.',
+      ] },
+      authority: { title: 'Authority of Law', text: [
+        'James Earle Fraser, 1935. The seated male figure on the south side of the steps holds a tablet of laws inscribed LEX, backed by a sheathed sword.',
+      ] },
+      doors: { title: 'The Bronze Doors', text: [
+        'Each of the two bronze doors at the west entrance weighs about six and a half tons. Their eight panels, designed by John Donnelly Jr., follow the development of law: the Shield of Achilles, the Praetor’s Edict, Julian and the Scholar, the Justinian Code, Magna Carta, the Westminster Statute, Coke barring King James from the courts, and Marshall with Story.',
+        'Since 2010 visitors enter at ground level; the doors at the top of the steps open only as an exit.',
+      ] },
+      building: { title: 'The Supreme Court Building', text: [
+        'Architect Cass Gilbert, built 1932–1935 of Vermont marble on First Street NE, across from the Capitol, where the Court had sat since 1801. Chief Justice Taft campaigned for a building of the Court’s own; he died before it opened.',
+        'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
+      ] },
+      lines: { title: 'Visiting the Court — the Lines', text: [
+        'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',
+        'Bar line: for members of the Supreme Court Bar. On quiet days it forms inside behind a desk; on big days it starts outside, sometimes overnight. Membership is checked on a computer before a ticket is issued. Lawyers who miss out can listen from the Lawyers’ Lounge.',
+        'Three-minute line: a second public line for about twenty-five seats at the back of the courtroom. Visitors rotate through for three to five minutes each, so the odds of getting in are better but the stay is short.',
+        'Most of the remaining seats are reserved: school groups, one guest for each newly admitted lawyer, six for each arguing lawyer, and guests of the Court. Unused reserved seats go to the public line.',
+      ] },
+    };
+
+    // The seating overview the bailiff can recite.
+    const COURT_SEATING = Object.values(COURT_SECTIONS).filter((section) => section.letter).map((section) => `${section.letter}. ${section.title}: ${section.text[0]}`);
+    Object.assign(exports, { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
   },
   "js/online/client.js": (exports, require) => {
     // Browser networking for the online firm: server detection, the Access
@@ -13336,7 +13583,7 @@
         }
         case 'library': return 'At the Rule Library';
         case 'desk': return 'At an open desk';
-        case 'lounge': return 'At The Sidebar bar';
+        case 'lounge': return 'At Shannon’s bar';
         default: {
           const zone = ZONES[detail.zone];
           return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');
@@ -13970,7 +14217,7 @@
     // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
     const { PAL, shade } = require("js/engine/palette.js");
-    const { drawRobotButler, drawPet } = require("js/entities/robots.js");
+    const { drawRobotButler, drawRobotGuard, drawPet } = require("js/entities/robots.js");
 
     class Actor {
       constructor(x, y, look = {}, opts = {}) {
@@ -14028,6 +14275,7 @@
       draw(ctx, sx, sy, t, isPlayer = false) {
         const look = this.look;
         if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
+        if (look.robotGuard) { drawRobotGuard(ctx,sx,sy,t); return; }
         if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
         const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
         const walking = (this.walking || this.activity === 'treadmill') && !seated;
@@ -14381,15 +14629,65 @@
       ctx.restore();
     }
 
-    // `awake` is true only in the online firm when the Worker has an Anthropic
-    // key: the eyes light up, the sway settles and the snores stop.
-    function drawSleepingJudge(ctx,x,y,t,awake=false) {
+    // The Tudor's robot security guard: the butler's chassis in a navy uniform,
+    // with a peaked cap, a brass badge and a torch that sweeps the floor.
+    function drawRobotGuard(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*5-3,-36,6,32,2,'#1b2436');
+        line(ctx,[[side*5,-32],[side*5,-5]],'#4b5a74',.7);
+        rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
+      }
+      polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#1f2d44');
+      rounded(ctx,-10,-41,20,4,1,'#111a26'); rounded(ctx,-1.5,-41,3,4,.6,'#c9a44a');
+      for (let yy=-56;yy<-43;yy+=4.5) oval(ctx,0,yy,.8,.8,'#c9a44a');
+      polygon(ctx,[[-7.5,-56],[-3.5,-56],[-3,-52],[-5.5,-49.5],[-8,-52]],'#d9b656');
+      rounded(ctx,-12,-61,6,2.5,1,'#c9a44a'); rounded(ctx,6,-61,6,2.5,1,'#c9a44a');
+      // Left arm holds the torch; its beam swings slowly across the floor.
+      line(ctx,[[-10,-56],[-14,-44],[-13,-32]],'#273246',5);
+      oval(ctx,-13,-30,2.3,3.4,'#dfe3e8');
+      rounded(ctx,-16,-31,5,9,1.5,'#2b3340'); rounded(ctx,-17,-23,7,3,1,'#3a4454');
+      const sweep=Math.sin(t*.8)*5;
+      ctx.globalAlpha=.32+Math.sin(t*2.2)*.06;
+      polygon(ctx,[[-17,-20],[-10,-20],[-5+sweep,-1],[-25+sweep,-1]],'#fff2b0');
+      ctx.globalAlpha=1;
+      // Right arm across the chest, the hand resting on the belt.
+      line(ctx,[[10,-56],[15,-46],[6,-40]],'#273246',5);
+      oval(ctx,5,-40,3,2.2,'#dfe3e8');
+      rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
+      rounded(ctx,-7,-80,14,16,4,'#99a6b3');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
+      rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
+      oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
+      // Peaked cap with a badge and a slow amber beacon.
+      rounded(ctx,-8,-86,16,7,2,'#15213a');
+      polygon(ctx,[[-9,-80],[9,-80],[11,-77.5],[-11,-77.5]],'#0f1830');
+      oval(ctx,0,-83,1.8,1.8,'#d9b656');
+      line(ctx,[[0,-86],[0,-88.5]],'#6b7a85',.8);
+      ctx.globalAlpha=Math.sin(t*1.1)>.7?1:.25; oval(ctx,0,-89.5,1.6,1.6,'#ffb347'); ctx.globalAlpha=1;
+      ctx.restore();
+    }
+
+    // A tall padded judicial chair, seen from the front. The justices' bench is
+    // drawn in front of it by the caller; `drawSleepingJudge` seats the robot in one.
+    function drawJudgeChair(ctx,x,y) {
       ctx.save();ctx.translate(x,y);
-      // A tall padded judicial chair; the bench is drawn in front by the caller.
       rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
       rounded(ctx,-13,-87,26,51,5,'#31483f');
       for (const xx of [-9,0,9]) for (const yy of [-80,-68,-56]) oval(ctx,xx,yy,.85,.85,'#a39668');
       line(ctx,[[-18,-49],[-18,-27]],'#8f724c',3);line(ctx,[[18,-49],[18,-27]],'#8f724c',3);
+      ctx.restore();
+    }
+
+    // `awake` is true only in the online firm when the Worker has an Anthropic
+    // key: the eyes light up, the sway settles and the snores stop.
+    function drawSleepingJudge(ctx,x,y,t,awake=false) {
+      drawJudgeChair(ctx,x,y);
+      ctx.save();ctx.translate(x,y);
       polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
       for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
       polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');
@@ -14454,7 +14752,7 @@
       }
       ctx.restore();
     }
-    Object.assign(exports, { drawRobotButler, drawSleepingJudge, drawPet });
+    Object.assign(exports, { drawRobotButler, drawRobotGuard, drawJudgeChair, drawSleepingJudge, drawPet });
   },
   "js/ui/appearance.js": (exports, require) => {
     const { PAL } = require("js/engine/palette.js");
@@ -14621,7 +14919,7 @@
     //   t      — time in seconds, for subtle animation (water, glows)
 
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
-    const { drawSleepingJudge } = require("js/entities/robots.js");
+    const { drawSleepingJudge, drawJudgeChair } = require("js/entities/robots.js");
     const { BUILDINGS } = require("js/world/buildings.js");
 
     // Screen offset of a point (u, v) tiles away from the anchor tile center.
@@ -14664,6 +14962,22 @@
       ctx.beginPath();
       ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
       ctx.closePath(); ctx.fill();
+    }
+
+    // A flat-topped slab over any four-point footprint (tile units, listed
+    // back-left, back-right, front-right, front-left). Draws the front face, the
+    // right end and the top: the angled wings of the justices' bench use it.
+    function slab(ctx,ox,oy,pts,z,lift,color) {
+      const P=pts.map(([u,v])=>p(ox,oy,u,v)), top=z+lift;
+      ctx.fillStyle=shade(color,-.1);  quad(ctx,P[3].x,P[3].y-top,P[2].x,P[2].y-top,P[2].x,P[2].y-lift,P[3].x,P[3].y-lift);
+      ctx.fillStyle=shade(color,-.22); quad(ctx,P[2].x,P[2].y-top,P[1].x,P[1].y-top,P[1].x,P[1].y-lift,P[2].x,P[2].y-lift);
+      ctx.fillStyle=shade(color,.08);  quad(ctx,P[0].x,P[0].y-top,P[1].x,P[1].y-top,P[2].x,P[2].y-top,P[3].x,P[3].y-top);
+    }
+    // A detail plane along any edge from tile point `a` to `b`: x runs along the
+    // edge at 32 units per tile, y is vertical. `draw` receives the edge length.
+    function edgeFace(ctx,ox,oy,a,b,lift,draw) {
+      const A=p(ox,oy,a[0],a[1]),B=p(ox,oy,b[0],b[1]),L=Math.hypot(b[0]-a[0],b[1]-a[1])*32;
+      ctx.save();ctx.transform((B.x-A.x)/L,(B.y-A.y)/L,0,1,A.x,A.y-lift);draw(L);ctx.restore();
     }
 
     function ball(ctx, x, y, r, color) {
@@ -14825,18 +15139,59 @@
         });
       }
       const monitors=typeof prop.monitors==='function'?prop.monitors():1;
-      for(let i=0;i<monitors;i++)monitor(ctx,ox,oy,.25+i*.88,-.16,lift+4,prop.screen==='n');
-      surface(ctx,ox,oy,.28,.32,lift+5,()=>{
+      const keyboard=(u,v)=>surface(ctx,ox,oy,u,v,lift+5,()=>{
         roundRect(ctx,-2,0,26,9,1,'#35494b');
         for(let y=1;y<7;y+=2)for(let x=0;x<22;x+=3){ctx.fillStyle='#b7c1b8';ctx.fillRect(x,y,2,1.2);}
         roundRect(ctx,7,7,10,1,0,'#a5b4b1');roundRect(ctx,28,1,5,8,2,'#b1bab4');stroke(ctx,[[30.5,1],[30.5,4]],'#5e7576',.5);
       });
-      papers(ctx,ox,oy,-.25,.17,lift+5);
-      const c=p(ox,oy,w-.95,.07);
-      ctx.fillStyle='#eae3cf';ctx.beginPath();ctx.ellipse(c.x,c.y-42,4,2,0,0,Math.PI*2);ctx.fill();ctx.fillRect(c.x-4,c.y-42,8,7);
-      ctx.strokeStyle='#eae3cf';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(c.x+4,c.y-38,2.4,-1.6,1.6);ctx.stroke();
-      if(executive){ papers(ctx,ox,oy,1.55,.12,lift+5);face(ctx,ox,oy,.8,.39,lift+4,()=>{roundRect(ctx,0,-4,26,5,1,'#b69b58');ctx.fillStyle='#423d32';ctx.font='4px Verdana';ctx.fillText('PARTNER',3,0);}); }
+      const mug=(u,v)=>{
+        const c=p(ox,oy,u,v);
+        ctx.fillStyle='#eae3cf';ctx.beginPath();ctx.ellipse(c.x,c.y-42,4,2,0,0,Math.PI*2);ctx.fill();ctx.fillRect(c.x-4,c.y-42,8,7);
+        ctx.strokeStyle='#eae3cf';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(c.x+4,c.y-38,2.4,-1.6,1.6);ctx.stroke();
+      };
+      if(prop.screen==='n'){
+        // The partner sits on the far (north) side, so everything they touch sits
+        // along that edge: keyboard and mouse in front of the chair, a legal pad
+        // and a file to either hand, the mug within reach. The monitor stands
+        // nearer the visitors with its back to the camera; the keyboard shows
+        // beneath the floating panel.
+        keyboard(.72,-.3);
+        legalpad(ctx,ox,oy,-.1,-.3,lift+5);
+        papers(ctx,ox,oy,w-1.05,-.3,lift+5);
+        mug(w-.7,.3);
+        for(let i=0;i<monitors;i++)monitor(ctx,ox,oy,.85+i*.88,.14,lift+4,true);
+      } else {
+        for(let i=0;i<monitors;i++)monitor(ctx,ox,oy,.25+i*.88,-.16,lift+4);
+        keyboard(.28,.32);
+        papers(ctx,ox,oy,-.25,.17,lift+5);
+        mug(w-.95,.07);
+        if(executive) papers(ctx,ox,oy,1.55,.12,lift+5);
+      }
+      if(executive) face(ctx,ox,oy,.8,.39,lift+4,()=>{roundRect(ctx,0,-4,26,5,1,'#b69b58');ctx.fillStyle='#423d32';ctx.font='4px Verdana';ctx.fillText('PARTNER',3,0);});
       if(prop.phone?.()) surface(ctx,ox,oy,1.06,.35,lift+5,()=>{roundRect(ctx,0,0,7,12,1.5,'#1d2931');roundRect(ctx,.8,1,5.4,9,1,'#6fa7a9');ctx.fillStyle='#d8e5db';ctx.fillRect(2,3,3,1);ctx.fillRect(2,5,3,1);});
+    }
+    // A yellow legal pad with a few lines of handwriting and a pen laid across it.
+    function legalpad(ctx,ox,oy,u,v,lift) {
+      surface(ctx,ox,oy,u,v,lift,()=>{
+        roundRect(ctx,.6,.6,14,19,1,'#b8a45a');
+        roundRect(ctx,-.6,-1.4,14,19,1,'#f2df7c');
+        ctx.fillStyle='#b4913a';ctx.fillRect(-.6,-1.4,14,2.2);
+        for(let y=3;y<16.5;y+=2.6)stroke(ctx,[[.2,y],[12.6,y]],'#93a9cb',.5);
+        stroke(ctx,[[2.4,1.4],[2.4,17]],'#d47070',.6);
+        for(let y=4.2;y<11;y+=2.6)stroke(ctx,[[3.6,y],[4.4+((y*7)%5)+4,y]],'#3b4a78',.7);
+        stroke(ctx,[[3.5,15.5],[14.5,6.5]],'#1d2a44',1.7);stroke(ctx,[[3.5,15.5],[5.3,14]],'#cfc6a8',1.7);
+      });
+    }
+
+    // An upholstered client chair `du` tiles along the row; `n` turns it to face
+    // the back wall.
+    function clientChairAt(ctx,ox,oy,du,n) {
+      for(const u of [-.25,.22])for(const v of [-.22,.24])box(ctx,ox,oy,du+u,v,.09,.09,16,'#503e31');
+      box(ctx,ox,oy,du-.3,-.28,.65,.65,7,'#6f4146',16);
+      box(ctx,ox,oy,du-.3,n?.21:-.33,.65,.12,28,'#63383f',21);
+      if(n) face(ctx,ox,oy,du-.25,.33,21,()=>{roundRect(ctx,0,-25,17,21,3,shade('#63383f',-.08));stroke(ctx,[[2,-14],[15,-14]],'#ae818133',.5);});
+      else face(ctx,ox,oy,du-.25,-.2,21,()=>{roundRect(ctx,0,-25,17,21,3,'#81565a');ctx.strokeStyle='#ae818166';ctx.lineWidth=.5;ctx.strokeRect(2,-23,13,17);});
+      for(const u of [-.34,.3])box(ctx,ox,oy,du+u,-.05,.09,.42,3,'#8b6647',28);
     }
 
     // Bed art shared by the single bed and the queen. `depth` is the footprint depth
@@ -14930,7 +15285,7 @@
             for(const x of [18,62,96])stroke(ctx,[[x,-74],[x+14,-32]],'#ffffff18',3);
             // sign
             roundRect(ctx,28,-73,65,10,1,'#192e29');ctx.strokeStyle='#c1a46c';ctx.lineWidth=.8;ctx.strokeRect(28.5,-72.5,64,9);
-            ctx.fillStyle='#e4ce98';ctx.font='bold 6.6px Georgia';ctx.textAlign='center';ctx.fillText('THE SIDEBAR',60.5,-66);ctx.textAlign='left';
+            ctx.fillStyle='#e4ce98';ctx.font='bold 6.6px Georgia';ctx.textAlign='center';ctx.fillText('SHANNON’S',60.5,-66);ctx.textAlign='left';
             // shelves with bottles
             const colors=['#79854b','#8d6251','#b48b43','#3d5a73','#a4472f','#d9c8a0'];
             for(const [base,seed] of [[-50,0],[-35,3]]){
@@ -15117,69 +15472,6 @@
           ctx.fillStyle = '#d9b656'; ctx.fillRect(top.x - 0.7, top.y - 9, 1.4, 9); ctx.beginPath(); ctx.arc(top.x, top.y - 10, 2, 0, Math.PI * 2); ctx.fill();
         },
       },
-      // Building facades framing the square. Doorway gap is drawn dark; the
-      // actual portal is the glowing tile in front (renderer draws that).
-      facade: {
-        w: 4, h: 1, solid: true, noShadow: true,
-        draw(ctx, ox, oy, prop) {
-          const styles = {
-            office: { wall: PAL.wood, trim: PAL.navy, sign: 'LAW OFFICE' },
-            court: { wall: PAL.marble, trim: PAL.navy, sign: 'COURTHOUSE' },
-            library: { wall: PAL.archiveGreen, trim: PAL.brass, sign: 'LAW LIBRARY' },
-            apartment: { wall: PAL.burgundy, trim: PAL.parchment, sign: 'APARTMENTS' },
-            sidebar: { wall: '#3a2f2a', trim: PAL.brass, sign: 'THE SIDEBAR' },
-          };
-          const s = styles[prop.style] || styles.office;
-          box(ctx, ox, oy, -0.5, -0.5, 4, 1, 74, s.wall);
-          // Upper-floor windows, lit, on the street-facing wall.
-          face(ctx, ox, oy, -0.5, 0.5, 0, () => {
-            for (let i = 0; i < 4; i++) { if (prop.style === 'court' && (i === 0 || i === 3)) continue; ctx.fillStyle = '#e9d58a'; ctx.fillRect(8 + i * 30, -66, 12, 10); ctx.fillStyle = '#00000033'; ctx.fillRect(8 + i * 30, -61, 12, 1); ctx.fillRect(13.5 + i * 30, -66, 1, 10); }
-          });
-          // doorway (dark opening) on the south-west face, centered
-          const d1 = p(ox, oy, 1.4, 0.5), d2 = p(ox, oy, 2.6, 0.5);
-          ctx.fillStyle = shade(PAL.ink, -0.05);
-          quad(ctx, d1.x, d1.y - 46, d2.x, d2.y - 46, d2.x, d2.y, d1.x, d1.y);
-          // sign band
-          const m = p(ox, oy, 2, 0.5);
-          ctx.fillStyle = s.trim;
-          ctx.fillRect(m.x - 52, m.y - 70, 104, 15);
-          ctx.fillStyle = prop.style === 'apartment' ? PAL.ink : PAL.parchment;
-          ctx.font = 'bold 10px Georgia';
-          ctx.textAlign = 'center';
-          ctx.fillText(s.sign, m.x, m.y - 59);
-          // courthouse columns
-          if (prop.style === 'court') {
-            for (const u of [0.6, 3.4]) {
-              box(ctx, ox, oy, u - 0.14, 0.42, 0.28, 0.22, 70, PAL.marble);
-            }
-            const t1 = p(ox, oy, 0.2, 0.5), t2 = p(ox, oy, 3.8, 0.5);
-            ctx.fillStyle = shade(PAL.marble, -0.06);
-            ctx.beginPath();
-            ctx.moveTo(t1.x, t1.y - 74); ctx.lineTo(t2.x, t2.y - 74);
-            ctx.lineTo((t1.x + t2.x) / 2, t1.y - 96);
-            ctx.closePath(); ctx.fill();
-          }
-        },
-      },
-      scales: {
-        w: 1, h: 1, solid: true,
-        draw(ctx, ox, oy) {
-          box(ctx, ox, oy, -0.25, -0.25, 0.5, 0.5, 8, PAL.marble);
-          box(ctx, ox, oy, -0.08, -0.08, 0.16, 0.16, 46, PAL.marbleDark);
-          const c = p(ox, oy, 0, 0);
-          ctx.strokeStyle = PAL.brass; ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(c.x - 16, c.y - 52); ctx.lineTo(c.x + 16, c.y - 52);
-          ctx.moveTo(c.x - 16, c.y - 52); ctx.lineTo(c.x - 16, c.y - 44);
-          ctx.moveTo(c.x + 16, c.y - 52); ctx.lineTo(c.x + 16, c.y - 44);
-          ctx.stroke();
-          ctx.fillStyle = PAL.brass;
-          ctx.beginPath(); ctx.ellipse(c.x - 16, c.y - 43, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.beginPath(); ctx.ellipse(c.x + 16, c.y - 43, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-          ball(ctx, c.x, c.y - 55, 3, PAL.brassLight);
-        },
-      },
-
       // ---- Law Office ----------------------------------------------------------
       // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
       filecabinet: {
@@ -15505,15 +15797,12 @@
       },
       clientchair: {
         w:1,h:1,solid:true,
-        draw(ctx,ox,oy,prop) {
-          const n=prop?.facing==='n';
-          for(const u of [-.25,.22])for(const v of [-.22,.24])box(ctx,ox,oy,u,v,.09,.09,16,'#503e31');
-          box(ctx,ox,oy,-.3,-.28,.65,.65,7,'#6f4146',16);
-          box(ctx,ox,oy,-.3,n?.21:-.33,.65,.12,28,'#63383f',21);
-          if(n) face(ctx,ox,oy,-.25,.33,21,()=>{roundRect(ctx,0,-25,17,21,3,shade('#63383f',-.08));stroke(ctx,[[2,-14],[15,-14]],'#ae818133',.5);});
-          else face(ctx,ox,oy,-.25,-.2,21,()=>{roundRect(ctx,0,-25,17,21,3,'#81565a');ctx.strokeStyle='#ae818166';ctx.lineWidth=.5;ctx.strokeRect(2,-23,13,17);});
-          for(const u of [-.34,.3])box(ctx,ox,oy,u,-.05,.09,.42,3,'#8b6647',28);
-        },
+        draw(ctx,ox,oy,prop) { clientChairAt(ctx,ox,oy,0,prop?.facing==='n'); },
+      },
+      // Three client chairs side by side: the courtroom's bar section.
+      chairrow: {
+        w:3,h:1,solid:true,
+        draw(ctx,ox,oy,prop) { for(let i=0;i<3;i++) clientChairAt(ctx,ox,oy,i,prop?.facing==='n'); },
       },
       // `broken:()=>bool` draws Liz's pre-upgrade chair: a missing caster, a sagging
       // seat and a backrest that leans and is held together with tape.
@@ -15647,7 +15936,7 @@
           face(ctx, ox, oy, -.32, -.45, 0, () => {
             roundRect(ctx, 1.5, -68, 49.8, 30, 1, '#0c1824');
             bands(ctx, 1.5, -68, 49.8, 30, '#1f4766', -.07);
-            ctx.fillStyle = PAL.parchment; ctx.font = 'bold 3.8px Verdana'; ctx.fillText('CASE STRATEGY', 4, -63);
+            ctx.fillStyle = PAL.parchment; ctx.font = 'bold 3.8px Verdana'; ctx.fillText('DEPOSITION PREP', 4, -63);
             const bars = [10, 15, 12, 19, 23];
             bars.forEach((h, i) => { ctx.fillStyle = i === 4 ? PAL.brassLight : '#6ea9c8'; ctx.fillRect(5 + i * 5, -41 - h * (.9 + Math.sin(t + i) * .02), 3.2, h * (.9 + Math.sin(t + i) * .02)); });
             stroke(ctx, [[5,-41],[30,-41]], '#9fc3d6', .5);
@@ -15673,21 +15962,6 @@
       },
 
       // ---- Courthouse ----------------------------------------------------------
-      judgebench: {
-        w:3,h:1,solid:true,
-        draw(ctx,ox,oy,prop,t) {
-          // Raised dais, dedicated chair and sleeping judge behind the woodwork.
-          box(ctx,ox,oy,-.52,-.5,3.04,1,7,'#8b7559');
-          const c=p(ox,oy,1,-.2);drawSleepingJudge(ctx,c.x,c.y-5,t,!!prop.awake);
-          box(ctx,ox,oy,-.45,-.2,2.9,.65,43,'#765039',7);
-          face(ctx,ox,oy,-.45,.45,7,()=>{
-            for(const x of [4,34,64]){ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(x,-37,23,31);ctx.strokeStyle='#4d3429';ctx.strokeRect(x+2,-35,19,27);}
-          });
-          box(ctx,ox,oy,-.51,-.26,3.02,.78,4,'#99724d',50);
-          const g=p(ox,oy,1.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-55,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-58],[g.x+7,g.y-65]],'#654631',2);roundRect(ctx,g.x+3,g.y-69,9,5,1,'#5e3e28');
-          face(ctx,ox,oy,.2,.45,54,()=>{roundRect(ctx,0,-1,50,9,1,prop.awake?'#1f3f33':'#202f36');ctx.fillStyle=prop.awake?'#bfe8c6':'#d4c392';ctx.font='4.4px Verdana';ctx.fillText(prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',2,5);});
-        },
-      },
       witnessstand: {
         w:1,h:1,solid:true,
         draw(ctx,ox,oy) {
@@ -15708,6 +15982,197 @@
       clerkcounter: {
         w:2,h:1,solid:true,
         draw(ctx,ox,oy){workstation(ctx,ox,oy);},
+      },
+      // ---- Supreme Court --------------------------------------------------------
+      // The justices' bench: a carpeted dais, nine high-backed chairs, a straight
+      // centre section and two wings angled toward the room (as the real bench
+      // has been since 1972). The robot judge holds the centre seat; `prop.seats`
+      // (nine names, nameplates on the front) is ready for future AI justices.
+      scotusbench: {
+        w:9,h:2,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          const WOOD='#6b4a36', TOP='#8a6447', lift=12;
+          box(ctx,ox,oy,-.52,-.5,9.04,2,6,'#7a3b3b');
+          box(ctx,ox,oy,-.52,-.5,9.04,1.5,6,'#8a4444',6);
+          const seatV=(u)=>u<3?-.05+(3-u)*.11:u>5?-.05+(u-5)*.11:-.05;
+          for(const u of [4,3,5,2,6,1,7,0,8]){
+            const c=p(ox,oy,u,seatV(u)-.25);
+            if(u===4)drawSleepingJudge(ctx,c.x,c.y-lift+2,t,!!prop.awake);else drawJudgeChair(ctx,c.x,c.y-lift+2);
+          }
+          const leftWing=[[-.5,.03],[2.95,-.3],[2.95,.45],[-.5,.78]], rightWing=[[6.05,-.3],[8.5,.03],[8.5,.78],[6.05,.45]];
+          box(ctx,ox,oy,2.95,-.3,3.1,.75,40,WOOD,lift);
+          slab(ctx,ox,oy,leftWing,40,lift,WOOD);
+          slab(ctx,ox,oy,rightWing,40,lift,WOOD);
+          box(ctx,ox,oy,2.9,-.36,3.2,.86,4,TOP,lift+40);
+          slab(ctx,ox,oy,[[-.56,-.03],[2.9,-.36],[2.9,.5],[-.56,.84]],4,lift+40,TOP);
+          slab(ctx,ox,oy,[[6.1,-.36],[8.56,-.03],[8.56,.84],[6.1,.5]],4,lift+40,TOP);
+          // Panelling and nameplates along the three front faces.
+          const seats=Array.isArray(prop.seats)&&prop.seats.length===9?prop.seats:['','','','','C.J.','','','',''];
+          const panels=(L,n,names)=>{
+            const w=L/n;
+            for(let i=0;i<n;i++){
+              ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(i*w+4,-36,w-8,27);ctx.strokeStyle='#4d3429';ctx.strokeRect(i*w+6,-34,w-12,23);
+              const name=(names[i]?.name??names[i]??'').toString();
+              if(name){roundRect(ctx,i*w+w/2-11,-9.5,22,4.5,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.6px Verdana';ctx.textAlign='center';ctx.fillText(name.slice(0,14).toUpperCase(),i*w+w/2,-6.3);ctx.textAlign='left';}
+            }
+          };
+          edgeFace(ctx,ox,oy,leftWing[3],leftWing[2],lift,(L)=>panels(L,3,seats.slice(0,3)));
+          face(ctx,ox,oy,2.95,.45,lift,()=>panels(3.1*32,3,seats.slice(3,6)));
+          edgeFace(ctx,ox,oy,rightWing[3],rightWing[2],lift,(L)=>panels(L,3,seats.slice(6,9)));
+          // Gavel and the status plate on the centre section.
+          const g=p(ox,oy,4.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-lift-47,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-lift-50],[g.x+7,g.y-lift-57]],'#654631',2);roundRect(ctx,g.x+3,g.y-lift-61,9,5,1,'#5e3e28');
+          face(ctx,ox,oy,3.72,.46,lift+42,()=>{roundRect(ctx,0,-1,50,9,1,prop.awake?'#1f3f33':'#202f36');ctx.fillStyle=prop.awake?'#bfe8c6':'#d4c392';ctx.font='4.4px Verdana';ctx.fillText(prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',2,5);});
+        },
+      },
+      // The arguing lawyer's lectern, with the Marshal's white and red timing lights.
+      lectern: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          box(ctx,ox,oy,-.22,-.18,.44,.36,4,'#5a3f2e');
+          box(ctx,ox,oy,-.14,-.12,.28,.24,30,'#6d4b36',4);
+          box(ctx,ox,oy,-.26,-.3,.52,.52,5,'#7a5640',34);
+          papers(ctx,ox,oy,-.14,-.18,40);
+          const c=p(ox,oy,.1,-.1);stroke(ctx,[[c.x,c.y-39],[c.x,c.y-54],[c.x-4,c.y-58]],'#34413f',1.2);roundRect(ctx,c.x-6,c.y-59,5,2,1,'#1b292c');
+          const phase=Math.floor(t/5)%3;
+          face(ctx,ox,oy,-.14,.12,4,()=>{roundRect(ctx,1,-24,7,5,.8,'#2b2420');ctx.fillStyle=phase===1?'#fff6d0':'#5a5752';ctx.fillRect(2,-23,2.2,3);ctx.fillStyle=phase===2?'#ff5a4a':'#5a3a38';ctx.fillRect(5,-23,2.2,3);});
+        },
+      },
+      // A pew turned along the side walls: press on the left (`facing:'e'`, the
+      // default), the justices' guests on the right (`facing:'w'`).
+      pressbench: {
+        w:1,h:2,solid:true,
+        draw(ctx,ox,oy,prop) {
+          const e=prop?.facing!=='w';
+          for(const v of [-.3,1.2])box(ctx,ox,oy,-.25,v,.5,.12,17,'#594531');
+          box(ctx,ox,oy,-.24,-.4,.62,1.85,5,'#94704a',17);
+          for(const z of [24,34])box(ctx,ox,oy,e?-.29:.26,-.4,.12,1.85,8,'#a07b52',z);
+          for(const v of [-.39,1.34])box(ctx,ox,oy,e?-.3:.24,v,.15,.1,43,'#6b4c34');
+        },
+      },
+      // One tile of brass rail; neighbours join into the bar that divides the
+      // public gallery from the well of the court.
+      brassrail: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy) {
+          box(ctx,ox,oy,-.5,-.02,1,.04,1.6,'#6b5a2f',12);
+          box(ctx,ox,oy,-.5,-.02,1,.04,2.2,PAL.brass,22);
+          box(ctx,ox,oy,-.06,-.06,.12,.12,3,'#6b5a2f');
+          box(ctx,ox,oy,-.035,-.035,.07,.07,24,PAL.brass,3);
+          const c=p(ox,oy,0,0);ball(ctx,c.x,c.y-29,2.4,PAL.brassLight);
+        },
+      },
+      // A fluted Siena-marble column with a plinth and capital, taller than the walls.
+      marblecolumn: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy) {
+          box(ctx,ox,oy,-.3,-.3,.6,.6,5,'#d9d2c4');
+          box(ctx,ox,oy,-.24,-.24,.48,.48,4,'#e2dccf',5);
+          box(ctx,ox,oy,-.18,-.18,.36,.36,104,'#e8e2d4',9);
+          face(ctx,ox,oy,-.18,.18,9,()=>{for(let x=1.5;x<11;x+=2.3)stroke(ctx,[[x,-102],[x,-2]],'rgba(70,60,50,.18)',.8);});
+          faceU(ctx,ox,oy,.18,.18,9,()=>{for(let x=1.5;x<11;x+=2.3)stroke(ctx,[[x,-102],[x,-2]],'rgba(70,60,50,.26)',.8);});
+          box(ctx,ox,oy,-.26,-.26,.52,.52,4,'#e6e0d3',113);
+          box(ctx,ox,oy,-.3,-.3,.6,.6,4,'#ece7db',117);
+          const c=p(ox,oy,0,0);for(const dx of [-10,10])ball(ctx,c.x+dx,c.y-116,2,'#e4ddcc');
+        },
+      },
+      // Red velvet drapes on the back wall behind the bench (y=0 wall plane).
+      drape: {
+        w:2,h:1,solid:false,noShadow:true,
+        draw(ctx,ox,oy) {
+          face(ctx,ox,oy,-.5,.5,0,()=>{
+            bands(ctx,0,-74,64,72,'#7a1f24',-.25,8);
+            for(let x=4;x<64;x+=8){ctx.fillStyle='rgba(0,0,0,.22)';ctx.fillRect(x,-72,2.4,70);ctx.fillStyle='rgba(255,255,255,.07)';ctx.fillRect(x+4,-72,1.6,70);}
+            roundRect(ctx,-1,-77,66,7,1,'#8d6b2a');ctx.fillStyle='#d9b656';for(let x=2;x<64;x+=6)ctx.fillRect(x,-71.5,3,1.5);
+          });
+        },
+      },
+      // A flag on a pole: tall and flying on the street (`outdoor:true`), hanging
+      // beside the bench indoors.
+      flag: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          const out=!!prop?.outdoor, tall=out?150:82;
+          box(ctx,ox,oy,-.2,-.2,.4,.4,4,'#8d8577');
+          box(ctx,ox,oy,-.035,-.035,.07,.07,tall,'#d8d2c4',4);
+          const c=p(ox,oy,0,0), top=c.y-tall-4;ball(ctx,c.x,top-3,2.6,PAL.brassLight);
+          const wave=Math.sin(t*2+ox*.01)*2, W=out?26:18, H=out?16:30;
+          ctx.save();ctx.translate(c.x+1,top+2);
+          ctx.beginPath();
+          if(out){ctx.moveTo(0,0);ctx.quadraticCurveTo(W*.5,wave,W,wave*.4);ctx.lineTo(W,H+wave*.4);ctx.quadraticCurveTo(W*.5,H+wave,0,H);}
+          else{ctx.moveTo(0,0);ctx.lineTo(W,0);ctx.lineTo(W+wave*.3,H);ctx.quadraticCurveTo(W/2,H+3,wave*.3,H);}
+          ctx.closePath();ctx.save();ctx.clip();
+          for(let i=0;i<13;i++){ctx.fillStyle=i%2?'#f1ede2':'#b3202c';if(out)ctx.fillRect(0,i*H/13,W+4,H/13+.5);else ctx.fillRect(i*W/13,0,W/13+.5,H+4);}
+          ctx.fillStyle='#27355e';if(out)ctx.fillRect(0,0,W*.4,H*7/13);else ctx.fillRect(0,0,W*7/13,H*.4);
+          ctx.fillStyle='#fff';for(let r=0;r<3;r++)for(let i=0;i<4;i++)ctx.fillRect(1+i*2.2+(r%2)*1.1,1.2+r*(out?2.4:3),.8,.8);
+          ctx.restore();
+          ctx.strokeStyle='#d9b656';ctx.lineWidth=.8;ctx.beginPath();if(out){ctx.moveTo(W,wave*.4);ctx.lineTo(W,H+wave*.4);}else{ctx.moveTo(W,0);ctx.lineTo(W+wave*.3,H);}ctx.stroke();
+          ctx.restore();
+        },
+      },
+      // A marble bust on a pedestal with a brass name plate (`short`).
+      bust: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop) {
+          box(ctx,ox,oy,-.26,-.26,.52,.52,4,'#cfc8b8');
+          box(ctx,ox,oy,-.2,-.2,.4,.4,40,'#e2dccd',4);
+          box(ctx,ox,oy,-.24,-.24,.48,.48,3,'#eae4d6',44);
+          const c=p(ox,oy,0,0), y=c.y-48;
+          ctx.fillStyle='#ece6d8';ctx.beginPath();ctx.moveTo(c.x-9,y);ctx.quadraticCurveTo(c.x-9,y-9,c.x-3,y-10);ctx.lineTo(c.x+3,y-10);ctx.quadraticCurveTo(c.x+9,y-9,c.x+9,y);ctx.closePath();ctx.fill();
+          ctx.fillStyle='#e0d9c9';ctx.fillRect(c.x-2.2,y-14,4.4,5);
+          ball(ctx,c.x,y-18,4.6,'#ece6d8');
+          ctx.fillStyle='#d8d1c1';ctx.beginPath();ctx.arc(c.x,y-19.5,4.6,Math.PI*1.05,Math.PI*1.95);ctx.fill();
+          face(ctx,ox,oy,-.2,.2,4,()=>{roundRect(ctx,.8,-16,11.2,4.2,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.3px Verdana';ctx.textAlign='center';ctx.fillText((prop?.short||'').slice(0,9),6.4,-13);ctx.textAlign='left';});
+        },
+      },
+      // A museum plaque on a short brass post: a section letter and a short title.
+      plaque: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop) {
+          box(ctx,ox,oy,-.14,-.1,.28,.2,3,'#6e5a2c');
+          box(ctx,ox,oy,-.025,-.025,.05,.05,24,'#8c7a44',3);
+          const c=p(ox,oy,0,0);
+          ctx.save();ctx.translate(c.x,c.y-30);ctx.transform(1,.18,-.35,.9,0,0);
+          roundRect(ctx,-13,-9,26,16,1.5,'#4d3f22');roundRect(ctx,-12,-8,24,14,1,'#b8912f');
+          ctx.fillStyle='#2b2418';ctx.textAlign='center';
+          if(prop?.section){ctx.font='bold 5px Georgia';ctx.fillText(prop.section,0,-1);ctx.font='2.1px Verdana';ctx.fillText((prop.short||prop.title||'').slice(0,18).toUpperCase(),0,4);}
+          else{ctx.font='2.3px Verdana';ctx.fillText((prop?.short||prop?.title||'').slice(0,16).toUpperCase(),0,1.5);}
+          ctx.textAlign='left';ctx.restore();
+        },
+      },
+      // The bronze doors into the courtroom, set in the Great Hall's back wall.
+      bronzedoors: {
+        w:2,h:1,solid:false,noShadow:true,
+        draw(ctx,ox,oy) {
+          face(ctx,ox,oy,-.5,.5,0,()=>{
+            roundRect(ctx,2,-77,60,77,1,'#b9a98a');
+            ctx.fillStyle='#3a2a16';ctx.fillRect(7,-72,50,72);
+            for(const x of [9,33]){
+              bands(ctx,x,-70,22,70,'#7a5a2c',-.2,6);
+              for(let r=0;r<4;r++){ctx.strokeStyle='#d9b656';ctx.lineWidth=.6;ctx.strokeRect(x+3,-67+r*16.5,16,13);ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(x+6,-64+r*16.5,10,8);}
+            }
+            ctx.fillStyle='#d9b656';ctx.fillRect(30,-40,1.2,8);ctx.fillRect(32.8,-40,1.2,8);
+            ctx.fillStyle='#2b2418';ctx.font='bold 3px Georgia';ctx.textAlign='center';ctx.fillText('COURTROOM',32,-73.5);ctx.textAlign='left';
+          });
+        },
+      },
+      // Fraser's seated figures flanking the steps: `variant` is 'contemplation'
+      // (a small figure of Justice in hand) or 'authority' (the tablet of laws).
+      statue: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop) {
+          const M='#d8d0bd', auth=prop?.variant==='authority';
+          box(ctx,ox,oy,-.42,-.42,.84,.84,30,shade(M,-.04));
+          box(ctx,ox,oy,-.46,-.46,.92,.92,4,shade(M,.05),30);
+          const c=p(ox,oy,0,0), y=c.y-36;
+          roundRect(ctx,c.x-9,y-36,18,22,2,shade(M,-.12));
+          roundRect(ctx,c.x-7,y-30,14,18,3,M);
+          roundRect(ctx,c.x-9,y-14,18,8,2,shade(M,.04));
+          roundRect(ctx,c.x-9,y-8,5,8,1,shade(M,-.06));roundRect(ctx,c.x+4,y-8,5,8,1,shade(M,-.06));
+          ball(ctx,c.x,y-35,4.2,M);
+          if(auth){roundRect(ctx,c.x+6,y-30,4,14,.6,shade(M,-.1));ctx.fillStyle='#8b7a5a';ctx.font='bold 2.2px Georgia';ctx.fillText('LEX',c.x+6.3,y-22);stroke(ctx,[[c.x-10,y-28],[c.x-10,y-4]],shade(M,-.2),1.4);}
+          else{roundRect(ctx,c.x+5,y-26,3,7,.6,shade(M,-.1));ball(ctx,c.x+6.5,y-27,1.4,M);roundRect(ctx,c.x-10,y-22,5,6,.6,shade(M,-.08));}
+          face(ctx,ox,oy,-.42,.42,0,()=>{roundRect(ctx,3,-20,21,5,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2px Verdana';ctx.textAlign='center';ctx.fillText(auth?'AUTHORITY OF LAW':'CONTEMPLATION',13.5,-16.5);ctx.textAlign='left';});
+        },
       },
 
       // ---- Law Library ----------------------------------------------------------
@@ -16288,10 +16753,13 @@
     }
 
     // ---------------------------------------------------------------------------
-    // The courthouse: Beaux-Arts limestone with a columned portico, a pediment,
-    // and a copper-green dome carrying a gilded statue of Liberty.
+    // The Supreme Court: Cass Gilbert's marble temple front. Two wings of
+    // pilasters flank a portico of sixteen Corinthian columns in two rows, under
+    // the architrave EQUAL JUSTICE UNDER LAW and a sculpted pediment. Forty-four
+    // steps climb from Juris Avenue to the bronze doors. The flags and Fraser's
+    // seated statues are street props so they animate and can be read.
     // ---------------------------------------------------------------------------
-    const COURT = { w: 7, depth: 3, height: 310, wall: 132 };
+    const COURT = { w: 11, depth: 3, height: 230, wall: 120 };
     function column(ctx, x, yTop, h, r, color) {
       const g = ctx.createLinearGradient(x - r, 0, x + r, 0);
       g.addColorStop(0, shade(color, 0.08)); g.addColorStop(0.45, shade(color, 0.02)); g.addColorStop(1, shade(color, -0.2));
@@ -16300,105 +16768,103 @@
       ctx.fillStyle = shade(color, 0.1); ctx.fillRect(x - r - 1.6, yTop - 3.5, r * 2 + 3.2, 3.5); ctx.fillRect(x - r - 1.2, yTop + h, r * 2 + 2.4, 3);
       ctx.fillStyle = shade(color, -0.04); ctx.fillRect(x - r - 0.8, yTop, r * 2 + 1.6, 2);
     }
+    // A seated or standing marble figure for the pediment group, `s` tall.
+    function pedimentFigure(ctx, x, base, s, color, seated) {
+      ctx.fillStyle = shade(color, -0.22);
+      ctx.fillRect(x - s * 0.34 + 1.2, base - s * 0.62 + 1, s * 0.68, s * 0.62);
+      ctx.fillStyle = color;
+      if (seated) { ctx.fillRect(x - s * 0.36, base - s * 0.5, s * 0.72, s * 0.5); ctx.fillRect(x - s * 0.22, base - s * 0.8, s * 0.44, s * 0.32); }
+      else { ctx.beginPath(); ctx.moveTo(x - s * 0.3, base); ctx.lineTo(x + s * 0.3, base); ctx.lineTo(x + s * 0.18, base - s * 0.78); ctx.lineTo(x - s * 0.18, base - s * 0.78); ctx.closePath(); ctx.fill(); }
+      ctx.beginPath(); ctx.arc(x, base - (seated ? s * 0.9 : s * 0.88), s * 0.11, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = shade(color, 0.1); ctx.fillRect(x - s * 0.2, base - (seated ? s * 0.6 : s * 0.6), s * 0.12, s * 0.3);
+    }
     function paintCourt(ctx, ox, oy) {
       const { w, depth, wall: H } = COURT, W = w * HW, D = depth * HW;
-      const LIME = '#d8d0bd', COPPER = '#6fa893';
+      const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 36;
+      const px0 = W / 2 - 80, pw = 160;
+      // East flank: a plain marble wall with pilasters, windows and the cornice.
       side(ctx, ox, oy, w - 0.5, 0.5, () => {
-        stone(ctx, 0, -H, D, H, shade(LIME, -0.13), 9);
-        windows(ctx, 14, -H + 22, 3, 1, 12, 46, 16, 0, { seed: 4, lit: 0.5, arch: true, frame: shade(LIME, -0.02) });
-        windows(ctx, 14, -34, 3, 1, 12, 18, 16, 0, { seed: 6, lit: 0.2, frame: shade(LIME, -0.02) });
-        ctx.fillStyle = shade(LIME, -0.04); ctx.fillRect(0, -H - 6, D, 8);
-        for (let x = 2; x < D; x += 5) { ctx.fillStyle = shade(LIME, -0.08); ctx.fillRect(x, -H - 15, 2, 9); }
-        ctx.fillStyle = shade(LIME, -0.02); ctx.fillRect(0, -H - 17, D, 2.4);
+        stone(ctx, 0, -H, D, H, shade(MARBLE, -0.14), 9);
+        stone(ctx, 0, -TERRACE - 22, D, TERRACE + 22, shade(MARBLE, -0.2), 6);
+        windows(ctx, 12, -H + 30, 3, 1, 10, 40, 18, 0, { seed: 4, lit: 0.45, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+        for (const x of [6, 34, 62, 90]) column(ctx, x, -H + 16, H - 56, 2.2, shade(MARBLE, -0.12));
+        ctx.fillStyle = shade(MARBLE, -0.08); ctx.fillRect(0, -H - 2, D, 14);
+        for (let x = 2; x < D; x += 5) { ctx.fillStyle = shade(MARBLE, -0.16); ctx.fillRect(x, -H + 8, 2, 3); }
+        ctx.fillStyle = shade(MARBLE, -0.04); ctx.fillRect(0, -H - 8, D, 3);
       });
-      // Flat roof.
-      poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], shade(LIME, -0.2));
-
-      // Drum and dome, centred over the building and set back from the street.
-      const c = P(ox, oy, w / 2 - 0.5, 0.5 - depth / 2, H);
-      const drumR = 46, drumH = 52;
-      const dg = ctx.createLinearGradient(c.x - drumR, 0, c.x + drumR, 0);
-      dg.addColorStop(0, shade(LIME, 0.04)); dg.addColorStop(0.5, shade(LIME, -0.03)); dg.addColorStop(1, shade(LIME, -0.24));
-      ctx.fillStyle = dg; ctx.fillRect(c.x - drumR, c.y - drumH, drumR * 2, drumH);
-      ctx.beginPath(); ctx.ellipse(c.x, c.y, drumR, drumR / 2, 0, 0, Math.PI); ctx.fill();
-      for (let i = 0; i < 9; i++) {
-        const k = (i + 0.5) / 9, x = c.x - drumR + k * drumR * 2, squeeze = Math.sin(k * Math.PI);
-        const drop = Math.sin(k * Math.PI) * drumR / 2 * 0.9;
-        ctx.fillStyle = i % 3 === 1 ? 'rgba(255,221,150,0.85)' : '#27323c';
-        const ww = 5 * (0.45 + 0.55 * squeeze);
-        ctx.beginPath(); ctx.moveTo(x - ww / 2, c.y - 8 + drop); ctx.lineTo(x - ww / 2, c.y - drumH + 16 + drop); ctx.arc(x, c.y - drumH + 16 + drop, ww / 2, Math.PI, 0); ctx.lineTo(x + ww / 2, c.y - 8 + drop); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = shade(LIME, 0.08); ctx.fillRect(x - ww / 2 - 4.5, c.y - drumH + 6 + drop, 2, drumH - 10);
-      }
-      ctx.fillStyle = shade(LIME, 0.06);
-      ctx.beginPath(); ctx.ellipse(c.x, c.y - drumH, drumR + 3, (drumR + 3) / 2, 0, 0, Math.PI * 2); ctx.fill();
-      // Dome: weathered copper with ribs and a bright flank toward the light.
-      const domeR = drumR - 2, domeH = 66, top = c.y - drumH;
-      const og = ctx.createRadialGradient(c.x - domeR * 0.35, top - domeH * 0.6, 4, c.x, top - domeH * 0.3, domeR * 1.3);
-      og.addColorStop(0, '#a9d6c2'); og.addColorStop(0.5, COPPER); og.addColorStop(1, '#335e52');
-      ctx.fillStyle = og;
-      ctx.beginPath(); ctx.moveTo(c.x - domeR, top); ctx.bezierCurveTo(c.x - domeR, top - domeH * 1.15, c.x + domeR, top - domeH * 1.15, c.x + domeR, top);
-      ctx.ellipse(c.x, top, domeR, domeR / 2, 0, 0, Math.PI); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(20,50,44,0.35)'; ctx.lineWidth = 0.8;
-      for (let i = 1; i < 8; i++) { const k = i / 8, x = c.x - domeR + k * domeR * 2; ctx.beginPath(); ctx.moveTo(x, top + Math.sin(k * Math.PI) * domeR / 2 * 0.2); ctx.quadraticCurveTo(c.x + (x - c.x) * 0.55, top - domeH * 0.82, c.x, top - domeH * 0.87); ctx.stroke(); }
-      // Lantern and the gilded statue with her raised torch.
-      const ly = top - domeH * 0.86;
-      ctx.fillStyle = shade(LIME, 0.02); ctx.fillRect(c.x - 6, ly - 16, 12, 17);
-      ctx.fillStyle = 'rgba(255,221,150,0.9)'; ctx.fillRect(c.x - 4, ly - 12, 2.4, 9); ctx.fillRect(c.x + 1.6, ly - 12, 2.4, 9);
-      ctx.fillStyle = COPPER; ctx.beginPath(); ctx.moveTo(c.x - 8, ly - 16); ctx.quadraticCurveTo(c.x, ly - 30, c.x + 8, ly - 16); ctx.closePath(); ctx.fill();
-      const sy = ly - 26;
-      ctx.fillStyle = '#e2bd58';
-      ctx.beginPath(); ctx.moveTo(c.x - 3.4, sy); ctx.lineTo(c.x + 3.4, sy); ctx.lineTo(c.x + 1.8, sy - 15); ctx.lineTo(c.x - 1.8, sy - 15); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.arc(c.x, sy - 17.5, 2.3, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#e2bd58'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(c.x + 1.4, sy - 13); ctx.lineTo(c.x + 5.5, sy - 23); ctx.stroke();
-      ctx.fillStyle = '#fff2c2'; ctx.beginPath(); ctx.arc(c.x + 5.8, sy - 24.5, 1.7, 0, Math.PI * 2); ctx.fill();
+      // Flat roof, then the attic block that rises behind the pediment.
+      poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], shade(MARBLE, -0.24));
+      const au0 = (px0 - 10) / HW - 0.5, au1 = (px0 + pw + 10) / HW - 0.5, av = 0.5 - 0.3, ad = 1.4;
+      side(ctx, ox, oy, au1, av, () => { stone(ctx, 0, -H - ATTIC, ad * HW, ATTIC, shade(MARBLE, -0.22), 9); ctx.fillStyle = shade(MARBLE, -0.14); ctx.fillRect(0, -H - ATTIC - 4, ad * HW, 5); });
+      poly(ctx, [P(ox, oy, au0, av, H + ATTIC), P(ox, oy, au1, av, H + ATTIC), P(ox, oy, au1, av - ad, H + ATTIC), P(ox, oy, au0, av - ad, H + ATTIC)], shade(MARBLE, -0.3));
+      front(ctx, ox, oy, au0, av, () => { stone(ctx, 0, -H - ATTIC, au1 * HW - au0 * HW, ATTIC, shade(MARBLE, -0.1), 9); ctx.fillStyle = shade(MARBLE, 0.02); ctx.fillRect(-1, -H - ATTIC - 4, (au1 - au0) * HW + 2, 5); });
 
       front(ctx, ox, oy, -0.5, 0.5, () => {
-        stone(ctx, 0, -H, W, H, LIME, 9);
-        // Rusticated ground storey.
-        stone(ctx, 0, -40, W, 40, shade(LIME, -0.06), 6.5);
-        ctx.fillStyle = shade(LIME, 0.08); ctx.fillRect(0, -43, W, 3.4);
-        // Wings: tall arched windows between engaged pilasters.
-        for (const x0 of [8, W - 60]) {
-          windows(ctx, x0 + 6, -H + 22, 2, 1, 13, 50, 14, 0, { seed: x0, lit: 0.6, arch: true, frame: shade(LIME, -0.06) });
-          windows(ctx, x0 + 6, -34, 2, 1, 13, 20, 14, 0, { seed: x0 + 3, lit: 0.25, frame: shade(LIME, -0.06) });
-          for (const px of [x0, x0 + 26, x0 + 52]) column(ctx, px, -H + 14, H - 58, 2.6, LIME);
+        stone(ctx, 0, -H, W, H, MARBLE, 9);
+        // Terrace base: a darker rusticated plinth the whole width.
+        stone(ctx, 0, -TERRACE - 20, W, TERRACE + 20, shade(MARBLE, -0.1), 6);
+        ctx.fillStyle = shade(MARBLE, 0.08); ctx.fillRect(0, -TERRACE - 22, W, 3);
+        // Wings: pilasters between tall windows, a frieze and a dentil cornice.
+        for (const wx of [0, W - px0]) {
+          for (let i = 0; i < 2; i++) windows(ctx, wx + 20 + i * 36, -H + 32, 1, 1, 14, 46, 0, 0, { seed: wx + i, lit: 0.55, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+          for (const px of [8, 44, 80]) column(ctx, wx + px, -H + 18, H - 60, 2.6, MARBLE);
+          windows(ctx, wx + 24, -H + 86, 2, 1, 10, 9, 26, 0, { seed: wx + 9, lit: 0.1, frame: shade(MARBLE, -0.08) });
         }
-        // Entablature, cornice and roof balustrade.
-        ctx.fillStyle = shade(LIME, 0.05); ctx.fillRect(-2, -H - 2, W + 4, 12);
-        ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fillRect(-2, -H + 10, W + 4, 1.4);
-        for (let x = 1; x < W; x += 4) { ctx.fillStyle = shade(LIME, -0.1); ctx.fillRect(x, -H + 6, 2, 3); }
-        for (let x = 2; x < W; x += 5) { ctx.fillStyle = shade(LIME, -0.02); ctx.fillRect(x, -H - 12, 2.2, 10); }
-        ctx.fillStyle = shade(LIME, 0.08); ctx.fillRect(-1, -H - 14.4, W + 2, 2.6);
-        // Central portico: six columns under a pediment.
-        const px0 = W / 2 - 50, pw = 100;
-        ctx.fillStyle = shade(LIME, -0.16); ctx.fillRect(px0, -H + 12, pw, H - 12);
-        windows(ctx, px0 + 14, -H + 30, 3, 1, 14, 44, 15, 0, { seed: 77, lit: 0.9, arch: true, frame: shade(LIME, -0.1) });
-        // The great doors, in front of the entrance tile.
-        const dx = 3 * HW + 5;
-        ctx.fillStyle = '#3a2a1c'; ctx.beginPath(); ctx.moveTo(dx, 0); ctx.lineTo(dx, -34); ctx.arc(dx + 11, -34, 11, Math.PI, 0); ctx.lineTo(dx + 22, 0); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#6b4a2b'; ctx.fillRect(dx + 2, -33, 8.4, 33); ctx.fillRect(dx + 11.6, -33, 8.4, 33);
-        ctx.fillStyle = 'rgba(255,221,150,0.8)'; ctx.beginPath(); ctx.arc(dx + 11, -34, 8.5, Math.PI, 0); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#d9b656'; ctx.fillRect(dx + 9, -16, 1.1, 3); ctx.fillRect(dx + 12, -16, 1.1, 3);
-        for (let i = 0; i < 6; i++) column(ctx, px0 + 5 + i * 18, -H + 16, H - 22, 3.6, shade(LIME, 0.03));
-        ctx.fillStyle = shade(LIME, 0.07); ctx.fillRect(px0 - 4, -H - 2, pw + 8, 14);
-        ctx.fillStyle = '#4b4438'; ctx.font = 'bold 5px Georgia'; ctx.textAlign = 'center'; ctx.fillText('JURIS  COUNTY  COURTHOUSE', W / 2, -H + 7.6);
-        ctx.fillStyle = shade(LIME, 0.06); ctx.beginPath(); ctx.moveTo(px0 - 6, -H - 2); ctx.lineTo(px0 + pw + 6, -H - 2); ctx.lineTo(W / 2, -H - 34); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = shade(LIME, -0.1); ctx.beginPath(); ctx.moveTo(px0 + 6, -H - 5); ctx.lineTo(px0 + pw - 6, -H - 5); ctx.lineTo(W / 2, -H - 28); ctx.closePath(); ctx.fill();
-        // Scales of justice in the tympanum.
-        ctx.strokeStyle = '#d9b656'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(W / 2, -H - 24); ctx.lineTo(W / 2, -H - 8); ctx.moveTo(W / 2 - 12, -H - 19); ctx.lineTo(W / 2 + 12, -H - 19); ctx.stroke();
-        for (const s of [-12, 12]) { ctx.beginPath(); ctx.arc(W / 2 + s, -H - 14, 4, 0, Math.PI); ctx.stroke(); }
+        ctx.fillStyle = shade(MARBLE, 0.05); ctx.fillRect(-2, -H - 2, W + 4, 16);
+        ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(-2, -H + 14, W + 4, 1.4);
+        for (let x = 1; x < W; x += 4) { ctx.fillStyle = shade(MARBLE, -0.12); ctx.fillRect(x, -H + 9, 2, 3); }
+        ctx.fillStyle = shade(MARBLE, 0.1); ctx.fillRect(-1, -H - 6, W + 2, 4);
+        // Portico: the recessed back wall, the doors, then two rows of columns.
+        ctx.fillStyle = shade(MARBLE, -0.26); ctx.fillRect(px0, -H + 14, pw, H - 14 - TERRACE);
+        ctx.fillStyle = shade(MARBLE, -0.32); ctx.fillRect(px0, -H + 14, pw, 6);
+        windows(ctx, px0 + 18, -H + 34, 2, 1, 13, 40, 102, 0, { seed: 77, lit: 0.85, frame: shade(MARBLE, -0.2) });
+        const dx = 5 * HW + 5;
+        ctx.fillStyle = shade(MARBLE, -0.05); ctx.fillRect(dx - 5, -TERRACE - 54, 32, 54);
+        ctx.fillStyle = '#3a2a16'; ctx.fillRect(dx - 1, -TERRACE - 48, 24, 48);
+        ctx.fillStyle = '#7a5a2c'; ctx.fillRect(dx + 1, -TERRACE - 46, 9.4, 46); ctx.fillRect(dx + 11.6, -TERRACE - 46, 9.4, 46);
+        ctx.fillStyle = 'rgba(0,0,0,0.2)'; for (let r = 0; r < 4; r++) for (const x of [dx + 3, dx + 13.6]) ctx.fillRect(x, -TERRACE - 43 + r * 11, 5.4, 8);
+        ctx.fillStyle = 'rgba(255,221,150,0.75)'; ctx.fillRect(dx + 10.4, -TERRACE - 46, 1.2, 46);
+        ctx.fillStyle = '#d9b656'; ctx.fillRect(dx + 8.6, -TERRACE - 24, 1.1, 4); ctx.fillRect(dx + 12.3, -TERRACE - 24, 1.1, 4);
+        const cols = [8, 27, 46, 65, 95, 114, 133, 152], top = -H + 20, colH = H - 20 - TERRACE - 6;
+        for (const cx of cols) column(ctx, px0 + cx + 5, top + 2, colH, 3.0, shade(MARBLE, -0.18));
+        for (const cx of cols) column(ctx, px0 + cx, top, colH + 2, 3.6, shade(MARBLE, 0.04));
+        // Architrave, frieze and cornice over the portico.
+        ctx.fillStyle = shade(MARBLE, 0.07); ctx.fillRect(px0 - 6, -H - 4, pw + 12, 20);
+        ctx.fillStyle = shade(MARBLE, -0.06); ctx.fillRect(px0 - 6, -H + 10, pw + 12, 1.2);
+        ctx.fillStyle = '#4b4438'; ctx.font = 'bold 6px Georgia'; ctx.textAlign = 'center'; ctx.fillText('EQUAL JUSTICE UNDER LAW', W / 2, -H + 8.2);
+        ctx.fillStyle = shade(MARBLE, 0.12); ctx.fillRect(px0 - 9, -H - 7, pw + 18, 4);
+        // Pediment with the sculpture group: Liberty Enthroned, guarded by Order
+        // and Authority, with the figures shrinking toward the corners.
+        const pb = -H - 7, apex = pb - 48;
+        ctx.fillStyle = shade(MARBLE, 0.06); ctx.beginPath(); ctx.moveTo(px0 - 10, pb); ctx.lineTo(px0 + pw + 10, pb); ctx.lineTo(W / 2, apex); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = shade(MARBLE, -0.18); ctx.beginPath(); ctx.moveTo(px0 + 2, pb - 4); ctx.lineTo(px0 + pw - 2, pb - 4); ctx.lineTo(W / 2, apex + 9); ctx.closePath(); ctx.fill();
+        pedimentFigure(ctx, W / 2, pb - 5, 30, shade(MARBLE, 0.1), true);
+        const group = [[20, 24, false], [38, 19, true], [54, 14, true], [66, 9, true]];
+        for (const [d, s, seated] of group) for (const sgn of [-1, 1]) pedimentFigure(ctx, W / 2 + sgn * d, pb - 5, s, shade(MARBLE, 0.08), seated);
+        ctx.fillStyle = shade(MARBLE, 0.12); ctx.beginPath(); ctx.moveTo(px0 - 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 - 6, pb + 1); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(px0 + pw + 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 + pw + 6, pb + 1); ctx.closePath(); ctx.fill();
+        for (const [x, h] of [[W / 2, 7], [px0 - 8, 5], [px0 + pw + 8, 5]]) { ctx.fillStyle = shade(MARBLE, 0.1); ctx.fillRect(x - 2.5, (x === W / 2 ? apex : pb) - h, 5, h); }
         ctx.textAlign = 'start';
       });
-      // Grand staircase spilling toward the pavement.
-      for (let i = 0; i < 3; i++) {
-        const z = 9 - i * 3, v0 = 0.5 + i * 0.09;
-        poly(ctx, [P(ox, oy, 1.7, v0, z), P(ox, oy, 5.3, v0, z), P(ox, oy, 5.3, v0 + 0.09, z), P(ox, oy, 1.7, v0 + 0.09, z)], shade(LIME, 0.04));
-        poly(ctx, [P(ox, oy, 1.7, v0 + 0.09, z), P(ox, oy, 5.3, v0 + 0.09, z), P(ox, oy, 5.3, v0 + 0.09, z - 3), P(ox, oy, 1.7, v0 + 0.09, z - 3)], shade(LIME, -0.12));
+      // Forty-four steps in two flights with a landing, between low cheek walls.
+      const u0 = 2.5, u1 = 7.5, v0 = 0.5, vL0 = 0.66, vL1 = 0.74, v1 = 0.94;
+      const tread = (va, vb, za, zb, i) => {
+        poly(ctx, [P(ox, oy, u0, va, za), P(ox, oy, u1, va, za), P(ox, oy, u1, vb, za), P(ox, oy, u0, vb, za)], shade(MARBLE, i % 2 ? 0.02 : 0.07));
+        if (zb < za) poly(ctx, [P(ox, oy, u0, vb, za), P(ox, oy, u1, vb, za), P(ox, oy, u1, vb, zb), P(ox, oy, u0, vb, zb)], shade(MARBLE, -0.16));
+      };
+      const zL = TERRACE * 0.46;
+      for (let i = 0; i < 20; i++) { const k0 = i / 20, k1 = (i + 1) / 20; tread(v0 + (vL0 - v0) * k0, v0 + (vL0 - v0) * k1, TERRACE - (TERRACE - zL) * k0, TERRACE - (TERRACE - zL) * k1, i); }
+      tread(vL0, vL1, zL, zL, 1);
+      for (let i = 0; i < 24; i++) { const k0 = i / 24, k1 = (i + 1) / 24; tread(vL1 + (v1 - vL1) * k0, vL1 + (v1 - vL1) * k1, zL - zL * k0, zL - zL * k1, i); }
+      for (const [a, b] of [[u0 - 0.24, u0], [u1, u1 + 0.24]]) {
+        poly(ctx, [P(ox, oy, a, v0, TERRACE + 4), P(ox, oy, b, v0, TERRACE + 4), P(ox, oy, b, v1, 3), P(ox, oy, a, v1, 3)], shade(MARBLE, 0.04));
+        poly(ctx, [P(ox, oy, a, v1, 3), P(ox, oy, b, v1, 3), P(ox, oy, b, v1, 0), P(ox, oy, a, v1, 0)], shade(MARBLE, -0.14));
+        poly(ctx, [P(ox, oy, b, v0, TERRACE + 4), P(ox, oy, b, v1, 3), P(ox, oy, b, v1, 0), P(ox, oy, b, v0, 0)], shade(MARBLE, -0.2));
       }
     }
 
     // ---------------------------------------------------------------------------
-    // The Sidebar: an old cast-iron and brick tavern front under a neon sign.
+    // Shannon’s: an old cast-iron and brick tavern front under a neon sign.
     // ---------------------------------------------------------------------------
     const TAVERN = { w: 5, depth: 2, height: 150, wall: 112 };
     function paintTavern(ctx, ox, oy) {
@@ -16455,7 +16921,7 @@
         ctx.save();
         ctx.shadowColor = `rgba(255,70,150,${0.9 * flicker})`; ctx.shadowBlur = 9;
         ctx.fillStyle = `rgba(255,170,205,${flicker})`; ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center';
-        ctx.fillText('THE SIDEBAR', W / 2, -55);
+        ctx.fillText('SHANNON’S', W / 2, -55);
         ctx.shadowColor = 'rgba(80,230,255,0.9)'; ctx.strokeStyle = 'rgba(160,240,255,0.95)'; ctx.lineWidth = 1;
         ctx.strokeRect(W / 2 - 44, -66.5, 88, 15);
         ctx.restore(); ctx.textAlign = 'start';
@@ -17891,7 +18357,7 @@
     Object.assign(exports, { mountArcade });
   },
   "js/arcade.js": (exports, require) => {
-    // Briefcase Dash — the Sidebar arcade cabinet. Pure game rules live here so
+    // Briefcase Dash — Shannon’s arcade cabinet. Pure game rules live here so
     // they can be tested without a canvas; js/ui/arcade.js draws and drives them.
     //
     // The attorney walks to the office. Caterpillars crawl along the sidewalk
@@ -18260,6 +18726,422 @@
 
     const zenSettled = (garden) => zenScore(garden) >= ZEN.settleAt;
     Object.assign(exports, { ZEN, SMOOTH, ACROSS, DOWN, FALLING, RISING, ZEN_PATTERNS, newGarden, zenPattern, isStone, directionFromDrag, rake, targetAt, zenScore, zenSettled });
+  },
+  "js/ui/deposition.js": (exports, require) => {
+    // Deposition practice panel: a chat-style transcript where each answer types
+    // itself out, with the objection or question buttons underneath. Rules live in
+    // js/deposition.js; this file only renders and routes clicks.
+
+    const { OBJECTIONS, OBJECTION_KEYS } = require("js/data/deposition.js");
+    const { depositionFile, currentQuestion, defendTurn, takeTurn, resolveObjection, depositionSummary } = require("js/deposition.js");
+
+    const WHO = {
+      examiner: 'Opposing counsel',
+      defender: 'Opposing counsel',
+      witness: 'Witness',
+      you: 'You',
+      note: 'For the record',
+    };
+    const TYPE_MS = 26;
+
+    function esc(text) {
+      return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    function mountDeposition(body, { session: initial, onClose, onSound = () => {} }) {
+      let session = initial;
+      let alive = true, typing = null;
+      const file = depositionFile(session.id);
+      const who = session.mode === 'defend' ? file.defend : file.take;
+      body.innerHTML = `
+        <div class="sidebar-banner depo-banner"><span class="sidebar-mode">PRACTICE PREVIEW · NO GOLD, NO ETHICS</span>
+          <h2>${esc(file.caption)}</h2><p>${esc(file.summary)}</p>
+          <details class="depo-file"><summary>The file (${file.file.length} exhibits)</summary><ol>${file.file.map((line) => `<li>${esc(line)}</li>`).join('')}</ol></details>
+          <p class="depo-roles"><strong>Witness:</strong> ${esc(who.witness.name)}, ${esc(who.witness.role)} · <strong>Opposing counsel:</strong> ${esc(session.mode === 'defend' ? who.examiner : who.defender)}</p>
+        </div>
+        <section class="depo-court" aria-live="polite">
+          <div class="holmes-transcript depo-transcript" id="depo-transcript"></div>
+          <div class="depo-prompt" id="depo-prompt"></div>
+          <div class="sidebar-compose-actions depo-actions" id="depo-actions"></div>
+          <p class="holmes-disclaimer">A scripted exercise with one fictional file. Nothing here is legal advice, and no AI is connected: opposing counsel and the witness follow a script. Live opponents, more files and scoring are roadmap work.</p>
+        </section>`;
+      const transcript = body.querySelector('#depo-transcript');
+      const prompt = body.querySelector('#depo-prompt');
+      const actions = body.querySelector('#depo-actions');
+      let shown = 0;
+
+      function bubble(entry) {
+        const el = document.createElement('blockquote');
+        el.className = `depo-${entry.who}`;
+        el.innerHTML = `<span>${esc(WHO[entry.who])}</span><p></p>`;
+        transcript.appendChild(el);
+        return el.querySelector('p');
+      }
+
+      // Reveal the new transcript entries one after another; witness and counsel
+      // lines type themselves out, notes appear whole. Clicking skips to the end.
+      function reveal(done) {
+        const queue = session.transcript.slice(shown);
+        shown = session.transcript.length;
+        actions.innerHTML = '';
+        const step = () => {
+          if (!alive) return;
+          const entry = queue.shift();
+          if (!entry) { typing = null; done(); return; }
+          const p = bubble(entry);
+          transcript.scrollTop = transcript.scrollHeight;
+          if (entry.who === 'note' || entry.who === 'you') { p.textContent = entry.text; step(); return; }
+          let i = 0;
+          p.classList.add('depo-typing');
+          const finish = () => { clearInterval(typing); p.textContent = entry.text; p.classList.remove('depo-typing'); step(); };
+          typing = setInterval(() => {
+            i += 1; p.textContent = entry.text.slice(0, i); transcript.scrollTop = transcript.scrollHeight;
+            if (i >= entry.text.length) finish();
+          }, TYPE_MS);
+          transcript.onclick = () => { if (typing) finish(); };
+        };
+        step();
+      }
+
+      function button(label, fn, title = '') {
+        const el = document.createElement('button');
+        el.type = 'button'; el.textContent = label; if (title) el.title = title;
+        el.onclick = fn;
+        actions.appendChild(el);
+        return el;
+      }
+
+      function render() {
+        if (!alive) return;
+        actions.innerHTML = '';
+        if (session.done) {
+          const { lines, verdict } = depositionSummary(session);
+          prompt.innerHTML = `<h3>Off the record.</h3><p class="depo-verdict">${esc(verdict)}</p><ul>${lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`;
+          button('Close the file', () => onClose());
+          return;
+        }
+        const question = currentQuestion(session);
+        if (session.mode === 'defend') {
+          prompt.innerHTML = `<h3>Question ${session.turn + 1} of ${file.defend.turns.length}</h3><blockquote class="depo-live"><span>${esc(who.examiner)}</span><p>${esc(question.q)}</p></blockquote><p class="depo-hint">Object now, briefly, or let the witness answer.</p>`;
+          for (const key of OBJECTION_KEYS) button(OBJECTIONS[key].label, () => play(defendTurn(session, key)), OBJECTIONS[key].note);
+          const none = button('No objection — let the witness answer', () => play(defendTurn(session, 'none')));
+          none.classList.add('depo-none');
+          return;
+        }
+        if (session.pending) {
+          prompt.innerHTML = `<h3>${esc(who.defender)} objects: ${esc(OBJECTIONS[session.pending.flaw].short)}</h3><p class="depo-hint">${esc(OBJECTIONS[session.pending.flaw].note)}</p>`;
+          button('Withdraw and rephrase', () => play(resolveObjection(session, 'withdraw')));
+          button(session.pending.flaw === 'privilege' ? 'Insist on an answer' : 'Proceed — the witness may answer', () => play(resolveObjection(session, 'proceed')));
+          return;
+        }
+        prompt.innerHTML = `<h3>Topic ${session.turn + 1} of ${file.take.topics.length}: ${esc(question.topic)}</h3><p class="depo-hint">Choose the question you put to the witness.</p>`;
+        for (const option of question.options) button(option.text, () => play(takeTurn(session, option.index)));
+      }
+
+      function play(outcome) {
+        session = outcome.session;
+        if (outcome.objection || outcome.result === 'correct' || outcome.result === 'wrong') onSound('gavel');
+        prompt.innerHTML = '';
+        reveal(render);
+      }
+
+      reveal(render);
+      return { close() { alive = false; clearInterval(typing); }, get session() { return session; } };
+    }
+    Object.assign(exports, { mountDeposition });
+  },
+  "js/data/deposition.js": (exports, require) => {
+    // Deposition practice: one fictional file and the scripted questions for it.
+    // Everything here is synthetic. The rules that play the file live in
+    // js/deposition.js; the panel that shows it lives in js/ui/deposition.js.
+    //
+    // Two modes share the file:
+    //   defend — opposing counsel examines your witness; you object or let it pass.
+    //   take   — you examine the other side's witness; opposing counsel objects to
+    //            questions with a flaw and you withdraw or press on.
+    //
+    // Depositions have no judge in the room, so an "objection" is a short statement
+    // for the record (FRCP 30(c)(2)): it preserves the point, the witness still
+    // answers, and only privilege justifies an instruction not to answer.
+
+    const OBJECTIONS = {
+      form: {
+        label: 'Objection — form',
+        short: 'Form',
+        note: 'Vague, compound, argumentative, or assumes facts not in evidence. Form objections must be made at the deposition or they are waived.',
+      },
+      speculation: {
+        label: 'Objection — calls for speculation',
+        short: 'Speculation',
+        note: 'The witness is asked to guess at something outside their personal knowledge; the question lacks foundation.',
+      },
+      mischaracterizes: {
+        label: 'Objection — mischaracterizes the testimony',
+        short: 'Mischaracterizes',
+        note: 'The question misstates what the witness said earlier. Say so briefly and let the record speak.',
+      },
+      privilege: {
+        label: 'Objection — privilege',
+        short: 'Privilege',
+        note: 'A communication with counsel for legal advice. The one ground on which you may instruct the witness not to answer.',
+      },
+    };
+    const OBJECTION_KEYS = Object.keys(OBJECTIONS);
+
+    const DEPOSITIONS = {
+      demo: {
+        id: 'demo',
+        caption: 'Penrose v. Juris Stationers, Ltd.',
+        court: 'State of Juris District Court · fictional',
+        summary: 'A trial lawyer ordered forty custom binders for a trial. They arrived three days late and a day after the trial began. The lawyer sues for the cost of a rush replacement set; the stationer points to a clause capping damages at the price paid.',
+        file: [
+          'Exhibit 1 — Order form, March 3: forty tabbed trial binders, "deliver by March 14", price 320 gold.',
+          'Exhibit 2 — Email from Juris Stationers, March 12, 9:14 a.m.: "The bindery is running two days behind."',
+          'Exhibit 3 — Delivery slip: binders signed for on March 17. Penrose’s trial began March 16.',
+          'Exhibit 4 — Capital Copies invoice, March 15: same-day binder set, 1,480 gold.',
+          'Exhibit 5 — Terms of sale, clause 9: liability for late delivery is limited to the price paid.',
+        ],
+        defend: {
+          side: 'You defend Juris Stationers. Opposing counsel, Avery Quill, examines your witness.',
+          witness: { name: 'Dana Okafor', role: 'Operations Manager, Juris Stationers' },
+          examiner: 'Avery Quill, counsel for Penrose',
+          turns: [
+            { q: 'Please state your name and your position at Juris Stationers.', flaw: null,
+              answer: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.',
+              why: 'A plain background question. Nothing to object to.' },
+            { q: 'You knew on March 12 that the order would be late, didn’t you?', flaw: null,
+              answer: 'On March 12 I knew the bindery was behind. I sent the email that morning.',
+              why: 'Leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
+            { q: 'Why did your bindery fall behind, and who decided not to tell Mr. Penrose until March 12, and was that your decision?', flaw: 'form',
+              answer: 'A laminator failed on the ninth, I think, and then the part, and I suppose it was my call to wait, or partly.',
+              rephrase: 'Let me take those one at a time. Why did the bindery fall behind?',
+              rephrasedAnswer: 'A laminator failed on March 9. The replacement part arrived on the 11th.',
+              why: 'Three questions in one. A compound question is a form objection, and form objections are waived unless made at the deposition.' },
+            { q: 'What did Mr. Penrose’s paralegal tell you about how the trial was going?', flaw: null,
+              answer: 'She said the judge had moved the start date up. We did not know that when we took the order.',
+              why: 'Hearsay goes to admissibility at trial and is preserved under Rule 32(d)(3)(A). The witness answers now; you argue it later.' },
+            { q: 'Isn’t it true that your company always delivers late?', flaw: 'form',
+              answer: 'No. I mean, not always. Sometimes things slip.',
+              rephrase: 'How many deadlines did Juris Stationers miss last year?',
+              rephrasedAnswer: 'Three, out of about four hundred orders.',
+              why: '“Always” is argumentative and assumes facts not in evidence: a form objection, stated briefly.' },
+            { q: 'After the complaint was served, what did you tell your company’s lawyer about the delay?', flaw: 'privilege',
+              answer: 'I told our lawyer that the laminator log would show—',
+              rephrase: 'Without telling me what you discussed with counsel: did you keep a laminator maintenance log?',
+              rephrasedAnswer: 'Yes. It is kept on the bindery floor and I update it weekly.',
+              why: 'A communication with counsel for legal advice is privileged. This is the one ground on which you instruct the witness not to answer.' },
+            { q: 'How do you think the two-day delay affected Mr. Penrose’s trial?', flaw: 'speculation',
+              answer: 'I imagine it was stressful. I don’t really know how trials work.',
+              rephrase: 'Did anyone from Mr. Penrose’s office tell you how the binders were used at trial?',
+              rephrasedAnswer: 'No. The next thing I heard from them was the complaint.',
+              why: 'The witness has no personal knowledge of the trial. The question calls for speculation and lacks foundation.' },
+            { q: 'Earlier you testified that you knew on March 9 the order would be late. Why didn’t you call him that day?', flaw: 'mischaracterizes',
+              answer: 'I did not think it was late yet on the ninth. I don’t remember saying that.',
+              rephrase: 'When did you first believe the March 14 date was at risk?',
+              rephrasedAnswer: 'March 11, when the part had not arrived. I wrote the email the next morning.',
+              why: 'The witness said she knew on March 12 that the bindery was behind. The question misstates prior testimony; say so for the record.' },
+          ],
+        },
+        take: {
+          side: 'You represent Juris Stationers and take the deposition of the plaintiff. Opposing counsel, Avery Quill, defends.',
+          witness: { name: 'Morgan Penrose', role: 'Plaintiff · trial attorney' },
+          defender: 'Avery Quill, counsel for Penrose',
+          topics: [
+            { topic: 'Background', options: [
+              { text: 'Please state your name and what you do.', flaw: null, answer: 'Morgan Penrose. I try civil cases, mostly contract disputes.' },
+              { text: 'You are a lawyer who cuts corners, aren’t you?', flaw: 'form', why: 'Argumentative. The question picks a fight instead of asking for a fact.', answer: 'No.' },
+              { text: 'Where do you work, how long have you worked there, and who do you report to?', flaw: 'form', why: 'Compound. Ask one question at a time so the answer is usable.', answer: 'Penrose & Co., nine years, nobody.' },
+            ] },
+            { topic: 'The order', options: [
+              { text: 'What did you order from Juris Stationers on March 3?', flaw: null, answer: 'Forty tabbed trial binders with my exhibit list, to be delivered by March 14.' },
+              { text: 'You never told anyone at Juris Stationers when the trial started, did you?', flaw: null, answer: 'The form says “trial binders”. I did not give a trial date, no.' },
+              { text: 'Why would any reasonable person leave the order until March 3?', flaw: 'form', why: 'Argumentative and assumes facts. Ask when and why the order was placed.', answer: 'I had the exhibit list on March 2.' },
+            ] },
+            { topic: 'The delay', options: [
+              { text: 'When did you first learn the order would be late?', flaw: null, answer: 'March 12, from the email. Exhibit 2.' },
+              { text: 'What was the bindery manager thinking when she sent that email?', flaw: 'speculation', why: 'The witness cannot know another person’s thoughts. Ask what the email said and what the witness did.', answer: 'I have no idea.' },
+              { text: 'Earlier you said you learned of the delay on March 9. What did you do that day?', flaw: 'mischaracterizes', why: 'The witness said March 12. Misstating testimony invites a correction and clouds the record.', answer: 'I did not say the ninth.' },
+            ] },
+            { topic: 'Damages', options: [
+              { text: 'Walk me through Exhibit 4, the Capital Copies invoice.', flaw: null, answer: 'I paid 1,480 gold on March 15 for a same-day set of binders, so I would have something on the first morning of trial.' },
+              { text: 'What did your own lawyer advise you about clause 9, the damages cap?', flaw: 'privilege', why: 'Advice from the witness’s lawyer is privileged. Counsel will instruct the witness not to answer; ask what the witness understood the clause to mean when signing.', answer: null },
+              { text: 'How much would a jury award you for this?', flaw: 'speculation', why: 'Calls for speculation. Ask what the witness paid and why.', answer: 'Whatever is fair.' },
+            ] },
+            { topic: 'Mitigation', options: [
+              { text: 'What did you do between the March 12 email and the first day of trial?', flaw: null, answer: 'I called Juris Stationers twice on the 12th and 13th, then placed the rush order on the 14th.' },
+              { text: 'Did you call Juris Stationers, and did you call a competitor, and which came first?', flaw: 'form', why: 'Compound. Separate the calls and the order.', answer: 'Yes, yes, the stationer.' },
+              { text: 'You chose the most expensive copier in town out of spite, didn’t you?', flaw: 'form', why: 'Argumentative. Ask which vendors the witness considered and why.', answer: 'They were the only shop that could do it the same day.' },
+            ] },
+          ],
+        },
+      },
+    };
+    Object.assign(exports, { OBJECTIONS, OBJECTION_KEYS, DEPOSITIONS });
+  },
+  "js/deposition.js": (exports, require) => {
+    // Deposition practice rules. Pure functions over a small session object so the
+    // flow can be tested in Node; the panel in js/ui/deposition.js only renders.
+    //
+    // A session: { id, mode, turn, transcript, tally, used, pending, done }
+    //   transcript entries: { who: 'examiner' | 'you' | 'witness' | 'defender' | 'note', text }
+    //   tally (defend): correct, wrong, missed, clean
+    //   tally (take):   clean, drawn, withdrawn, pressed, refused
+
+    const { DEPOSITIONS, OBJECTIONS, OBJECTION_KEYS } = require("js/data/deposition.js");
+
+    const DEPOSITION_MODES = ['defend', 'take'];
+
+    function depositionFile(id = 'demo') {
+      const file = DEPOSITIONS[id];
+      if (!file) throw new Error(`Unknown deposition file: ${id}`);
+      return file;
+    }
+
+    function startDeposition(id = 'demo', mode = 'defend') {
+      const file = depositionFile(id);
+      if (!DEPOSITION_MODES.includes(mode)) throw new Error(`Unknown deposition mode: ${mode}`);
+      const intro = mode === 'defend' ? file.defend : file.take;
+      return {
+        id, mode, turn: 0, used: [], pending: null, done: false,
+        transcript: [{ who: 'note', text: intro.side }],
+        tally: mode === 'defend'
+          ? { correct: 0, wrong: 0, missed: 0, clean: 0 }
+          : { clean: 0, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 },
+      };
+    }
+
+    // The question on the floor. Defend: the examiner's next question. Take: the
+    // current topic with the options not yet tried.
+    function currentQuestion(session) {
+      const file = depositionFile(session.id);
+      if (session.done) return null;
+      if (session.mode === 'defend') return file.defend.turns[session.turn] || null;
+      const topic = file.take.topics[session.turn];
+      if (!topic) return null;
+      return { topic: topic.topic, options: topic.options.map((option, index) => ({ ...option, index })).filter((option) => !session.used.includes(option.index)) };
+    }
+
+    // Defend mode. `choice` is an objection key or 'none'.
+    function defendTurn(session, choice) {
+      if (session.mode !== 'defend' || session.done) throw new Error('No question to answer.');
+      const file = depositionFile(session.id);
+      const turn = file.defend.turns[session.turn];
+      if (!turn) throw new Error('The deposition is over.');
+      if (choice !== 'none' && !OBJECTION_KEYS.includes(choice)) throw new Error(`Unknown objection: ${choice}`);
+      const entries = [{ who: 'examiner', text: turn.q }];
+      let result;
+      if (choice === 'none') {
+        result = turn.flaw ? 'missed' : 'clean';
+        entries.push({ who: 'witness', text: turn.answer });
+        if (turn.flaw) entries.push({ who: 'note', text: `Missed: ${OBJECTIONS[turn.flaw].label}. ${turn.why}` });
+      } else {
+        entries.push({ who: 'you', text: OBJECTIONS[choice].label + '.' });
+        if (turn.flaw === choice) {
+          result = 'correct';
+          if (choice === 'privilege') {
+            entries.push({ who: 'you', text: 'I instruct the witness not to answer.' });
+            entries.push({ who: 'examiner', text: turn.rephrase });
+          } else {
+            entries.push({ who: 'examiner', text: `I’ll rephrase. ${turn.rephrase}` });
+          }
+          entries.push({ who: 'witness', text: turn.rephrasedAnswer });
+          entries.push({ who: 'note', text: `Good objection. ${turn.why}` });
+        } else {
+          result = 'wrong';
+          entries.push({ who: 'examiner', text: 'Noted for the record. The witness may answer.' });
+          entries.push({ who: 'witness', text: turn.answer });
+          const better = turn.flaw ? `The better ground was ${OBJECTIONS[turn.flaw].short.toLowerCase()}. ` : 'There was nothing to object to. ';
+          entries.push({ who: 'note', text: `${better}${turn.why}` });
+        }
+      }
+      const tally = { ...session.tally, [result]: session.tally[result] + 1 };
+      const nextTurn = session.turn + 1;
+      const next = { ...session, turn: nextTurn, tally, transcript: [...session.transcript, ...entries], done: nextTurn >= file.defend.turns.length };
+      return { session: next, result, entries, why: turn.why };
+    }
+
+    // Take mode. Pick one of the current topic's options by its index.
+    function takeTurn(session, optionIndex) {
+      if (session.mode !== 'take' || session.done) throw new Error('No question to ask.');
+      if (session.pending) throw new Error('Answer the objection first.');
+      const file = depositionFile(session.id);
+      const topic = file.take.topics[session.turn];
+      const option = topic?.options[optionIndex];
+      if (!option || session.used.includes(optionIndex)) throw new Error('That question is not available.');
+      const entries = [{ who: 'you', text: option.text }];
+      const used = [...session.used, optionIndex];
+      if (option.flaw) {
+        entries.push({ who: 'defender', text: `${OBJECTIONS[option.flaw].label}.${option.flaw === 'privilege' ? ' I instruct the witness not to answer.' : ''}` });
+        const tally = { ...session.tally, drawn: session.tally.drawn + 1 };
+        const next = { ...session, used, tally, pending: { optionIndex, flaw: option.flaw }, transcript: [...session.transcript, ...entries] };
+        return { session: next, objection: option.flaw, entries, why: option.why };
+      }
+      entries.push({ who: 'witness', text: option.answer });
+      return advanceTopic({ ...session, used, tally: { ...session.tally, clean: session.tally.clean + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+    }
+
+    // After opposing counsel objects: withdraw the question (and pick another) or
+    // press on. The witness answers a pressed question unless the ground was
+    // privilege, in which case the instruction stands.
+    function resolveObjection(session, action) {
+      if (!session.pending) throw new Error('No objection is pending.');
+      const file = depositionFile(session.id);
+      const topic = file.take.topics[session.turn];
+      const option = topic.options[session.pending.optionIndex];
+      const entries = [];
+      if (action === 'withdraw') {
+        entries.push({ who: 'you', text: 'Withdrawn. Let me rephrase.' });
+        entries.push({ who: 'note', text: option.why });
+        const remaining = topic.options.filter((_, index) => !session.used.includes(index));
+        const next = { ...session, pending: null, tally: { ...session.tally, withdrawn: session.tally.withdrawn + 1 }, transcript: [...session.transcript, ...entries] };
+        if (!remaining.length) return advanceTopic(next, entries, file);
+        return { session: next, entries };
+      }
+      if (action !== 'proceed') throw new Error(`Unknown resolution: ${action}`);
+      if (session.pending.flaw === 'privilege') {
+        entries.push({ who: 'you', text: 'Please answer the question.' });
+        entries.push({ who: 'defender', text: 'The instruction stands. Move on, counsel.' });
+        entries.push({ who: 'note', text: option.why });
+        return advanceTopic({ ...session, pending: null, tally: { ...session.tally, refused: session.tally.refused + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+      }
+      entries.push({ who: 'you', text: 'The witness may answer.' });
+      entries.push({ who: 'witness', text: option.answer });
+      entries.push({ who: 'note', text: `The answer is on the record, subject to the objection. ${option.why}` });
+      return advanceTopic({ ...session, pending: null, tally: { ...session.tally, pressed: session.tally.pressed + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+    }
+
+    function advanceTopic(session, entries, file) {
+      const turn = session.turn + 1;
+      return { session: { ...session, turn, used: [], done: turn >= file.take.topics.length }, entries };
+    }
+
+    function depositionSummary(session) {
+      const { tally, mode } = session;
+      const file = depositionFile(session.id);
+      if (mode === 'defend') {
+        const total = file.defend.turns.length;
+        const flawed = file.defend.turns.filter((turn) => turn.flaw).length;
+        const lines = [
+          `${tally.correct} of ${flawed} objectionable questions caught.`,
+          `${tally.missed} missed, ${tally.wrong} objections made without a good ground.`,
+          `${tally.clean} proper questions let through cleanly out of ${total - flawed}.`,
+        ];
+        const verdict = tally.correct === flawed && tally.wrong === 0 ? 'A clean defence of the witness.'
+          : tally.correct >= Math.ceil(flawed / 2) ? 'A fair defence. Watch for the ones that got by.'
+            : 'The record is full of waived objections. Read the notes and try again.';
+        return { lines, verdict };
+      }
+      const total = file.take.topics.length;
+      const lines = [
+        `${tally.clean} of ${total} topics covered with a clean question.`,
+        `${tally.drawn} objections drawn: ${tally.withdrawn} withdrawn, ${tally.pressed} pressed, ${tally.refused} refused on privilege.`,
+      ];
+      const verdict = tally.drawn === 0 ? 'Every question was usable. Opposing counsel never stood up.'
+        : tally.clean === total ? 'You covered the file. Fewer objections next time makes a cleaner transcript.'
+          : 'Some topics never got a usable answer. Ask one plain question at a time.';
+      return { lines, verdict };
+    }
+    Object.assign(exports, { DEPOSITION_MODES, depositionFile, startDeposition, currentQuestion, defendTurn, takeTurn, resolveObjection, depositionSummary });
   },
   "js/data/rules.js": (exports, require) => {
     // Generated from the local Ethics Agents authoring corpus and the verbatim extracts under content/references.

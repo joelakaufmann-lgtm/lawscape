@@ -48,7 +48,7 @@ const THEMES = {
     chords: [[45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59], [40, 47, 52, 56]],
     lead: [0, 0, 69, 0, 0, 0, 72, 0, 0, 0, 69, 0, 65, 0, 0, 0, 0, 0, 67, 0, 0, 0, 71, 0, 0, 0, 68, 0, 64, 0, 0, 0],
   },
-  // The Sidebar: after-hours swing with a walking bass.
+  // Shannon’s: after-hours swing with a walking bass.
   sidebar: {
     bpm: 112, swing: 0.3, pad: 'triangle', leadWave: 'triangle', drums: 'swing', walk: true,
     chords: [[50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59], [45, 49, 52, 55]],
@@ -65,7 +65,7 @@ const THEMES = {
 const ZONE_THEMES = {
   office: 'office', conference_room: 'office',
   corner_office: 'partner', linda_office: 'partner',
-  associates: 'associates', street: 'street', courtroom: 'courtroom', sidebar: 'sidebar',
+  associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
   apartment: 'apartment', lobby: 'apartment', hallway: 'apartment',
 };
 

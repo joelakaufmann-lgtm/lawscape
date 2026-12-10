@@ -8,7 +8,7 @@
 //   t      — time in seconds, for subtle animation (water, glows)
 
 import { PAL, shade, litGradient } from '../engine/palette.js';
-import { drawSleepingJudge } from '../entities/robots.js';
+import { drawSleepingJudge, drawJudgeChair } from '../entities/robots.js';
 import { BUILDINGS } from './buildings.js';
 
 // Screen offset of a point (u, v) tiles away from the anchor tile center.
@@ -51,6 +51,22 @@ function quad(ctx, x1, y1, x2, y2, x3, y3, x4, y4) {
   ctx.beginPath();
   ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
   ctx.closePath(); ctx.fill();
+}
+
+// A flat-topped slab over any four-point footprint (tile units, listed
+// back-left, back-right, front-right, front-left). Draws the front face, the
+// right end and the top: the angled wings of the justices' bench use it.
+function slab(ctx,ox,oy,pts,z,lift,color) {
+  const P=pts.map(([u,v])=>p(ox,oy,u,v)), top=z+lift;
+  ctx.fillStyle=shade(color,-.1);  quad(ctx,P[3].x,P[3].y-top,P[2].x,P[2].y-top,P[2].x,P[2].y-lift,P[3].x,P[3].y-lift);
+  ctx.fillStyle=shade(color,-.22); quad(ctx,P[2].x,P[2].y-top,P[1].x,P[1].y-top,P[1].x,P[1].y-lift,P[2].x,P[2].y-lift);
+  ctx.fillStyle=shade(color,.08);  quad(ctx,P[0].x,P[0].y-top,P[1].x,P[1].y-top,P[2].x,P[2].y-top,P[3].x,P[3].y-top);
+}
+// A detail plane along any edge from tile point `a` to `b`: x runs along the
+// edge at 32 units per tile, y is vertical. `draw` receives the edge length.
+function edgeFace(ctx,ox,oy,a,b,lift,draw) {
+  const A=p(ox,oy,a[0],a[1]),B=p(ox,oy,b[0],b[1]),L=Math.hypot(b[0]-a[0],b[1]-a[1])*32;
+  ctx.save();ctx.transform((B.x-A.x)/L,(B.y-A.y)/L,0,1,A.x,A.y-lift);draw(L);ctx.restore();
 }
 
 function ball(ctx, x, y, r, color) {
@@ -212,18 +228,59 @@ function workstation(ctx,ox,oy,prop={},executive=false) {
     });
   }
   const monitors=typeof prop.monitors==='function'?prop.monitors():1;
-  for(let i=0;i<monitors;i++)monitor(ctx,ox,oy,.25+i*.88,-.16,lift+4,prop.screen==='n');
-  surface(ctx,ox,oy,.28,.32,lift+5,()=>{
+  const keyboard=(u,v)=>surface(ctx,ox,oy,u,v,lift+5,()=>{
     roundRect(ctx,-2,0,26,9,1,'#35494b');
     for(let y=1;y<7;y+=2)for(let x=0;x<22;x+=3){ctx.fillStyle='#b7c1b8';ctx.fillRect(x,y,2,1.2);}
     roundRect(ctx,7,7,10,1,0,'#a5b4b1');roundRect(ctx,28,1,5,8,2,'#b1bab4');stroke(ctx,[[30.5,1],[30.5,4]],'#5e7576',.5);
   });
-  papers(ctx,ox,oy,-.25,.17,lift+5);
-  const c=p(ox,oy,w-.95,.07);
-  ctx.fillStyle='#eae3cf';ctx.beginPath();ctx.ellipse(c.x,c.y-42,4,2,0,0,Math.PI*2);ctx.fill();ctx.fillRect(c.x-4,c.y-42,8,7);
-  ctx.strokeStyle='#eae3cf';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(c.x+4,c.y-38,2.4,-1.6,1.6);ctx.stroke();
-  if(executive){ papers(ctx,ox,oy,1.55,.12,lift+5);face(ctx,ox,oy,.8,.39,lift+4,()=>{roundRect(ctx,0,-4,26,5,1,'#b69b58');ctx.fillStyle='#423d32';ctx.font='4px Verdana';ctx.fillText('PARTNER',3,0);}); }
+  const mug=(u,v)=>{
+    const c=p(ox,oy,u,v);
+    ctx.fillStyle='#eae3cf';ctx.beginPath();ctx.ellipse(c.x,c.y-42,4,2,0,0,Math.PI*2);ctx.fill();ctx.fillRect(c.x-4,c.y-42,8,7);
+    ctx.strokeStyle='#eae3cf';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(c.x+4,c.y-38,2.4,-1.6,1.6);ctx.stroke();
+  };
+  if(prop.screen==='n'){
+    // The partner sits on the far (north) side, so everything they touch sits
+    // along that edge: keyboard and mouse in front of the chair, a legal pad
+    // and a file to either hand, the mug within reach. The monitor stands
+    // nearer the visitors with its back to the camera; the keyboard shows
+    // beneath the floating panel.
+    keyboard(.72,-.3);
+    legalpad(ctx,ox,oy,-.1,-.3,lift+5);
+    papers(ctx,ox,oy,w-1.05,-.3,lift+5);
+    mug(w-.7,.3);
+    for(let i=0;i<monitors;i++)monitor(ctx,ox,oy,.85+i*.88,.14,lift+4,true);
+  } else {
+    for(let i=0;i<monitors;i++)monitor(ctx,ox,oy,.25+i*.88,-.16,lift+4);
+    keyboard(.28,.32);
+    papers(ctx,ox,oy,-.25,.17,lift+5);
+    mug(w-.95,.07);
+    if(executive) papers(ctx,ox,oy,1.55,.12,lift+5);
+  }
+  if(executive) face(ctx,ox,oy,.8,.39,lift+4,()=>{roundRect(ctx,0,-4,26,5,1,'#b69b58');ctx.fillStyle='#423d32';ctx.font='4px Verdana';ctx.fillText('PARTNER',3,0);});
   if(prop.phone?.()) surface(ctx,ox,oy,1.06,.35,lift+5,()=>{roundRect(ctx,0,0,7,12,1.5,'#1d2931');roundRect(ctx,.8,1,5.4,9,1,'#6fa7a9');ctx.fillStyle='#d8e5db';ctx.fillRect(2,3,3,1);ctx.fillRect(2,5,3,1);});
+}
+// A yellow legal pad with a few lines of handwriting and a pen laid across it.
+function legalpad(ctx,ox,oy,u,v,lift) {
+  surface(ctx,ox,oy,u,v,lift,()=>{
+    roundRect(ctx,.6,.6,14,19,1,'#b8a45a');
+    roundRect(ctx,-.6,-1.4,14,19,1,'#f2df7c');
+    ctx.fillStyle='#b4913a';ctx.fillRect(-.6,-1.4,14,2.2);
+    for(let y=3;y<16.5;y+=2.6)stroke(ctx,[[.2,y],[12.6,y]],'#93a9cb',.5);
+    stroke(ctx,[[2.4,1.4],[2.4,17]],'#d47070',.6);
+    for(let y=4.2;y<11;y+=2.6)stroke(ctx,[[3.6,y],[4.4+((y*7)%5)+4,y]],'#3b4a78',.7);
+    stroke(ctx,[[3.5,15.5],[14.5,6.5]],'#1d2a44',1.7);stroke(ctx,[[3.5,15.5],[5.3,14]],'#cfc6a8',1.7);
+  });
+}
+
+// An upholstered client chair `du` tiles along the row; `n` turns it to face
+// the back wall.
+function clientChairAt(ctx,ox,oy,du,n) {
+  for(const u of [-.25,.22])for(const v of [-.22,.24])box(ctx,ox,oy,du+u,v,.09,.09,16,'#503e31');
+  box(ctx,ox,oy,du-.3,-.28,.65,.65,7,'#6f4146',16);
+  box(ctx,ox,oy,du-.3,n?.21:-.33,.65,.12,28,'#63383f',21);
+  if(n) face(ctx,ox,oy,du-.25,.33,21,()=>{roundRect(ctx,0,-25,17,21,3,shade('#63383f',-.08));stroke(ctx,[[2,-14],[15,-14]],'#ae818133',.5);});
+  else face(ctx,ox,oy,du-.25,-.2,21,()=>{roundRect(ctx,0,-25,17,21,3,'#81565a');ctx.strokeStyle='#ae818166';ctx.lineWidth=.5;ctx.strokeRect(2,-23,13,17);});
+  for(const u of [-.34,.3])box(ctx,ox,oy,du+u,-.05,.09,.42,3,'#8b6647',28);
 }
 
 // Bed art shared by the single bed and the queen. `depth` is the footprint depth
@@ -317,7 +374,7 @@ export const PROPS = {
         for(const x of [18,62,96])stroke(ctx,[[x,-74],[x+14,-32]],'#ffffff18',3);
         // sign
         roundRect(ctx,28,-73,65,10,1,'#192e29');ctx.strokeStyle='#c1a46c';ctx.lineWidth=.8;ctx.strokeRect(28.5,-72.5,64,9);
-        ctx.fillStyle='#e4ce98';ctx.font='bold 6.6px Georgia';ctx.textAlign='center';ctx.fillText('THE SIDEBAR',60.5,-66);ctx.textAlign='left';
+        ctx.fillStyle='#e4ce98';ctx.font='bold 6.6px Georgia';ctx.textAlign='center';ctx.fillText('SHANNON’S',60.5,-66);ctx.textAlign='left';
         // shelves with bottles
         const colors=['#79854b','#8d6251','#b48b43','#3d5a73','#a4472f','#d9c8a0'];
         for(const [base,seed] of [[-50,0],[-35,3]]){
@@ -504,69 +561,6 @@ export const PROPS = {
       ctx.fillStyle = '#d9b656'; ctx.fillRect(top.x - 0.7, top.y - 9, 1.4, 9); ctx.beginPath(); ctx.arc(top.x, top.y - 10, 2, 0, Math.PI * 2); ctx.fill();
     },
   },
-  // Building facades framing the square. Doorway gap is drawn dark; the
-  // actual portal is the glowing tile in front (renderer draws that).
-  facade: {
-    w: 4, h: 1, solid: true, noShadow: true,
-    draw(ctx, ox, oy, prop) {
-      const styles = {
-        office: { wall: PAL.wood, trim: PAL.navy, sign: 'LAW OFFICE' },
-        court: { wall: PAL.marble, trim: PAL.navy, sign: 'COURTHOUSE' },
-        library: { wall: PAL.archiveGreen, trim: PAL.brass, sign: 'LAW LIBRARY' },
-        apartment: { wall: PAL.burgundy, trim: PAL.parchment, sign: 'APARTMENTS' },
-        sidebar: { wall: '#3a2f2a', trim: PAL.brass, sign: 'THE SIDEBAR' },
-      };
-      const s = styles[prop.style] || styles.office;
-      box(ctx, ox, oy, -0.5, -0.5, 4, 1, 74, s.wall);
-      // Upper-floor windows, lit, on the street-facing wall.
-      face(ctx, ox, oy, -0.5, 0.5, 0, () => {
-        for (let i = 0; i < 4; i++) { if (prop.style === 'court' && (i === 0 || i === 3)) continue; ctx.fillStyle = '#e9d58a'; ctx.fillRect(8 + i * 30, -66, 12, 10); ctx.fillStyle = '#00000033'; ctx.fillRect(8 + i * 30, -61, 12, 1); ctx.fillRect(13.5 + i * 30, -66, 1, 10); }
-      });
-      // doorway (dark opening) on the south-west face, centered
-      const d1 = p(ox, oy, 1.4, 0.5), d2 = p(ox, oy, 2.6, 0.5);
-      ctx.fillStyle = shade(PAL.ink, -0.05);
-      quad(ctx, d1.x, d1.y - 46, d2.x, d2.y - 46, d2.x, d2.y, d1.x, d1.y);
-      // sign band
-      const m = p(ox, oy, 2, 0.5);
-      ctx.fillStyle = s.trim;
-      ctx.fillRect(m.x - 52, m.y - 70, 104, 15);
-      ctx.fillStyle = prop.style === 'apartment' ? PAL.ink : PAL.parchment;
-      ctx.font = 'bold 10px Georgia';
-      ctx.textAlign = 'center';
-      ctx.fillText(s.sign, m.x, m.y - 59);
-      // courthouse columns
-      if (prop.style === 'court') {
-        for (const u of [0.6, 3.4]) {
-          box(ctx, ox, oy, u - 0.14, 0.42, 0.28, 0.22, 70, PAL.marble);
-        }
-        const t1 = p(ox, oy, 0.2, 0.5), t2 = p(ox, oy, 3.8, 0.5);
-        ctx.fillStyle = shade(PAL.marble, -0.06);
-        ctx.beginPath();
-        ctx.moveTo(t1.x, t1.y - 74); ctx.lineTo(t2.x, t2.y - 74);
-        ctx.lineTo((t1.x + t2.x) / 2, t1.y - 96);
-        ctx.closePath(); ctx.fill();
-      }
-    },
-  },
-  scales: {
-    w: 1, h: 1, solid: true,
-    draw(ctx, ox, oy) {
-      box(ctx, ox, oy, -0.25, -0.25, 0.5, 0.5, 8, PAL.marble);
-      box(ctx, ox, oy, -0.08, -0.08, 0.16, 0.16, 46, PAL.marbleDark);
-      const c = p(ox, oy, 0, 0);
-      ctx.strokeStyle = PAL.brass; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(c.x - 16, c.y - 52); ctx.lineTo(c.x + 16, c.y - 52);
-      ctx.moveTo(c.x - 16, c.y - 52); ctx.lineTo(c.x - 16, c.y - 44);
-      ctx.moveTo(c.x + 16, c.y - 52); ctx.lineTo(c.x + 16, c.y - 44);
-      ctx.stroke();
-      ctx.fillStyle = PAL.brass;
-      ctx.beginPath(); ctx.ellipse(c.x - 16, c.y - 43, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(c.x + 16, c.y - 43, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-      ball(ctx, c.x, c.y - 55, 3, PAL.brassLight);
-    },
-  },
-
   // ---- Law Office ----------------------------------------------------------
   // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
   filecabinet: {
@@ -892,15 +886,12 @@ export const PROPS = {
   },
   clientchair: {
     w:1,h:1,solid:true,
-    draw(ctx,ox,oy,prop) {
-      const n=prop?.facing==='n';
-      for(const u of [-.25,.22])for(const v of [-.22,.24])box(ctx,ox,oy,u,v,.09,.09,16,'#503e31');
-      box(ctx,ox,oy,-.3,-.28,.65,.65,7,'#6f4146',16);
-      box(ctx,ox,oy,-.3,n?.21:-.33,.65,.12,28,'#63383f',21);
-      if(n) face(ctx,ox,oy,-.25,.33,21,()=>{roundRect(ctx,0,-25,17,21,3,shade('#63383f',-.08));stroke(ctx,[[2,-14],[15,-14]],'#ae818133',.5);});
-      else face(ctx,ox,oy,-.25,-.2,21,()=>{roundRect(ctx,0,-25,17,21,3,'#81565a');ctx.strokeStyle='#ae818166';ctx.lineWidth=.5;ctx.strokeRect(2,-23,13,17);});
-      for(const u of [-.34,.3])box(ctx,ox,oy,u,-.05,.09,.42,3,'#8b6647',28);
-    },
+    draw(ctx,ox,oy,prop) { clientChairAt(ctx,ox,oy,0,prop?.facing==='n'); },
+  },
+  // Three client chairs side by side: the courtroom's bar section.
+  chairrow: {
+    w:3,h:1,solid:true,
+    draw(ctx,ox,oy,prop) { for(let i=0;i<3;i++) clientChairAt(ctx,ox,oy,i,prop?.facing==='n'); },
   },
   // `broken:()=>bool` draws Liz's pre-upgrade chair: a missing caster, a sagging
   // seat and a backrest that leans and is held together with tape.
@@ -1034,7 +1025,7 @@ export const PROPS = {
       face(ctx, ox, oy, -.32, -.45, 0, () => {
         roundRect(ctx, 1.5, -68, 49.8, 30, 1, '#0c1824');
         bands(ctx, 1.5, -68, 49.8, 30, '#1f4766', -.07);
-        ctx.fillStyle = PAL.parchment; ctx.font = 'bold 3.8px Verdana'; ctx.fillText('CASE STRATEGY', 4, -63);
+        ctx.fillStyle = PAL.parchment; ctx.font = 'bold 3.8px Verdana'; ctx.fillText('DEPOSITION PREP', 4, -63);
         const bars = [10, 15, 12, 19, 23];
         bars.forEach((h, i) => { ctx.fillStyle = i === 4 ? PAL.brassLight : '#6ea9c8'; ctx.fillRect(5 + i * 5, -41 - h * (.9 + Math.sin(t + i) * .02), 3.2, h * (.9 + Math.sin(t + i) * .02)); });
         stroke(ctx, [[5,-41],[30,-41]], '#9fc3d6', .5);
@@ -1060,21 +1051,6 @@ export const PROPS = {
   },
 
   // ---- Courthouse ----------------------------------------------------------
-  judgebench: {
-    w:3,h:1,solid:true,
-    draw(ctx,ox,oy,prop,t) {
-      // Raised dais, dedicated chair and sleeping judge behind the woodwork.
-      box(ctx,ox,oy,-.52,-.5,3.04,1,7,'#8b7559');
-      const c=p(ox,oy,1,-.2);drawSleepingJudge(ctx,c.x,c.y-5,t,!!prop.awake);
-      box(ctx,ox,oy,-.45,-.2,2.9,.65,43,'#765039',7);
-      face(ctx,ox,oy,-.45,.45,7,()=>{
-        for(const x of [4,34,64]){ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(x,-37,23,31);ctx.strokeStyle='#4d3429';ctx.strokeRect(x+2,-35,19,27);}
-      });
-      box(ctx,ox,oy,-.51,-.26,3.02,.78,4,'#99724d',50);
-      const g=p(ox,oy,1.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-55,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-58],[g.x+7,g.y-65]],'#654631',2);roundRect(ctx,g.x+3,g.y-69,9,5,1,'#5e3e28');
-      face(ctx,ox,oy,.2,.45,54,()=>{roundRect(ctx,0,-1,50,9,1,prop.awake?'#1f3f33':'#202f36');ctx.fillStyle=prop.awake?'#bfe8c6':'#d4c392';ctx.font='4.4px Verdana';ctx.fillText(prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',2,5);});
-    },
-  },
   witnessstand: {
     w:1,h:1,solid:true,
     draw(ctx,ox,oy) {
@@ -1095,6 +1071,197 @@ export const PROPS = {
   clerkcounter: {
     w:2,h:1,solid:true,
     draw(ctx,ox,oy){workstation(ctx,ox,oy);},
+  },
+  // ---- Supreme Court --------------------------------------------------------
+  // The justices' bench: a carpeted dais, nine high-backed chairs, a straight
+  // centre section and two wings angled toward the room (as the real bench
+  // has been since 1972). The robot judge holds the centre seat; `prop.seats`
+  // (nine names, nameplates on the front) is ready for future AI justices.
+  scotusbench: {
+    w:9,h:2,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      const WOOD='#6b4a36', TOP='#8a6447', lift=12;
+      box(ctx,ox,oy,-.52,-.5,9.04,2,6,'#7a3b3b');
+      box(ctx,ox,oy,-.52,-.5,9.04,1.5,6,'#8a4444',6);
+      const seatV=(u)=>u<3?-.05+(3-u)*.11:u>5?-.05+(u-5)*.11:-.05;
+      for(const u of [4,3,5,2,6,1,7,0,8]){
+        const c=p(ox,oy,u,seatV(u)-.25);
+        if(u===4)drawSleepingJudge(ctx,c.x,c.y-lift+2,t,!!prop.awake);else drawJudgeChair(ctx,c.x,c.y-lift+2);
+      }
+      const leftWing=[[-.5,.03],[2.95,-.3],[2.95,.45],[-.5,.78]], rightWing=[[6.05,-.3],[8.5,.03],[8.5,.78],[6.05,.45]];
+      box(ctx,ox,oy,2.95,-.3,3.1,.75,40,WOOD,lift);
+      slab(ctx,ox,oy,leftWing,40,lift,WOOD);
+      slab(ctx,ox,oy,rightWing,40,lift,WOOD);
+      box(ctx,ox,oy,2.9,-.36,3.2,.86,4,TOP,lift+40);
+      slab(ctx,ox,oy,[[-.56,-.03],[2.9,-.36],[2.9,.5],[-.56,.84]],4,lift+40,TOP);
+      slab(ctx,ox,oy,[[6.1,-.36],[8.56,-.03],[8.56,.84],[6.1,.5]],4,lift+40,TOP);
+      // Panelling and nameplates along the three front faces.
+      const seats=Array.isArray(prop.seats)&&prop.seats.length===9?prop.seats:['','','','','C.J.','','','',''];
+      const panels=(L,n,names)=>{
+        const w=L/n;
+        for(let i=0;i<n;i++){
+          ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(i*w+4,-36,w-8,27);ctx.strokeStyle='#4d3429';ctx.strokeRect(i*w+6,-34,w-12,23);
+          const name=(names[i]?.name??names[i]??'').toString();
+          if(name){roundRect(ctx,i*w+w/2-11,-9.5,22,4.5,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.6px Verdana';ctx.textAlign='center';ctx.fillText(name.slice(0,14).toUpperCase(),i*w+w/2,-6.3);ctx.textAlign='left';}
+        }
+      };
+      edgeFace(ctx,ox,oy,leftWing[3],leftWing[2],lift,(L)=>panels(L,3,seats.slice(0,3)));
+      face(ctx,ox,oy,2.95,.45,lift,()=>panels(3.1*32,3,seats.slice(3,6)));
+      edgeFace(ctx,ox,oy,rightWing[3],rightWing[2],lift,(L)=>panels(L,3,seats.slice(6,9)));
+      // Gavel and the status plate on the centre section.
+      const g=p(ox,oy,4.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-lift-47,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-lift-50],[g.x+7,g.y-lift-57]],'#654631',2);roundRect(ctx,g.x+3,g.y-lift-61,9,5,1,'#5e3e28');
+      face(ctx,ox,oy,3.72,.46,lift+42,()=>{roundRect(ctx,0,-1,50,9,1,prop.awake?'#1f3f33':'#202f36');ctx.fillStyle=prop.awake?'#bfe8c6':'#d4c392';ctx.font='4.4px Verdana';ctx.fillText(prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',2,5);});
+    },
+  },
+  // The arguing lawyer's lectern, with the Marshal's white and red timing lights.
+  lectern: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      box(ctx,ox,oy,-.22,-.18,.44,.36,4,'#5a3f2e');
+      box(ctx,ox,oy,-.14,-.12,.28,.24,30,'#6d4b36',4);
+      box(ctx,ox,oy,-.26,-.3,.52,.52,5,'#7a5640',34);
+      papers(ctx,ox,oy,-.14,-.18,40);
+      const c=p(ox,oy,.1,-.1);stroke(ctx,[[c.x,c.y-39],[c.x,c.y-54],[c.x-4,c.y-58]],'#34413f',1.2);roundRect(ctx,c.x-6,c.y-59,5,2,1,'#1b292c');
+      const phase=Math.floor(t/5)%3;
+      face(ctx,ox,oy,-.14,.12,4,()=>{roundRect(ctx,1,-24,7,5,.8,'#2b2420');ctx.fillStyle=phase===1?'#fff6d0':'#5a5752';ctx.fillRect(2,-23,2.2,3);ctx.fillStyle=phase===2?'#ff5a4a':'#5a3a38';ctx.fillRect(5,-23,2.2,3);});
+    },
+  },
+  // A pew turned along the side walls: press on the left (`facing:'e'`, the
+  // default), the justices' guests on the right (`facing:'w'`).
+  pressbench: {
+    w:1,h:2,solid:true,
+    draw(ctx,ox,oy,prop) {
+      const e=prop?.facing!=='w';
+      for(const v of [-.3,1.2])box(ctx,ox,oy,-.25,v,.5,.12,17,'#594531');
+      box(ctx,ox,oy,-.24,-.4,.62,1.85,5,'#94704a',17);
+      for(const z of [24,34])box(ctx,ox,oy,e?-.29:.26,-.4,.12,1.85,8,'#a07b52',z);
+      for(const v of [-.39,1.34])box(ctx,ox,oy,e?-.3:.24,v,.15,.1,43,'#6b4c34');
+    },
+  },
+  // One tile of brass rail; neighbours join into the bar that divides the
+  // public gallery from the well of the court.
+  brassrail: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy) {
+      box(ctx,ox,oy,-.5,-.02,1,.04,1.6,'#6b5a2f',12);
+      box(ctx,ox,oy,-.5,-.02,1,.04,2.2,PAL.brass,22);
+      box(ctx,ox,oy,-.06,-.06,.12,.12,3,'#6b5a2f');
+      box(ctx,ox,oy,-.035,-.035,.07,.07,24,PAL.brass,3);
+      const c=p(ox,oy,0,0);ball(ctx,c.x,c.y-29,2.4,PAL.brassLight);
+    },
+  },
+  // A fluted Siena-marble column with a plinth and capital, taller than the walls.
+  marblecolumn: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy) {
+      box(ctx,ox,oy,-.3,-.3,.6,.6,5,'#d9d2c4');
+      box(ctx,ox,oy,-.24,-.24,.48,.48,4,'#e2dccf',5);
+      box(ctx,ox,oy,-.18,-.18,.36,.36,104,'#e8e2d4',9);
+      face(ctx,ox,oy,-.18,.18,9,()=>{for(let x=1.5;x<11;x+=2.3)stroke(ctx,[[x,-102],[x,-2]],'rgba(70,60,50,.18)',.8);});
+      faceU(ctx,ox,oy,.18,.18,9,()=>{for(let x=1.5;x<11;x+=2.3)stroke(ctx,[[x,-102],[x,-2]],'rgba(70,60,50,.26)',.8);});
+      box(ctx,ox,oy,-.26,-.26,.52,.52,4,'#e6e0d3',113);
+      box(ctx,ox,oy,-.3,-.3,.6,.6,4,'#ece7db',117);
+      const c=p(ox,oy,0,0);for(const dx of [-10,10])ball(ctx,c.x+dx,c.y-116,2,'#e4ddcc');
+    },
+  },
+  // Red velvet drapes on the back wall behind the bench (y=0 wall plane).
+  drape: {
+    w:2,h:1,solid:false,noShadow:true,
+    draw(ctx,ox,oy) {
+      face(ctx,ox,oy,-.5,.5,0,()=>{
+        bands(ctx,0,-74,64,72,'#7a1f24',-.25,8);
+        for(let x=4;x<64;x+=8){ctx.fillStyle='rgba(0,0,0,.22)';ctx.fillRect(x,-72,2.4,70);ctx.fillStyle='rgba(255,255,255,.07)';ctx.fillRect(x+4,-72,1.6,70);}
+        roundRect(ctx,-1,-77,66,7,1,'#8d6b2a');ctx.fillStyle='#d9b656';for(let x=2;x<64;x+=6)ctx.fillRect(x,-71.5,3,1.5);
+      });
+    },
+  },
+  // A flag on a pole: tall and flying on the street (`outdoor:true`), hanging
+  // beside the bench indoors.
+  flag: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      const out=!!prop?.outdoor, tall=out?150:82;
+      box(ctx,ox,oy,-.2,-.2,.4,.4,4,'#8d8577');
+      box(ctx,ox,oy,-.035,-.035,.07,.07,tall,'#d8d2c4',4);
+      const c=p(ox,oy,0,0), top=c.y-tall-4;ball(ctx,c.x,top-3,2.6,PAL.brassLight);
+      const wave=Math.sin(t*2+ox*.01)*2, W=out?26:18, H=out?16:30;
+      ctx.save();ctx.translate(c.x+1,top+2);
+      ctx.beginPath();
+      if(out){ctx.moveTo(0,0);ctx.quadraticCurveTo(W*.5,wave,W,wave*.4);ctx.lineTo(W,H+wave*.4);ctx.quadraticCurveTo(W*.5,H+wave,0,H);}
+      else{ctx.moveTo(0,0);ctx.lineTo(W,0);ctx.lineTo(W+wave*.3,H);ctx.quadraticCurveTo(W/2,H+3,wave*.3,H);}
+      ctx.closePath();ctx.save();ctx.clip();
+      for(let i=0;i<13;i++){ctx.fillStyle=i%2?'#f1ede2':'#b3202c';if(out)ctx.fillRect(0,i*H/13,W+4,H/13+.5);else ctx.fillRect(i*W/13,0,W/13+.5,H+4);}
+      ctx.fillStyle='#27355e';if(out)ctx.fillRect(0,0,W*.4,H*7/13);else ctx.fillRect(0,0,W*7/13,H*.4);
+      ctx.fillStyle='#fff';for(let r=0;r<3;r++)for(let i=0;i<4;i++)ctx.fillRect(1+i*2.2+(r%2)*1.1,1.2+r*(out?2.4:3),.8,.8);
+      ctx.restore();
+      ctx.strokeStyle='#d9b656';ctx.lineWidth=.8;ctx.beginPath();if(out){ctx.moveTo(W,wave*.4);ctx.lineTo(W,H+wave*.4);}else{ctx.moveTo(W,0);ctx.lineTo(W+wave*.3,H);}ctx.stroke();
+      ctx.restore();
+    },
+  },
+  // A marble bust on a pedestal with a brass name plate (`short`).
+  bust: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop) {
+      box(ctx,ox,oy,-.26,-.26,.52,.52,4,'#cfc8b8');
+      box(ctx,ox,oy,-.2,-.2,.4,.4,40,'#e2dccd',4);
+      box(ctx,ox,oy,-.24,-.24,.48,.48,3,'#eae4d6',44);
+      const c=p(ox,oy,0,0), y=c.y-48;
+      ctx.fillStyle='#ece6d8';ctx.beginPath();ctx.moveTo(c.x-9,y);ctx.quadraticCurveTo(c.x-9,y-9,c.x-3,y-10);ctx.lineTo(c.x+3,y-10);ctx.quadraticCurveTo(c.x+9,y-9,c.x+9,y);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#e0d9c9';ctx.fillRect(c.x-2.2,y-14,4.4,5);
+      ball(ctx,c.x,y-18,4.6,'#ece6d8');
+      ctx.fillStyle='#d8d1c1';ctx.beginPath();ctx.arc(c.x,y-19.5,4.6,Math.PI*1.05,Math.PI*1.95);ctx.fill();
+      face(ctx,ox,oy,-.2,.2,4,()=>{roundRect(ctx,.8,-16,11.2,4.2,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.3px Verdana';ctx.textAlign='center';ctx.fillText((prop?.short||'').slice(0,9),6.4,-13);ctx.textAlign='left';});
+    },
+  },
+  // A museum plaque on a short brass post: a section letter and a short title.
+  plaque: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop) {
+      box(ctx,ox,oy,-.14,-.1,.28,.2,3,'#6e5a2c');
+      box(ctx,ox,oy,-.025,-.025,.05,.05,24,'#8c7a44',3);
+      const c=p(ox,oy,0,0);
+      ctx.save();ctx.translate(c.x,c.y-30);ctx.transform(1,.18,-.35,.9,0,0);
+      roundRect(ctx,-13,-9,26,16,1.5,'#4d3f22');roundRect(ctx,-12,-8,24,14,1,'#b8912f');
+      ctx.fillStyle='#2b2418';ctx.textAlign='center';
+      if(prop?.section){ctx.font='bold 5px Georgia';ctx.fillText(prop.section,0,-1);ctx.font='2.1px Verdana';ctx.fillText((prop.short||prop.title||'').slice(0,18).toUpperCase(),0,4);}
+      else{ctx.font='2.3px Verdana';ctx.fillText((prop?.short||prop?.title||'').slice(0,16).toUpperCase(),0,1.5);}
+      ctx.textAlign='left';ctx.restore();
+    },
+  },
+  // The bronze doors into the courtroom, set in the Great Hall's back wall.
+  bronzedoors: {
+    w:2,h:1,solid:false,noShadow:true,
+    draw(ctx,ox,oy) {
+      face(ctx,ox,oy,-.5,.5,0,()=>{
+        roundRect(ctx,2,-77,60,77,1,'#b9a98a');
+        ctx.fillStyle='#3a2a16';ctx.fillRect(7,-72,50,72);
+        for(const x of [9,33]){
+          bands(ctx,x,-70,22,70,'#7a5a2c',-.2,6);
+          for(let r=0;r<4;r++){ctx.strokeStyle='#d9b656';ctx.lineWidth=.6;ctx.strokeRect(x+3,-67+r*16.5,16,13);ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(x+6,-64+r*16.5,10,8);}
+        }
+        ctx.fillStyle='#d9b656';ctx.fillRect(30,-40,1.2,8);ctx.fillRect(32.8,-40,1.2,8);
+        ctx.fillStyle='#2b2418';ctx.font='bold 3px Georgia';ctx.textAlign='center';ctx.fillText('COURTROOM',32,-73.5);ctx.textAlign='left';
+      });
+    },
+  },
+  // Fraser's seated figures flanking the steps: `variant` is 'contemplation'
+  // (a small figure of Justice in hand) or 'authority' (the tablet of laws).
+  statue: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop) {
+      const M='#d8d0bd', auth=prop?.variant==='authority';
+      box(ctx,ox,oy,-.42,-.42,.84,.84,30,shade(M,-.04));
+      box(ctx,ox,oy,-.46,-.46,.92,.92,4,shade(M,.05),30);
+      const c=p(ox,oy,0,0), y=c.y-36;
+      roundRect(ctx,c.x-9,y-36,18,22,2,shade(M,-.12));
+      roundRect(ctx,c.x-7,y-30,14,18,3,M);
+      roundRect(ctx,c.x-9,y-14,18,8,2,shade(M,.04));
+      roundRect(ctx,c.x-9,y-8,5,8,1,shade(M,-.06));roundRect(ctx,c.x+4,y-8,5,8,1,shade(M,-.06));
+      ball(ctx,c.x,y-35,4.2,M);
+      if(auth){roundRect(ctx,c.x+6,y-30,4,14,.6,shade(M,-.1));ctx.fillStyle='#8b7a5a';ctx.font='bold 2.2px Georgia';ctx.fillText('LEX',c.x+6.3,y-22);stroke(ctx,[[c.x-10,y-28],[c.x-10,y-4]],shade(M,-.2),1.4);}
+      else{roundRect(ctx,c.x+5,y-26,3,7,.6,shade(M,-.1));ball(ctx,c.x+6.5,y-27,1.4,M);roundRect(ctx,c.x-10,y-22,5,6,.6,shade(M,-.08));}
+      face(ctx,ox,oy,-.42,.42,0,()=>{roundRect(ctx,3,-20,21,5,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2px Verdana';ctx.textAlign='center';ctx.fillText(auth?'AUTHORITY OF LAW':'CONTEMPLATION',13.5,-16.5);ctx.textAlign='left';});
+    },
   },
 
   // ---- Law Library ----------------------------------------------------------

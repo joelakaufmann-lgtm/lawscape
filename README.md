@@ -12,8 +12,9 @@ and improve your office while protecting your Ethics.
 Free to play. No account, installation or API key required for the solo game.
 The current release is **0.10.0**: a redrawn world with real lighting, zoom, an
 original synthesized score, a rebuilt Juris Avenue (a glass tower for the firm,
-a domed courthouse, an 1887 Tudor apartment block, driverless traffic and a
-park), a zen garden in Linda's office, and, in the online firm, a chat bar,
+the Supreme Court of the United States with its Great Hall and nine-seat
+courtroom, an 1887 Tudor apartment block, driverless traffic and a park), a
+deposition practice preview in the conference room, a zen garden in Linda's office, and, in the online firm, a chat bar,
 named desks, a shared billable-hours board and a personal apartment for every
 attorney. It keeps the six rule shelves, the study-list export and California,
 New York and Canada practice. Prefer a quick look first?
@@ -44,7 +45,7 @@ An invite-only **online firm** runs on Cloudflare at
 [lawscape.joelakaufmann.workers.dev](https://lawscape.joelakaufmann.workers.dev/).
 Invited players sign in with a one-time code emailed by Cloudflare Access, keep
 their attorney on the server, and see each other walk the firm, the street and
-The Sidebar, chat with whoever is in the same room, claim and name open desks,
+Shannon’s, chat with whoever is in the same room, claim and name open desks,
 and work on the shared Associates' Floor. The online firm has no computer in
 the main office: BarMail runs at those desks. Each attorney has an apartment in
 The Tudor (ten units, two to a floor) and can ring a neighbour's bell to visit.
@@ -99,7 +100,7 @@ npm start                     # http://127.0.0.1:8000
 4. Use **Journal → Firm jurisdictions** to choose a question pack. New attorneys
    start on the original dilemmas; each pack opens directly in BarMail and
    **Mixed practice** draws from all six.
-5. Walk out onto Juris Avenue to reach the courthouse, The Sidebar and your
+5. Walk out onto Juris Avenue to reach the Supreme Court, Shannon’s and your
    apartment (or use **Travel** as a shortcut), talk to the partners, and use
    **Journal → Wardrobe** to change your look. Gold buys accessories, jewelry,
    formal wear, upgrades and a pet.
@@ -139,11 +140,11 @@ Full continuing-matter curricula remain planned.
 Wrong ethics answers damage Ethics; reaching zero ends the character run and
 resets its gold, upgrades and drafts. Correct streaks, rest, coffee, the office
 espresso machine and the snack fridge restore Ethics. Arriving at the firm or
-the courthouse impaired costs Ethics too.
+the Supreme Court impaired costs Ethics too.
 
 The fictional apprenticeship awards study gold without Ethics damage. Its
 checklist choices receive authored feedback keyed to your score; your written
-prose is saved for self-comparison, not graded by live AI. Sidebar notes are
+prose is saved for self-comparison, not graded by live AI. Shannon’s notes are
 local to your account or browser.
 
 LawScape is unofficial educational practice, not legal advice or official bar

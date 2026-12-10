@@ -22,8 +22,8 @@ export const SNACK_ETHICS_RESTORE = 8;
 export const SNACK_COOLDOWN_MS = 120_000;
 export const DRUNK_AT_WORK_ETHICS_DAMAGE = 10;
 // Arriving impaired at the firm or the courthouse costs Ethics; home, the
-// street and The Sidebar never do.
-export const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom'];
+// street and Shannon’s never do.
+export const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom', 'great_hall'];
 export const STREAK_GOLD_STEP = 0.1;
 export const STREAK_GOLD_CAP = 1.5;
 export const LAWYER_ASSISTANCE_PHONE = '866-828-0022';

@@ -179,7 +179,7 @@ export function composeStatusLabel(kind, detail = {}, progress = {}) {
     }
     case 'library': return 'At the Rule Library';
     case 'desk': return 'At an open desk';
-    case 'lounge': return 'At The Sidebar bar';
+    case 'lounge': return 'At Shannon’s bar';
     default: {
       const zone = ZONES[detail.zone];
       return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');

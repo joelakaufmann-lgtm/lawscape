@@ -266,7 +266,7 @@ export function openConflictedFile(player) {
 // each round is consumed when a run starts.
 export function arcadeInsertCoin(player) {
   activeRun(player);
-  if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is in The Sidebar.');
+  if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if ((player.arcadeCredits || 0) > 0) throw new Error('You still have credits in the machine.');
   if (player.gold < ARCADE_PLAY_COST) throw new Error(`You need ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds of Briefcase Dash.`);
@@ -277,7 +277,7 @@ export function arcadeInsertCoin(player) {
 
 export function arcadeStartRound(player) {
   activeRun(player);
-  if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is in The Sidebar.');
+  if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
   if ((player.arcadeCredits || 0) <= 0) throw new Error(`Insert ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds.`);
   player.arcadeCredits -= 1;
   return { credits: player.arcadeCredits };
@@ -378,7 +378,7 @@ export function setPracticePack(player, id) {
 
 // Changing rooms. Arriving at the firm or the courthouse while a drink is
 // still slowing you costs Ethics once per drinking episode; home, the street
-// and The Sidebar never charge.
+// and Shannon’s never charge.
 export function setZone(player, zone, ctx) {
   if (!ZONES[zone]) throw new Error('Unknown location.');
   player.zone = zone;

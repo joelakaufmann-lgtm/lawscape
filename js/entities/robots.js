@@ -42,15 +42,65 @@ export function drawRobotButler(ctx,x,y,t) {
   ctx.restore();
 }
 
-// `awake` is true only in the online firm when the Worker has an Anthropic
-// key: the eyes light up, the sway settles and the snores stop.
-export function drawSleepingJudge(ctx,x,y,t,awake=false) {
+// The Tudor's robot security guard: the butler's chassis in a navy uniform,
+// with a peaked cap, a brass badge and a torch that sweeps the floor.
+export function drawRobotGuard(ctx,x,y,t) {
+  ctx.save(); ctx.translate(x,y);
+  oval(ctx,0,2,15,5,'#10191840');
+  for (const side of [-1,1]) {
+    rounded(ctx,side*5-3,-36,6,32,2,'#1b2436');
+    line(ctx,[[side*5,-32],[side*5,-5]],'#4b5a74',.7);
+    rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
+  }
+  polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#1f2d44');
+  rounded(ctx,-10,-41,20,4,1,'#111a26'); rounded(ctx,-1.5,-41,3,4,.6,'#c9a44a');
+  for (let yy=-56;yy<-43;yy+=4.5) oval(ctx,0,yy,.8,.8,'#c9a44a');
+  polygon(ctx,[[-7.5,-56],[-3.5,-56],[-3,-52],[-5.5,-49.5],[-8,-52]],'#d9b656');
+  rounded(ctx,-12,-61,6,2.5,1,'#c9a44a'); rounded(ctx,6,-61,6,2.5,1,'#c9a44a');
+  // Left arm holds the torch; its beam swings slowly across the floor.
+  line(ctx,[[-10,-56],[-14,-44],[-13,-32]],'#273246',5);
+  oval(ctx,-13,-30,2.3,3.4,'#dfe3e8');
+  rounded(ctx,-16,-31,5,9,1.5,'#2b3340'); rounded(ctx,-17,-23,7,3,1,'#3a4454');
+  const sweep=Math.sin(t*.8)*5;
+  ctx.globalAlpha=.32+Math.sin(t*2.2)*.06;
+  polygon(ctx,[[-17,-20],[-10,-20],[-5+sweep,-1],[-25+sweep,-1]],'#fff2b0');
+  ctx.globalAlpha=1;
+  // Right arm across the chest, the hand resting on the belt.
+  line(ctx,[[10,-56],[15,-46],[6,-40]],'#273246',5);
+  oval(ctx,5,-40,3,2.2,'#dfe3e8');
+  rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
+  rounded(ctx,-7,-80,14,16,4,'#99a6b3');
+  rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
+  rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
+  const glow=.65+Math.sin(t*1.3)*.15;
+  ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
+  line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
+  oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
+  // Peaked cap with a badge and a slow amber beacon.
+  rounded(ctx,-8,-86,16,7,2,'#15213a');
+  polygon(ctx,[[-9,-80],[9,-80],[11,-77.5],[-11,-77.5]],'#0f1830');
+  oval(ctx,0,-83,1.8,1.8,'#d9b656');
+  line(ctx,[[0,-86],[0,-88.5]],'#6b7a85',.8);
+  ctx.globalAlpha=Math.sin(t*1.1)>.7?1:.25; oval(ctx,0,-89.5,1.6,1.6,'#ffb347'); ctx.globalAlpha=1;
+  ctx.restore();
+}
+
+// A tall padded judicial chair, seen from the front. The justices' bench is
+// drawn in front of it by the caller; `drawSleepingJudge` seats the robot in one.
+export function drawJudgeChair(ctx,x,y) {
   ctx.save();ctx.translate(x,y);
-  // A tall padded judicial chair; the bench is drawn in front by the caller.
   rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
   rounded(ctx,-13,-87,26,51,5,'#31483f');
   for (const xx of [-9,0,9]) for (const yy of [-80,-68,-56]) oval(ctx,xx,yy,.85,.85,'#a39668');
   line(ctx,[[-18,-49],[-18,-27]],'#8f724c',3);line(ctx,[[18,-49],[18,-27]],'#8f724c',3);
+  ctx.restore();
+}
+
+// `awake` is true only in the online firm when the Worker has an Anthropic
+// key: the eyes light up, the sway settles and the snores stop.
+export function drawSleepingJudge(ctx,x,y,t,awake=false) {
+  drawJudgeChair(ctx,x,y);
+  ctx.save();ctx.translate(x,y);
   polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
   for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
   polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');

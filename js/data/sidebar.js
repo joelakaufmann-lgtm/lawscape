@@ -1,7 +1,7 @@
 // Room/topic IDs are stable attachment points for the room service. Live
 // presence comes from js/online/*; table chat is not part of the pilot, so no
 // chat transport or agent execution exists here.
-export const SIDEBAR_ROOM = { id: 'sidebar', title: 'The Sidebar', mode: 'local-preview', participantLimit: 10 };
+export const SIDEBAR_ROOM = { id: 'sidebar', title: 'Shannon’s', mode: 'local-preview', participantLimit: 10 };
 export const SIDEBAR_TOPICS = [
   { id: 'commons', label: 'The commons', prompt: 'Meet the other attorneys and introduce the work you enjoy practicing.' },
   { id: 'evidence', label: 'Evidence table', prompt: 'Compare how you checked a synthetic file. Mark spoilers and cite the exercise passage.' },

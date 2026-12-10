@@ -1,5 +1,31 @@
 # LawScape changelog
 
+## Unreleased
+
+- **The Supreme Court.** The courthouse on Juris Avenue is now the Supreme
+  Court of the United States: a marble west front with two rows of columns,
+  EQUAL JUSTICE UNDER LAW on the architrave, a sculpted pediment, forty-four
+  steps, flags and the two seated statues. Inside, a new **Great Hall** lined
+  with busts of the sixteen former Chief Justices leads through the bronze
+  doors to a courtroom four times its old size, laid out like the real one:
+  the nine-seat bench under red drapes, the Clerk and the Marshal, the lectern
+  and counsel tables, the press section, the justices' guests, the bar section,
+  the brass rail and the public gallery. Every plaque, bust and statue reads
+  aloud, and Derek now gives a who-sits-where tour. The witness stand stays as
+  a simulation addition and says so. Justice Holmes keeps the centre chair; the
+  other eight seats are ready for future argument simulations.
+- **Deposition practice (preview).** The conference table opens a scripted
+  deposition: defend a witness and object to improper questions, or take the
+  deposition and handle objections from opposing counsel. Answers are typed out
+  as if spoken. No gold, no Ethics, one fictional file; more on the roadmap.
+- **Shannon's.** The Sidebar is renamed Shannon's: the neon sign, the back-bar
+  sign, every panel title and label.
+- **The Tudor lobby** loses its couch and gains S.A.F.E., a robot security
+  guard who wants you to stay safe out there.
+- **Partners' desks.** Jim's and Linda's keyboards, legal pads and mugs now sit
+  on their side of the desk, in front of the monitor. Touching Linda's treadmill
+  earns a look.
+
 ## 0.10.0 — November 11, 2026
 
 - **A better-looking world.** Every surface is lit with gradients instead of

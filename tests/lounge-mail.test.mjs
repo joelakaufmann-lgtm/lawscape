@@ -15,9 +15,9 @@ function storage() {
   return map;
 }
 
-test('Sidebar alcohol costs no Ethics, slows for 40 seconds and cannot be ordered elsewhere',()=>{
+test('Shannon’s alcohol costs no Ethics, slows for 40 seconds and cannot be ordered elsewhere',()=>{
   const player=freshState();player.gold=20;
-  assert.throws(()=>orderBarDrink(player,'ale',1000),/Sidebar/);
+  assert.throws(()=>orderBarDrink(player,'ale',1000),/Shannon’s/);
   player.zone='sidebar';const ethics=player.ethics;
   for(const drink of BAR_DRINKS.filter((item)=>item.slows)) {
     orderBarDrink(player,drink.id,1000);

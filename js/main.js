@@ -35,6 +35,9 @@ import { appearanceLook, normalizeAppearance, randomAppearance, randomGender } f
 import { mountAppearanceEditor } from './ui/appearance.js';
 import { mountArcade } from './ui/arcade.js';
 import { mountZenGarden } from './ui/zengarden.js';
+import { mountDeposition } from './ui/deposition.js';
+import { startDeposition, depositionFile } from './deposition.js';
+import { COURT_SEATING } from './data/court.js';
 import { SIDEBAR_ROOM, SIDEBAR_TOPICS, sidebarTopic } from './data/sidebar.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES } from './data/upgrades.js';
 import { RULE_LIBRARY } from './data/rules.js';
@@ -152,7 +155,7 @@ function isWalkable(x, y) {
 function buildNpcs() {
   traffic = createTraffic(zone, now());
   for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = boardEntries();
-  if (zone.id === 'courtroom') zone.props.find((prop) => prop.type === 'judgebench').awake = judgeAwake();
+  for (const prop of zone.props) if (prop.interact?.action === 'judge') prop.awake = judgeAwake();
   npcs = (zone.npcs || []).map((def) => {
     const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def, speed: def.speed || 3 });
     if (def.seated) actor.activity = 'sitting';
@@ -474,7 +477,7 @@ function updateQuickActions() {
   mail.title = online && !mailWork() ? (access ? 'BarMail on your work phone: read only until you sit at an Associates’ Floor desk (B)' : 'Online, BarMail runs at the desks on the Associates’ Floor') : hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
   const room = $('room-action');
   room.classList.toggle('hidden', !['sidebar', 'courtroom'].includes(state.zone));
-  room.textContent = state.zone === 'sidebar' ? 'The Sidebar · Table notes' : 'Talk to Derek Balam';
+  room.textContent = state.zone === 'sidebar' ? 'Shannon’s · Table notes' : 'Talk to Derek Balam';
   $('room-service').classList.toggle('hidden', !['sidebar','courtroom'].includes(state.zone));
   $('room-service').textContent = state.zone === 'sidebar' ? 'Order a drink' : judgeAwake() ? 'Ask Justice Holmes' : 'Sleeping AI judge';
   $('room-board').classList.toggle('hidden', state.zone !== 'sidebar');
@@ -517,7 +520,17 @@ function runAction(action, prop = null) {
     case 'directory': openDirectory(); break;
     case 'apt_door': useApartmentDoor(prop); break;
     case 'zen_garden': openZenGarden(); break;
-    case 'treadmill': toast('Linda’s walking treadmill. She would notice the settings changing.'); break;
+    case 'deposition': openDeposition(); break;
+    case 'court_plaque': openCourtPlaque(prop); break;
+    case 'treadmill': {
+      // Touch Linda's treadmill and Linda notices, whether she is on it or at her desk.
+      const walking = npcs.find((npc) => npc.def.id === 'linda')?.actor.activity === 'treadmill';
+      const lines = walking
+        ? ['Linda, mid-stride, looks at you weird.', 'Linda does not break pace. She does look at you weird.', 'Linda glances down from the console and looks at you weird. “2.4 miles an hour. Do not touch it.”']
+        : ['Linda looks at you weird.', 'Linda looks up from her file and looks at you weird. “That is my treadmill.”', 'Linda looks at you weird and slowly writes something down.'];
+      showDialogue({ name: 'Linda Firestone, Partner', text: lines[Math.floor(Math.random() * lines.length)] });
+      break;
+    }
     case 'go_associates':
       showDialogue({ name: 'Workstations', text: 'The online firm keeps its computers on the Associates’ Floor. Claim a desk there to open BarMail.',
         choices: [{ label: 'Go to the Associates’ Floor', fn: () => enterZone('associates', { x: 16, y: 6 }) }, { label: 'Stay here' }] });
@@ -530,17 +543,28 @@ function talkTo(def) {
   if (def.talk === 'bailiff') {
     showDialogue({
       name: def.name,
-      text: 'Derek Balam checks the courtroom clock. “Counselor, welcome. I keep order here. The hearing calendar is still being built, so today you can explore the room. Please keep your briefcase out of the aisle.”',
+      text: 'Derek Balam checks the courtroom clock. “Counselor, welcome to the Supreme Court. I keep order here. The hearing calendar is still being built, so today you can explore the room: the bench, the bar, the press, the gallery. Please keep your briefcase out of the aisle.”',
       choices: [
         { label: 'What is planned for court?', fn: () => showDialogue({ name: def.name,
           text: '“Hearings, witnesses, and opportunities to think before you speak. Future exercises will identify the jurisdiction and the record you are working from. For now, practice your written work with Linda and Jim in the journal.”',
           choices: [{ label: 'Open my journal', fn: () => desk.open() }, { label: 'Thank you, Derek.' }] }) },
-        { label: 'Visit The Sidebar', fn: () => enterZone('sidebar') },
+        { label: 'Where does everyone sit?', fn: () => openCourtSeating() },
+        { label: 'Visit Shannon’s', fn: () => enterZone('sidebar') },
         { label: 'I will take a look around.' },
       ],
     });
   } else if (def.talk === 'sidebar_host') {
     openBartender();
+  } else if (def.talk === 'tudor_guard') {
+    const lines = [
+      'Stay safe out there.',
+      'Evening, counselor. Nothing to report. I like it that way.',
+      'I log every visitor. Tonight it was mostly pizza.',
+      'The lift is slow. I am slower. We get along.',
+      'Doorbells are logged. Stay safe out there.',
+      'Lock your door. Bill your hours. Stay safe out there.',
+    ];
+    showDialogue({ name: def.name, text: lines[Math.floor(Math.random() * lines.length)] });
   } else if (def.talk === 'pet') {
     const pet = state.pet;
     if (!pet) return;
@@ -689,11 +713,14 @@ function openTravelMenu() {
   if (state.zone !== 'apartment') {
     choices.push({ label: 'Go to the Apartment', fn: () => (myUnit() ? enterZone('apartment') : toast('The Tudor has no free apartment for you yet.')) });
   }
+  if (state.zone !== 'great_hall') {
+    choices.push({ label: 'Go to the Supreme Court — Great Hall', fn: () => enterZone('great_hall') });
+  }
   if (state.zone !== 'courtroom') {
-    choices.push({ label: 'Go to the Courtroom', fn: () => enterZone('courtroom') });
+    choices.push({ label: 'Go to the Supreme Court — Courtroom', fn: () => enterZone('courtroom') });
   }
   if (state.zone !== 'sidebar') {
-    choices.push({ label: 'Go to The Sidebar', fn: () => enterZone('sidebar') });
+    choices.push({ label: 'Go to Shannon’s', fn: () => enterZone('sidebar') });
   }
   choices.push({ label: 'Stay here', fn: () => {} });
   showDialogue({
@@ -988,7 +1015,7 @@ function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
   const archived = online ? { recorded: false } : archiveDisbarredRun(state, now());
   desk.releaseWriting();
   writingTaskId = null;
-  const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Sidebar board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
+  const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Shannon’s board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
   stopDocumentReview(false);
   inGame = false;
   desk.close();
@@ -1015,11 +1042,13 @@ $('gameover-restart').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 // Shops, record, rest, wardrobe, help
 // ---------------------------------------------------------------------------
+let depositionView = null;
 function openPanel(title) {
   if (docReview.active) stopDocumentReview(false);
   player?.stop();
   hideDialogue();
-  $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel');
+  $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel', 'depo-panel');
+  depositionView?.close(); depositionView = null;
   $('panel-title').textContent = title;
   $('panel-tabs').innerHTML = '';
   $('panel-body').innerHTML = '';
@@ -1027,7 +1056,7 @@ function openPanel(title) {
   hoverLabel(null);
   return $('panel-body');
 }
-$('panel-close').addEventListener('click', () => $('panel').classList.add('hidden'));
+$('panel-close').addEventListener('click', () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; });
 
 function openSidebar(topicId = state.sidebar.topic) {
   const topic = sidebarTopic(topicId);
@@ -1038,7 +1067,7 @@ function openSidebar(topicId = state.sidebar.topic) {
   body.innerHTML = `
     <div class="sidebar-banner"><span class="sidebar-mode">LOCAL PREVIEW</span><h2>A place to talk shop.</h2><p>A quiet corner of the firm. Pull up a chair and choose a table.</p></div>
     <div class="sidebar-layout"><aside><h3>Conversation tables</h3><nav class="sidebar-topics" aria-label="Conversation tables">${SIDEBAR_TOPICS.map((item) => `<button type="button" data-topic="${item.id}" aria-pressed="${item.id === topic.id}">${item.label}</button>`).join('')}</nav>
-      <h3>${online ? 'In The Sidebar now' : 'In this local room'}</h3><p class="sidebar-person"><strong>${escapeHtml(state.name)}</strong><span>You · ${online ? 'online' : 'local player'}</span></p>${online ? playersInZone(online.room, 'sidebar').map((p) => `<p class="sidebar-person"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.label || 'In the lounge')}</span></p>`).join('') : ''}<p class="sidebar-person"><strong>B.A.R.T.</strong><span>Robot butler · scripted NPC</span></p><p class="sidebar-offline">${online ? 'Use the chat bar to talk with everyone in the lounge. Table notes below stay private to your account.' : `Shared presence runs on the invite-only online build for ${SIDEBAR_ROOM.participantLimit} people; this local copy is single-player.`}</p></aside>
+      <h3>${online ? 'In Shannon’s now' : 'In this local room'}</h3><p class="sidebar-person"><strong>${escapeHtml(state.name)}</strong><span>You · ${online ? 'online' : 'local player'}</span></p>${online ? playersInZone(online.room, 'sidebar').map((p) => `<p class="sidebar-person"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.label || 'In the lounge')}</span></p>`).join('') : ''}<p class="sidebar-person"><strong>B.A.R.T.</strong><span>Robot butler · scripted NPC</span></p><p class="sidebar-offline">${online ? 'Use the chat bar to talk with everyone in the lounge. Table notes below stay private to your account.' : `Shared presence runs on the invite-only online build for ${SIDEBAR_ROOM.participantLimit} people; this local copy is single-player.`}</p></aside>
       <section class="sidebar-conversation" aria-labelledby="sidebar-topic-title"><h3 id="sidebar-topic-title">${topic.label}</h3><p>${topic.prompt}</p>
         <blockquote><span>B.A.R.T. · scripted welcome</span>“No billable clock at this table. Bring a question, a useful observation, or an idea worth testing.”</blockquote>
         <p class="sidebar-empty">No shared messages yet. Your draft stays in this browser.</p>
@@ -1072,7 +1101,7 @@ function sitInSidebar(prop) {
   watchReturnPos = { x: player.x, y: player.y };
   player.stop();
   player.x = prop.x; player.y = prop.y; player.activity = 'sitting';
-  showDialogue({ name: 'The Sidebar', text: 'You take a seat at the bar. A little distance from the inbox can help.',
+  showDialogue({ name: 'Shannon’s', text: 'You take a seat at the bar. A little distance from the inbox can help.',
     choices: [{ label: 'Open room & chat', fn: () => openSidebar() }, { label: 'Stand up', fn: stopWatchingTV }],
   });
 }
@@ -1106,16 +1135,16 @@ function openHighScores() {
     return;
   }
   const entries = readBillableBoard();
-  const body = openPanel('The Sidebar — Billable Hours Hall of Fame');
+  const body = openPanel('Shannon’s — Billable Hours Hall of Fame');
   body.innerHTML = `<div class="help-lede"><h3>The hours outlive the office.</h3><p>Top 10 completed runs, ranked by billable time before disbarment. This board belongs to this browser; it is not an online or verified ranking.</p></div><p class="board-current">Current run: <b>${escapeHtml(state.name)}</b> · ${formatBillableTime(state.billableStudyMs)} · still practicing</p>`
     + (entries.length ? `<table class="score-table"><caption>Completed local runs</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th></tr></thead><tbody>${entries.map((entry,index) => `<tr><td>${index+1}</td><th scope="row">${escapeHtml(entry.name)}</th><td>${formatBillableTime(entry.billableMs)}</td></tr>`).join('')}</tbody></table>` : '<p class="board-empty">No completed runs yet. A score is recorded when an attorney is disbarred.</p>')
     + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. It pauses in the inbox list, other windows, and hidden tabs. Scores survive character resets; gold, inventory and progress do not. Shared scores will require the future server-backed multiplayer build.</p>';
 }
 
-// The Sidebar's arcade cabinet: a short runner played in the shared panel.
+// Shannon’s arcade cabinet: a short runner played in the shared panel.
 function openArcade() {
   if (state.zone !== 'sidebar') return;
-  const body = openPanel('Briefcase Dash — The Sidebar Arcade');
+  const body = openPanel('Briefcase Dash — Shannon’s Arcade');
   $('panel-inner').classList.add('arcade-panel');
   mountArcade(body, {
     look: playerLook(),
@@ -1807,6 +1836,50 @@ function openConflictedFiles() {
   });
 }
 
+// Deposition practice at the conference table: a scripted file, two modes, no
+// rewards. The rules are pure (js/deposition.js); the panel types the answers out.
+// A Supreme Court plaque, bust or statue: a dialogue for a short note, a
+// panel for the longer reads (the bronze doors, the building, the lines).
+function openCourtPlaque(prop) {
+  const text = Array.isArray(prop.text) ? prop.text : [prop.text || ''];
+  const title = prop.title || 'Supreme Court of the United States';
+  if (!prop.panel && text.join(' ').length <= 420) {
+    showDialogue({ name: title, text: text.join(' ') });
+    return;
+  }
+  const body = openPanel(title);
+  body.classList.add('sidebar-panel');
+  body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(title)}</h3></div>${text.map((para) => `<p>${escapeHtml(para)}</p>`).join('')}<p class="muted">Supreme Court tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.</p>`;
+}
+
+function openCourtSeating() {
+  const body = openPanel('The Courtroom — Who Sits Where');
+  body.classList.add('sidebar-panel');
+  body.innerHTML = `<div class="help-lede"><h3>Sections A to H</h3><p>Derek’s tour of the Supreme Court’s courtroom, from the bench to the three-minute line.</p></div>${COURT_SEATING.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p class="muted">Walk up to any plaque, bust or statue in the Court to read more.</p>`;
+}
+
+function openDeposition() {
+  const file = depositionFile('demo');
+  const begin = (mode) => {
+    const body = openPanel(`Deposition Practice — ${file.caption}`);
+    $('panel-inner').classList.add('sidebar-panel', 'depo-panel');
+    depositionView = mountDeposition(body, {
+      session: startDeposition(file.id, mode),
+      onSound: (name) => sfx(name),
+      onClose: () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; },
+    });
+  };
+  showDialogue({
+    name: 'Conference Room — Deposition Practice',
+    text: `${file.caption.replace(/\.$/, "")}. ${file.summary} This is a practice preview with a scripted opposing counsel and witness: nothing here changes your gold or Ethics.`,
+    choices: [
+      { label: 'Defend the witness (object to bad questions)', fn: () => begin('defend') },
+      { label: 'Take the deposition (ask the questions)', fn: () => begin('take') },
+      { label: 'Not now' },
+    ],
+  });
+}
+
 function openZenGarden() {
   const body = openPanel('Linda’s Zen Garden');
   $('panel-inner').classList.add('zen-panel');
@@ -1874,7 +1947,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact; WASD and arrow keys also move. Scroll, pinch or press + and − to zoom (0 resets); M mutes, and Settings has the volume. Online, press Enter to chat with the room. Use <b>Travel</b> for locations and <b>Journal → Wardrobe</b> to change your attorney. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress and Sidebar table notes stay in this browser, with no account or cross-device sync. The Sidebar has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress and Shannon’s table notes stay in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
 }
 

@@ -4,7 +4,7 @@ import { ARCADE, newArcadeRun, stepArcade, arcadeMeters, playerBox, readArcadeBe
 import { ZONES } from '../js/world/zones.js';
 import { PROPS } from '../js/world/props.js';
 
-test('the Sidebar has a clickable arcade cabinet', () => {
+test('Shannon’s has a clickable arcade cabinet', () => {
   const cabinet = ZONES.sidebar.props.find((prop) => prop.type === 'arcade');
   assert.ok(cabinet && PROPS.arcade.solid);
   assert.equal(cabinet.interact.action, 'arcade');

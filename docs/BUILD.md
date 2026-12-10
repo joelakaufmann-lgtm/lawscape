@@ -23,7 +23,7 @@ identifies the checkout's HEAD; uncommitted changes are reflected in file hashes
 GitHub Actions builds from a committed checkout.
 
 The playable package includes all seven locations, the expanded attorney
-creator, Sidebar and courtroom characters, BarMail, the apprenticeship and
+creator, Shannon’s and courtroom characters, BarMail, the apprenticeship and
 document-review activities, the reference shelf, and the existing demo video.
 Avatars and scenery are drawn by the bundled JavaScript, so no external sprite
 downloads or model service are needed.
@@ -38,7 +38,7 @@ New pack tests also cover filtering, saved selections, generated answer keys and
 
 Before publication, also exercise the packaged build in a fresh browser:
 create an attorney, visit all seven zones, answer BarMail, open the journal
-and evidence files, interact with Sidebar/courtroom controls, then reload and
+and evidence files, interact with Shannon’s/courtroom controls, then reload and
 continue. Repeat the main flow at a mobile viewport. After publication, compare
 the live manifest and asset hashes with the deployment artifact and repeat the
 browser smoke test. See [Deployment](DEPLOYMENT.md).

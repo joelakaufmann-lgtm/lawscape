@@ -279,10 +279,13 @@ function paintTudor(ctx, ox, oy) {
 }
 
 // ---------------------------------------------------------------------------
-// The courthouse: Beaux-Arts limestone with a columned portico, a pediment,
-// and a copper-green dome carrying a gilded statue of Liberty.
+// The Supreme Court: Cass Gilbert's marble temple front. Two wings of
+// pilasters flank a portico of sixteen Corinthian columns in two rows, under
+// the architrave EQUAL JUSTICE UNDER LAW and a sculpted pediment. Forty-four
+// steps climb from Juris Avenue to the bronze doors. The flags and Fraser's
+// seated statues are street props so they animate and can be read.
 // ---------------------------------------------------------------------------
-const COURT = { w: 7, depth: 3, height: 310, wall: 132 };
+const COURT = { w: 11, depth: 3, height: 230, wall: 120 };
 function column(ctx, x, yTop, h, r, color) {
   const g = ctx.createLinearGradient(x - r, 0, x + r, 0);
   g.addColorStop(0, shade(color, 0.08)); g.addColorStop(0.45, shade(color, 0.02)); g.addColorStop(1, shade(color, -0.2));
@@ -291,105 +294,103 @@ function column(ctx, x, yTop, h, r, color) {
   ctx.fillStyle = shade(color, 0.1); ctx.fillRect(x - r - 1.6, yTop - 3.5, r * 2 + 3.2, 3.5); ctx.fillRect(x - r - 1.2, yTop + h, r * 2 + 2.4, 3);
   ctx.fillStyle = shade(color, -0.04); ctx.fillRect(x - r - 0.8, yTop, r * 2 + 1.6, 2);
 }
+// A seated or standing marble figure for the pediment group, `s` tall.
+function pedimentFigure(ctx, x, base, s, color, seated) {
+  ctx.fillStyle = shade(color, -0.22);
+  ctx.fillRect(x - s * 0.34 + 1.2, base - s * 0.62 + 1, s * 0.68, s * 0.62);
+  ctx.fillStyle = color;
+  if (seated) { ctx.fillRect(x - s * 0.36, base - s * 0.5, s * 0.72, s * 0.5); ctx.fillRect(x - s * 0.22, base - s * 0.8, s * 0.44, s * 0.32); }
+  else { ctx.beginPath(); ctx.moveTo(x - s * 0.3, base); ctx.lineTo(x + s * 0.3, base); ctx.lineTo(x + s * 0.18, base - s * 0.78); ctx.lineTo(x - s * 0.18, base - s * 0.78); ctx.closePath(); ctx.fill(); }
+  ctx.beginPath(); ctx.arc(x, base - (seated ? s * 0.9 : s * 0.88), s * 0.11, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = shade(color, 0.1); ctx.fillRect(x - s * 0.2, base - (seated ? s * 0.6 : s * 0.6), s * 0.12, s * 0.3);
+}
 function paintCourt(ctx, ox, oy) {
   const { w, depth, wall: H } = COURT, W = w * HW, D = depth * HW;
-  const LIME = '#d8d0bd', COPPER = '#6fa893';
+  const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 36;
+  const px0 = W / 2 - 80, pw = 160;
+  // East flank: a plain marble wall with pilasters, windows and the cornice.
   side(ctx, ox, oy, w - 0.5, 0.5, () => {
-    stone(ctx, 0, -H, D, H, shade(LIME, -0.13), 9);
-    windows(ctx, 14, -H + 22, 3, 1, 12, 46, 16, 0, { seed: 4, lit: 0.5, arch: true, frame: shade(LIME, -0.02) });
-    windows(ctx, 14, -34, 3, 1, 12, 18, 16, 0, { seed: 6, lit: 0.2, frame: shade(LIME, -0.02) });
-    ctx.fillStyle = shade(LIME, -0.04); ctx.fillRect(0, -H - 6, D, 8);
-    for (let x = 2; x < D; x += 5) { ctx.fillStyle = shade(LIME, -0.08); ctx.fillRect(x, -H - 15, 2, 9); }
-    ctx.fillStyle = shade(LIME, -0.02); ctx.fillRect(0, -H - 17, D, 2.4);
+    stone(ctx, 0, -H, D, H, shade(MARBLE, -0.14), 9);
+    stone(ctx, 0, -TERRACE - 22, D, TERRACE + 22, shade(MARBLE, -0.2), 6);
+    windows(ctx, 12, -H + 30, 3, 1, 10, 40, 18, 0, { seed: 4, lit: 0.45, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+    for (const x of [6, 34, 62, 90]) column(ctx, x, -H + 16, H - 56, 2.2, shade(MARBLE, -0.12));
+    ctx.fillStyle = shade(MARBLE, -0.08); ctx.fillRect(0, -H - 2, D, 14);
+    for (let x = 2; x < D; x += 5) { ctx.fillStyle = shade(MARBLE, -0.16); ctx.fillRect(x, -H + 8, 2, 3); }
+    ctx.fillStyle = shade(MARBLE, -0.04); ctx.fillRect(0, -H - 8, D, 3);
   });
-  // Flat roof.
-  poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], shade(LIME, -0.2));
-
-  // Drum and dome, centred over the building and set back from the street.
-  const c = P(ox, oy, w / 2 - 0.5, 0.5 - depth / 2, H);
-  const drumR = 46, drumH = 52;
-  const dg = ctx.createLinearGradient(c.x - drumR, 0, c.x + drumR, 0);
-  dg.addColorStop(0, shade(LIME, 0.04)); dg.addColorStop(0.5, shade(LIME, -0.03)); dg.addColorStop(1, shade(LIME, -0.24));
-  ctx.fillStyle = dg; ctx.fillRect(c.x - drumR, c.y - drumH, drumR * 2, drumH);
-  ctx.beginPath(); ctx.ellipse(c.x, c.y, drumR, drumR / 2, 0, 0, Math.PI); ctx.fill();
-  for (let i = 0; i < 9; i++) {
-    const k = (i + 0.5) / 9, x = c.x - drumR + k * drumR * 2, squeeze = Math.sin(k * Math.PI);
-    const drop = Math.sin(k * Math.PI) * drumR / 2 * 0.9;
-    ctx.fillStyle = i % 3 === 1 ? 'rgba(255,221,150,0.85)' : '#27323c';
-    const ww = 5 * (0.45 + 0.55 * squeeze);
-    ctx.beginPath(); ctx.moveTo(x - ww / 2, c.y - 8 + drop); ctx.lineTo(x - ww / 2, c.y - drumH + 16 + drop); ctx.arc(x, c.y - drumH + 16 + drop, ww / 2, Math.PI, 0); ctx.lineTo(x + ww / 2, c.y - 8 + drop); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = shade(LIME, 0.08); ctx.fillRect(x - ww / 2 - 4.5, c.y - drumH + 6 + drop, 2, drumH - 10);
-  }
-  ctx.fillStyle = shade(LIME, 0.06);
-  ctx.beginPath(); ctx.ellipse(c.x, c.y - drumH, drumR + 3, (drumR + 3) / 2, 0, 0, Math.PI * 2); ctx.fill();
-  // Dome: weathered copper with ribs and a bright flank toward the light.
-  const domeR = drumR - 2, domeH = 66, top = c.y - drumH;
-  const og = ctx.createRadialGradient(c.x - domeR * 0.35, top - domeH * 0.6, 4, c.x, top - domeH * 0.3, domeR * 1.3);
-  og.addColorStop(0, '#a9d6c2'); og.addColorStop(0.5, COPPER); og.addColorStop(1, '#335e52');
-  ctx.fillStyle = og;
-  ctx.beginPath(); ctx.moveTo(c.x - domeR, top); ctx.bezierCurveTo(c.x - domeR, top - domeH * 1.15, c.x + domeR, top - domeH * 1.15, c.x + domeR, top);
-  ctx.ellipse(c.x, top, domeR, domeR / 2, 0, 0, Math.PI); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(20,50,44,0.35)'; ctx.lineWidth = 0.8;
-  for (let i = 1; i < 8; i++) { const k = i / 8, x = c.x - domeR + k * domeR * 2; ctx.beginPath(); ctx.moveTo(x, top + Math.sin(k * Math.PI) * domeR / 2 * 0.2); ctx.quadraticCurveTo(c.x + (x - c.x) * 0.55, top - domeH * 0.82, c.x, top - domeH * 0.87); ctx.stroke(); }
-  // Lantern and the gilded statue with her raised torch.
-  const ly = top - domeH * 0.86;
-  ctx.fillStyle = shade(LIME, 0.02); ctx.fillRect(c.x - 6, ly - 16, 12, 17);
-  ctx.fillStyle = 'rgba(255,221,150,0.9)'; ctx.fillRect(c.x - 4, ly - 12, 2.4, 9); ctx.fillRect(c.x + 1.6, ly - 12, 2.4, 9);
-  ctx.fillStyle = COPPER; ctx.beginPath(); ctx.moveTo(c.x - 8, ly - 16); ctx.quadraticCurveTo(c.x, ly - 30, c.x + 8, ly - 16); ctx.closePath(); ctx.fill();
-  const sy = ly - 26;
-  ctx.fillStyle = '#e2bd58';
-  ctx.beginPath(); ctx.moveTo(c.x - 3.4, sy); ctx.lineTo(c.x + 3.4, sy); ctx.lineTo(c.x + 1.8, sy - 15); ctx.lineTo(c.x - 1.8, sy - 15); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.arc(c.x, sy - 17.5, 2.3, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#e2bd58'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(c.x + 1.4, sy - 13); ctx.lineTo(c.x + 5.5, sy - 23); ctx.stroke();
-  ctx.fillStyle = '#fff2c2'; ctx.beginPath(); ctx.arc(c.x + 5.8, sy - 24.5, 1.7, 0, Math.PI * 2); ctx.fill();
+  // Flat roof, then the attic block that rises behind the pediment.
+  poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], shade(MARBLE, -0.24));
+  const au0 = (px0 - 10) / HW - 0.5, au1 = (px0 + pw + 10) / HW - 0.5, av = 0.5 - 0.3, ad = 1.4;
+  side(ctx, ox, oy, au1, av, () => { stone(ctx, 0, -H - ATTIC, ad * HW, ATTIC, shade(MARBLE, -0.22), 9); ctx.fillStyle = shade(MARBLE, -0.14); ctx.fillRect(0, -H - ATTIC - 4, ad * HW, 5); });
+  poly(ctx, [P(ox, oy, au0, av, H + ATTIC), P(ox, oy, au1, av, H + ATTIC), P(ox, oy, au1, av - ad, H + ATTIC), P(ox, oy, au0, av - ad, H + ATTIC)], shade(MARBLE, -0.3));
+  front(ctx, ox, oy, au0, av, () => { stone(ctx, 0, -H - ATTIC, au1 * HW - au0 * HW, ATTIC, shade(MARBLE, -0.1), 9); ctx.fillStyle = shade(MARBLE, 0.02); ctx.fillRect(-1, -H - ATTIC - 4, (au1 - au0) * HW + 2, 5); });
 
   front(ctx, ox, oy, -0.5, 0.5, () => {
-    stone(ctx, 0, -H, W, H, LIME, 9);
-    // Rusticated ground storey.
-    stone(ctx, 0, -40, W, 40, shade(LIME, -0.06), 6.5);
-    ctx.fillStyle = shade(LIME, 0.08); ctx.fillRect(0, -43, W, 3.4);
-    // Wings: tall arched windows between engaged pilasters.
-    for (const x0 of [8, W - 60]) {
-      windows(ctx, x0 + 6, -H + 22, 2, 1, 13, 50, 14, 0, { seed: x0, lit: 0.6, arch: true, frame: shade(LIME, -0.06) });
-      windows(ctx, x0 + 6, -34, 2, 1, 13, 20, 14, 0, { seed: x0 + 3, lit: 0.25, frame: shade(LIME, -0.06) });
-      for (const px of [x0, x0 + 26, x0 + 52]) column(ctx, px, -H + 14, H - 58, 2.6, LIME);
+    stone(ctx, 0, -H, W, H, MARBLE, 9);
+    // Terrace base: a darker rusticated plinth the whole width.
+    stone(ctx, 0, -TERRACE - 20, W, TERRACE + 20, shade(MARBLE, -0.1), 6);
+    ctx.fillStyle = shade(MARBLE, 0.08); ctx.fillRect(0, -TERRACE - 22, W, 3);
+    // Wings: pilasters between tall windows, a frieze and a dentil cornice.
+    for (const wx of [0, W - px0]) {
+      for (let i = 0; i < 2; i++) windows(ctx, wx + 20 + i * 36, -H + 32, 1, 1, 14, 46, 0, 0, { seed: wx + i, lit: 0.55, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+      for (const px of [8, 44, 80]) column(ctx, wx + px, -H + 18, H - 60, 2.6, MARBLE);
+      windows(ctx, wx + 24, -H + 86, 2, 1, 10, 9, 26, 0, { seed: wx + 9, lit: 0.1, frame: shade(MARBLE, -0.08) });
     }
-    // Entablature, cornice and roof balustrade.
-    ctx.fillStyle = shade(LIME, 0.05); ctx.fillRect(-2, -H - 2, W + 4, 12);
-    ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fillRect(-2, -H + 10, W + 4, 1.4);
-    for (let x = 1; x < W; x += 4) { ctx.fillStyle = shade(LIME, -0.1); ctx.fillRect(x, -H + 6, 2, 3); }
-    for (let x = 2; x < W; x += 5) { ctx.fillStyle = shade(LIME, -0.02); ctx.fillRect(x, -H - 12, 2.2, 10); }
-    ctx.fillStyle = shade(LIME, 0.08); ctx.fillRect(-1, -H - 14.4, W + 2, 2.6);
-    // Central portico: six columns under a pediment.
-    const px0 = W / 2 - 50, pw = 100;
-    ctx.fillStyle = shade(LIME, -0.16); ctx.fillRect(px0, -H + 12, pw, H - 12);
-    windows(ctx, px0 + 14, -H + 30, 3, 1, 14, 44, 15, 0, { seed: 77, lit: 0.9, arch: true, frame: shade(LIME, -0.1) });
-    // The great doors, in front of the entrance tile.
-    const dx = 3 * HW + 5;
-    ctx.fillStyle = '#3a2a1c'; ctx.beginPath(); ctx.moveTo(dx, 0); ctx.lineTo(dx, -34); ctx.arc(dx + 11, -34, 11, Math.PI, 0); ctx.lineTo(dx + 22, 0); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#6b4a2b'; ctx.fillRect(dx + 2, -33, 8.4, 33); ctx.fillRect(dx + 11.6, -33, 8.4, 33);
-    ctx.fillStyle = 'rgba(255,221,150,0.8)'; ctx.beginPath(); ctx.arc(dx + 11, -34, 8.5, Math.PI, 0); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#d9b656'; ctx.fillRect(dx + 9, -16, 1.1, 3); ctx.fillRect(dx + 12, -16, 1.1, 3);
-    for (let i = 0; i < 6; i++) column(ctx, px0 + 5 + i * 18, -H + 16, H - 22, 3.6, shade(LIME, 0.03));
-    ctx.fillStyle = shade(LIME, 0.07); ctx.fillRect(px0 - 4, -H - 2, pw + 8, 14);
-    ctx.fillStyle = '#4b4438'; ctx.font = 'bold 5px Georgia'; ctx.textAlign = 'center'; ctx.fillText('JURIS  COUNTY  COURTHOUSE', W / 2, -H + 7.6);
-    ctx.fillStyle = shade(LIME, 0.06); ctx.beginPath(); ctx.moveTo(px0 - 6, -H - 2); ctx.lineTo(px0 + pw + 6, -H - 2); ctx.lineTo(W / 2, -H - 34); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = shade(LIME, -0.1); ctx.beginPath(); ctx.moveTo(px0 + 6, -H - 5); ctx.lineTo(px0 + pw - 6, -H - 5); ctx.lineTo(W / 2, -H - 28); ctx.closePath(); ctx.fill();
-    // Scales of justice in the tympanum.
-    ctx.strokeStyle = '#d9b656'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(W / 2, -H - 24); ctx.lineTo(W / 2, -H - 8); ctx.moveTo(W / 2 - 12, -H - 19); ctx.lineTo(W / 2 + 12, -H - 19); ctx.stroke();
-    for (const s of [-12, 12]) { ctx.beginPath(); ctx.arc(W / 2 + s, -H - 14, 4, 0, Math.PI); ctx.stroke(); }
+    ctx.fillStyle = shade(MARBLE, 0.05); ctx.fillRect(-2, -H - 2, W + 4, 16);
+    ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(-2, -H + 14, W + 4, 1.4);
+    for (let x = 1; x < W; x += 4) { ctx.fillStyle = shade(MARBLE, -0.12); ctx.fillRect(x, -H + 9, 2, 3); }
+    ctx.fillStyle = shade(MARBLE, 0.1); ctx.fillRect(-1, -H - 6, W + 2, 4);
+    // Portico: the recessed back wall, the doors, then two rows of columns.
+    ctx.fillStyle = shade(MARBLE, -0.26); ctx.fillRect(px0, -H + 14, pw, H - 14 - TERRACE);
+    ctx.fillStyle = shade(MARBLE, -0.32); ctx.fillRect(px0, -H + 14, pw, 6);
+    windows(ctx, px0 + 18, -H + 34, 2, 1, 13, 40, 102, 0, { seed: 77, lit: 0.85, frame: shade(MARBLE, -0.2) });
+    const dx = 5 * HW + 5;
+    ctx.fillStyle = shade(MARBLE, -0.05); ctx.fillRect(dx - 5, -TERRACE - 54, 32, 54);
+    ctx.fillStyle = '#3a2a16'; ctx.fillRect(dx - 1, -TERRACE - 48, 24, 48);
+    ctx.fillStyle = '#7a5a2c'; ctx.fillRect(dx + 1, -TERRACE - 46, 9.4, 46); ctx.fillRect(dx + 11.6, -TERRACE - 46, 9.4, 46);
+    ctx.fillStyle = 'rgba(0,0,0,0.2)'; for (let r = 0; r < 4; r++) for (const x of [dx + 3, dx + 13.6]) ctx.fillRect(x, -TERRACE - 43 + r * 11, 5.4, 8);
+    ctx.fillStyle = 'rgba(255,221,150,0.75)'; ctx.fillRect(dx + 10.4, -TERRACE - 46, 1.2, 46);
+    ctx.fillStyle = '#d9b656'; ctx.fillRect(dx + 8.6, -TERRACE - 24, 1.1, 4); ctx.fillRect(dx + 12.3, -TERRACE - 24, 1.1, 4);
+    const cols = [8, 27, 46, 65, 95, 114, 133, 152], top = -H + 20, colH = H - 20 - TERRACE - 6;
+    for (const cx of cols) column(ctx, px0 + cx + 5, top + 2, colH, 3.0, shade(MARBLE, -0.18));
+    for (const cx of cols) column(ctx, px0 + cx, top, colH + 2, 3.6, shade(MARBLE, 0.04));
+    // Architrave, frieze and cornice over the portico.
+    ctx.fillStyle = shade(MARBLE, 0.07); ctx.fillRect(px0 - 6, -H - 4, pw + 12, 20);
+    ctx.fillStyle = shade(MARBLE, -0.06); ctx.fillRect(px0 - 6, -H + 10, pw + 12, 1.2);
+    ctx.fillStyle = '#4b4438'; ctx.font = 'bold 6px Georgia'; ctx.textAlign = 'center'; ctx.fillText('EQUAL JUSTICE UNDER LAW', W / 2, -H + 8.2);
+    ctx.fillStyle = shade(MARBLE, 0.12); ctx.fillRect(px0 - 9, -H - 7, pw + 18, 4);
+    // Pediment with the sculpture group: Liberty Enthroned, guarded by Order
+    // and Authority, with the figures shrinking toward the corners.
+    const pb = -H - 7, apex = pb - 48;
+    ctx.fillStyle = shade(MARBLE, 0.06); ctx.beginPath(); ctx.moveTo(px0 - 10, pb); ctx.lineTo(px0 + pw + 10, pb); ctx.lineTo(W / 2, apex); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = shade(MARBLE, -0.18); ctx.beginPath(); ctx.moveTo(px0 + 2, pb - 4); ctx.lineTo(px0 + pw - 2, pb - 4); ctx.lineTo(W / 2, apex + 9); ctx.closePath(); ctx.fill();
+    pedimentFigure(ctx, W / 2, pb - 5, 30, shade(MARBLE, 0.1), true);
+    const group = [[20, 24, false], [38, 19, true], [54, 14, true], [66, 9, true]];
+    for (const [d, s, seated] of group) for (const sgn of [-1, 1]) pedimentFigure(ctx, W / 2 + sgn * d, pb - 5, s, shade(MARBLE, 0.08), seated);
+    ctx.fillStyle = shade(MARBLE, 0.12); ctx.beginPath(); ctx.moveTo(px0 - 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 - 6, pb + 1); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(px0 + pw + 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 + pw + 6, pb + 1); ctx.closePath(); ctx.fill();
+    for (const [x, h] of [[W / 2, 7], [px0 - 8, 5], [px0 + pw + 8, 5]]) { ctx.fillStyle = shade(MARBLE, 0.1); ctx.fillRect(x - 2.5, (x === W / 2 ? apex : pb) - h, 5, h); }
     ctx.textAlign = 'start';
   });
-  // Grand staircase spilling toward the pavement.
-  for (let i = 0; i < 3; i++) {
-    const z = 9 - i * 3, v0 = 0.5 + i * 0.09;
-    poly(ctx, [P(ox, oy, 1.7, v0, z), P(ox, oy, 5.3, v0, z), P(ox, oy, 5.3, v0 + 0.09, z), P(ox, oy, 1.7, v0 + 0.09, z)], shade(LIME, 0.04));
-    poly(ctx, [P(ox, oy, 1.7, v0 + 0.09, z), P(ox, oy, 5.3, v0 + 0.09, z), P(ox, oy, 5.3, v0 + 0.09, z - 3), P(ox, oy, 1.7, v0 + 0.09, z - 3)], shade(LIME, -0.12));
+  // Forty-four steps in two flights with a landing, between low cheek walls.
+  const u0 = 2.5, u1 = 7.5, v0 = 0.5, vL0 = 0.66, vL1 = 0.74, v1 = 0.94;
+  const tread = (va, vb, za, zb, i) => {
+    poly(ctx, [P(ox, oy, u0, va, za), P(ox, oy, u1, va, za), P(ox, oy, u1, vb, za), P(ox, oy, u0, vb, za)], shade(MARBLE, i % 2 ? 0.02 : 0.07));
+    if (zb < za) poly(ctx, [P(ox, oy, u0, vb, za), P(ox, oy, u1, vb, za), P(ox, oy, u1, vb, zb), P(ox, oy, u0, vb, zb)], shade(MARBLE, -0.16));
+  };
+  const zL = TERRACE * 0.46;
+  for (let i = 0; i < 20; i++) { const k0 = i / 20, k1 = (i + 1) / 20; tread(v0 + (vL0 - v0) * k0, v0 + (vL0 - v0) * k1, TERRACE - (TERRACE - zL) * k0, TERRACE - (TERRACE - zL) * k1, i); }
+  tread(vL0, vL1, zL, zL, 1);
+  for (let i = 0; i < 24; i++) { const k0 = i / 24, k1 = (i + 1) / 24; tread(vL1 + (v1 - vL1) * k0, vL1 + (v1 - vL1) * k1, zL - zL * k0, zL - zL * k1, i); }
+  for (const [a, b] of [[u0 - 0.24, u0], [u1, u1 + 0.24]]) {
+    poly(ctx, [P(ox, oy, a, v0, TERRACE + 4), P(ox, oy, b, v0, TERRACE + 4), P(ox, oy, b, v1, 3), P(ox, oy, a, v1, 3)], shade(MARBLE, 0.04));
+    poly(ctx, [P(ox, oy, a, v1, 3), P(ox, oy, b, v1, 3), P(ox, oy, b, v1, 0), P(ox, oy, a, v1, 0)], shade(MARBLE, -0.14));
+    poly(ctx, [P(ox, oy, b, v0, TERRACE + 4), P(ox, oy, b, v1, 3), P(ox, oy, b, v1, 0), P(ox, oy, b, v0, 0)], shade(MARBLE, -0.2));
   }
 }
 
 // ---------------------------------------------------------------------------
-// The Sidebar: an old cast-iron and brick tavern front under a neon sign.
+// Shannon’s: an old cast-iron and brick tavern front under a neon sign.
 // ---------------------------------------------------------------------------
 const TAVERN = { w: 5, depth: 2, height: 150, wall: 112 };
 function paintTavern(ctx, ox, oy) {
@@ -446,7 +447,7 @@ function liveTavern(ctx, ox, oy, t) {
     ctx.save();
     ctx.shadowColor = `rgba(255,70,150,${0.9 * flicker})`; ctx.shadowBlur = 9;
     ctx.fillStyle = `rgba(255,170,205,${flicker})`; ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center';
-    ctx.fillText('THE SIDEBAR', W / 2, -55);
+    ctx.fillText('SHANNON’S', W / 2, -55);
     ctx.shadowColor = 'rgba(80,230,255,0.9)'; ctx.strokeStyle = 'rgba(160,240,255,0.95)'; ctx.lineWidth = 1;
     ctx.strokeRect(W / 2 - 44, -66.5, 88, 15);
     ctx.restore(); ctx.textAlign = 'start';
