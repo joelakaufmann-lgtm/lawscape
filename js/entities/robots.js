@@ -85,6 +85,46 @@ export function drawRobotGuard(ctx,x,y,t) {
   ctx.restore();
 }
 
+// W.A.T.T., the data center's facilities technician: the guard's chassis in a
+// hi-vis vest, with a headlamp, an antenna and a tablet instead of a torch.
+export function drawRobotTech(ctx,x,y,t) {
+  ctx.save(); ctx.translate(x,y);
+  oval(ctx,0,2,15,5,'#10191840');
+  for (const side of [-1,1]) {
+    rounded(ctx,side*5-3,-36,6,32,2,'#232a36');
+    line(ctx,[[side*5,-32],[side*5,-5]],'#5b6674',.7);
+    rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
+  }
+  polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#2a3340');
+  // Hi-vis vest with two reflective bands.
+  polygon(ctx,[[-9,-58],[9,-58],[8,-38],[-8,-38]],'#f2c230');
+  for (const yy of [-52,-45]) { rounded(ctx,-8.5,yy,17,2.6,.6,'#e8e8e8'); rounded(ctx,-8.5,yy+.9,17,.8,.4,'#b9b9b9'); }
+  rounded(ctx,-10,-41,20,4,1,'#111a26');
+  // Cable coil on the belt.
+  for (let k=0;k<3;k++) { ctx.strokeStyle='#e0c43a'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(8,-36+k*1.2,3.2,0,Math.PI*2); ctx.stroke(); }
+  // Left arm hangs; right arm holds a tablet.
+  line(ctx,[[-10,-56],[-14,-44],[-12,-32]],'#2d3545',5);
+  oval(ctx,-12,-30,2.3,3.4,'#dfe3e8');
+  line(ctx,[[10,-56],[15,-47],[8,-42]],'#2d3545',5);
+  rounded(ctx,2,-50,10,13,1.2,'#0f2a3a'); rounded(ctx,3,-49,8,11,.8,'#06100c');
+  for (let k=0;k<3;k++) { ctx.fillStyle='#5ad47a'; ctx.fillRect(4,-47+k*3,3+((Math.floor(t*2)+k)%3)*1.5,.9); }
+  oval(ctx,7,-42,3,2.2,'#dfe3e8');
+  rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
+  rounded(ctx,-7,-80,14,16,4,'#99a6b3');
+  rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
+  rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
+  const glow=.65+Math.sin(t*1.3)*.15;
+  ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
+  line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
+  oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
+  // Headlamp with a cone of light, and an antenna with a blue LED.
+  rounded(ctx,-3,-82.5,6,3,1,'#2a3340'); oval(ctx,0,-81,1.6,1.2,'#fff8d6');
+  ctx.globalAlpha=.22; polygon(ctx,[[-1.5,-80],[1.5,-80],[12,-62],[4,-62]],'#fff2b0'); ctx.globalAlpha=1;
+  line(ctx,[[4,-80],[6,-90]],'#6b7a85',.8);
+  ctx.globalAlpha=Math.sin(t*2.6)>.2?1:.25; oval(ctx,6.2,-91,1.5,1.5,'#7fb0ff'); ctx.globalAlpha=1;
+  ctx.restore();
+}
+
 // A tall padded judicial chair, seen from the front. The justices' bench is
 // drawn in front of it by the caller; `drawSleepingJudge` seats the robot in one.
 export function drawJudgeChair(ctx,x,y) {

@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { Actor } from '../js/entities/actor.js';
 import { PAL } from '../js/engine/palette.js';
 import { normalizeAppearance, appearanceLook, randomAppearance, randomGender, HAIR_STYLES, FACIAL_HAIR, HAIR_COLORS, TIE_COLORS } from '../js/data/appearance.js';
-import { SIDEBAR_ROOM, sidebarTopic, saveSidebarDraft } from '../js/data/sidebar.js';
-import { freshState, state, save, load, reset } from '../js/state.js';
+import { SIDEBAR_ROOM, SHANNONS_PLAQUE } from '../js/data/sidebar.js';
+import { ZONES } from '../js/world/zones.js';
+import { PROPS } from '../js/world/props.js';
+import { freshState, state, save, load, reset, normalizeSave } from '../js/state.js';
 
 test('appearance migration preserves existing styles and defaults all genders to trousers', () => {
   for (const gender of ['female', 'male', 'nonbinary']) {
@@ -77,29 +79,17 @@ test('all hair, beard, outfit and pose branches render finite coordinates with b
   assert.ok(calls > 10000);
 });
 
-test('local lounge drafts stay separate per topic, are bounded, and migrate with appearance', () => {
-  const store = new Map();
-  globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key,value) => store.set(key,value), removeItem: (key) => store.delete(key) };
-  try {
-    reset();
-    Object.assign(state, { gender: 'female', gold: 87, hairStyle: 9, hair: 9, facialHair: 2, eye: 2, outfit: 'skirt', tieColor: PAL.ties[5] });
-    const result = saveSidebarDraft(state, 'agents', 'A question about source checks.');
-    assert.equal(result.status, 'local-draft');
-    saveSidebarDraft(state, 'writing', 'x'.repeat(700));
-    assert.equal(state.sidebar.drafts.writing.length,500);
-    assert.equal(state.sidebar.drafts.agents,'A question about source checks.');
-    assert.equal(SIDEBAR_ROOM.mode, 'local-preview');
-    assert.equal(sidebarTopic('unknown').id, 'commons');
-    assert.equal(save(),true);
-    state.outfit = 'trousers'; state.sidebar = { topic:'commons',drafts:{} };
-    assert.equal(load(),true);
-    assert.equal(state.outfit,'skirt'); assert.equal(state.gender,'female'); assert.equal(state.gold,87);
-    assert.equal(state.hairStyle,9); assert.equal(state.hair,9); assert.equal(state.facialHair,2); assert.equal(state.tieColor,PAL.ties[5]);
-    assert.equal(state.sidebar.drafts.agents,'A question about source checks.');
-    store.set('lawscape_save_v2',JSON.stringify({schemaVersion:3,gender:'female',gold:120,hairStyle:2,hair:4,upgrades:['wardrobe_rack']}));
-    assert.equal(load(),true); assert.equal(state.outfit,'trousers'); assert.equal(state.gold,120);
-    assert.equal(state.hairStyle,2); assert.equal(state.hair,4); assert.deepEqual(state.upgrades,['wardrobe_rack']);
-    assert.deepEqual(state.sidebar,freshState().sidebar);
-    reset(); assert.deepEqual(state.sidebar.drafts,{}); assert.equal(state.facialHair,0);
-  } finally { delete globalThis.localStorage; }
+test('Shannon’s keeps no lounge notes any more, and the brass plaque above the taps reads in full', () => {
+  const saved = normalizeSave({ sidebar: { topic: 'writing', drafts: { writing: 'x' } }, outfit: 'trousers' });
+  assert.equal('sidebar' in saved, false);
+  assert.equal('sidebar' in freshState(), false);
+  assert.equal(SIDEBAR_ROOM.title, 'Shannon’s');
+  assert.equal(SHANNONS_PLAQUE.subtitle, 'Established Over Counsel’s Strongest Objections');
+  assert.equal(SHANNONS_PLAQUE.text.length, 4);
+  assert.match(SHANNONS_PLAQUE.text[0], /David M\. Shannon \(1955–2019\)/);
+  assert.match(SHANNONS_PLAQUE.text[3], /I told you so/);
+  const plaque = ZONES.sidebar.props.find((prop) => prop.type === 'goldplaque');
+  assert.ok(plaque && plaque.y === 0 && plaque.panel && plaque.interact.action === 'read_plaque' && plaque.text === SHANNONS_PLAQUE.text);
+  assert.equal(PROPS.goldplaque.solid, false, 'it hangs on the wall');
+  assert.ok(!ZONES.sidebar.props.some((prop) => prop.type === 'topictable'));
 });

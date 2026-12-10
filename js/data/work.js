@@ -16,6 +16,16 @@ export const MONEYBAGS_ETHICS_DAMAGE = 99;
 export const MONEYBAGS_GRACE_PURCHASES = 2;
 export const ARCADE_PLAY_COST = 5;
 export const ARCADE_ROUNDS_PER_PLAY = 3;
+export const ARCADE_GAMES = ['dash', 'stack'];
+export const PAPERSTACK_GOLD_PER_LINE = 2;
+export const PAPERSTACK_DAILY_CAP = 60;
+export const DEPOSITION_GOLD_PER_POINT = 5;
+export const DEPOSITION_ETHICS_DAMAGE = 1;
+// The UTC calendar day of a timestamp: the key for every once-a-day ledger
+// (Paper Stack payouts, Holmes quotas). Never local time.
+export function dayKey(now) {
+  return new Date(now).toISOString().slice(0, 10);
+}
 export const ESPRESSO_ETHICS_RESTORE = 5;
 export const ESPRESSO_COOLDOWN_MS = 90_000;
 export const SNACK_ETHICS_RESTORE = 8;

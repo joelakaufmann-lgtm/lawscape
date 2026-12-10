@@ -12,6 +12,7 @@ let musicBus = null, sfxBus = null, echo = null;
 let timer = null;
 let current = null;      // { id, theme, step, nextAt, gain }
 let wanted = 'office';
+let paused = false;      // the deposition table asks for silence
 
 const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
 
@@ -62,11 +63,14 @@ const THEMES = {
   },
 };
 
+// An ambient theme has no band: `startAmbient` runs looping sources instead.
+THEMES.datacenter = { ambient: 'hum' };
+
 const ZONE_THEMES = {
   office: 'office', conference_room: 'office',
   corner_office: 'partner', linda_office: 'partner',
   associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
-  apartment: 'apartment', lobby: 'apartment', hallway: 'apartment',
+  apartment: 'apartment', lobby: 'apartment', hallway: 'apartment', datacenter: 'datacenter',
 };
 
 function levels() {
@@ -109,6 +113,9 @@ export function unlockAudio() {
 export function setMusicZone(zoneId) {
   wanted = ZONE_THEMES[zoneId] || 'office';
 }
+// Fade the score out (and back in) without forgetting the zone's theme.
+export function setMusicPaused(on) { paused = !!on; }
+export function musicPaused() { return paused; }
 
 function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0.2, cutoff = 0, detune = 0 } = {}) {
   const osc = ctx.createOscillator();
@@ -127,13 +134,15 @@ function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0
   osc.start(at); osc.stop(at + length + release + 0.05);
 }
 
-let noiseBuffer = null;
+let noiseBuffer = null, ambientBuffer = null;
+function whiteNoise(seconds) {
+  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  return buffer;
+}
 function noise(at, length, level, dest, highpass = 6000) {
-  if (!noiseBuffer) {
-    noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  }
+  if (!noiseBuffer) noiseBuffer = whiteNoise(0.5);
   const src = ctx.createBufferSource(); src.buffer = noiseBuffer;
   const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = highpass;
   const gain = ctx.createGain();
@@ -200,25 +209,50 @@ function playStep(track, step, at) {
   }
 }
 
+// The data center's fan hum: filtered noise with a slow beat, plus the 60 Hz
+// and 120 Hz of the transformers. Everything loops until the track crossfades.
+function startAmbient(track) {
+  if (!ambientBuffer) ambientBuffer = whiteNoise(2);
+  const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
+  const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 420; low.Q.value = 0.7;
+  const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 120; band.Q.value = 1.2;
+  const nGain = ctx.createGain(); nGain.gain.value = 0.22;
+  src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(track.gain);
+  const lfo = ctx.createOscillator(), lfoGain = ctx.createGain();
+  lfo.frequency.value = 0.37; lfoGain.gain.value = 0.05; lfo.connect(lfoGain); lfoGain.connect(nGain.gain);
+  const hums = [[60, 0.06], [120, 0.03]].map(([freq, level]) => {
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.frequency.value = freq; g.gain.value = level; osc.connect(g); g.connect(track.gain); osc.start();
+    return osc;
+  });
+  src.start(); lfo.start();
+  track.sources = [src, lfo, ...hums];
+}
+
 function startTrack(id) {
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0, ctx.currentTime);
   gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.6);
   gain.connect(musicBus);
-  return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain };
+  const track = { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, sources: [] };
+  if (track.theme.ambient) startAmbient(track);
+  return track;
 }
 
 function schedule() {
   if (!ctx || ctx.state !== 'running') return;
-  if (!current || current.id !== wanted) {
+  const target = paused ? null : wanted;
+  if ((current?.id || null) !== target) {
     if (current) {
-      const old = current.gain;
+      const old = current.gain, sources = current.sources;
       old.gain.cancelScheduledValues(ctx.currentTime);
       old.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+      for (const source of sources) { try { source.stop(ctx.currentTime + 4); } catch { /* already stopped */ } }
       setTimeout(() => old.disconnect(), 4000);
     }
-    current = startTrack(wanted);
+    current = target ? startTrack(target) : null;
   }
+  if (!current || current.theme.ambient) return;
   // A background tab throttles timers; skip ahead instead of bunching notes.
   if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
   const eighth = 30 / current.theme.bpm;

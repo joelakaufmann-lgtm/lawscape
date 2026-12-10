@@ -66,10 +66,20 @@ test('walkability skips per-player upgrade props and blocks solid shared furnitu
   assert.equal(walkable('office', 9, 8), true, 'second paralegal desk is a per-player upgrade');
   assert.equal(walkable('office', 6, 1), true, 'the office computer exists only in solo play');
   assert.equal(walkable('office', 2, 1), false, 'the case board is shared furniture');
-  assert.equal(walkable('street', 4, 2), true, 'street spawn');
-  assert.equal(walkable('street', 0, 2), false, 'tree at the west end');
-  assert.equal(walkable('street', 1, 0), true, 'no wall rim outdoors');
-  assert.equal(walkable('street', 4, 0), false, 'facade');
+  assert.equal(walkable('street', 4, 6), true, 'street spawn');
+  assert.equal(walkable('street', 0, 6), false, 'tree at the west end');
+  assert.equal(walkable('street', 16, 0), false, 'the Court facade');
+  assert.equal(walkable('street', 1, 5), true, 'no wall rim outdoors');
+  assert.equal(walkable('street', 4, 4), false, 'facade');
+  assert.equal(walkable('street', 47, 16), false, 'Holmes Lake');
+  assert.equal(walkable('street', 52, 19), true, 'lakeside promenade');
+  assert.equal(walkable('street', 21, 3), true, 'the Court plaza walk');
+  assert.equal(walkable('street', 17, 2), false, 'plaza fountain');
+  assert.equal(walkable('street', 5, 2), false, 'nothing behind the building line');
+  assert.equal(walkable('street', 46, 6), true, 'data center door');
+  assert.equal(walkable('datacenter', 9, 13), true, 'data center spawn');
+  assert.equal(walkable('datacenter', 4, 3), false, 'a rack');
+  assert.equal(walkable('datacenter', 0, 5), false, 'data center wall rim');
 });
 
 test('move: good path is accepted and broadcast to everyone but the sender', () => {
@@ -311,7 +321,7 @@ test('a worst-case connection record fits a Durable Object attachment', () => {
   conn.pathFrom = [17, 12]; conn.status = { kind: 'journal', taskId: 'capstone', pack: 'canada' };
   conn.look = { skin: 6, hair: 17, hairStyle: 15, eye: 5, facialHair: 6, faceShape: 2, suitColor: '#1f3a5f', tieColor: '#6e2436', shirtColor: '#f3eee1', outfit: 'trousers', silhouette: 'tailored', glasses: true, equipped: ['tie-brass', 'case-oxblood', 'pin-silver', 'frames-tortoise'] };
   conn.violations = [T0, T0, T0]; conn.desk = 'B3'; conn.deskSince = T0;
-  conn.deskLabel = 'D'.repeat(LIMITS.deskLabelChars); conn.unit = 10; conn.inst = 10; conn.guestOf = 10; conn.chatAt = Array(LIMITS.chatPerWindow).fill(T0);
+  conn.deskLabel = 'D'.repeat(LIMITS.deskLabelChars); conn.unit = 10; conn.inst = 10; conn.guestOf = 10; conn.chatAt = Array(LIMITS.chatPerWindow).fill(T0); conn.sceneAt = Array(LIMITS.scenePerWindow).fill(T0);
   assert.ok(JSON.stringify({ cid: conn.cid, seq: 1e9, conn }).length < 1900);
 });
 
@@ -372,4 +382,26 @@ test('apartments: each attorney keeps a unit, the register reuses and reclaims, 
   assert.deepEqual([guestConn.zone, guestConn.inst, guestConn.guestOf], ['hallway', 1, 0]);
   assert.ok(fx.unicast.some((entry) => entry.cid === guest.cid && entry.msg.t === 'evict'));
   assert.equal(onMessage(room, guest.cid, msg('admit', { pid: 'p1', ok: true }), T0).unicast[0].msg.code, 'not_home', 'only a tenant at home answers the door');
+});
+
+test('a scene reaches the others in the room but not its sender, names only characters of that room, and has its own rate window', () => {
+  const room = createRoom();
+  const a = joined(room, 1, 'conference_room', 5, 7), b = joined(room, 2, 'conference_room', 4, 7); joined(room, 3, 'office', 6, 10);
+  const lines = [{ npc: 'depo_counsel', text: ' Objection — form. ', delayMs: 0 }, { npc: null, text: 'Noted.', delayMs: 2500 }];
+  let fx = onMessage(room, a.cid, msg('scene', { lines }), T0);
+  assert.equal(fx.broadcast.length, 0);
+  assert.deepEqual(fx.unicast.map((u) => u.cid), [b.cid]);
+  assert.deepEqual({ ...fx.unicast[0].msg }, { v: 1, t: 'scene', pid: 'p1', lines: [{ npc: 'depo_counsel', text: 'Objection — form.', delayMs: 0 }, { npc: null, text: 'Noted.', delayMs: 2500 }], at: T0 });
+  fx = onMessage(room, a.cid, msg('scene', { lines: [{ npc: 'linda', text: 'Not in this room.' }] }), T0);
+  assert.equal(fx.unicast[0].msg.code, 'bad_message');
+  assert.equal(onMessage(room, a.cid, msg('scene', { lines: [{ npc: 'nobody', text: 'x' }] }), T0).unicast[0].msg.code, 'bad_message');
+  assert.equal(onMessage(room, a.cid, msg('scene', { lines: Array(LIMITS.sceneLines + 1).fill({ npc: null, text: 'x' }) }), T0).unicast[0].msg.code, 'bad_message');
+  assert.equal(onMessage(room, a.cid, msg('scene', { lines: Array(LIMITS.sceneLines).fill({ npc: null, text: 'x'.repeat(LIMITS.chatChars) }) }), T0).unicast[0].msg.code, 'bad_message', 'over the character budget');
+  for (let i = 1; i < LIMITS.scenePerWindow; i++) onMessage(room, a.cid, msg('scene', { lines: [{ npc: null, text: `line ${i}` }] }), T0 + i);
+  fx = onMessage(room, a.cid, msg('scene', { lines: [{ npc: null, text: 'one too many' }] }), T0 + 50);
+  assert.equal(fx.unicast[0].msg.code, 'scene_rate');
+  assert.equal(fx.close.length, 0, 'not abuse');
+  fx = onMessage(room, a.cid, msg('scene', { lines: [{ npc: null, text: 'later' }] }), T0 + LIMITS.sceneWindowMs + 100);
+  assert.equal(fx.unicast[0].msg.t, 'scene');
+  assert.equal(onMessage(room, a.cid, msg('chat', { text: 'chat still works' }), T0 + LIMITS.sceneWindowMs + 101).unicast.length, 2, 'the chat window is separate');
 });

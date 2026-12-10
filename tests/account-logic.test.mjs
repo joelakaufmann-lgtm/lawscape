@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  freshDoc, loadDoc, createMemoryLedger, applyAccountAction, settleOnRead, presenceOf, meOf, validateEnvelope, benchContextOf,
+  freshDoc, loadDoc, createMemoryLedger, applyAccountAction, settleOnRead, presenceOf, meOf, validateEnvelope, benchContextOf, boardRowOf,
 } from '../server/account-logic.mjs';
+import { encodeStackLog } from '../js/paperstack.js';
+import { botLog } from './helpers/paperstack-bot.mjs';
 import { PARTNER_DELAY_MS } from '../js/apprenticeship.js';
 import { WRITING_TASKS } from '../js/data/apprenticeship.js';
 import { WHISKEY_ETHICS_DAMAGE } from '../js/data/work.js';
@@ -191,4 +193,40 @@ test('benchContextOf exposes only what the bench may know about the attorney', (
   assert.deepEqual(context, { name: 'Ada Counsel', ethics: doc.character.ethics, practicePack: 'sqe' });
   assert.equal(typeof context.ethics, 'number');
   assert.equal('email' in context, false);
+});
+
+test('the board row carries the Paper Stack best once a game has been verified by the account', () => {
+  const { doc, act, create } = account();
+  assert.equal(boardRowOf(doc), null);
+  create();
+  assert.equal(boardRowOf(doc).paperstack, 0);
+  doc.character.gold = 10; doc.character.zone = 'sidebar';
+  assert.equal(act({ type: 'arcade_play' }).status, 200);
+  const round = act({ type: 'arcade_round', game: 'stack' });
+  assert.equal(round.status, 200);
+  const seed = round.body.result.seed;
+  const log = encodeStackLog(botLog(seed));
+  const filed = act({ type: 'paperstack_result', seed, log });
+  assert.equal(filed.status, 200, JSON.stringify(filed.body));
+  assert.ok(filed.body.result.lines >= 1);
+  const row = boardRowOf(doc);
+  assert.equal(row.paperstack, filed.body.result.score); assert.equal(row.paperstackLines, filed.body.result.lines);
+  assert.equal(doc.character.gold, 5 + filed.body.result.paid);
+});
+
+test('a deposition plays the same online as offline, and a replayed envelope does not advance the turn', () => {
+  const { doc, act, create, seqOf } = account();
+  create();
+  doc.character.zone = 'conference_room';
+  const started = act({ type: 'deposition_start', mode: 'defend' });
+  assert.equal(started.status, 200); assert.equal(started.body.result.paid, true);
+  const first = act({ type: 'deposition_answer', choice: 'none' });
+  assert.equal(first.status, 200); assert.equal(first.body.result.result, 'clean'); assert.equal(doc.character.deposition.turn, 1);
+  const seq = seqOf() + 1;
+  const second = act({ type: 'deposition_answer', choice: 'speculation' }, { seq });
+  assert.equal(second.body.result.result, 'wrong'); assert.equal(doc.character.ethics, 99); assert.equal(doc.character.deposition.turn, 2);
+  const replayed = act({ type: 'deposition_answer', choice: 'speculation' }, { seq });
+  assert.deepEqual(replayed.body.result, second.body.result);
+  assert.equal(doc.character.deposition.turn, 2, 'the ledger answered without replaying');
+  assert.equal(doc.character.ethics, 99);
 });

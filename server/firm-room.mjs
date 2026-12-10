@@ -43,6 +43,10 @@ export class FirmRoom extends DurableObject {
       const sql = this.ctx.storage.sql;
       sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
       sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
+      // 0.11: the Paper Stack columns, added to boards that predate them.
+      const columns = sql.exec('PRAGMA table_info(board)').toArray().map((row) => row.name);
+      if (!columns.includes('paperstack')) sql.exec('ALTER TABLE board ADD COLUMN paperstack INTEGER NOT NULL DEFAULT 0');
+      if (!columns.includes('paperstack_lines')) sql.exec('ALTER TABLE board ADD COLUMN paperstack_lines INTEGER NOT NULL DEFAULT 0');
     });
   }
 
@@ -69,15 +73,25 @@ export class FirmRoom extends DurableObject {
   recordRun(pid, run, now) {
     if (!run || typeof run.runId !== 'string' || !Number.isInteger(run.minutes)) return;
     const sql = this.ctx.storage.sql;
-    sql.exec(`INSERT INTO board (run_id, pid, name, minutes, cases, ended, at) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(run_id) DO UPDATE SET name = excluded.name, minutes = excluded.minutes, cases = excluded.cases, ended = excluded.ended, at = excluded.at`,
-    run.runId.slice(0, 64), pid, String(run.name || 'Attorney').slice(0, LIMITS.nameChars), run.minutes, Number.isInteger(run.casesDone) ? run.casesDone : 0, run.ended ? 1 : 0, now);
-    sql.exec('DELETE FROM board WHERE run_id NOT IN (SELECT run_id FROM board ORDER BY minutes DESC, at DESC LIMIT 200)');
+    const stack = Number.isInteger(run.paperstack) && run.paperstack > 0 ? run.paperstack : 0;
+    sql.exec(`INSERT INTO board (run_id, pid, name, minutes, cases, ended, at, paperstack, paperstack_lines) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(run_id) DO UPDATE SET name = excluded.name, minutes = excluded.minutes, cases = excluded.cases, ended = excluded.ended, at = excluded.at,
+        paperstack = MAX(board.paperstack, excluded.paperstack), paperstack_lines = CASE WHEN excluded.paperstack >= board.paperstack THEN excluded.paperstack_lines ELSE board.paperstack_lines END`,
+    run.runId.slice(0, 64), pid, String(run.name || 'Attorney').slice(0, LIMITS.nameChars), run.minutes, Number.isInteger(run.casesDone) ? run.casesDone : 0, run.ended ? 1 : 0, now,
+    stack, stack && Number.isInteger(run.paperstackLines) ? run.paperstackLines : 0);
+    sql.exec(`DELETE FROM board WHERE run_id NOT IN (SELECT run_id FROM board ORDER BY minutes DESC, at DESC LIMIT 200)
+      AND run_id NOT IN (SELECT run_id FROM board WHERE paperstack > 0 ORDER BY paperstack DESC, at ASC LIMIT 50)`);
   }
 
   boardRows() {
     return this.ctx.storage.sql.exec('SELECT pid, name, minutes, cases, ended, at FROM board ORDER BY minutes DESC, at ASC LIMIT 10').toArray()
       .map((row) => ({ pid: row.pid, name: row.name, billableMs: Number(row.minutes) * 60000, casesDone: Number(row.cases), ended: !!row.ended, at: Number(row.at) }));
+  }
+
+  // Paper Stack's top filers: the best verified game per run.
+  stackRows() {
+    return this.ctx.storage.sql.exec('SELECT pid, name, paperstack, paperstack_lines, at FROM board WHERE paperstack > 0 ORDER BY paperstack DESC, at ASC LIMIT 10').toArray()
+      .map((row) => ({ pid: row.pid, name: row.name, score: Number(row.paperstack), lines: Number(row.paperstack_lines), at: Number(row.at) }));
   }
 
   // Rebuild the live room from the hibernated sockets' attachments.
@@ -148,7 +162,7 @@ export class FirmRoom extends DurableObject {
       return json({ ok: true });
     }
 
-    if (request.method === 'GET' && url.pathname === '/internal/board') return json({ ok: true, rows: this.boardRows(), you: await pidFor(email) });
+    if (request.method === 'GET' && url.pathname === '/internal/board') return json({ ok: true, rows: this.boardRows(), stack: this.stackRows(), you: await pidFor(email) });
 
     // A short notice for one player's open sockets (new BarMail from chambers).
     if (request.method === 'POST' && url.pathname === '/internal/notify') {

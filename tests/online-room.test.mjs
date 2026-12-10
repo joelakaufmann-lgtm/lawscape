@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, applyRoomMessage, playersInZone, deskOccupant, roomSummary } from '../js/online/room.js';
-import { validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus, deskSeats, SHARED_ZONES, LIMITS, clampLabel, unitLabel, floorOfUnit } from '../js/online/protocol.js';
+import { validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus, deskSeats, SHARED_ZONES, LIMITS, clampLabel, unitLabel, floorOfUnit, NPC_IDS, STATUS_KINDS } from '../js/online/protocol.js';
 
 const player = (pid, extra = {}) => ({ pid, name: `Attorney ${pid}`, zone: 'office', x: 3, y: 4, path: [], facing: 1, activity: null, desk: null, label: '', look: null, ...extra });
 function joined() {
@@ -63,7 +63,7 @@ test('status messages clamp labels, set poses and keep the local label separatel
 
 test('client messages are validated against zones, adjacency, desks and whitelists', () => {
   assert.ok(SHARED_ZONES.includes('apartment')); assert.ok(SHARED_ZONES.includes('hallway')); assert.ok(SHARED_ZONES.includes('associates')); assert.ok(SHARED_ZONES.includes('street'));
-  assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'street', x: 4, y: 2 }).ok, true);
+  assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'street', x: 4, y: 6 }).ok, true);
   assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'apartment', x: 3, y: 3 }).code, 'bad_zone', 'apartments are numbered');
   assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'apartment', inst: 11, x: 3, y: 3 }).code, 'bad_zone');
   assert.equal(validateClientMessage({ v: 1, t: 'join', zone: 'apartment', inst: 4, x: 3, y: 3 }).msg.inst, 4);
@@ -132,4 +132,32 @@ test('room notices: chat lines, the apartment register, doorbells and chambers m
   assert.deepEqual(applyRoomMessage(room, { t: 'mail', from: 'holmes' }), [{ type: 'mail', from: 'holmes' }]);
   applyRoomMessage(room, { t: 'zone', seq: 4, pid: 'a', zone: 'apartment', inst: 3, x: 4, y: 7 });
   assert.deepEqual([room.players.a.zone, room.players.a.inst], ['apartment', 3]);
+});
+
+test('scene messages: timed lines for the speaker or a known character, bounded in count, length and delay', () => {
+  assert.ok(NPC_IDS.includes('depo_witness') && NPC_IDS.includes('depo_counsel') && NPC_IDS.includes('dc_tech'));
+  const ok = validateClientMessage({ v: 1, t: 'scene', seq: 4, lines: [{ npc: 'depo_witness', text: ' I do.\u0007 ', delayMs: 1200 }, { npc: null, text: 'Objection — form.', delayMs: 99_999 }, { text: 'no npc key' }] });
+  assert.deepEqual(ok.msg, { t: 'scene', seq: 4, lines: [{ npc: 'depo_witness', text: 'I do.', delayMs: 1200 }, { npc: null, text: 'Objection — form.', delayMs: LIMITS.sceneDelayMs }, { npc: null, text: 'no npc key', delayMs: 0 }] });
+  for (const bad of [
+    { v: 1, t: 'scene', lines: [] },
+    { v: 1, t: 'scene', lines: 'x' },
+    { v: 1, t: 'scene', lines: [{ npc: 'judge_judy', text: 'x' }] },
+    { v: 1, t: 'scene', lines: [{ npc: null, text: '   ' }] },
+    { v: 1, t: 'scene', lines: Array(LIMITS.sceneLines + 1).fill({ npc: null, text: 'x' }) },
+    { v: 1, t: 'scene', lines: Array(LIMITS.sceneLines).fill({ npc: null, text: 'y'.repeat(LIMITS.chatChars) }) },
+  ]) assert.equal(validateClientMessage(bad).code, 'bad_message');
+  assert.ok(LIMITS.sceneChars < LIMITS.messageBytes, 'a full scene fits one frame');
+});
+
+test('scene notices become effects; the deposition statuses label and derive', () => {
+  const room = newRoom(); applyRoomMessage(room, { t: 'snapshot', seq: 1, you: { pid: 'me', name: 'Me' }, players: [], desks: {} });
+  const fx = applyRoomMessage(room, { t: 'scene', pid: 'a', lines: [{ npc: 'depo_counsel', text: 'Hi', delayMs: 0 }, { npc: 7, text: '', delayMs: -4 }, { npc: null, text: ' you ', delayMs: '30' }], at: 9, seq: 77 });
+  assert.deepEqual(fx, [{ type: 'scene', pid: 'a', mine: false, at: 9, lines: [{ npc: 'depo_counsel', text: 'Hi', delayMs: 0 }, { npc: null, text: 'you', delayMs: 30 }] }]);
+  assert.equal(applyRoomMessage(room, { t: 'scene', pid: 'me', lines: [{ npc: null, text: 'x' }], at: 1 })[0].mine, true);
+  assert.ok(STATUS_KINDS.includes('depo_defend') && STATUS_KINDS.includes('depo_take'));
+  assert.equal(composeStatusLabel('depo_defend'), 'Defending a deposition');
+  assert.equal(composeStatusLabel('depo_take'), 'Taking a deposition');
+  assert.deepEqual(deriveStatus({ deposition: 'take', mailOpen: true, scenarioOpen: true }), { kind: 'depo_take' });
+  assert.deepEqual(deriveStatus({ deposition: 'defend', reviewing: true }), { kind: 'review' });
+  assert.deepEqual(deriveStatus({ deposition: null, seated: true }), { kind: 'desk' });
 });

@@ -111,7 +111,7 @@ export function createConnection({ cid, pid, name, look = null, streak = 0, docu
     cid, pid, name: sanitizeName(name),
     streak: Number.isInteger(streak) ? streak : 0,
     documentsReviewed: Number.isInteger(documentsReviewed) ? documentsReviewed : 0,
-    joined: false, zone: null, inst: 0, unit: 0, guestOf: 0, chatAt: [], x: 0, y: 0, path: [], pathFrom: null, pathAt: now, facing: 1,
+    joined: false, zone: null, inst: 0, unit: 0, guestOf: 0, chatAt: [], sceneAt: [], x: 0, y: 0, path: [], pathFrom: null, pathAt: now, facing: 1,
     activity: null, desk: null, deskLabel: '', deskSince: 0, status: { kind: 'idle' }, label: '', look,
     lastAt: now, bucket: { tokens: LIMITS.burst, at: now }, violations: [],
   };
@@ -220,6 +220,7 @@ export function onMessage(room, cid, raw, now) {
     case 'sit': return conn.joined ? sit(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'stand': return conn.joined ? stand(room, fx, conn) : notJoined(fx, cid);
     case 'chat': return conn.joined ? chat(room, fx, conn, msg, now) : notJoined(fx, cid);
+    case 'scene': return conn.joined ? scene(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'ring': return conn.joined ? ring(room, fx, conn, msg) : notJoined(fx, cid);
     case 'admit': return conn.joined ? admit(room, fx, conn, msg) : notJoined(fx, cid);
     case 'status': return setStatus(room, fx, conn, msg);
@@ -342,6 +343,21 @@ function chat(room, fx, conn, msg, now) {
   conn.chatAt.push(now);
   for (const other of room.conns.values()) {
     if (other.joined && sameRoom(other, conn)) unicast(fx, other.cid, { t: 'chat', pid: conn.pid, name: conn.name, text: msg.text, at: now });
+  }
+  return fx;
+}
+
+// A scripted scene (a deposition at the conference table): timed lines spoken
+// by the sender or by NPCs that exist in the sender's room. Everyone else in
+// the room sees the bubbles; the sender renders its own copy locally.
+function scene(room, fx, conn, msg, now) {
+  const ids = new Set((ZONES[conn.zone]?.npcs || []).map((npc) => npc.id));
+  if (msg.lines.some((line) => line.npc && !ids.has(line.npc))) { error(fx, conn.cid, 'bad_message', 'no such character in this room'); return fx; }
+  conn.sceneAt = (conn.sceneAt || []).filter((at) => now - at < LIMITS.sceneWindowMs);
+  if (conn.sceneAt.length >= LIMITS.scenePerWindow) { error(fx, conn.cid, 'scene_rate', 'too many scene lines'); return fx; }
+  conn.sceneAt.push(now);
+  for (const other of room.conns.values()) {
+    if (other.cid !== conn.cid && other.joined && sameRoom(other, conn)) unicast(fx, other.cid, { t: 'scene', pid: conn.pid, lines: msg.lines, at: now });
   }
   return fx;
 }

@@ -11,6 +11,7 @@
 //   stand  {}                          release the desk
 //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
 //   look   { appearance, equipped }    wardrobe change
+//   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
 //   resync {}                          ask for a fresh snapshot
 //   ping   {}                          answered automatically by the service
 //
@@ -46,7 +47,9 @@ export function instanceOk(zone, inst) {
   if (zone === 'apartment') return Number.isInteger(inst) && inst >= 1 && inst <= UNITS;
   return inst === 0;
 }
-export const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge'];
+export const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge', 'depo_defend', 'depo_take'];
+// Every scripted character in the world, by id: a scene may put words in their mouths.
+export const NPC_IDS = [...new Set(Object.values(ZONES).flatMap((zone) => (zone.npcs || []).map((npc) => npc.id)))];
 export const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
 export const LIMITS = {
   messageBytes: 2048,
@@ -61,9 +64,14 @@ export const LIMITS = {
   chatChars: 200,
   chatPerWindow: 5,
   chatWindowMs: 10_000,
+  sceneLines: 6,
+  sceneChars: 900,
+  scenePerWindow: 12,
+  sceneWindowMs: 10_000,
+  sceneDelayMs: 30_000,
   idleMs: 120_000,
 };
-export const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'locked', 'not_home'];
+export const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'scene_rate', 'locked', 'not_home'];
 
 const isInt = (value) => Number.isInteger(value);
 
@@ -133,6 +141,22 @@ export function validateClientMessage(raw) {
       if (!text) return { ok: false, code: 'bad_message' };
       return { ok: true, msg: { t: 'chat', seq, text } };
     }
+    case 'scene': {
+      if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > LIMITS.sceneLines) return { ok: false, code: 'bad_message' };
+      const lines = [];
+      let chars = 0;
+      for (const line of raw.lines) {
+        if (!line || typeof line !== 'object') return { ok: false, code: 'bad_message' };
+        const text = sanitizeChat(line.text);
+        if (!text) return { ok: false, code: 'bad_message' };
+        const npc = line.npc == null ? null : line.npc;
+        if (npc !== null && !NPC_IDS.includes(npc)) return { ok: false, code: 'bad_message' };
+        chars += text.length;
+        if (chars > LIMITS.sceneChars) return { ok: false, code: 'bad_message' };
+        lines.push({ npc, text, delayMs: isInt(line.delayMs) ? Math.max(0, Math.min(LIMITS.sceneDelayMs, line.delayMs)) : 0 });
+      }
+      return { ok: true, msg: { t: 'scene', seq, lines } };
+    }
     case 'ring': {
       if (!instanceOk('apartment', raw.unit)) return { ok: false, code: 'bad_zone' };
       return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
@@ -180,6 +204,8 @@ export function composeStatusLabel(kind, detail = {}, progress = {}) {
     case 'library': return 'At the Rule Library';
     case 'desk': return 'At an open desk';
     case 'lounge': return 'At Shannon’s bar';
+    case 'depo_defend': return 'Defending a deposition';
+    case 'depo_take': return 'Taking a deposition';
     default: {
       const zone = ZONES[detail.zone];
       return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');
@@ -191,6 +217,7 @@ export function composeStatusLabel(kind, detail = {}, progress = {}) {
 // Pure so it can be unit-tested; main.js builds the context object.
 export function deriveStatus(ctx = {}) {
   if (ctx.reviewing) return { kind: 'review' };
+  if (ctx.deposition === 'defend' || ctx.deposition === 'take') return { kind: `depo_${ctx.deposition}` };
   if (ctx.mailOpen && ctx.scenarioOpen) return { kind: 'study', pack: ctx.pack };
   if (ctx.journalOpen) return ctx.taskId ? { kind: 'journal', taskId: ctx.taskId } : { kind: 'journal' };
   if (ctx.rulesOpen) return { kind: 'library' };

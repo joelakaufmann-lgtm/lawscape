@@ -15,12 +15,13 @@
     const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome } = require("js/state.js");
     const { now } = require("js/clock.js");
     const { prefs, setPref, ZOOM_MIN, ZOOM_MAX } = require("js/prefs.js");
-    const { unlockAudio, setMusicZone, applyAudioPrefs, sfx } = require("js/audio/music.js");
+    const { unlockAudio, setMusicZone, setMusicPaused, applyAudioPrefs, sfx } = require("js/audio/music.js");
+    const { speak, hush, voicesAvailable } = require("js/audio/voice.js");
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
     const { tipPool, docReviewActive } = require("js/economy.js");
     const { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes, fetchBoard } = require("js/online/client.js");
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
-    const { deriveStatus, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor } = require("js/online/protocol.js");
+    const { deriveStatus, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
     const { mountChat, showChat, chatLine, chatNotice, chatFocused, focusChat } = require("js/ui/chat.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster } = require("js/ui/online.js");
     const { ZONES, tileBlocked } = require("js/world/zones.js");
@@ -39,15 +40,18 @@
     const { PET_COST, PET_KINDS, DEFAULT_PET_NAME } = require("js/data/pets.js");
     const { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, billableMessageOpen } = require("js/data/mail.js");
     const { missedScenarios, buildStudyList } = require("js/study-list.js");
-    const { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard } = require("js/lounge.js");
+    const { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard, readStackBoard, recordStackBoard } = require("js/lounge.js");
     const { appearanceLook, normalizeAppearance, randomAppearance, randomGender } = require("js/data/appearance.js");
     const { mountAppearanceEditor } = require("js/ui/appearance.js");
     const { mountArcade } = require("js/ui/arcade.js");
+    const { mountPaperStack } = require("js/ui/paperstack.js");
     const { mountZenGarden } = require("js/ui/zengarden.js");
-    const { mountDeposition } = require("js/ui/deposition.js");
-    const { startDeposition, depositionFile } = require("js/deposition.js");
+    const { createDepositionScene } = require("js/ui/deposition.js");
+    const { mountOpsConsole } = require("js/ui/opsconsole.js");
+    const { speechMs } = require("js/deposition-scene.js");
     const { COURT_SEATING } = require("js/data/court.js");
-    const { SIDEBAR_ROOM, SIDEBAR_TOPICS, sidebarTopic } = require("js/data/sidebar.js");
+    const { DC_TECH_LINES } = require("js/data/datacenter.js");
+    const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
@@ -257,6 +261,7 @@
       hover = null;
       hoverLabel(null);
       bubbles.clear();
+      depo.cancel();
       online?.client.sendZone(id, p.x, p.y, zoneInst);
       if (online && ['associates', 'sidebar'].includes(id)) refreshFirmBoard();
       save();
@@ -280,7 +285,7 @@
           if (npc.actor.tileX === cx && npc.actor.tileY === cy) {
             return {
               tiles: [{ x: cx, y: cy }],
-              label: npc.def.talk === 'pet' ? `Pet ${npc.def.name}` : `Talk to ${npc.def.name}`,
+              label: npc.def.talk === 'pet' ? `Pet ${npcName(npc.def)}` : `Talk to ${npcName(npc.def)}`,
               approach: { x: cx, y: cy },
               run: () => talkTo(npc.def),
             };
@@ -425,6 +430,7 @@
       body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-sfx', 'Sound effects', prefs.sfx)}
         <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
         <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
+        <div class="row-item"><div class="grow"><h4>Voices at the deposition table</h4><p>${voicesAvailable() ? 'The witness and opposing counsel speak their lines with your system’s own voices. The score pauses while a deposition is on the record.' : 'This browser offers no speech voices; the lines still appear as bubbles.'}</p></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
         <p class="settings-note">The score is original and synthesized in your browser. These settings stay in this browser and are separate from your attorney, so a reset or a disbarment never changes them.</p>`;
       const bind = (id, apply) => $(id).addEventListener('input', (event) => {
         const value = Number(event.target.value) / 100;
@@ -435,13 +441,17 @@
       bind('set-sfx', (value) => { setPref('sfx', value); applyAudioPrefs(); sfx('click'); });
       bind('set-zoom', (value) => setZoom(value));
       $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
+      $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
     }
     $('btn-settings').addEventListener('click', openSettings);
 
-    // Every local walk also tells the room where this attorney is heading.
+    // Every local walk also tells the room where this attorney is heading. The
+    // room accepts at most 64 steps per message, so a long walk goes in legs.
+    const WALK_LEG = 64;
     function walkTo(path, onArrive = null) {
-      player.setPath(path, onArrive);
-      online?.client.sendMove(path);
+      const leg = path.slice(0, WALK_LEG), rest = path.slice(WALK_LEG);
+      player.setPath(leg, rest.length ? () => walkTo(rest, onArrive) : onArrive);
+      online?.client.sendMove(leg);
     }
 
     function overlayOpen() {
@@ -465,8 +475,8 @@
       mail.disabled = !access;
       mail.title = online && !mailWork() ? (access ? 'BarMail on your work phone: read only until you sit at an Associates’ Floor desk (B)' : 'Online, BarMail runs at the desks on the Associates’ Floor') : hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
       const room = $('room-action');
-      room.classList.toggle('hidden', !['sidebar', 'courtroom'].includes(state.zone));
-      room.textContent = state.zone === 'sidebar' ? 'Shannon’s · Table notes' : 'Talk to Derek Balam';
+      room.classList.toggle('hidden', state.zone !== 'courtroom');
+      room.textContent = 'Talk to Derek Balam';
       $('room-service').classList.toggle('hidden', !['sidebar','courtroom'].includes(state.zone));
       $('room-service').textContent = state.zone === 'sidebar' ? 'Order a drink' : judgeAwake() ? 'Ask Justice Holmes' : 'Sleeping AI judge';
       $('room-board').classList.toggle('hidden', state.zone !== 'sidebar');
@@ -487,12 +497,12 @@
         case 'record': openRecord(); break;
         case 'rest': doRest(); break;
         case 'wardrobe': openWardrobe(); break;
-        case 'sidebar_chat': openSidebar(prop?.topic); break;
         case 'sidebar_sit': sitInSidebar(prop); break;
         case 'desk_sit': sitAtDesk(prop); break;
         case 'bartender': openBartender(); break;
         case 'high_scores': openHighScores(); break;
         case 'arcade': openArcade(); break;
+        case 'paperstack': openPaperStack(); break;
         case 'judge': openJudgeStatus(); break;
         case 'flavor_coffee':
           drinkCoffee();
@@ -510,7 +520,8 @@
         case 'apt_door': useApartmentDoor(prop); break;
         case 'zen_garden': openZenGarden(); break;
         case 'deposition': openDeposition(); break;
-        case 'court_plaque': openCourtPlaque(prop); break;
+        case 'court_plaque': case 'read_plaque': openPlaque(prop); break;
+        case 'ops_console': openOpsConsole(); break;
         case 'treadmill': {
           // Touch Linda's treadmill and Linda notices, whether she is on it or at her desk.
           const walking = npcs.find((npc) => npc.def.id === 'linda')?.actor.activity === 'treadmill';
@@ -527,6 +538,8 @@
         default: break;
       }
     }
+
+    function npcName(def) { return typeof def.name === 'function' ? def.name() : def.name; }
 
     function talkTo(def) {
       if (def.talk === 'bailiff') {
@@ -554,6 +567,10 @@
           'Lock your door. Bill your hours. Stay safe out there.',
         ];
         showDialogue({ name: def.name, text: lines[Math.floor(Math.random() * lines.length)] });
+      } else if (def.talk === 'depo') {
+        if (state.zone === 'conference_room') depo.open({ npc: def });
+      } else if (def.talk === 'dc_tech') {
+        showDialogue({ name: def.name, text: DC_TECH_LINES[Math.floor(Math.random() * DC_TECH_LINES.length)] });
       } else if (def.talk === 'pet') {
         const pet = state.pet;
         if (!pet) return;
@@ -701,6 +718,9 @@
       }
       if (state.zone !== 'apartment') {
         choices.push({ label: 'Go to the Apartment', fn: () => (myUnit() ? enterZone('apartment') : toast('The Tudor has no free apartment for you yet.')) });
+      }
+      if (state.zone !== 'datacenter') {
+        choices.push({ label: 'Go to the Juris Data Center', fn: () => enterZone('datacenter') });
       }
       if (state.zone !== 'great_hall') {
         choices.push({ label: 'Go to the Supreme Court — Great Hall', fn: () => enterZone('great_hall') });
@@ -1001,6 +1021,7 @@
       + 'upgrades are forfeit.';
 
     function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
+      depo.cancel();
       const archived = online ? { recorded: false } : archiveDisbarredRun(state, now());
       desk.releaseWriting();
       writingTaskId = null;
@@ -1031,13 +1052,12 @@
     // ---------------------------------------------------------------------------
     // Shops, record, rest, wardrobe, help
     // ---------------------------------------------------------------------------
-    let depositionView = null;
     function openPanel(title) {
       if (docReview.active) stopDocumentReview(false);
       player?.stop();
       hideDialogue();
-      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel', 'depo-panel');
-      depositionView?.close(); depositionView = null;
+      $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'stack-panel', 'holmes-panel', 'zen-panel', 'ops-panel');
+      opsConsole?.stop(); opsConsole = null;
       $('panel-title').textContent = title;
       $('panel-tabs').innerHTML = '';
       $('panel-body').innerHTML = '';
@@ -1045,44 +1065,7 @@
       hoverLabel(null);
       return $('panel-body');
     }
-    $('panel-close').addEventListener('click', () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; });
-
-    function openSidebar(topicId = state.sidebar.topic) {
-      const topic = sidebarTopic(topicId);
-      state.sidebar.topic = topic.id;
-      dispatch({ type: 'set_sidebar_draft', topicId: topic.id, text: state.sidebar.drafts[topic.id] || '' }, { coalesce: 500 }).catch(() => {});
-      const body = openPanel(`${SIDEBAR_ROOM.title} — Table notes`);
-      $('panel-inner').classList.add('sidebar-panel');
-      body.innerHTML = `
-        <div class="sidebar-banner"><span class="sidebar-mode">LOCAL PREVIEW</span><h2>A place to talk shop.</h2><p>A quiet corner of the firm. Pull up a chair and choose a table.</p></div>
-        <div class="sidebar-layout"><aside><h3>Conversation tables</h3><nav class="sidebar-topics" aria-label="Conversation tables">${SIDEBAR_TOPICS.map((item) => `<button type="button" data-topic="${item.id}" aria-pressed="${item.id === topic.id}">${item.label}</button>`).join('')}</nav>
-          <h3>${online ? 'In Shannon’s now' : 'In this local room'}</h3><p class="sidebar-person"><strong>${escapeHtml(state.name)}</strong><span>You · ${online ? 'online' : 'local player'}</span></p>${online ? playersInZone(online.room, 'sidebar').map((p) => `<p class="sidebar-person"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.label || 'In the lounge')}</span></p>`).join('') : ''}<p class="sidebar-person"><strong>B.A.R.T.</strong><span>Robot butler · scripted NPC</span></p><p class="sidebar-offline">${online ? 'Use the chat bar to talk with everyone in the lounge. Table notes below stay private to your account.' : `Shared presence runs on the invite-only online build for ${SIDEBAR_ROOM.participantLimit} people; this local copy is single-player.`}</p></aside>
-          <section class="sidebar-conversation" aria-labelledby="sidebar-topic-title"><h3 id="sidebar-topic-title">${topic.label}</h3><p>${topic.prompt}</p>
-            <blockquote><span>B.A.R.T. · scripted welcome</span>“No billable clock at this table. Bring a question, a useful observation, or an idea worth testing.”</blockquote>
-            <p class="sidebar-empty">No shared messages yet. Your draft stays in this browser.</p>
-            <label for="sidebar-draft">Your conversation draft</label><textarea id="sidebar-draft" maxlength="500" rows="4" placeholder="Draft an introduction or a question…" aria-describedby="sidebar-draft-help"></textarea>
-            <p id="sidebar-draft-help">Saved drafts are private to this local save. They will not be sent automatically when multiplayer launches.</p>
-            <div class="sidebar-compose-actions"><button type="button" id="sidebar-save-draft">Save draft locally</button>${online ? '<button type="button" id="sidebar-say">Say it in the lounge</button>' : '<button type="button" disabled title="Chat needs the online firm">Chat · online firm only</button>'}</div>
-            <p id="sidebar-draft-status" role="status"></p>
-          </section></div>`;
-      const draft = $('sidebar-draft');
-      draft.value = String(state.sidebar.drafts[topic.id] || '').slice(0, 500);
-      const persist = () => {
-        dispatch({ type: 'set_sidebar_draft', topicId: topic.id, text: draft.value }, { coalesce: 500 })
-          .then(() => { $('sidebar-draft-status').textContent = `Saved · ${draft.value.length}/500 characters · nothing sent`; })
-          .catch(() => { $('sidebar-draft-status').textContent = 'Kept for this session only · storage unavailable · nothing sent'; });
-      };
-      draft.addEventListener('input', persist);
-      $('sidebar-save-draft').onclick = persist;
-      if ($('sidebar-say')) $('sidebar-say').onclick = () => {
-        const text = draft.value.replace(/\s+/g, ' ').trim().slice(0, 200);
-        if (!text) { $('sidebar-draft-status').textContent = 'Write a line first.'; return; }
-        if (sendChatLine(text)) $('sidebar-draft-status').textContent = 'Said to everyone in the lounge (first 200 characters).';
-      };
-      body.querySelectorAll('[data-topic]').forEach((button) => {
-        button.onclick = () => { openSidebar(button.dataset.topic); body.querySelector(`[data-topic="${button.dataset.topic}"]`).focus(); };
-      });
-    }
+    $('panel-close').addEventListener('click', () => { $('panel').classList.add('hidden'); opsConsole?.stop(); opsConsole = null; });
 
     function sitInSidebar(prop) {
       if (!prop || state.zone !== 'sidebar') return;
@@ -1091,7 +1074,7 @@
       player.stop();
       player.x = prop.x; player.y = prop.y; player.activity = 'sitting';
       showDialogue({ name: 'Shannon’s', text: 'You take a seat at the bar. A little distance from the inbox can help.',
-        choices: [{ label: 'Open room & chat', fn: () => openSidebar() }, { label: 'Stand up', fn: stopWatchingTV }],
+        choices: [{ label: 'Order a drink', fn: () => { stopWatchingTV(); openBartender(); } }, { label: 'Stand up', fn: stopWatchingTV }],
       });
     }
 
@@ -1117,7 +1100,8 @@
           const rows = online?.board || [];
           body.innerHTML = '<div class="help-lede"><h3>The hours outlive the office.</h3><p>The firm’s top ten runs by billable time, counted by the firm’s server. A run keeps climbing while its attorney is still practicing and is fixed when they are disbarred.</p></div>'
             + (rows.length ? `<table class="score-table"><caption>Firm board</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th><th scope="col">Questions</th><th scope="col">Status</th></tr></thead><tbody>${rows.map((row, index) => `<tr${row.you ? ' class="roster-you"' : ''}><td>${index + 1}</td><th scope="row">${escapeHtml(row.name)}${row.you ? ' <span class="muted">(you)</span>' : ''}</th><td>${formatBillableTime(row.billableMs)}</td><td>${row.casesDone}</td><td>${row.ended ? 'Disbarred' : 'Practicing'}</td></tr>`).join('')}</tbody></table>` : '<p class="sidebar-empty">No billable time on the board yet. Open a question in BarMail to start the clock.</p>')
-            + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. The board updates about once a minute.</p>';
+            + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. The board updates about once a minute.</p>'
+            + stackTable(online?.stack || [], true);
         };
         draw();
         refreshFirmBoard().then(() => { if (!$('panel').classList.contains('hidden') && $('panel-title').textContent.includes('Billable Hours Board')) draw(); });
@@ -1127,7 +1111,16 @@
       const body = openPanel('Shannon’s — Billable Hours Hall of Fame');
       body.innerHTML = `<div class="help-lede"><h3>The hours outlive the office.</h3><p>Top 10 completed runs, ranked by billable time before disbarment. This board belongs to this browser; it is not an online or verified ranking.</p></div><p class="board-current">Current run: <b>${escapeHtml(state.name)}</b> · ${formatBillableTime(state.billableStudyMs)} · still practicing</p>`
         + (entries.length ? `<table class="score-table"><caption>Completed local runs</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th></tr></thead><tbody>${entries.map((entry,index) => `<tr><td>${index+1}</td><th scope="row">${escapeHtml(entry.name)}</th><td>${formatBillableTime(entry.billableMs)}</td></tr>`).join('')}</tbody></table>` : '<p class="board-empty">No completed runs yet. A score is recorded when an attorney is disbarred.</p>')
-        + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. It pauses in the inbox list, other windows, and hidden tabs. Scores survive character resets; gold, inventory and progress do not. Shared scores will require the future server-backed multiplayer build.</p>';
+        + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. It pauses in the inbox list, other windows, and hidden tabs. Scores survive character resets; gold, inventory and progress do not. Shared scores will require the future server-backed multiplayer build.</p>'
+        + stackTable(readStackBoard(), false);
+    }
+
+    // The hall of fame's second table: Paper Stack's top filers.
+    function stackTable(rows, shared) {
+      const mine = state.paperstackBest;
+      return '<div class="help-lede"><h3>Paper Stack — top filers</h3><p>' + (shared ? 'The firm’s ten best verified games, one line per attorney run. Every game is replayed by the server before it counts.' : 'The ten best games on this browser. Online, the firm keeps a shared table.') + '</p></div>'
+        + (mine ? `<p class="board-current">Your best: <b>${mine.score}</b> points · ${mine.lines} lines filed · level ${mine.level}</p>` : '')
+        + (rows.length ? `<table class="score-table"><caption>Paper Stack</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Score</th><th scope="col">Lines filed</th></tr></thead><tbody>${rows.map((row, index) => `<tr${row.you ? ' class="roster-you"' : ''}><td>${index + 1}</td><th scope="row">${escapeHtml(row.name)}${row.you ? ' <span class="muted">(you)</span>' : ''}</th><td>${row.score}</td><td>${row.lines}</td></tr>`).join('')}</tbody></table>` : '<p class="sidebar-empty">Nobody has filed a line yet. The Paper Stack cabinet is beside Briefcase Dash.</p>');
     }
 
     // Shannon’s arcade cabinet: a short runner played in the shared panel.
@@ -1140,8 +1133,35 @@
         credits: () => state.arcadeCredits || 0,
         gold: () => state.gold,
         insertCoin: () => act({ type: 'arcade_play' }),
-        startRound: () => act({ type: 'arcade_round' }),
+        startRound: () => act({ type: 'arcade_round', game: 'dash' }),
       });
+    }
+
+    // Paper Stack: the round's seed comes from the reducer (the server, online),
+    // and the finished game goes back as its input log to be replayed and paid.
+    function openPaperStack() {
+      if (state.zone !== 'sidebar') return;
+      const body = openPanel('Paper Stack — Shannon’s Arcade');
+      $('panel-inner').classList.add('stack-panel');
+      mountPaperStack(body, {
+        credits: () => state.arcadeCredits || 0,
+        gold: () => state.gold,
+        best: () => state.paperstackBest?.score || 0,
+        insertCoin: () => act({ type: 'arcade_play' }),
+        startRound: () => act({ type: 'arcade_round', game: 'stack' }).then((envelope) => envelope.result),
+        submitResult: (payload) => act({ type: 'paperstack_result', ...payload }).then((envelope) => {
+          const result = envelope.result;
+          if (online) refreshFirmBoard(); else recordStackBoard(state, result, now());
+          if (result.paid > 0) { toast(`Paper Stack: +${result.paid} gold for ${result.lines} line${result.lines === 1 ? '' : 's'} filed.`); sfx('coin'); }
+          return result;
+        }),
+      });
+    }
+
+    function chooseArcade() {
+      if (state.zone !== 'sidebar') return;
+      showDialogue({ name: 'Shannon’s Arcade', text: 'Two cabinets, one pocket of credits. Briefcase Dash is a sprint to the office; Paper Stack files the paperwork and pays gold for every line.',
+        choices: [{ label: 'Briefcase Dash', fn: openArcade }, { label: 'Paper Stack', fn: openPaperStack }, { label: 'Not now', fn: hideDialogue }] });
     }
 
     function openJudgeStatus() {
@@ -1783,10 +1803,48 @@
       const t = performance.now(), list = [];
       for (const [pid, bubble] of bubbles) {
         if (t > bubble.until) { bubbles.delete(pid); continue; }
-        const actor = pid === 'me' ? player : remotes.find((remote) => remote.pid === pid)?.actor;
-        if (actor) list.push({ x: actor.x, y: actor.y, text: bubble.text, lift: pid === 'me' ? 96 : 128 });
+        const npc = pid.startsWith('npc:') ? npcs.find((entry) => entry.def.id === pid.slice(4)) : null;
+        const actor = pid === 'me' ? player : npc ? npc.actor : remotes.find((remote) => remote.pid === pid)?.actor;
+        if (actor) list.push({ x: actor.x, y: actor.y, text: bubble.text, lift: pid === 'me' || npc?.actor.activity === 'sitting' ? 96 : 128 });
       }
       return list;
+    }
+
+    // Scripted speech: timed lines over the player (`npc` null) or a room NPC.
+    // Online, the same lines go to everyone else in the room as one `scene`.
+    const sceneTimers = new Set();
+    function scheduleLines(lines, speakerKey) {
+      let end = 0;
+      for (const line of lines) {
+        const key = line.npc ? `npc:${line.npc}` : speakerKey;
+        const t = setTimeout(() => {
+          sceneTimers.delete(t);
+          bubbles.set(key, { text: line.text, until: performance.now() + speechMs(line.text) });
+          if (line.npc) speak(line.text, voicePersona(line.npc), { enabled: prefs.voices && !prefs.muted });
+        }, line.delayMs);
+        sceneTimers.add(t);
+        end = Math.max(end, line.delayMs + speechMs(line.text));
+      }
+      return end;
+    }
+    function sayLines(lines) {
+      const end = scheduleLines(lines, 'me');
+      if (online?.client?.connected) {
+        const wire = lines.map(({ npc, text, delayMs }) => ({ npc, text, delayMs }));
+        for (let i = 0; i < wire.length; i += LIMITS.sceneLines) online.client.sendScene(wire.slice(i, i + LIMITS.sceneLines));
+      }
+      return end;
+    }
+    function clearScene() {
+      for (const t of sceneTimers) clearTimeout(t);
+      sceneTimers.clear();
+      hush();
+    }
+    // Who an NPC sounds like: the look's gender picks the voice family.
+    function voicePersona(npcId) {
+      const def = zone?.npcs.find((npc) => npc.id === npcId);
+      const look = typeof def?.look === 'function' ? def.look() : def?.look;
+      return { key: `${npcId}:${look?.gender || ''}:${look?.skin ?? ''}`, gender: look?.gender || null };
     }
 
     // The firm's shared billable-hours board (online): live runs and finished ones.
@@ -1795,6 +1853,7 @@
       return fetchBoard().then((res) => {
         if (!online || !res.ok || !res.data?.ok) return;
         online.board = res.data.rows.map((row) => ({ ...row, you: row.pid === res.data.you }));
+        online.stack = (res.data.stack || []).map((row) => ({ ...row, you: row.pid === res.data.you }));
         for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = online.board;
       }).catch(() => {});
     }
@@ -1827,18 +1886,19 @@
 
     // Deposition practice at the conference table: a scripted file, two modes, no
     // rewards. The rules are pure (js/deposition.js); the panel types the answers out.
-    // A Supreme Court plaque, bust or statue: a dialogue for a short note, a
-    // panel for the longer reads (the bronze doors, the building, the lines).
-    function openCourtPlaque(prop) {
+    // A readable plaque, bust, statue, sign or rack label: a dialogue for a short
+    // note, a panel for the longer reads. `prop.footer` names the tour it belongs to.
+    const COURT_FOOTER = 'Supreme Court tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.';
+    function openPlaque(prop) {
       const text = Array.isArray(prop.text) ? prop.text : [prop.text || ''];
-      const title = prop.title || 'Supreme Court of the United States';
+      const title = prop.title || 'LawScape';
       if (!prop.panel && text.join(' ').length <= 420) {
         showDialogue({ name: title, text: text.join(' ') });
         return;
       }
       const body = openPanel(title);
       body.classList.add('sidebar-panel');
-      body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(title)}</h3></div>${text.map((para) => `<p>${escapeHtml(para)}</p>`).join('')}<p class="muted">Supreme Court tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.</p>`;
+      body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(title)}</h3>${prop.subtitle ? `<p><em>${escapeHtml(prop.subtitle)}</em></p>` : ''}</div>${text.map((para) => `<p>${escapeHtml(para)}</p>`).join('')}<p class="muted">${escapeHtml(prop.footer || COURT_FOOTER)}</p>`;
     }
 
     function openCourtSeating() {
@@ -1847,27 +1907,64 @@
       body.innerHTML = `<div class="help-lede"><h3>Sections A to H</h3><p>Derek’s tour of the Supreme Court’s courtroom, from the bench to the three-minute line.</p></div>${COURT_SEATING.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p class="muted">Walk up to any plaque, bust or statue in the Court to read more.</p>`;
     }
 
+    // Deposition practice at the conference table. The reducer plays the file and
+    // pays the rewards; the scene controller puts the lines over the seated NPCs.
     function openDeposition() {
-      const file = depositionFile('demo');
-      const begin = (mode) => {
-        const body = openPanel(`Deposition Practice — ${file.caption}`);
-        $('panel-inner').classList.add('sidebar-panel', 'depo-panel');
-        depositionView = mountDeposition(body, {
-          session: startDeposition(file.id, mode),
-          onSound: (name) => sfx(name),
-          onClose: () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; },
-        });
-      };
-      showDialogue({
-        name: 'Conference Room — Deposition Practice',
-        text: `${file.caption.replace(/\.$/, "")}. ${file.summary} This is a practice preview with a scripted opposing counsel and witness: nothing here changes your gold or Ethics.`,
-        choices: [
-          { label: 'Defend the witness (object to bad questions)', fn: () => begin('defend') },
-          { label: 'Take the deposition (ask the questions)', fn: () => begin('take') },
-          { label: 'Not now' },
-        ],
-      });
+      if (state.zone !== 'conference_room') return;
+      depo.open();
     }
+
+    // The record of the current run, read-only, built from the lines this client has seen.
+    // The Data Center's operations console: LawScape's own source, streamed.
+    let opsConsole = null;
+    function openOpsConsole() {
+      if (state.zone !== 'datacenter') return;
+      const body = openPanel('Operations Console');
+      $('panel-inner').classList.add('ops-panel');
+      opsConsole = mountOpsConsole(body);
+      sfx('click');
+    }
+
+    function openDepositionTranscript(log, back) {
+      const body = openPanel('Deposition — The Record');
+      body.classList.add('sidebar-panel');
+      body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(state.deposition ? `${depo.active() ? 'On' : 'Off'} the record · ${state.deposition.mode === 'defend' ? 'defending' : 'taking'} · ${state.deposition.jurisdiction === 'california' ? 'California Code of Civil Procedure' : 'Federal Rules of Civil Procedure'}` : 'The record')}</h3><p>Everything said at the table so far, with the notes for the record.</p></div>`
+        + `<div class="holmes-transcript depo-transcript">${log.map((entry) => `<blockquote class="depo-${escapeHtml(entry.who)}"><span>${escapeHtml(depo.WHO[entry.who] || entry.who)}</span><p>${escapeHtml(entry.text)}</p></blockquote>`).join('') || '<p class="sidebar-empty">Nothing on the record yet.</p>'}</div>`
+        + '<div class="sidebar-compose-actions"><button type="button" id="depo-back">Back to the table</button></div>';
+      $('depo-back').onclick = () => { $('panel').classList.add('hidden'); back(); };
+    }
+
+    // Taking a seat at the near side of the conference table, and getting up again.
+    const DEPO_SEAT = { x: 4, y: 6 };
+    function depoSit() {
+      if (!player || state.zone !== 'conference_room') return;
+      if (player.activity === 'sitting' && player.x === DEPO_SEAT.x && player.y === DEPO_SEAT.y) return;
+      stopWatchingTV();
+      watchReturnPos = { x: player.x, y: player.y };
+      player.stop();
+      player.x = DEPO_SEAT.x; player.y = DEPO_SEAT.y; player.facing = 1; player.activity = 'sitting';
+    }
+    function depoStand(restore = true) {
+      if (!player) return;
+      if (restore) { stopWatchingTV(); return; }
+      if (['watching', 'sitting'].includes(player.activity)) player.activity = null;
+      watchReturnPos = null;
+    }
+
+    const depo = createDepositionScene({
+      act,
+      showDialogue, hideDialogue,
+      say: sayLines, clearScene,
+      sit: depoSit, stand: depoStand,
+      music: setMusicPaused,
+      getRules: () => prefs.depoRules, setRules: (id) => setPref('depoRules', id),
+      buildNpcs: () => { if (inGame) buildNpcs(); },
+      sfx,
+      openTranscript: openDepositionTranscript,
+      onDisbarred: () => gameOver(`${DEFAULT_GAMEOVER_TEXT} The record of the deposition did it.`),
+      getState: () => state,
+      now,
+    });
 
     function openZenGarden() {
       const body = openPanel('Linda’s Zen Garden');
@@ -1936,7 +2033,7 @@
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact; WASD and arrow keys also move. Scroll, pinch or press + and − to zoom (0 resets); M mutes, and Settings has the volume. Online, press Enter to chat with the room. Use <b>Travel</b> for locations and <b>Journal → Wardrobe</b> to change your attorney. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress and Shannon’s table notes stay in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
     }
 
@@ -2103,12 +2200,11 @@
     $('btn-record').addEventListener('click', openRecord);
     $('btn-travel').addEventListener('click', openTravelMenu);
     $('room-action').addEventListener('click', () => {
-      if (state.zone === 'sidebar') openSidebar();
-      else if (state.zone === 'courtroom') talkTo(zone.npcs.find((npc) => npc.id === 'derek_balam'));
+      if (state.zone === 'courtroom') talkTo(zone.npcs.find((npc) => npc.id === 'derek_balam'));
     });
     $('room-service').addEventListener('click', () => state.zone === 'sidebar' ? openBartender() : openJudgeStatus());
     $('room-board').addEventListener('click', openHighScores);
-    $('room-arcade').addEventListener('click', openArcade);
+    $('room-arcade').addEventListener('click', chooseArcade);
     $('room-roster').addEventListener('click', openRoster);
 
     $('email').addEventListener('keydown', (event) => {
@@ -2388,6 +2484,7 @@
 
     function backToTitle() {
       inGame = false;
+      depo.cancel();
       desk.close();
       stopDocumentReview(false);
       closeEmail();
@@ -2506,6 +2603,12 @@
           if (!effect.mine) sfx('chat');
           break;
         }
+        case 'scene': {
+          if (effect.mine) break;
+          scheduleLines(effect.lines, effect.pid);
+          sfx('chat');
+          break;
+        }
         case 'units':
           refreshHallway();
           break;
@@ -2583,6 +2686,7 @@
         seated: !!claimedDesk,
         activity: player?.activity || null,
         zone: state.zone,
+        deposition: state.zone === 'conference_room' && state.deposition && !state.deposition.done ? state.deposition.mode : null,
       };
     }
 
@@ -2744,11 +2848,14 @@
     const { normalizeAppearance } = require("js/data/appearance.js");
     const { freshCanadaProgress, normalizeCanadaProgress } = require("js/canada.js");
     const { petKind, sanitizePetName } = require("js/data/pets.js");
+    const { ARCADE_GAMES } = require("js/data/work.js");
+    const { DEPOSITIONS, OBJECTION_KEYS } = require("js/data/deposition.js");
+    const { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, startDeposition } = require("js/deposition.js");
 
     const SAVE_KEY = 'lawscape_save_v2'; // Preserve the legacy origin/key on migration.
     // 7: arcade credits, drunk-at-work ledger, espresso cooldown, pet, per-pack
     //    correct counts, Canada promoted from 'canada-test' to 'canada'.
-    const SCHEMA_VERSION = 7;
+    const SCHEMA_VERSION = 8;
     // 'local' writes the character to localStorage; 'server' means an online
     // account owns the character and save() must never write it to this browser.
     let persistence = 'local';
@@ -2780,7 +2887,6 @@
         outfit: 'trousers',
         tieColor: '#6e2436',
         shirtColor: '#f3eee1',
-        sidebar: { topic: 'commons', drafts: {} },
         sidebarDrinks: 0,
         slowUntil: 0,
         name: 'Alex Barrister',
@@ -2806,7 +2912,13 @@
         seen: [],              // scenario ids already served this cycle
         practicePack: 'juris', // 'juris' | 'mixed' | 'sqe' | 'mpre' | 'ca' | 'ny' | 'canada'; new attorneys start on the originals
         packCorrect: {},       // correct answers per practice pack id, e.g. { sqe: 5 } (wardrobe unlocks)
-        arcadeCredits: 0,      // Briefcase Dash rounds already paid for
+        arcadeCredits: 0,      // arcade rounds already paid for (both cabinets)
+        arcadeRound: null,     // null | { game, seed, at }: a credit spent on a round not yet reported
+        arcadePayDay: '',      // UTC day the Paper Stack payout ledger covers
+        arcadePaidToday: 0,    // Paper Stack gold paid on that day
+        paperstackBest: null,  // null | { score, lines, level, at }
+        deposition: null,      // null | the live deposition session (transcript kept client-side)
+        depositionPaid: {},    // { 'demo:defend': 'YYYY-MM-DD' }: sides already paid today
         drunkPenaltyFor: 0,    // slowUntil value of the drinking episode already charged at work
         lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
         lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
@@ -2899,8 +3011,7 @@
       next.schemaVersion = SCHEMA_VERSION;
       next.canada = normalizeCanadaProgress(data.canada);
       Object.assign(next, normalizeAppearance(next));
-      next.sidebar = data.sidebar && typeof data.sidebar === 'object' && !Array.isArray(data.sidebar) ? data.sidebar : { topic: 'commons', drafts: {} };
-      if (!next.sidebar.drafts || typeof next.sidebar.drafts !== 'object' || Array.isArray(next.sidebar.drafts)) next.sidebar.drafts = {};
+      delete next.sidebar; // the lounge's private notes are gone
       next.apprenticeship = Object.assign(freshApprenticeship(), data.apprenticeship || {});
       for (const key of ['attempts', 'requests', 'cosmetics', 'equipped']) {
         if (!Array.isArray(next.apprenticeship[key])) next.apprenticeship[key] = [];
@@ -2911,10 +3022,32 @@
       if (!Array.isArray(next.upgrades)) next.upgrades = [];
       const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
       next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
-      for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
+      for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'arcadePaidToday', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
         if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
       }
       if (!next.packCorrect || typeof next.packCorrect !== 'object' || Array.isArray(next.packCorrect)) next.packCorrect = {};
+      const round = next.arcadeRound;
+      next.arcadeRound = round && typeof round === 'object' && ARCADE_GAMES.includes(round.game) && Number.isInteger(round.seed)
+        ? { game: round.game, seed: round.seed, at: Number.isFinite(round.at) ? round.at : 0 } : null;
+      if (typeof next.arcadePayDay !== 'string') next.arcadePayDay = '';
+      const depo = next.deposition;
+      if (depo && typeof depo === 'object' && DEPOSITIONS[depo.id] && DEPOSITION_MODES.includes(depo.mode) && Number.isInteger(depo.turn) && depo.turn >= 0) {
+        const jurisdiction = DEPOSITION_JURISDICTIONS.includes(depo.jurisdiction) ? depo.jurisdiction : 'federal';
+        const base = startDeposition(depo.id, depo.mode, jurisdiction);
+        const pending = depo.pending && typeof depo.pending === 'object' && Number.isInteger(depo.pending.optionIndex) && OBJECTION_KEYS.includes(depo.pending.flaw)
+          ? { optionIndex: depo.pending.optionIndex, flaw: depo.pending.flaw } : null;
+        next.deposition = {
+          id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done,
+          tally: Object.fromEntries(Object.keys(base.tally).map((key) => [key, Number.isInteger(depo.tally?.[key]) ? depo.tally[key] : 0])),
+          transcript: [], paid: !!depo.paid, startedAt: Number.isFinite(depo.startedAt) ? depo.startedAt : 0,
+        };
+      } else next.deposition = null;
+      next.depositionPaid = next.depositionPaid && typeof next.depositionPaid === 'object' && !Array.isArray(next.depositionPaid)
+        ? Object.fromEntries(Object.entries(next.depositionPaid).filter(([key, day]) => /^[a-z0-9_-]+:(defend|take)$/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(String(day))))
+        : {};
+      const best = next.paperstackBest;
+      next.paperstackBest = best && typeof best === 'object' && Number.isInteger(best.score) && best.score > 0
+        ? { score: best.score, lines: Number.isInteger(best.lines) ? best.lines : 0, level: Number.isInteger(best.level) ? best.level : 0, at: Number.isFinite(best.at) ? best.at : 0 } : null;
       next.pet = next.pet && typeof next.pet === 'object' && petKind(next.pet.kind)
         ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
         : null;
@@ -11285,6 +11418,491 @@
     }
     Object.assign(exports, { PET_COST, DEFAULT_PET_NAME, PET_KINDS, petKind, sanitizePetName });
   },
+  "js/data/work.js": (exports, require) => {
+    // Shared economy values for the office's repeatable work and NPC interactions.
+    // Keeping them in a small data module makes the launch promises testable.
+
+    const DOC_REVIEW_CYCLE_MS = 60_000;
+    const DOC_REVIEW_REWARD = 5;
+    const COFFEE_ETHICS_RESTORE = 2;
+    const APARTMENT_FOOD_COST = 5;
+    const RAMEN_ETHICS_RESTORE = 5;
+    const COOKED_MEAL_ETHICS_RESTORE = 30;
+    const LINDA_TIP_COST = 5;
+    const RILEY_HINT_COST = 100;
+    const WHISKEY_ETHICS_DAMAGE = 2;
+    const WHISKEY_SLOW_MS = 40_000;
+    const MONEYBAGS_SAFE_GOLD = 6_000;
+    const MONEYBAGS_ETHICS_DAMAGE = 99;
+    const MONEYBAGS_GRACE_PURCHASES = 2;
+    const ARCADE_PLAY_COST = 5;
+    const ARCADE_ROUNDS_PER_PLAY = 3;
+    const ARCADE_GAMES = ['dash', 'stack'];
+    const PAPERSTACK_GOLD_PER_LINE = 2;
+    const PAPERSTACK_DAILY_CAP = 60;
+    const DEPOSITION_GOLD_PER_POINT = 5;
+    const DEPOSITION_ETHICS_DAMAGE = 1;
+    // The UTC calendar day of a timestamp: the key for every once-a-day ledger
+    // (Paper Stack payouts, Holmes quotas). Never local time.
+    function dayKey(now) {
+      return new Date(now).toISOString().slice(0, 10);
+    }
+    const ESPRESSO_ETHICS_RESTORE = 5;
+    const ESPRESSO_COOLDOWN_MS = 90_000;
+    const SNACK_ETHICS_RESTORE = 8;
+    const SNACK_COOLDOWN_MS = 120_000;
+    const DRUNK_AT_WORK_ETHICS_DAMAGE = 10;
+    // Arriving impaired at the firm or the courthouse costs Ethics; home, the
+    // street and Shannon’s never do.
+    const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom', 'great_hall'];
+    const STREAK_GOLD_STEP = 0.1;
+    const STREAK_GOLD_CAP = 1.5;
+    const LAWYER_ASSISTANCE_PHONE = '866-828-0022';
+    const LAWYER_ASSISTANCE_URL = 'https://nvbar.org/for-lawyers/resources/wellbeing/lcl/';
+
+    // Linda's paid tips. Canada test play swaps in the pack's rule briefings.
+    const ETHICS_TIPS = [
+      'Client consent to a conflict usually must be informed and confirmed in writing. A signature without an explanation of material risks is not enough.',
+      'Advance fees belong in trust until earned. Calling money “nonrefundable” does not transform unearned money into the firm’s property.',
+      'Confidentiality is broader than attorney-client privilege. Do not use the two concepts as synonyms.',
+      'With an unrepresented person whose interests may conflict with your client’s, the safest legal advice is: get your own lawyer.',
+      'Candor to the tribunal can require correcting a false statement even when correction hurts the client’s position.',
+      'A subordinate lawyer remains responsible for a clear ethics violation even when a supervisor ordered it.',
+      'Reporting misconduct requires a substantial question about honesty, trustworthiness, or fitness—not every technical rule violation.',
+      'When client and third-party claims to funds conflict, keep the disputed portion separate while promptly releasing any undisputed portion.',
+    ];
+
+    function rileyHintEligible(upgrades) {
+      return upgrades.includes('paralegal') && upgrades.includes('subscription');
+    }
+
+    // Beta rebalance: ethics violations hurt. A fresh 100-Ethics attorney is
+    // disbarred by THREE consecutive wrong answers (30 + 45 + 45), not four.
+    function wrongAnswerDamage(wrongStreak, rileyHired = false) {
+      const damage = wrongStreak >= 4 ? 60 : wrongStreak >= 2 ? 45 : 30;
+      return rileyHired ? Math.ceil(damage / 2) : damage;
+    }
+
+    // Consecutive correct answers multiply question gold: x1.0, x1.1 … capped at
+    // x1.5 from the sixth answer in a row. Rounded so 1.2 is 1.2, not 1.2000000000000002.
+    function streakMultiplier(streak) {
+      return Math.min(STREAK_GOLD_CAP, Math.round((1 + STREAK_GOLD_STEP * Math.max(0, streak - 1)) * 100) / 100);
+    }
+
+    function moneybagsAuditTriggered(purchasesAfterTheft) {
+      return purchasesAfterTheft > MONEYBAGS_GRACE_PURCHASES;
+    }
+
+    function formatBillableTime(milliseconds = 0) {
+      const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    }
+
+    // Linda Firestone's tabletop zen garden: a settled pattern restores a little
+    // Ethics, at most once per cooldown.
+    const ZEN_ETHICS_RESTORE = 3;
+    const ZEN_COOLDOWN_MS = 5 * 60 * 1000;
+    Object.assign(exports, { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, dayKey, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, STREAK_GOLD_STEP, STREAK_GOLD_CAP, LAWYER_ASSISTANCE_PHONE, LAWYER_ASSISTANCE_URL, ETHICS_TIPS, rileyHintEligible, wrongAnswerDamage, streakMultiplier, moneybagsAuditTriggered, formatBillableTime, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS });
+  },
+  "js/data/deposition.js": (exports, require) => {
+    // Deposition practice: one fictional file and the scripted questions for it.
+    // Everything here is synthetic. The rules that play the file live in
+    // js/deposition.js; the panel that shows it lives in js/ui/deposition.js.
+    //
+    // Two modes share the file:
+    //   defend — opposing counsel examines your witness; you object or let it pass.
+    //   take   — you examine the other side's witness; opposing counsel objects to
+    //            questions with a flaw and you withdraw or press on.
+    //
+    // Depositions have no judge in the room, so an "objection" is a short statement
+    // for the record: it preserves the point, the witness still answers, and only
+    // privilege (or a court's limit) justifies an instruction not to answer. Which
+    // words preserve what depends on the rules the deposition is taken under:
+    // DEPOSITION_RULES below holds the two sets the table offers.
+
+    const OBJECTIONS = {
+      form: {
+        label: 'Objection — form',
+        short: 'Form',
+        kind: 'form',
+        note: 'Vague, compound, argumentative, or assumes facts not in evidence. Form objections must be made at the deposition or they are waived.',
+      },
+      compound: {
+        label: 'Objection — compound',
+        short: 'Compound',
+        kind: 'form',
+        note: 'More than one question at once, so no answer can be tied to either. A defect of form, named specifically.',
+      },
+      argumentative: {
+        label: 'Objection — argumentative',
+        short: 'Argumentative',
+        kind: 'form',
+        note: 'The question argues with the witness, or assumes facts not in evidence, instead of asking for one fact. A defect of form, named specifically.',
+      },
+      speculation: {
+        label: 'Objection — calls for speculation',
+        short: 'Speculation',
+        note: 'The witness is asked to guess at something outside their personal knowledge; the question lacks foundation.',
+      },
+      mischaracterizes: {
+        label: 'Objection — mischaracterizes the testimony',
+        short: 'Mischaracterizes',
+        note: 'The question misstates what the witness said earlier. Say so briefly and let the record speak.',
+      },
+      privilege: {
+        label: 'Objection — privilege',
+        short: 'Privilege',
+        kind: 'privilege',
+        note: 'A communication with counsel for legal advice. The one ground on which you may instruct the witness not to answer.',
+      },
+    };
+    const OBJECTION_KEYS = Object.keys(OBJECTIONS);
+    OBJECTIONS.speculation.kind = 'form';
+    OBJECTIONS.mischaracterizes.kind = 'form';
+
+    // The rules a deposition can be taken under. `keys` are the objections the
+    // defending attorney may make; `formGeneric` says whether a bare "objection —
+    // form" preserves a defect of form or the specific ground must be named.
+    // Quotations are from the rule text (Fed. R. Civ. P. 30 and 32; Cal. Code Civ.
+    // Proc. § 2025.460).
+    const DEPOSITION_RULES = {
+      federal: {
+        id: 'federal',
+        label: 'Federal Rules of Civil Procedure',
+        short: 'FRCP',
+        formGeneric: true,
+        keys: ['form', 'speculation', 'mischaracterizes', 'privilege'],
+        manner: 'Fed. R. Civ. P. 30(c)(2): an objection “must be noted on the record, but the examination still proceeds; the testimony is taken subject to any objection,” and it “must be stated concisely in a nonargumentative and nonsuggestive manner.”',
+        form: 'Fed. R. Civ. P. 32(d)(3)(B): an objection to “the form of a question or answer” or other matters “that might have been corrected at that time” is waived if “it is not timely made during the deposition.”',
+        instruct: 'Fed. R. Civ. P. 30(c)(2): a person “may instruct a deponent not to answer only when necessary to preserve a privilege, to enforce a limitation ordered by the court, or to present a motion under Rule 30(d)(3).”',
+        preserved: 'Fed. R. Civ. P. 32(d)(3)(A): an objection to “the competence, relevance, or materiality of testimony” is “not waived by a failure to make the objection before or during the deposition, unless the ground for it might have been corrected at that time.”',
+        scope: 'Fed. R. Civ. P. 26(b)(1) limits discovery to “any nonprivileged matter that is relevant to any party’s claim or defense and proportional to the needs of the case”; a deposition “conducted in bad faith or in a manner that unreasonably annoys, embarrasses, or oppresses the deponent or party” can be stopped under Rule 30(d)(3).',
+        sources: 'Fed. R. Civ. P. 26(b)(1), 30(c)(2), 30(d)(3) and 32(d)(3).',
+      },
+      california: {
+        id: 'california',
+        label: 'California Code of Civil Procedure',
+        short: 'Cal. CCP',
+        formGeneric: false,
+        keys: ['compound', 'argumentative', 'speculation', 'mischaracterizes', 'privilege'],
+        manner: 'Cal. Code Civ. Proc. § 2025.460(b): the deposition “shall proceed subject to the objection” unless the objecting party demands a suspension to seek a protective order; an objection with no specific ground preserves nothing.',
+        form: 'Cal. Code Civ. Proc. § 2025.460(b): errors and irregularities “that might be cured if promptly presented are waived unless a specific objection to them is timely made during the deposition,” including those relating “to the form of any question or answer.” In California the objection names the defect: a bare “objection, form” is not a specific objection.',
+        instruct: 'Cal. Code Civ. Proc. § 2025.460(a): privilege and work-product protection are “waived unless a specific objection to its disclosure is timely made during the deposition.” An instruction not to answer is reserved for privilege and work product; everything else proceeds subject to the objection (§ 2025.460(b)).',
+        preserved: 'Cal. Code Civ. Proc. § 2025.460(c): objections “to the relevancy, materiality, or admissibility at trial of the testimony” are “unnecessary and are not waived by failure to make them before or during the deposition.”',
+        scope: 'Cal. Code Civ. Proc. § 2017.010 allows discovery of any nonprivileged matter “relevant to the subject matter” that is itself admissible or “reasonably calculated to lead to the discovery of admissible evidence”; § 2025.420 and § 2025.470 let a party suspend the deposition for a protective order against bad-faith or oppressive examination.',
+        sources: 'Cal. Code Civ. Proc. §§ 2017.010, 2025.420, 2025.460 and 2025.470.',
+      },
+    };
+    const DEPOSITION_JURISDICTIONS = Object.keys(DEPOSITION_RULES);
+
+    const DEPOSITIONS = {
+      demo: {
+        id: 'demo',
+        caption: 'Penrose v. Juris Stationers, Ltd.',
+        // Opposing counsel is the same person on both sides of the file.
+        counsel: { name: 'Avery Quill', role: 'Counsel for Penrose', look: { suit: '#4a3a5c', gender: 'nonbinary', skin: 1, hair: 2, hairStyle: 1, eye: 1, glasses: true } },
+        court: 'State of Juris District Court · fictional',
+        summary: 'A trial lawyer ordered forty custom binders for a trial. They arrived three days late and a day after the trial began. The lawyer sues for the cost of a rush replacement set; the stationer points to a clause capping damages at the price paid.',
+        file: [
+          'Exhibit 1 — Order form, March 3: forty tabbed trial binders, "deliver by March 14", price 320 gold.',
+          'Exhibit 2 — Email from Juris Stationers, March 12, 9:14 a.m.: "The bindery is running two days behind."',
+          'Exhibit 3 — Delivery slip: binders signed for on March 17. Penrose’s trial began March 16.',
+          'Exhibit 4 — Capital Copies invoice, March 15: same-day binder set, 1,480 gold.',
+          'Exhibit 5 — Terms of sale, clause 9: liability for late delivery is limited to the price paid.',
+        ],
+        defend: {
+          side: 'You defend Juris Stationers. Opposing counsel, Avery Quill, examines your witness.',
+          witness: { name: 'Dana Okafor', role: 'Operations Manager, Juris Stationers', look: { suit: '#5a6b4a', gender: 'female', skin: 4, hair: 0, hairStyle: 3, eye: 0 } },
+          examiner: 'Avery Quill, counsel for Penrose',
+          turns: [
+            { q: 'Please state your name and your position at Juris Stationers.', flaw: null,
+              answer: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.',
+              why: 'A plain background question. Nothing to object to.' },
+            { q: 'You knew on March 12 that the order would be late, didn’t you?', flaw: null,
+              answer: 'On March 12 I knew the bindery was behind. I sent the email that morning.',
+              why: 'Leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
+            { q: 'Why did your bindery fall behind, and who decided not to tell Mr. Penrose until March 12, and was that your decision?', flaw: 'form', ground: 'compound',
+              answer: 'A laminator failed on the ninth, I think, and then the part, and I suppose it was my call to wait, or partly.',
+              rephrase: 'Let me take those one at a time. Why did the bindery fall behind?',
+              rephrasedAnswer: 'A laminator failed on March 9. The replacement part arrived on the 11th.',
+              why: 'Three questions in one. A compound question is a defect of form, and defects of form are waived unless raised at the deposition.' },
+            { q: 'What did Mr. Penrose’s paralegal tell you about how the trial was going?', flaw: null, cite: 'preserved',
+              answer: 'She said the judge had moved the start date up. We did not know that when we took the order.',
+              why: 'Hearsay goes to admissibility at trial and is preserved without an objection. The witness answers now; you argue it later.' },
+            { q: 'Isn’t it true that your company always delivers late?', flaw: 'form', ground: 'argumentative',
+              answer: 'No. I mean, not always. Sometimes things slip.',
+              rephrase: 'How many deadlines did Juris Stationers miss last year?',
+              rephrasedAnswer: 'Three, out of about four hundred orders.',
+              why: '“Always” is argumentative and assumes facts not in evidence: a form objection, stated briefly.' },
+            { q: 'After the complaint was served, what did you tell your company’s lawyer about the delay?', flaw: 'privilege',
+              answer: 'I told our lawyer that the laminator log would show—',
+              rephrase: 'Without telling me what you discussed with counsel: did you keep a laminator maintenance log?',
+              rephrasedAnswer: 'Yes. It is kept on the bindery floor and I update it weekly.',
+              why: 'A communication with counsel for legal advice is privileged. This is the one ground on which you instruct the witness not to answer.' },
+            { q: 'How do you think the two-day delay affected Mr. Penrose’s trial?', flaw: 'speculation',
+              answer: 'I imagine it was stressful. I don’t really know how trials work.',
+              rephrase: 'Did anyone from Mr. Penrose’s office tell you how the binders were used at trial?',
+              rephrasedAnswer: 'No. The next thing I heard from them was the complaint.',
+              why: 'The witness has no personal knowledge of the trial. The question calls for speculation and lacks foundation.' },
+            { q: 'Earlier you testified that you knew on March 9 the order would be late. Why didn’t you call him that day?', flaw: 'mischaracterizes',
+              answer: 'I did not think it was late yet on the ninth. I don’t remember saying that.',
+              rephrase: 'When did you first believe the March 14 date was at risk?',
+              rephrasedAnswer: 'March 11, when the part had not arrived. I wrote the email the next morning.',
+              why: 'The witness said she knew on March 12 that the bindery was behind. The question misstates prior testimony; say so for the record.' },
+          ],
+        },
+        take: {
+          side: 'You represent Juris Stationers and take the deposition of the plaintiff. Opposing counsel, Avery Quill, defends.',
+          witness: { name: 'Morgan Penrose', role: 'Plaintiff · trial attorney', look: { suit: '#2b2b33', gender: 'male', skin: 2, hair: 3, hairStyle: 0, eye: 2, facialHair: 1 } },
+          defender: 'Avery Quill, counsel for Penrose',
+          topics: [
+            { topic: 'Background', options: [
+              { text: 'Please state your name and what you do.', flaw: null, answer: 'Morgan Penrose. I try civil cases, mostly contract disputes.' },
+              { text: 'You are a lawyer who cuts corners, aren’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. The question picks a fight instead of asking for a fact.', answer: 'No.' },
+              { text: 'Where do you work, how long have you worked there, and who do you report to?', flaw: 'form', ground: 'compound', why: 'Compound. Ask one question at a time so the answer is usable.', answer: 'Penrose & Co., nine years, nobody.' },
+            ] },
+            { topic: 'The order', options: [
+              { text: 'What did you order from Juris Stationers on March 3?', flaw: null, answer: 'Forty tabbed trial binders with my exhibit list, to be delivered by March 14.' },
+              { text: 'You never told anyone at Juris Stationers when the trial started, did you?', flaw: null, answer: 'The form says “trial binders”. I did not give a trial date, no.' },
+              { text: 'Why would any reasonable person leave the order until March 3?', flaw: 'form', ground: 'argumentative', why: 'Argumentative and assumes facts. Ask when and why the order was placed.', answer: 'I had the exhibit list on March 2.' },
+            ] },
+            { topic: 'The delay', options: [
+              { text: 'When did you first learn the order would be late?', flaw: null, answer: 'March 12, from the email. Exhibit 2.' },
+              { text: 'What was the bindery manager thinking when she sent that email?', flaw: 'speculation', why: 'The witness cannot know another person’s thoughts. Ask what the email said and what the witness did.', answer: 'I have no idea.' },
+              { text: 'Earlier you said you learned of the delay on March 9. What did you do that day?', flaw: 'mischaracterizes', why: 'The witness said March 12. Misstating testimony invites a correction and clouds the record.', answer: 'I did not say the ninth.' },
+            ] },
+            { topic: 'Damages', options: [
+              { text: 'Walk me through Exhibit 4, the Capital Copies invoice.', flaw: null, answer: 'I paid 1,480 gold on March 15 for a same-day set of binders, so I would have something on the first morning of trial.' },
+              { text: 'What did your own lawyer advise you about clause 9, the damages cap?', flaw: 'privilege', why: 'Advice from the witness’s lawyer is privileged. Counsel will instruct the witness not to answer; ask what the witness understood the clause to mean when signing.', answer: null },
+              { text: 'How much would a jury award you for this?', flaw: 'speculation', why: 'Calls for speculation. Ask what the witness paid and why.', answer: 'Whatever is fair.' },
+            ] },
+            { topic: 'Mitigation', options: [
+              { text: 'What did you do between the March 12 email and the first day of trial?', flaw: null, answer: 'I called Juris Stationers twice on the 12th and 13th, then placed the rush order on the 14th.' },
+              { text: 'Did you call Juris Stationers, and did you call a competitor, and which came first?', flaw: 'form', ground: 'compound', why: 'Compound. Separate the calls and the order.', answer: 'Yes, yes, the stationer.' },
+              { text: 'You chose the most expensive copier in town out of spite, didn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Ask which vendors the witness considered and why.', answer: 'They were the only shop that could do it the same day.' },
+            ] },
+          ],
+        },
+      },
+    };
+    Object.assign(exports, { OBJECTIONS, OBJECTION_KEYS, DEPOSITION_RULES, DEPOSITION_JURISDICTIONS, DEPOSITIONS });
+  },
+  "js/deposition.js": (exports, require) => {
+    // Deposition practice rules. Pure functions over a small session object so the
+    // flow can be tested in Node; the panel in js/ui/deposition.js only renders.
+    //
+    // A session: { id, mode, turn, transcript, tally, used, pending, done }
+    //   transcript entries: { who: 'examiner' | 'you' | 'witness' | 'defender' | 'note', text }
+    //   tally (defend): correct, wrong, missed, clean
+    //   tally (take):   clean, drawn, withdrawn, pressed, refused
+
+    const { DEPOSITIONS, OBJECTIONS, DEPOSITION_RULES } = require("js/data/deposition.js");
+
+    const DEPOSITION_MODES = ['defend', 'take'];
+    const DEPOSITION_JURISDICTIONS = Object.keys(DEPOSITION_RULES);
+
+    function depositionRules(jurisdiction = 'federal') {
+      const rules = DEPOSITION_RULES[jurisdiction];
+      if (!rules) throw new Error(`Unknown deposition rules: ${jurisdiction}`);
+      return rules;
+    }
+    // The objections the defending attorney may make under a session's rules.
+    function objectionKeys(session) { return depositionRules(session.jurisdiction).keys; }
+    // The ground that actually fits a flawed question under those rules: a bare
+    // "form" where the rules accept it, else the specific defect.
+    function flawKey(item, jurisdiction) {
+      if (!item?.flaw) return null;
+      if (item.flaw === 'form' && !depositionRules(jurisdiction).formGeneric) return item.ground || 'form';
+      return item.flaw;
+    }
+    // The rule to quote after a turn: how the objection should have been made (or
+    // why none was needed), under the session's rules.
+    function ruleNote(rules, key, { wrong = false, cite = null } = {}) {
+      if (wrong) return rules.manner;
+      if (!key) return cite && rules[cite] ? rules[cite] : '';
+      return OBJECTIONS[key].kind === 'privilege' ? rules.instruct : rules.form;
+    }
+
+    // Which NPC at the conference table speaks a transcript entry. `null` is the
+    // player; notes are read, not spoken.
+    const DEPO_NPC_FOR_WHO = { examiner: 'depo_counsel', defender: 'depo_counsel', witness: 'depo_witness', you: null, note: undefined };
+
+    // The two people across the table for a session (or, idle, for the defend
+    // side of the file): names and looks for the seated NPCs.
+    function depositionRoles(session = null, fileId = 'demo') {
+      const file = depositionFile(session?.id || fileId);
+      const mode = DEPOSITION_MODES.includes(session?.mode) ? session.mode : 'defend';
+      const side = file[mode];
+      return {
+        witness: { name: side.witness.name, role: side.witness.role, look: side.witness.look },
+        counsel: { name: file.counsel.name, role: file.counsel.role, look: file.counsel.look },
+        counselWho: mode === 'defend' ? 'examiner' : 'defender',
+        mode,
+      };
+    }
+
+    function depositionFile(id = 'demo') {
+      const file = DEPOSITIONS[id];
+      if (!file) throw new Error(`Unknown deposition file: ${id}`);
+      return file;
+    }
+
+    function startDeposition(id = 'demo', mode = 'defend', jurisdiction = 'federal') {
+      const file = depositionFile(id);
+      if (!DEPOSITION_MODES.includes(mode)) throw new Error(`Unknown deposition mode: ${mode}`);
+      depositionRules(jurisdiction);
+      const intro = mode === 'defend' ? file.defend : file.take;
+      return {
+        id, mode, jurisdiction, turn: 0, used: [], pending: null, done: false,
+        transcript: [{ who: 'note', text: intro.side }],
+        tally: mode === 'defend'
+          ? { correct: 0, wrong: 0, missed: 0, clean: 0 }
+          : { clean: 0, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 },
+      };
+    }
+
+    // The question on the floor. Defend: the examiner's next question. Take: the
+    // current topic with the options not yet tried.
+    function currentQuestion(session) {
+      const file = depositionFile(session.id);
+      if (session.done) return null;
+      if (session.mode === 'defend') return file.defend.turns[session.turn] || null;
+      const topic = file.take.topics[session.turn];
+      if (!topic) return null;
+      return { topic: topic.topic, options: topic.options.map((option, index) => ({ ...option, index })).filter((option) => !session.used.includes(option.index)) };
+    }
+
+    // Defend mode. `choice` is an objection key or 'none'.
+    function defendTurn(session, choice) {
+      if (session.mode !== 'defend' || session.done) throw new Error('No question to answer.');
+      const file = depositionFile(session.id);
+      const turn = file.defend.turns[session.turn];
+      if (!turn) throw new Error('The deposition is over.');
+      const rules = depositionRules(session.jurisdiction);
+      if (choice !== 'none' && !rules.keys.includes(choice)) throw new Error(`Unknown objection: ${choice}`);
+      const key = flawKey(turn, session.jurisdiction);
+      const entries = [{ who: 'examiner', text: turn.q }];
+      let result, why;
+      if (choice === 'none') {
+        result = turn.flaw ? 'missed' : 'clean';
+        entries.push({ who: 'witness', text: turn.answer });
+        why = `${turn.why} ${ruleNote(rules, key, { cite: turn.cite })}`.trim();
+        if (turn.flaw) entries.push({ who: 'note', text: `Missed: ${OBJECTIONS[key].label}. ${why}` });
+      } else {
+        entries.push({ who: 'you', text: OBJECTIONS[choice].label + '.' });
+        if (key === choice) {
+          result = 'correct';
+          if (choice === 'privilege') {
+            entries.push({ who: 'you', text: 'I instruct the witness not to answer.' });
+            entries.push({ who: 'examiner', text: turn.rephrase });
+          } else {
+            entries.push({ who: 'examiner', text: `I’ll rephrase. ${turn.rephrase}` });
+          }
+          entries.push({ who: 'witness', text: turn.rephrasedAnswer });
+          why = `${turn.why} ${ruleNote(rules, key)}`.trim();
+          entries.push({ who: 'note', text: `Good objection. ${why}` });
+        } else {
+          result = 'wrong';
+          entries.push({ who: 'examiner', text: 'Noted for the record. The witness may answer.' });
+          entries.push({ who: 'witness', text: turn.answer });
+          const better = key ? `The better ground was ${OBJECTIONS[key].short.toLowerCase()}. ` : 'There was nothing to object to. ';
+          why = `${better}${turn.why} ${ruleNote(rules, key, { wrong: true })}`.trim();
+          entries.push({ who: 'note', text: why });
+        }
+      }
+      const tally = { ...session.tally, [result]: session.tally[result] + 1 };
+      const nextTurn = session.turn + 1;
+      const next = { ...session, turn: nextTurn, tally, transcript: [...session.transcript, ...entries], done: nextTurn >= file.defend.turns.length };
+      return { session: next, result, entries, why };
+    }
+
+    // Take mode. Pick one of the current topic's options by its index.
+    function takeTurn(session, optionIndex) {
+      if (session.mode !== 'take' || session.done) throw new Error('No question to ask.');
+      if (session.pending) throw new Error('Answer the objection first.');
+      const file = depositionFile(session.id);
+      const topic = file.take.topics[session.turn];
+      const option = topic?.options[optionIndex];
+      if (!option || session.used.includes(optionIndex)) throw new Error('That question is not available.');
+      const entries = [{ who: 'you', text: option.text }];
+      const used = [...session.used, optionIndex];
+      if (option.flaw) {
+        const rules = depositionRules(session.jurisdiction), key = flawKey(option, session.jurisdiction);
+        entries.push({ who: 'defender', text: `${OBJECTIONS[key].label}.${key === 'privilege' ? ' I instruct the witness not to answer.' : ''}` });
+        const tally = { ...session.tally, drawn: session.tally.drawn + 1 };
+        const next = { ...session, used, tally, pending: { optionIndex, flaw: key }, transcript: [...session.transcript, ...entries] };
+        return { session: next, objection: key, entries, why: `${option.why} ${ruleNote(rules, key)}`.trim() };
+      }
+      entries.push({ who: 'witness', text: option.answer });
+      return advanceTopic({ ...session, used, tally: { ...session.tally, clean: session.tally.clean + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+    }
+
+    // After opposing counsel objects: withdraw the question (and pick another) or
+    // press on. The witness answers a pressed question unless the ground was
+    // privilege, in which case the instruction stands.
+    function resolveObjection(session, action) {
+      if (!session.pending) throw new Error('No objection is pending.');
+      const file = depositionFile(session.id);
+      const topic = file.take.topics[session.turn];
+      const option = topic.options[session.pending.optionIndex];
+      const entries = [];
+      if (action === 'withdraw') {
+        entries.push({ who: 'you', text: 'Withdrawn. Let me rephrase.' });
+        entries.push({ who: 'note', text: option.why });
+        const remaining = topic.options.filter((_, index) => !session.used.includes(index));
+        const next = { ...session, pending: null, tally: { ...session.tally, withdrawn: session.tally.withdrawn + 1 }, transcript: [...session.transcript, ...entries] };
+        if (!remaining.length) return advanceTopic(next, entries, file);
+        return { session: next, entries };
+      }
+      if (action !== 'proceed') throw new Error(`Unknown resolution: ${action}`);
+      if (session.pending.flaw === 'privilege') {
+        entries.push({ who: 'you', text: 'Please answer the question.' });
+        entries.push({ who: 'defender', text: 'The instruction stands. Move on, counsel.' });
+        entries.push({ who: 'note', text: option.why });
+        return advanceTopic({ ...session, pending: null, tally: { ...session.tally, refused: session.tally.refused + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+      }
+      entries.push({ who: 'you', text: 'The witness may answer.' });
+      entries.push({ who: 'witness', text: option.answer });
+      entries.push({ who: 'note', text: `The answer is on the record, subject to the objection. ${option.why}` });
+      return advanceTopic({ ...session, pending: null, tally: { ...session.tally, pressed: session.tally.pressed + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+    }
+
+    function advanceTopic(session, entries, file) {
+      const turn = session.turn + 1;
+      return { session: { ...session, turn, used: [], done: turn >= file.take.topics.length }, entries };
+    }
+
+    function depositionSummary(session) {
+      const { tally, mode } = session;
+      const file = depositionFile(session.id);
+      if (mode === 'defend') {
+        const total = file.defend.turns.length;
+        const flawed = file.defend.turns.filter((turn) => turn.flaw).length;
+        const lines = [
+          `${tally.correct} of ${flawed} objectionable questions caught.`,
+          `${tally.missed} missed, ${tally.wrong} objections made without a good ground.`,
+          `${tally.clean} proper questions let through cleanly out of ${total - flawed}.`,
+        ];
+        const verdict = tally.correct === flawed && tally.wrong === 0 ? 'A clean defence of the witness.'
+          : tally.correct >= Math.ceil(flawed / 2) ? 'A fair defence. Watch for the ones that got by.'
+            : 'The record is full of waived objections. Read the notes and try again.';
+        return { lines, verdict };
+      }
+      const total = file.take.topics.length;
+      const lines = [
+        `${tally.clean} of ${total} topics covered with a clean question.`,
+        `${tally.drawn} objections drawn: ${tally.withdrawn} withdrawn, ${tally.pressed} pressed, ${tally.refused} refused on privilege.`,
+      ];
+      const verdict = tally.drawn === 0 ? 'Every question was usable. Opposing counsel never stood up.'
+        : tally.clean === total ? 'You covered the file. Fewer objections next time makes a cleaner transcript.'
+          : 'Some topics never got a usable answer. Ask one plain question at a time.';
+      return { lines, verdict };
+    }
+    Object.assign(exports, { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, depositionRules, objectionKeys, flawKey, ruleNote, DEPO_NPC_FOR_WHO, depositionRoles, depositionFile, startDeposition, currentQuestion, defendTurn, takeTurn, resolveObjection, depositionSummary });
+  },
   "js/clock.js": (exports, require) => {
     // Game clock. Solo play reads the browser clock; online play keeps an offset
     // to the account service so cooldowns and slow effects use server time.
@@ -11306,7 +11924,7 @@
     // account never touches them.
 
     const PREFS_KEY = 'lawscape_prefs_v1';
-    const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '' };
+    const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', voices: true, depoRules: 'federal' };
 
     const ZOOM_MIN = 0.6;
     const ZOOM_MAX = 2;
@@ -11324,6 +11942,8 @@
         sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
         muted: !!source.muted,
         deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
+        voices: source.voices === undefined ? DEFAULTS.voices : !!source.voices,
+        depoRules: source.depoRules === 'california' ? 'california' : 'federal',
       };
     }
 
@@ -11357,6 +11977,7 @@
     let timer = null;
     let current = null;      // { id, theme, step, nextAt, gain }
     let wanted = 'office';
+    let paused = false;      // the deposition table asks for silence
 
     const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
 
@@ -11407,11 +12028,14 @@
       },
     };
 
+    // An ambient theme has no band: `startAmbient` runs looping sources instead.
+    THEMES.datacenter = { ambient: 'hum' };
+
     const ZONE_THEMES = {
       office: 'office', conference_room: 'office',
       corner_office: 'partner', linda_office: 'partner',
       associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
-      apartment: 'apartment', lobby: 'apartment', hallway: 'apartment',
+      apartment: 'apartment', lobby: 'apartment', hallway: 'apartment', datacenter: 'datacenter',
     };
 
     function levels() {
@@ -11454,6 +12078,9 @@
     function setMusicZone(zoneId) {
       wanted = ZONE_THEMES[zoneId] || 'office';
     }
+    // Fade the score out (and back in) without forgetting the zone's theme.
+    function setMusicPaused(on) { paused = !!on; }
+    function musicPaused() { return paused; }
 
     function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0.2, cutoff = 0, detune = 0 } = {}) {
       const osc = ctx.createOscillator();
@@ -11472,13 +12099,15 @@
       osc.start(at); osc.stop(at + length + release + 0.05);
     }
 
-    let noiseBuffer = null;
+    let noiseBuffer = null, ambientBuffer = null;
+    function whiteNoise(seconds) {
+      const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      return buffer;
+    }
     function noise(at, length, level, dest, highpass = 6000) {
-      if (!noiseBuffer) {
-        noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
-        const data = noiseBuffer.getChannelData(0);
-        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      }
+      if (!noiseBuffer) noiseBuffer = whiteNoise(0.5);
       const src = ctx.createBufferSource(); src.buffer = noiseBuffer;
       const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = highpass;
       const gain = ctx.createGain();
@@ -11545,25 +12174,50 @@
       }
     }
 
+    // The data center's fan hum: filtered noise with a slow beat, plus the 60 Hz
+    // and 120 Hz of the transformers. Everything loops until the track crossfades.
+    function startAmbient(track) {
+      if (!ambientBuffer) ambientBuffer = whiteNoise(2);
+      const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
+      const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 420; low.Q.value = 0.7;
+      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 120; band.Q.value = 1.2;
+      const nGain = ctx.createGain(); nGain.gain.value = 0.22;
+      src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(track.gain);
+      const lfo = ctx.createOscillator(), lfoGain = ctx.createGain();
+      lfo.frequency.value = 0.37; lfoGain.gain.value = 0.05; lfo.connect(lfoGain); lfoGain.connect(nGain.gain);
+      const hums = [[60, 0.06], [120, 0.03]].map(([freq, level]) => {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.frequency.value = freq; g.gain.value = level; osc.connect(g); g.connect(track.gain); osc.start();
+        return osc;
+      });
+      src.start(); lfo.start();
+      track.sources = [src, lfo, ...hums];
+    }
+
     function startTrack(id) {
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0, ctx.currentTime);
       gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.6);
       gain.connect(musicBus);
-      return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain };
+      const track = { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, sources: [] };
+      if (track.theme.ambient) startAmbient(track);
+      return track;
     }
 
     function schedule() {
       if (!ctx || ctx.state !== 'running') return;
-      if (!current || current.id !== wanted) {
+      const target = paused ? null : wanted;
+      if ((current?.id || null) !== target) {
         if (current) {
-          const old = current.gain;
+          const old = current.gain, sources = current.sources;
           old.gain.cancelScheduledValues(ctx.currentTime);
           old.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+          for (const source of sources) { try { source.stop(ctx.currentTime + 4); } catch { /* already stopped */ } }
           setTimeout(() => old.disconnect(), 4000);
         }
-        current = startTrack(wanted);
+        current = target ? startTrack(target) : null;
       }
+      if (!current || current.theme.ambient) return;
       // A background tab throttles timers; skip ahead instead of bunching notes.
       if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
       const eighth = 30 / current.theme.bpm;
@@ -11610,7 +12264,73 @@
         default: break;
       }
     }
-    Object.assign(exports, { applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, sfx });
+    Object.assign(exports, { applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
+  },
+  "js/audio/voice.js": (exports, require) => {
+    // Voices for the people across the conference table, through the browser's
+    // speech synthesis. No network, no audio files: whichever English voices the
+    // operating system offers. One voice is chosen per persona and kept for the
+    // session so a witness sounds like the same person from question to answer.
+
+    const personas = new Map();
+    let voicesCache = null;
+
+    function voicesAvailable() {
+      return typeof globalThis.speechSynthesis !== 'undefined' && typeof globalThis.SpeechSynthesisUtterance !== 'undefined';
+    }
+
+    function allVoices() {
+      if (!voicesAvailable()) return [];
+      const list = globalThis.speechSynthesis.getVoices() || [];
+      if (list.length) voicesCache = list;
+      return voicesCache || list;
+    }
+
+    // Pick a voice for a persona: English, matching the hinted gender by name when
+    // the platform says so, otherwise spread across the list by a stable hash.
+    const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia/i;
+    const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|male|man|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william/i;
+    function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+    function chooseVoice(voices, { key = 'default', gender = null } = {}) {
+      const english = voices.filter((voice) => /^en[-_]/i.test(voice.lang || ''));
+      const pool = english.length ? english : voices;
+      if (!pool.length) return null;
+      const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
+        : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
+      const candidates = hinted.length ? hinted : pool;
+      return candidates[hash(key) % candidates.length];
+    }
+
+    function personaVoice(persona) {
+      const key = persona?.key || 'default';
+      if (!personas.has(key)) personas.set(key, chooseVoice(allVoices(), persona || {}));
+      return personas.get(key);
+    }
+
+    // Say a line. `persona` = { key, gender, pitch?, rate? }. Returns true if spoken.
+    function speak(text, persona = {}, { enabled = true } = {}) {
+      if (!enabled || !voicesAvailable()) return false;
+      const clean = String(text || '').replace(/[“”]/g, '"').replace(/—/g, ', ').trim();
+      if (!clean) return false;
+      const utterance = new globalThis.SpeechSynthesisUtterance(clean);
+      const voice = personaVoice(persona);
+      if (voice) utterance.voice = voice;
+      utterance.rate = persona.rate ?? 1.04;
+      utterance.pitch = persona.pitch ?? (persona.gender === 'female' ? 1.12 : persona.gender === 'male' ? 0.9 : 1);
+      utterance.volume = persona.volume ?? 1;
+      try { globalThis.speechSynthesis.speak(utterance); } catch { return false; }
+      return true;
+    }
+
+    function hush() {
+      if (voicesAvailable()) { try { globalThis.speechSynthesis.cancel(); } catch { /* nothing to stop */ } }
+    }
+
+    // Some browsers load the voice list late; ask once so the first line has a voice.
+    if (voicesAvailable() && typeof globalThis.speechSynthesis.addEventListener === 'function') {
+      globalThis.speechSynthesis.addEventListener('voiceschanged', () => { voicesCache = null; personas.clear(); allVoices(); });
+    }
+    Object.assign(exports, { voicesAvailable, chooseVoice, personaVoice, speak, hush });
   },
   "js/progress.js": (exports, require) => {
     // Client-side progress dispatch.
@@ -11774,8 +12494,7 @@
     const { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } = require("js/apprenticeship.js");
     const { saveCanadaDraft, commitCanadaEmail } = require("js/canada.js");
     const { orderBarDrink } = require("js/lounge.js");
-    const { saveSidebarDraft } = require("js/data/sidebar.js");
-    const { answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, adoptPet, setPracticePack, setZone, setAppearance, createCharacter, } = require("js/economy.js");
+    const { answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, } = require("js/economy.js");
 
     const HANDLERS = {
       answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
@@ -11791,7 +12510,13 @@
       snack: (p, _a, ctx) => eatSnack(p, ctx),
       eat: (p, a) => eat(p, a.item),
       arcade_play: (p) => arcadeInsertCoin(p),
-      arcade_round: (p) => arcadeStartRound(p),
+      arcade_round: (p, a, ctx) => arcadeStartRound(p, a.game, ctx),
+      paperstack_result: (p, a, ctx) => paperstackResult(p, a, ctx),
+      deposition_start: (p, a, ctx) => depositionStart(p, a, ctx),
+      deposition_answer: (p, a) => depositionAnswer(p, a.choice),
+      deposition_ask: (p, a) => depositionAsk(p, a.option),
+      deposition_resolve: (p, a) => depositionResolve(p, a.how),
+      deposition_quit: (p) => depositionQuit(p),
       adopt_pet: (p, a) => adoptPet(p, a),
       take_moneybags: (p) => takeMoneybags(p),
       zen_garden: (p, _a, ctx) => settleZenGarden(p, ctx),
@@ -11807,7 +12532,6 @@
       set_practice_pack: (p, a) => setPracticePack(p, a.id),
       set_zone: (p, a, ctx) => setZone(p, a.zone, ctx),
       set_appearance: (p, a) => setAppearance(p, a.key, a.value),
-      set_sidebar_draft: (p, a) => saveSidebarDraft(p, a.topicId, a.text),
       apprenticeship_introduced: (p) => { p.apprenticeship.introduced = true; return { introduced: true }; },
       apprenticeship_save_draft: (p, a) => ({ saved: saveDraft(p, a.taskId, a.draft || {}) }),
       apprenticeship_review_draft: (p, a) => {
@@ -11837,7 +12561,7 @@
     const ACTION_TYPES = Object.keys(HANDLERS);
 
     // Frequent or draft-only actions skip the settle pass and the rollback snapshot.
-    const LIGHT = new Set(['study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'set_sidebar_draft', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
+    const LIGHT = new Set(['study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
 
     function isAction(type) { return Object.hasOwn(HANDLERS, type); }
 
@@ -11907,6 +12631,33 @@
       const unique = new Map([...sessionBoard,...unsavedEntries].map((entry) => [entry.runId,entry]));
       return [...unique.values()].sort((a,b) => b.billableMs-a.billableMs || a.endedAt-b.endedAt).slice(0,10);
     }
+
+    // Paper Stack's local hall of fame: the best verified game per run, top ten.
+    const STACK_BOARD_KEY = 'lawscape_paperstack_board_v1';
+    let stackBoard = [];
+    function validStackEntry(entry) {
+      return entry && typeof entry.runId === 'string' && typeof entry.name === 'string'
+        && Number.isFinite(entry.score) && entry.score > 0 && Number.isFinite(entry.lines) && Number.isFinite(entry.at);
+    }
+    const sortStack = (entries) => [...entries].sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 10);
+    function readStackBoard() {
+      try {
+        const saved = localStorage.getItem(STACK_BOARD_KEY);
+        if (saved !== null) { const raw = JSON.parse(saved); if (Array.isArray(raw)) stackBoard = raw.filter(validStackEntry); }
+      } catch { /* keep the session copy */ }
+      return sortStack(stackBoard);
+    }
+    function recordStackBoard(player, result, now) {
+      if (!player.runId || !result || !(result.score > 0)) return { recorded: false };
+      const entries = readStackBoard();
+      const mine = entries.find((entry) => entry.runId === player.runId);
+      if (mine && mine.score >= result.score) return { recorded: false };
+      stackBoard = sortStack([...entries.filter((entry) => entry.runId !== player.runId),
+        { runId: player.runId, name: String(player.name).slice(0, 80), score: Math.floor(result.score), lines: Math.floor(result.lines || 0), level: Math.floor(result.level || 0), at: now }]);
+      try { localStorage.setItem(STACK_BOARD_KEY, JSON.stringify(stackBoard)); return { recorded: true, persisted: true }; }
+      catch { return { recorded: true, persisted: false }; }
+    }
+
     function archiveDisbarredRun(player, now) {
       if (player.ethics > 0 && player.runStatus !== 'ended') return { recorded: false, persisted: false };
       const entries = readBillableBoard();
@@ -11917,107 +12668,7 @@
       try { localStorage.setItem(BOARD_KEY,JSON.stringify(sessionBoard)); unsavedEntries=[]; return { recorded: true, persisted: true }; }
       catch { unsavedEntries=[...sessionBoard]; return { recorded: true, persisted: false }; }
     }
-    Object.assign(exports, { BAR_DRINKS, orderBarDrink, movementMultiplier, readBillableBoard, archiveDisbarredRun });
-  },
-  "js/data/work.js": (exports, require) => {
-    // Shared economy values for the office's repeatable work and NPC interactions.
-    // Keeping them in a small data module makes the launch promises testable.
-
-    const DOC_REVIEW_CYCLE_MS = 60_000;
-    const DOC_REVIEW_REWARD = 5;
-    const COFFEE_ETHICS_RESTORE = 2;
-    const APARTMENT_FOOD_COST = 5;
-    const RAMEN_ETHICS_RESTORE = 5;
-    const COOKED_MEAL_ETHICS_RESTORE = 30;
-    const LINDA_TIP_COST = 5;
-    const RILEY_HINT_COST = 100;
-    const WHISKEY_ETHICS_DAMAGE = 2;
-    const WHISKEY_SLOW_MS = 40_000;
-    const MONEYBAGS_SAFE_GOLD = 6_000;
-    const MONEYBAGS_ETHICS_DAMAGE = 99;
-    const MONEYBAGS_GRACE_PURCHASES = 2;
-    const ARCADE_PLAY_COST = 5;
-    const ARCADE_ROUNDS_PER_PLAY = 3;
-    const ESPRESSO_ETHICS_RESTORE = 5;
-    const ESPRESSO_COOLDOWN_MS = 90_000;
-    const SNACK_ETHICS_RESTORE = 8;
-    const SNACK_COOLDOWN_MS = 120_000;
-    const DRUNK_AT_WORK_ETHICS_DAMAGE = 10;
-    // Arriving impaired at the firm or the courthouse costs Ethics; home, the
-    // street and Shannon’s never do.
-    const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom', 'great_hall'];
-    const STREAK_GOLD_STEP = 0.1;
-    const STREAK_GOLD_CAP = 1.5;
-    const LAWYER_ASSISTANCE_PHONE = '866-828-0022';
-    const LAWYER_ASSISTANCE_URL = 'https://nvbar.org/for-lawyers/resources/wellbeing/lcl/';
-
-    // Linda's paid tips. Canada test play swaps in the pack's rule briefings.
-    const ETHICS_TIPS = [
-      'Client consent to a conflict usually must be informed and confirmed in writing. A signature without an explanation of material risks is not enough.',
-      'Advance fees belong in trust until earned. Calling money “nonrefundable” does not transform unearned money into the firm’s property.',
-      'Confidentiality is broader than attorney-client privilege. Do not use the two concepts as synonyms.',
-      'With an unrepresented person whose interests may conflict with your client’s, the safest legal advice is: get your own lawyer.',
-      'Candor to the tribunal can require correcting a false statement even when correction hurts the client’s position.',
-      'A subordinate lawyer remains responsible for a clear ethics violation even when a supervisor ordered it.',
-      'Reporting misconduct requires a substantial question about honesty, trustworthiness, or fitness—not every technical rule violation.',
-      'When client and third-party claims to funds conflict, keep the disputed portion separate while promptly releasing any undisputed portion.',
-    ];
-
-    function rileyHintEligible(upgrades) {
-      return upgrades.includes('paralegal') && upgrades.includes('subscription');
-    }
-
-    // Beta rebalance: ethics violations hurt. A fresh 100-Ethics attorney is
-    // disbarred by THREE consecutive wrong answers (30 + 45 + 45), not four.
-    function wrongAnswerDamage(wrongStreak, rileyHired = false) {
-      const damage = wrongStreak >= 4 ? 60 : wrongStreak >= 2 ? 45 : 30;
-      return rileyHired ? Math.ceil(damage / 2) : damage;
-    }
-
-    // Consecutive correct answers multiply question gold: x1.0, x1.1 … capped at
-    // x1.5 from the sixth answer in a row. Rounded so 1.2 is 1.2, not 1.2000000000000002.
-    function streakMultiplier(streak) {
-      return Math.min(STREAK_GOLD_CAP, Math.round((1 + STREAK_GOLD_STEP * Math.max(0, streak - 1)) * 100) / 100);
-    }
-
-    function moneybagsAuditTriggered(purchasesAfterTheft) {
-      return purchasesAfterTheft > MONEYBAGS_GRACE_PURCHASES;
-    }
-
-    function formatBillableTime(milliseconds = 0) {
-      const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
-      const hours = Math.floor(totalSeconds / 3600);
-      const minutes = Math.floor((totalSeconds % 3600) / 60);
-      const seconds = totalSeconds % 60;
-      return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    }
-
-    // Linda Firestone's tabletop zen garden: a settled pattern restores a little
-    // Ethics, at most once per cooldown.
-    const ZEN_ETHICS_RESTORE = 3;
-    const ZEN_COOLDOWN_MS = 5 * 60 * 1000;
-    Object.assign(exports, { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, STREAK_GOLD_STEP, STREAK_GOLD_CAP, LAWYER_ASSISTANCE_PHONE, LAWYER_ASSISTANCE_URL, ETHICS_TIPS, rileyHintEligible, wrongAnswerDamage, streakMultiplier, moneybagsAuditTriggered, formatBillableTime, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS });
-  },
-  "js/data/sidebar.js": (exports, require) => {
-    // Room/topic IDs are stable attachment points for the room service. Live
-    // presence comes from js/online/*; table chat is not part of the pilot, so no
-    // chat transport or agent execution exists here.
-    const SIDEBAR_ROOM = { id: 'sidebar', title: 'Shannon’s', mode: 'local-preview', participantLimit: 10 };
-    const SIDEBAR_TOPICS = [
-      { id: 'commons', label: 'The commons', prompt: 'Meet the other attorneys and introduce the work you enjoy practicing.' },
-      { id: 'evidence', label: 'Evidence table', prompt: 'Compare how you checked a synthetic file. Mark spoilers and cite the exercise passage.' },
-      { id: 'writing', label: 'Writing table', prompt: 'Trade ideas for a clearer partner update and more useful next steps.' },
-      { id: 'agents', label: 'AI & agents table', prompt: 'Discuss checking AI work. In the future pilot, approved AI agents will be clearly labeled and controlled by their owners.' },
-    ];
-
-    function sidebarTopic(id) { return SIDEBAR_TOPICS.find((topic) => topic.id === id) || SIDEBAR_TOPICS[0]; }
-    function saveSidebarDraft(player, topicId, text) {
-      const topic = sidebarTopic(topicId);
-      player.sidebar.topic = topic.id;
-      player.sidebar.drafts[topic.id] = String(text).slice(0, 500);
-      return { status: 'local-draft', topic: topic.id, text: player.sidebar.drafts[topic.id] };
-    }
-    Object.assign(exports, { SIDEBAR_ROOM, SIDEBAR_TOPICS, sidebarTopic, saveSidebarDraft });
+    Object.assign(exports, { BAR_DRINKS, orderBarDrink, movementMultiplier, readBillableBoard, readStackBoard, recordStackBoard, archiveDisbarredRun });
   },
   "js/economy.js": (exports, require) => {
     // Progress rules shared by solo play and the online account service.
@@ -12040,7 +12691,9 @@
     const { findHrCategory } = require("js/data/feedback.js");
     const { PET_COST, petKind, sanitizePetName } = require("js/data/pets.js");
     const { ZONES } = require("js/world/zones.js");
-    const { COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier, } = require("js/data/work.js");
+    const { STACK, replayPaperStack } = require("js/paperstack.js");
+    const { startDeposition, defendTurn, takeTurn, resolveObjection, depositionSummary } = require("js/deposition.js");
+    const { COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, dayKey, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier, } = require("js/data/work.js");
 
     const GENDERS = ['male', 'female', 'nonbinary'];
     const STUDY_TICK_MAX_MS = 10_000;
@@ -12276,25 +12929,119 @@
       return { disbarred: true };
     }
 
-    // Briefcase Dash credits are server-owned: five gold buys three rounds, and
-    // each round is consumed when a run starts.
+    // Arcade credits are server-owned and shared by both cabinets: five gold buys
+    // three rounds, and each round is consumed when a game starts.
     function arcadeInsertCoin(player) {
       activeRun(player);
-      if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
+      if (player.zone !== 'sidebar') throw new Error('The arcade cabinets are at Shannon’s.');
       if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
       if ((player.arcadeCredits || 0) > 0) throw new Error('You still have credits in the machine.');
-      if (player.gold < ARCADE_PLAY_COST) throw new Error(`You need ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds of Briefcase Dash.`);
+      if (player.gold < ARCADE_PLAY_COST) throw new Error(`You need ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds at the arcade cabinets.`);
       player.gold -= ARCADE_PLAY_COST;
       player.arcadeCredits = (player.arcadeCredits || 0) + ARCADE_ROUNDS_PER_PLAY;
       return { cost: ARCADE_PLAY_COST, credits: player.arcadeCredits };
     }
 
-    function arcadeStartRound(player) {
+    // A Paper Stack round gets a seed the server chose, so the game the browser
+    // reports back can be replayed and checked before any gold is paid.
+    function arcadeStartRound(player, game = 'dash', ctx = {}) {
       activeRun(player);
-      if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
+      if (player.zone !== 'sidebar') throw new Error('The arcade cabinets are at Shannon’s.');
+      if (!ARCADE_GAMES.includes(game)) throw new Error('Unknown arcade game.');
       if ((player.arcadeCredits || 0) <= 0) throw new Error(`Insert ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds.`);
       player.arcadeCredits -= 1;
-      return { credits: player.arcadeCredits };
+      const random = typeof ctx.rng === 'function' ? ctx.rng : () => 0.5;
+      const seed = game === 'stack' ? (Math.floor(random() * 0x7fffffff) || 1) : 0;
+      player.arcadeRound = game === 'stack' ? { game, seed, at: Number.isFinite(ctx.now) ? ctx.now : 0 } : null;
+      return { credits: player.arcadeCredits, game, seed };
+    }
+
+    // The browser reports a finished Paper Stack game as its seed and input log.
+    // The same rules replay it here; lines filed pay gold up to a daily cap.
+    function paperstackResult(player, { seed, log } = {}, ctx = {}) {
+      activeRun(player);
+      if (player.zone !== 'sidebar') throw new Error('The Paper Stack cabinet is at Shannon’s.');
+      const round = player.arcadeRound;
+      if (!round || round.game !== 'stack') throw new Error('Start a round first.');
+      if (!Number.isInteger(seed) || seed !== round.seed) throw new Error('That game does not match the round you paid for.');
+      if (typeof log !== 'string' || log.length > STACK.maxLogChars) throw new Error('That game could not be verified.');
+      let outcome;
+      try { outcome = replayPaperStack(seed, log); } catch { throw new Error('That game could not be verified.'); }
+      player.arcadeRound = null;
+      const now = Number.isFinite(ctx.now) ? ctx.now : 0, today = dayKey(now);
+      if (player.arcadePayDay !== today) { player.arcadePayDay = today; player.arcadePaidToday = 0; }
+      const earned = outcome.lines * PAPERSTACK_GOLD_PER_LINE;
+      const paid = Math.max(0, Math.min(earned, PAPERSTACK_DAILY_CAP - (player.arcadePaidToday || 0)));
+      player.gold += paid;
+      player.arcadePaidToday = (player.arcadePaidToday || 0) + paid;
+      const isNewBest = outcome.score > 0 && (!player.paperstackBest || outcome.score > player.paperstackBest.score);
+      if (isNewBest) player.paperstackBest = { score: outcome.score, lines: outcome.lines, level: outcome.level, at: now };
+      return { ...outcome, earned, paid, capped: paid < earned, remainingToday: PAPERSTACK_DAILY_CAP - player.arcadePaidToday, best: player.paperstackBest, isNewBest };
+    }
+
+    // Deposition practice at the conference table. The reducer plays the pure
+    // session (js/deposition.js) so the server, online, decides every reward: +5
+    // gold for a correct objection (defending) or a clean question (taking), −1
+    // Ethics for a baseless objection or an objectionable question. Only the first
+    // run of a file and side per UTC day pays; the lock is taken at the start, so
+    // a run begun today is paid for its whole life and a restart is practice.
+    const depoKey = (file, mode) => `${file}:${mode}`;
+    function liveDeposition(player) {
+      const session = player.deposition;
+      if (!session || session.done) throw new Error('No deposition is in progress. Sit at the conference table to start one.');
+      if (player.zone !== 'conference_room') throw new Error('Return to the conference table to continue the deposition.');
+      return session;
+    }
+    function depositionStart(player, { file = 'demo', mode = 'defend', jurisdiction = 'federal' } = {}, ctx = {}) {
+      activeRun(player);
+      if (player.zone !== 'conference_room') throw new Error('Depositions are taken at the conference table.');
+      const session = startDeposition(file, mode, jurisdiction);
+      const now = Number.isFinite(ctx.now) ? ctx.now : 0, today = dayKey(now), key = depoKey(file, mode);
+      const ledger = Object.fromEntries(Object.entries(player.depositionPaid || {}).filter(([, day]) => day === today));
+      const paid = ledger[key] !== today;
+      ledger[key] = today;
+      player.depositionPaid = ledger;
+      const abandoned = !!player.deposition && !player.deposition.done;
+      player.deposition = { ...session, transcript: [], paid, startedAt: now };
+      return { id: file, mode, jurisdiction, paid, abandoned };
+    }
+    function settleDepositionStep(player, session, out, kind) {
+      const paid = session.paid;
+      let earned = 0, dmg = 0, disbarred = false;
+      if (paid && kind === 'reward') { earned = DEPOSITION_GOLD_PER_POINT; player.gold += earned; }
+      if (paid && kind === 'penalty') { dmg = DEPOSITION_ETHICS_DAMAGE; disbarred = damagePlayer(player, dmg); }
+      const next = out.session;
+      player.deposition = disbarred ? null : { ...next, transcript: [], paid, startedAt: session.startedAt };
+      return {
+        entries: out.entries, why: out.why || null, tally: next.tally, turn: next.turn, done: next.done, pending: next.pending || null, paid,
+        summary: next.done ? depositionSummary(next) : null, earned, dmg, disbarred,
+      };
+    }
+    function depositionAnswer(player, choice) {
+      activeRun(player);
+      const session = liveDeposition(player);
+      const out = defendTurn(session, choice);
+      const kind = out.result === 'correct' ? 'reward' : out.result === 'wrong' ? 'penalty' : null;
+      return { ...settleDepositionStep(player, session, out, kind), result: out.result };
+    }
+    function depositionAsk(player, option) {
+      activeRun(player);
+      const session = liveDeposition(player);
+      if (!Number.isInteger(option)) throw new Error('That question is not available.');
+      const out = takeTurn(session, option);
+      return { ...settleDepositionStep(player, session, out, out.objection ? 'penalty' : 'reward'), objection: out.objection || null };
+    }
+    function depositionResolve(player, how) {
+      activeRun(player);
+      const session = liveDeposition(player);
+      const out = resolveObjection(session, how);
+      return { ...settleDepositionStep(player, session, out, null), resolution: how };
+    }
+    // Leaving the table clears the session; a disbarred attorney may clear a stale one.
+    function depositionQuit(player) {
+      const cleared = !!player.deposition;
+      player.deposition = null;
+      return { cleared };
     }
 
     // One pet per character, chosen and named from the apartment's furniture catalog.
@@ -12431,7 +13178,7 @@
       Object.assign(player, normalizeAppearance(appearance || {}));
       return { runId: player.runId, name: player.name };
     }
-    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, createCharacter });
+    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, createCharacter });
   },
   "js/data/mail.js": (exports, require) => {
     const { SCENARIOS } = require("js/data/ethics.js");
@@ -12565,6 +13312,7 @@
     //
     // Tile chars: 'w' wood  'r' rug  'm'/'M' marble  'p' pavement  'a' asphalt
     //             'c' crosswalk  '.'/',' grass  'd' gravel path  'o' pond
+    //             'P' plaza paving  'f' raised floor  't' perforated cold-aisle grate
     //             'x' void (never walkable; so are 'a' and 'o', see tileBlocked)
     // Prop extras: `facing:'n'` (chairs/benches open toward the back wall),
     // `screen:'n'` (desk monitors face the person seated north of the desk),
@@ -12573,12 +13321,21 @@
 
     const { hasUpgrade, state, persistenceMode, homeHas, homePet } = require("js/state.js");
     const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
+    const { STREET_SIGNS, DC_LABELS, DC_FOOTER } = require("js/data/datacenter.js");
+    const { depositionRoles } = require("js/deposition.js");
+    const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
 
     // The online firm has no computer in the main office: attorneys work from
     // the Associates' Floor.
     const onlineFirm = () => persistenceMode() === 'server';
 
     const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+
+    // Data center labels: a plaque, or a rack that reads as its own kind of machine.
+    const dcPlaque = (x, y, key, type = 'plaque') => ({ type, x, y, short: DC_LABELS[key].short, title: DC_LABELS[key].title, text: DC_LABELS[key].text, footer: DC_FOOTER, panel: true,
+      interact: { label: DC_LABELS[key].title, action: 'read_plaque' } });
+    const rack = (x, y, kind, id) => ({ type: 'serverrack', x, y, kind, label: id, title: `${id} · ${DC_LABELS[kind].title}`, text: DC_LABELS[kind].text, footer: DC_FOOTER, panel: true,
+      interact: { label: `${id} — ${DC_LABELS[kind].short}`, action: 'read_plaque' } });
 
     // Tiles nobody can stand on: void, the road (cars only) and open water.
     function tileBlocked(ch) { return ch === 'x' || ch === 'a' || ch === 'o'; }
@@ -12639,7 +13396,7 @@
           { x: 13, y: 5, label: 'Linda Firestone’s Office', to: 'linda_office' },
           { x: 13, y: 7, label: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
           { x: 13, y: 9, label: 'Conference Room', to: 'conference_room' },
-          { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 2 } },
+          { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 6 } },
         ],
         npcs: [
           { id: 'secretary', name: 'Liz Loza, Secretary', x: 1, y: 9, seated: true,
@@ -12739,9 +13496,11 @@
         props: [
           { type: 'tv', x: 4, y: 1 },
           { type: 'conftable', x: 4, y: 4,
-            interact: { label: 'Conference Table — Deposition Practice (preview)', action: 'deposition' } },
+            interact: { label: 'Conference Table — Deposition Practice', action: 'deposition' } },
           { type: 'clientchair', x: 3, y: 4 },
           { type: 'clientchair', x: 7, y: 4 },
+          { type: 'clientchair', x: 4, y: 3 },
+          { type: 'clientchair', x: 6, y: 3 },
           { type: 'clientchair', x: 4, y: 6, facing: 'n' },
           { type: 'clientchair', x: 6, y: 6, facing: 'n' },
           { type: 'plant', x: 1, y: 2 },
@@ -12752,10 +13511,21 @@
         portals: [
           { x: 5, y: 8, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 9 } },
         ],
-        npcs: [],
+        // The witness and opposing counsel sit on the far side of the table. Who
+        // they are depends on the live deposition (defend or take), so name and
+        // look are resolved when the room is built.
+        npcs: [
+          { id: 'depo_witness', name: () => `${depositionRoles(state.deposition).witness.name}, ${depositionRoles(state.deposition).witness.role}`, x: 4, y: 3, seated: true, facing: 1,
+            look: () => depositionRoles(state.deposition).witness.look, icon: 'dot', talk: 'depo' },
+          { id: 'depo_counsel', name: () => `${depositionRoles(state.deposition).counsel.name}, ${depositionRoles(state.deposition).counsel.role}`, x: 6, y: 3, seated: true, facing: -1,
+            look: () => depositionRoles(state.deposition).counsel.look, icon: 'dot', talk: 'depo' },
+        ],
       },
 
-      // --------------------------------------------------------------- COURTROOM
+      // ------------------------------------------------------------- COURT PLAZA
+      // The forecourt of the Supreme Court: the whole west front with its
+      // forty-four steps, the two seated statues, flagpoles, fountains and the
+      // lawns either side. The avenue door opens here; the steps lead inside.
       // -------------------------------------------------------------- GREAT HALL
       // The Supreme Court's entrance hall: a double row of marble columns, busts
       // of the former Chief Justices along the walls, and the bronze doors into
@@ -12785,7 +13555,7 @@
         ],
         portals: [
           { x: 4, y: 1, label: 'The Bronze Doors — into the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
-          { x: 4, y: 18, label: 'Leave the Court — to Juris Avenue', to: 'street', dest: { x: 21, y: 2 } },
+          { x: 4, y: 18, label: 'Leave the Court — down the steps to Juris Avenue', to: 'street', dest: { x: 21, y: 2 } },
         ],
         npcs: [],
       },
@@ -12855,29 +13625,26 @@
         },
         props: [
           { type: 'sidebarback', x: 2, y: 1 },
+          // The brass plaque above the taps that explains the name.
+          { type: 'goldplaque', x: 1, y: 0, short: SHANNONS_PLAQUE.short, title: SHANNONS_PLAQUE.title, subtitle: SHANNONS_PLAQUE.subtitle, text: SHANNONS_PLAQUE.text, footer: SHANNONS_PLAQUE.footer, panel: true,
+            interact: { label: 'Brass Plaque — SHANNON’S', action: 'read_plaque' } },
           { type: 'sidebarcounter', x: 2, y: 3,
             interact: { label: 'B.A.R.T. — Order a Drink', action: 'bartender' } },
           { type: 'barstool', x: 2, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
           { type: 'barstool', x: 4, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
           { type: 'barstool', x: 6, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
-          { type: 'topictable', x: 9, y: 4, label: 'EVIDENCE', topic: 'evidence',
-            interact: { label: 'Evidence Table', action: 'sidebar_chat' } },
-          { type: 'clientchair', x: 12, y: 4 },
-          { type: 'topictable', x: 9, y: 8, label: 'AI & AGENTS', topic: 'agents',
-            interact: { label: 'AI & Agents Table', action: 'sidebar_chat' } },
-          { type: 'clientchair', x: 12, y: 8 },
-          { type: 'topictable', x: 2, y: 8, label: 'WRITING', topic: 'writing',
-            interact: { label: 'Writing Table', action: 'sidebar_chat' } },
-          { type: 'clientchair', x: 5, y: 8 },
           { type: 'scoreboard', x: 10, y: 1,
             interact: { label: 'Billable Hours — High Score Board', action: 'high_scores' } },
           { type: 'plant', x: 1, y: 6 },
           { type: 'plant', x: 12, y: 2 },
           { type: 'floorlamp', x: 1, y: 10 },
-          { type: 'arcade', x: 8, y: 1,
+          // Two cabinets share one pocket of credits; the rugs stay open floor for the room chat.
+          { type: 'arcade', game: 'dash', x: 8, y: 1,
             interact: { label: 'Briefcase Dash — Arcade Cabinet', action: 'arcade' } },
+          { type: 'arcade', game: 'stack', x: 7, y: 1,
+            interact: { label: 'Paper Stack — Arcade Cabinet', action: 'paperstack' } },
         ],
-        portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 29, y: 2 } }],
+        portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 29, y: 6 } }],
         npcs: [
           { id: 'sidebar_host', name: 'B.A.R.T., Robotic Butler & Bartender', x: 5, y: 2,
             look: { robotButler: true },
@@ -12916,75 +13683,161 @@
         ],
         portals: [
           { x: 17, y: 6, label: 'Main Office', to: 'office', dest: { x: 12, y: 7 } },
-          { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 2 } },
+          { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 6 } },
         ],
         npcs: [],
       },
 
       // ------------------------------------------------------------------ STREET
       // Juris Avenue: buildings along the back row, a wide pavement, a two-lane
-      // road for the driverless traffic, and a small park on the far side reached
-      // by the crosswalk in front of the courthouse.
+      // road for the driverless traffic, and a park on the far side reached by
+      // the crosswalks. The Supreme Court is set back from the building line
+      // behind its own plaza: rows 0–4 hold the whole west front, its forty-four
+      // steps, fountains, flags and plaques, and open straight onto the pavement.
       street: {
         id: 'street',
         name: 'Juris Avenue',
-        w: 44, h: 11,
+        w: 56, h: 20,
         outdoor: true,
-        spawn: { x: 4, y: 2 },
-        crossing: { x0: 21, x1: 22, y0: 4, y1: 5 },
-        traffic: [{ y: 4, dir: 1, speed: 3.4, cars: 3 }, { y: 5, dir: -1, speed: 2.9, cars: 3 }],
+        spawn: { x: 4, y: 6 },
+        crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }],
+        traffic: [{ y: 8, dir: 1, speed: 3.4, cars: 4 }, { y: 9, dir: -1, speed: 2.9, cars: 4 }],
         tile(x, y) {
-          if (y <= 3) return 'p';
-          if (y <= 5) return x === 21 || x === 22 ? 'c' : 'a';
-          if (y === 6) return 'p';
-          if (inRect(x, y, 7, 8, 11, 9)) return 'o';
-          if (y === 10 && x >= 2 && x <= 41) return 'd';
-          if ((x === 21 || x === 22) && y >= 7) return 'd';
-          if (inRect(x, y, 23, 7, 27, 9) || inRect(x, y, 31, 7, 35, 9)) return 'd';
+          if (y <= 4) {                                                   // the Court's plaza; nothing behind the other buildings
+            if (x < 16 || x > 26) return 'x';
+            if ((x === 16 || x === 26) && y >= 2) return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
+            if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
+            return 'P';
+          }
+          if (y <= 7) return 'p';
+          if (y <= 9) return (x === 21 || x === 22 || x === 50 || x === 51) ? 'c' : 'a';
+          if (y === 10) return 'p';
+          if (inRect(x, y, 7, 12, 11, 13)) return 'o';                   // the pond
+          if (inRect(x, y, 45, 15, 50, 18)) return 'o';                  // Holmes Lake
+          if (y === 14 && x >= 2 && x <= 53) return 'd';                 // the main path
+          if (y === 17 && x >= 4 && x <= 41) return 'd';                 // the south path
+          if (y === 19 && x >= 40 && x <= 52) return 'd';                // lakeside promenade
+          if ((x === 21 || x === 22) && y >= 11) return 'd';             // central walk
+          if ((x === 50 || x === 51) && y >= 11 && y <= 13) return 'd';  // down from the second crosswalk
+          if (x === 52 && y >= 11) return 'd';                           // east walk
+          if ((x === 12 || x === 33) && y >= 14 && y <= 17) return 'd';  // connectors between the paths
+          if (inRect(x, y, 23, 11, 27, 13) || inRect(x, y, 31, 11, 35, 13)) return 'd';
           return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
         },
         props: [
-          { type: 'bldg_tower', x: 2, y: 0 },
-          { type: 'bldg_brick2', x: 8, y: 0 },
-          { type: 'bldg_tudor', x: 10, y: 0 },
-          { type: 'bldg_court', x: 16, y: 0 },
-          { type: 'bldg_tavern', x: 27, y: 0 },
-          { type: 'bldg_glass4', x: 32, y: 0 },
-          { type: 'bldg_brick4', x: 36, y: 0 },
-          { type: 'bldg_deco4', x: 40, y: 0 },
-          { type: 'tree', x: 0, y: 2 },
-          { type: 'lamppost', x: 8, y: 3 },
-          { type: 'lamppost', x: 17, y: 3 },
-          { type: 'lamppost', x: 26, y: 3 },
-          { type: 'lamppost', x: 35, y: 3 },
-          { type: 'lamppost', x: 43, y: 3 },
-          { type: 'planter', x: 7, y: 1 },
-          { type: 'planter', x: 15, y: 1 },
+          { type: 'bldg_tower', x: 2, y: 4 },
+          { type: 'bldg_brick2', x: 8, y: 4 },
+          { type: 'bldg_tudor', x: 10, y: 4 },
+          // The Supreme Court, set back behind its plaza.
+          { type: 'bldg_court_plaza', x: 16, y: 0 },
           { type: 'statue', x: 18, y: 1, variant: 'contemplation', title: COURT_PLAQUES.contemplation.title, text: COURT_PLAQUES.contemplation.text,
             interact: { label: COURT_PLAQUES.contemplation.title, action: 'court_plaque' } },
           { type: 'statue', x: 24, y: 1, variant: 'authority', title: COURT_PLAQUES.authority.title, text: COURT_PLAQUES.authority.text,
             interact: { label: COURT_PLAQUES.authority.title, action: 'court_plaque' } },
-          { type: 'flag', x: 17, y: 1, outdoor: true },
-          { type: 'flag', x: 25, y: 1, outdoor: true },
-          { type: 'planter', x: 33, y: 1 },
+          { type: 'flag', x: 17, y: 1, outdoor: true }, { type: 'flag', x: 25, y: 1, outdoor: true },
+          { type: 'planter', x: 16, y: 1 }, { type: 'planter', x: 26, y: 1 },
+          { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
+          { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
+          { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 },
+          { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' },
+          { type: 'plaque', x: 17, y: 4, short: 'THE PLAZA', title: COURT_PLAQUES.plaza.title, text: COURT_PLAQUES.plaza.text, panel: true,
+            interact: { label: COURT_PLAQUES.plaza.title, action: 'court_plaque' } },
+          { type: 'plaque', x: 25, y: 4, short: 'THE LINES', title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
+            interact: { label: 'Where the Public Line Forms', action: 'court_plaque' } },
+          { type: 'bldg_tavern', x: 27, y: 4 },
+          { type: 'bldg_glass4', x: 32, y: 4 },
+          { type: 'bldg_brick4', x: 36, y: 4 },
+          { type: 'bldg_deco4', x: 40, y: 4 },
+          { type: 'tree', x: 0, y: 6 },
+          { type: 'lamppost', x: 8, y: 7 },
+          { type: 'lamppost', x: 15, y: 7 },
+          { type: 'lamppost', x: 27, y: 7 },
+          { type: 'lamppost', x: 35, y: 7 },
+          { type: 'lamppost', x: 43, y: 7 },
+          { type: 'planter', x: 7, y: 5 },
+          { type: 'planter', x: 15, y: 5 },
+          { type: 'planter', x: 33, y: 5 },
           // The park.
-          { type: 'fountain', x: 24, y: 7 },
-          { type: 'gazebo', x: 32, y: 7 },
-          { type: 'bench', x: 17, y: 9 },
-          { type: 'bench', x: 28, y: 9 },
-          { type: 'bench', x: 37, y: 9 },
-          { type: 'lamppost', x: 20, y: 7 },
-          { type: 'lamppost', x: 30, y: 9 },
-          { type: 'lamppost', x: 13, y: 9 },
-          ...[[1, 7], [3, 8], [5, 7], [13, 7], [15, 8], [18, 7], [29, 7], [38, 7], [40, 8], [42, 7], [0, 9], [43, 9], [6, 9], [12, 8]].map(([x, y]) => ({ type: 'tree', x, y })),
+          { type: 'fountain', x: 24, y: 11 },
+          { type: 'gazebo', x: 32, y: 11 },
+          { type: 'bench', x: 17, y: 13 },
+          { type: 'bench', x: 28, y: 13 },
+          { type: 'bench', x: 37, y: 13 },
+          { type: 'lamppost', x: 20, y: 11 },
+          { type: 'lamppost', x: 30, y: 13 },
+          { type: 'lamppost', x: 13, y: 13 },
+          ...[[1, 11], [3, 12], [5, 11], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [6, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
+          // The east end: the data center, the stationer and a glass tower.
+          { type: 'bldg_datacenter', x: 44, y: 4 },
+          { type: 'bldg_stone2', x: 50, y: 4 },
+          { type: 'bldg_glass2', x: 52, y: 4 },
+          { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 54, y: 5 },
+          { type: 'tree', x: 55, y: 6 },
+          { type: 'lamppost', x: 52, y: 7 },
+          // Holmes Lake.
+          { type: 'bench', x: 44, y: 13 }, { type: 'bench', x: 47, y: 13 },
+          { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
+          { type: 'plaque', x: 44, y: 15, short: STREET_SIGNS.lake.short, title: STREET_SIGNS.lake.title, text: STREET_SIGNS.lake.text, panel: true,
+            interact: { label: `Lakeside Sign — ${STREET_SIGNS.lake.title}`, action: 'read_plaque' } },
+          // The south lawn.
+          { type: 'bench', x: 9, y: 15, facing: 'n' }, { type: 'bench', x: 24, y: 15, facing: 'n' },
+          { type: 'bench', x: 10, y: 18, facing: 'n' }, { type: 'bench', x: 30, y: 18, facing: 'n' },
+          { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
+          ...[[3, 15], [5, 15], [16, 15], [18, 15], [25, 15], [27, 15], [36, 15], [38, 15], [24, 18], [26, 18]].map(([x, y]) => ({ type: 'flowerbed', x, y })),
+          { type: 'newsstand', x: 13, y: 15 },
+          ...[[1, 18], [3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
         ],
         portals: [
-          { x: 4, y: 1, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
-          { x: 12, y: 1, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
-          { x: 21, y: 1, label: 'Supreme Court of the United States', to: 'great_hall', dest: { x: 4, y: 17 } },
-          { x: 29, y: 1, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+          { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
+          { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
+          { x: 21, y: 1, label: 'Supreme Court of the United States — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
+          { x: 29, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+          { x: 46, y: 5, label: 'Juris Data Center', to: 'datacenter', dest: { x: 9, y: 13 } },
         ],
         npcs: [],
+      },
+
+      // ------------------------------------------------------------- DATA CENTER
+      // A walkable model of the building that serves an AI judge: two cold aisles
+      // of GPU, storage and network racks, cooling units along the walls, the
+      // batteries by the door, and a plaque beside every kind of machine.
+      datacenter: {
+        id: 'datacenter',
+        name: 'Juris Data Center',
+        w: 19, h: 15,
+        walls: 'steel',
+        light: { pool: '120,170,255', poolAlpha: 0.14, dark: 0.6, backdrop: ['#111a2c', '#070a10'] },
+        spawn: { x: 9, y: 13 },
+        tile(x, y) { return (y === 4 || y === 9) && x >= 4 && x <= 14 ? 't' : 'f'; },
+        props: [
+          ...[1, 5, 9, 13].map((x, i) => ({ type: 'wallservices', x, y: 0, kind: i % 2 ? 'pipes' : 'cables',
+            title: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, text: DC_LABELS[i % 2 ? 'water' : 'fibre'].text, footer: DC_FOOTER, panel: true,
+            interact: { label: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, action: 'read_plaque' } })),
+          { type: 'crac', x: 3, y: 1 }, { type: 'crac', x: 9, y: 1 }, { type: 'crac', x: 1, y: 4 }, { type: 'crac', x: 1, y: 9 },
+          { type: 'ups', x: 16, y: 1 }, { type: 'ups', x: 17, y: 1 },
+          ...[3, 5, 8, 10].map((y) => ({ type: 'pdu', x: 15, y })),
+          ...[3, 5].flatMap((y) => [
+            ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'A' : 'B'}${i + 1}`)),
+            ...[10, 11, 12, 13, 14].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'C' : 'D'}${i + 1}`)),
+          ]),
+          ...[8, 10].flatMap((y) => [
+            ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 8 ? 'E' : 'F'}${i + 1}`)),
+            ...[10, 11, 12].map((x, i) => rack(x, y, 'storage', `STO-${y === 8 ? 'A' : 'B'}${i + 1}`)),
+            ...[13, 14].map((x, i) => rack(x, y, 'network', `NET-${y === 8 ? 'A' : 'B'}${i + 1}`)),
+          ]),
+          dcPlaque(5, 2, 'fibre'), dcPlaque(12, 2, 'water'), dcPlaque(16, 2, 'ups'),
+          dcPlaque(16, 4, 'coldaisle'), dcPlaque(3, 6, 'hotaisle'), dcPlaque(9, 6, 'gpupod'),
+          dcPlaque(3, 8, 'crac'), dcPlaque(16, 9, 'pdu'),
+          dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'holmes'),
+          dcPlaque(7, 12, 'welcome'), dcPlaque(16, 12, 'fire'), dcPlaque(3, 13, 'redundancy'),
+          { type: 'suppression', x: 17, y: 12 },
+          { type: 'consoledesk', x: 12, y: 13, title: DC_LABELS.console.title, text: DC_LABELS.console.text, footer: DC_FOOTER, panel: true, console: true,
+            interact: { label: 'Operations Console — the code that runs LawScape', action: 'ops_console' } },
+        ],
+        portals: [{ x: 9, y: 14, label: 'Leave the Data Center — to Juris Avenue', to: 'street', dest: { x: 46, y: 6 } }],
+        npcs: [
+          { id: 'dc_tech', name: 'W.A.T.T., Robot Facilities Technician', x: 11, y: 13, look: { robotTech: true }, icon: 'dot', talk: 'dc_tech', wander: true, speed: 2 },
+        ],
       },
 
       // ------------------------------------------------------------------- LOBBY
@@ -13009,7 +13862,7 @@
           { type: 'floorlamp', x: 7, y: 5 },
         ],
         portals: [
-          { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 2 } },
+          { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 6 } },
         ],
         npcs: [
           // The building's robot security guard keeps the lobby and wishes you well.
@@ -13175,6 +14028,11 @@
         'Architect Cass Gilbert, built 1932–1935 of Vermont marble on First Street NE, across from the Capitol, where the Court had sat since 1801. Chief Justice Taft campaigned for a building of the Court’s own; he died before it opened.',
         'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
       ] },
+      plaza: { title: 'The Plaza and the West Front', text: [
+        'An oval plaza of marble paving lies between First Street and the forty-four steps. Two fountains flank the approach, and two flagpoles stand on bronze bases by John Donnelly Jr., carved with the scales and sword, the book, the mask and torch, and the pen and mace.',
+        'James Earle Fraser’s seated figures, Contemplation of Justice and Authority of Law, sit on the cheek blocks either side of the steps. Above the sixteen columns the architrave reads EQUAL JUSTICE UNDER LAW.',
+        'Since 2010 the bronze doors at the top of the steps open only as an exit; visitors enter at plaza level either side of the stairs. In LawScape the steps still take you in.',
+      ] },
       lines: { title: 'Visiting the Court — the Lines', text: [
         'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',
         'Bar line: for members of the Supreme Court Bar. On quiet days it forms inside behind a desk; on big days it starts outside, sometimes overnight. Membership is checked on a computer before a ticket is issued. Lawyers who miss out can listen from the Lawyers’ Lounge.',
@@ -13186,6 +14044,496 @@
     // The seating overview the bailiff can recite.
     const COURT_SEATING = Object.values(COURT_SECTIONS).filter((section) => section.letter).map((section) => `${section.letter}. ${section.title}: ${section.text[0]}`);
     Object.assign(exports, { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
+  },
+  "js/data/datacenter.js": (exports, require) => {
+    // The Juris Data Center tour and the park signs on Juris Avenue. Each label is
+    // `{ short, title, text: [paragraphs] }`; zones.js maps them into readable
+    // props. Simplified notes for a game, not an engineering manual.
+
+    const DC_FOOTER = 'Juris Data Center tour · how the machines behind an AI judge work. Simplified notes, not an engineering manual.';
+
+    // What the plaques, racks and the console explain. Keys are referenced by
+    // zones.js; `short` is what the little brass plate shows.
+    const DC_LABELS = {
+      welcome: { short: 'WELCOME', title: 'Juris Data Center', text: [
+        'A data center is a building for computers, and for the power and cooling they need. This one is the fictional home of Justice Holmes, the firm’s AI judge.',
+        'The judge is a frontier language model reached over the network; the model itself is not stored in this room. This hall shows what the buildings that serve such models look like: racks of GPUs, cold air rising through the floor, fibre on the wall, batteries by the door.',
+      ] },
+      gpu: { short: 'GPU RACK', title: 'A GPU Rack', text: [
+        'A rack is a steel cabinet nineteen inches wide and about two metres tall. An AI server fills a few of its slots and packs eight GPUs, graphics processors that do thousands of simple multiplications at once, which is what a neural network is made of.',
+        'One rack like this can draw 30 to 100 kilowatts, ten times what a rack of ordinary servers draws. Those are the orange activity lights; green means the server is healthy, blue means it is talking to the network.',
+      ] },
+      gpupod: { short: 'GPU POD', title: 'The GPU Pod', text: [
+        'Racks are grouped into pods and wired together so a model too large for one GPU can be split across many. Each GPU holds a slice of the model and they trade partial results many times a second.',
+        'To the software, the pod answers as one very large machine. When a pod is busy, a question waits in a queue for the next free slice of it.',
+      ] },
+      storage: { short: 'STORAGE', title: 'Storage Racks', text: [
+        'Model weights, the numbers a model learned, run from hundreds of gigabytes to terabytes. They live here on flash drives with the logs and the data the operators keep.',
+        'When a model is put into service its weights are copied from these drives into GPU memory, which is faster but far smaller. That copy is why a cold start takes minutes and a warm answer takes seconds.',
+      ] },
+      network: { short: 'NETWORK', title: 'The Network Racks', text: [
+        'The switches here are the fast lane: GPUs exchange partial results over links of 400 to 800 gigabits per second, optical between rows, so the amber port lights never rest.',
+        'The yellow fibre on the wall is the road to the world. A question typed to the judge arrives through it, and the ruling leaves the same way.',
+      ] },
+      coldaisle: { short: 'COLD AISLE', title: 'The Cold Aisle', text: [
+        'You are standing on the perforated floor of a cold aisle. Chilled air is pushed under the raised floor and rises through these tiles in front of the racks; the servers’ fans pull it through and blow it out the back.',
+        'Doors or curtains at the aisle ends keep the cold and hot air from mixing. Mixing is the enemy: every degree of warm air that leaks round the front has to be cooled again.',
+      ] },
+      hotaisle: { short: 'HOT AISLE', title: 'The Hot Aisle', text: [
+        'The back of the racks faces a hot aisle, where the exhaust runs 35 to 45 °C. The warm air returns to the cooling units along the walls and comes back under the floor cold.',
+        'Technicians work from the cold side when they can. Nobody lingers in a hot aisle by choice.',
+      ] },
+      crac: { short: 'CRAC', title: 'CRAC: Computer Room Air Conditioner', text: [
+        'The grey cabinets along the walls are computer room air conditioners. They draw the hot return air across coils of chilled water and push it back under the raised floor at about 18 °C.',
+        'Modern AI halls add liquid cooling: cold plates bolted straight onto the chips, because air cannot carry away the heat of a hundred-kilowatt rack fast enough.',
+      ] },
+      pdu: { short: 'PDU', title: 'PDU: Power Distribution Unit', text: [
+        'A power distribution unit takes the protected feed from the batteries and splits it to each rack, metering the current as it goes. The readout shows what the row is drawing right now.',
+        'Every rack has an A feed and a B feed from different PDUs, so a failed breaker on one side takes nothing down.',
+      ] },
+      ups: { short: 'UPS', title: 'UPS: Uninterruptible Power Supply', text: [
+        'The battery cabinets carry the whole room for seconds to minutes while the diesel generators outside start and take the load.',
+        'Without them a blink on the grid would reboot every server at once. The top bar blinking means the batteries are charged and watching.',
+      ] },
+      fibre: { short: 'FIBRE', title: 'Fibre and Copper', text: [
+        'The yellow bundles on the tray are glass fibres carrying pulses of light, the only cable fast enough over any distance. The blue bundles are copper for short links, and the heavy cables below them carry power.',
+        'Fibre carries the questions in and the answers out; copper carries the power; the pipes carry the heat away. Everything else in the building is bookkeeping.',
+      ] },
+      water: { short: 'WATER LOOP', title: 'The Water Loop', text: [
+        'Two pipes run the length of the wall. Supply water arrives at 15 to 20 °C, picks up heat from the cooling coils and returns a few degrees warmer to the chillers and the fans on the roof.',
+        'Some sites use rivers, seawater or deep lake water instead of chillers. In LawScape the loop runs under the avenue to Holmes Lake, which is why the park has a lake.',
+      ] },
+      inference: { short: 'INFERENCE', title: 'Training and Inference', text: [
+        'Training teaches a model from data: weeks of work across thousands of GPUs, done once. Inference is answering a single question with the finished model, in milliseconds to seconds on a handful of GPUs, done millions of times.',
+        'Justice Holmes is inference. Every ruling the judge hands down is a few seconds of a room like this one.',
+      ] },
+      holmes: { short: 'THE JUDGE', title: 'Where the Judge Lives', text: [
+        'Justice Holmes runs on a frontier language model chosen by the firm’s operator and reached over the network. The model’s weights are not in this room; what is here is everything such a model needs: GPUs, power, cooling and fibre.',
+        'A judge made of software still has an address, a power bill and a cooling loop. That is the point of the tour.',
+      ] },
+      console: { short: 'CONSOLE', title: 'The Operations Console', text: [
+        'What the operators watch: requests per second, the slowest one per cent of answers, how busy each GPU is, and the temperature of the air at the rack inlets.',
+        'Distance matters too. Light in fibre covers about a hundred miles in a millisecond, so a question from across the country spends part of its time simply travelling.',
+      ] },
+      redundancy: { short: 'N+1', title: 'N+1: One More of Everything', text: [
+        'Cooling units, power feeds and network paths all come with one more than the room needs, so any single one can fail or be serviced while the room keeps running.',
+        'The usual promise is 99.99 % uptime: fifty-two minutes of downtime in a year. Maintenance happens with the room live, which is why the technician never hurries.',
+      ] },
+      fire: { short: 'FIRE', title: 'Fire Suppression', text: [
+        'No water sprinklers hang over the servers. The red tanks hold a clean agent, a gas that floods the room and starves a fire of oxygen without soaking the machines.',
+        'Very early warning detectors sniff the air for the first particles of smoke, which is also why there is no food past the vestibule.',
+      ] },
+    };
+
+    // W.A.T.T., the robot facilities technician.
+    const DC_TECH_LINES = [
+      'Ninety-nine point nine nine. The last nine is the expensive one.',
+      'Cold aisle in front, hot aisle behind. Do not stand in the hot aisle to warm up; I log that.',
+      'Fibre carries the questions in, copper carries the power, water carries the heat out. Everything else is bookkeeping.',
+      'Justice Holmes does not live in rack GPU-A3. The judge is a model served from a building like this one; this room shows you what that means.',
+      'No food past the vestibule. Crumbs are particulate contamination. So, frankly, is counsel.',
+      'Every rack here draws what a dozen homes draw. The lake across the avenue takes the heat.',
+    ];
+
+    // Signs in the park across the avenue.
+    const STREET_SIGNS = {
+      // (the park's own sign is gone; the lake keeps its plaque)
+      lake: { short: 'THE LAKE', title: 'Holmes Lake', text: [
+        'A cooling pond. The Juris Data Center across the avenue returns its heat to this lake through a water loop under the street, and the lake sheds it to the air.',
+        'Real data centers do the same with cooling towers, rivers, seawater or deep lake water: downtown Toronto has cooled office towers with water drawn from the bottom of Lake Ontario since 2004.',
+      ] },
+    };
+    Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES, STREET_SIGNS });
+  },
+  "js/data/sidebar.js": (exports, require) => {
+    // Shannon's: the lounge on Juris Avenue. Its topic tables and private lounge
+    // notes are gone (the room chat replaced them). What remains is the brass
+    // plaque above the taps, which explains the name.
+
+    const SIDEBAR_ROOM = { id: 'sidebar', title: 'Shannon’s' };
+
+    const SHANNONS_PLAQUE = {
+      short: 'SHANNON’S',
+      title: 'SHANNON’S',
+      subtitle: 'Established Over Counsel’s Strongest Objections',
+      text: [
+        'Named in affectionate defiance of David M. Shannon (1955–2019), who joined NVIDIA in 2002 after nearly a decade in Intel’s legal ranks and spent fourteen years guarding the company against corporate liability.',
+        'Shannon built the legal and administrative backbone that carried NVIDIA from a scrappy 3D graphics chipmaker into an accelerated computing titan, earning a reputation across Silicon Valley as a sharp, principled counselor and a dedicated champion of public-interest law. For years, he faithfully advised co-founder and CEO Jensen Huang against serving alcohol on the Santa Clara campus, citing every obvious legal and regulatory risk.',
+        'True to a corporate culture forged through near-bankruptcy, relentless “speed-of-light” execution, and a willingness to ignore conventional playbooks, Huang and leadership overruled his caution when designing their flagship headquarters—and immortalized his dissent right above the taps.',
+        'Raise a glass to the man who tried to stop this place from existing—and please, don’t give Legal a reason to say “I told you so.”',
+      ],
+      footer: 'A brass plaque above the taps at Shannon’s. LawScape is fiction; the tribute is real.',
+    };
+    Object.assign(exports, { SIDEBAR_ROOM, SHANNONS_PLAQUE });
+  },
+  "js/paperstack.js": (exports, require) => {
+    // Paper Stack — Shannon’s second arcade cabinet. Falling-block rules with the
+    // pieces drawn as reams, folders and law books stacked into an in-tray. Pure
+    // and deterministic: a seed and a log of (tick, op) pairs reproduce a whole
+    // game, so the server can replay what the browser played before paying out.
+    // js/ui/paperstack.js draws and drives it.
+
+    const { rng } = require("js/arcade.js");
+
+    const STACK = {
+      title: 'Paper Stack',
+      cols: 10,
+      rows: 18,
+      tickHz: 60,
+      lockDelayTicks: 30,                 // ticks a resting piece waits before it is filed
+      gravity: [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2], // ticks per row, by level
+      linesPerLevel: 10,
+      lineScore: [0, 100, 300, 500, 800], // × (level + 1)
+      softDropBonus: 1,                   // per cell
+      hardDropBonus: 2,                   // per cell
+      maxTicks: 72_000,                   // twenty minutes at 60 Hz
+      maxOps: 8_000,
+      maxLogChars: 32_000,
+    };
+
+    // Seven pieces from the shapes every player knows, dressed as office paper.
+    const SHAPES = [
+      null,
+      { name: 'Ream of paper', size: 4, cells: [[0, 1], [1, 1], [2, 1], [3, 1]], color: '#f1e9d2' },
+      { name: 'Casebook', size: 2, cells: [[0, 0], [1, 0], [0, 1], [1, 1]], color: '#7a2534' },
+      { name: 'Binder', size: 3, cells: [[1, 0], [0, 1], [1, 1], [2, 1]], color: '#24416b' },
+      { name: 'Manila folder', size: 3, cells: [[2, 0], [0, 1], [1, 1], [2, 1]], color: '#d9b982' },
+      { name: 'Red-rope folder', size: 3, cells: [[0, 0], [0, 1], [1, 1], [2, 1]], color: '#c46a5a' },
+      { name: 'Bound brief', size: 3, cells: [[1, 0], [2, 0], [0, 1], [1, 1]], color: '#3f7a5c' },
+      { name: 'Treatise', size: 3, cells: [[0, 0], [1, 0], [1, 1], [2, 1]], color: '#5b6f8c' },
+    ];
+    function rotateCells(cells, size) { return cells.map(([x, y]) => [size - 1 - y, x]); }
+    const PIECES = SHAPES.map((shape, id) => {
+      if (!shape) return null;
+      const rotations = [shape.cells];
+      for (let r = 1; r < 4; r++) rotations.push(shape.id === 2 ? shape.cells : rotateCells(rotations[r - 1], shape.size));
+      return { id, ...shape, rotations: id === 2 ? [shape.cells, shape.cells, shape.cells, shape.cells] : rotations };
+    });
+    const KICKS = [[0, 0], [-1, 0], [1, 0], [-2, 0], [2, 0], [0, -1]];
+    const OPS = 'LRCWDH';
+
+    function cellsOf(piece) {
+      return PIECES[piece.id].rotations[piece.rot].map(([x, y]) => [piece.x + x, piece.y + y]);
+    }
+    function fits(board, piece) {
+      for (const [x, y] of cellsOf(piece)) {
+        if (x < 0 || x >= STACK.cols || y < 0 || y >= STACK.rows) return false;
+        if (board[y][x]) return false;
+      }
+      return true;
+    }
+    function emptyRow() { return new Array(STACK.cols).fill(0); }
+    function draw(run) {
+      if (!run.bag.length) {
+        run.bag = [1, 2, 3, 4, 5, 6, 7];
+        for (let i = run.bag.length - 1; i > 0; i--) { const j = Math.floor(run.random() * (i + 1)); [run.bag[i], run.bag[j]] = [run.bag[j], run.bag[i]]; }
+      }
+      return run.bag.pop();
+    }
+    function spawn(run) {
+      const id = run.next.shift();
+      run.next.push(draw(run));
+      run.piece = { id, rot: 0, x: Math.floor((STACK.cols - PIECES[id].size) / 2), y: 0 };
+      run.fallTimer = 0; run.lockTimer = 0; run.pieces += 1;
+      if (!fits(run.board, run.piece)) { run.status = 'over'; return false; }
+      return true;
+    }
+
+    function newStackRun(seed = 1) {
+      const run = {
+        seed: seed >>> 0, status: 'running', tick: 0,
+        board: Array.from({ length: STACK.rows }, emptyRow),
+        piece: null, next: [], bag: [], random: rng(seed >>> 0),
+        fallTimer: 0, lockTimer: 0, score: 0, lines: 0, level: 0, filed: 0, pieces: 0, ops: 0,
+      };
+      for (let i = 0; i < 3; i++) run.next.push(draw(run));
+      spawn(run);
+      return run;
+    }
+
+    function gravityTicks(level) { return STACK.gravity[Math.min(level, STACK.gravity.length - 1)]; }
+    function resting(run) { return !fits(run.board, { ...run.piece, y: run.piece.y + 1 }); }
+    function ghostY(run) {
+      let y = run.piece.y;
+      while (fits(run.board, { ...run.piece, y: y + 1 })) y++;
+      return y;
+    }
+    function tryMove(run, dx, dy) {
+      const moved = { ...run.piece, x: run.piece.x + dx, y: run.piece.y + dy };
+      if (!fits(run.board, moved)) return false;
+      run.piece = moved;
+      if (dy === 0) run.lockTimer = 0;
+      return true;
+    }
+    function tryRotate(run, dir) {
+      const rot = (run.piece.rot + dir + 4) % 4;
+      for (const [kx, ky] of KICKS) {
+        const turned = { ...run.piece, rot, x: run.piece.x + kx, y: run.piece.y + ky };
+        if (fits(run.board, turned)) { run.piece = turned; run.lockTimer = 0; return true; }
+      }
+      return false;
+    }
+
+    // File the piece: write it to the board, clear full rows, score, spawn the next.
+    function lockPiece(run) {
+      for (const [x, y] of cellsOf(run.piece)) run.board[y][x] = run.piece.id;
+      const cleared = [];
+      for (let y = 0; y < STACK.rows; y++) {
+        if (run.board[y].every(Boolean)) cleared.push({ y, cells: run.board[y].slice() });
+      }
+      if (cleared.length) {
+        const kept = run.board.filter((_, y) => !cleared.some((row) => row.y === y));
+        while (kept.length < STACK.rows) kept.unshift(emptyRow());
+        run.board = kept;
+        run.score += STACK.lineScore[cleared.length] * (run.level + 1);
+        run.lines += cleared.length;
+        run.filed += 1;
+      }
+      const level = Math.floor(run.lines / STACK.linesPerLevel);
+      const levelUp = level > run.level;
+      run.level = level;
+      const alive = spawn(run);
+      return { locked: true, cleared, levelUp, over: !alive };
+    }
+
+    // One input. Returns what happened so the view can animate it.
+    function applyStackOp(run, op) {
+      const none = { locked: false, cleared: [], levelUp: false, over: run.status !== 'running' };
+      if (run.status !== 'running' || !OPS.includes(op)) return none;
+      run.ops += 1;
+      switch (op) {
+        case 'L': tryMove(run, -1, 0); return none;
+        case 'R': tryMove(run, 1, 0); return none;
+        case 'C': tryRotate(run, 1); return none;
+        case 'W': tryRotate(run, -1); return none;
+        case 'D': if (tryMove(run, 0, 1)) { run.score += STACK.softDropBonus; run.fallTimer = 0; } return none;
+        case 'H': {
+          let dropped = 0;
+          while (tryMove(run, 0, 1)) dropped++;
+          run.score += dropped * STACK.hardDropBonus;
+          return lockPiece(run);
+        }
+        default: return none;
+      }
+    }
+
+    // One sixtieth of a second: gravity, or the lock delay while the piece rests.
+    function tickStack(run) {
+      if (run.status !== 'running') return { locked: false, cleared: [], levelUp: false, over: true };
+      run.tick += 1;
+      if (resting(run)) {
+        run.lockTimer += 1;
+        if (run.lockTimer >= STACK.lockDelayTicks) return lockPiece(run);
+        return { locked: false, cleared: [], levelUp: false, over: false };
+      }
+      run.fallTimer += 1;
+      if (run.fallTimer >= gravityTicks(run.level)) { run.fallTimer = 0; tryMove(run, 0, 1); }
+      return { locked: false, cleared: [], levelUp: false, over: false };
+    }
+
+    // ---- Log codec -------------------------------------------------------------
+    // `[[tick, op], ...]` ⇄ "<delta tick in base 36><op>" tokens, e.g. "0L5RzH".
+    function encodeStackLog(entries) {
+      let prev = 0, out = '';
+      for (const [tick, op] of entries) { out += (tick - prev).toString(36) + op; prev = tick; }
+      return out;
+    }
+    function decodeStackLog(text) {
+      if (typeof text !== 'string' || text.length > STACK.maxLogChars) throw new Error('bad log');
+      if (!/^(?:[0-9a-z]+[LRCWDH])*$/.test(text)) throw new Error('bad log');
+      const entries = [];
+      let tick = 0;
+      for (const match of text.matchAll(/([0-9a-z]+)([LRCWDH])/g)) {
+        tick += parseInt(match[1], 36);
+        if (!Number.isFinite(tick) || tick > STACK.maxTicks) throw new Error('bad log');
+        entries.push([tick, match[2]]);
+        if (entries.length > STACK.maxOps) throw new Error('bad log');
+      }
+      return entries;
+    }
+
+    // Replay a logged game from its seed. An op logged at tick t is applied after
+    // exactly t ticks; after the last op the pieces fall on their own until the
+    // tray overflows. Throws if the log is malformed or the game never ends.
+    function replayPaperStack(seed, logText) {
+      const log = decodeStackLog(logText);
+      const run = newStackRun(seed);
+      let i = 0;
+      while (run.status === 'running') {
+        while (i < log.length && log[i][0] <= run.tick && run.status === 'running') applyStackOp(run, log[i++][1]);
+        if (run.status !== 'running') break;
+        if (run.tick >= STACK.maxTicks) throw new Error('That game ran too long to verify.');
+        tickStack(run);
+      }
+      return { score: run.score, lines: run.lines, level: run.level, ticks: run.tick, filed: run.filed, pieces: run.pieces };
+    }
+
+    // ---- Local best (per browser; the online firm keeps the real board) --------
+    const BEST_KEY = 'lawscape_paperstack_best_v1';
+    let sessionBest = 0;
+    function readStackBest() {
+      try {
+        const saved = Number.parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
+        if (Number.isFinite(saved) && saved > sessionBest) sessionBest = saved;
+      } catch { /* storage unavailable: keep the session value */ }
+      return sessionBest;
+    }
+    function recordStackScore(score) {
+      const best = readStackBest();
+      if (!Number.isFinite(score) || score <= best) return { best, isNew: false };
+      sessionBest = Math.floor(score);
+      try { localStorage.setItem(BEST_KEY, String(sessionBest)); } catch { /* session only */ }
+      return { best: sessionBest, isNew: true };
+    }
+    Object.assign(exports, { STACK, PIECES, cellsOf, fits, newStackRun, gravityTicks, ghostY, applyStackOp, tickStack, encodeStackLog, decodeStackLog, replayPaperStack, readStackBest, recordStackScore });
+  },
+  "js/arcade.js": (exports, require) => {
+    // Briefcase Dash — Shannon’s arcade cabinet. Pure game rules live here so
+    // they can be tested without a canvas; js/ui/arcade.js draws and drives them.
+    //
+    // The attorney walks to the office. Caterpillars crawl along the sidewalk
+    // (jump them); butterflies flutter at head height (duck) or just above it
+    // (stay on the ground). Distance is in metres; reaching the office wins.
+
+    const ARCADE = {
+      title: 'Briefcase Dash',
+      goalMeters: 1000,
+      pxPerMeter: 20,
+      startSpeed: 230,     // px per second
+      maxSpeed: 430,
+      accel: 6,            // px per second, per second
+      gravity: 1500,
+      jumpVelocity: 470,
+      standHeight: 34,
+      duckHeight: 19,
+      playerX: 70,
+      playerWidth: 16,
+    };
+
+    // Small deterministic PRNG so a seed reproduces a whole run in tests.
+    function rng(seed) {
+      let a = seed >>> 0;
+      return () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function newArcadeRun(seed = Date.now()) {
+      return {
+        status: 'ready',      // 'ready' | 'running' | 'crashed' | 'arrived'
+        time: 0,
+        distance: 0,          // px travelled
+        speed: ARCADE.startSpeed,
+        y: 0,                 // feet height above the sidewalk
+        vy: 0,
+        ducking: false,
+        obstacles: [],
+        nextSpawn: 520,       // px of travel until the next obstacle
+        hit: null,
+        random: rng(seed),
+      };
+    }
+
+    function arcadeMeters(run) {
+      return Math.min(ARCADE.goalMeters, Math.floor(run.distance / ARCADE.pxPerMeter));
+    }
+
+    function playerBox(run) {
+      const height = run.ducking && run.y === 0 ? ARCADE.duckHeight : ARCADE.standHeight;
+      return { x: ARCADE.playerX + 2, y: run.y, w: ARCADE.playerWidth - 4, h: height - 2 };
+    }
+
+    function spawn(run, worldWidth) {
+      const roll = run.random();
+      const meters = arcadeMeters(run);
+      // Butterflies join once the walk is under way.
+      if (meters > 60 && roll < 0.22) {
+        run.obstacles.push({ kind: 'butterfly', low: true, x: worldWidth + 20, y: 24, w: 14, h: 10, phase: run.random() * 6 });
+      } else if (meters > 120 && roll < 0.36) {
+        run.obstacles.push({ kind: 'butterfly', low: false, x: worldWidth + 20, y: 44, w: 14, h: 10, phase: run.random() * 6 });
+      } else {
+        const long = meters > 250 && run.random() < 0.35;
+        run.obstacles.push({ kind: 'caterpillar', x: worldWidth + 20, y: 0, w: long ? 34 : 24, h: 11, phase: run.random() * 6 });
+      }
+      // Gap scales with speed so a landing always leaves time to react.
+      const minGap = run.speed * 1.1;
+      run.nextSpawn = minGap + run.random() * run.speed * 0.9;
+    }
+
+    function overlaps(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    // Advance the run by dt seconds. `input` is { jump, duck } for this frame.
+    function stepArcade(run, dt, input = {}, worldWidth = 640) {
+      if (run.status === 'ready' && input.jump) run.status = 'running';
+      if (run.status !== 'running') return run;
+      dt = Math.min(dt, 0.05);
+      run.time += dt;
+      run.speed = Math.min(ARCADE.maxSpeed, run.speed + ARCADE.accel * dt);
+
+      if (input.jump && run.y === 0) run.vy = ARCADE.jumpVelocity;
+      run.ducking = Boolean(input.duck);
+      // Holding duck mid-air drops you faster, like the classics.
+      const gravity = ARCADE.gravity * (run.ducking && run.y > 0 ? 2.2 : 1);
+      run.vy -= gravity * dt;
+      run.y = Math.max(0, run.y + run.vy * dt);
+      if (run.y === 0 && run.vy < 0) run.vy = 0;
+
+      const travel = run.speed * dt;
+      run.distance += travel;
+      run.nextSpawn -= travel;
+      const goalPx = ARCADE.goalMeters * ARCADE.pxPerMeter;
+      // Stop spawning near the office so the finish is clear.
+      if (run.nextSpawn <= 0 && run.distance < goalPx - worldWidth) spawn(run, worldWidth);
+
+      for (const o of run.obstacles) {
+        o.x -= travel + (o.kind === 'butterfly' ? 40 * dt : 0);
+        o.phase += dt * (o.kind === 'butterfly' ? 14 : 6);
+      }
+      run.obstacles = run.obstacles.filter((o) => o.x + o.w > -20);
+
+      const me = playerBox(run);
+      for (const o of run.obstacles) {
+        const bob = o.kind === 'butterfly' ? Math.sin(o.phase * 0.35) * 3 : 0;
+        const box = { x: o.x + 2, y: o.y + bob + 1, w: o.w - 4, h: o.h - 2 };
+        if (overlaps(me, box)) {
+          run.status = 'crashed';
+          run.hit = o.kind;
+          return run;
+        }
+      }
+      if (run.distance >= goalPx) {
+        run.distance = goalPx;
+        run.status = 'arrived';
+      }
+      return run;
+    }
+
+    // ---- Local best (per browser, like the billable-hours board) ---------------
+    const BEST_KEY = 'lawscape_arcade_best_v1';
+    let sessionBest = 0;
+
+    function readArcadeBest() {
+      try {
+        const saved = Number.parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
+        if (Number.isFinite(saved) && saved > sessionBest) sessionBest = saved;
+      } catch { /* storage unavailable: keep the session value */ }
+      return sessionBest;
+    }
+
+    function recordArcadeScore(meters) {
+      const best = readArcadeBest();
+      if (!Number.isFinite(meters) || meters <= best) return { best, isNew: false };
+      sessionBest = Math.floor(meters);
+      try { localStorage.setItem(BEST_KEY, String(sessionBest)); } catch { /* session only */ }
+      return { best: sessionBest, isNew: true };
+    }
+    Object.assign(exports, { ARCADE, rng, newArcadeRun, arcadeMeters, playerBox, stepArcade, readArcadeBest, recordArcadeScore });
   },
   "js/online/client.js": (exports, require) => {
     // Browser networking for the online firm: server detection, the Access
@@ -13386,6 +14734,7 @@
         sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
         sendZone: (zone, x, y, inst = 0) => send('zone', { zone, x, y, inst }),
         sendChat: (text) => send('chat', { text }),
+        sendScene: (lines) => send('scene', { lines }),
         sendRing: (unit) => send('ring', { unit }),
         sendAdmit: (pid, ok) => send('admit', { pid, ok }),
         sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
@@ -13415,6 +14764,7 @@
     //   stand  {}                          release the desk
     //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
     //   look   { appearance, equipped }    wardrobe change
+    //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
     //   resync {}                          ask for a fresh snapshot
     //   ping   {}                          answered automatically by the service
     //
@@ -13450,7 +14800,9 @@
       if (zone === 'apartment') return Number.isInteger(inst) && inst >= 1 && inst <= UNITS;
       return inst === 0;
     }
-    const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge'];
+    const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge', 'depo_defend', 'depo_take'];
+    // Every scripted character in the world, by id: a scene may put words in their mouths.
+    const NPC_IDS = [...new Set(Object.values(ZONES).flatMap((zone) => (zone.npcs || []).map((npc) => npc.id)))];
     const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
     const LIMITS = {
       messageBytes: 2048,
@@ -13465,9 +14817,14 @@
       chatChars: 200,
       chatPerWindow: 5,
       chatWindowMs: 10_000,
+      sceneLines: 6,
+      sceneChars: 900,
+      scenePerWindow: 12,
+      sceneWindowMs: 10_000,
+      sceneDelayMs: 30_000,
       idleMs: 120_000,
     };
-    const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'locked', 'not_home'];
+    const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'scene_rate', 'locked', 'not_home'];
 
     const isInt = (value) => Number.isInteger(value);
 
@@ -13537,6 +14894,22 @@
           if (!text) return { ok: false, code: 'bad_message' };
           return { ok: true, msg: { t: 'chat', seq, text } };
         }
+        case 'scene': {
+          if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > LIMITS.sceneLines) return { ok: false, code: 'bad_message' };
+          const lines = [];
+          let chars = 0;
+          for (const line of raw.lines) {
+            if (!line || typeof line !== 'object') return { ok: false, code: 'bad_message' };
+            const text = sanitizeChat(line.text);
+            if (!text) return { ok: false, code: 'bad_message' };
+            const npc = line.npc == null ? null : line.npc;
+            if (npc !== null && !NPC_IDS.includes(npc)) return { ok: false, code: 'bad_message' };
+            chars += text.length;
+            if (chars > LIMITS.sceneChars) return { ok: false, code: 'bad_message' };
+            lines.push({ npc, text, delayMs: isInt(line.delayMs) ? Math.max(0, Math.min(LIMITS.sceneDelayMs, line.delayMs)) : 0 });
+          }
+          return { ok: true, msg: { t: 'scene', seq, lines } };
+        }
         case 'ring': {
           if (!instanceOk('apartment', raw.unit)) return { ok: false, code: 'bad_zone' };
           return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
@@ -13584,6 +14957,8 @@
         case 'library': return 'At the Rule Library';
         case 'desk': return 'At an open desk';
         case 'lounge': return 'At Shannon’s bar';
+        case 'depo_defend': return 'Defending a deposition';
+        case 'depo_take': return 'Taking a deposition';
         default: {
           const zone = ZONES[detail.zone];
           return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');
@@ -13595,6 +14970,7 @@
     // Pure so it can be unit-tested; main.js builds the context object.
     function deriveStatus(ctx = {}) {
       if (ctx.reviewing) return { kind: 'review' };
+      if (ctx.deposition === 'defend' || ctx.deposition === 'take') return { kind: `depo_${ctx.deposition}` };
       if (ctx.mailOpen && ctx.scenarioOpen) return { kind: 'study', pack: ctx.pack };
       if (ctx.journalOpen) return ctx.taskId ? { kind: 'journal', taskId: ctx.taskId } : { kind: 'journal' };
       if (ctx.rulesOpen) return { kind: 'library' };
@@ -13613,14 +14989,14 @@
       if (seated || kind === 'desk' || kind === 'lounge') return 'sitting';
       return null;
     }
-    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
+    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, NPC_IDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
   },
   "js/online/room.js": (exports, require) => {
     // Pure room-state reducer for online presence. The browser feeds every
     // server message through `applyRoomMessage` and reacts to the returned
     // effects; nothing here touches the DOM, the canvas or the network.
 
-    const { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat } = require("js/online/protocol.js");
+    const { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } = require("js/online/protocol.js");
 
     function newRoom() {
       return { me: null, meLabel: '', players: {}, desks: {}, units: {}, seq: 0, connected: false };
@@ -13745,6 +15121,11 @@
         // Room-scoped or personal notices: no sequence number, nothing to reconcile.
         case 'chat':
           return [{ type: 'chat', pid: String(msg.pid), mine: !!mine, name: clampLabel(msg.name || 'Attorney'), text: sanitizeChat(msg.text), at: Number(msg.at) || 0 }];
+        case 'scene':
+          return [{ type: 'scene', pid: String(msg.pid), mine: !!mine, at: Number(msg.at) || 0,
+            lines: (Array.isArray(msg.lines) ? msg.lines : []).slice(0, LIMITS.sceneLines)
+              .map((line) => ({ npc: typeof line?.npc === 'string' ? line.npc : null, text: sanitizeChat(line?.text), delayMs: Math.max(0, Number(line?.delayMs) || 0) }))
+              .filter((line) => line.text) }];
         case 'units':
           room.units = unitsOf(msg.units);
           return [{ type: 'units' }];
@@ -14217,7 +15598,7 @@
     // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
     const { PAL, shade } = require("js/engine/palette.js");
-    const { drawRobotButler, drawRobotGuard, drawPet } = require("js/entities/robots.js");
+    const { drawRobotButler, drawRobotGuard, drawRobotTech, drawPet } = require("js/entities/robots.js");
 
     class Actor {
       constructor(x, y, look = {}, opts = {}) {
@@ -14276,6 +15657,7 @@
         const look = this.look;
         if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
         if (look.robotGuard) { drawRobotGuard(ctx,sx,sy,t); return; }
+        if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
         if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
         const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
         const walking = (this.walking || this.activity === 'treadmill') && !seated;
@@ -14672,6 +16054,46 @@
       ctx.restore();
     }
 
+    // W.A.T.T., the data center's facilities technician: the guard's chassis in a
+    // hi-vis vest, with a headlamp, an antenna and a tablet instead of a torch.
+    function drawRobotTech(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*5-3,-36,6,32,2,'#232a36');
+        line(ctx,[[side*5,-32],[side*5,-5]],'#5b6674',.7);
+        rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
+      }
+      polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#2a3340');
+      // Hi-vis vest with two reflective bands.
+      polygon(ctx,[[-9,-58],[9,-58],[8,-38],[-8,-38]],'#f2c230');
+      for (const yy of [-52,-45]) { rounded(ctx,-8.5,yy,17,2.6,.6,'#e8e8e8'); rounded(ctx,-8.5,yy+.9,17,.8,.4,'#b9b9b9'); }
+      rounded(ctx,-10,-41,20,4,1,'#111a26');
+      // Cable coil on the belt.
+      for (let k=0;k<3;k++) { ctx.strokeStyle='#e0c43a'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(8,-36+k*1.2,3.2,0,Math.PI*2); ctx.stroke(); }
+      // Left arm hangs; right arm holds a tablet.
+      line(ctx,[[-10,-56],[-14,-44],[-12,-32]],'#2d3545',5);
+      oval(ctx,-12,-30,2.3,3.4,'#dfe3e8');
+      line(ctx,[[10,-56],[15,-47],[8,-42]],'#2d3545',5);
+      rounded(ctx,2,-50,10,13,1.2,'#0f2a3a'); rounded(ctx,3,-49,8,11,.8,'#06100c');
+      for (let k=0;k<3;k++) { ctx.fillStyle='#5ad47a'; ctx.fillRect(4,-47+k*3,3+((Math.floor(t*2)+k)%3)*1.5,.9); }
+      oval(ctx,7,-42,3,2.2,'#dfe3e8');
+      rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
+      rounded(ctx,-7,-80,14,16,4,'#99a6b3');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
+      rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
+      oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
+      // Headlamp with a cone of light, and an antenna with a blue LED.
+      rounded(ctx,-3,-82.5,6,3,1,'#2a3340'); oval(ctx,0,-81,1.6,1.2,'#fff8d6');
+      ctx.globalAlpha=.22; polygon(ctx,[[-1.5,-80],[1.5,-80],[12,-62],[4,-62]],'#fff2b0'); ctx.globalAlpha=1;
+      line(ctx,[[4,-80],[6,-90]],'#6b7a85',.8);
+      ctx.globalAlpha=Math.sin(t*2.6)>.2?1:.25; oval(ctx,6.2,-91,1.5,1.5,'#7fb0ff'); ctx.globalAlpha=1;
+      ctx.restore();
+    }
+
     // A tall padded judicial chair, seen from the front. The justices' bench is
     // drawn in front of it by the caller; `drawSleepingJudge` seats the robot in one.
     function drawJudgeChair(ctx,x,y) {
@@ -14752,7 +16174,7 @@
       }
       ctx.restore();
     }
-    Object.assign(exports, { drawRobotButler, drawRobotGuard, drawJudgeChair, drawSleepingJudge, drawPet });
+    Object.assign(exports, { drawRobotButler, drawRobotGuard, drawRobotTech, drawJudgeChair, drawSleepingJudge, drawPet });
   },
   "js/ui/appearance.js": (exports, require) => {
     const { PAL } = require("js/engine/palette.js");
@@ -15118,6 +16540,19 @@
       // Curved cable disappears under the desktop.
       ctx.strokeStyle='#252e3388';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(c.x+12,c.y-lift+3);ctx.quadraticCurveTo(c.x+23,c.y-lift+16,c.x+6,c.y-lift+24);ctx.stroke();
     }
+    // A dark operations terminal: the same stand as `monitor`, green text, a live bar graph.
+    function terminalMonitor(ctx,ox,oy,u,v,lift,t,seed=0) {
+      surface(ctx,ox,oy,u+.1,v+.08,lift,()=>roundRect(ctx,0,0,14,8,1,'#3a424c'));
+      face(ctx,ox,oy,u,v,lift,()=>{
+        roundRect(ctx,11,-12,3,14,1,'#4a525c');
+        roundRect(ctx,-4,-37,37,26,2,'#0b1116');
+        roundRect(ctx,-2,-35,33,21,1,'#06100c');
+        ctx.fillStyle='#5ad47a';
+        for(let i=0;i<6;i++){ctx.fillRect(0,-33+i*3.2,6+((seed*7+i*5)%14),1.1);}
+        for(let k=0;k<10;k++){const h=3+((Math.sin(t*1.7+k*1.3+seed)+1)*4);ctx.fillStyle=k%3?'#3f9f5c':'#7fb0ff';ctx.fillRect(10+k*2,-15-h,1.4,h);}
+        ctx.fillStyle=Math.floor(t*2)%2?'#5ad47a':'#06100c';ctx.fillRect(27,-12.5,2,1);
+      });
+    }
     function workstation(ctx,ox,oy,prop={},executive=false) {
       const w=executive?3:2, lift=33;
       table(ctx,ox,oy,w,1,executive?'#70513a':'#87684d',lift);
@@ -15283,9 +16718,6 @@
             frame(ctx,0,-74,121,42,2,'#6b4c33');
             bands(ctx,0,-74,121,42,'#4f6d66',-.1);
             for(const x of [18,62,96])stroke(ctx,[[x,-74],[x+14,-32]],'#ffffff18',3);
-            // sign
-            roundRect(ctx,28,-73,65,10,1,'#192e29');ctx.strokeStyle='#c1a46c';ctx.lineWidth=.8;ctx.strokeRect(28.5,-72.5,64,9);
-            ctx.fillStyle='#e4ce98';ctx.font='bold 6.6px Georgia';ctx.textAlign='center';ctx.fillText('SHANNON’S',60.5,-66);ctx.textAlign='left';
             // shelves with bottles
             const colors=['#79854b','#8d6251','#b48b43','#3d5a73','#a4472f','#d9c8a0'];
             for(const [base,seed] of [[-50,0],[-35,3]]){
@@ -15307,34 +16739,6 @@
           ctx.fillStyle = '#86765a'; ctx.beginPath(); ctx.ellipse(c.x,c.y-3,10,4,0,0,Math.PI*2); ctx.fill();
           ctx.fillStyle = '#61383b'; ctx.beginPath(); ctx.ellipse(c.x,c.y-23,13,6,0,0,Math.PI*2); ctx.fill();
           ctx.strokeStyle = '#c4a263'; ctx.lineWidth = 1; ctx.stroke();
-        },
-      },
-      topictable: {
-        w: 2, h: 2, solid: true,
-        draw(ctx, ox, oy, prop) {
-          table(ctx,ox,oy,2,2,'#946c45',28);
-          papers(ctx,ox,oy,-.15,-.1,33);
-          // Brass table lamp with a green banker's shade.
-          const l = p(ox, oy, .95, -.05);
-          ctx.fillStyle = '#7a5d2a'; ctx.beginPath(); ctx.ellipse(l.x, l.y - 33, 5, 2.2, 0, 0, Math.PI*2); ctx.fill();
-          ctx.fillStyle = PAL.brass; ctx.fillRect(l.x - .8, l.y - 47, 1.6, 14);
-          ctx.fillStyle = '#f6dc9a33'; ctx.beginPath(); ctx.ellipse(l.x, l.y - 34, 15, 6, 0, 0, Math.PI*2); ctx.fill();
-          ctx.fillStyle = '#2f6a4d'; ctx.beginPath(); ctx.moveTo(l.x - 8, l.y - 44); ctx.lineTo(l.x + 8, l.y - 44); ctx.lineTo(l.x + 5, l.y - 50); ctx.lineTo(l.x - 5, l.y - 50); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = '#f6dc9a'; ctx.fillRect(l.x - 7, l.y - 44, 14, 1);
-          // Two drinks.
-          for (const [u, v, tint] of [[.1,.75,'#b8692e'],[.85,.85,'#8f2c38']]) {
-            const g = p(ox, oy, u, v); ctx.fillStyle = '#d8e2e0aa'; ctx.fillRect(g.x - 2.5, g.y - 40, 5, 7); ctx.fillStyle = tint; ctx.fillRect(g.x - 2.5, g.y - 37, 5, 4);
-          }
-          // A folded table-tent card replaces the old floating sign.
-          const label = prop.label || 'DISCUSSION';
-          face(ctx, ox, oy, -.05, .42, 32, () => {
-            ctx.fillStyle = '#00000033'; ctx.fillRect(1, -.5, 42, 1.5);
-            roundRect(ctx, 0, -12, 42, 12, 1, '#17392e');
-            ctx.fillStyle = shade('#17392e', .12); ctx.fillRect(0, -12, 42, 1.4);
-            ctx.strokeStyle = '#c1a46c'; ctx.lineWidth = .5; ctx.strokeRect(1.5, -10.5, 39, 9);
-            ctx.fillStyle = '#ead9ac'; ctx.font = `bold ${label.length > 9 ? 4.6 : 5.4}px Verdana`; ctx.textAlign = 'center';
-            ctx.fillText(label, 21, -4.2); ctx.textAlign = 'left';
-          });
         },
       },
       // ---- Justice Square -----------------------------------------------------
@@ -15470,6 +16874,159 @@
             ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(top.x, top.y); ctx.closePath(); ctx.fill();
           }
           ctx.fillStyle = '#d9b656'; ctx.fillRect(top.x - 0.7, top.y - 9, 1.4, 9); ctx.beginPath(); ctx.arc(top.x, top.y - 10, 2, 0, Math.PI * 2); ctx.fill();
+        },
+      },
+      // A raised bed of blossoms; the colours follow the bed's place in the park.
+      flowerbed: {
+        w: 1, h: 1, solid: true,
+        draw(ctx, ox, oy, prop, t) {
+          box(ctx, ox, oy, -0.38, -0.38, 0.76, 0.76, 4, '#6b5a44');
+          box(ctx, ox, oy, -0.34, -0.34, 0.68, 0.68, 2, '#3f6b3a', 4);
+          const palette = ['#e36b7a', '#f2d35c', '#c478c9', '#f3f0e4'];
+          const seed = (prop.x * 3 + prop.y * 5) % 4;
+          for (let i = 0; i < 9; i++) {
+            const u = -0.24 + (i % 3) * 0.24 + ((i * 7 + seed) % 3) * 0.03, v = -0.24 + Math.floor(i / 3) * 0.24 + ((i * 5 + seed) % 3) * 0.03;
+            const c = p(ox, oy, u, v), sway = Math.sin(t * 1.4 + ox * 0.05 + i) * 0.4;
+            ctx.fillStyle = '#2f5a2c'; ctx.fillRect(c.x - 0.5 + sway, c.y - 13, 1, 8);
+            ball(ctx, c.x + sway, c.y - 14, 2.2, palette[(seed + i) % 4]);
+          }
+        },
+      },
+      // A green news kiosk under a striped awning.
+      newsstand: {
+        w: 2, h: 1, solid: true,
+        draw(ctx, ox, oy, prop, t) {
+          box(ctx, ox, oy, -0.4, -0.3, 1.8, 0.6, 30, '#2f5d4f');
+          box(ctx, ox, oy, -0.46, -0.38, 1.92, 0.76, 3, '#24483d', 30);
+          face(ctx, ox, oy, -0.4, 0.3, 0, () => {
+            ctx.fillStyle = '#1f3f35'; ctx.fillRect(1, -28, 56, 26);
+            for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#f3e9d2' : '#dcd3bb'; ctx.fillRect(3 + i * 9, -25 + (i % 2) * 4, 7, 10); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(4 + i * 9, -23 + (i % 2) * 4, 5, 0.8); ctx.fillRect(4 + i * 9, -21 + (i % 2) * 4, 5, 0.8); }
+            ctx.fillStyle = '#d9b656'; ctx.font = 'bold 3.5px Georgia'; ctx.textAlign = 'center'; ctx.fillText('JURIS NEWS', 29, -4); ctx.textAlign = 'start';
+            for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? '#b3484f' : '#f3f0e4'; ctx.fillRect(i * 7.25, -36, 7.25, 7); }
+          });
+          const c = p(ox, oy, 0.5, 0.5);
+          glow(ctx, c.x, c.y - 30, 26, '255,214,140', 0.16 + Math.sin(t * 2) * 0.02);
+        },
+      },
+      // ---- Data Center ---------------------------------------------------------
+      // A server cabinet full of blinking machines. `kind` is 'gpu' | 'storage' |
+      // 'network'; `label` is the plate on top. LEDs blink from a per-rack seed.
+      serverrack: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          const seed=(prop.x*7+prop.y*13), kind=prop.kind||'gpu';
+          box(ctx,ox,oy,-.36,-.36,.72,.72,3,'#14181f');
+          box(ctx,ox,oy,-.32,-.32,.64,.64,92,'#1e242d',3);
+          box(ctx,ox,oy,-.34,-.34,.68,.68,2,'#2b323c',95);
+          face(ctx,ox,oy,-.32,.32,3,()=>{
+            ctx.fillStyle='#0d1116';ctx.fillRect(.8,-90,18.9,88);
+            for(let i=0;i<12;i++){
+              const y=-88+i*7;
+              ctx.fillStyle=kind==='network'?'#2e2426':'#161b22';ctx.fillRect(1.4,y,17.7,5.6);
+              if(kind==='gpu'){
+                for(let k=0;k<6;k++){ctx.fillStyle='#2a3340';ctx.fillRect(2+k*2.2,y+1,1.2,3.6);}
+                ctx.fillStyle=((seed+i*7+Math.floor(t*(4+i%3)))%4)?'#ff9a3c':'#4a3a2a';ctx.fillRect(14.6,y+2,1.4,1.4);
+              } else if(kind==='storage'){
+                for(let k=0;k<4;k++){ctx.fillStyle='#3a4250';ctx.fillRect(2+k*3.2,y+1.2,2.4,3.2);ctx.fillStyle=((seed+i+k+Math.floor(t*5))%7)?'#2c6f4a':'#7fe0a0';ctx.fillRect(2.6+k*3.2,y+3.6,1,.6);}
+              } else {
+                for(let k=0;k<8;k++){ctx.fillStyle=((seed+i*3+k+Math.floor(t*6))%5)?'#ffb547':'#3d3020';ctx.fillRect(2+k*1.7,y+2,1,1.6);}
+              }
+              ctx.fillStyle=((seed+i*7+Math.floor(t*(3+i%3)))%5)<3?'#5ad47a':'#1e3a2a';ctx.fillRect(16.6,y+1,1.1,1.1);
+              ctx.fillStyle=((seed*3+i*11+Math.floor(t*(2+i%2)))%5)<2?'#7fb0ff':'#1e2a3a';ctx.fillRect(16.6,y+3.2,1.1,1.1);
+            }
+            roundRect(ctx,1,-96,18.5,4.2,.5,'#aab4c0');
+            ctx.fillStyle='#111';ctx.font='bold 2.2px Verdana';ctx.textAlign='center';ctx.fillText(String(prop.label||'RACK'),10.2,-92.8);ctx.textAlign='left';
+          });
+          const c=p(ox,oy,0,.3);
+          glow(ctx,c.x,c.y-30,22,kind==='network'?'255,180,80':'90,160,255',.08+.03*Math.sin(t*2+seed));
+        },
+      },
+      // Computer room air conditioner: louvred front, a temperature readout and
+      // faint arcs of air drifting down to the floor.
+      crac: {
+        w:2,h:1,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          box(ctx,ox,oy,-.42,-.34,1.84,.68,3,'#2a3038');
+          box(ctx,ox,oy,-.4,-.32,1.8,.64,76,'#4a5560',3);
+          surface(ctx,ox,oy,-.4,-.32,79,()=>{ctx.fillStyle='#38424c';ctx.fillRect(4,3,49.6,14.5);for(let i=0;i<8;i++){ctx.fillStyle='#1f262d';ctx.fillRect(5,4+i*1.8,47.6,.8);}});
+          face(ctx,ox,oy,-.4,.32,3,()=>{
+            ctx.fillStyle='#3d4752';ctx.fillRect(1,-74,55.6,72);
+            for(let y=-66;y<-24;y+=3){ctx.fillStyle='#2a3139';ctx.fillRect(4,y,49.6,1.4);ctx.fillStyle='#5b6773';ctx.fillRect(4,y+1.4,49.6,.6);}
+            roundRect(ctx,20,-18,16,9,1,'#0f2a3a');ctx.fillStyle='#7fe0ff';ctx.font='bold 4px Verdana';ctx.textAlign='center';ctx.fillText('18°C',28,-11.5);ctx.textAlign='left';
+            ctx.fillStyle='#9aa6b2';ctx.font='2.2px Verdana';ctx.fillText('CRAC',4,-69.5);
+            const k=(t*20)%12;ctx.strokeStyle='rgba(140,200,255,0.25)';ctx.lineWidth=.8;
+            for(let i=0;i<3;i++){const y=-22+((k+i*4)%12);ctx.beginPath();ctx.moveTo(8+i*16,y);ctx.quadraticCurveTo(14+i*16,y+3,20+i*16,y);ctx.stroke();}
+          });
+        },
+      },
+      // Power distribution unit: a narrow cabinet with A/B feed stripes and a load readout.
+      pdu: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          box(ctx,ox,oy,-.24,-.32,.48,.64,3,'#1d2128');
+          box(ctx,ox,oy,-.22,-.3,.44,.6,88,'#2a2f38',3);
+          face(ctx,ox,oy,-.22,.3,3,()=>{
+            ctx.fillStyle='#b3484f';ctx.fillRect(1,-84,2,80);ctx.fillStyle='#3a6fd0';ctx.fillRect(11,-84,2,80);
+            for(let i=0;i<10;i++){ctx.fillStyle='#14181f';ctx.fillRect(4,-80+i*7.5,6,4);ctx.fillStyle=i%3?'#5ad47a':'#2a4a3a';ctx.fillRect(5,-79+i*7.5,1,1);}
+            roundRect(ctx,2.5,-12,9,6,.6,'#0f2a1a');ctx.fillStyle='#7fe0a0';ctx.font='bold 2.4px Verdana';ctx.fillText(Math.floor(t)%2?'42.0 kW':'41.7 kW',3,-7.8);
+            ctx.fillStyle='#9aa6b2';ctx.font='2px Verdana';ctx.fillText('PDU',4.5,-85.5);
+          });
+        },
+      },
+      // Battery cabinet: a battery icon whose top bar blinks while charged.
+      ups: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          box(ctx,ox,oy,-.36,-.36,.72,.72,3,'#262c36');
+          box(ctx,ox,oy,-.34,-.34,.68,.68,70,'#3a4150',3);
+          face(ctx,ox,oy,-.34,.34,3,()=>{
+            ctx.fillStyle='#2b313c';ctx.fillRect(1,-68,19.7,66);
+            ctx.strokeStyle='#9aa6b2';ctx.lineWidth=.8;ctx.strokeRect(6,-52,9.7,22);ctx.fillStyle='#9aa6b2';ctx.fillRect(9,-54,3.7,2);
+            for(let i=0;i<5;i++){const top=i===0;ctx.fillStyle=top&&Math.floor(t*2)%2?'#2b313c':'#5ad47a';ctx.fillRect(7.2,-50+i*4.2,7.3,3.2);}
+            ctx.fillStyle='#d9e2ec';ctx.font='bold 3px Verdana';ctx.textAlign='center';ctx.fillText('UPS',10.8,-58);ctx.textAlign='left';
+            ctx.fillStyle='#e0c43a';ctx.font='1.8px Verdana';ctx.fillText('480 V · DO NOT OPEN',2.5,-20);
+          });
+        },
+      },
+      // Clean-agent fire suppression: three red tanks on a manifold.
+      suppression: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy) {
+          box(ctx,ox,oy,-.38,-.3,.76,.6,3,'#2a2f38');
+          for(const u of [-.3,-.07,.16]){box(ctx,ox,oy,u,-.1,.14,.14,54,'#b3202c',3);const c=p(ox,oy,u+.07,-.03);ball(ctx,c.x,c.y-60,2.6,'#8d9aa8');}
+          const a=p(ox,oy,-.3,-.03),b=p(ox,oy,.3,-.03);
+          stroke(ctx,[[a.x,a.y-64],[b.x,b.y-64]],'#8d9aa8',1.6);
+          face(ctx,ox,oy,-.38,.3,3,()=>{roundRect(ctx,1,-14,22,8,.6,'#f3e9d2');ctx.fillStyle='#b3202c';ctx.font='bold 2px Verdana';ctx.fillText('CLEAN AGENT · NO WATER',1.6,-9.2);});
+        },
+      },
+      // Cable tray and the water loop along the back wall (four tiles wide, not solid).
+      wallservices: {
+        w:4,h:1,solid:false,noShadow:true,
+        draw(ctx,ox,oy,prop,t) {
+          face(ctx,ox,oy,-.5,.5,0,()=>{
+            const L=128;
+            ctx.fillStyle='#55606c';ctx.fillRect(0,-70,L,6);
+            ctx.strokeStyle='rgba(0,0,0,0.35)';ctx.lineWidth=.5;for(let x=0;x<L;x+=4){ctx.beginPath();ctx.moveTo(x,-70);ctx.lineTo(x+3,-64);ctx.stroke();}
+            roundRect(ctx,0,-68.5,L,2,1,'#e0c43a');roundRect(ctx,0,-66,L,1.6,.8,'#3a6fd0');
+            for(let x=10;x<L;x+=32){ctx.fillStyle='#2a3038';ctx.fillRect(x,-72,1.6,10);}
+            roundRect(ctx,0,-50,L,4,2,'#3f7fd0');roundRect(ctx,0,-43,L,4,2,'#c0443a');
+            for(let x=6;x<L;x+=26){ctx.fillStyle='#8a97a8';ctx.fillRect(x,-51,3,13);}
+            const k=(t*18)%14;ctx.fillStyle='rgba(255,255,255,0.45)';
+            for(let x=k;x<L;x+=14){ctx.beginPath();ctx.moveTo(x,-49.3);ctx.lineTo(x+3,-48);ctx.lineTo(x,-46.7);ctx.fill();}
+            for(let x=L-k;x>0;x-=14){ctx.beginPath();ctx.moveTo(x,-42.3);ctx.lineTo(x-3,-41);ctx.lineTo(x,-39.7);ctx.fill();}
+            ctx.fillStyle='#9aa6b2';ctx.font='1.8px Verdana';ctx.fillText(prop.kind==='pipes'?'CHW SUPPLY ▸ · ◂ RETURN':'FIBRE · COPPER · POWER',2,-54);
+          });
+        },
+      },
+      // The operations console: a dark desk with three terminals.
+      consoledesk: {
+        w:3,h:1,solid:true,
+        draw(ctx,ox,oy,prop,t) {
+          table(ctx,ox,oy,3,1,'#2b3038',31);
+          for(const [u,i] of [[.2,0],[1.08,1],[1.96,2]])terminalMonitor(ctx,ox,oy,u,-.1,31,t,i);
+          const c=p(ox,oy,1.1,.25);
+          box(ctx,ox,oy,.6,.12,.9,.2,1.5,'#14181f',31);
+          glow(ctx,c.x,c.y-40,30,'90,220,140',.08);
         },
       },
       // ---- Law Office ----------------------------------------------------------
@@ -16125,6 +17682,29 @@
         },
       },
       // A museum plaque on a short brass post: a section letter and a short title.
+      // A brass wall plaque: engraved title, a line of smaller text, four screws.
+      // Wall-plane and walk-through (it hangs on the back wall above the bar).
+      goldplaque: {
+        w:1,h:1,solid:false,noShadow:true,
+        draw(ctx,ox,oy,prop,t) {
+          face(ctx,ox,oy,-.5,WALL_V,0,()=>{
+            const w=34,h=20,x=-1,y=-94;
+            roundRect(ctx,x-1,y-1,w+2,h+2,2,'#5a4316');
+            const g=ctx.createLinearGradient(x,y,x+w,y+h);g.addColorStop(0,'#e7c768');g.addColorStop(.5,'#b58b2a');g.addColorStop(1,'#e2bd5a');
+            roundRect(ctx,x,y,w,h,1.6,g);
+            ctx.strokeStyle='#7a5b18';ctx.lineWidth=.6;ctx.strokeRect(x+1.5,y+1.5,w-3,h-3);
+            for(const [sx,sy] of [[x+2.2,y+2.2],[x+w-2.2,y+2.2],[x+2.2,y+h-2.2],[x+w-2.2,y+h-2.2]]){ctx.fillStyle='#6b4f14';ctx.beginPath();ctx.arc(sx,sy,.8,0,Math.PI*2);ctx.fill();}
+            ctx.fillStyle='#3d2c0a';ctx.textAlign='center';
+            ctx.font='bold 4.6px Georgia';ctx.fillText('SHANNON’S',x+w/2,y+7.2);
+            ctx.font='italic 2.1px Georgia';ctx.fillText('Established Over Counsel’s',x+w/2,y+11.2);ctx.fillText('Strongest Objections',x+w/2,y+14.2);
+            ctx.font='1.6px Verdana';ctx.fillText('D. M. SHANNON · 1955–2019',x+w/2,y+17.4);
+            ctx.textAlign='left';
+            // a slow sheen
+            const k=((t||0)*.25)%2; if(k<1){ctx.save();ctx.globalAlpha=.22*(1-Math.abs(k*2-1));ctx.fillStyle='#fff8d8';ctx.fillRect(x+k*w-3,y,5,h);ctx.restore();}
+          });
+          const c=p(ox,oy,0,0);glow(ctx,c.x,c.y-80,22,'233,196,106',.05);
+        },
+      },
       plaque: {
         w:1,h:1,solid:true,
         draw(ctx,ox,oy,prop) {
@@ -16409,13 +17989,16 @@
           ctx.fillStyle = '#fff3cf'; ctx.beginPath(); ctx.ellipse(c.x, c.y - 50, 11, 2.4, 0, 0, Math.PI * 2); ctx.fill();
         },
       },
+      // Shannon's cabinets: `prop.game` is 'dash' (Briefcase Dash, burgundy) or
+      // 'stack' (Paper Stack, green). Same chassis, different art and attract loop.
       arcade: {
         w: 1, h: 1, solid: true,
         draw(ctx, ox, oy, prop, t) {
           // Upright cabinet facing the room: base, slanted control deck, screen and lit marquee.
-          const body = '#3a1d27', side = '#6e2436';
+          const stack = prop.game === 'stack';
+          const body = stack ? '#1d3a2b' : '#3a1d27', side = stack ? '#2f6a4d' : '#6e2436';
           const c = p(ox, oy, 0, .2);
-          for (const k of [1, .65]) { ctx.fillStyle = `rgba(120,220,180,${(.08 + Math.sin(t * 4) * .015) * (1.4 - k)})`; ctx.beginPath(); ctx.ellipse(c.x, c.y + 4, 30 * k, 14 * k, 0, 0, Math.PI * 2); ctx.fill(); }
+          for (const k of [1, .65]) { ctx.fillStyle = `rgba(${stack ? '233,196,106' : '120,220,180'},${(.08 + Math.sin(t * 4) * .015) * (1.4 - k)})`; ctx.beginPath(); ctx.ellipse(c.x, c.y + 4, 30 * k, 14 * k, 0, 0, Math.PI * 2); ctx.fill(); }
           box(ctx, ox, oy, -.3, -.4, .6, .66, 40, body);
           box(ctx, ox, oy, -.3, .26, .6, .12, 6, '#24141a', 36); // control deck lip
           box(ctx, ox, oy, -.3, -.4, .6, .5, 42, body, 40);
@@ -16441,9 +18024,23 @@
           const j = p(ox, oy, -.18, .33);
           stroke(ctx, [[j.x, j.y - 43], [j.x + .5, j.y - 49]], '#1d1b1f', 1.2);
           ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.arc(j.x + .5, j.y - 50, 2, 0, Math.PI * 2); ctx.fill();
-          // screen with an attract-mode loop of the runner game
+          // screen with an attract-mode loop: the runner, or blocks dropping into a tray
           face(ctx, ox, oy, -.3, .1, 40, () => {
             roundRect(ctx, 1.4, -34, 16.6, 22, 1, '#0b0f12');
+            if (stack) {
+              ctx.fillStyle = '#5a4630'; ctx.fillRect(2.6, -32.6, 14.2, 19);
+              ctx.fillStyle = '#2b2520'; ctx.fillRect(3.9, -32, 12, 18);
+              const cols = ['#f1e9d2', '#7a2534', '#24416b', '#d9b982', '#3f7a5c', '#5b6f8c'];
+              const seed = prop.x * 3 + prop.y;
+              for (let row = 0; row < 5; row++) for (let col = 0; col < 6; col++) { if (((seed + row * 7 + col * 3) % 5) === 0 && row > 0) continue; ctx.fillStyle = cols[(row + col + seed) % cols.length]; ctx.fillRect(4 + col * 2, -16 - row * 2, 1.8, 1.8); }
+              const phase = (t * .5) % 1, drop = Math.min(1, phase / .85);
+              ctx.fillStyle = cols[Math.floor(t * .5) % cols.length];
+              for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) ctx.fillRect(8 + dx * 2, -31 + drop * 12 + dy * 2, 1.8, 1.8);
+              if (phase > .9) { ctx.fillStyle = 'rgba(192,57,43,0.85)'; ctx.fillRect(4, -18, 11.8, 1.9); }
+              ctx.fillStyle = '#ffffff14'; for (let y = -32.6; y < -13.6; y += 1.2) ctx.fillRect(2.6, y, 14.2, .4);
+              ctx.fillStyle = '#ffffff1f'; ctx.beginPath(); ctx.moveTo(10, -32.6); ctx.lineTo(16.8, -32.6); ctx.lineTo(16.8, -26); ctx.closePath(); ctx.fill();
+              return;
+            }
             bands(ctx, 2.6, -32.6, 14.2, 19, '#203a5e', .14, 4);
             ctx.fillStyle = '#152536'; for (const [x, h] of [[3, 6], [6, 9], [10, 7], [13, 10]]) ctx.fillRect(x, -17.5 - h, 3, h);
             ctx.fillStyle = '#5a7c49'; ctx.fillRect(2.6, -17.5, 14.2, 3.9);
@@ -16460,8 +18057,8 @@
             const on = .85 + Math.sin(t * 5) * .08;
             roundRect(ctx, .5, -42, 18.2, 7.4, .6, '#120a0e');
             ctx.fillStyle = `rgba(233,196,106,${on})`; ctx.fillRect(1.3, -41.3, 16.6, 6);
-            ctx.fillStyle = '#3a1d27'; ctx.font = 'bold 2.5px Verdana'; ctx.textAlign = 'center';
-            ctx.fillText('BRIEFCASE', 9.6, -38.6); ctx.fillText('DASH', 9.6, -35.9); ctx.textAlign = 'left';
+            ctx.fillStyle = body; ctx.font = 'bold 2.5px Verdana'; ctx.textAlign = 'center';
+            ctx.fillText(stack ? 'PAPER' : 'BRIEFCASE', 9.6, -38.6); ctx.fillText(stack ? 'STACK' : 'DASH', 9.6, -35.9); ctx.textAlign = 'left';
           });
         },
       },
@@ -16778,7 +18375,9 @@
       ctx.beginPath(); ctx.arc(x, base - (seated ? s * 0.9 : s * 0.88), s * 0.11, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = shade(color, 0.1); ctx.fillRect(x - s * 0.2, base - (seated ? s * 0.6 : s * 0.6), s * 0.12, s * 0.3);
     }
-    function paintCourt(ctx, ox, oy) {
+    // `stepsTo` is how far (in tiles, from the anchor row) the forty-four steps
+    // reach: .94 keeps them on the avenue's back row; the plaza runs them to 1.5.
+    function paintCourt(ctx, ox, oy, { stepsTo = 0.94 } = {}) {
       const { w, depth, wall: H } = COURT, W = w * HW, D = depth * HW;
       const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 36;
       const px0 = W / 2 - 80, pw = 160;
@@ -16847,7 +18446,7 @@
         ctx.textAlign = 'start';
       });
       // Forty-four steps in two flights with a landing, between low cheek walls.
-      const u0 = 2.5, u1 = 7.5, v0 = 0.5, vL0 = 0.66, vL1 = 0.74, v1 = 0.94;
+      const u0 = 2.5, u1 = 7.5, v0 = 0.5, v1 = stepsTo, span = v1 - v0, vL0 = v0 + span * 0.36, vL1 = v0 + span * 0.55;
       const tread = (va, vb, za, zb, i) => {
         poly(ctx, [P(ox, oy, u0, va, za), P(ox, oy, u1, va, za), P(ox, oy, u1, vb, za), P(ox, oy, u0, vb, za)], shade(MARBLE, i % 2 ? 0.02 : 0.07));
         if (zb < za) poly(ctx, [P(ox, oy, u0, vb, za), P(ox, oy, u1, vb, za), P(ox, oy, u1, vb, zb), P(ox, oy, u0, vb, zb)], shade(MARBLE, -0.16));
@@ -16935,6 +18534,82 @@
       ctx.restore();
       ctx.fillStyle = 'rgba(120,240,255,0.08)';
       ctx.beginPath(); ctx.moveTo(h.x - 14, h.y - 14); ctx.lineTo(h.x + 14, h.y - 14); ctx.lineTo(h.x + 3, h.y + 30); ctx.lineTo(h.x - 3, h.y + 30); ctx.closePath(); ctx.fill();
+    }
+
+    // ---------------------------------------------------------------------------
+    // The Juris Data Center: a windowless panel box with a plant screen, rooftop
+    // chillers and a lit canopy over the only door.
+    // ---------------------------------------------------------------------------
+    const DATACENTER = { w: 6, depth: 2.2, height: 170, wall: 150 };
+    function paintDataCenter(ctx, ox, oy) {
+      const { w, depth, wall: H } = DATACENTER, W = w * HW, D = depth * HW;
+      const PANEL = '#2a313c', DARK = '#171b22', TRIM = '#8a97a8';
+      const seams = (width, height) => {
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        for (let y = -height + 24; y < 0; y += 24) ctx.fillRect(0, y, width, 0.8);
+        for (let x = 30; x < width; x += 30) ctx.fillRect(x, -height, 0.8, height);
+      };
+      const louvres = (x0, y0, width, height) => {
+        ctx.fillStyle = DARK; ctx.fillRect(x0, y0, width, height);
+        for (let y = y0 + 1; y < y0 + height; y += 4) { ctx.fillStyle = shade(PANEL, 0.08); ctx.fillRect(x0, y, width, 1.6); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x0, y + 1.6, width, 1.2); }
+      };
+      side(ctx, ox, oy, w - 0.5, 0.5, () => {
+        ctx.fillStyle = vgrad(ctx, -H, 0, [[0, PANEL], [1, DARK]]); ctx.fillRect(0, -H, D, H);
+        seams(D, H);
+        louvres(8, -H + 22, D - 16, H - 66);
+        ctx.fillStyle = shade(PANEL, -0.1); ctx.fillRect(0, -H - 3, D, 5);
+      });
+      poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], '#1b2029');
+      // Ducting along the roof edge and three chillers.
+      const d0 = P(ox, oy, -0.2, -0.2, H + 6), d1 = P(ox, oy, w - 0.8, -0.2, H + 6);
+      ctx.strokeStyle = '#4a5460'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(d0.x, d0.y); ctx.lineTo(d1.x, d1.y); ctx.stroke();
+      for (const u of [0.9, 2.5, 4.1]) {
+        const c = P(ox, oy, u, -0.6, H);
+        ctx.fillStyle = '#3f4854'; ctx.fillRect(c.x - 12, c.y - 2, 24, 8);
+        ctx.fillStyle = '#5a6470'; ctx.fillRect(c.x - 12, c.y - 18, 24, 16);
+        ctx.fillStyle = '#30363f'; ctx.beginPath(); ctx.arc(c.x, c.y - 10, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#1e232a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(c.x, c.y - 10, 6, 0, Math.PI * 2); ctx.stroke();
+      }
+      front(ctx, ox, oy, -0.5, 0.5, () => {
+        ctx.fillStyle = vgrad(ctx, -H, 0, [[0, shade(PANEL, 0.04)], [1, DARK]]); ctx.fillRect(0, -H, W, H);
+        seams(W, H);
+        louvres(70, -H + 30, W - 76, 40);
+        // Parapet LED strip (pulses live) and the sign plate.
+        ctx.fillStyle = 'rgba(90,160,255,0.35)'; ctx.fillRect(0, -H - 2, W, 1.6);
+        ctx.fillStyle = shade(PANEL, -0.1); ctx.fillRect(-1, -H - 4, W + 2, 3);
+        ctx.fillStyle = '#0b1018'; ctx.beginPath(); ctx.roundRect(W / 2 - 64, -74, 128, 18, 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(120,200,255,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 64, -74, 128, 18);
+        ctx.fillStyle = '#cfe6ff'; ctx.font = 'bold 7px Verdana'; ctx.textAlign = 'center'; ctx.fillText('JURIS DATA CENTER', W / 2, -62);
+        ctx.fillStyle = '#7fb0e0'; ctx.font = '3.4px Verdana'; ctx.fillText('HOME OF JUSTICE HOLMES · EST. 2026', W / 2, -57); ctx.textAlign = 'start';
+        // Entrance canopy over tile 2, a glass door leaking cyan light, a card reader.
+        ctx.fillStyle = vgrad(ctx, -50, -30, [[0, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(2 * HW - 8, -50, HW + 16, 20);
+        ctx.fillStyle = TRIM; ctx.fillRect(2 * HW - 8, -50, HW + 16, 4);
+        ctx.fillStyle = '#0e1a26'; ctx.fillRect(2 * HW + 6, -42, HW - 12, 42);
+        ctx.fillStyle = 'rgba(120,230,255,0.25)'; ctx.fillRect(2 * HW + 6 + (HW - 12) / 2 - 1.5, -42, 3, 42);
+        ctx.strokeStyle = TRIM; ctx.lineWidth = 1; ctx.strokeRect(2 * HW + 6, -42, HW - 12, 42);
+        ctx.fillStyle = '#1c232c'; ctx.fillRect(3 * HW + 4, -30, 3, 5);
+        // Camera dome and floor-level vents.
+        ctx.fillStyle = '#9aa6b2'; ctx.beginPath(); ctx.arc(6, -H + 8, 2.4, 0, Math.PI * 2); ctx.fill();
+        for (const x of [10, W / 2 - 10, W - 30]) louvres(x, -10, 20, 7);
+      });
+    }
+    function liveDataCenter(ctx, ox, oy, t) {
+      const { w, wall: H } = DATACENTER, W = w * HW;
+      front(ctx, ox, oy, -0.5, 0.5, () => {
+        for (let i = 0; i < 6; i++) {
+          const on = hash(i, Math.floor(t * 2 + i)) % 3 !== 0;
+          ctx.fillStyle = on ? '#5ad47a' : '#5a2a2a'; ctx.fillRect(3 * HW + 10, -40 + i * 4, 1.8, 1.8);
+        }
+        ctx.fillStyle = `rgba(120,190,255,${0.4 + 0.4 * Math.sin(t * 1.3)})`; ctx.fillRect(0, -H - 2, W, 1.6);
+        ctx.fillStyle = Math.floor(t / 1.5) % 2 ? '#5ad47a' : '#d9534f'; ctx.fillRect(3 * HW + 5, -29, 1.2, 1.2);
+      });
+      for (const u of [0.9, 2.5, 4.1]) {
+        const c = P(ox, oy, u, -0.6, H), cx = c.x, cy = c.y - 10;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * 2.4 + u);
+        ctx.strokeStyle = '#8a97a8'; ctx.lineWidth = 1.2;
+        for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -5); ctx.stroke(); ctx.rotate(Math.PI / 2); }
+        ctx.restore();
+      }
     }
 
     // ---------------------------------------------------------------------------
@@ -17049,7 +18724,9 @@
       bldg_tower: landmark(TOWER, 'tower', paintTower, liveTower),
       bldg_tudor: landmark(TUDOR, 'tudor', paintTudor, null),
       bldg_court: landmark(COURT, 'court', paintCourt, null),
+      bldg_court_plaza: landmark(COURT, 'court_plaza', (ctx, ox, oy) => paintCourt(ctx, ox, oy, { stepsTo: 1.5 }), null),
       bldg_tavern: landmark(TAVERN, 'tavern', paintTavern, liveTavern),
+      bldg_datacenter: landmark(DATACENTER, 'datacenter', paintDataCenter, liveDataCenter),
     };
     for (const [type, spec] of Object.entries(NEIGHBOURS)) {
       BUILDINGS[type] = {
@@ -17118,6 +18795,9 @@
       'c': '#3b4048',   // crosswalk (painted in drawFloorDetail)
       'd': '#cdbd98',   // gravel park path
       'o': '#3f7f9c',   // pond
+      'P': '#d9d3c4',   // plaza paving (the Supreme Court forecourt)
+      'f': '#2e3440',   // raised data-center floor
+      't': '#333b48',   // perforated cold-aisle grate
     };
 
     const WALL_COLORS = {
@@ -17126,6 +18806,7 @@
       green: PAL.archiveGreen,
       burgundy: '#5d3540',
       navy: PAL.navy,
+      steel: '#3b4452',
     };
 
     // Painter's depth for a figure. Someone seated on furniture (the couch, a desk
@@ -17138,8 +18819,14 @@
         if (prop.visible && !prop.visible()) continue;
         const def = PROPS[prop.type];
         if (!def || !def.solid) continue;
+        const propDepth = (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1;
         if (tx >= prop.x && tx < prop.x + def.w && ty >= prop.y && ty < prop.y + def.h) {
-          depth = Math.max(depth, (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1 + 0.05);
+          depth = Math.max(depth, propDepth + 0.05);
+        } else if (def.w >= 4 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
+          // Wide furniture (the Justices' bench, the back bar) is sorted by its far
+          // corner, which lies deeper than a figure standing right in front of its
+          // near columns; that figure must still draw over it.
+          depth = Math.max(depth, propDepth + 0.05);
         }
       }
       return depth;
@@ -17231,27 +18918,6 @@
         this.drawFloorEdge(zone);
         this.drawRoomLight(zone, t);
 
-        // ---- portal glow tiles ----
-        for (const portal of zone.portals) {
-          const s = gridToScreen(portal.x, portal.y);
-          const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
-          diamondPath(ctx, s.x, s.y);
-          ctx.fillStyle = `rgba(217,182,86,${pulse})`;
-          ctx.fill();
-          ctx.strokeStyle = PAL.brass;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          // floating chevron
-          ctx.fillStyle = PAL.brassLight;
-          const cy = s.y - 16 - Math.sin(t * 2.2) * 3;
-          ctx.beginPath();
-          ctx.moveTo(s.x - 6, cy);
-          ctx.lineTo(s.x + 6, cy);
-          ctx.lineTo(s.x, cy + 7);
-          ctx.closePath();
-          ctx.fill();
-        }
-
         // ---- hover highlight (under the target) ----
         if (hover && hover.tiles) {
           ctx.strokeStyle = PAL.brassLight;
@@ -17275,6 +18941,10 @@
             drawables.push({ depth: y - 0.6, kind: 'wall', x: 0, y, color: wallColor });
           }
         }
+
+        // Portal glows sit above the backdrops (so a building's steps never hide
+        // its own door) and below everything that stands on the floor.
+        drawables.push({ depth: -50, kind: 'portals' });
 
         for (const prop of zone.props) {
           if (prop.visible && !prop.visible()) continue;
@@ -17302,6 +18972,8 @@
         for (const d of drawables) {
           if (d.kind === 'wall') {
             this.drawWall(d, zone);
+          } else if (d.kind === 'portals') {
+            this.drawPortals(zone, t);
           } else if (d.kind === 'prop') {
             const s = gridToScreen(d.prop.x, d.prop.y);
             if (!d.def.noShadow) shadow(ctx, s.x, s.y, d.def.w, d.def.h);
@@ -17335,7 +19007,31 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       }
 
+      // Portal glow tiles with a floating chevron.
+      drawPortals(zone, t) {
+        const { ctx } = this;
+        for (const portal of zone.portals) {
+          const s = gridToScreen(portal.x, portal.y);
+          const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
+          diamondPath(ctx, s.x, s.y);
+          ctx.fillStyle = `rgba(217,182,86,${pulse})`;
+          ctx.fill();
+          ctx.strokeStyle = PAL.brass;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = PAL.brassLight;
+          const cy = s.y - 16 - Math.sin(t * 2.2) * 3;
+          ctx.beginPath();
+          ctx.moveTo(s.x - 6, cy);
+          ctx.lineTo(s.x + 6, cy);
+          ctx.lineTo(s.x, cy + 7);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
       // Behind the world: a dusk sky outdoors, a dim studio falloff indoors.
+      // `zone.light.backdrop` tints the indoor falloff (the data center is blue-black).
       drawBackdrop(zone, w, h, t) {
         const { ctx } = this;
         if (zone.outdoor) {
@@ -17358,8 +19054,8 @@
           return;
         }
         const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
-        g.addColorStop(0, '#2a2533');
-        g.addColorStop(1, '#0f0d14');
+        g.addColorStop(0, zone.light?.backdrop?.[0] ?? '#2a2533');
+        g.addColorStop(1, zone.light?.backdrop?.[1] ?? '#0f0d14');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, w, h);
       }
@@ -17390,9 +19086,12 @@
 
       // Indoor light: darkness gathered where floor meets wall, a warm pool
       // from the ceiling in the middle, and daylight spilling in below each window.
+      // `zone.light` overrides the defaults: `dark` (wall shadow alpha), `pool`
+      // ('r,g,b') and `poolAlpha` for the centre pool.
       drawRoomLight(zone, t) {
         if (zone.outdoor || !zone.walls) return;
         const { ctx } = this;
+        const L = zone.light || {}, dark = L.dark ?? 0.42, pool = L.pool ?? '255,226,170', poolAlpha = L.poolAlpha ?? 0.16;
         const N = gridToScreen(0.5, 0.5), E = gridToScreen(zone.w - 0.5, 0.5);
         const S = gridToScreen(zone.w - 0.5, zone.h - 0.5), W = gridToScreen(0.5, zone.h - 0.5);
         ctx.save();
@@ -17404,17 +19103,26 @@
         ctx.transform(1, 0.5, -1, 0.5, o.x, o.y - TILE_H / 2);
         const fw = (zone.w - 1) * 32, fh = (zone.h - 1) * 32;
         let g = ctx.createLinearGradient(0, 0, 0, 58);
-        g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+        g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
         ctx.fillStyle = g; ctx.fillRect(0, 0, fw, 58);
         g = ctx.createLinearGradient(0, 0, 58, 0);
-        g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+        g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
         ctx.fillStyle = g; ctx.fillRect(0, 0, 58, fh);
         const cx = fw / 2, cy = fh / 2, r = Math.max(fw, fh) * 0.62;
         g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-        g.addColorStop(0, 'rgba(255,226,170,0.16)'); g.addColorStop(1, 'rgba(255,226,170,0)');
+        g.addColorStop(0, `rgba(${pool},${poolAlpha})`); g.addColorStop(1, `rgba(${pool},0)`);
         ctx.fillStyle = g; ctx.fillRect(0, 0, fw, fh);
         for (const prop of zone.props) {
-          if (prop.type !== 'wallwindow' || (prop.visible && !prop.visible())) continue;
+          if (prop.visible && !prop.visible()) continue;
+          if (prop.type === 'serverrack') {
+            // Rack LEDs throw a little blue onto the floor in front of them.
+            const rx = (prop.x - 0.5) * 32 + 16, ry = (prop.y - 0.5) * 32 + 40;
+            g = ctx.createRadialGradient(rx, ry, 0, rx, ry, 40);
+            g.addColorStop(0, 'rgba(90,160,255,0.07)'); g.addColorStop(1, 'rgba(90,160,255,0)');
+            ctx.fillStyle = g; ctx.fillRect(rx - 40, ry - 40, 80, 80);
+            continue;
+          }
+          if (prop.type !== 'wallwindow') continue;
           // Windows sit on the back wall (y = 0); light falls forward and slightly east.
           const x0 = (prop.x - 0.5) * 32 + 4;
           g = ctx.createLinearGradient(0, 0, 0, 150);
@@ -17555,6 +19263,31 @@
           const k = (t * 0.6 + ((x * 3 + y * 5) % 7) / 7) % 1;
           ctx.beginPath(); ctx.moveTo(4 + k * 10, 10 + ((x + y) % 3) * 6); ctx.lineTo(16 + k * 10, 10 + ((x + y) % 3) * 6); ctx.stroke();
           if ((x * 5 + y * 3) % 6 === 0) { ctx.fillStyle = '#5b9560'; ctx.beginPath(); ctx.arc(20, 22, 4, 0.4, Math.PI * 2); ctx.lineTo(20, 22); ctx.fill(); }
+        } else if (ch === 'P') {
+          // Plaza paving: staggered marble slabs with a faint seam.
+          ctx.fillStyle = 'rgba(60,50,40,0.14)';
+          ctx.fillRect(0, 15.5, 32, 0.8);
+          const off = (y % 2) * 8;
+          ctx.fillRect(7.5 + off, 0, 0.8, 16); ctx.fillRect(23.5 + off - (off ? 16 : 0), 16, 0.8, 16);
+          if ((x * 5 + y * 3) % 7 === 0) { ctx.fillStyle = 'rgba(0,0,0,0.05)'; ctx.fillRect(0, 0, 32, 16); }
+        } else if (ch === 'f') {
+          // Raised floor tiles: a seam cross, four corner screws and a cool sheen.
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(0, 15.5, 32, 0.8); ctx.fillRect(15.5, 0, 0.8, 32);
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          for (const [sx, sy] of [[2, 2], [13, 2], [2, 13], [13, 13], [18, 18], [29, 18], [18, 29], [29, 29]]) ctx.fillRect(sx, sy, 1.2, 1.2);
+          ctx.fillStyle = 'rgba(90,150,255,0.04)'; ctx.fillRect(0, 0, 32, 16);
+        } else if (ch === 't') {
+          // Perforated grate in the cold aisle: chilled air rises through the dots.
+          ctx.fillStyle = 'rgba(90,150,255,0.08)'; ctx.fillRect(0, 0, 32, 32);
+          ctx.fillStyle = 'rgba(140,190,255,0.35)';
+          for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) ctx.fillRect(3 + i * 5, 3 + j * 5, 1.6, 1.6);
+          // Hazard tape where the aisle meets the plain floor.
+          const plain = (tx, ty) => ty >= 0 && ty < zone.h && zone.tile(tx, ty) === 'f';
+          for (const [edge, top] of [[plain(x, y - 1), true], [plain(x, y + 1), false]]) {
+            if (!edge) continue;
+            for (let i = 0; i < 32; i += 4) { ctx.fillStyle = (i / 4) % 2 ? '#1a1a1a' : '#e0c43a'; ctx.fillRect(i, top ? 0 : 30, 4, 2); }
+          }
         } else if (ch === 'w') {
           // Four boards per tile, each with its own tone, seams and staggered end joints.
           for (let row = 0; row < 4; row++) {
@@ -17749,8 +19482,8 @@
     // road (which nobody can walk on), queue behind each other, and stop at the
     // crosswalk whenever someone is on it or waiting at the kerb.
     //
-    // A zone opts in with `traffic: [{ y, dir, speed, cars }]` and an optional
-    // `crossing: { x0, x1, y0, y1 }`.
+    // A zone opts in with `traffic: [{ y, dir, speed, cars }]` and optional
+    // `crossings: [{ x0, x1, y0, y1 }]` (a single `crossing` still works).
 
     const { gridToScreen } = require("js/engine/iso.js");
     const { box } = require("js/world/props.js");
@@ -17779,24 +19512,27 @@
         }
       });
 
-      // `waiting(x, y)` reports whether anyone stands on a tile.
+      const crossings = zone.crossings || (zone.crossing ? [zone.crossing] : []);
+      const occupied = (crossing, someoneAt) => {
+        for (let x = crossing.x0; x <= crossing.x1; x++) for (let y = crossing.y0 - 1; y <= crossing.y1 + 1; y++) if (someoneAt(x, y)) return true;
+        return false;
+      };
+
+      // `someoneAt(x, y)` reports whether anyone stands on a tile.
       function update(dt, someoneAt) {
-        const crossing = zone.crossing;
-        let busy = false;
-        if (crossing && someoneAt) {
-          for (let x = crossing.x0; x <= crossing.x1 && !busy; x++) for (let y = crossing.y0 - 1; y <= crossing.y1 + 1; y++) if (someoneAt(x, y)) { busy = true; break; }
-        }
+        const busy = crossings.map((crossing) => !!someoneAt && occupied(crossing, someoneAt));
         for (const car of cars) {
           const { lane, model } = car;
           const half = model.length / 2;
           const nose = car.x + lane.dir * half;
           let limit = lane.speed;
-          // Stop line just short of the crosswalk, unless already on it.
-          if (busy && crossing) {
+          // Stop line just short of a busy crosswalk, unless already on it.
+          crossings.forEach((crossing, i) => {
+            if (!busy[i]) return;
             const line = lane.dir > 0 ? crossing.x0 - 0.75 : crossing.x1 + 0.75;
             const ahead = (line - nose) * lane.dir;
             if (ahead >= -0.05 && ahead < 5) limit = Math.min(limit, Math.max(0, ahead) * 1.6);
-          }
+          });
           // Keep a gap to the car in front (same lane).
           for (const other of cars) {
             if (other === car || other.lane !== lane) continue;
@@ -18356,153 +20092,327 @@
     }
     Object.assign(exports, { mountArcade });
   },
-  "js/arcade.js": (exports, require) => {
-    // Briefcase Dash — Shannon’s arcade cabinet. Pure game rules live here so
-    // they can be tested without a canvas; js/ui/arcade.js draws and drives them.
-    //
-    // The attorney walks to the office. Caterpillars crawl along the sidewalk
-    // (jump them); butterflies flutter at head height (duck) or just above it
-    // (stay on the ground). Distance is in metres; reaching the office wins.
+  "js/ui/paperstack.js": (exports, require) => {
+    // Paper Stack view: draws the in-tray into a canvas inside the shared panel
+    // and maps keyboard / touch input onto the pure rules in js/paperstack.js.
+    // Every input is logged with its tick so the finished game can be replayed
+    // and verified by the server before it pays out.
 
-    const ARCADE = {
-      title: 'Briefcase Dash',
-      goalMeters: 1000,
-      pxPerMeter: 20,
-      startSpeed: 230,     // px per second
-      maxSpeed: 430,
-      accel: 6,            // px per second, per second
-      gravity: 1500,
-      jumpVelocity: 470,
-      standHeight: 34,
-      duckHeight: 19,
-      playerX: 70,
-      playerWidth: 16,
-    };
+    const { STACK, PIECES, newStackRun, applyStackOp, tickStack, ghostY, encodeStackLog, readStackBest, recordStackScore } = require("js/paperstack.js");
+    const { PAL, shade } = require("js/engine/palette.js");
+    const { ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP } = require("js/data/work.js");
 
-    // Small deterministic PRNG so a seed reproduces a whole run in tests.
-    function rng(seed) {
-      let a = seed >>> 0;
-      return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    }
+    const W = 640, H = 400, CELL = 20, WELL_X = 70, WELL_Y = 24; // the well is 200 × 360
+    const TICK = 1 / STACK.tickHz, DAS_DELAY = 10, DAS_RATE = 3, SOFT_RATE = 2;
 
-    function newArcadeRun(seed = Date.now()) {
-      return {
-        status: 'ready',      // 'ready' | 'running' | 'crashed' | 'arrived'
-        time: 0,
-        distance: 0,          // px travelled
-        speed: ARCADE.startSpeed,
-        y: 0,                 // feet height above the sidewalk
-        vy: 0,
-        ducking: false,
-        obstacles: [],
-        nextSpawn: 520,       // px of travel until the next obstacle
-        hit: null,
-        random: rng(seed),
-      };
-    }
+    // `startRound` resolves with `{ seed }` from the server (or the local reducer);
+    // `submitResult({ seed, log })` resolves with the verified payout. Without
+    // them (tests, previews) the cabinet plays for free and pays nothing.
+    function mountPaperStack(body, { credits = () => Infinity, gold = () => 0, best: bestOf = null, insertCoin = null, startRound = null, submitResult = null, onClose = () => {} } = {}) {
+      body.innerHTML = `
+        <div class="arcade stack">
+          <div class="arcade-bezel">
+            <canvas id="stack-canvas" width="${W}" height="${H}" aria-label="Paper Stack game screen" role="img"></canvas>
+          </div>
+          <div class="arcade-controls">
+            <p class="arcade-help"><kbd>←</kbd><kbd>→</kbd> slide · <kbd>↑</kbd>/<kbd>X</kbd> turn · <kbd>Z</kbd> turn back · <kbd>↓</kbd> nudge down · <kbd>Space</kbd> drop and file · <kbd>P</kbd> pause. ${PAPERSTACK_GOLD_PER_LINE} gold per line filed, up to ${PAPERSTACK_DAILY_CAP} a day.</p>
+            <div class="stack-touch">
+              <button type="button" id="stack-left" aria-label="Move left">◀</button>
+              <button type="button" id="stack-rotate" aria-label="Rotate">⟳</button>
+              <button type="button" id="stack-right" aria-label="Move right">▶</button>
+              <button type="button" id="stack-down" aria-label="Soft drop">▼</button>
+              <button type="button" id="stack-drop" aria-label="Hard drop">File</button>
+            </div>
+            <div class="arcade-coin">
+              <span>Credits: <b id="stack-credits">0</b></span>
+              <button type="button" id="stack-insert">Insert ${ARCADE_PLAY_COST} gold · ${ARCADE_ROUNDS_PER_PLAY} rounds</button>
+            </div>
+          </div>
+          <p id="stack-status" class="arcade-status" role="status"></p>
+        </div>`;
 
-    function arcadeMeters(run) {
-      return Math.min(ARCADE.goalMeters, Math.floor(run.distance / ARCADE.pxPerMeter));
-    }
+      const canvas = body.querySelector('#stack-canvas');
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      const status = body.querySelector('#stack-status');
 
-    function playerBox(run) {
-      const height = run.ducking && run.y === 0 ? ARCADE.duckHeight : ARCADE.standHeight;
-      return { x: ARCADE.playerX + 2, y: run.y, w: ARCADE.playerWidth - 4, h: height - 2 };
-    }
+      let run = null, log = [], seed = 0, phase = 'idle', paused = false, starting = false, submitted = false, lastResult = null;
+      let best = Math.max(readStackBest(), bestOf ? bestOf() : 0);
+      let last = performance.now(), acc = 0, raf = 0;
+      const held = { L: false, R: false, D: false }; let dasDir = null, dasTicks = 0, softTicks = 0;
+      const effects = [];
 
-    function spawn(run, worldWidth) {
-      const roll = run.random();
-      const meters = arcadeMeters(run);
-      // Butterflies join once the walk is under way.
-      if (meters > 60 && roll < 0.22) {
-        run.obstacles.push({ kind: 'butterfly', low: true, x: worldWidth + 20, y: 24, w: 14, h: 10, phase: run.random() * 6 });
-      } else if (meters > 120 && roll < 0.36) {
-        run.obstacles.push({ kind: 'butterfly', low: false, x: worldWidth + 20, y: 44, w: 14, h: 10, phase: run.random() * 6 });
-      } else {
-        const long = meters > 250 && run.random() < 0.35;
-        run.obstacles.push({ kind: 'caterpillar', x: worldWidth + 20, y: 0, w: long ? 34 : 24, h: 11, phase: run.random() * 6 });
+      const creditsEl = body.querySelector('#stack-credits'), insertBtn = body.querySelector('#stack-insert');
+      function refreshCoin() {
+        const n = credits();
+        creditsEl.textContent = Number.isFinite(n) ? String(n) : '∞';
+        insertBtn.hidden = !insertCoin;
+        insertBtn.disabled = !insertCoin || n > 0 || gold() < ARCADE_PLAY_COST;
       }
-      // Gap scales with speed so a landing always leaves time to react.
-      const minGap = run.speed * 1.1;
-      run.nextSpawn = minGap + run.random() * run.speed * 0.9;
-    }
+      insertBtn.addEventListener('click', () => {
+        if (!insertCoin) return;
+        insertBtn.disabled = true;
+        Promise.resolve(insertCoin()).then(refreshCoin, refreshCoin);
+      });
+      refreshCoin();
 
-    function overlaps(a, b) {
-      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-    }
-
-    // Advance the run by dt seconds. `input` is { jump, duck } for this frame.
-    function stepArcade(run, dt, input = {}, worldWidth = 640) {
-      if (run.status === 'ready' && input.jump) run.status = 'running';
-      if (run.status !== 'running') return run;
-      dt = Math.min(dt, 0.05);
-      run.time += dt;
-      run.speed = Math.min(ARCADE.maxSpeed, run.speed + ARCADE.accel * dt);
-
-      if (input.jump && run.y === 0) run.vy = ARCADE.jumpVelocity;
-      run.ducking = Boolean(input.duck);
-      // Holding duck mid-air drops you faster, like the classics.
-      const gravity = ARCADE.gravity * (run.ducking && run.y > 0 ? 2.2 : 1);
-      run.vy -= gravity * dt;
-      run.y = Math.max(0, run.y + run.vy * dt);
-      if (run.y === 0 && run.vy < 0) run.vy = 0;
-
-      const travel = run.speed * dt;
-      run.distance += travel;
-      run.nextSpawn -= travel;
-      const goalPx = ARCADE.goalMeters * ARCADE.pxPerMeter;
-      // Stop spawning near the office so the finish is clear.
-      if (run.nextSpawn <= 0 && run.distance < goalPx - worldWidth) spawn(run, worldWidth);
-
-      for (const o of run.obstacles) {
-        o.x -= travel + (o.kind === 'butterfly' ? 40 * dt : 0);
-        o.phase += dt * (o.kind === 'butterfly' ? 14 : 6);
+      function handle(outcome, t) {
+        if (!outcome) return;
+        if (outcome.cleared?.length) effects.push({ type: 'clear', rows: outcome.cleared.map((row) => row.y), n: outcome.cleared.length, t0: t });
+        if (outcome.levelUp) effects.push({ type: 'level', level: run.level, t0: t });
+        if (outcome.over && phase === 'playing') finish();
       }
-      run.obstacles = run.obstacles.filter((o) => o.x + o.w > -20);
+      // Every input goes through here: log it against the current tick, then apply it.
+      function op(ch) {
+        if (!run || run.status !== 'running' || paused || phase !== 'playing') return;
+        log.push([run.tick, ch]);
+        handle(applyStackOp(run, ch), performance.now() / 1000);
+      }
 
-      const me = playerBox(run);
-      for (const o of run.obstacles) {
-        const bob = o.kind === 'butterfly' ? Math.sin(o.phase * 0.35) * 3 : 0;
-        const box = { x: o.x + 2, y: o.y + bob + 1, w: o.w - 4, h: o.h - 2 };
-        if (overlaps(me, box)) {
-          run.status = 'crashed';
-          run.hit = o.kind;
-          return run;
+      function begin(newSeed) {
+        seed = newSeed >>> 0; run = newStackRun(seed); log = []; phase = 'playing'; paused = false; submitted = false; lastResult = null; acc = 0;
+        effects.length = 0; status.textContent = '';
+      }
+      function startOrDrop() {
+        if (phase === 'playing') { if (paused) paused = false; else op('H'); return; }
+        if (starting) return;
+        if (!startRound) { begin(Date.now() & 0x7fffffff); return; }
+        starting = true;
+        Promise.resolve(startRound()).then((res) => begin(res?.seed ?? 1)).catch(() => {}).finally(() => { starting = false; refreshCoin(); });
+      }
+      function finish() {
+        phase = 'over';
+        const local = recordStackScore(run.score);
+        best = Math.max(best, local.best);
+        const next = credits() > 0 ? 'Press Space to play again.' : `Out of credits. Insert ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} more rounds.`;
+        if (!submitResult) { status.textContent = `Desk overflow at ${run.lines} lines filed, ${run.score} points.${local.isNew ? ' New personal best!' : ''} ${next}`; refreshCoin(); return; }
+        if (submitted) return;
+        submitted = true;
+        status.textContent = 'Filing the game with the clerk…';
+        Promise.resolve(submitResult({ seed, log: encodeStackLog(log) })).then((result) => {
+          lastResult = result;
+          if (result?.best?.score) best = Math.max(best, result.best.score);
+          const pay = result.paid > 0 ? `+${result.paid} gold.` : 'no gold this time.';
+          const cap = result.capped ? ' Today’s cap is reached; the rest was practice.' : '';
+          status.textContent = `Filed ${result.lines} line${result.lines === 1 ? '' : 's'} for ${pay}${cap}${result.isNewBest ? ' New personal best!' : ''} ${next}`;
+        }).catch((error) => {
+          status.textContent = /Start a round/.test(error?.message || '') ? `Already filed. ${next}` : `${error?.message || 'The clerk could not verify that game.'} ${next}`;
+        }).finally(refreshCoin);
+      }
+
+      const KEYS = { ArrowLeft: 'L', ArrowRight: 'R', ArrowDown: 'D', ArrowUp: 'C', x: 'C', X: 'C', z: 'W', Z: 'W', ' ': 'H', p: 'P', P: 'P', a: 'L', A: 'L', d: 'R', D: 'R', s: 'D', S: 'D', w: 'C', W: 'C' };
+      const onKey = (event) => {
+        if (!canvas.isConnected) return;
+        const ch = KEYS[event.key];
+        if (!ch) return;
+        event.preventDefault(); event.stopPropagation();
+        const down = event.type === 'keydown';
+        if (ch === 'L' || ch === 'R') {
+          held[ch] = down;
+          if (down && !event.repeat) { op(ch); dasDir = ch; dasTicks = 0; }
+          if (!down && dasDir === ch) dasDir = held.L ? 'L' : held.R ? 'R' : null;
+          return;
+        }
+        if (ch === 'D') { held.D = down; if (down && !event.repeat) { op('D'); softTicks = 0; } return; }
+        if (!down || event.repeat) return;
+        if (ch === 'P') { if (phase === 'playing') paused = !paused; return; }
+        if (ch === 'H') { startOrDrop(); return; }
+        op(ch);
+      };
+      // Capture phase so world movement keys never reach the map while playing.
+      document.addEventListener('keydown', onKey, true);
+      document.addEventListener('keyup', onKey, true);
+      canvas.addEventListener('pointerdown', (event) => { event.preventDefault(); if (phase !== 'playing') startOrDrop(); else if (paused) paused = false; });
+      const button = (id, down, up = null) => {
+        const el = body.querySelector(id);
+        el.addEventListener('pointerdown', (event) => { event.preventDefault(); down(); });
+        if (up) for (const type of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(type, up);
+      };
+      button('#stack-left', () => { op('L'); held.L = true; dasDir = 'L'; dasTicks = 0; }, () => { held.L = false; if (dasDir === 'L') dasDir = null; });
+      button('#stack-right', () => { op('R'); held.R = true; dasDir = 'R'; dasTicks = 0; }, () => { held.R = false; if (dasDir === 'R') dasDir = null; });
+      button('#stack-down', () => { op('D'); held.D = true; softTicks = 0; }, () => { held.D = false; });
+      button('#stack-rotate', () => op('C'));
+      button('#stack-drop', startOrDrop);
+
+      function stop() {
+        cancelAnimationFrame(raf);
+        document.removeEventListener('keydown', onKey, true);
+        document.removeEventListener('keyup', onKey, true);
+        onClose();
+      }
+
+      function stepTick(t) {
+        if (dasDir && held[dasDir]) { dasTicks++; if (dasTicks >= DAS_DELAY && (dasTicks - DAS_DELAY) % DAS_RATE === 0) op(dasDir); }
+        if (held.D) { softTicks++; if (softTicks % SOFT_RATE === 0) op('D'); }
+        handle(tickStack(run), t);
+      }
+
+      function frame(now) {
+        if (!canvas.isConnected || canvas.offsetParent === null) { stop(); return; }
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        if (phase === 'playing' && !paused) {
+          acc += dt;
+          let n = 0;
+          while (acc >= TICK && n < 6 && phase === 'playing') { acc -= TICK; n++; stepTick(now / 1000); }
+          if (n === 6) acc = 0;
+        }
+        if (phase === 'idle') status.textContent = credits() > 0 ? 'Press Space or tap File to start stacking.' : `Insert ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds, then press Space.`;
+        draw(ctx, dpr, { run, phase, paused, best, effects, credits: credits(), lastResult }, now / 1000);
+        raf = requestAnimationFrame(frame);
+      }
+      raf = requestAnimationFrame(frame);
+      return { stop, op, state: () => ({ run, phase, log }) };
+    }
+
+    // ---------------------------------------------------------------------------
+    // Drawing
+    // ---------------------------------------------------------------------------
+    function draw(ctx, dpr, view, t) {
+      const { run, phase, paused, best, effects, credits, lastResult } = view;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      desk(ctx, t);
+      tray(ctx);
+      if (run) {
+        for (let y = 0; y < STACK.rows; y++) for (let x = 0; x < STACK.cols; x++) if (run.board[y][x]) cell(ctx, WELL_X + x * CELL, WELL_Y + y * CELL, run.board[y][x]);
+        if (run.status === 'running') {
+          const gy = ghostY(run);
+          ctx.globalAlpha = 0.22;
+          for (const [x, y] of PIECES[run.piece.id].rotations[run.piece.rot]) cell(ctx, WELL_X + (run.piece.x + x) * CELL, WELL_Y + (gy + y) * CELL, run.piece.id);
+          ctx.globalAlpha = 1;
+          for (const [x, y] of PIECES[run.piece.id].rotations[run.piece.rot]) cell(ctx, WELL_X + (run.piece.x + x) * CELL, WELL_Y + (run.piece.y + y) * CELL, run.piece.id);
         }
       }
-      if (run.distance >= goalPx) {
-        run.distance = goalPx;
-        run.status = 'arrived';
+      // Effects: a FILED stamp sweeping across cleared rows, a level-up banner.
+      for (let i = effects.length - 1; i >= 0; i--) {
+        const fx = effects[i], age = t - fx.t0;
+        if (fx.type === 'clear') {
+          if (age > 0.6) { effects.splice(i, 1); continue; }
+          const k = Math.min(1, age / 0.45);
+          for (const y of fx.rows) {
+            ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - k)})`; ctx.fillRect(WELL_X, WELL_Y + y * CELL, STACK.cols * CELL * k, CELL);
+            stamp(ctx, WELL_X + 60 + k * 40, WELL_Y + y * CELL + CELL / 2, 1 - Math.max(0, age - 0.3) / 0.3, fx.n >= 4 ? 'FILED ×4' : 'FILED');
+          }
+        } else if (fx.type === 'level') {
+          if (age > 1.4) { effects.splice(i, 1); continue; }
+          const a = age < 0.2 ? age / 0.2 : age > 1.1 ? (1.4 - age) / 0.3 : 1;
+          ctx.globalAlpha = a; ctx.fillStyle = '#17141cdd'; ctx.fillRect(WELL_X - 10, 170, STACK.cols * CELL + 20, 40);
+          ctx.fillStyle = PAL.brassLight; ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'center';
+          ctx.fillText('NEW FILING CABINET', WELL_X + 100, 187); ctx.font = '11px Verdana'; ctx.fillStyle = '#e8e4da'; ctx.fillText(`LEVEL ${fx.level}`, WELL_X + 100, 202);
+          ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+        }
       }
-      return run;
+      side(ctx, run, best, credits, t);
+      if (phase === 'idle') banner(ctx, 'PAPER STACK', 'Stack the paperwork in the in-tray. Space to start.');
+      else if (paused) banner(ctx, 'PAUSED', 'Press P or Space to carry on.');
+      else if (phase === 'over') banner(ctx, 'DESK OVERFLOW', lastResult ? `${lastResult.lines} lines filed · ${lastResult.score} points · Space to replay` : `${run?.lines ?? 0} lines filed · Space to replay`);
     }
 
-    // ---- Local best (per browser, like the billable-hours board) ---------------
-    const BEST_KEY = 'lawscape_arcade_best_v1';
-    let sessionBest = 0;
-
-    function readArcadeBest() {
-      try {
-        const saved = Number.parseInt(localStorage.getItem(BEST_KEY) || '0', 10);
-        if (Number.isFinite(saved) && saved > sessionBest) sessionBest = saved;
-      } catch { /* storage unavailable: keep the session value */ }
-      return sessionBest;
+    function desk(ctx, t) {
+      ctx.fillStyle = PAL.wood; ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1;
+      for (let y = 7; y < H; y += 14) { ctx.beginPath(); ctx.moveTo(0, y); ctx.bezierCurveTo(W / 3, y + 3, (2 * W) / 3, y - 3, W, y); ctx.stroke(); }
+      // A coffee ring and a pencil, because it is a desk.
+      ctx.strokeStyle = 'rgba(70,40,20,0.25)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(380 + Math.sin(t * 0.1) * 0, 330, 22, 0, Math.PI * 2); ctx.stroke();
+      ctx.save(); ctx.translate(540, 350); ctx.rotate(-0.4);
+      ctx.fillStyle = '#e0b43a'; ctx.fillRect(-45, -3, 80, 6); ctx.fillStyle = '#f3e3c0'; ctx.fillRect(35, -3, 8, 6); ctx.fillStyle = '#2b2b33'; ctx.fillRect(43, -1, 4, 2);
+      ctx.fillStyle = '#d98a8a'; ctx.fillRect(-52, -3, 7, 6); ctx.restore();
     }
 
-    function recordArcadeScore(meters) {
-      const best = readArcadeBest();
-      if (!Number.isFinite(meters) || meters <= best) return { best, isNew: false };
-      sessionBest = Math.floor(meters);
-      try { localStorage.setItem(BEST_KEY, String(sessionBest)); } catch { /* session only */ }
-      return { best: sessionBest, isNew: true };
+    function tray(ctx) {
+      const x = WELL_X, y = WELL_Y, w = STACK.cols * CELL, h = STACK.rows * CELL;
+      ctx.fillStyle = shade(PAL.wood, -0.35); ctx.fillRect(x - 10, y - 8, w + 20, h + 18);
+      ctx.fillStyle = shade(PAL.wood, -0.2); ctx.fillRect(x - 7, y - 5, w + 14, h + 12);
+      ctx.fillStyle = '#2b2520'; ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      for (let gx = 1; gx < STACK.cols; gx++) ctx.fillRect(x + gx * CELL, y, 1, h);
+      for (let gy = 1; gy < STACK.rows; gy++) ctx.fillRect(x, y + gy * CELL, w, 1);
+      ctx.fillStyle = PAL.brass; ctx.fillRect(x + w / 2 - 30, y + h + 1, 60, 8);
+      ctx.fillStyle = '#2b2b33'; ctx.font = 'bold 6px Verdana'; ctx.textAlign = 'center'; ctx.fillText('IN TRAY', x + w / 2, y + h + 7); ctx.textAlign = 'left';
     }
-    Object.assign(exports, { ARCADE, newArcadeRun, arcadeMeters, playerBox, stepArcade, readArcadeBest, recordArcadeScore });
+
+    // One cell of paperwork, by piece kind.
+    function cell(ctx, x, y, id) {
+      const piece = PIECES[id], c = piece.color, s = CELL;
+      ctx.fillStyle = c; ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      ctx.fillStyle = shade(c, 0.18); ctx.fillRect(x + 1, y + 1, s - 2, 2);
+      ctx.fillStyle = shade(c, -0.3); ctx.fillRect(x + 1, y + s - 3, s - 2, 2); ctx.fillRect(x + s - 3, y + 1, 2, s - 2);
+      switch (id) {
+        case 1: ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let k = 4; k < s - 3; k += 3) ctx.fillRect(x + 2, y + k, s - 5, 1); break;              // sheets in a ream
+        case 2: ctx.fillStyle = PAL.brassLight; ctx.fillRect(x + 3, y + 6, s - 7, 3); ctx.fillStyle = shade(c, -0.25); ctx.fillRect(x + 3, y + 12, s - 7, 1); break; // gilt title band
+        case 3: ctx.fillStyle = shade(c, 0.35); ctx.fillRect(x + 3, y + 3, 3, s - 6); ctx.fillStyle = '#d9dde3'; ctx.fillRect(x + 4, y + 6, 1.5, 1.5); ctx.fillRect(x + 4, y + 12, 1.5, 1.5); break; // spine and rings
+        case 4: ctx.fillStyle = shade(c, 0.22); ctx.fillRect(x + 3, y + 3, 8, 3); ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(x + 3, y + 8, s - 7, 1); break; // folder tab
+        case 5: ctx.strokeStyle = '#6a2a1a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, 4, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x + s / 2, y + s / 2); ctx.lineTo(x + s - 4, y + s - 4); ctx.stroke(); break; // string and button
+        case 6: ctx.fillStyle = '#f1e9d2'; ctx.fillRect(x + 5, y + 6, s - 10, 7); ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(x + 7, y + 8, s - 14, 1); ctx.fillRect(x + 7, y + 10, s - 15, 1); break; // label
+        case 7: ctx.fillStyle = PAL.brassLight; ctx.fillRect(x + 4, y + 5, s - 8, 1); ctx.fillRect(x + 4, y + 8, s - 10, 1); ctx.fillRect(x + 4, y + s - 6, s - 8, 1); break; // gold rules
+        default: break;
+      }
+    }
+
+    function stamp(ctx, cx, cy, alpha, text) {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.2); ctx.globalAlpha = Math.max(0, alpha);
+      ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 2; ctx.strokeRect(-34, -9, 68, 18);
+      ctx.fillStyle = '#c0392b'; ctx.font = 'bold 12px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 0, 1);
+      ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.restore();
+    }
+
+    function side(ctx, run, best, credits, t) {
+      const x = WELL_X + STACK.cols * CELL + 30, top = WELL_Y;
+      ctx.fillStyle = '#17141cdd'; ctx.fillRect(x - 10, top - 8, 300, 372);
+      ctx.strokeStyle = PAL.brass; ctx.lineWidth = 1; ctx.strokeRect(x - 9.5, top - 7.5, 299, 371);
+      ctx.fillStyle = PAL.brassLight; ctx.font = 'bold 14px Georgia'; ctx.fillText('PAPER STACK', x, top + 12);
+      ctx.fillStyle = '#e8e4da'; ctx.font = '10px Verdana'; ctx.fillText('NEXT', x, top + 34);
+      ctx.fillStyle = '#2b2520'; ctx.fillRect(x, top + 40, 60, 160);
+      if (run) {
+        run.next.slice(0, 3).forEach((id, i) => {
+          const piece = PIECES[id], cells = piece.rotations[0];
+          const minX = Math.min(...cells.map(([cx]) => cx)), maxX = Math.max(...cells.map(([cx]) => cx));
+          const minY = Math.min(...cells.map(([, cy]) => cy)), maxY = Math.max(...cells.map(([, cy]) => cy));
+          const ox = x + 30 - ((maxX - minX + 1) * 12) / 2, oy = top + 52 + i * 52 + (2 - (maxY - minY + 1)) * 6;
+          for (const [cx, cy] of cells) miniCell(ctx, ox + (cx - minX) * 12, oy + (cy - minY) * 12, id);
+        });
+      }
+      const label = (text, value, y) => {
+        ctx.fillStyle = '#9b948a'; ctx.font = '10px Verdana'; ctx.fillText(text, x + 80, y);
+        ctx.fillStyle = '#e8e4da'; ctx.font = 'bold 18px Georgia'; ctx.fillText(String(value), x + 80, y + 20);
+      };
+      label('SCORE', run ? run.score : 0, top + 40);
+      label('LINES FILED', run ? run.lines : 0, top + 88);
+      label('LEVEL', run ? run.level : 0, top + 136);
+      label('BEST', best, top + 184);
+      ctx.fillStyle = '#9b948a'; ctx.font = '10px Verdana'; ctx.fillText('CREDITS', x + 80, top + 232);
+      ctx.fillStyle = '#e8e4da'; ctx.font = 'bold 18px Georgia'; ctx.fillText(Number.isFinite(credits) ? String(credits) : '∞', x + 80, top + 252);
+      // The FILED counter: one stamp per clearing event, as a rubber-stamp tally.
+      ctx.fillStyle = '#9b948a'; ctx.font = '10px Verdana'; ctx.fillText('STAMPS', x, top + 232);
+      const filed = run ? run.filed : 0;
+      for (let i = 0; i < Math.min(filed, 12); i++) {
+        ctx.save(); ctx.translate(x + 8 + (i % 4) * 16, top + 250 + Math.floor(i / 4) * 16); ctx.rotate(-0.3 + ((i * 7) % 5) * 0.1);
+        ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 1; ctx.strokeRect(-6, -4, 12, 8); ctx.fillStyle = '#c0392b'; ctx.font = 'bold 5px Georgia'; ctx.textAlign = 'center'; ctx.fillText('FILED', 0, 2); ctx.textAlign = 'left'; ctx.restore();
+      }
+      if (filed > 12) { ctx.fillStyle = '#c0392b'; ctx.font = 'bold 11px Georgia'; ctx.fillText(`×${filed}`, x + 8, top + 312); }
+      ctx.fillStyle = '#9b948a'; ctx.font = '9px Verdana';
+      ctx.fillText(`${PAPERSTACK_GOLD_PER_LINE} gold per line filed · ${PAPERSTACK_DAILY_CAP} a day`, x, top + 345);
+      ctx.fillStyle = `rgba(233,196,106,${0.5 + Math.sin(t * 3) * 0.2})`; ctx.fillRect(x - 10, top + 356, 300, 2);
+    }
+
+    function miniCell(ctx, x, y, id) {
+      const c = PIECES[id].color;
+      ctx.fillStyle = c; ctx.fillRect(x + 1, y + 1, 10, 10);
+      ctx.fillStyle = shade(c, 0.18); ctx.fillRect(x + 1, y + 1, 10, 1.5);
+      ctx.fillStyle = shade(c, -0.3); ctx.fillRect(x + 1, y + 9.5, 10, 1.5);
+    }
+
+    function banner(ctx, title, line) {
+      const x = WELL_X - 20, w = STACK.cols * CELL + 40;
+      ctx.fillStyle = '#17141cd8'; ctx.fillRect(x, 150, w, 70);
+      ctx.strokeStyle = PAL.brass; ctx.lineWidth = 2; ctx.strokeRect(x + 1, 151, w - 2, 68);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = PAL.brassLight; ctx.font = 'bold 20px Georgia'; ctx.fillText(title, x + w / 2, 180);
+      ctx.fillStyle = '#e8e4da'; ctx.font = '10px Verdana'; ctx.fillText(line, x + w / 2, 202);
+      ctx.textAlign = 'left';
+    }
+    Object.assign(exports, { mountPaperStack });
   },
   "js/ui/zengarden.js": (exports, require) => {
     // Zen garden view: a sand tray drawn on its own canvas inside the panel.
@@ -18728,420 +20638,477 @@
     Object.assign(exports, { ZEN, SMOOTH, ACROSS, DOWN, FALLING, RISING, ZEN_PATTERNS, newGarden, zenPattern, isStone, directionFromDrag, rake, targetAt, zenScore, zenSettled });
   },
   "js/ui/deposition.js": (exports, require) => {
-    // Deposition practice panel: a chat-style transcript where each answer types
-    // itself out, with the objection or question buttons underneath. Rules live in
-    // js/deposition.js; this file only renders and routes clicks.
+    // Deposition scene controller. The deposition plays out in the conference
+    // room: you take a seat on the near side of the table, the witness and
+    // opposing counsel sit across it, their lines appear as speech bubbles (and
+    // are spoken, if the browser has voices), and the score pauses while the
+    // record is open. The rules and rewards run in the shared reducer
+    // (js/economy.js) through `act`; this file only sequences the scene and the
+    // dialogue box between turns.
 
-    const { OBJECTIONS, OBJECTION_KEYS } = require("js/data/deposition.js");
-    const { depositionFile, currentQuestion, defendTurn, takeTurn, resolveObjection, depositionSummary } = require("js/deposition.js");
+    const { OBJECTIONS, DEPOSITION_RULES } = require("js/data/deposition.js");
+    const { depositionFile, currentQuestion, depositionRoles, depositionRules, objectionKeys } = require("js/deposition.js");
+    const { sceneFor, sceneDuration, rewardLine, introText, summaryText, tallyLine } = require("js/deposition-scene.js");
+    const { dayKey } = require("js/data/work.js");
 
-    const WHO = {
-      examiner: 'Opposing counsel',
-      defender: 'Opposing counsel',
-      witness: 'Witness',
-      you: 'You',
-      note: 'For the record',
-    };
-    const TYPE_MS = 26;
+    const WHO = { examiner: 'Opposing counsel', defender: 'Opposing counsel', witness: 'Witness', you: 'You', note: 'For the record' };
 
-    function esc(text) {
-      return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    function createDepositionScene({ act, showDialogue, hideDialogue, say, clearScene, buildNpcs, sfx = () => {}, openTranscript, onDisbarred = () => {}, getState, now = () => Date.now(), sit = () => {}, stand = () => {}, music = () => {}, getRules = () => 'federal', setRules = () => {} }) {
+      let log = [], totals = { gold: 0, ethics: 0 }, timers = new Set(), onRecord = false;
+      const session = () => getState().deposition;
+      const live = () => { const s = session(); return !!s && !s.done; };
+      const file = () => depositionFile(session()?.id || 'demo');
+      const rulesOf = (s) => depositionRules(s?.jurisdiction || getRules());
+
+      function later(fn, ms) {
+        const t = setTimeout(() => { timers.delete(t); fn(); }, ms);
+        timers.add(t);
+      }
+      function goOnRecord() { if (!onRecord) { onRecord = true; music(true); } sit(); }
+      function offRecord(restorePosition = true) { if (onRecord) { onRecord = false; music(false); } stand(restorePosition); }
+      function cancel() {
+        for (const t of timers) clearTimeout(t);
+        timers.clear();
+        clearScene?.();
+        offRecord(false);
+      }
+
+      // Speak the new entries, then (after they have been read) carry on.
+      function play(result, { skip = 0 } = {}) {
+        log.push(...result.entries);
+        totals.gold += result.earned || 0; totals.ethics += result.dmg || 0;
+        const lines = sceneFor(result.entries, { skip });
+        const wait = lines.length ? say(lines) ?? sceneDuration(lines) : 0;
+        if (result.objection || result.result === 'correct' || result.result === 'wrong') sfx('gavel');
+        if (result.earned > 0) later(() => sfx('coin'), Math.max(0, wait - 600));
+        later(() => {
+          if (result.disbarred) { offRecord(false); buildNpcs(); onDisbarred(result); return; }
+          showDialogue({
+            name: 'For the record',
+            text: `${rewardLine(result)} ${result.why || ''}`.trim(),
+            choices: [
+              { label: result.done ? 'Off the record' : result.pending ? 'Answer the objection' : 'Next question', fn: prompt },
+              { label: 'Read the transcript', fn: () => openTranscript(log, prompt) },
+            ],
+          });
+        }, wait + 250);
+      }
+
+      function step(action, options) {
+        hideDialogue();
+        return act(action).then((envelope) => play(envelope.result, options)).catch(() => { if (!live()) { offRecord(); buildNpcs(); } });
+      }
+
+      // The dialogue for the current turn, read fresh from state each time so a
+      // reload or a lost reply lands back on the right question.
+      function prompt() {
+        const s = session();
+        if (!s) return;
+        if (s.done) { finish(); return; }
+        goOnRecord();
+        const roles = depositionRoles(s), f = file(), rules = rulesOf(s);
+        const leave = { label: 'Leave the table', fn: quit };
+        if (s.mode === 'defend') {
+          const q = currentQuestion(s);
+          say(sceneFor([{ who: 'examiner', text: q.q }]));
+          showDialogue({
+            name: `${roles.counsel.name} · question ${s.turn + 1} of ${f.defend.turns.length} · ${rules.short}`,
+            text: q.q,
+            choices: [
+              ...objectionKeys(s).map((key) => ({ label: OBJECTIONS[key].label, fn: () => step({ type: 'deposition_answer', choice: key }, { skip: 1 }) })),
+              { label: 'No objection — let the witness answer', fn: () => step({ type: 'deposition_answer', choice: 'none' }, { skip: 1 }) },
+              leave,
+            ],
+          });
+          return;
+        }
+        if (s.pending) {
+          const flaw = s.pending.flaw;
+          const cite = OBJECTIONS[flaw].kind === 'privilege' ? rules.instruct : rules.form;
+          showDialogue({
+            name: `${roles.counsel.name} objects: ${OBJECTIONS[flaw].short}`,
+            text: `${OBJECTIONS[flaw].note} ${cite}`,
+            choices: [
+              { label: 'Withdraw and rephrase', fn: () => step({ type: 'deposition_resolve', how: 'withdraw' }) },
+              { label: flaw === 'privilege' ? 'Insist on an answer' : 'Proceed — the witness may answer', fn: () => step({ type: 'deposition_resolve', how: 'proceed' }) },
+              leave,
+            ],
+          });
+          return;
+        }
+        const q = currentQuestion(s);
+        showDialogue({
+          name: `Topic ${s.turn + 1} of ${f.take.topics.length}: ${q.topic} · ${rules.short}`,
+          text: `Choose the question you put to ${roles.witness.name}.`,
+          choices: [...q.options.map((option) => ({ label: option.text, fn: () => step({ type: 'deposition_ask', option: option.index }) })), leave],
+        });
+      }
+
+      function finish() {
+        const s = session();
+        if (!s) return;
+        offRecord();
+        const text = summaryText(s, s.summary || { verdict: 'Off the record.', lines: [tallyLine(s)] }, totals);
+        showDialogue({
+          name: 'Off the record',
+          text,
+          choices: [
+            { label: 'Close the file', fn: () => quit() },
+            { label: 'Read the transcript', fn: () => openTranscript(log, finish) },
+          ],
+        });
+      }
+
+      function quit() {
+        hideDialogue();
+        for (const t of timers) clearTimeout(t);
+        timers.clear();
+        clearScene?.();
+        offRecord();
+        return act({ type: 'deposition_quit' }).catch(() => {}).finally(() => buildNpcs());
+      }
+
+      function begin(mode) {
+        hideDialogue();
+        log = []; totals = { gold: 0, ethics: 0 };
+        const jurisdiction = getRules();
+        return act({ type: 'deposition_start', file: 'demo', mode, jurisdiction }).then((envelope) => {
+          const f = file(), side = f[mode], roles = depositionRoles(session()), rules = rulesOf(session());
+          log.push({ who: 'note', text: `${side.side} Taken under the ${rules.label}.` });
+          buildNpcs();
+          goOnRecord();
+          const opener = mode === 'defend'
+            ? `${roles.counsel.name}, for the plaintiff. We are on the record. ${roles.witness.name}, you understand you are under oath?`
+            : `${roles.counsel.name}, for the plaintiff, defending. Your witness, counsel.`;
+          const lines = sceneFor([{ who: roles.counselWho, text: opener }, ...(mode === 'defend' ? [{ who: 'witness', text: 'I do.' }] : [])]);
+          const wait = say(lines) ?? sceneDuration(lines);
+          if (!envelope.result.paid) later(() => sfx('click'), 10);
+          later(prompt, wait + 200);
+        }).catch(() => {});
+      }
+
+      // From the table or from either NPC: resume a live run, or offer to start one.
+      function open({ npc = null } = {}) {
+        if (live()) { prompt(); return; }
+        const s = getState(), f = depositionFile('demo'), today = dayKey(now());
+        const defendDone = s.depositionPaid?.['demo:defend'] === today, takeDone = s.depositionPaid?.['demo:take'] === today;
+        const roles = depositionRoles(null), rules = depositionRules(getRules());
+        const other = DEPOSITION_RULES[rules.id === 'federal' ? 'california' : 'federal'];
+        const intro = npc
+          ? (npc.id === 'depo_counsel' ? `${roles.counsel.name}, for the plaintiff. Shall we go on the record?` : 'Ready when you are, counselor.')
+          : `${introText(f, { defendDone, takeDone })} Rules: ${rules.label}.`;
+        showDialogue({
+          name: npc ? (typeof npc.name === 'function' ? npc.name() : npc.name) : 'Conference Room — Deposition Practice',
+          text: intro,
+          choices: npc
+            ? [{ label: 'Start a deposition', fn: () => open() }, { label: 'Not now' }]
+            : [
+              { label: `Defend the witness (object to bad questions)${defendDone ? ' · practice' : ''}`, fn: () => begin('defend') },
+              { label: `Take the deposition (ask the questions)${takeDone ? ' · practice' : ''}`, fn: () => begin('take') },
+              { label: `Switch to the ${other.label}`, fn: () => { setRules(other.id); open(); } },
+              { label: 'Not now' },
+            ],
+        });
+      }
+
+      return { open, resume: prompt, cancel, quit, transcript: () => openTranscript(log, () => {}), get log() { return log; }, active: live, WHO };
+    }
+    Object.assign(exports, { WHO, createDepositionScene });
+  },
+  "js/deposition-scene.js": (exports, require) => {
+    // Deposition scene helpers: how a transcript becomes speech bubbles over the
+    // people at the conference table, and the short lines the dialogue box shows
+    // between turns. Pure, so the timing and wording can be tested in Node.
+
+    const { DEPO_NPC_FOR_WHO } = require("js/deposition.js");
+    const { DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE } = require("js/data/work.js");
+
+    const SPEECH_MAX_CHARS = 100; // what one bubble (170 px, three rows) holds
+
+    // Split a line into bubble-sized pieces at sentence ends, then clauses, then words.
+    function splitSpeech(text, max = SPEECH_MAX_CHARS) {
+      const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+      if (!clean) return [];
+      if (clean.length <= max) return [clean];
+      const pieces = [];
+      let rest = clean;
+      while (rest.length > max) {
+        const window = rest.slice(0, max + 1);
+        let cut = -1;
+        for (const re of [/[.!?…]["”’)]?\s/g, /[;:,—]\s/g, /\s/g]) {
+          let m; let last = -1;
+          while ((m = re.exec(window))) last = m.index + m[0].length;
+          if (last > max * 0.35) { cut = last; break; }
+        }
+        if (cut < 0) cut = max;
+        pieces.push(rest.slice(0, cut).trim());
+        rest = rest.slice(cut).trim();
+      }
+      if (rest) pieces.push(rest);
+      return pieces;
     }
 
-    function mountDeposition(body, { session: initial, onClose, onSound = () => {} }) {
-      let session = initial;
-      let alive = true, typing = null;
-      const file = depositionFile(session.id);
-      const who = session.mode === 'defend' ? file.defend : file.take;
-      body.innerHTML = `
-        <div class="sidebar-banner depo-banner"><span class="sidebar-mode">PRACTICE PREVIEW · NO GOLD, NO ETHICS</span>
-          <h2>${esc(file.caption)}</h2><p>${esc(file.summary)}</p>
-          <details class="depo-file"><summary>The file (${file.file.length} exhibits)</summary><ol>${file.file.map((line) => `<li>${esc(line)}</li>`).join('')}</ol></details>
-          <p class="depo-roles"><strong>Witness:</strong> ${esc(who.witness.name)}, ${esc(who.witness.role)} · <strong>Opposing counsel:</strong> ${esc(session.mode === 'defend' ? who.examiner : who.defender)}</p>
+    // How long a bubble stays up: reading time, bounded.
+    function speechMs(text) {
+      return Math.max(1800, Math.min(5500, 1000 + 32 * String(text ?? '').length));
+    }
+
+    // Transcript entries -> timed bubble lines. Notes are not spoken; `skip`
+    // drops entries already shown (the examiner's question that prompted a turn).
+    function sceneFor(entries, { skip = 0 } = {}) {
+      const lines = [];
+      let at = 0;
+      for (const entry of (entries || []).slice(skip)) {
+        const npc = DEPO_NPC_FOR_WHO[entry.who];
+        if (npc === undefined) continue;
+        for (const text of splitSpeech(entry.text)) {
+          lines.push({ who: entry.who, npc, text, delayMs: at });
+          at += speechMs(text);
+        }
+      }
+      return lines;
+    }
+    function sceneDuration(lines) {
+      return lines.reduce((end, line) => Math.max(end, line.delayMs + speechMs(line.text)), 0);
+    }
+
+    function tallyLine(session) {
+      const t = session.tally;
+      return session.mode === 'defend'
+        ? `${t.correct} caught · ${t.wrong} wrong · ${t.missed} missed · ${t.clean} let through`
+        : `${t.clean} clean · ${t.drawn} objections drawn (${t.withdrawn} withdrawn, ${t.pressed} pressed, ${t.refused} refused)`;
+    }
+
+    // What a step was worth. `result` is the reducer's answer for one turn.
+    function rewardLine(result) {
+      if (result.earned > 0) return `+${result.earned} gold.`;
+      if (result.dmg > 0) return `−${result.dmg} Ethics.`;
+      if (!result.paid) return 'Practice run: no gold, no Ethics.';
+      return 'Nothing gained, nothing lost.';
+    }
+
+    function introText(file, { defendDone = false, takeDone = false } = {}) {
+      const caption = file.caption.replace(/\.$/, '');
+      const rules = `Correct objections when defending and clean questions when taking earn ${DEPOSITION_GOLD_PER_POINT} gold each; a baseless objection or an objectionable question costs ${DEPOSITION_ETHICS_DAMAGE} Ethics.`;
+      const today = defendDone && takeDone ? 'Both sides already counted today; another run is practice.'
+        : defendDone ? 'Defending already counted today; taking still pays.'
+          : takeDone ? 'Taking already counted today; defending still pays.'
+            : 'The first completed run of each side counts each day.';
+      return `${caption}. ${file.summary} ${rules} ${today}`;
+    }
+
+    function summaryText(session, summary, totals = { gold: 0, ethics: 0 }) {
+      const money = session.paid
+        ? `This run earned ${totals.gold} gold and cost ${totals.ethics} Ethics.`
+        : 'A practice run: nothing earned, nothing lost.';
+      return `${summary.verdict} ${summary.lines.join(' ')} ${money}`;
+    }
+    Object.assign(exports, { SPEECH_MAX_CHARS, splitSpeech, speechMs, sceneFor, sceneDuration, tallyLine, rewardLine, introText, summaryText });
+  },
+  "js/ui/opsconsole.js": (exports, require) => {
+    // The Data Center's operations console. Streams LawScape's own source, module
+    // by module, onto a terminal: a typewriter down the code pane, a side column
+    // of live numbers, and a link to the same file on GitHub.
+
+    const { splitBundle, orderModules, tokenizeLine, moduleStats, githubUrl, MODULE_NOTES, BUNDLE_PATH, GITHUB_REPO } = require("js/ops-console.js");
+
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const html = (line) => tokenizeLine(line).map(({ t, s }) => (t === 'txt' ? esc(s) : `<i class="ops-${t}">${esc(s)}</i>`)).join('');
+
+    function mountOpsConsole(body, { fetchText = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.text(); }), uptimeSince = Date.now() } = {}) {
+      body.innerHTML = `<div class="ops-shell">
+        <div class="ops-top"><span class="ops-dot"></span><span id="ops-title">JURIS DATA CENTER · OPERATIONS CONSOLE</span><span id="ops-clock" class="ops-dim"></span></div>
+        <div class="ops-main">
+          <div class="ops-code" id="ops-code" tabindex="0" aria-live="off"><div class="ops-boot">Reading <b>${esc(BUNDLE_PATH)}</b>…</div></div>
+          <aside class="ops-side">
+            <h4>Module</h4><p id="ops-module" class="ops-path">—</p><p id="ops-note" class="ops-dim"></p>
+            <h4>Numbers</h4><dl id="ops-stats"></dl>
+            <h4>Stream</h4><p class="ops-dim">← → change module · Space pauses · the code you see is the code running this room.</p>
+            <p class="ops-links"><a id="ops-github" href="${GITHUB_REPO}" target="_blank" rel="noopener noreferrer">Open this file on GitHub ↗</a><a href="${GITHUB_REPO}" target="_blank" rel="noopener noreferrer">${esc(GITHUB_REPO.replace('https://', ''))} ↗</a></p>
+          </aside>
         </div>
-        <section class="depo-court" aria-live="polite">
-          <div class="holmes-transcript depo-transcript" id="depo-transcript"></div>
-          <div class="depo-prompt" id="depo-prompt"></div>
-          <div class="sidebar-compose-actions depo-actions" id="depo-actions"></div>
-          <p class="holmes-disclaimer">A scripted exercise with one fictional file. Nothing here is legal advice, and no AI is connected: opposing counsel and the witness follow a script. Live opponents, more files and scoring are roadmap work.</p>
-        </section>`;
-      const transcript = body.querySelector('#depo-transcript');
-      const prompt = body.querySelector('#depo-prompt');
-      const actions = body.querySelector('#depo-actions');
-      let shown = 0;
+        <div class="ops-bottom"><span id="ops-status">booting</span><span id="ops-progress" class="ops-dim"></span></div>
+      </div>`;
+      const $ = (id) => body.querySelector(`#${id}`);
+      const code = $('ops-code');
+      let modules = [], index = 0, line = 0, paused = false, raf = 0, timer = 0, alive = true, hold = 0;
 
-      function bubble(entry) {
-        const el = document.createElement('blockquote');
-        el.className = `depo-${entry.who}`;
-        el.innerHTML = `<span>${esc(WHO[entry.who])}</span><p></p>`;
-        transcript.appendChild(el);
-        return el.querySelector('p');
+      function setModule(i) {
+        index = (i + modules.length) % modules.length; line = 0; hold = 0;
+        const module = modules[index];
+        code.innerHTML = '';
+        $('ops-module').textContent = module.path;
+        $('ops-note').textContent = MODULE_NOTES[module.path] || 'one of the modules in this build';
+        const stats = moduleStats(module);
+        $('ops-stats').innerHTML = Object.entries({ lines: stats.lines, bytes: stats.bytes.toLocaleString(), 'functions': stats.functions, comments: stats.comments, exports: stats.exports }).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+        $('ops-github').href = githubUrl(module.path);
+        $('ops-status').textContent = `streaming ${index + 1}/${modules.length}`;
       }
-
-      // Reveal the new transcript entries one after another; witness and counsel
-      // lines type themselves out, notes appear whole. Clicking skips to the end.
-      function reveal(done) {
-        const queue = session.transcript.slice(shown);
-        shown = session.transcript.length;
-        actions.innerHTML = '';
-        const step = () => {
-          if (!alive) return;
-          const entry = queue.shift();
-          if (!entry) { typing = null; done(); return; }
-          const p = bubble(entry);
-          transcript.scrollTop = transcript.scrollHeight;
-          if (entry.who === 'note' || entry.who === 'you') { p.textContent = entry.text; step(); return; }
-          let i = 0;
-          p.classList.add('depo-typing');
-          const finish = () => { clearInterval(typing); p.textContent = entry.text; p.classList.remove('depo-typing'); step(); };
-          typing = setInterval(() => {
-            i += 1; p.textContent = entry.text.slice(0, i); transcript.scrollTop = transcript.scrollHeight;
-            if (i >= entry.text.length) finish();
-          }, TYPE_MS);
-          transcript.onclick = () => { if (typing) finish(); };
-        };
-        step();
-      }
-
-      function button(label, fn, title = '') {
-        const el = document.createElement('button');
-        el.type = 'button'; el.textContent = label; if (title) el.title = title;
-        el.onclick = fn;
-        actions.appendChild(el);
-        return el;
-      }
-
-      function render() {
+      function tick() {
         if (!alive) return;
-        actions.innerHTML = '';
-        if (session.done) {
-          const { lines, verdict } = depositionSummary(session);
-          prompt.innerHTML = `<h3>Off the record.</h3><p class="depo-verdict">${esc(verdict)}</p><ul>${lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`;
-          button('Close the file', () => onClose());
+        raf = requestAnimationFrame(tick);
+        if (paused || !modules.length) return;
+        const module = modules[index];
+        if (line >= module.lines.length) {
+          if (++hold > 150) setModule(index + 1); // linger ~2.5 s at the end of a file
           return;
         }
-        const question = currentQuestion(session);
-        if (session.mode === 'defend') {
-          prompt.innerHTML = `<h3>Question ${session.turn + 1} of ${file.defend.turns.length}</h3><blockquote class="depo-live"><span>${esc(who.examiner)}</span><p>${esc(question.q)}</p></blockquote><p class="depo-hint">Object now, briefly, or let the witness answer.</p>`;
-          for (const key of OBJECTION_KEYS) button(OBJECTIONS[key].label, () => play(defendTurn(session, key)), OBJECTIONS[key].note);
-          const none = button('No objection — let the witness answer', () => play(defendTurn(session, 'none')));
-          none.classList.add('depo-none');
-          return;
+        const burst = 2 + Math.floor(Math.random() * 3);
+        const frag = document.createDocumentFragment();
+        for (let k = 0; k < burst && line < module.lines.length; k++, line++) {
+          const row = document.createElement('div');
+          row.className = 'ops-line';
+          row.innerHTML = `<span class="ops-n">${line + 1}</span>${html(module.lines[line]) || ' '}`;
+          frag.appendChild(row);
         }
-        if (session.pending) {
-          prompt.innerHTML = `<h3>${esc(who.defender)} objects: ${esc(OBJECTIONS[session.pending.flaw].short)}</h3><p class="depo-hint">${esc(OBJECTIONS[session.pending.flaw].note)}</p>`;
-          button('Withdraw and rephrase', () => play(resolveObjection(session, 'withdraw')));
-          button(session.pending.flaw === 'privilege' ? 'Insist on an answer' : 'Proceed — the witness may answer', () => play(resolveObjection(session, 'proceed')));
-          return;
-        }
-        prompt.innerHTML = `<h3>Topic ${session.turn + 1} of ${file.take.topics.length}: ${esc(question.topic)}</h3><p class="depo-hint">Choose the question you put to the witness.</p>`;
-        for (const option of question.options) button(option.text, () => play(takeTurn(session, option.index)));
+        code.appendChild(frag);
+        while (code.childElementCount > 400) code.removeChild(code.firstChild);
+        code.scrollTop = code.scrollHeight;
+        $('ops-progress').textContent = `${Math.min(line, module.lines.length)} / ${module.lines.length} lines`;
       }
-
-      function play(outcome) {
-        session = outcome.session;
-        if (outcome.objection || outcome.result === 'correct' || outcome.result === 'wrong') onSound('gavel');
-        prompt.innerHTML = '';
-        reveal(render);
+      function onKey(event) {
+        if (event.key === 'ArrowRight') { setModule(index + 1); event.preventDefault(); }
+        else if (event.key === 'ArrowLeft') { setModule(index - 1); event.preventDefault(); }
+        else if (event.key === ' ') { paused = !paused; $('ops-status').textContent = paused ? 'paused' : `streaming ${index + 1}/${modules.length}`; event.preventDefault(); }
       }
+      document.addEventListener('keydown', onKey, true);
+      code.addEventListener('click', () => { paused = !paused; $('ops-status').textContent = paused ? 'paused' : `streaming ${index + 1}/${modules.length}`; });
+      timer = setInterval(() => {
+        const up = Math.floor((Date.now() - uptimeSince) / 1000);
+        $('ops-clock').textContent = `up ${String(Math.floor(up / 3600)).padStart(2, '0')}:${String(Math.floor(up / 60) % 60).padStart(2, '0')}:${String(up % 60).padStart(2, '0')} · ${new Date().toISOString().slice(11, 19)}Z`;
+      }, 1000);
 
-      reveal(render);
-      return { close() { alive = false; clearInterval(typing); }, get session() { return session; } };
-    }
-    Object.assign(exports, { mountDeposition });
-  },
-  "js/data/deposition.js": (exports, require) => {
-    // Deposition practice: one fictional file and the scripted questions for it.
-    // Everything here is synthetic. The rules that play the file live in
-    // js/deposition.js; the panel that shows it lives in js/ui/deposition.js.
-    //
-    // Two modes share the file:
-    //   defend — opposing counsel examines your witness; you object or let it pass.
-    //   take   — you examine the other side's witness; opposing counsel objects to
-    //            questions with a flaw and you withdraw or press on.
-    //
-    // Depositions have no judge in the room, so an "objection" is a short statement
-    // for the record (FRCP 30(c)(2)): it preserves the point, the witness still
-    // answers, and only privilege justifies an instruction not to answer.
+      fetchText(BUNDLE_PATH).then((text) => {
+        if (!alive) return;
+        modules = orderModules(splitBundle(text));
+        if (!modules.length) throw new Error('empty bundle');
+        setModule(0);
+        raf = requestAnimationFrame(tick);
+      }).catch((err) => {
+        code.innerHTML = `<div class="ops-boot">The console cannot read its own source right now (${esc(err.message || err)}). The code is on GitHub: <a href="${GITHUB_REPO}" target="_blank" rel="noopener noreferrer">${esc(GITHUB_REPO)}</a></div>`;
+        $('ops-status').textContent = 'offline';
+      });
 
-    const OBJECTIONS = {
-      form: {
-        label: 'Objection — form',
-        short: 'Form',
-        note: 'Vague, compound, argumentative, or assumes facts not in evidence. Form objections must be made at the deposition or they are waived.',
-      },
-      speculation: {
-        label: 'Objection — calls for speculation',
-        short: 'Speculation',
-        note: 'The witness is asked to guess at something outside their personal knowledge; the question lacks foundation.',
-      },
-      mischaracterizes: {
-        label: 'Objection — mischaracterizes the testimony',
-        short: 'Mischaracterizes',
-        note: 'The question misstates what the witness said earlier. Say so briefly and let the record speak.',
-      },
-      privilege: {
-        label: 'Objection — privilege',
-        short: 'Privilege',
-        note: 'A communication with counsel for legal advice. The one ground on which you may instruct the witness not to answer.',
-      },
-    };
-    const OBJECTION_KEYS = Object.keys(OBJECTIONS);
-
-    const DEPOSITIONS = {
-      demo: {
-        id: 'demo',
-        caption: 'Penrose v. Juris Stationers, Ltd.',
-        court: 'State of Juris District Court · fictional',
-        summary: 'A trial lawyer ordered forty custom binders for a trial. They arrived three days late and a day after the trial began. The lawyer sues for the cost of a rush replacement set; the stationer points to a clause capping damages at the price paid.',
-        file: [
-          'Exhibit 1 — Order form, March 3: forty tabbed trial binders, "deliver by March 14", price 320 gold.',
-          'Exhibit 2 — Email from Juris Stationers, March 12, 9:14 a.m.: "The bindery is running two days behind."',
-          'Exhibit 3 — Delivery slip: binders signed for on March 17. Penrose’s trial began March 16.',
-          'Exhibit 4 — Capital Copies invoice, March 15: same-day binder set, 1,480 gold.',
-          'Exhibit 5 — Terms of sale, clause 9: liability for late delivery is limited to the price paid.',
-        ],
-        defend: {
-          side: 'You defend Juris Stationers. Opposing counsel, Avery Quill, examines your witness.',
-          witness: { name: 'Dana Okafor', role: 'Operations Manager, Juris Stationers' },
-          examiner: 'Avery Quill, counsel for Penrose',
-          turns: [
-            { q: 'Please state your name and your position at Juris Stationers.', flaw: null,
-              answer: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.',
-              why: 'A plain background question. Nothing to object to.' },
-            { q: 'You knew on March 12 that the order would be late, didn’t you?', flaw: null,
-              answer: 'On March 12 I knew the bindery was behind. I sent the email that morning.',
-              why: 'Leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
-            { q: 'Why did your bindery fall behind, and who decided not to tell Mr. Penrose until March 12, and was that your decision?', flaw: 'form',
-              answer: 'A laminator failed on the ninth, I think, and then the part, and I suppose it was my call to wait, or partly.',
-              rephrase: 'Let me take those one at a time. Why did the bindery fall behind?',
-              rephrasedAnswer: 'A laminator failed on March 9. The replacement part arrived on the 11th.',
-              why: 'Three questions in one. A compound question is a form objection, and form objections are waived unless made at the deposition.' },
-            { q: 'What did Mr. Penrose’s paralegal tell you about how the trial was going?', flaw: null,
-              answer: 'She said the judge had moved the start date up. We did not know that when we took the order.',
-              why: 'Hearsay goes to admissibility at trial and is preserved under Rule 32(d)(3)(A). The witness answers now; you argue it later.' },
-            { q: 'Isn’t it true that your company always delivers late?', flaw: 'form',
-              answer: 'No. I mean, not always. Sometimes things slip.',
-              rephrase: 'How many deadlines did Juris Stationers miss last year?',
-              rephrasedAnswer: 'Three, out of about four hundred orders.',
-              why: '“Always” is argumentative and assumes facts not in evidence: a form objection, stated briefly.' },
-            { q: 'After the complaint was served, what did you tell your company’s lawyer about the delay?', flaw: 'privilege',
-              answer: 'I told our lawyer that the laminator log would show—',
-              rephrase: 'Without telling me what you discussed with counsel: did you keep a laminator maintenance log?',
-              rephrasedAnswer: 'Yes. It is kept on the bindery floor and I update it weekly.',
-              why: 'A communication with counsel for legal advice is privileged. This is the one ground on which you instruct the witness not to answer.' },
-            { q: 'How do you think the two-day delay affected Mr. Penrose’s trial?', flaw: 'speculation',
-              answer: 'I imagine it was stressful. I don’t really know how trials work.',
-              rephrase: 'Did anyone from Mr. Penrose’s office tell you how the binders were used at trial?',
-              rephrasedAnswer: 'No. The next thing I heard from them was the complaint.',
-              why: 'The witness has no personal knowledge of the trial. The question calls for speculation and lacks foundation.' },
-            { q: 'Earlier you testified that you knew on March 9 the order would be late. Why didn’t you call him that day?', flaw: 'mischaracterizes',
-              answer: 'I did not think it was late yet on the ninth. I don’t remember saying that.',
-              rephrase: 'When did you first believe the March 14 date was at risk?',
-              rephrasedAnswer: 'March 11, when the part had not arrived. I wrote the email the next morning.',
-              why: 'The witness said she knew on March 12 that the bindery was behind. The question misstates prior testimony; say so for the record.' },
-          ],
-        },
-        take: {
-          side: 'You represent Juris Stationers and take the deposition of the plaintiff. Opposing counsel, Avery Quill, defends.',
-          witness: { name: 'Morgan Penrose', role: 'Plaintiff · trial attorney' },
-          defender: 'Avery Quill, counsel for Penrose',
-          topics: [
-            { topic: 'Background', options: [
-              { text: 'Please state your name and what you do.', flaw: null, answer: 'Morgan Penrose. I try civil cases, mostly contract disputes.' },
-              { text: 'You are a lawyer who cuts corners, aren’t you?', flaw: 'form', why: 'Argumentative. The question picks a fight instead of asking for a fact.', answer: 'No.' },
-              { text: 'Where do you work, how long have you worked there, and who do you report to?', flaw: 'form', why: 'Compound. Ask one question at a time so the answer is usable.', answer: 'Penrose & Co., nine years, nobody.' },
-            ] },
-            { topic: 'The order', options: [
-              { text: 'What did you order from Juris Stationers on March 3?', flaw: null, answer: 'Forty tabbed trial binders with my exhibit list, to be delivered by March 14.' },
-              { text: 'You never told anyone at Juris Stationers when the trial started, did you?', flaw: null, answer: 'The form says “trial binders”. I did not give a trial date, no.' },
-              { text: 'Why would any reasonable person leave the order until March 3?', flaw: 'form', why: 'Argumentative and assumes facts. Ask when and why the order was placed.', answer: 'I had the exhibit list on March 2.' },
-            ] },
-            { topic: 'The delay', options: [
-              { text: 'When did you first learn the order would be late?', flaw: null, answer: 'March 12, from the email. Exhibit 2.' },
-              { text: 'What was the bindery manager thinking when she sent that email?', flaw: 'speculation', why: 'The witness cannot know another person’s thoughts. Ask what the email said and what the witness did.', answer: 'I have no idea.' },
-              { text: 'Earlier you said you learned of the delay on March 9. What did you do that day?', flaw: 'mischaracterizes', why: 'The witness said March 12. Misstating testimony invites a correction and clouds the record.', answer: 'I did not say the ninth.' },
-            ] },
-            { topic: 'Damages', options: [
-              { text: 'Walk me through Exhibit 4, the Capital Copies invoice.', flaw: null, answer: 'I paid 1,480 gold on March 15 for a same-day set of binders, so I would have something on the first morning of trial.' },
-              { text: 'What did your own lawyer advise you about clause 9, the damages cap?', flaw: 'privilege', why: 'Advice from the witness’s lawyer is privileged. Counsel will instruct the witness not to answer; ask what the witness understood the clause to mean when signing.', answer: null },
-              { text: 'How much would a jury award you for this?', flaw: 'speculation', why: 'Calls for speculation. Ask what the witness paid and why.', answer: 'Whatever is fair.' },
-            ] },
-            { topic: 'Mitigation', options: [
-              { text: 'What did you do between the March 12 email and the first day of trial?', flaw: null, answer: 'I called Juris Stationers twice on the 12th and 13th, then placed the rush order on the 14th.' },
-              { text: 'Did you call Juris Stationers, and did you call a competitor, and which came first?', flaw: 'form', why: 'Compound. Separate the calls and the order.', answer: 'Yes, yes, the stationer.' },
-              { text: 'You chose the most expensive copier in town out of spite, didn’t you?', flaw: 'form', why: 'Argumentative. Ask which vendors the witness considered and why.', answer: 'They were the only shop that could do it the same day.' },
-            ] },
-          ],
-        },
-      },
-    };
-    Object.assign(exports, { OBJECTIONS, OBJECTION_KEYS, DEPOSITIONS });
-  },
-  "js/deposition.js": (exports, require) => {
-    // Deposition practice rules. Pure functions over a small session object so the
-    // flow can be tested in Node; the panel in js/ui/deposition.js only renders.
-    //
-    // A session: { id, mode, turn, transcript, tally, used, pending, done }
-    //   transcript entries: { who: 'examiner' | 'you' | 'witness' | 'defender' | 'note', text }
-    //   tally (defend): correct, wrong, missed, clean
-    //   tally (take):   clean, drawn, withdrawn, pressed, refused
-
-    const { DEPOSITIONS, OBJECTIONS, OBJECTION_KEYS } = require("js/data/deposition.js");
-
-    const DEPOSITION_MODES = ['defend', 'take'];
-
-    function depositionFile(id = 'demo') {
-      const file = DEPOSITIONS[id];
-      if (!file) throw new Error(`Unknown deposition file: ${id}`);
-      return file;
-    }
-
-    function startDeposition(id = 'demo', mode = 'defend') {
-      const file = depositionFile(id);
-      if (!DEPOSITION_MODES.includes(mode)) throw new Error(`Unknown deposition mode: ${mode}`);
-      const intro = mode === 'defend' ? file.defend : file.take;
       return {
-        id, mode, turn: 0, used: [], pending: null, done: false,
-        transcript: [{ who: 'note', text: intro.side }],
-        tally: mode === 'defend'
-          ? { correct: 0, wrong: 0, missed: 0, clean: 0 }
-          : { clean: 0, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 },
+        stop() { alive = false; cancelAnimationFrame(raf); clearInterval(timer); document.removeEventListener('keydown', onKey, true); },
+        next: () => setModule(index + 1),
+        get module() { return modules[index]?.path || null; },
       };
     }
+    Object.assign(exports, { mountOpsConsole });
+  },
+  "js/ops-console.js": (exports, require) => {
+    // The Data Center's operations console shows the code that runs LawScape.
+    // Pure helpers: split the served bundle back into its modules, colour a line
+    // of source, and point at the same file on GitHub. The view (js/ui/opsconsole.js)
+    // does the streaming.
 
-    // The question on the floor. Defend: the examiner's next question. Take: the
-    // current topic with the options not yet tried.
-    function currentQuestion(session) {
-      const file = depositionFile(session.id);
-      if (session.done) return null;
-      if (session.mode === 'defend') return file.defend.turns[session.turn] || null;
-      const topic = file.take.topics[session.turn];
-      if (!topic) return null;
-      return { topic: topic.topic, options: topic.options.map((option, index) => ({ ...option, index })).filter((option) => !session.used.includes(option.index)) };
+    const GITHUB_REPO = 'https://github.com/joelakaufmann-lgtm/lawscape';
+    const BUNDLE_PATH = 'js/lawscape.bundle.js';
+
+    function githubUrl(path = '') {
+      return path ? `${GITHUB_REPO}/blob/main/${path}` : GITHUB_REPO;
     }
 
-    // Defend mode. `choice` is an objection key or 'none'.
-    function defendTurn(session, choice) {
-      if (session.mode !== 'defend' || session.done) throw new Error('No question to answer.');
-      const file = depositionFile(session.id);
-      const turn = file.defend.turns[session.turn];
-      if (!turn) throw new Error('The deposition is over.');
-      if (choice !== 'none' && !OBJECTION_KEYS.includes(choice)) throw new Error(`Unknown objection: ${choice}`);
-      const entries = [{ who: 'examiner', text: turn.q }];
-      let result;
-      if (choice === 'none') {
-        result = turn.flaw ? 'missed' : 'clean';
-        entries.push({ who: 'witness', text: turn.answer });
-        if (turn.flaw) entries.push({ who: 'note', text: `Missed: ${OBJECTIONS[turn.flaw].label}. ${turn.why}` });
-      } else {
-        entries.push({ who: 'you', text: OBJECTIONS[choice].label + '.' });
-        if (turn.flaw === choice) {
-          result = 'correct';
-          if (choice === 'privilege') {
-            entries.push({ who: 'you', text: 'I instruct the witness not to answer.' });
-            entries.push({ who: 'examiner', text: turn.rephrase });
-          } else {
-            entries.push({ who: 'examiner', text: `I’ll rephrase. ${turn.rephrase}` });
-          }
-          entries.push({ who: 'witness', text: turn.rephrasedAnswer });
-          entries.push({ who: 'note', text: `Good objection. ${turn.why}` });
-        } else {
-          result = 'wrong';
-          entries.push({ who: 'examiner', text: 'Noted for the record. The witness may answer.' });
-          entries.push({ who: 'witness', text: turn.answer });
-          const better = turn.flaw ? `The better ground was ${OBJECTIONS[turn.flaw].short.toLowerCase()}. ` : 'There was nothing to object to. ';
-          entries.push({ who: 'note', text: `${better}${turn.why}` });
+    // The bundle (scripts/build.mjs) wraps every module as
+    //   "js/foo.js": (exports, require) => {
+    //     ...source, indented four spaces...
+    //   },
+    // so the original files can be read back out of it.
+    const MODULE_HEAD = /^  "(js\/[^"]+)": \(exports, require\) => \{$/;
+    function splitBundle(text) {
+      const out = [];
+      let current = null;
+      for (const raw of String(text).split('\n')) {
+        const head = MODULE_HEAD.exec(raw);
+        if (head) { current = { path: head[1], lines: [] }; out.push(current); continue; }
+        if (!current) continue;
+        if (raw === '  },' || raw === '  }') { current = null; continue; }
+        current.lines.push(raw.startsWith('    ') ? raw.slice(4) : raw);
+      }
+      for (const module of out) {
+        while (module.lines.length && /^\s*(Object\.assign\(exports, \{.*\}\);)?\s*$/.test(module.lines[module.lines.length - 1])) module.lines.pop();
+        module.source = module.lines.join('\n');
+      }
+      return out;
+    }
+
+    // A short description for the modules worth lingering on; others get their path.
+    const MODULE_NOTES = {
+      'js/main.js': 'the game loop: walking, doors, every interaction',
+      'js/economy.js': 'gold, Ethics and the rules that move them',
+      'js/actions.js': 'the one list of actions a character can take',
+      'js/state.js': 'the character save and how old saves are repaired',
+      'js/deposition.js': 'the deposition: questions, objections, the tally',
+      'js/deposition-scene.js': 'how a transcript becomes speech bubbles',
+      'js/paperstack.js': 'Paper Stack, replayed to verify every score',
+      'js/arcade.js': 'Briefcase Dash',
+      'js/engine/renderer.js': 'the isometric painter',
+      'js/engine/pathfind.js': 'A* over the tiles',
+      'js/world/zones.js': 'every room and street, tile by tile',
+      'js/world/props.js': 'the furniture, drawn with nothing but canvas calls',
+      'js/world/buildings.js': 'the facades along Juris Avenue',
+      'js/entities/actor.js': 'the figures: suits, hair, walking',
+      'js/entities/vehicles.js': 'the driverless traffic',
+      'js/audio/music.js': 'the synthesized score and the hum of this room',
+      'js/online/protocol.js': 'what the firm room will and will not accept',
+      'js/online/room.js': 'the client half of the shared room',
+      'js/data/datacenter.js': 'the words on the plaques around you',
+    };
+
+    // Modules shown first and longest; the rest follow in bundle order.
+    const FEATURED = ['js/main.js', 'js/world/zones.js', 'js/economy.js', 'js/deposition.js', 'js/engine/renderer.js', 'js/paperstack.js', 'js/world/props.js', 'js/online/protocol.js', 'js/audio/music.js'];
+    function orderModules(modules) {
+      const byPath = new Map(modules.map((module) => [module.path, module]));
+      const first = FEATURED.map((path) => byPath.get(path)).filter(Boolean);
+      const rest = modules.filter((module) => !FEATURED.includes(module.path));
+      return [...first, ...rest];
+    }
+
+    // Tokens for one line: comments, strings, template literals, numbers,
+    // keywords, calls, punctuation. Good enough to colour JavaScript at a glance.
+    const KEYWORDS = new Set(['const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'of', 'in', 'while', 'do', 'switch', 'case', 'break', 'continue', 'default', 'new', 'class', 'extends', 'super', 'this', 'import', 'export', 'from', 'as', 'async', 'await', 'try', 'catch', 'finally', 'throw', 'typeof', 'instanceof', 'void', 'delete', 'yield', 'static', 'get', 'set', 'null', 'undefined', 'true', 'false']);
+    function tokenizeLine(line) {
+      const out = [];
+      const push = (t, s) => { if (!s) return; const last = out[out.length - 1]; if (last && last.t === t && t === 'txt') last.s += s; else out.push({ t, s }); };
+      let i = 0; const n = line.length;
+      while (i < n) {
+        const ch = line[i], next = line[i + 1];
+        if (ch === '/' && next === '/') { push('com', line.slice(i)); break; }
+        if (ch === '/' && next === '*') { const end = line.indexOf('*/', i + 2); const stop = end < 0 ? n : end + 2; push('com', line.slice(i, stop)); i = stop; continue; }
+        if (ch === '"' || ch === "'" || ch === '`') {
+          let j = i + 1;
+          while (j < n && line[j] !== ch) { if (line[j] === '\\') j++; j++; }
+          push('str', line.slice(i, Math.min(n, j + 1))); i = j + 1; continue;
         }
+        if (/[0-9]/.test(ch) && !/[A-Za-z_$]/.test(line[i - 1] || '')) {
+          let j = i; while (j < n && /[0-9A-Fa-fxX._]/.test(line[j])) j++;
+          push('num', line.slice(i, j)); i = j; continue;
+        }
+        if (/[A-Za-z_$]/.test(ch)) {
+          let j = i; while (j < n && /[A-Za-z0-9_$]/.test(line[j])) j++;
+          const word = line.slice(i, j);
+          let k = j; while (k < n && line[k] === ' ') k++;
+          push(KEYWORDS.has(word) ? 'kw' : line[k] === '(' ? 'fn' : 'txt', word); i = j; continue;
+        }
+        push('txt', ch); i++;
       }
-      const tally = { ...session.tally, [result]: session.tally[result] + 1 };
-      const nextTurn = session.turn + 1;
-      const next = { ...session, turn: nextTurn, tally, transcript: [...session.transcript, ...entries], done: nextTurn >= file.defend.turns.length };
-      return { session: next, result, entries, why: turn.why };
+      return out;
     }
 
-    // Take mode. Pick one of the current topic's options by its index.
-    function takeTurn(session, optionIndex) {
-      if (session.mode !== 'take' || session.done) throw new Error('No question to ask.');
-      if (session.pending) throw new Error('Answer the objection first.');
-      const file = depositionFile(session.id);
-      const topic = file.take.topics[session.turn];
-      const option = topic?.options[optionIndex];
-      if (!option || session.used.includes(optionIndex)) throw new Error('That question is not available.');
-      const entries = [{ who: 'you', text: option.text }];
-      const used = [...session.used, optionIndex];
-      if (option.flaw) {
-        entries.push({ who: 'defender', text: `${OBJECTIONS[option.flaw].label}.${option.flaw === 'privilege' ? ' I instruct the witness not to answer.' : ''}` });
-        const tally = { ...session.tally, drawn: session.tally.drawn + 1 };
-        const next = { ...session, used, tally, pending: { optionIndex, flaw: option.flaw }, transcript: [...session.transcript, ...entries] };
-        return { session: next, objection: option.flaw, entries, why: option.why };
-      }
-      entries.push({ who: 'witness', text: option.answer });
-      return advanceTopic({ ...session, used, tally: { ...session.tally, clean: session.tally.clean + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+    // Rough health numbers for a module, so the side column has something true to show.
+    function moduleStats(module) {
+      const lines = module.lines || String(module.source || '').split('\n');
+      const text = lines.join('\n');
+      return {
+        lines: lines.length,
+        bytes: new TextEncoder().encode(text).length,
+        functions: (text.match(/\bfunction\b|=>/g) || []).length,
+        comments: lines.filter((line) => /^\s*\/\//.test(line)).length,
+        exports: (text.match(/^export\s/gm) || []).length,
+      };
     }
-
-    // After opposing counsel objects: withdraw the question (and pick another) or
-    // press on. The witness answers a pressed question unless the ground was
-    // privilege, in which case the instruction stands.
-    function resolveObjection(session, action) {
-      if (!session.pending) throw new Error('No objection is pending.');
-      const file = depositionFile(session.id);
-      const topic = file.take.topics[session.turn];
-      const option = topic.options[session.pending.optionIndex];
-      const entries = [];
-      if (action === 'withdraw') {
-        entries.push({ who: 'you', text: 'Withdrawn. Let me rephrase.' });
-        entries.push({ who: 'note', text: option.why });
-        const remaining = topic.options.filter((_, index) => !session.used.includes(index));
-        const next = { ...session, pending: null, tally: { ...session.tally, withdrawn: session.tally.withdrawn + 1 }, transcript: [...session.transcript, ...entries] };
-        if (!remaining.length) return advanceTopic(next, entries, file);
-        return { session: next, entries };
-      }
-      if (action !== 'proceed') throw new Error(`Unknown resolution: ${action}`);
-      if (session.pending.flaw === 'privilege') {
-        entries.push({ who: 'you', text: 'Please answer the question.' });
-        entries.push({ who: 'defender', text: 'The instruction stands. Move on, counsel.' });
-        entries.push({ who: 'note', text: option.why });
-        return advanceTopic({ ...session, pending: null, tally: { ...session.tally, refused: session.tally.refused + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
-      }
-      entries.push({ who: 'you', text: 'The witness may answer.' });
-      entries.push({ who: 'witness', text: option.answer });
-      entries.push({ who: 'note', text: `The answer is on the record, subject to the objection. ${option.why}` });
-      return advanceTopic({ ...session, pending: null, tally: { ...session.tally, pressed: session.tally.pressed + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
-    }
-
-    function advanceTopic(session, entries, file) {
-      const turn = session.turn + 1;
-      return { session: { ...session, turn, used: [], done: turn >= file.take.topics.length }, entries };
-    }
-
-    function depositionSummary(session) {
-      const { tally, mode } = session;
-      const file = depositionFile(session.id);
-      if (mode === 'defend') {
-        const total = file.defend.turns.length;
-        const flawed = file.defend.turns.filter((turn) => turn.flaw).length;
-        const lines = [
-          `${tally.correct} of ${flawed} objectionable questions caught.`,
-          `${tally.missed} missed, ${tally.wrong} objections made without a good ground.`,
-          `${tally.clean} proper questions let through cleanly out of ${total - flawed}.`,
-        ];
-        const verdict = tally.correct === flawed && tally.wrong === 0 ? 'A clean defence of the witness.'
-          : tally.correct >= Math.ceil(flawed / 2) ? 'A fair defence. Watch for the ones that got by.'
-            : 'The record is full of waived objections. Read the notes and try again.';
-        return { lines, verdict };
-      }
-      const total = file.take.topics.length;
-      const lines = [
-        `${tally.clean} of ${total} topics covered with a clean question.`,
-        `${tally.drawn} objections drawn: ${tally.withdrawn} withdrawn, ${tally.pressed} pressed, ${tally.refused} refused on privilege.`,
-      ];
-      const verdict = tally.drawn === 0 ? 'Every question was usable. Opposing counsel never stood up.'
-        : tally.clean === total ? 'You covered the file. Fewer objections next time makes a cleaner transcript.'
-          : 'Some topics never got a usable answer. Ask one plain question at a time.';
-      return { lines, verdict };
-    }
-    Object.assign(exports, { DEPOSITION_MODES, depositionFile, startDeposition, currentQuestion, defendTurn, takeTurn, resolveObjection, depositionSummary });
+    Object.assign(exports, { GITHUB_REPO, BUNDLE_PATH, githubUrl, splitBundle, MODULE_NOTES, FEATURED, orderModules, tokenizeLine, moduleStats });
   },
   "js/data/rules.js": (exports, require) => {
     // Generated from the local Ethics Agents authoring corpus and the verbatim extracts under content/references.

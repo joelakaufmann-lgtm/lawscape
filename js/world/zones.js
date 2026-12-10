@@ -5,6 +5,7 @@
 //
 // Tile chars: 'w' wood  'r' rug  'm'/'M' marble  'p' pavement  'a' asphalt
 //             'c' crosswalk  '.'/',' grass  'd' gravel path  'o' pond
+//             'P' plaza paving  'f' raised floor  't' perforated cold-aisle grate
 //             'x' void (never walkable; so are 'a' and 'o', see tileBlocked)
 // Prop extras: `facing:'n'` (chairs/benches open toward the back wall),
 // `screen:'n'` (desk monitors face the person seated north of the desk),
@@ -13,12 +14,21 @@
 
 import { hasUpgrade, state, persistenceMode, homeHas, homePet } from '../state.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js';
+import { STREET_SIGNS, DC_LABELS, DC_FOOTER } from '../data/datacenter.js';
+import { depositionRoles } from '../deposition.js';
+import { SHANNONS_PLAQUE } from '../data/sidebar.js';
 
 // The online firm has no computer in the main office: attorneys work from
 // the Associates' Floor.
 const onlineFirm = () => persistenceMode() === 'server';
 
 const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+
+// Data center labels: a plaque, or a rack that reads as its own kind of machine.
+const dcPlaque = (x, y, key, type = 'plaque') => ({ type, x, y, short: DC_LABELS[key].short, title: DC_LABELS[key].title, text: DC_LABELS[key].text, footer: DC_FOOTER, panel: true,
+  interact: { label: DC_LABELS[key].title, action: 'read_plaque' } });
+const rack = (x, y, kind, id) => ({ type: 'serverrack', x, y, kind, label: id, title: `${id} · ${DC_LABELS[kind].title}`, text: DC_LABELS[kind].text, footer: DC_FOOTER, panel: true,
+  interact: { label: `${id} — ${DC_LABELS[kind].short}`, action: 'read_plaque' } });
 
 // Tiles nobody can stand on: void, the road (cars only) and open water.
 export function tileBlocked(ch) { return ch === 'x' || ch === 'a' || ch === 'o'; }
@@ -79,7 +89,7 @@ export const ZONES = {
       { x: 13, y: 5, label: 'Linda Firestone’s Office', to: 'linda_office' },
       { x: 13, y: 7, label: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
       { x: 13, y: 9, label: 'Conference Room', to: 'conference_room' },
-      { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 2 } },
+      { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 6 } },
     ],
     npcs: [
       { id: 'secretary', name: 'Liz Loza, Secretary', x: 1, y: 9, seated: true,
@@ -179,9 +189,11 @@ export const ZONES = {
     props: [
       { type: 'tv', x: 4, y: 1 },
       { type: 'conftable', x: 4, y: 4,
-        interact: { label: 'Conference Table — Deposition Practice (preview)', action: 'deposition' } },
+        interact: { label: 'Conference Table — Deposition Practice', action: 'deposition' } },
       { type: 'clientchair', x: 3, y: 4 },
       { type: 'clientchair', x: 7, y: 4 },
+      { type: 'clientchair', x: 4, y: 3 },
+      { type: 'clientchair', x: 6, y: 3 },
       { type: 'clientchair', x: 4, y: 6, facing: 'n' },
       { type: 'clientchair', x: 6, y: 6, facing: 'n' },
       { type: 'plant', x: 1, y: 2 },
@@ -192,10 +204,21 @@ export const ZONES = {
     portals: [
       { x: 5, y: 8, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 9 } },
     ],
-    npcs: [],
+    // The witness and opposing counsel sit on the far side of the table. Who
+    // they are depends on the live deposition (defend or take), so name and
+    // look are resolved when the room is built.
+    npcs: [
+      { id: 'depo_witness', name: () => `${depositionRoles(state.deposition).witness.name}, ${depositionRoles(state.deposition).witness.role}`, x: 4, y: 3, seated: true, facing: 1,
+        look: () => depositionRoles(state.deposition).witness.look, icon: 'dot', talk: 'depo' },
+      { id: 'depo_counsel', name: () => `${depositionRoles(state.deposition).counsel.name}, ${depositionRoles(state.deposition).counsel.role}`, x: 6, y: 3, seated: true, facing: -1,
+        look: () => depositionRoles(state.deposition).counsel.look, icon: 'dot', talk: 'depo' },
+    ],
   },
 
-  // --------------------------------------------------------------- COURTROOM
+  // ------------------------------------------------------------- COURT PLAZA
+  // The forecourt of the Supreme Court: the whole west front with its
+  // forty-four steps, the two seated statues, flagpoles, fountains and the
+  // lawns either side. The avenue door opens here; the steps lead inside.
   // -------------------------------------------------------------- GREAT HALL
   // The Supreme Court's entrance hall: a double row of marble columns, busts
   // of the former Chief Justices along the walls, and the bronze doors into
@@ -225,7 +248,7 @@ export const ZONES = {
     ],
     portals: [
       { x: 4, y: 1, label: 'The Bronze Doors — into the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
-      { x: 4, y: 18, label: 'Leave the Court — to Juris Avenue', to: 'street', dest: { x: 21, y: 2 } },
+      { x: 4, y: 18, label: 'Leave the Court — down the steps to Juris Avenue', to: 'street', dest: { x: 21, y: 2 } },
     ],
     npcs: [],
   },
@@ -295,29 +318,26 @@ export const ZONES = {
     },
     props: [
       { type: 'sidebarback', x: 2, y: 1 },
+      // The brass plaque above the taps that explains the name.
+      { type: 'goldplaque', x: 1, y: 0, short: SHANNONS_PLAQUE.short, title: SHANNONS_PLAQUE.title, subtitle: SHANNONS_PLAQUE.subtitle, text: SHANNONS_PLAQUE.text, footer: SHANNONS_PLAQUE.footer, panel: true,
+        interact: { label: 'Brass Plaque — SHANNON’S', action: 'read_plaque' } },
       { type: 'sidebarcounter', x: 2, y: 3,
         interact: { label: 'B.A.R.T. — Order a Drink', action: 'bartender' } },
       { type: 'barstool', x: 2, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
       { type: 'barstool', x: 4, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
       { type: 'barstool', x: 6, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
-      { type: 'topictable', x: 9, y: 4, label: 'EVIDENCE', topic: 'evidence',
-        interact: { label: 'Evidence Table', action: 'sidebar_chat' } },
-      { type: 'clientchair', x: 12, y: 4 },
-      { type: 'topictable', x: 9, y: 8, label: 'AI & AGENTS', topic: 'agents',
-        interact: { label: 'AI & Agents Table', action: 'sidebar_chat' } },
-      { type: 'clientchair', x: 12, y: 8 },
-      { type: 'topictable', x: 2, y: 8, label: 'WRITING', topic: 'writing',
-        interact: { label: 'Writing Table', action: 'sidebar_chat' } },
-      { type: 'clientchair', x: 5, y: 8 },
       { type: 'scoreboard', x: 10, y: 1,
         interact: { label: 'Billable Hours — High Score Board', action: 'high_scores' } },
       { type: 'plant', x: 1, y: 6 },
       { type: 'plant', x: 12, y: 2 },
       { type: 'floorlamp', x: 1, y: 10 },
-      { type: 'arcade', x: 8, y: 1,
+      // Two cabinets share one pocket of credits; the rugs stay open floor for the room chat.
+      { type: 'arcade', game: 'dash', x: 8, y: 1,
         interact: { label: 'Briefcase Dash — Arcade Cabinet', action: 'arcade' } },
+      { type: 'arcade', game: 'stack', x: 7, y: 1,
+        interact: { label: 'Paper Stack — Arcade Cabinet', action: 'paperstack' } },
     ],
-    portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 29, y: 2 } }],
+    portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 29, y: 6 } }],
     npcs: [
       { id: 'sidebar_host', name: 'B.A.R.T., Robotic Butler & Bartender', x: 5, y: 2,
         look: { robotButler: true },
@@ -356,75 +376,161 @@ export const ZONES = {
     ],
     portals: [
       { x: 17, y: 6, label: 'Main Office', to: 'office', dest: { x: 12, y: 7 } },
-      { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 2 } },
+      { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 6 } },
     ],
     npcs: [],
   },
 
   // ------------------------------------------------------------------ STREET
   // Juris Avenue: buildings along the back row, a wide pavement, a two-lane
-  // road for the driverless traffic, and a small park on the far side reached
-  // by the crosswalk in front of the courthouse.
+  // road for the driverless traffic, and a park on the far side reached by
+  // the crosswalks. The Supreme Court is set back from the building line
+  // behind its own plaza: rows 0–4 hold the whole west front, its forty-four
+  // steps, fountains, flags and plaques, and open straight onto the pavement.
   street: {
     id: 'street',
     name: 'Juris Avenue',
-    w: 44, h: 11,
+    w: 56, h: 20,
     outdoor: true,
-    spawn: { x: 4, y: 2 },
-    crossing: { x0: 21, x1: 22, y0: 4, y1: 5 },
-    traffic: [{ y: 4, dir: 1, speed: 3.4, cars: 3 }, { y: 5, dir: -1, speed: 2.9, cars: 3 }],
+    spawn: { x: 4, y: 6 },
+    crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }],
+    traffic: [{ y: 8, dir: 1, speed: 3.4, cars: 4 }, { y: 9, dir: -1, speed: 2.9, cars: 4 }],
     tile(x, y) {
-      if (y <= 3) return 'p';
-      if (y <= 5) return x === 21 || x === 22 ? 'c' : 'a';
-      if (y === 6) return 'p';
-      if (inRect(x, y, 7, 8, 11, 9)) return 'o';
-      if (y === 10 && x >= 2 && x <= 41) return 'd';
-      if ((x === 21 || x === 22) && y >= 7) return 'd';
-      if (inRect(x, y, 23, 7, 27, 9) || inRect(x, y, 31, 7, 35, 9)) return 'd';
+      if (y <= 4) {                                                   // the Court's plaza; nothing behind the other buildings
+        if (x < 16 || x > 26) return 'x';
+        if ((x === 16 || x === 26) && y >= 2) return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
+        if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
+        return 'P';
+      }
+      if (y <= 7) return 'p';
+      if (y <= 9) return (x === 21 || x === 22 || x === 50 || x === 51) ? 'c' : 'a';
+      if (y === 10) return 'p';
+      if (inRect(x, y, 7, 12, 11, 13)) return 'o';                   // the pond
+      if (inRect(x, y, 45, 15, 50, 18)) return 'o';                  // Holmes Lake
+      if (y === 14 && x >= 2 && x <= 53) return 'd';                 // the main path
+      if (y === 17 && x >= 4 && x <= 41) return 'd';                 // the south path
+      if (y === 19 && x >= 40 && x <= 52) return 'd';                // lakeside promenade
+      if ((x === 21 || x === 22) && y >= 11) return 'd';             // central walk
+      if ((x === 50 || x === 51) && y >= 11 && y <= 13) return 'd';  // down from the second crosswalk
+      if (x === 52 && y >= 11) return 'd';                           // east walk
+      if ((x === 12 || x === 33) && y >= 14 && y <= 17) return 'd';  // connectors between the paths
+      if (inRect(x, y, 23, 11, 27, 13) || inRect(x, y, 31, 11, 35, 13)) return 'd';
       return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
     },
     props: [
-      { type: 'bldg_tower', x: 2, y: 0 },
-      { type: 'bldg_brick2', x: 8, y: 0 },
-      { type: 'bldg_tudor', x: 10, y: 0 },
-      { type: 'bldg_court', x: 16, y: 0 },
-      { type: 'bldg_tavern', x: 27, y: 0 },
-      { type: 'bldg_glass4', x: 32, y: 0 },
-      { type: 'bldg_brick4', x: 36, y: 0 },
-      { type: 'bldg_deco4', x: 40, y: 0 },
-      { type: 'tree', x: 0, y: 2 },
-      { type: 'lamppost', x: 8, y: 3 },
-      { type: 'lamppost', x: 17, y: 3 },
-      { type: 'lamppost', x: 26, y: 3 },
-      { type: 'lamppost', x: 35, y: 3 },
-      { type: 'lamppost', x: 43, y: 3 },
-      { type: 'planter', x: 7, y: 1 },
-      { type: 'planter', x: 15, y: 1 },
+      { type: 'bldg_tower', x: 2, y: 4 },
+      { type: 'bldg_brick2', x: 8, y: 4 },
+      { type: 'bldg_tudor', x: 10, y: 4 },
+      // The Supreme Court, set back behind its plaza.
+      { type: 'bldg_court_plaza', x: 16, y: 0 },
       { type: 'statue', x: 18, y: 1, variant: 'contemplation', title: COURT_PLAQUES.contemplation.title, text: COURT_PLAQUES.contemplation.text,
         interact: { label: COURT_PLAQUES.contemplation.title, action: 'court_plaque' } },
       { type: 'statue', x: 24, y: 1, variant: 'authority', title: COURT_PLAQUES.authority.title, text: COURT_PLAQUES.authority.text,
         interact: { label: COURT_PLAQUES.authority.title, action: 'court_plaque' } },
-      { type: 'flag', x: 17, y: 1, outdoor: true },
-      { type: 'flag', x: 25, y: 1, outdoor: true },
-      { type: 'planter', x: 33, y: 1 },
+      { type: 'flag', x: 17, y: 1, outdoor: true }, { type: 'flag', x: 25, y: 1, outdoor: true },
+      { type: 'planter', x: 16, y: 1 }, { type: 'planter', x: 26, y: 1 },
+      { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
+      { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
+      { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 },
+      { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' },
+      { type: 'plaque', x: 17, y: 4, short: 'THE PLAZA', title: COURT_PLAQUES.plaza.title, text: COURT_PLAQUES.plaza.text, panel: true,
+        interact: { label: COURT_PLAQUES.plaza.title, action: 'court_plaque' } },
+      { type: 'plaque', x: 25, y: 4, short: 'THE LINES', title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
+        interact: { label: 'Where the Public Line Forms', action: 'court_plaque' } },
+      { type: 'bldg_tavern', x: 27, y: 4 },
+      { type: 'bldg_glass4', x: 32, y: 4 },
+      { type: 'bldg_brick4', x: 36, y: 4 },
+      { type: 'bldg_deco4', x: 40, y: 4 },
+      { type: 'tree', x: 0, y: 6 },
+      { type: 'lamppost', x: 8, y: 7 },
+      { type: 'lamppost', x: 15, y: 7 },
+      { type: 'lamppost', x: 27, y: 7 },
+      { type: 'lamppost', x: 35, y: 7 },
+      { type: 'lamppost', x: 43, y: 7 },
+      { type: 'planter', x: 7, y: 5 },
+      { type: 'planter', x: 15, y: 5 },
+      { type: 'planter', x: 33, y: 5 },
       // The park.
-      { type: 'fountain', x: 24, y: 7 },
-      { type: 'gazebo', x: 32, y: 7 },
-      { type: 'bench', x: 17, y: 9 },
-      { type: 'bench', x: 28, y: 9 },
-      { type: 'bench', x: 37, y: 9 },
-      { type: 'lamppost', x: 20, y: 7 },
-      { type: 'lamppost', x: 30, y: 9 },
-      { type: 'lamppost', x: 13, y: 9 },
-      ...[[1, 7], [3, 8], [5, 7], [13, 7], [15, 8], [18, 7], [29, 7], [38, 7], [40, 8], [42, 7], [0, 9], [43, 9], [6, 9], [12, 8]].map(([x, y]) => ({ type: 'tree', x, y })),
+      { type: 'fountain', x: 24, y: 11 },
+      { type: 'gazebo', x: 32, y: 11 },
+      { type: 'bench', x: 17, y: 13 },
+      { type: 'bench', x: 28, y: 13 },
+      { type: 'bench', x: 37, y: 13 },
+      { type: 'lamppost', x: 20, y: 11 },
+      { type: 'lamppost', x: 30, y: 13 },
+      { type: 'lamppost', x: 13, y: 13 },
+      ...[[1, 11], [3, 12], [5, 11], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [6, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
+      // The east end: the data center, the stationer and a glass tower.
+      { type: 'bldg_datacenter', x: 44, y: 4 },
+      { type: 'bldg_stone2', x: 50, y: 4 },
+      { type: 'bldg_glass2', x: 52, y: 4 },
+      { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 54, y: 5 },
+      { type: 'tree', x: 55, y: 6 },
+      { type: 'lamppost', x: 52, y: 7 },
+      // Holmes Lake.
+      { type: 'bench', x: 44, y: 13 }, { type: 'bench', x: 47, y: 13 },
+      { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
+      { type: 'plaque', x: 44, y: 15, short: STREET_SIGNS.lake.short, title: STREET_SIGNS.lake.title, text: STREET_SIGNS.lake.text, panel: true,
+        interact: { label: `Lakeside Sign — ${STREET_SIGNS.lake.title}`, action: 'read_plaque' } },
+      // The south lawn.
+      { type: 'bench', x: 9, y: 15, facing: 'n' }, { type: 'bench', x: 24, y: 15, facing: 'n' },
+      { type: 'bench', x: 10, y: 18, facing: 'n' }, { type: 'bench', x: 30, y: 18, facing: 'n' },
+      { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
+      ...[[3, 15], [5, 15], [16, 15], [18, 15], [25, 15], [27, 15], [36, 15], [38, 15], [24, 18], [26, 18]].map(([x, y]) => ({ type: 'flowerbed', x, y })),
+      { type: 'newsstand', x: 13, y: 15 },
+      ...[[1, 18], [3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
     ],
     portals: [
-      { x: 4, y: 1, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
-      { x: 12, y: 1, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
-      { x: 21, y: 1, label: 'Supreme Court of the United States', to: 'great_hall', dest: { x: 4, y: 17 } },
-      { x: 29, y: 1, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+      { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
+      { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
+      { x: 21, y: 1, label: 'Supreme Court of the United States — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
+      { x: 29, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+      { x: 46, y: 5, label: 'Juris Data Center', to: 'datacenter', dest: { x: 9, y: 13 } },
     ],
     npcs: [],
+  },
+
+  // ------------------------------------------------------------- DATA CENTER
+  // A walkable model of the building that serves an AI judge: two cold aisles
+  // of GPU, storage and network racks, cooling units along the walls, the
+  // batteries by the door, and a plaque beside every kind of machine.
+  datacenter: {
+    id: 'datacenter',
+    name: 'Juris Data Center',
+    w: 19, h: 15,
+    walls: 'steel',
+    light: { pool: '120,170,255', poolAlpha: 0.14, dark: 0.6, backdrop: ['#111a2c', '#070a10'] },
+    spawn: { x: 9, y: 13 },
+    tile(x, y) { return (y === 4 || y === 9) && x >= 4 && x <= 14 ? 't' : 'f'; },
+    props: [
+      ...[1, 5, 9, 13].map((x, i) => ({ type: 'wallservices', x, y: 0, kind: i % 2 ? 'pipes' : 'cables',
+        title: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, text: DC_LABELS[i % 2 ? 'water' : 'fibre'].text, footer: DC_FOOTER, panel: true,
+        interact: { label: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, action: 'read_plaque' } })),
+      { type: 'crac', x: 3, y: 1 }, { type: 'crac', x: 9, y: 1 }, { type: 'crac', x: 1, y: 4 }, { type: 'crac', x: 1, y: 9 },
+      { type: 'ups', x: 16, y: 1 }, { type: 'ups', x: 17, y: 1 },
+      ...[3, 5, 8, 10].map((y) => ({ type: 'pdu', x: 15, y })),
+      ...[3, 5].flatMap((y) => [
+        ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'A' : 'B'}${i + 1}`)),
+        ...[10, 11, 12, 13, 14].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'C' : 'D'}${i + 1}`)),
+      ]),
+      ...[8, 10].flatMap((y) => [
+        ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 8 ? 'E' : 'F'}${i + 1}`)),
+        ...[10, 11, 12].map((x, i) => rack(x, y, 'storage', `STO-${y === 8 ? 'A' : 'B'}${i + 1}`)),
+        ...[13, 14].map((x, i) => rack(x, y, 'network', `NET-${y === 8 ? 'A' : 'B'}${i + 1}`)),
+      ]),
+      dcPlaque(5, 2, 'fibre'), dcPlaque(12, 2, 'water'), dcPlaque(16, 2, 'ups'),
+      dcPlaque(16, 4, 'coldaisle'), dcPlaque(3, 6, 'hotaisle'), dcPlaque(9, 6, 'gpupod'),
+      dcPlaque(3, 8, 'crac'), dcPlaque(16, 9, 'pdu'),
+      dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'holmes'),
+      dcPlaque(7, 12, 'welcome'), dcPlaque(16, 12, 'fire'), dcPlaque(3, 13, 'redundancy'),
+      { type: 'suppression', x: 17, y: 12 },
+      { type: 'consoledesk', x: 12, y: 13, title: DC_LABELS.console.title, text: DC_LABELS.console.text, footer: DC_FOOTER, panel: true, console: true,
+        interact: { label: 'Operations Console — the code that runs LawScape', action: 'ops_console' } },
+    ],
+    portals: [{ x: 9, y: 14, label: 'Leave the Data Center — to Juris Avenue', to: 'street', dest: { x: 46, y: 6 } }],
+    npcs: [
+      { id: 'dc_tech', name: 'W.A.T.T., Robot Facilities Technician', x: 11, y: 13, look: { robotTech: true }, icon: 'dot', talk: 'dc_tech', wander: true, speed: 2 },
+    ],
   },
 
   // ------------------------------------------------------------------- LOBBY
@@ -449,7 +555,7 @@ export const ZONES = {
       { type: 'floorlamp', x: 7, y: 5 },
     ],
     portals: [
-      { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 2 } },
+      { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 6 } },
     ],
     npcs: [
       // The building's robot security guard keeps the lobby and wishes you well.

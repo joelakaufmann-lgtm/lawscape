@@ -7,11 +7,11 @@
 import { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } from './apprenticeship.js';
 import { saveCanadaDraft, commitCanadaEmail } from './canada.js';
 import { orderBarDrink } from './lounge.js';
-import { saveSidebarDraft } from './data/sidebar.js';
 import {
   answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop,
   rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
-  arcadeInsertCoin, arcadeStartRound, adoptPet, setPracticePack, setZone, setAppearance, createCharacter,
+  arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet,
+  depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter,
 } from './economy.js';
 
 const HANDLERS = {
@@ -28,7 +28,13 @@ const HANDLERS = {
   snack: (p, _a, ctx) => eatSnack(p, ctx),
   eat: (p, a) => eat(p, a.item),
   arcade_play: (p) => arcadeInsertCoin(p),
-  arcade_round: (p) => arcadeStartRound(p),
+  arcade_round: (p, a, ctx) => arcadeStartRound(p, a.game, ctx),
+  paperstack_result: (p, a, ctx) => paperstackResult(p, a, ctx),
+  deposition_start: (p, a, ctx) => depositionStart(p, a, ctx),
+  deposition_answer: (p, a) => depositionAnswer(p, a.choice),
+  deposition_ask: (p, a) => depositionAsk(p, a.option),
+  deposition_resolve: (p, a) => depositionResolve(p, a.how),
+  deposition_quit: (p) => depositionQuit(p),
   adopt_pet: (p, a) => adoptPet(p, a),
   take_moneybags: (p) => takeMoneybags(p),
   zen_garden: (p, _a, ctx) => settleZenGarden(p, ctx),
@@ -44,7 +50,6 @@ const HANDLERS = {
   set_practice_pack: (p, a) => setPracticePack(p, a.id),
   set_zone: (p, a, ctx) => setZone(p, a.zone, ctx),
   set_appearance: (p, a) => setAppearance(p, a.key, a.value),
-  set_sidebar_draft: (p, a) => saveSidebarDraft(p, a.topicId, a.text),
   apprenticeship_introduced: (p) => { p.apprenticeship.introduced = true; return { introduced: true }; },
   apprenticeship_save_draft: (p, a) => ({ saved: saveDraft(p, a.taskId, a.draft || {}) }),
   apprenticeship_review_draft: (p, a) => {
@@ -74,7 +79,7 @@ const HANDLERS = {
 export const ACTION_TYPES = Object.keys(HANDLERS);
 
 // Frequent or draft-only actions skip the settle pass and the rollback snapshot.
-const LIGHT = new Set(['study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'set_sidebar_draft', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
+const LIGHT = new Set(['study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
 
 export function isAction(type) { return Object.hasOwn(HANDLERS, type); }
 

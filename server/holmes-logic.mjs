@@ -5,6 +5,9 @@
 // Date.now()) so `node --test` covers it without Cloudflare or npm install.
 
 import { practicePack } from '../js/data/practice-packs.js';
+import { dayKey } from '../js/data/work.js';
+
+export { dayKey };
 
 export const DEFAULTS = Object.freeze({
   model: 'claude-opus-5-5',
@@ -55,9 +58,6 @@ export function holmesEnabled(env = {}) {
 
 // Quota days roll over at midnight UTC; nothing needs an alarm because every
 // count is keyed by the day it belongs to.
-export function dayKey(now) {
-  return new Date(now).toISOString().slice(0, 10);
-}
 
 export function validateQuestion(raw, maxChars = DEFAULTS.maxQuestionChars) {
   if (typeof raw !== 'string') return { ok: false, code: 'bad_question' };

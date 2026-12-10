@@ -82,6 +82,11 @@ export const COURT_PLAQUES = {
     'Architect Cass Gilbert, built 1932–1935 of Vermont marble on First Street NE, across from the Capitol, where the Court had sat since 1801. Chief Justice Taft campaigned for a building of the Court’s own; he died before it opened.',
     'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
   ] },
+  plaza: { title: 'The Plaza and the West Front', text: [
+    'An oval plaza of marble paving lies between First Street and the forty-four steps. Two fountains flank the approach, and two flagpoles stand on bronze bases by John Donnelly Jr., carved with the scales and sword, the book, the mask and torch, and the pen and mace.',
+    'James Earle Fraser’s seated figures, Contemplation of Justice and Authority of Law, sit on the cheek blocks either side of the steps. Above the sixteen columns the architrave reads EQUAL JUSTICE UNDER LAW.',
+    'Since 2010 the bronze doors at the top of the steps open only as an exit; visitors enter at plaza level either side of the stairs. In LawScape the steps still take you in.',
+  ] },
   lines: { title: 'Visiting the Court — the Lines', text: [
     'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',
     'Bar line: for members of the Supreme Court Bar. On quiet days it forms inside behind a desk; on big days it starts outside, sometimes overnight. Membership is checked on a computer before a ticket is issued. Lawyers who miss out can listen from the Lawyers’ Lounge.',

@@ -3,7 +3,7 @@
 // account never touches them.
 
 const PREFS_KEY = 'lawscape_prefs_v1';
-const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '' };
+const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', voices: true, depoRules: 'federal' };
 
 export const ZOOM_MIN = 0.6;
 export const ZOOM_MAX = 2;
@@ -21,6 +21,8 @@ export function normalizePrefs(raw = {}) {
     sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
     muted: !!source.muted,
     deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
+    voices: source.voices === undefined ? DEFAULTS.voices : !!source.voices,
+    depoRules: source.depoRules === 'california' ? 'california' : 'federal',
   };
 }
 

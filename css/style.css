@@ -716,6 +716,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font: bold 18px Georgia, serif; text-align: center;
 }
 
+/* The HUD row (stats, zone name, six buttons, minimap) no longer fits beside
+   the long zone names below ~1100px; the minimap goes first. */
+@media (max-width: 1100px) { #minimap { display: none; } }
+
 @media (max-width: 900px) {
   #hud { display: grid; grid-template-columns: 1fr auto; gap: 7px; }
   #hud-stats { width: fit-content; }
@@ -975,6 +979,40 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .arcade-touch button { min-width: 72px; background: #6e2436; user-select: none; -webkit-user-select: none; }
 .arcade-status { min-height: 1.4em; font: 13px/1.4 Verdana, sans-serif; color: var(--parchment); }
 
+/* Paper Stack cabinet (Shannon’s): green felt, the same bezel */
+#panel-inner.ops-panel { width: min(1100px, calc(100vw - 24px)); background: #050a0f; color: #b8d8c8; border-color: #1f3b33; }
+.ops-panel #panel-header { background: #07131a; color: #8ef0c0; border-bottom: 1px solid #1f3b33; }
+.ops-shell { display: flex; flex-direction: column; height: min(72vh, 680px); font: 12px/1.45 "SF Mono", Menlo, Consolas, monospace; }
+.ops-top, .ops-bottom { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #07131a; color: #8ef0c0; letter-spacing: 0.06em; font-size: 11px; }
+.ops-top { border-bottom: 1px solid #16302a; } .ops-bottom { border-top: 1px solid #16302a; justify-content: space-between; }
+.ops-dot { width: 8px; height: 8px; border-radius: 50%; background: #3cf08a; box-shadow: 0 0 8px #3cf08a; animation: ops-blink 1.6s steps(2) infinite; }
+@keyframes ops-blink { 50% { opacity: 0.35; } }
+.ops-dim { color: #5f8a7a; margin-left: auto; }
+.ops-main { display: grid; grid-template-columns: 1fr 240px; flex: 1; min-height: 0; }
+.ops-code { overflow: auto; padding: 8px 10px; background: radial-gradient(ellipse at top, #0a1a16 0%, #050a0f 70%); position: relative; white-space: pre; outline: none; }
+.ops-code::after { content: ''; position: sticky; display: block; bottom: 0; left: 0; right: 0; height: 40px; background: linear-gradient(transparent, #050a0f); pointer-events: none; margin-top: -40px; }
+.ops-line { color: #c9e8d8; text-shadow: 0 0 6px rgba(60, 240, 138, 0.18); }
+.ops-line:last-child::after { content: '▍'; color: #3cf08a; animation: ops-blink 0.8s steps(2) infinite; }
+.ops-n { display: inline-block; width: 3.6em; color: #35594d; text-align: right; margin-right: 1em; user-select: none; }
+.ops-kw { color: #7fd6ff; font-style: normal; } .ops-str { color: #f0d27a; font-style: normal; } .ops-com { color: #5f8a7a; font-style: italic; }
+.ops-num { color: #ffa36b; font-style: normal; } .ops-fn { color: #8ef0c0; font-style: normal; }
+.ops-boot { color: #8ef0c0; padding: 20px; white-space: normal; } .ops-boot a { color: #7fd6ff; }
+.ops-side { border-left: 1px solid #16302a; padding: 10px 12px; overflow: auto; background: #06100f; }
+.ops-side h4 { margin: 10px 0 4px; font: bold 10px/1.4 Verdana, sans-serif; letter-spacing: 0.14em; color: #5f8a7a; text-transform: uppercase; }
+.ops-side h4:first-child { margin-top: 0; }
+.ops-side p { margin: 0 0 6px; font-size: 11px; } .ops-path { color: #8ef0c0; word-break: break-all; }
+.ops-side dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: 11px; } .ops-side dt { color: #5f8a7a; } .ops-side dd { margin: 0; color: #c9e8d8; text-align: right; }
+.ops-links a { display: block; margin: 6px 0; padding: 7px 9px; border: 1px solid #2a5a4a; border-radius: 6px; color: #8ef0c0; text-decoration: none; background: #0a1a16; }
+.ops-links a:hover { background: #10302a; }
+@media (max-width: 760px) { .ops-main { grid-template-columns: 1fr; } .ops-side { display: none; } }
+#panel-inner.stack-panel { width: min(760px, calc(100vw - 24px)); background: #16302a; color: #f3e9d2; }
+.stack-panel #panel-header { background: #1d3a2b; color: #f3e9d2; }
+.stack-panel .arcade-help kbd { background: #1d3a2b; }
+#stack-canvas { display: block; width: 100%; height: auto; aspect-ratio: 640 / 400; border-radius: 4px; touch-action: manipulation; cursor: pointer; }
+.stack-touch { display: grid; grid-template-columns: repeat(5, minmax(48px, 1fr)); gap: 6px; width: 100%; }
+.stack-touch button { background: #2f6a4d; padding: 10px 0; font: bold 14px Verdana, sans-serif; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+@media (min-width: 700px) { .stack-touch { width: auto; grid-template-columns: repeat(5, 56px); } }
+
 /* ---- Online firm ---- */
 #online-status { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); padding: 4px 10px; background: #172b29; color: #f5ecd7; border: 1px solid #c4a66c; font: 11px/1.4 Verdana, sans-serif; white-space: nowrap; }
 #online-status[data-status="online"] { border-color: #6fa77a; }
@@ -1053,32 +1091,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .directory-list small { display: block; font: 11px Verdana, sans-serif; color: #5e594f; }
 @media (max-width: 760px) { #chat { bottom: 100px; } }
 
-/* Deposition practice (conference room) */
-#panel-inner.depo-panel { width: min(880px, calc(100vw - 24px)); background: #ece6d8; color: #27332f; }
-.depo-panel #panel-header { background: #2c3e3a; color: #f3e9d2; }
-.depo-banner { border-left-color: #7a5a2c; }
-.depo-banner h2 { font-size: 24px; }
-.depo-file { margin: 10px 0 4px; font: 12px/1.6 Verdana, sans-serif; }
-.depo-file summary { cursor: pointer; font-weight: bold; }
-.depo-file ol { margin: 6px 0 0; padding-left: 20px; }
-.depo-roles { margin-top: 8px !important; font-size: 12px !important; color: #4e5c56; }
-.depo-court { padding: 12px 6px 4px; }
-.depo-transcript { max-height: 34vh; min-height: 120px; cursor: pointer; }
+/* Deposition transcript (conference room): the read-only record of a run */
 .depo-transcript blockquote { margin: 10px 0; font: 14px/1.6 Georgia, serif; }
 .depo-transcript blockquote.depo-you { background: #e4e8df; border-left-color: #5f7d6c; font: 13px/1.6 Verdana, sans-serif; }
 .depo-transcript blockquote.depo-examiner, .depo-transcript blockquote.depo-defender { background: #e8dccb; border-left-color: #a2653a; }
 .depo-transcript blockquote.depo-witness { background: #f4efe2; border-left-color: #b79756; }
 .depo-transcript blockquote.depo-note { background: #ddd9cf; border-left-color: #6b6b66; font: 12px/1.6 Verdana, sans-serif; color: #3f4a46; }
-.depo-typing::after { content: '▍'; margin-left: 1px; animation: depo-caret 0.8s steps(1) infinite; color: #7a5a2c; }
-@keyframes depo-caret { 50% { opacity: 0; } }
-.depo-prompt h3 { margin: 14px 0 6px; font: bold 13px/1.5 Verdana, sans-serif; }
-.depo-prompt blockquote.depo-live { margin: 6px 0 10px; background: #f8f3e6; border-left: 3px solid #a2653a; padding: 12px 14px; font: 15px/1.6 Georgia, serif; }
-.depo-prompt blockquote span { display: block; font: bold 10px/1.6 Verdana, sans-serif; margin-bottom: 4px; color: #6d4a2c; }
-.depo-prompt blockquote p, .depo-prompt .depo-hint { margin: 0; }
-.depo-hint { font: 12px/1.6 Verdana, sans-serif; color: #52635a; margin-bottom: 8px !important; }
-.depo-verdict { font: 15px/1.6 Georgia, serif; margin: 4px 0 8px; }
-.depo-prompt ul { margin: 0 0 10px; padding-left: 20px; font: 12px/1.7 Verdana, sans-serif; }
-.depo-actions { margin-top: 8px; }
-.depo-actions button { max-width: 100%; text-align: left; }
-.depo-actions button.depo-none { background: #3f5a4c; border-color: #3f5a4c; color: #f3e9d2; }
-@media (max-width: 720px) { .depo-transcript { max-height: 28vh; } .depo-banner h2 { font-size: 20px; } }
+.depo-transcript blockquote span { display: block; font: bold 10px/1.6 Verdana, sans-serif; margin-bottom: 2px; color: #6d4a2c; }
+.depo-transcript blockquote p { margin: 0; }

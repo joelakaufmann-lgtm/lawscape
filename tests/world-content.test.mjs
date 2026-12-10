@@ -6,11 +6,12 @@ import { homeHas, homePet, setHomeView, visitingHome } from '../js/state.js';
 import { PROPS } from '../js/world/props.js';
 import { findPath } from '../js/engine/pathfind.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS } from '../js/data/court.js';
+import { DC_FOOTER } from '../js/data/datacenter.js';
 
-test('the local world contains twelve zones including Shannon’s, the Supreme Court, the Associates’ Floor, the street and The Tudor', () => {
+test('the local world contains fourteen zones including Shannon’s, the Supreme Court and its plaza, the Associates’ Floor, the street, the data center and The Tudor', () => {
   assert.deepEqual(
     Object.keys(ZONES),
-    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'lobby', 'hallway', 'apartment'],
+    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'datacenter', 'lobby', 'hallway', 'apartment'],
   );
 });
 
@@ -22,10 +23,10 @@ const walkIn = (zone) => (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h 
 test('every building door opens onto the street and each street door leads back inside', () => {
   const street = ZONES.street;
   assert.equal(street.outdoor, true); assert.equal(street.walls, undefined);
-  assert.ok(street.w >= 40 && street.h <= 12, 'the street reads side-on: wide and shallow');
-  for (const landmark of ['bldg_tower', 'bldg_tudor', 'bldg_court', 'bldg_tavern']) assert.equal(street.props.filter((prop) => prop.type === landmark).length, 1, landmark);
-  assert.ok(street.props.filter((prop) => PROPS[prop.type].backdrop).length >= 8, 'a mix of old and new buildings lines the avenue');
-  for (const id of ['office', 'associates', 'lobby', 'great_hall', 'sidebar']) {
+  assert.ok(street.w >= 50 && street.h >= 18 && street.h <= 22, 'the street reads side-on: wide, with a deep park');
+  for (const landmark of ['bldg_tower', 'bldg_tudor', 'bldg_court_plaza', 'bldg_tavern', 'bldg_datacenter']) assert.equal(street.props.filter((prop) => prop.type === landmark).length, 1, landmark);
+  assert.ok(street.props.filter((prop) => PROPS[prop.type].backdrop).length >= 10, 'a mix of old and new buildings lines the avenue');
+  for (const id of ['office', 'associates', 'lobby', 'great_hall', 'sidebar', 'datacenter']) {
     const door = ZONES[id].portals.find((portal) => portal.to === 'street');
     assert.ok(door && !door.travel, `${id} should lead to the street`);
     assert.ok(walkIn(street)(door.dest.x, door.dest.y), `${id} street arrival tile`);
@@ -37,7 +38,7 @@ test('every building door opens onto the street and each street door leads back 
     assert.ok(walkIn(target)(door.dest.x, door.dest.y), `${door.to} arrival tile`);
     assert.notEqual(findPath(walkIn(street), street.w, street.h, street.spawn.x, street.spawn.y, door.x, door.y), null, door.label);
   }
-  assert.deepEqual(street.portals.map((portal) => portal.to), ['office', 'lobby', 'great_hall', 'sidebar']);
+  assert.deepEqual(street.portals.map((portal) => portal.to), ['office', 'lobby', 'great_hall', 'sidebar', 'datacenter']);
   assert.ok(Object.values(ZONES).every((zone) => zone.portals.every((portal) => !portal.travel)), 'no teleport-only exits remain');
 });
 
@@ -118,6 +119,23 @@ test('the main office connects the requested workspaces and filing cabinet', () 
   assert.ok(office.props.some((prop) => prop.type === 'officechair' && prop.x === riley.x && prop.y === riley.y && typeof prop.visible === 'function'), 'Riley has a chair on the same tile');
   assert.equal(typeof office.props.find((prop) => prop.type === 'desk').phone, 'function');
   assert.equal(office.props.some((prop) => prop.type === 'sofa'), false);
+});
+
+test('the witness and opposing counsel sit across the conference table and resolve to people even before a deposition starts', () => {
+  const room = ZONES.conference_room, walk = walkIn(room);
+  const npcs = room.npcs.filter((npc) => npc.talk === 'depo');
+  assert.deepEqual(npcs.map((npc) => [npc.id, npc.x, npc.y, npc.seated, npc.facing]), [['depo_witness', 4, 3, true, 1], ['depo_counsel', 6, 3, true, -1]]);
+  const table = room.props.find((prop) => prop.type === 'conftable');
+  assert.equal(table.interact.label.includes('preview'), false);
+  for (const npc of npcs) {
+    assert.ok(room.props.some((prop) => prop.type === 'clientchair' && prop.x === npc.x && prop.y === npc.y), `${npc.id} has a chair`);
+    assert.equal(npc.y, table.y - 1, 'seated on the far side of the table');
+    assert.equal(typeof npc.name, 'function'); assert.equal(typeof npc.look, 'function');
+    const look = npc.look(); const name = npc.name();
+    assert.ok(name.length > 5 && look.suit && Number.isInteger(look.skin), name);
+  }
+  assert.ok(walk(5, 2) && walk(3, 2) && walk(7, 2), 'the row behind the chairs stays walkable');
+  assert.notEqual(findPath(walk, room.w, room.h, room.spawn.x, room.spawn.y, 5, 2), null);
 });
 
 test('partner offices and conference room contain their defining fixtures', () => {
@@ -231,13 +249,38 @@ test('the Great Hall runs from Juris Avenue to the bronze doors, lined with the 
     assert.notEqual(findPath(walkIn(to), to.w, to.h, portal.dest.x, portal.dest.y, to.spawn.x, to.spawn.y), null, `${to.id} arrival reaches spawn`);
   }
   const street = ZONES.street;
-  assert.equal(street.props.find((prop) => prop.type === 'bldg_court').x, 16);
+  assert.deepEqual(street.props.filter((prop) => prop.type === 'bldg_court_plaza').map((prop) => [prop.x, prop.y]), [[16, 0]]);
   assert.equal(street.props.filter((prop) => prop.type === 'statue' && prop.y === 1 && prop.interact?.action === 'court_plaque').length, 2);
   assert.equal(street.props.filter((prop) => prop.type === 'flag' && prop.outdoor).length, 2);
 });
 
+test('the Supreme Court plaza is part of Juris Avenue: set back behind the building line, open to the pavement', () => {
+  const street = ZONES.street, walk = walkIn(street);
+  assert.equal(PROPS.bldg_court_plaza.w, 11); assert.equal(PROPS.bldg_court_plaza.backdrop, true);
+  assert.ok(!('court_plaza' in ZONES), 'no separate plaza zone');
+  // The other buildings stand on row 4; nothing lies behind them.
+  for (const type of ['bldg_tower', 'bldg_tudor', 'bldg_tavern', 'bldg_datacenter']) assert.equal(street.props.find((prop) => prop.type === type).y, 4, type);
+  assert.equal(street.tile(5, 2), 'x'); assert.equal(street.tile(40, 0), 'x'); assert.ok(!walk(5, 2) && !walk(30, 3));
+  // The plaza: marble walk up the middle, paving around it, lawn strips at the sides.
+  assert.equal(street.tile(21, 3), 'm'); assert.equal(street.tile(18, 4), 'P'); assert.equal(street.tile(21, 1), 'P'); assert.ok(['.', ','].includes(street.tile(16, 3)));
+  const statues = street.props.filter((prop) => prop.type === 'statue');
+  assert.deepEqual(statues.map((prop) => [prop.variant, prop.x, prop.y]), [['contemplation', 18, 1], ['authority', 24, 1]]);
+  assert.ok(statues.every((prop) => prop.interact?.action === 'court_plaque' && prop.text?.length));
+  assert.equal(street.props.filter((prop) => prop.type === 'fountain' && prop.y === 2).length, 2);
+  assert.equal(street.props.filter((prop) => prop.type === 'flag' && prop.outdoor && prop.y === 1).length, 2);
+  assert.ok(street.props.filter((prop) => prop.type === 'bench' && prop.y === 4).length >= 2);
+  assert.ok(street.props.filter((prop) => prop.type === 'plaque' && prop.y <= 4 && prop.panel && prop.interact?.action === 'court_plaque').length >= 2);
+  const door = street.portals.find((portal) => portal.to === 'great_hall');
+  assert.deepEqual([door.x, door.y, door.dest.x, door.dest.y], [21, 1, 4, 17]);
+  assert.notEqual(findPath(walk, street.w, street.h, street.spawn.x, street.spawn.y, 21, 1), null, 'from the pavement up the marble walk to the doors');
+  assert.ok(!walk(17, 2) && !walk(25, 3), 'the fountains are solid');
+  assert.ok(walk(21, 2) && walk(19, 3) && walk(16, 2), 'the walk, the paving and the lawn are open');
+  const hallExit = ZONES.great_hall.portals.find((portal) => portal.to === 'street');
+  assert.deepEqual([hallExit.dest.x, hallExit.dest.y], [21, 2]);
+});
+
 test('the new lounge and courtroom interactions are reachable from their entrances', () => {
-  for (const zone of [ZONES.sidebar, ZONES.courtroom, ZONES.great_hall, ZONES.associates, ZONES.street, ZONES.office, ZONES.apartment, ZONES.corner_office, ZONES.linda_office, ZONES.conference_room]) {
+  for (const zone of [ZONES.sidebar, ZONES.courtroom, ZONES.great_hall, ZONES.datacenter, ZONES.associates, ZONES.street, ZONES.office, ZONES.apartment, ZONES.corner_office, ZONES.linda_office, ZONES.conference_room]) {
     const walk = (x, y) => x > 0 && y > 0 && x < zone.w && y < zone.h && zone.tile(x,y) !== 'x'
       && !zone.props.some((prop) => { const def = PROPS[prop.type]; return def.solid && x >= prop.x && x < prop.x+def.w && y >= prop.y && y < prop.y+def.h; });
     assert.ok(walk(zone.spawn.x,zone.spawn.y), `${zone.id} spawn`);
@@ -253,17 +296,45 @@ test('the new lounge and courtroom interactions are reachable from their entranc
   }
 });
 
-test('Juris Avenue has a road only cars use, a crosswalk, and a park you can walk around', () => {
+test('Juris Avenue has a road only cars use, two crosswalks, and a park with a lake you can walk around', () => {
   const street = ZONES.street, walk = walkIn(street);
   const road = []; for (let x = 0; x < street.w; x++) for (let y = 0; y < street.h; y++) if (street.tile(x, y) === 'a') road.push([x, y]);
-  assert.ok(road.length > 60); assert.ok(road.every(([x, y]) => !walk(x, y)), 'nobody walks in the road');
-  const { x0, x1, y0, y1 } = street.crossing;
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { assert.equal(street.tile(x, y), 'c'); assert.ok(walk(x, y)); }
+  assert.ok(road.length > 100); assert.ok(road.every(([x, y]) => !walk(x, y)), 'nobody walks in the road');
+  assert.equal(street.crossings.length, 2);
+  for (const { x0, x1, y0, y1 } of street.crossings) for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { assert.equal(street.tile(x, y), 'c'); assert.ok(walk(x, y)); }
   assert.ok(street.traffic.length >= 2 && street.traffic.every((lane) => street.tile(0, lane.y) === 'a' && lane.cars > 0));
-  for (const type of ['fountain', 'gazebo', 'bench', 'tree']) assert.ok(street.props.some((prop) => prop.type === type && prop.y >= 7), `park ${type}`);
-  // Every corner of the park path is reachable from the law office door.
-  for (const [x, y] of [[2, 10], [41, 10], [22, 8], [23, 9], [35, 9], [14, 7]]) assert.notEqual(findPath(walk, street.w, street.h, street.spawn.x, street.spawn.y, x, y), null, `park tile ${x},${y}`);
-  assert.ok(!walk(9, 8), 'the pond is water');
+  for (const type of ['fountain', 'gazebo', 'bench', 'tree', 'flowerbed', 'newsstand']) assert.ok(street.props.some((prop) => prop.type === type && prop.y >= 11), `park ${type}`);
+  assert.ok(street.props.filter((prop) => prop.type === 'flowerbed').length >= 8);
+  assert.ok(street.props.some((prop) => prop.type === 'plaque' && prop.y >= 11 && prop.interact?.action === 'read_plaque' && prop.panel), 'the lake sign reads aloud');
+  assert.ok(!street.props.some((prop) => prop.type === 'plaque' && prop.title === 'Juris Avenue Park'), 'the park sign is gone');
+  // Every corner of the park paths is reachable from the law office door.
+  for (const [x, y] of [[2, 14], [41, 14], [53, 14], [22, 12], [23, 13], [35, 13], [14, 11], [52, 19], [12, 17], [44, 17], [20, 13], [9, 16]]) assert.notEqual(findPath(walk, street.w, street.h, street.spawn.x, street.spawn.y, x, y), null, `park tile ${x},${y}`);
+  assert.ok(!walk(9, 12), 'the pond is water');
+  assert.ok(!walk(47, 16), 'the lake is water');
+});
+
+test('the Juris Data Center explains its machines: racks, aisles, cooling, power and the judge', () => {
+  const dc = ZONES.datacenter, walk = walkIn(dc);
+  assert.equal(dc.name, 'Juris Data Center'); assert.equal(dc.walls, 'steel');
+  assert.ok(dc.light?.pool && dc.light.backdrop?.length === 2, 'the room is lit blue');
+  assert.equal(dc.tile(9, 4), 't'); assert.equal(dc.tile(9, 9), 't'); assert.equal(dc.tile(9, 7), 'f');
+  const racks = dc.props.filter((prop) => prop.type === 'serverrack');
+  assert.ok(racks.length >= 36, 'rows of racks');
+  assert.ok(racks.every((prop) => ['gpu', 'storage', 'network'].includes(prop.kind) && prop.label && prop.title && prop.text?.length && prop.interact?.action === 'read_plaque'), 'every rack reads as its kind of machine');
+  for (const kind of ['gpu', 'storage', 'network']) assert.ok(racks.some((prop) => prop.kind === kind), kind);
+  const count = (type) => dc.props.filter((prop) => prop.type === type).length;
+  assert.ok(count('crac') >= 3); assert.ok(count('ups') >= 2); assert.ok(count('pdu') >= 4); assert.ok(count('suppression') >= 1); assert.ok(count('wallservices') >= 2); assert.equal(count('consoledesk'), 1);
+  const plaques = dc.props.filter((prop) => prop.type === 'plaque');
+  assert.ok(plaques.length >= 12);
+  assert.ok(plaques.every((prop) => prop.footer === DC_FOOTER && prop.panel && prop.text.join('').length > 60));
+  const tech = dc.npcs.find((npc) => npc.talk === 'dc_tech');
+  assert.ok(tech?.look.robotTech && tech.wander, 'W.A.T.T. wanders the aisles');
+  assert.deepEqual(dc.portals.map((portal) => [portal.to, portal.dest.x, portal.dest.y]), [['street', 46, 6]]);
+  assert.ok(walkIn(ZONES.street)(46, 6), 'the data center door opens onto the pavement');
+  const door = ZONES.street.portals.find((portal) => portal.to === 'datacenter');
+  assert.deepEqual({ x: door.x, y: door.y }, { x: 46, y: 5 });
+  assert.ok(walk(9, 13) && !walk(4, 3) && !walk(0, 5), 'spawn clear, racks and walls solid');
+  assert.notEqual(findPath(walk, dc.w, dc.h, 9, 13, 9, 4), null, 'the cold aisle is reachable');
 });
 
 test('The Tudor: lobby with a lift and mailboxes, a hallway with two doors, apartments that open onto the hallway', () => {

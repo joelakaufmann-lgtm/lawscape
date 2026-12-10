@@ -196,6 +196,7 @@ export function createPresenceClient({ onMessage = null, onState = null } = {}) 
     sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
     sendZone: (zone, x, y, inst = 0) => send('zone', { zone, x, y, inst }),
     sendChat: (text) => send('chat', { text }),
+    sendScene: (lines) => send('scene', { lines }),
     sendRing: (unit) => send('ring', { unit }),
     sendAdmit: (pid, ok) => send('admit', { pid, ok }),
     sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),

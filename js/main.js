@@ -6,12 +6,13 @@
 import { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome } from './state.js';
 import { now } from './clock.js';
 import { prefs, setPref, ZOOM_MIN, ZOOM_MAX } from './prefs.js';
-import { unlockAudio, setMusicZone, applyAudioPrefs, sfx } from './audio/music.js';
+import { unlockAudio, setMusicZone, setMusicPaused, applyAudioPrefs, sfx } from './audio/music.js';
+import { speak, hush, voicesAvailable } from './audio/voice.js';
 import { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } from './progress.js';
 import { tipPool, docReviewActive } from './economy.js';
 import { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes, fetchBoard } from './online/client.js';
 import { newRoom, applyRoomMessage, playersInZone, deskOccupant } from './online/room.js';
-import { deriveStatus, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor } from './online/protocol.js';
+import { deriveStatus, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } from './online/protocol.js';
 import { mountChat, showChat, chatLine, chatNotice, chatFocused, focusChat } from './ui/chat.js';
 import { setOnlineStatus, hideOnlineStatus, renderRoster } from './ui/online.js';
 import { ZONES, tileBlocked } from './world/zones.js';
@@ -30,15 +31,18 @@ import { WRITING_TASKS, CAPSTONE, COSMETICS } from './data/apprenticeship.js';
 import { PET_COST, PET_KINDS, DEFAULT_PET_NAME } from './data/pets.js';
 import { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, billableMessageOpen } from './data/mail.js';
 import { missedScenarios, buildStudyList } from './study-list.js';
-import { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard } from './lounge.js';
+import { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard, readStackBoard, recordStackBoard } from './lounge.js';
 import { appearanceLook, normalizeAppearance, randomAppearance, randomGender } from './data/appearance.js';
 import { mountAppearanceEditor } from './ui/appearance.js';
 import { mountArcade } from './ui/arcade.js';
+import { mountPaperStack } from './ui/paperstack.js';
 import { mountZenGarden } from './ui/zengarden.js';
-import { mountDeposition } from './ui/deposition.js';
-import { startDeposition, depositionFile } from './deposition.js';
+import { createDepositionScene } from './ui/deposition.js';
+import { mountOpsConsole } from './ui/opsconsole.js';
+import { speechMs } from './deposition-scene.js';
 import { COURT_SEATING } from './data/court.js';
-import { SIDEBAR_ROOM, SIDEBAR_TOPICS, sidebarTopic } from './data/sidebar.js';
+import { DC_TECH_LINES } from './data/datacenter.js';
+import { SHANNONS_PLAQUE } from './data/sidebar.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES } from './data/upgrades.js';
 import { RULE_LIBRARY } from './data/rules.js';
 import { PRACTICE_PACKS } from './data/practice-packs.js';
@@ -268,6 +272,7 @@ function enterZone(id, pos = null, inst = 0) {
   hover = null;
   hoverLabel(null);
   bubbles.clear();
+  depo.cancel();
   online?.client.sendZone(id, p.x, p.y, zoneInst);
   if (online && ['associates', 'sidebar'].includes(id)) refreshFirmBoard();
   save();
@@ -291,7 +296,7 @@ function targetAt(mx, my) {
       if (npc.actor.tileX === cx && npc.actor.tileY === cy) {
         return {
           tiles: [{ x: cx, y: cy }],
-          label: npc.def.talk === 'pet' ? `Pet ${npc.def.name}` : `Talk to ${npc.def.name}`,
+          label: npc.def.talk === 'pet' ? `Pet ${npcName(npc.def)}` : `Talk to ${npcName(npc.def)}`,
           approach: { x: cx, y: cy },
           run: () => talkTo(npc.def),
         };
@@ -436,6 +441,7 @@ function openSettings() {
   body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-sfx', 'Sound effects', prefs.sfx)}
     <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
     <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
+    <div class="row-item"><div class="grow"><h4>Voices at the deposition table</h4><p>${voicesAvailable() ? 'The witness and opposing counsel speak their lines with your system’s own voices. The score pauses while a deposition is on the record.' : 'This browser offers no speech voices; the lines still appear as bubbles.'}</p></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
     <p class="settings-note">The score is original and synthesized in your browser. These settings stay in this browser and are separate from your attorney, so a reset or a disbarment never changes them.</p>`;
   const bind = (id, apply) => $(id).addEventListener('input', (event) => {
     const value = Number(event.target.value) / 100;
@@ -446,13 +452,17 @@ function openSettings() {
   bind('set-sfx', (value) => { setPref('sfx', value); applyAudioPrefs(); sfx('click'); });
   bind('set-zoom', (value) => setZoom(value));
   $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
+  $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
 }
 $('btn-settings').addEventListener('click', openSettings);
 
-// Every local walk also tells the room where this attorney is heading.
+// Every local walk also tells the room where this attorney is heading. The
+// room accepts at most 64 steps per message, so a long walk goes in legs.
+const WALK_LEG = 64;
 function walkTo(path, onArrive = null) {
-  player.setPath(path, onArrive);
-  online?.client.sendMove(path);
+  const leg = path.slice(0, WALK_LEG), rest = path.slice(WALK_LEG);
+  player.setPath(leg, rest.length ? () => walkTo(rest, onArrive) : onArrive);
+  online?.client.sendMove(leg);
 }
 
 function overlayOpen() {
@@ -476,8 +486,8 @@ function updateQuickActions() {
   mail.disabled = !access;
   mail.title = online && !mailWork() ? (access ? 'BarMail on your work phone: read only until you sit at an Associates’ Floor desk (B)' : 'Online, BarMail runs at the desks on the Associates’ Floor') : hasUpgrade('work_phone') ? 'Open BarMail on your work phone (B)' : claimedDesk ? 'Open BarMail at your open desk (B)' : access ? 'Open BarMail on your office computer (B)' : 'Buy the Work Phone to use BarMail outside the office';
   const room = $('room-action');
-  room.classList.toggle('hidden', !['sidebar', 'courtroom'].includes(state.zone));
-  room.textContent = state.zone === 'sidebar' ? 'Shannon’s · Table notes' : 'Talk to Derek Balam';
+  room.classList.toggle('hidden', state.zone !== 'courtroom');
+  room.textContent = 'Talk to Derek Balam';
   $('room-service').classList.toggle('hidden', !['sidebar','courtroom'].includes(state.zone));
   $('room-service').textContent = state.zone === 'sidebar' ? 'Order a drink' : judgeAwake() ? 'Ask Justice Holmes' : 'Sleeping AI judge';
   $('room-board').classList.toggle('hidden', state.zone !== 'sidebar');
@@ -498,12 +508,12 @@ function runAction(action, prop = null) {
     case 'record': openRecord(); break;
     case 'rest': doRest(); break;
     case 'wardrobe': openWardrobe(); break;
-    case 'sidebar_chat': openSidebar(prop?.topic); break;
     case 'sidebar_sit': sitInSidebar(prop); break;
     case 'desk_sit': sitAtDesk(prop); break;
     case 'bartender': openBartender(); break;
     case 'high_scores': openHighScores(); break;
     case 'arcade': openArcade(); break;
+    case 'paperstack': openPaperStack(); break;
     case 'judge': openJudgeStatus(); break;
     case 'flavor_coffee':
       drinkCoffee();
@@ -521,7 +531,8 @@ function runAction(action, prop = null) {
     case 'apt_door': useApartmentDoor(prop); break;
     case 'zen_garden': openZenGarden(); break;
     case 'deposition': openDeposition(); break;
-    case 'court_plaque': openCourtPlaque(prop); break;
+    case 'court_plaque': case 'read_plaque': openPlaque(prop); break;
+    case 'ops_console': openOpsConsole(); break;
     case 'treadmill': {
       // Touch Linda's treadmill and Linda notices, whether she is on it or at her desk.
       const walking = npcs.find((npc) => npc.def.id === 'linda')?.actor.activity === 'treadmill';
@@ -538,6 +549,8 @@ function runAction(action, prop = null) {
     default: break;
   }
 }
+
+function npcName(def) { return typeof def.name === 'function' ? def.name() : def.name; }
 
 function talkTo(def) {
   if (def.talk === 'bailiff') {
@@ -565,6 +578,10 @@ function talkTo(def) {
       'Lock your door. Bill your hours. Stay safe out there.',
     ];
     showDialogue({ name: def.name, text: lines[Math.floor(Math.random() * lines.length)] });
+  } else if (def.talk === 'depo') {
+    if (state.zone === 'conference_room') depo.open({ npc: def });
+  } else if (def.talk === 'dc_tech') {
+    showDialogue({ name: def.name, text: DC_TECH_LINES[Math.floor(Math.random() * DC_TECH_LINES.length)] });
   } else if (def.talk === 'pet') {
     const pet = state.pet;
     if (!pet) return;
@@ -712,6 +729,9 @@ function openTravelMenu() {
   }
   if (state.zone !== 'apartment') {
     choices.push({ label: 'Go to the Apartment', fn: () => (myUnit() ? enterZone('apartment') : toast('The Tudor has no free apartment for you yet.')) });
+  }
+  if (state.zone !== 'datacenter') {
+    choices.push({ label: 'Go to the Juris Data Center', fn: () => enterZone('datacenter') });
   }
   if (state.zone !== 'great_hall') {
     choices.push({ label: 'Go to the Supreme Court — Great Hall', fn: () => enterZone('great_hall') });
@@ -1012,6 +1032,7 @@ const DEFAULT_GAMEOVER_TEXT = 'Your Ethics reached zero. The Presiding Disciplin
   + 'upgrades are forfeit.';
 
 function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
+  depo.cancel();
   const archived = online ? { recorded: false } : archiveDisbarredRun(state, now());
   desk.releaseWriting();
   writingTaskId = null;
@@ -1042,13 +1063,12 @@ $('gameover-restart').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 // Shops, record, rest, wardrobe, help
 // ---------------------------------------------------------------------------
-let depositionView = null;
 function openPanel(title) {
   if (docReview.active) stopDocumentReview(false);
   player?.stop();
   hideDialogue();
-  $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'holmes-panel', 'zen-panel', 'depo-panel');
-  depositionView?.close(); depositionView = null;
+  $('panel-inner').classList.remove('sidebar-panel', 'arcade-panel', 'stack-panel', 'holmes-panel', 'zen-panel', 'ops-panel');
+  opsConsole?.stop(); opsConsole = null;
   $('panel-title').textContent = title;
   $('panel-tabs').innerHTML = '';
   $('panel-body').innerHTML = '';
@@ -1056,44 +1076,7 @@ function openPanel(title) {
   hoverLabel(null);
   return $('panel-body');
 }
-$('panel-close').addEventListener('click', () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; });
-
-function openSidebar(topicId = state.sidebar.topic) {
-  const topic = sidebarTopic(topicId);
-  state.sidebar.topic = topic.id;
-  dispatch({ type: 'set_sidebar_draft', topicId: topic.id, text: state.sidebar.drafts[topic.id] || '' }, { coalesce: 500 }).catch(() => {});
-  const body = openPanel(`${SIDEBAR_ROOM.title} — Table notes`);
-  $('panel-inner').classList.add('sidebar-panel');
-  body.innerHTML = `
-    <div class="sidebar-banner"><span class="sidebar-mode">LOCAL PREVIEW</span><h2>A place to talk shop.</h2><p>A quiet corner of the firm. Pull up a chair and choose a table.</p></div>
-    <div class="sidebar-layout"><aside><h3>Conversation tables</h3><nav class="sidebar-topics" aria-label="Conversation tables">${SIDEBAR_TOPICS.map((item) => `<button type="button" data-topic="${item.id}" aria-pressed="${item.id === topic.id}">${item.label}</button>`).join('')}</nav>
-      <h3>${online ? 'In Shannon’s now' : 'In this local room'}</h3><p class="sidebar-person"><strong>${escapeHtml(state.name)}</strong><span>You · ${online ? 'online' : 'local player'}</span></p>${online ? playersInZone(online.room, 'sidebar').map((p) => `<p class="sidebar-person"><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.label || 'In the lounge')}</span></p>`).join('') : ''}<p class="sidebar-person"><strong>B.A.R.T.</strong><span>Robot butler · scripted NPC</span></p><p class="sidebar-offline">${online ? 'Use the chat bar to talk with everyone in the lounge. Table notes below stay private to your account.' : `Shared presence runs on the invite-only online build for ${SIDEBAR_ROOM.participantLimit} people; this local copy is single-player.`}</p></aside>
-      <section class="sidebar-conversation" aria-labelledby="sidebar-topic-title"><h3 id="sidebar-topic-title">${topic.label}</h3><p>${topic.prompt}</p>
-        <blockquote><span>B.A.R.T. · scripted welcome</span>“No billable clock at this table. Bring a question, a useful observation, or an idea worth testing.”</blockquote>
-        <p class="sidebar-empty">No shared messages yet. Your draft stays in this browser.</p>
-        <label for="sidebar-draft">Your conversation draft</label><textarea id="sidebar-draft" maxlength="500" rows="4" placeholder="Draft an introduction or a question…" aria-describedby="sidebar-draft-help"></textarea>
-        <p id="sidebar-draft-help">Saved drafts are private to this local save. They will not be sent automatically when multiplayer launches.</p>
-        <div class="sidebar-compose-actions"><button type="button" id="sidebar-save-draft">Save draft locally</button>${online ? '<button type="button" id="sidebar-say">Say it in the lounge</button>' : '<button type="button" disabled title="Chat needs the online firm">Chat · online firm only</button>'}</div>
-        <p id="sidebar-draft-status" role="status"></p>
-      </section></div>`;
-  const draft = $('sidebar-draft');
-  draft.value = String(state.sidebar.drafts[topic.id] || '').slice(0, 500);
-  const persist = () => {
-    dispatch({ type: 'set_sidebar_draft', topicId: topic.id, text: draft.value }, { coalesce: 500 })
-      .then(() => { $('sidebar-draft-status').textContent = `Saved · ${draft.value.length}/500 characters · nothing sent`; })
-      .catch(() => { $('sidebar-draft-status').textContent = 'Kept for this session only · storage unavailable · nothing sent'; });
-  };
-  draft.addEventListener('input', persist);
-  $('sidebar-save-draft').onclick = persist;
-  if ($('sidebar-say')) $('sidebar-say').onclick = () => {
-    const text = draft.value.replace(/\s+/g, ' ').trim().slice(0, 200);
-    if (!text) { $('sidebar-draft-status').textContent = 'Write a line first.'; return; }
-    if (sendChatLine(text)) $('sidebar-draft-status').textContent = 'Said to everyone in the lounge (first 200 characters).';
-  };
-  body.querySelectorAll('[data-topic]').forEach((button) => {
-    button.onclick = () => { openSidebar(button.dataset.topic); body.querySelector(`[data-topic="${button.dataset.topic}"]`).focus(); };
-  });
-}
+$('panel-close').addEventListener('click', () => { $('panel').classList.add('hidden'); opsConsole?.stop(); opsConsole = null; });
 
 function sitInSidebar(prop) {
   if (!prop || state.zone !== 'sidebar') return;
@@ -1102,7 +1085,7 @@ function sitInSidebar(prop) {
   player.stop();
   player.x = prop.x; player.y = prop.y; player.activity = 'sitting';
   showDialogue({ name: 'Shannon’s', text: 'You take a seat at the bar. A little distance from the inbox can help.',
-    choices: [{ label: 'Open room & chat', fn: () => openSidebar() }, { label: 'Stand up', fn: stopWatchingTV }],
+    choices: [{ label: 'Order a drink', fn: () => { stopWatchingTV(); openBartender(); } }, { label: 'Stand up', fn: stopWatchingTV }],
   });
 }
 
@@ -1128,7 +1111,8 @@ function openHighScores() {
       const rows = online?.board || [];
       body.innerHTML = '<div class="help-lede"><h3>The hours outlive the office.</h3><p>The firm’s top ten runs by billable time, counted by the firm’s server. A run keeps climbing while its attorney is still practicing and is fixed when they are disbarred.</p></div>'
         + (rows.length ? `<table class="score-table"><caption>Firm board</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th><th scope="col">Questions</th><th scope="col">Status</th></tr></thead><tbody>${rows.map((row, index) => `<tr${row.you ? ' class="roster-you"' : ''}><td>${index + 1}</td><th scope="row">${escapeHtml(row.name)}${row.you ? ' <span class="muted">(you)</span>' : ''}</th><td>${formatBillableTime(row.billableMs)}</td><td>${row.casesDone}</td><td>${row.ended ? 'Disbarred' : 'Practicing'}</td></tr>`).join('')}</tbody></table>` : '<p class="sidebar-empty">No billable time on the board yet. Open a question in BarMail to start the clock.</p>')
-        + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. The board updates about once a minute.</p>';
+        + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. The board updates about once a minute.</p>'
+        + stackTable(online?.stack || [], true);
     };
     draw();
     refreshFirmBoard().then(() => { if (!$('panel').classList.contains('hidden') && $('panel-title').textContent.includes('Billable Hours Board')) draw(); });
@@ -1138,7 +1122,16 @@ function openHighScores() {
   const body = openPanel('Shannon’s — Billable Hours Hall of Fame');
   body.innerHTML = `<div class="help-lede"><h3>The hours outlive the office.</h3><p>Top 10 completed runs, ranked by billable time before disbarment. This board belongs to this browser; it is not an online or verified ranking.</p></div><p class="board-current">Current run: <b>${escapeHtml(state.name)}</b> · ${formatBillableTime(state.billableStudyMs)} · still practicing</p>`
     + (entries.length ? `<table class="score-table"><caption>Completed local runs</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th></tr></thead><tbody>${entries.map((entry,index) => `<tr><td>${index+1}</td><th scope="row">${escapeHtml(entry.name)}</th><td>${formatBillableTime(entry.billableMs)}</td></tr>`).join('')}</tbody></table>` : '<p class="board-empty">No completed runs yet. A score is recorded when an attorney is disbarred.</p>')
-    + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. It pauses in the inbox list, other windows, and hidden tabs. Scores survive character resets; gold, inventory and progress do not. Shared scores will require the future server-backed multiplayer build.</p>';
+    + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. It pauses in the inbox list, other windows, and hidden tabs. Scores survive character resets; gold, inventory and progress do not. Shared scores will require the future server-backed multiplayer build.</p>'
+    + stackTable(readStackBoard(), false);
+}
+
+// The hall of fame's second table: Paper Stack's top filers.
+function stackTable(rows, shared) {
+  const mine = state.paperstackBest;
+  return '<div class="help-lede"><h3>Paper Stack — top filers</h3><p>' + (shared ? 'The firm’s ten best verified games, one line per attorney run. Every game is replayed by the server before it counts.' : 'The ten best games on this browser. Online, the firm keeps a shared table.') + '</p></div>'
+    + (mine ? `<p class="board-current">Your best: <b>${mine.score}</b> points · ${mine.lines} lines filed · level ${mine.level}</p>` : '')
+    + (rows.length ? `<table class="score-table"><caption>Paper Stack</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Score</th><th scope="col">Lines filed</th></tr></thead><tbody>${rows.map((row, index) => `<tr${row.you ? ' class="roster-you"' : ''}><td>${index + 1}</td><th scope="row">${escapeHtml(row.name)}${row.you ? ' <span class="muted">(you)</span>' : ''}</th><td>${row.score}</td><td>${row.lines}</td></tr>`).join('')}</tbody></table>` : '<p class="sidebar-empty">Nobody has filed a line yet. The Paper Stack cabinet is beside Briefcase Dash.</p>');
 }
 
 // Shannon’s arcade cabinet: a short runner played in the shared panel.
@@ -1151,8 +1144,35 @@ function openArcade() {
     credits: () => state.arcadeCredits || 0,
     gold: () => state.gold,
     insertCoin: () => act({ type: 'arcade_play' }),
-    startRound: () => act({ type: 'arcade_round' }),
+    startRound: () => act({ type: 'arcade_round', game: 'dash' }),
   });
+}
+
+// Paper Stack: the round's seed comes from the reducer (the server, online),
+// and the finished game goes back as its input log to be replayed and paid.
+function openPaperStack() {
+  if (state.zone !== 'sidebar') return;
+  const body = openPanel('Paper Stack — Shannon’s Arcade');
+  $('panel-inner').classList.add('stack-panel');
+  mountPaperStack(body, {
+    credits: () => state.arcadeCredits || 0,
+    gold: () => state.gold,
+    best: () => state.paperstackBest?.score || 0,
+    insertCoin: () => act({ type: 'arcade_play' }),
+    startRound: () => act({ type: 'arcade_round', game: 'stack' }).then((envelope) => envelope.result),
+    submitResult: (payload) => act({ type: 'paperstack_result', ...payload }).then((envelope) => {
+      const result = envelope.result;
+      if (online) refreshFirmBoard(); else recordStackBoard(state, result, now());
+      if (result.paid > 0) { toast(`Paper Stack: +${result.paid} gold for ${result.lines} line${result.lines === 1 ? '' : 's'} filed.`); sfx('coin'); }
+      return result;
+    }),
+  });
+}
+
+function chooseArcade() {
+  if (state.zone !== 'sidebar') return;
+  showDialogue({ name: 'Shannon’s Arcade', text: 'Two cabinets, one pocket of credits. Briefcase Dash is a sprint to the office; Paper Stack files the paperwork and pays gold for every line.',
+    choices: [{ label: 'Briefcase Dash', fn: openArcade }, { label: 'Paper Stack', fn: openPaperStack }, { label: 'Not now', fn: hideDialogue }] });
 }
 
 function openJudgeStatus() {
@@ -1794,10 +1814,48 @@ function speechBubbles(remotes) {
   const t = performance.now(), list = [];
   for (const [pid, bubble] of bubbles) {
     if (t > bubble.until) { bubbles.delete(pid); continue; }
-    const actor = pid === 'me' ? player : remotes.find((remote) => remote.pid === pid)?.actor;
-    if (actor) list.push({ x: actor.x, y: actor.y, text: bubble.text, lift: pid === 'me' ? 96 : 128 });
+    const npc = pid.startsWith('npc:') ? npcs.find((entry) => entry.def.id === pid.slice(4)) : null;
+    const actor = pid === 'me' ? player : npc ? npc.actor : remotes.find((remote) => remote.pid === pid)?.actor;
+    if (actor) list.push({ x: actor.x, y: actor.y, text: bubble.text, lift: pid === 'me' || npc?.actor.activity === 'sitting' ? 96 : 128 });
   }
   return list;
+}
+
+// Scripted speech: timed lines over the player (`npc` null) or a room NPC.
+// Online, the same lines go to everyone else in the room as one `scene`.
+const sceneTimers = new Set();
+function scheduleLines(lines, speakerKey) {
+  let end = 0;
+  for (const line of lines) {
+    const key = line.npc ? `npc:${line.npc}` : speakerKey;
+    const t = setTimeout(() => {
+      sceneTimers.delete(t);
+      bubbles.set(key, { text: line.text, until: performance.now() + speechMs(line.text) });
+      if (line.npc) speak(line.text, voicePersona(line.npc), { enabled: prefs.voices && !prefs.muted });
+    }, line.delayMs);
+    sceneTimers.add(t);
+    end = Math.max(end, line.delayMs + speechMs(line.text));
+  }
+  return end;
+}
+function sayLines(lines) {
+  const end = scheduleLines(lines, 'me');
+  if (online?.client?.connected) {
+    const wire = lines.map(({ npc, text, delayMs }) => ({ npc, text, delayMs }));
+    for (let i = 0; i < wire.length; i += LIMITS.sceneLines) online.client.sendScene(wire.slice(i, i + LIMITS.sceneLines));
+  }
+  return end;
+}
+function clearScene() {
+  for (const t of sceneTimers) clearTimeout(t);
+  sceneTimers.clear();
+  hush();
+}
+// Who an NPC sounds like: the look's gender picks the voice family.
+function voicePersona(npcId) {
+  const def = zone?.npcs.find((npc) => npc.id === npcId);
+  const look = typeof def?.look === 'function' ? def.look() : def?.look;
+  return { key: `${npcId}:${look?.gender || ''}:${look?.skin ?? ''}`, gender: look?.gender || null };
 }
 
 // The firm's shared billable-hours board (online): live runs and finished ones.
@@ -1806,6 +1864,7 @@ function refreshFirmBoard() {
   return fetchBoard().then((res) => {
     if (!online || !res.ok || !res.data?.ok) return;
     online.board = res.data.rows.map((row) => ({ ...row, you: row.pid === res.data.you }));
+    online.stack = (res.data.stack || []).map((row) => ({ ...row, you: row.pid === res.data.you }));
     for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = online.board;
   }).catch(() => {});
 }
@@ -1838,18 +1897,19 @@ function openConflictedFiles() {
 
 // Deposition practice at the conference table: a scripted file, two modes, no
 // rewards. The rules are pure (js/deposition.js); the panel types the answers out.
-// A Supreme Court plaque, bust or statue: a dialogue for a short note, a
-// panel for the longer reads (the bronze doors, the building, the lines).
-function openCourtPlaque(prop) {
+// A readable plaque, bust, statue, sign or rack label: a dialogue for a short
+// note, a panel for the longer reads. `prop.footer` names the tour it belongs to.
+const COURT_FOOTER = 'Supreme Court tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.';
+function openPlaque(prop) {
   const text = Array.isArray(prop.text) ? prop.text : [prop.text || ''];
-  const title = prop.title || 'Supreme Court of the United States';
+  const title = prop.title || 'LawScape';
   if (!prop.panel && text.join(' ').length <= 420) {
     showDialogue({ name: title, text: text.join(' ') });
     return;
   }
   const body = openPanel(title);
   body.classList.add('sidebar-panel');
-  body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(title)}</h3></div>${text.map((para) => `<p>${escapeHtml(para)}</p>`).join('')}<p class="muted">Supreme Court tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.</p>`;
+  body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(title)}</h3>${prop.subtitle ? `<p><em>${escapeHtml(prop.subtitle)}</em></p>` : ''}</div>${text.map((para) => `<p>${escapeHtml(para)}</p>`).join('')}<p class="muted">${escapeHtml(prop.footer || COURT_FOOTER)}</p>`;
 }
 
 function openCourtSeating() {
@@ -1858,27 +1918,64 @@ function openCourtSeating() {
   body.innerHTML = `<div class="help-lede"><h3>Sections A to H</h3><p>Derek’s tour of the Supreme Court’s courtroom, from the bench to the three-minute line.</p></div>${COURT_SEATING.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p class="muted">Walk up to any plaque, bust or statue in the Court to read more.</p>`;
 }
 
+// Deposition practice at the conference table. The reducer plays the file and
+// pays the rewards; the scene controller puts the lines over the seated NPCs.
 function openDeposition() {
-  const file = depositionFile('demo');
-  const begin = (mode) => {
-    const body = openPanel(`Deposition Practice — ${file.caption}`);
-    $('panel-inner').classList.add('sidebar-panel', 'depo-panel');
-    depositionView = mountDeposition(body, {
-      session: startDeposition(file.id, mode),
-      onSound: (name) => sfx(name),
-      onClose: () => { $('panel').classList.add('hidden'); depositionView?.close(); depositionView = null; },
-    });
-  };
-  showDialogue({
-    name: 'Conference Room — Deposition Practice',
-    text: `${file.caption.replace(/\.$/, "")}. ${file.summary} This is a practice preview with a scripted opposing counsel and witness: nothing here changes your gold or Ethics.`,
-    choices: [
-      { label: 'Defend the witness (object to bad questions)', fn: () => begin('defend') },
-      { label: 'Take the deposition (ask the questions)', fn: () => begin('take') },
-      { label: 'Not now' },
-    ],
-  });
+  if (state.zone !== 'conference_room') return;
+  depo.open();
 }
+
+// The record of the current run, read-only, built from the lines this client has seen.
+// The Data Center's operations console: LawScape's own source, streamed.
+let opsConsole = null;
+function openOpsConsole() {
+  if (state.zone !== 'datacenter') return;
+  const body = openPanel('Operations Console');
+  $('panel-inner').classList.add('ops-panel');
+  opsConsole = mountOpsConsole(body);
+  sfx('click');
+}
+
+function openDepositionTranscript(log, back) {
+  const body = openPanel('Deposition — The Record');
+  body.classList.add('sidebar-panel');
+  body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(state.deposition ? `${depo.active() ? 'On' : 'Off'} the record · ${state.deposition.mode === 'defend' ? 'defending' : 'taking'} · ${state.deposition.jurisdiction === 'california' ? 'California Code of Civil Procedure' : 'Federal Rules of Civil Procedure'}` : 'The record')}</h3><p>Everything said at the table so far, with the notes for the record.</p></div>`
+    + `<div class="holmes-transcript depo-transcript">${log.map((entry) => `<blockquote class="depo-${escapeHtml(entry.who)}"><span>${escapeHtml(depo.WHO[entry.who] || entry.who)}</span><p>${escapeHtml(entry.text)}</p></blockquote>`).join('') || '<p class="sidebar-empty">Nothing on the record yet.</p>'}</div>`
+    + '<div class="sidebar-compose-actions"><button type="button" id="depo-back">Back to the table</button></div>';
+  $('depo-back').onclick = () => { $('panel').classList.add('hidden'); back(); };
+}
+
+// Taking a seat at the near side of the conference table, and getting up again.
+const DEPO_SEAT = { x: 4, y: 6 };
+function depoSit() {
+  if (!player || state.zone !== 'conference_room') return;
+  if (player.activity === 'sitting' && player.x === DEPO_SEAT.x && player.y === DEPO_SEAT.y) return;
+  stopWatchingTV();
+  watchReturnPos = { x: player.x, y: player.y };
+  player.stop();
+  player.x = DEPO_SEAT.x; player.y = DEPO_SEAT.y; player.facing = 1; player.activity = 'sitting';
+}
+function depoStand(restore = true) {
+  if (!player) return;
+  if (restore) { stopWatchingTV(); return; }
+  if (['watching', 'sitting'].includes(player.activity)) player.activity = null;
+  watchReturnPos = null;
+}
+
+const depo = createDepositionScene({
+  act,
+  showDialogue, hideDialogue,
+  say: sayLines, clearScene,
+  sit: depoSit, stand: depoStand,
+  music: setMusicPaused,
+  getRules: () => prefs.depoRules, setRules: (id) => setPref('depoRules', id),
+  buildNpcs: () => { if (inGame) buildNpcs(); },
+  sfx,
+  openTranscript: openDepositionTranscript,
+  onDisbarred: () => gameOver(`${DEFAULT_GAMEOVER_TEXT} The record of the deposition did it.`),
+  getState: () => state,
+  now,
+});
 
 function openZenGarden() {
   const body = openPanel('Linda’s Zen Garden');
@@ -1947,7 +2044,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact; WASD and arrow keys also move. Scroll, pinch or press + and − to zoom (0 resets); M mutes, and Settings has the volume. Online, press Enter to chat with the room. Use <b>Travel</b> for locations and <b>Journal → Wardrobe</b> to change your attorney. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress and Shannon’s table notes stay in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
 }
 
@@ -2114,12 +2211,11 @@ $('btn-mail').addEventListener('click', () => {
 $('btn-record').addEventListener('click', openRecord);
 $('btn-travel').addEventListener('click', openTravelMenu);
 $('room-action').addEventListener('click', () => {
-  if (state.zone === 'sidebar') openSidebar();
-  else if (state.zone === 'courtroom') talkTo(zone.npcs.find((npc) => npc.id === 'derek_balam'));
+  if (state.zone === 'courtroom') talkTo(zone.npcs.find((npc) => npc.id === 'derek_balam'));
 });
 $('room-service').addEventListener('click', () => state.zone === 'sidebar' ? openBartender() : openJudgeStatus());
 $('room-board').addEventListener('click', openHighScores);
-$('room-arcade').addEventListener('click', openArcade);
+$('room-arcade').addEventListener('click', chooseArcade);
 $('room-roster').addEventListener('click', openRoster);
 
 $('email').addEventListener('keydown', (event) => {
@@ -2399,6 +2495,7 @@ function leaveOnline() {
 
 function backToTitle() {
   inGame = false;
+  depo.cancel();
   desk.close();
   stopDocumentReview(false);
   closeEmail();
@@ -2517,6 +2614,12 @@ function applyRoomEffect(effect) {
       if (!effect.mine) sfx('chat');
       break;
     }
+    case 'scene': {
+      if (effect.mine) break;
+      scheduleLines(effect.lines, effect.pid);
+      sfx('chat');
+      break;
+    }
     case 'units':
       refreshHallway();
       break;
@@ -2594,6 +2697,7 @@ function statusContext() {
     seated: !!claimedDesk,
     activity: player?.activity || null,
     zone: state.zone,
+    deposition: state.zone === 'conference_room' && state.deposition && !state.deposition.done ? state.deposition.mode : null,
   };
 }
 

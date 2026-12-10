@@ -113,6 +113,13 @@ exporting the accounts first.
   room). The 10 to 40 s wait for the model is wall-clock, not CPU time.
 - A chat line is one incoming WebSocket message and one outgoing message per attorney in
   the same room. Chat is limited to 5 lines per 10 s per connection and 200 characters.
+- A deposition at the conference table sends `scene` messages: up to six timed lines
+  (900 characters in all) spoken by the sender or by a character of that room, relayed
+  to everyone else in the room. Twelve scenes per 10 s per connection; the sender draws
+  its own copy locally. The rules and rewards themselves are account actions.
+- A Paper Stack round is two account actions: `arcade_round` returns the seed, and
+  `paperstack_result` sends the input log (at most 32 KB), which the Account object
+  replays to verify the score before paying.
 - Workers Static Assets are free and unlimited; keep `dist/` under the 25 MiB per-file
   limit (`release:check` already guards the package).
 
@@ -127,8 +134,9 @@ exporting the accounts first.
   Two small SQLite tables are stored: `units(unit, pid, name, home, at)`, the register of
   who holds which of the ten apartments (assigned on first connect; a unit is reassigned
   only when the building is full and its tenant has been away 30 days), and
-  `board(run_id, pid, name, minutes, cases, ended, at)`, the firm's billable-hours board
-  (one row per run, the top 200 kept). Chat is never stored.
+  `board(run_id, pid, name, minutes, cases, ended, at, paperstack, paperstack_lines)`, the
+  firm's billable-hours board and Paper Stack best scores (one row per run; the top 200 by
+  minutes and the top 50 filers kept). Chat and scenes are never stored.
   The broadcast `seq` is carried in attachments so it survives hibernation but restarts
   reset it — clients treat a smaller `seq` after a `snapshot` as a new epoch.
 - **Holmes DO** (`main`): `usage(day, email, count, at)` per UTC day,

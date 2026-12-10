@@ -2,7 +2,7 @@
 // server message through `applyRoomMessage` and reacts to the returned
 // effects; nothing here touches the DOM, the canvas or the network.
 
-import { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat } from './protocol.js';
+import { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } from './protocol.js';
 
 export function newRoom() {
   return { me: null, meLabel: '', players: {}, desks: {}, units: {}, seq: 0, connected: false };
@@ -127,6 +127,11 @@ export function applyRoomMessage(room, msg) {
     // Room-scoped or personal notices: no sequence number, nothing to reconcile.
     case 'chat':
       return [{ type: 'chat', pid: String(msg.pid), mine: !!mine, name: clampLabel(msg.name || 'Attorney'), text: sanitizeChat(msg.text), at: Number(msg.at) || 0 }];
+    case 'scene':
+      return [{ type: 'scene', pid: String(msg.pid), mine: !!mine, at: Number(msg.at) || 0,
+        lines: (Array.isArray(msg.lines) ? msg.lines : []).slice(0, LIMITS.sceneLines)
+          .map((line) => ({ npc: typeof line?.npc === 'string' ? line.npc : null, text: sanitizeChat(line?.text), delayMs: Math.max(0, Number(line?.delayMs) || 0) }))
+          .filter((line) => line.text) }];
     case 'units':
       room.units = unitsOf(msg.units);
       return [{ type: 'units' }];

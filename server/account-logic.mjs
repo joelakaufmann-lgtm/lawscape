@@ -89,6 +89,7 @@ export function boardRowOf(doc) {
     runId: String(character.runId), name: character.name,
     minutes: Math.floor((character.billableStudyMs || 0) / 60000), billableMs: character.billableStudyMs || 0,
     casesDone: character.casesDone || 0, ended: character.runStatus === 'ended',
+    paperstack: character.paperstackBest?.score || 0, paperstackLines: character.paperstackBest?.lines || 0,
   };
 }
 

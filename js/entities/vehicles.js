@@ -2,8 +2,8 @@
 // road (which nobody can walk on), queue behind each other, and stop at the
 // crosswalk whenever someone is on it or waiting at the kerb.
 //
-// A zone opts in with `traffic: [{ y, dir, speed, cars }]` and an optional
-// `crossing: { x0, x1, y0, y1 }`.
+// A zone opts in with `traffic: [{ y, dir, speed, cars }]` and optional
+// `crossings: [{ x0, x1, y0, y1 }]` (a single `crossing` still works).
 
 import { gridToScreen } from '../engine/iso.js';
 import { box } from '../world/props.js';
@@ -32,24 +32,27 @@ export function createTraffic(zone, clock = 0) {
     }
   });
 
-  // `waiting(x, y)` reports whether anyone stands on a tile.
+  const crossings = zone.crossings || (zone.crossing ? [zone.crossing] : []);
+  const occupied = (crossing, someoneAt) => {
+    for (let x = crossing.x0; x <= crossing.x1; x++) for (let y = crossing.y0 - 1; y <= crossing.y1 + 1; y++) if (someoneAt(x, y)) return true;
+    return false;
+  };
+
+  // `someoneAt(x, y)` reports whether anyone stands on a tile.
   function update(dt, someoneAt) {
-    const crossing = zone.crossing;
-    let busy = false;
-    if (crossing && someoneAt) {
-      for (let x = crossing.x0; x <= crossing.x1 && !busy; x++) for (let y = crossing.y0 - 1; y <= crossing.y1 + 1; y++) if (someoneAt(x, y)) { busy = true; break; }
-    }
+    const busy = crossings.map((crossing) => !!someoneAt && occupied(crossing, someoneAt));
     for (const car of cars) {
       const { lane, model } = car;
       const half = model.length / 2;
       const nose = car.x + lane.dir * half;
       let limit = lane.speed;
-      // Stop line just short of the crosswalk, unless already on it.
-      if (busy && crossing) {
+      // Stop line just short of a busy crosswalk, unless already on it.
+      crossings.forEach((crossing, i) => {
+        if (!busy[i]) return;
         const line = lane.dir > 0 ? crossing.x0 - 0.75 : crossing.x1 + 0.75;
         const ahead = (line - nose) * lane.dir;
         if (ahead >= -0.05 && ahead < 5) limit = Math.min(limit, Math.max(0, ahead) * 1.6);
-      }
+      });
       // Keep a gap to the car in front (same lane).
       for (const other of cars) {
         if (other === car || other.lane !== lane) continue;

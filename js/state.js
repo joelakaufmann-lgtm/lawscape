@@ -9,11 +9,14 @@ import { freshApprenticeship } from './apprenticeship.js';
 import { normalizeAppearance } from './data/appearance.js';
 import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
 import { petKind, sanitizePetName } from './data/pets.js';
+import { ARCADE_GAMES } from './data/work.js';
+import { DEPOSITIONS, OBJECTION_KEYS } from './data/deposition.js';
+import { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, startDeposition } from './deposition.js';
 
 const SAVE_KEY = 'lawscape_save_v2'; // Preserve the legacy origin/key on migration.
 // 7: arcade credits, drunk-at-work ledger, espresso cooldown, pet, per-pack
 //    correct counts, Canada promoted from 'canada-test' to 'canada'.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 // 'local' writes the character to localStorage; 'server' means an online
 // account owns the character and save() must never write it to this browser.
 let persistence = 'local';
@@ -45,7 +48,6 @@ export function freshState() {
     outfit: 'trousers',
     tieColor: '#6e2436',
     shirtColor: '#f3eee1',
-    sidebar: { topic: 'commons', drafts: {} },
     sidebarDrinks: 0,
     slowUntil: 0,
     name: 'Alex Barrister',
@@ -71,7 +73,13 @@ export function freshState() {
     seen: [],              // scenario ids already served this cycle
     practicePack: 'juris', // 'juris' | 'mixed' | 'sqe' | 'mpre' | 'ca' | 'ny' | 'canada'; new attorneys start on the originals
     packCorrect: {},       // correct answers per practice pack id, e.g. { sqe: 5 } (wardrobe unlocks)
-    arcadeCredits: 0,      // Briefcase Dash rounds already paid for
+    arcadeCredits: 0,      // arcade rounds already paid for (both cabinets)
+    arcadeRound: null,     // null | { game, seed, at }: a credit spent on a round not yet reported
+    arcadePayDay: '',      // UTC day the Paper Stack payout ledger covers
+    arcadePaidToday: 0,    // Paper Stack gold paid on that day
+    paperstackBest: null,  // null | { score, lines, level, at }
+    deposition: null,      // null | the live deposition session (transcript kept client-side)
+    depositionPaid: {},    // { 'demo:defend': 'YYYY-MM-DD' }: sides already paid today
     drunkPenaltyFor: 0,    // slowUntil value of the drinking episode already charged at work
     lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
     lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
@@ -164,8 +172,7 @@ export function normalizeSave(data) {
   next.schemaVersion = SCHEMA_VERSION;
   next.canada = normalizeCanadaProgress(data.canada);
   Object.assign(next, normalizeAppearance(next));
-  next.sidebar = data.sidebar && typeof data.sidebar === 'object' && !Array.isArray(data.sidebar) ? data.sidebar : { topic: 'commons', drafts: {} };
-  if (!next.sidebar.drafts || typeof next.sidebar.drafts !== 'object' || Array.isArray(next.sidebar.drafts)) next.sidebar.drafts = {};
+  delete next.sidebar; // the lounge's private notes are gone
   next.apprenticeship = Object.assign(freshApprenticeship(), data.apprenticeship || {});
   for (const key of ['attempts', 'requests', 'cosmetics', 'equipped']) {
     if (!Array.isArray(next.apprenticeship[key])) next.apprenticeship[key] = [];
@@ -176,10 +183,32 @@ export function normalizeSave(data) {
   if (!Array.isArray(next.upgrades)) next.upgrades = [];
   const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
   next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
-  for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
+  for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'arcadePaidToday', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
     if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
   }
   if (!next.packCorrect || typeof next.packCorrect !== 'object' || Array.isArray(next.packCorrect)) next.packCorrect = {};
+  const round = next.arcadeRound;
+  next.arcadeRound = round && typeof round === 'object' && ARCADE_GAMES.includes(round.game) && Number.isInteger(round.seed)
+    ? { game: round.game, seed: round.seed, at: Number.isFinite(round.at) ? round.at : 0 } : null;
+  if (typeof next.arcadePayDay !== 'string') next.arcadePayDay = '';
+  const depo = next.deposition;
+  if (depo && typeof depo === 'object' && DEPOSITIONS[depo.id] && DEPOSITION_MODES.includes(depo.mode) && Number.isInteger(depo.turn) && depo.turn >= 0) {
+    const jurisdiction = DEPOSITION_JURISDICTIONS.includes(depo.jurisdiction) ? depo.jurisdiction : 'federal';
+    const base = startDeposition(depo.id, depo.mode, jurisdiction);
+    const pending = depo.pending && typeof depo.pending === 'object' && Number.isInteger(depo.pending.optionIndex) && OBJECTION_KEYS.includes(depo.pending.flaw)
+      ? { optionIndex: depo.pending.optionIndex, flaw: depo.pending.flaw } : null;
+    next.deposition = {
+      id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done,
+      tally: Object.fromEntries(Object.keys(base.tally).map((key) => [key, Number.isInteger(depo.tally?.[key]) ? depo.tally[key] : 0])),
+      transcript: [], paid: !!depo.paid, startedAt: Number.isFinite(depo.startedAt) ? depo.startedAt : 0,
+    };
+  } else next.deposition = null;
+  next.depositionPaid = next.depositionPaid && typeof next.depositionPaid === 'object' && !Array.isArray(next.depositionPaid)
+    ? Object.fromEntries(Object.entries(next.depositionPaid).filter(([key, day]) => /^[a-z0-9_-]+:(defend|take)$/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(String(day))))
+    : {};
+  const best = next.paperstackBest;
+  next.paperstackBest = best && typeof best === 'object' && Number.isInteger(best.score) && best.score > 0
+    ? { score: best.score, lines: Number.isInteger(best.lines) ? best.lines : 0, level: Number.isInteger(best.level) ? best.level : 0, at: Number.isFinite(best.at) ? best.at : 0 } : null;
   next.pet = next.pet && typeof next.pet === 'object' && petKind(next.pet.kind)
     ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
     : null;

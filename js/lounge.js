@@ -37,6 +37,33 @@ export function readBillableBoard() {
   const unique = new Map([...sessionBoard,...unsavedEntries].map((entry) => [entry.runId,entry]));
   return [...unique.values()].sort((a,b) => b.billableMs-a.billableMs || a.endedAt-b.endedAt).slice(0,10);
 }
+
+// Paper Stack's local hall of fame: the best verified game per run, top ten.
+const STACK_BOARD_KEY = 'lawscape_paperstack_board_v1';
+let stackBoard = [];
+function validStackEntry(entry) {
+  return entry && typeof entry.runId === 'string' && typeof entry.name === 'string'
+    && Number.isFinite(entry.score) && entry.score > 0 && Number.isFinite(entry.lines) && Number.isFinite(entry.at);
+}
+const sortStack = (entries) => [...entries].sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 10);
+export function readStackBoard() {
+  try {
+    const saved = localStorage.getItem(STACK_BOARD_KEY);
+    if (saved !== null) { const raw = JSON.parse(saved); if (Array.isArray(raw)) stackBoard = raw.filter(validStackEntry); }
+  } catch { /* keep the session copy */ }
+  return sortStack(stackBoard);
+}
+export function recordStackBoard(player, result, now) {
+  if (!player.runId || !result || !(result.score > 0)) return { recorded: false };
+  const entries = readStackBoard();
+  const mine = entries.find((entry) => entry.runId === player.runId);
+  if (mine && mine.score >= result.score) return { recorded: false };
+  stackBoard = sortStack([...entries.filter((entry) => entry.runId !== player.runId),
+    { runId: player.runId, name: String(player.name).slice(0, 80), score: Math.floor(result.score), lines: Math.floor(result.lines || 0), level: Math.floor(result.level || 0), at: now }]);
+  try { localStorage.setItem(STACK_BOARD_KEY, JSON.stringify(stackBoard)); return { recorded: true, persisted: true }; }
+  catch { return { recorded: true, persisted: false }; }
+}
+
 export function archiveDisbarredRun(player, now) {
   if (player.ethics > 0 && player.runStatus !== 'ended') return { recorded: false, persisted: false };
   const entries = readBillableBoard();

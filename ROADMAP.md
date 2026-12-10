@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 9, 2026 · Release 0.10.0 (Supreme Court and deposition preview unreleased) · Direction: Astra Plan v1.4
+Updated December 9, 2026 · Release 0.10.0 (Supreme Court plaza, Data Center, voiced deposition rewards and Paper Stack unreleased) · Direction: Astra Plan v1.4
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -20,12 +20,20 @@ grading is the next major work. The local release stays single-player.
   States**: a marble west front, a Great Hall of Chief Justice busts and a
   courtroom laid out section by section like the real one (nine-seat bench,
   Clerk, Marshal, lectern, press, justices' guests, bar, brass rail, public
-  gallery), every plaque readable. A **deposition practice preview** at the
-  conference table. The Sidebar is now **Shannon's**; The Tudor's lobby has a
-  robot security guard.
-- Twelve isometric locations: the main office, Jim and Linda's offices, the
-  Associates' Floor, Juris Avenue, the conference room, apartment, the Supreme
-  Court's Great Hall and courtroom, and **Shannon’s** lounge.
+  gallery), every plaque readable, and an open **plaza** cut into Juris Avenue
+  in front of it. **Deposition practice** at the conference table with the
+  witness and opposing counsel seated and voiced, gold for correct objections
+  and clean questions, Ethics lost for baseless objections and objectionable
+  questions, every note citing Fed. R. Civ. P. 30 and 32 or, under a toggle,
+  Cal. Code Civ. Proc. § 2025.460, watchable online. A bigger **Juris Avenue** with a deeper park and Holmes Lake. The
+  **Juris Data Center**, a walkable, labelled server hall with the hum of fans
+  and an operations console that streams LawScape's own code. The Sidebar is
+  now **Shannon's**, without its tables or notes, with a brass plaque for its
+  namesake and a second arcade cabinet, **Paper Stack**; The Tudor's lobby has a robot security guard.
+- Thirteen isometric locations: the main office, Jim and Linda's offices, the
+  Associates' Floor, Juris Avenue with the Supreme Court's plaza, the conference
+  room, apartment, the Court's Great Hall and courtroom, the Juris Data Center, and
+  **Shannon’s** lounge.
 - **Derek Balam, Bailiff**: a uniformed courtroom NPC with a badge and
   conversation. In solo play the Honorable A.I. sleeps in a high-backed judicial
   chair behind the raised bench, and the court-closed notice makes clear that
@@ -243,13 +251,11 @@ procedure. Public deployment follows the reviewed private pilot.
 
 ## Following — jurisdiction packs, court, and art
 
-- **Deposition practice, beyond the preview:** the conference-room scaffold
-  grows into a real exercise. More files, one per jurisdiction pack, each with
-  a reviewed objection key; an AI opposing counsel and witness through the
-  Worker on the same pattern as the Holmes bench (identified model, caps, no
-  instruction channel); scoring and gold only after attorney review; online
-  depositions with a human on each side and a court reporter NPC; transcript
-  export to the journal. The preview stays free of gold and Ethics until then.
+- **Deposition practice, beyond one file:** more files, one per jurisdiction
+  pack, each with a reviewed objection key; an AI opposing counsel and witness
+  through the Worker on the same pattern as the Holmes bench (identified model,
+  caps, no instruction channel); online depositions with a human on each side
+  and a court reporter NPC; transcript export to the journal.
 
 - **Global Law Firm:** reviewed packs for California, Nevada and Arizona first,
   followed by contributor-supported jurisdictions, including the planned

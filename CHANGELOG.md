@@ -14,10 +14,52 @@
   aloud, and Derek now gives a who-sits-where tour. The witness stand stays as
   a simulation addition and says so. Justice Holmes keeps the centre chair; the
   other eight seats are ready for future argument simulations.
-- **Deposition practice (preview).** The conference table opens a scripted
-  deposition: defend a witness and object to improper questions, or take the
-  deposition and handle objections from opposing counsel. Answers are typed out
-  as if spoken. No gold, no Ethics, one fictional file; more on the roadmap.
+- **Deposition practice, for real.** The witness and opposing counsel now sit
+  across the conference table and the deposition plays out in the room as
+  speech bubbles, so anyone else in the room online can watch you take or
+  defend it. A correct objection when defending, or a clean question when
+  taking, earns 5 gold; a baseless objection or an objectionable question costs
+  1 Ethics. The first completed run of each side per UTC day counts; later runs
+  that day are practice. The rules and rewards run in the shared reducer, so the
+  server decides every point online. A read-only transcript replaces the old
+  typewriter panel. You take a seat on the near side of the table, the score
+  pauses while the record is open, and the witness and opposing counsel speak
+  their lines with the browser's own voices (a Settings toggle turns them off).
+  Every note on the record quotes the rule it rests on: Fed. R. Civ. P.
+  30(c)(2), 30(d)(3), 32(d)(3) and 26(b)(1) under the **Federal Rules**, or
+  Cal. Code Civ. Proc. § 2025.460 under the **California** toggle, where a bare
+  "objection, form" preserves nothing and the specific defect (compound,
+  argumentative) must be named.
+- **The Supreme Court plaza is part of Juris Avenue.** The Court now stands
+  back from the street behind an open plaza cut into the avenue: the whole west
+  front and its forty-four steps, two fountains, flags, benches, lamps, the
+  seated statues and two readable plaques, with the Great Hall through the
+  bronze doors at the top and the avenue at the bottom of the steps. No more
+  stepping through a door to find yourself outdoors.
+- **A bigger Juris Avenue.** The street grows from 44×11 to 56×20 with a second
+  crosswalk the driverless cars brake for, two more buildings at the east end
+  and a much deeper park: Holmes Lake with a lakeside promenade, flowerbeds, a
+  newsstand, more benches, lamps and trees, and a lake plaque that reads aloud.
+  Long walks online are sent in legs so remote players follow the whole path.
+- **The Juris Data Center.** A new building at the east end of the avenue,
+  "home of Justice Holmes": a dark, blue-lit hall of forty server racks (GPU,
+  storage and network), CRAC units, UPS cabinets, power distribution, fibre and
+  pipe runs, fire suppression and a console desk. Every rack and plaque opens a
+  short explanation of what it is and what it does; W.A.T.T., a robot
+  facilities technician, wanders the aisles. The soundtrack there is the hum of
+  the fans. The **Operations Console** at the back streams the code that runs
+  LawScape, module by module with syntax colour and a note on each, and links
+  every file to its source on GitHub.
+- **Shannon's loses its tables and its notes.** With live chat in the lounge
+  the three topic tables and the private lounge notes are gone. A brass plaque
+  above the taps explains the name: a tribute to David M. Shannon (1955–2019),
+  NVIDIA's long-time general counsel, who advised against serving alcohol on
+  campus and was overruled.
+- **Paper Stack.** A second arcade cabinet beside Briefcase Dash: Tetris with
+  reams of paper, casebooks, binders and folders stacked in an in-tray on a
+  desk. The same 5 gold buys three rounds on either cabinet. Each filed line
+  pays 2 gold, up to 60 per UTC day; online the server replays your game to
+  verify it, and the hall of fame gains a "top filers" table.
 - **Shannon's.** The Sidebar is renamed Shannon's: the neon sign, the back-bar
   sign, every panel title and label.
 - **The Tudor lobby** loses its couch and gains S.A.F.E., a robot security

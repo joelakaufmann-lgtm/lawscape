@@ -304,7 +304,9 @@ function pedimentFigure(ctx, x, base, s, color, seated) {
   ctx.beginPath(); ctx.arc(x, base - (seated ? s * 0.9 : s * 0.88), s * 0.11, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = shade(color, 0.1); ctx.fillRect(x - s * 0.2, base - (seated ? s * 0.6 : s * 0.6), s * 0.12, s * 0.3);
 }
-function paintCourt(ctx, ox, oy) {
+// `stepsTo` is how far (in tiles, from the anchor row) the forty-four steps
+// reach: .94 keeps them on the avenue's back row; the plaza runs them to 1.5.
+function paintCourt(ctx, ox, oy, { stepsTo = 0.94 } = {}) {
   const { w, depth, wall: H } = COURT, W = w * HW, D = depth * HW;
   const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 36;
   const px0 = W / 2 - 80, pw = 160;
@@ -373,7 +375,7 @@ function paintCourt(ctx, ox, oy) {
     ctx.textAlign = 'start';
   });
   // Forty-four steps in two flights with a landing, between low cheek walls.
-  const u0 = 2.5, u1 = 7.5, v0 = 0.5, vL0 = 0.66, vL1 = 0.74, v1 = 0.94;
+  const u0 = 2.5, u1 = 7.5, v0 = 0.5, v1 = stepsTo, span = v1 - v0, vL0 = v0 + span * 0.36, vL1 = v0 + span * 0.55;
   const tread = (va, vb, za, zb, i) => {
     poly(ctx, [P(ox, oy, u0, va, za), P(ox, oy, u1, va, za), P(ox, oy, u1, vb, za), P(ox, oy, u0, vb, za)], shade(MARBLE, i % 2 ? 0.02 : 0.07));
     if (zb < za) poly(ctx, [P(ox, oy, u0, vb, za), P(ox, oy, u1, vb, za), P(ox, oy, u1, vb, zb), P(ox, oy, u0, vb, zb)], shade(MARBLE, -0.16));
@@ -461,6 +463,82 @@ function liveTavern(ctx, ox, oy, t) {
   ctx.restore();
   ctx.fillStyle = 'rgba(120,240,255,0.08)';
   ctx.beginPath(); ctx.moveTo(h.x - 14, h.y - 14); ctx.lineTo(h.x + 14, h.y - 14); ctx.lineTo(h.x + 3, h.y + 30); ctx.lineTo(h.x - 3, h.y + 30); ctx.closePath(); ctx.fill();
+}
+
+// ---------------------------------------------------------------------------
+// The Juris Data Center: a windowless panel box with a plant screen, rooftop
+// chillers and a lit canopy over the only door.
+// ---------------------------------------------------------------------------
+const DATACENTER = { w: 6, depth: 2.2, height: 170, wall: 150 };
+function paintDataCenter(ctx, ox, oy) {
+  const { w, depth, wall: H } = DATACENTER, W = w * HW, D = depth * HW;
+  const PANEL = '#2a313c', DARK = '#171b22', TRIM = '#8a97a8';
+  const seams = (width, height) => {
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let y = -height + 24; y < 0; y += 24) ctx.fillRect(0, y, width, 0.8);
+    for (let x = 30; x < width; x += 30) ctx.fillRect(x, -height, 0.8, height);
+  };
+  const louvres = (x0, y0, width, height) => {
+    ctx.fillStyle = DARK; ctx.fillRect(x0, y0, width, height);
+    for (let y = y0 + 1; y < y0 + height; y += 4) { ctx.fillStyle = shade(PANEL, 0.08); ctx.fillRect(x0, y, width, 1.6); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x0, y + 1.6, width, 1.2); }
+  };
+  side(ctx, ox, oy, w - 0.5, 0.5, () => {
+    ctx.fillStyle = vgrad(ctx, -H, 0, [[0, PANEL], [1, DARK]]); ctx.fillRect(0, -H, D, H);
+    seams(D, H);
+    louvres(8, -H + 22, D - 16, H - 66);
+    ctx.fillStyle = shade(PANEL, -0.1); ctx.fillRect(0, -H - 3, D, 5);
+  });
+  poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], '#1b2029');
+  // Ducting along the roof edge and three chillers.
+  const d0 = P(ox, oy, -0.2, -0.2, H + 6), d1 = P(ox, oy, w - 0.8, -0.2, H + 6);
+  ctx.strokeStyle = '#4a5460'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(d0.x, d0.y); ctx.lineTo(d1.x, d1.y); ctx.stroke();
+  for (const u of [0.9, 2.5, 4.1]) {
+    const c = P(ox, oy, u, -0.6, H);
+    ctx.fillStyle = '#3f4854'; ctx.fillRect(c.x - 12, c.y - 2, 24, 8);
+    ctx.fillStyle = '#5a6470'; ctx.fillRect(c.x - 12, c.y - 18, 24, 16);
+    ctx.fillStyle = '#30363f'; ctx.beginPath(); ctx.arc(c.x, c.y - 10, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#1e232a'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(c.x, c.y - 10, 6, 0, Math.PI * 2); ctx.stroke();
+  }
+  front(ctx, ox, oy, -0.5, 0.5, () => {
+    ctx.fillStyle = vgrad(ctx, -H, 0, [[0, shade(PANEL, 0.04)], [1, DARK]]); ctx.fillRect(0, -H, W, H);
+    seams(W, H);
+    louvres(70, -H + 30, W - 76, 40);
+    // Parapet LED strip (pulses live) and the sign plate.
+    ctx.fillStyle = 'rgba(90,160,255,0.35)'; ctx.fillRect(0, -H - 2, W, 1.6);
+    ctx.fillStyle = shade(PANEL, -0.1); ctx.fillRect(-1, -H - 4, W + 2, 3);
+    ctx.fillStyle = '#0b1018'; ctx.beginPath(); ctx.roundRect(W / 2 - 64, -74, 128, 18, 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,200,255,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 64, -74, 128, 18);
+    ctx.fillStyle = '#cfe6ff'; ctx.font = 'bold 7px Verdana'; ctx.textAlign = 'center'; ctx.fillText('JURIS DATA CENTER', W / 2, -62);
+    ctx.fillStyle = '#7fb0e0'; ctx.font = '3.4px Verdana'; ctx.fillText('HOME OF JUSTICE HOLMES · EST. 2026', W / 2, -57); ctx.textAlign = 'start';
+    // Entrance canopy over tile 2, a glass door leaking cyan light, a card reader.
+    ctx.fillStyle = vgrad(ctx, -50, -30, [[0, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(2 * HW - 8, -50, HW + 16, 20);
+    ctx.fillStyle = TRIM; ctx.fillRect(2 * HW - 8, -50, HW + 16, 4);
+    ctx.fillStyle = '#0e1a26'; ctx.fillRect(2 * HW + 6, -42, HW - 12, 42);
+    ctx.fillStyle = 'rgba(120,230,255,0.25)'; ctx.fillRect(2 * HW + 6 + (HW - 12) / 2 - 1.5, -42, 3, 42);
+    ctx.strokeStyle = TRIM; ctx.lineWidth = 1; ctx.strokeRect(2 * HW + 6, -42, HW - 12, 42);
+    ctx.fillStyle = '#1c232c'; ctx.fillRect(3 * HW + 4, -30, 3, 5);
+    // Camera dome and floor-level vents.
+    ctx.fillStyle = '#9aa6b2'; ctx.beginPath(); ctx.arc(6, -H + 8, 2.4, 0, Math.PI * 2); ctx.fill();
+    for (const x of [10, W / 2 - 10, W - 30]) louvres(x, -10, 20, 7);
+  });
+}
+function liveDataCenter(ctx, ox, oy, t) {
+  const { w, wall: H } = DATACENTER, W = w * HW;
+  front(ctx, ox, oy, -0.5, 0.5, () => {
+    for (let i = 0; i < 6; i++) {
+      const on = hash(i, Math.floor(t * 2 + i)) % 3 !== 0;
+      ctx.fillStyle = on ? '#5ad47a' : '#5a2a2a'; ctx.fillRect(3 * HW + 10, -40 + i * 4, 1.8, 1.8);
+    }
+    ctx.fillStyle = `rgba(120,190,255,${0.4 + 0.4 * Math.sin(t * 1.3)})`; ctx.fillRect(0, -H - 2, W, 1.6);
+    ctx.fillStyle = Math.floor(t / 1.5) % 2 ? '#5ad47a' : '#d9534f'; ctx.fillRect(3 * HW + 5, -29, 1.2, 1.2);
+  });
+  for (const u of [0.9, 2.5, 4.1]) {
+    const c = P(ox, oy, u, -0.6, H), cx = c.x, cy = c.y - 10;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * 2.4 + u);
+    ctx.strokeStyle = '#8a97a8'; ctx.lineWidth = 1.2;
+    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -5); ctx.stroke(); ctx.rotate(Math.PI / 2); }
+    ctx.restore();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -575,7 +653,9 @@ export const BUILDINGS = {
   bldg_tower: landmark(TOWER, 'tower', paintTower, liveTower),
   bldg_tudor: landmark(TUDOR, 'tudor', paintTudor, null),
   bldg_court: landmark(COURT, 'court', paintCourt, null),
+  bldg_court_plaza: landmark(COURT, 'court_plaza', (ctx, ox, oy) => paintCourt(ctx, ox, oy, { stepsTo: 1.5 }), null),
   bldg_tavern: landmark(TAVERN, 'tavern', paintTavern, liveTavern),
+  bldg_datacenter: landmark(DATACENTER, 'datacenter', paintDataCenter, liveDataCenter),
 };
 for (const [type, spec] of Object.entries(NEIGHBOURS)) {
   BUILDINGS[type] = {

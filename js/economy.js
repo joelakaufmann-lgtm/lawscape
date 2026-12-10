@@ -18,11 +18,13 @@ import { pendingAttempt, grantUnlocks } from './apprenticeship.js';
 import { findHrCategory } from './data/feedback.js';
 import { PET_COST, petKind, sanitizePetName } from './data/pets.js';
 import { ZONES } from './world/zones.js';
+import { STACK, replayPaperStack } from './paperstack.js';
+import { startDeposition, defendTurn, takeTurn, resolveObjection, depositionSummary } from './deposition.js';
 import {
   COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE,
   DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE,
   WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS,
-  ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS,
+  ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, dayKey, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS,
   SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS,
   DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES,
   moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier,
@@ -262,25 +264,119 @@ export function openConflictedFile(player) {
   return { disbarred: true };
 }
 
-// Briefcase Dash credits are server-owned: five gold buys three rounds, and
-// each round is consumed when a run starts.
+// Arcade credits are server-owned and shared by both cabinets: five gold buys
+// three rounds, and each round is consumed when a game starts.
 export function arcadeInsertCoin(player) {
   activeRun(player);
-  if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
+  if (player.zone !== 'sidebar') throw new Error('The arcade cabinets are at Shannon’s.');
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if ((player.arcadeCredits || 0) > 0) throw new Error('You still have credits in the machine.');
-  if (player.gold < ARCADE_PLAY_COST) throw new Error(`You need ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds of Briefcase Dash.`);
+  if (player.gold < ARCADE_PLAY_COST) throw new Error(`You need ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds at the arcade cabinets.`);
   player.gold -= ARCADE_PLAY_COST;
   player.arcadeCredits = (player.arcadeCredits || 0) + ARCADE_ROUNDS_PER_PLAY;
   return { cost: ARCADE_PLAY_COST, credits: player.arcadeCredits };
 }
 
-export function arcadeStartRound(player) {
+// A Paper Stack round gets a seed the server chose, so the game the browser
+// reports back can be replayed and checked before any gold is paid.
+export function arcadeStartRound(player, game = 'dash', ctx = {}) {
   activeRun(player);
-  if (player.zone !== 'sidebar') throw new Error('The Briefcase Dash cabinet is at Shannon’s.');
+  if (player.zone !== 'sidebar') throw new Error('The arcade cabinets are at Shannon’s.');
+  if (!ARCADE_GAMES.includes(game)) throw new Error('Unknown arcade game.');
   if ((player.arcadeCredits || 0) <= 0) throw new Error(`Insert ${ARCADE_PLAY_COST} gold for ${ARCADE_ROUNDS_PER_PLAY} rounds.`);
   player.arcadeCredits -= 1;
-  return { credits: player.arcadeCredits };
+  const random = typeof ctx.rng === 'function' ? ctx.rng : () => 0.5;
+  const seed = game === 'stack' ? (Math.floor(random() * 0x7fffffff) || 1) : 0;
+  player.arcadeRound = game === 'stack' ? { game, seed, at: Number.isFinite(ctx.now) ? ctx.now : 0 } : null;
+  return { credits: player.arcadeCredits, game, seed };
+}
+
+// The browser reports a finished Paper Stack game as its seed and input log.
+// The same rules replay it here; lines filed pay gold up to a daily cap.
+export function paperstackResult(player, { seed, log } = {}, ctx = {}) {
+  activeRun(player);
+  if (player.zone !== 'sidebar') throw new Error('The Paper Stack cabinet is at Shannon’s.');
+  const round = player.arcadeRound;
+  if (!round || round.game !== 'stack') throw new Error('Start a round first.');
+  if (!Number.isInteger(seed) || seed !== round.seed) throw new Error('That game does not match the round you paid for.');
+  if (typeof log !== 'string' || log.length > STACK.maxLogChars) throw new Error('That game could not be verified.');
+  let outcome;
+  try { outcome = replayPaperStack(seed, log); } catch { throw new Error('That game could not be verified.'); }
+  player.arcadeRound = null;
+  const now = Number.isFinite(ctx.now) ? ctx.now : 0, today = dayKey(now);
+  if (player.arcadePayDay !== today) { player.arcadePayDay = today; player.arcadePaidToday = 0; }
+  const earned = outcome.lines * PAPERSTACK_GOLD_PER_LINE;
+  const paid = Math.max(0, Math.min(earned, PAPERSTACK_DAILY_CAP - (player.arcadePaidToday || 0)));
+  player.gold += paid;
+  player.arcadePaidToday = (player.arcadePaidToday || 0) + paid;
+  const isNewBest = outcome.score > 0 && (!player.paperstackBest || outcome.score > player.paperstackBest.score);
+  if (isNewBest) player.paperstackBest = { score: outcome.score, lines: outcome.lines, level: outcome.level, at: now };
+  return { ...outcome, earned, paid, capped: paid < earned, remainingToday: PAPERSTACK_DAILY_CAP - player.arcadePaidToday, best: player.paperstackBest, isNewBest };
+}
+
+// Deposition practice at the conference table. The reducer plays the pure
+// session (js/deposition.js) so the server, online, decides every reward: +5
+// gold for a correct objection (defending) or a clean question (taking), −1
+// Ethics for a baseless objection or an objectionable question. Only the first
+// run of a file and side per UTC day pays; the lock is taken at the start, so
+// a run begun today is paid for its whole life and a restart is practice.
+const depoKey = (file, mode) => `${file}:${mode}`;
+function liveDeposition(player) {
+  const session = player.deposition;
+  if (!session || session.done) throw new Error('No deposition is in progress. Sit at the conference table to start one.');
+  if (player.zone !== 'conference_room') throw new Error('Return to the conference table to continue the deposition.');
+  return session;
+}
+export function depositionStart(player, { file = 'demo', mode = 'defend', jurisdiction = 'federal' } = {}, ctx = {}) {
+  activeRun(player);
+  if (player.zone !== 'conference_room') throw new Error('Depositions are taken at the conference table.');
+  const session = startDeposition(file, mode, jurisdiction);
+  const now = Number.isFinite(ctx.now) ? ctx.now : 0, today = dayKey(now), key = depoKey(file, mode);
+  const ledger = Object.fromEntries(Object.entries(player.depositionPaid || {}).filter(([, day]) => day === today));
+  const paid = ledger[key] !== today;
+  ledger[key] = today;
+  player.depositionPaid = ledger;
+  const abandoned = !!player.deposition && !player.deposition.done;
+  player.deposition = { ...session, transcript: [], paid, startedAt: now };
+  return { id: file, mode, jurisdiction, paid, abandoned };
+}
+function settleDepositionStep(player, session, out, kind) {
+  const paid = session.paid;
+  let earned = 0, dmg = 0, disbarred = false;
+  if (paid && kind === 'reward') { earned = DEPOSITION_GOLD_PER_POINT; player.gold += earned; }
+  if (paid && kind === 'penalty') { dmg = DEPOSITION_ETHICS_DAMAGE; disbarred = damagePlayer(player, dmg); }
+  const next = out.session;
+  player.deposition = disbarred ? null : { ...next, transcript: [], paid, startedAt: session.startedAt };
+  return {
+    entries: out.entries, why: out.why || null, tally: next.tally, turn: next.turn, done: next.done, pending: next.pending || null, paid,
+    summary: next.done ? depositionSummary(next) : null, earned, dmg, disbarred,
+  };
+}
+export function depositionAnswer(player, choice) {
+  activeRun(player);
+  const session = liveDeposition(player);
+  const out = defendTurn(session, choice);
+  const kind = out.result === 'correct' ? 'reward' : out.result === 'wrong' ? 'penalty' : null;
+  return { ...settleDepositionStep(player, session, out, kind), result: out.result };
+}
+export function depositionAsk(player, option) {
+  activeRun(player);
+  const session = liveDeposition(player);
+  if (!Number.isInteger(option)) throw new Error('That question is not available.');
+  const out = takeTurn(session, option);
+  return { ...settleDepositionStep(player, session, out, out.objection ? 'penalty' : 'reward'), objection: out.objection || null };
+}
+export function depositionResolve(player, how) {
+  activeRun(player);
+  const session = liveDeposition(player);
+  const out = resolveObjection(session, how);
+  return { ...settleDepositionStep(player, session, out, null), resolution: how };
+}
+// Leaving the table clears the session; a disbarred attorney may clear a stale one.
+export function depositionQuit(player) {
+  const cleared = !!player.deposition;
+  player.deposition = null;
+  return { cleared };
 }
 
 // One pet per character, chosen and named from the apartment's furniture catalog.

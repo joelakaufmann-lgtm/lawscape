@@ -19,6 +19,9 @@ const TILE_COLORS = {
   'c': '#3b4048',   // crosswalk (painted in drawFloorDetail)
   'd': '#cdbd98',   // gravel park path
   'o': '#3f7f9c',   // pond
+  'P': '#d9d3c4',   // plaza paving (the Supreme Court forecourt)
+  'f': '#2e3440',   // raised data-center floor
+  't': '#333b48',   // perforated cold-aisle grate
 };
 
 const WALL_COLORS = {
@@ -27,6 +30,7 @@ const WALL_COLORS = {
   green: PAL.archiveGreen,
   burgundy: '#5d3540',
   navy: PAL.navy,
+  steel: '#3b4452',
 };
 
 // Painter's depth for a figure. Someone seated on furniture (the couch, a desk
@@ -39,8 +43,14 @@ export function actorDepth(zone, actor) {
     if (prop.visible && !prop.visible()) continue;
     const def = PROPS[prop.type];
     if (!def || !def.solid) continue;
+    const propDepth = (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1;
     if (tx >= prop.x && tx < prop.x + def.w && ty >= prop.y && ty < prop.y + def.h) {
-      depth = Math.max(depth, (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1 + 0.05);
+      depth = Math.max(depth, propDepth + 0.05);
+    } else if (def.w >= 4 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
+      // Wide furniture (the Justices' bench, the back bar) is sorted by its far
+      // corner, which lies deeper than a figure standing right in front of its
+      // near columns; that figure must still draw over it.
+      depth = Math.max(depth, propDepth + 0.05);
     }
   }
   return depth;
@@ -132,27 +142,6 @@ export class WorldRenderer {
     this.drawFloorEdge(zone);
     this.drawRoomLight(zone, t);
 
-    // ---- portal glow tiles ----
-    for (const portal of zone.portals) {
-      const s = gridToScreen(portal.x, portal.y);
-      const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
-      diamondPath(ctx, s.x, s.y);
-      ctx.fillStyle = `rgba(217,182,86,${pulse})`;
-      ctx.fill();
-      ctx.strokeStyle = PAL.brass;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      // floating chevron
-      ctx.fillStyle = PAL.brassLight;
-      const cy = s.y - 16 - Math.sin(t * 2.2) * 3;
-      ctx.beginPath();
-      ctx.moveTo(s.x - 6, cy);
-      ctx.lineTo(s.x + 6, cy);
-      ctx.lineTo(s.x, cy + 7);
-      ctx.closePath();
-      ctx.fill();
-    }
-
     // ---- hover highlight (under the target) ----
     if (hover && hover.tiles) {
       ctx.strokeStyle = PAL.brassLight;
@@ -176,6 +165,10 @@ export class WorldRenderer {
         drawables.push({ depth: y - 0.6, kind: 'wall', x: 0, y, color: wallColor });
       }
     }
+
+    // Portal glows sit above the backdrops (so a building's steps never hide
+    // its own door) and below everything that stands on the floor.
+    drawables.push({ depth: -50, kind: 'portals' });
 
     for (const prop of zone.props) {
       if (prop.visible && !prop.visible()) continue;
@@ -203,6 +196,8 @@ export class WorldRenderer {
     for (const d of drawables) {
       if (d.kind === 'wall') {
         this.drawWall(d, zone);
+      } else if (d.kind === 'portals') {
+        this.drawPortals(zone, t);
       } else if (d.kind === 'prop') {
         const s = gridToScreen(d.prop.x, d.prop.y);
         if (!d.def.noShadow) shadow(ctx, s.x, s.y, d.def.w, d.def.h);
@@ -236,7 +231,31 @@ export class WorldRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
+  // Portal glow tiles with a floating chevron.
+  drawPortals(zone, t) {
+    const { ctx } = this;
+    for (const portal of zone.portals) {
+      const s = gridToScreen(portal.x, portal.y);
+      const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
+      diamondPath(ctx, s.x, s.y);
+      ctx.fillStyle = `rgba(217,182,86,${pulse})`;
+      ctx.fill();
+      ctx.strokeStyle = PAL.brass;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = PAL.brassLight;
+      const cy = s.y - 16 - Math.sin(t * 2.2) * 3;
+      ctx.beginPath();
+      ctx.moveTo(s.x - 6, cy);
+      ctx.lineTo(s.x + 6, cy);
+      ctx.lineTo(s.x, cy + 7);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   // Behind the world: a dusk sky outdoors, a dim studio falloff indoors.
+  // `zone.light.backdrop` tints the indoor falloff (the data center is blue-black).
   drawBackdrop(zone, w, h, t) {
     const { ctx } = this;
     if (zone.outdoor) {
@@ -259,8 +278,8 @@ export class WorldRenderer {
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
-    g.addColorStop(0, '#2a2533');
-    g.addColorStop(1, '#0f0d14');
+    g.addColorStop(0, zone.light?.backdrop?.[0] ?? '#2a2533');
+    g.addColorStop(1, zone.light?.backdrop?.[1] ?? '#0f0d14');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   }
@@ -291,9 +310,12 @@ export class WorldRenderer {
 
   // Indoor light: darkness gathered where floor meets wall, a warm pool
   // from the ceiling in the middle, and daylight spilling in below each window.
+  // `zone.light` overrides the defaults: `dark` (wall shadow alpha), `pool`
+  // ('r,g,b') and `poolAlpha` for the centre pool.
   drawRoomLight(zone, t) {
     if (zone.outdoor || !zone.walls) return;
     const { ctx } = this;
+    const L = zone.light || {}, dark = L.dark ?? 0.42, pool = L.pool ?? '255,226,170', poolAlpha = L.poolAlpha ?? 0.16;
     const N = gridToScreen(0.5, 0.5), E = gridToScreen(zone.w - 0.5, 0.5);
     const S = gridToScreen(zone.w - 0.5, zone.h - 0.5), W = gridToScreen(0.5, zone.h - 0.5);
     ctx.save();
@@ -305,17 +327,26 @@ export class WorldRenderer {
     ctx.transform(1, 0.5, -1, 0.5, o.x, o.y - TILE_H / 2);
     const fw = (zone.w - 1) * 32, fh = (zone.h - 1) * 32;
     let g = ctx.createLinearGradient(0, 0, 0, 58);
-    g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+    g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, fw, 58);
     g = ctx.createLinearGradient(0, 0, 58, 0);
-    g.addColorStop(0, 'rgba(8,6,14,0.42)'); g.addColorStop(1, 'rgba(8,6,14,0)');
+    g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 58, fh);
     const cx = fw / 2, cy = fh / 2, r = Math.max(fw, fh) * 0.62;
     g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, 'rgba(255,226,170,0.16)'); g.addColorStop(1, 'rgba(255,226,170,0)');
+    g.addColorStop(0, `rgba(${pool},${poolAlpha})`); g.addColorStop(1, `rgba(${pool},0)`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, fw, fh);
     for (const prop of zone.props) {
-      if (prop.type !== 'wallwindow' || (prop.visible && !prop.visible())) continue;
+      if (prop.visible && !prop.visible()) continue;
+      if (prop.type === 'serverrack') {
+        // Rack LEDs throw a little blue onto the floor in front of them.
+        const rx = (prop.x - 0.5) * 32 + 16, ry = (prop.y - 0.5) * 32 + 40;
+        g = ctx.createRadialGradient(rx, ry, 0, rx, ry, 40);
+        g.addColorStop(0, 'rgba(90,160,255,0.07)'); g.addColorStop(1, 'rgba(90,160,255,0)');
+        ctx.fillStyle = g; ctx.fillRect(rx - 40, ry - 40, 80, 80);
+        continue;
+      }
+      if (prop.type !== 'wallwindow') continue;
       // Windows sit on the back wall (y = 0); light falls forward and slightly east.
       const x0 = (prop.x - 0.5) * 32 + 4;
       g = ctx.createLinearGradient(0, 0, 0, 150);
@@ -456,6 +487,31 @@ export class WorldRenderer {
       const k = (t * 0.6 + ((x * 3 + y * 5) % 7) / 7) % 1;
       ctx.beginPath(); ctx.moveTo(4 + k * 10, 10 + ((x + y) % 3) * 6); ctx.lineTo(16 + k * 10, 10 + ((x + y) % 3) * 6); ctx.stroke();
       if ((x * 5 + y * 3) % 6 === 0) { ctx.fillStyle = '#5b9560'; ctx.beginPath(); ctx.arc(20, 22, 4, 0.4, Math.PI * 2); ctx.lineTo(20, 22); ctx.fill(); }
+    } else if (ch === 'P') {
+      // Plaza paving: staggered marble slabs with a faint seam.
+      ctx.fillStyle = 'rgba(60,50,40,0.14)';
+      ctx.fillRect(0, 15.5, 32, 0.8);
+      const off = (y % 2) * 8;
+      ctx.fillRect(7.5 + off, 0, 0.8, 16); ctx.fillRect(23.5 + off - (off ? 16 : 0), 16, 0.8, 16);
+      if ((x * 5 + y * 3) % 7 === 0) { ctx.fillStyle = 'rgba(0,0,0,0.05)'; ctx.fillRect(0, 0, 32, 16); }
+    } else if (ch === 'f') {
+      // Raised floor tiles: a seam cross, four corner screws and a cool sheen.
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(0, 15.5, 32, 0.8); ctx.fillRect(15.5, 0, 0.8, 32);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      for (const [sx, sy] of [[2, 2], [13, 2], [2, 13], [13, 13], [18, 18], [29, 18], [18, 29], [29, 29]]) ctx.fillRect(sx, sy, 1.2, 1.2);
+      ctx.fillStyle = 'rgba(90,150,255,0.04)'; ctx.fillRect(0, 0, 32, 16);
+    } else if (ch === 't') {
+      // Perforated grate in the cold aisle: chilled air rises through the dots.
+      ctx.fillStyle = 'rgba(90,150,255,0.08)'; ctx.fillRect(0, 0, 32, 32);
+      ctx.fillStyle = 'rgba(140,190,255,0.35)';
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) ctx.fillRect(3 + i * 5, 3 + j * 5, 1.6, 1.6);
+      // Hazard tape where the aisle meets the plain floor.
+      const plain = (tx, ty) => ty >= 0 && ty < zone.h && zone.tile(tx, ty) === 'f';
+      for (const [edge, top] of [[plain(x, y - 1), true], [plain(x, y + 1), false]]) {
+        if (!edge) continue;
+        for (let i = 0; i < 32; i += 4) { ctx.fillStyle = (i / 4) % 2 ? '#1a1a1a' : '#e0c43a'; ctx.fillRect(i, top ? 0 : 30, 4, 2); }
+      }
     } else if (ch === 'w') {
       // Four boards per tile, each with its own tone, seams and staggered end joints.
       for (let row = 0; row < 4; row++) {

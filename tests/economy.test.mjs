@@ -6,7 +6,10 @@ import { applyAction, ACTION_TYPES, isAction } from '../js/actions.js';
 import { ALL_MAIL_SCENARIOS, practiceInbox } from '../js/data/mail.js';
 import { WRITING_TASKS } from '../js/data/apprenticeship.js';
 import { PARTNER_DELAY_MS } from '../js/apprenticeship.js';
-import { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, MONEYBAGS_SAFE_GOLD, RILEY_HINT_COST, LINDA_TIP_COST, DRUNK_PENALTY_ZONES } from '../js/data/work.js';
+import { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, MONEYBAGS_SAFE_GOLD, RILEY_HINT_COST, LINDA_TIP_COST, DRUNK_PENALTY_ZONES, PAPERSTACK_DAILY_CAP, PAPERSTACK_GOLD_PER_LINE, dayKey } from '../js/data/work.js';
+import { encodeStackLog, replayPaperStack } from '../js/paperstack.js';
+import { DEPOSITIONS } from '../js/data/deposition.js';
+import { botLog } from './helpers/paperstack-bot.mjs';
 import { STUDY_TICK_MAX_MS } from '../js/economy.js';
 
 const ctx = (now, rng = () => 0) => ({ now, rng });
@@ -137,9 +140,147 @@ test('Briefcase Dash costs 5 gold for three rounds and credits are consumed per 
   p.zone = 'sidebar'; p.gold = 3; assert.throws(() => run(p, { type: 'arcade_play' }), /need 5 gold/);
   p.gold = 10; assert.deepEqual(run(p, { type: 'arcade_play' }).result, { cost: 5, credits: 3 }); assert.equal(p.gold, 5);
   assert.throws(() => run(p, { type: 'arcade_play' }), /still have credits/);
-  for (const left of [2, 1, 0]) assert.equal(run(p, { type: 'arcade_round' }).result.credits, left);
+  for (const left of [2, 1, 0]) assert.deepEqual(run(p, { type: 'arcade_round' }).result, { credits: left, game: 'dash', seed: 0 });
   assert.throws(() => run(p, { type: 'arcade_round' }), /Insert 5 gold/);
-  assert.equal(p.gold, 5);
+  assert.equal(p.gold, 5); assert.equal(p.arcadeRound, null);
+});
+
+test('Paper Stack rounds carry a server seed and a verified game pays per line up to the daily cap', () => {
+  const p = freshState(); p.zone = 'sidebar'; p.gold = 10;
+  const T = Date.UTC(2026, 11, 9, 12);
+  run(p, { type: 'arcade_play' }, T);
+  assert.throws(() => run(p, { type: 'arcade_round', game: 'pinball' }, T), /Unknown arcade game/);
+  const round = run(p, { type: 'arcade_round', game: 'stack' }, T, () => 0.5).result;
+  assert.equal(round.game, 'stack'); assert.ok(Number.isInteger(round.seed) && round.seed > 0);
+  assert.deepEqual(p.arcadeRound, { game: 'stack', seed: round.seed, at: T });
+  assert.throws(() => run(p, { type: 'paperstack_result', seed: round.seed + 1, log: '' }, T), /does not match/);
+  assert.throws(() => run(p, { type: 'paperstack_result', seed: round.seed, log: 'nonsense!' }, T), /could not be verified/);
+  assert.deepEqual(p.arcadeRound, { game: 'stack', seed: round.seed, at: T }, 'a failed report keeps the round');
+  const log = encodeStackLog(botLog(round.seed));
+  const expected = replayPaperStack(round.seed, log);
+  assert.ok(expected.lines >= 1);
+  const out = run(p, { type: 'paperstack_result', seed: round.seed, log }, T + 60_000).result;
+  assert.equal(out.lines, expected.lines); assert.equal(out.score, expected.score);
+  assert.equal(out.earned, expected.lines * PAPERSTACK_GOLD_PER_LINE);
+  assert.equal(out.paid, Math.min(out.earned, PAPERSTACK_DAILY_CAP));
+  assert.equal(p.gold, 5 + out.paid); assert.equal(p.arcadeRound, null); assert.equal(p.arcadePayDay, dayKey(T));
+  assert.equal(p.paperstackBest.score, expected.score); assert.equal(out.isNewBest, true);
+  assert.throws(() => run(p, { type: 'paperstack_result', seed: round.seed, log }, T), /Start a round first/);
+  // The daily cap: one gold left today, then a fresh ledger tomorrow.
+  p.arcadePaidToday = PAPERSTACK_DAILY_CAP - 1;
+  run(p, { type: 'arcade_round', game: 'stack' }, T, () => 0.5);
+  const capped = run(p, { type: 'paperstack_result', seed: round.seed, log }, T).result;
+  assert.equal(capped.paid, 1); assert.equal(capped.capped, true); assert.equal(capped.remainingToday, 0); assert.equal(capped.isNewBest, false);
+  run(p, { type: 'arcade_round', game: 'stack' }, T + 86_400_000, () => 0.5);
+  const fresh = run(p, { type: 'paperstack_result', seed: round.seed, log }, T + 86_400_000).result;
+  assert.equal(fresh.paid, Math.min(fresh.earned, PAPERSTACK_DAILY_CAP)); assert.equal(p.arcadePayDay, dayKey(T + 86_400_000));
+  assert.throws(() => run(p, { type: 'arcade_round', game: 'stack' }, T), /Insert 5 gold/);
+  const saved = normalizeSave({ arcadeRound: { game: 'nope', seed: 1 }, arcadePaidToday: -3, paperstackBest: { score: 'x' }, arcadePayDay: 5 });
+  assert.equal(saved.arcadeRound, null); assert.equal(saved.arcadePaidToday, 0); assert.equal(saved.paperstackBest, null); assert.equal(saved.arcadePayDay, '');
+  assert.deepEqual(normalizeSave({ arcadeRound: { game: 'stack', seed: 9, at: 'x' } }).arcadeRound, { game: 'stack', seed: 9, at: 0 });
+});
+
+const DAY = Date.UTC(2026, 11, 9, 15);
+const turns = DEPOSITIONS.demo.defend.turns, topics = DEPOSITIONS.demo.take.topics;
+function depoPlayer(zone = 'conference_room') { const p = freshState(); p.zone = zone; p.gold = 20; return p; }
+
+test('a deposition starts at the conference table, pays on the first run of a side per UTC day, and is practice after that', () => {
+  const p = depoPlayer('office');
+  assert.throws(() => run(p, { type: 'deposition_start', mode: 'defend' }, DAY), /conference table/);
+  p.zone = 'conference_room';
+  assert.throws(() => run(p, { type: 'deposition_start', mode: 'argue' }, DAY), /Unknown deposition mode/);
+  assert.throws(() => run(p, { type: 'deposition_start', file: 'nope' }, DAY), /Unknown deposition file/);
+  assert.throws(() => run(p, { type: 'deposition_start', mode: 'defend', jurisdiction: 'texas' }, DAY), /Unknown deposition rules/);
+  const first = run(p, { type: 'deposition_start', mode: 'defend' }, DAY).result;
+  assert.deepEqual(first, { id: 'demo', mode: 'defend', jurisdiction: 'federal', paid: true, abandoned: false });
+  assert.equal(p.deposition.turn, 0); assert.equal(p.deposition.paid, true); assert.deepEqual(p.deposition.transcript, []);
+  assert.deepEqual(p.depositionPaid, { 'demo:defend': dayKey(DAY) });
+  const again = run(p, { type: 'deposition_start', mode: 'defend', jurisdiction: 'california' }, DAY + 60_000).result;
+  assert.deepEqual(again, { id: 'demo', mode: 'defend', jurisdiction: 'california', paid: false, abandoned: true }, 'the other rule set is the same side of the file for the day');
+  assert.equal(p.deposition.jurisdiction, 'california');
+  assert.equal(run(p, { type: 'deposition_start', mode: 'take' }, DAY).result.paid, true, 'the other side still pays');
+  const tomorrow = run(p, { type: 'deposition_start', mode: 'defend' }, DAY + 86_400_000).result;
+  assert.equal(tomorrow.paid, true);
+  assert.deepEqual(Object.keys(p.depositionPaid), ['demo:defend'], 'yesterday’s ledger is pruned');
+});
+
+test('defending: correct objections pay 5 gold, baseless ones cost 1 Ethics, missed and clean cost nothing, and the last turn carries the summary', () => {
+  const p = depoPlayer();
+  run(p, { type: 'deposition_start', mode: 'defend' }, DAY);
+  assert.throws(() => run(p, { type: 'deposition_ask', option: 0 }, DAY), /No question to ask/);
+  let gold = 20, ethics = 100;
+  turns.forEach((turn, i) => {
+    const choice = i % 3 === 0 ? 'none' : i % 3 === 1 ? (turn.flaw || 'form') : 'speculation';
+    const out = run(p, { type: 'deposition_answer', choice }, DAY).result;
+    if (out.result === 'correct') { gold += 5; assert.equal(out.earned, 5); assert.equal(out.dmg, 0); }
+    else if (out.result === 'wrong') { ethics -= 1; assert.equal(out.dmg, 1); assert.equal(out.earned, 0); }
+    else { assert.equal(out.earned, 0); assert.equal(out.dmg, 0); }
+    assert.equal(p.gold, gold); assert.equal(p.ethics, ethics);
+    assert.ok(out.entries.length >= 2 && out.why && out.paid === true && out.turn === i + 1);
+    assert.equal(out.done, i === turns.length - 1);
+    assert.equal(!!out.summary, i === turns.length - 1);
+  });
+  assert.ok(gold > 20 && ethics < 100, 'the walk exercised both outcomes');
+  assert.equal(p.deposition.done, true);
+  assert.throws(() => run(p, { type: 'deposition_answer', choice: 'none' }, DAY), /No deposition is in progress/);
+  assert.deepEqual(run(p, { type: 'deposition_quit' }, DAY).result, { cleared: true });
+  assert.equal(p.deposition, null);
+});
+
+test('taking: a clean question pays, a drawn objection costs Ethics when asked, and resolving it is neutral', () => {
+  const p = depoPlayer();
+  run(p, { type: 'deposition_start', mode: 'take' }, DAY);
+  const flawed = topics[0].options.findIndex((option) => option.flaw && option.flaw !== 'privilege');
+  const clean = topics[0].options.findIndex((option) => !option.flaw);
+  assert.throws(() => run(p, { type: 'deposition_ask', option: '0' }, DAY), /not available/);
+  assert.throws(() => run(p, { type: 'deposition_resolve', how: 'withdraw' }, DAY), /No objection/);
+  const drawn = run(p, { type: 'deposition_ask', option: flawed }, DAY).result;
+  assert.equal(drawn.objection, topics[0].options[flawed].flaw); assert.equal(drawn.dmg, 1); assert.equal(p.ethics, 99); assert.ok(drawn.pending);
+  assert.throws(() => run(p, { type: 'deposition_ask', option: clean }, DAY), /objection first/);
+  const withdrawn = run(p, { type: 'deposition_resolve', how: 'withdraw' }, DAY).result;
+  assert.equal(withdrawn.earned, 0); assert.equal(withdrawn.dmg, 0); assert.equal(p.ethics, 99); assert.equal(withdrawn.pending, null);
+  const asked = run(p, { type: 'deposition_ask', option: clean }, DAY).result;
+  assert.equal(asked.earned, 5); assert.equal(p.gold, 25); assert.equal(asked.turn, 1);
+  assert.throws(() => run(p, { type: 'deposition_resolve', how: 'shout' }, DAY), /No objection/);
+});
+
+test('a practice run keeps the same tallies but moves no gold or Ethics; leaving the room pauses the deposition', () => {
+  const paid = depoPlayer(), practice = depoPlayer();
+  run(paid, { type: 'deposition_start', mode: 'defend' }, DAY);
+  run(practice, { type: 'deposition_start', mode: 'defend' }, DAY);
+  run(practice, { type: 'deposition_start', mode: 'defend' }, DAY + 1);
+  const walk = turns.map((turn) => turn.flaw || 'form');
+  for (const choice of walk) {
+    const a = run(paid, { type: 'deposition_answer', choice }, DAY).result, b = run(practice, { type: 'deposition_answer', choice }, DAY).result;
+    assert.deepEqual(a.tally, b.tally); assert.equal(b.earned, 0); assert.equal(b.dmg, 0); assert.equal(b.paid, false);
+  }
+  assert.equal(practice.gold, 20); assert.equal(practice.ethics, 100);
+  assert.ok(paid.gold > 20 && paid.ethics < 100);
+  const p = depoPlayer();
+  run(p, { type: 'deposition_start', mode: 'defend' }, DAY);
+  p.zone = 'office';
+  const before = JSON.stringify(p.deposition);
+  assert.throws(() => run(p, { type: 'deposition_answer', choice: 'none' }, DAY), /Return to the conference table/);
+  assert.equal(JSON.stringify(p.deposition), before);
+  p.zone = 'conference_room';
+  assert.throws(() => run(p, { type: 'deposition_answer', choice: 'hearsay' }, DAY), /Unknown objection/);
+  assert.equal(p.deposition.turn, 0);
+});
+
+test('a baseless objection on the last point of Ethics ends the run and clears the table', () => {
+  const p = depoPlayer(); p.ethics = 1;
+  run(p, { type: 'deposition_start', mode: 'defend' }, DAY);
+  const out = run(p, { type: 'deposition_answer', choice: 'speculation' }, DAY);
+  assert.equal(out.result.result, 'wrong'); assert.equal(out.result.disbarred, true); assert.equal(out.ended, true);
+  assert.equal(p.runStatus, 'ended'); assert.equal(p.deposition, null);
+  assert.throws(() => run(p, { type: 'deposition_answer', choice: 'none' }, DAY));
+  assert.deepEqual(run(p, { type: 'deposition_quit' }, DAY).result, { cleared: false });
+  const saved = normalizeSave({ deposition: { id: 'demo', mode: 'take', turn: 2, used: [1, 'x'], pending: { optionIndex: 0, flaw: 'form' }, tally: { clean: 2 }, transcript: [{ who: 'you', text: 'x' }], paid: 1 }, depositionPaid: { 'demo:defend': '2026-12-09', bogus: 'no', 'demo:take': 7 } });
+  assert.deepEqual(saved.deposition, { id: 'demo', mode: 'take', jurisdiction: 'federal', turn: 2, used: [1], pending: { optionIndex: 0, flaw: 'form' }, done: false, tally: { clean: 2, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 }, transcript: [], paid: true, startedAt: 0 });
+  assert.deepEqual(saved.depositionPaid, { 'demo:defend': '2026-12-09' });
+  assert.equal(normalizeSave({ deposition: { id: 'nope', mode: 'defend', turn: 0 } }).deposition, null);
+  assert.equal(normalizeSave({ deposition: { id: 'demo', mode: 'defend', turn: 0, jurisdiction: 'california' } }).deposition.jurisdiction, 'california');
+  assert.equal(normalizeSave({ deposition: { id: 'demo', mode: 'defend', turn: 0, jurisdiction: 'mars' } }).deposition.jurisdiction, 'federal');
 });
 
 test('pet adoption happens once, from the apartment, with a sanitised name', () => {
@@ -299,8 +440,8 @@ test('creating a character resets everything except the supplied identity', () =
 
 test('normalizeSave repairs new fields, replaceState preserves client-only keys and local seeds carry identity only', () => {
   const next = normalizeSave({ schemaVersion: 5, gold: 12, docReviewStartedAt: -5, hintScenarioId: 7, pos: 'x' });
-  assert.equal(next.schemaVersion, 7); assert.equal(next.docReviewStartedAt, 0); assert.equal(next.hintScenarioId, null); assert.deepEqual(next.pos, { x: 6, y: 10 });
-  assert.equal(normalizeSave({ schemaVersion: 8 }), null);
+  assert.equal(next.schemaVersion, 8); assert.equal(next.docReviewStartedAt, 0); assert.equal(next.hintScenarioId, null); assert.deepEqual(next.pos, { x: 6, y: 10 });
+  assert.equal(normalizeSave({ schemaVersion: 9 }), null);
   assert.equal(normalizeSave({ practicePack: 'canada-test' }).practicePack, 'canada');
   assert.deepEqual(normalizeSave({ packCorrect: [1], arcadeCredits: -2 }).packCorrect, {});
   replaceState(freshState()); state.pos = { x: 1, y: 2 };
@@ -318,7 +459,7 @@ test('normalizeSave repairs new fields, replaceState preserves client-only keys 
 });
 
 test('rule modules never read the browser clock or storage at import time', async () => {
-  for (const file of ['js/economy.js', 'js/actions.js', 'js/apprenticeship.js', 'js/canada.js', 'js/lounge.js', 'js/data/mail.js', 'js/data/work.js', 'js/data/upgrades.js']) {
+  for (const file of ['js/economy.js', 'js/actions.js', 'js/apprenticeship.js', 'js/canada.js', 'js/lounge.js', 'js/paperstack.js', 'js/deposition-scene.js', 'js/data/mail.js', 'js/data/work.js', 'js/data/upgrades.js']) {
     const source = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.equal(source.includes('Date.now('), false, `${file} reads Date.now`);
     for (const line of source.split('\n')) {

@@ -1,120 +1,175 @@
-// Deposition practice panel: a chat-style transcript where each answer types
-// itself out, with the objection or question buttons underneath. Rules live in
-// js/deposition.js; this file only renders and routes clicks.
+// Deposition scene controller. The deposition plays out in the conference
+// room: you take a seat on the near side of the table, the witness and
+// opposing counsel sit across it, their lines appear as speech bubbles (and
+// are spoken, if the browser has voices), and the score pauses while the
+// record is open. The rules and rewards run in the shared reducer
+// (js/economy.js) through `act`; this file only sequences the scene and the
+// dialogue box between turns.
 
-import { OBJECTIONS, OBJECTION_KEYS } from '../data/deposition.js';
-import { depositionFile, currentQuestion, defendTurn, takeTurn, resolveObjection, depositionSummary } from '../deposition.js';
+import { OBJECTIONS, DEPOSITION_RULES } from '../data/deposition.js';
+import { depositionFile, currentQuestion, depositionRoles, depositionRules, objectionKeys } from '../deposition.js';
+import { sceneFor, sceneDuration, rewardLine, introText, summaryText, tallyLine } from '../deposition-scene.js';
+import { dayKey } from '../data/work.js';
 
-const WHO = {
-  examiner: 'Opposing counsel',
-  defender: 'Opposing counsel',
-  witness: 'Witness',
-  you: 'You',
-  note: 'For the record',
-};
-const TYPE_MS = 26;
+export const WHO = { examiner: 'Opposing counsel', defender: 'Opposing counsel', witness: 'Witness', you: 'You', note: 'For the record' };
 
-function esc(text) {
-  return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-}
+export function createDepositionScene({ act, showDialogue, hideDialogue, say, clearScene, buildNpcs, sfx = () => {}, openTranscript, onDisbarred = () => {}, getState, now = () => Date.now(), sit = () => {}, stand = () => {}, music = () => {}, getRules = () => 'federal', setRules = () => {} }) {
+  let log = [], totals = { gold: 0, ethics: 0 }, timers = new Set(), onRecord = false;
+  const session = () => getState().deposition;
+  const live = () => { const s = session(); return !!s && !s.done; };
+  const file = () => depositionFile(session()?.id || 'demo');
+  const rulesOf = (s) => depositionRules(s?.jurisdiction || getRules());
 
-export function mountDeposition(body, { session: initial, onClose, onSound = () => {} }) {
-  let session = initial;
-  let alive = true, typing = null;
-  const file = depositionFile(session.id);
-  const who = session.mode === 'defend' ? file.defend : file.take;
-  body.innerHTML = `
-    <div class="sidebar-banner depo-banner"><span class="sidebar-mode">PRACTICE PREVIEW · NO GOLD, NO ETHICS</span>
-      <h2>${esc(file.caption)}</h2><p>${esc(file.summary)}</p>
-      <details class="depo-file"><summary>The file (${file.file.length} exhibits)</summary><ol>${file.file.map((line) => `<li>${esc(line)}</li>`).join('')}</ol></details>
-      <p class="depo-roles"><strong>Witness:</strong> ${esc(who.witness.name)}, ${esc(who.witness.role)} · <strong>Opposing counsel:</strong> ${esc(session.mode === 'defend' ? who.examiner : who.defender)}</p>
-    </div>
-    <section class="depo-court" aria-live="polite">
-      <div class="holmes-transcript depo-transcript" id="depo-transcript"></div>
-      <div class="depo-prompt" id="depo-prompt"></div>
-      <div class="sidebar-compose-actions depo-actions" id="depo-actions"></div>
-      <p class="holmes-disclaimer">A scripted exercise with one fictional file. Nothing here is legal advice, and no AI is connected: opposing counsel and the witness follow a script. Live opponents, more files and scoring are roadmap work.</p>
-    </section>`;
-  const transcript = body.querySelector('#depo-transcript');
-  const prompt = body.querySelector('#depo-prompt');
-  const actions = body.querySelector('#depo-actions');
-  let shown = 0;
-
-  function bubble(entry) {
-    const el = document.createElement('blockquote');
-    el.className = `depo-${entry.who}`;
-    el.innerHTML = `<span>${esc(WHO[entry.who])}</span><p></p>`;
-    transcript.appendChild(el);
-    return el.querySelector('p');
+  function later(fn, ms) {
+    const t = setTimeout(() => { timers.delete(t); fn(); }, ms);
+    timers.add(t);
+  }
+  function goOnRecord() { if (!onRecord) { onRecord = true; music(true); } sit(); }
+  function offRecord(restorePosition = true) { if (onRecord) { onRecord = false; music(false); } stand(restorePosition); }
+  function cancel() {
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+    clearScene?.();
+    offRecord(false);
   }
 
-  // Reveal the new transcript entries one after another; witness and counsel
-  // lines type themselves out, notes appear whole. Clicking skips to the end.
-  function reveal(done) {
-    const queue = session.transcript.slice(shown);
-    shown = session.transcript.length;
-    actions.innerHTML = '';
-    const step = () => {
-      if (!alive) return;
-      const entry = queue.shift();
-      if (!entry) { typing = null; done(); return; }
-      const p = bubble(entry);
-      transcript.scrollTop = transcript.scrollHeight;
-      if (entry.who === 'note' || entry.who === 'you') { p.textContent = entry.text; step(); return; }
-      let i = 0;
-      p.classList.add('depo-typing');
-      const finish = () => { clearInterval(typing); p.textContent = entry.text; p.classList.remove('depo-typing'); step(); };
-      typing = setInterval(() => {
-        i += 1; p.textContent = entry.text.slice(0, i); transcript.scrollTop = transcript.scrollHeight;
-        if (i >= entry.text.length) finish();
-      }, TYPE_MS);
-      transcript.onclick = () => { if (typing) finish(); };
-    };
-    step();
+  // Speak the new entries, then (after they have been read) carry on.
+  function play(result, { skip = 0 } = {}) {
+    log.push(...result.entries);
+    totals.gold += result.earned || 0; totals.ethics += result.dmg || 0;
+    const lines = sceneFor(result.entries, { skip });
+    const wait = lines.length ? say(lines) ?? sceneDuration(lines) : 0;
+    if (result.objection || result.result === 'correct' || result.result === 'wrong') sfx('gavel');
+    if (result.earned > 0) later(() => sfx('coin'), Math.max(0, wait - 600));
+    later(() => {
+      if (result.disbarred) { offRecord(false); buildNpcs(); onDisbarred(result); return; }
+      showDialogue({
+        name: 'For the record',
+        text: `${rewardLine(result)} ${result.why || ''}`.trim(),
+        choices: [
+          { label: result.done ? 'Off the record' : result.pending ? 'Answer the objection' : 'Next question', fn: prompt },
+          { label: 'Read the transcript', fn: () => openTranscript(log, prompt) },
+        ],
+      });
+    }, wait + 250);
   }
 
-  function button(label, fn, title = '') {
-    const el = document.createElement('button');
-    el.type = 'button'; el.textContent = label; if (title) el.title = title;
-    el.onclick = fn;
-    actions.appendChild(el);
-    return el;
+  function step(action, options) {
+    hideDialogue();
+    return act(action).then((envelope) => play(envelope.result, options)).catch(() => { if (!live()) { offRecord(); buildNpcs(); } });
   }
 
-  function render() {
-    if (!alive) return;
-    actions.innerHTML = '';
-    if (session.done) {
-      const { lines, verdict } = depositionSummary(session);
-      prompt.innerHTML = `<h3>Off the record.</h3><p class="depo-verdict">${esc(verdict)}</p><ul>${lines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`;
-      button('Close the file', () => onClose());
+  // The dialogue for the current turn, read fresh from state each time so a
+  // reload or a lost reply lands back on the right question.
+  function prompt() {
+    const s = session();
+    if (!s) return;
+    if (s.done) { finish(); return; }
+    goOnRecord();
+    const roles = depositionRoles(s), f = file(), rules = rulesOf(s);
+    const leave = { label: 'Leave the table', fn: quit };
+    if (s.mode === 'defend') {
+      const q = currentQuestion(s);
+      say(sceneFor([{ who: 'examiner', text: q.q }]));
+      showDialogue({
+        name: `${roles.counsel.name} · question ${s.turn + 1} of ${f.defend.turns.length} · ${rules.short}`,
+        text: q.q,
+        choices: [
+          ...objectionKeys(s).map((key) => ({ label: OBJECTIONS[key].label, fn: () => step({ type: 'deposition_answer', choice: key }, { skip: 1 }) })),
+          { label: 'No objection — let the witness answer', fn: () => step({ type: 'deposition_answer', choice: 'none' }, { skip: 1 }) },
+          leave,
+        ],
+      });
       return;
     }
-    const question = currentQuestion(session);
-    if (session.mode === 'defend') {
-      prompt.innerHTML = `<h3>Question ${session.turn + 1} of ${file.defend.turns.length}</h3><blockquote class="depo-live"><span>${esc(who.examiner)}</span><p>${esc(question.q)}</p></blockquote><p class="depo-hint">Object now, briefly, or let the witness answer.</p>`;
-      for (const key of OBJECTION_KEYS) button(OBJECTIONS[key].label, () => play(defendTurn(session, key)), OBJECTIONS[key].note);
-      const none = button('No objection — let the witness answer', () => play(defendTurn(session, 'none')));
-      none.classList.add('depo-none');
+    if (s.pending) {
+      const flaw = s.pending.flaw;
+      const cite = OBJECTIONS[flaw].kind === 'privilege' ? rules.instruct : rules.form;
+      showDialogue({
+        name: `${roles.counsel.name} objects: ${OBJECTIONS[flaw].short}`,
+        text: `${OBJECTIONS[flaw].note} ${cite}`,
+        choices: [
+          { label: 'Withdraw and rephrase', fn: () => step({ type: 'deposition_resolve', how: 'withdraw' }) },
+          { label: flaw === 'privilege' ? 'Insist on an answer' : 'Proceed — the witness may answer', fn: () => step({ type: 'deposition_resolve', how: 'proceed' }) },
+          leave,
+        ],
+      });
       return;
     }
-    if (session.pending) {
-      prompt.innerHTML = `<h3>${esc(who.defender)} objects: ${esc(OBJECTIONS[session.pending.flaw].short)}</h3><p class="depo-hint">${esc(OBJECTIONS[session.pending.flaw].note)}</p>`;
-      button('Withdraw and rephrase', () => play(resolveObjection(session, 'withdraw')));
-      button(session.pending.flaw === 'privilege' ? 'Insist on an answer' : 'Proceed — the witness may answer', () => play(resolveObjection(session, 'proceed')));
-      return;
-    }
-    prompt.innerHTML = `<h3>Topic ${session.turn + 1} of ${file.take.topics.length}: ${esc(question.topic)}</h3><p class="depo-hint">Choose the question you put to the witness.</p>`;
-    for (const option of question.options) button(option.text, () => play(takeTurn(session, option.index)));
+    const q = currentQuestion(s);
+    showDialogue({
+      name: `Topic ${s.turn + 1} of ${f.take.topics.length}: ${q.topic} · ${rules.short}`,
+      text: `Choose the question you put to ${roles.witness.name}.`,
+      choices: [...q.options.map((option) => ({ label: option.text, fn: () => step({ type: 'deposition_ask', option: option.index }) })), leave],
+    });
   }
 
-  function play(outcome) {
-    session = outcome.session;
-    if (outcome.objection || outcome.result === 'correct' || outcome.result === 'wrong') onSound('gavel');
-    prompt.innerHTML = '';
-    reveal(render);
+  function finish() {
+    const s = session();
+    if (!s) return;
+    offRecord();
+    const text = summaryText(s, s.summary || { verdict: 'Off the record.', lines: [tallyLine(s)] }, totals);
+    showDialogue({
+      name: 'Off the record',
+      text,
+      choices: [
+        { label: 'Close the file', fn: () => quit() },
+        { label: 'Read the transcript', fn: () => openTranscript(log, finish) },
+      ],
+    });
   }
 
-  reveal(render);
-  return { close() { alive = false; clearInterval(typing); }, get session() { return session; } };
+  function quit() {
+    hideDialogue();
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+    clearScene?.();
+    offRecord();
+    return act({ type: 'deposition_quit' }).catch(() => {}).finally(() => buildNpcs());
+  }
+
+  function begin(mode) {
+    hideDialogue();
+    log = []; totals = { gold: 0, ethics: 0 };
+    const jurisdiction = getRules();
+    return act({ type: 'deposition_start', file: 'demo', mode, jurisdiction }).then((envelope) => {
+      const f = file(), side = f[mode], roles = depositionRoles(session()), rules = rulesOf(session());
+      log.push({ who: 'note', text: `${side.side} Taken under the ${rules.label}.` });
+      buildNpcs();
+      goOnRecord();
+      const opener = mode === 'defend'
+        ? `${roles.counsel.name}, for the plaintiff. We are on the record. ${roles.witness.name}, you understand you are under oath?`
+        : `${roles.counsel.name}, for the plaintiff, defending. Your witness, counsel.`;
+      const lines = sceneFor([{ who: roles.counselWho, text: opener }, ...(mode === 'defend' ? [{ who: 'witness', text: 'I do.' }] : [])]);
+      const wait = say(lines) ?? sceneDuration(lines);
+      if (!envelope.result.paid) later(() => sfx('click'), 10);
+      later(prompt, wait + 200);
+    }).catch(() => {});
+  }
+
+  // From the table or from either NPC: resume a live run, or offer to start one.
+  function open({ npc = null } = {}) {
+    if (live()) { prompt(); return; }
+    const s = getState(), f = depositionFile('demo'), today = dayKey(now());
+    const defendDone = s.depositionPaid?.['demo:defend'] === today, takeDone = s.depositionPaid?.['demo:take'] === today;
+    const roles = depositionRoles(null), rules = depositionRules(getRules());
+    const other = DEPOSITION_RULES[rules.id === 'federal' ? 'california' : 'federal'];
+    const intro = npc
+      ? (npc.id === 'depo_counsel' ? `${roles.counsel.name}, for the plaintiff. Shall we go on the record?` : 'Ready when you are, counselor.')
+      : `${introText(f, { defendDone, takeDone })} Rules: ${rules.label}.`;
+    showDialogue({
+      name: npc ? (typeof npc.name === 'function' ? npc.name() : npc.name) : 'Conference Room — Deposition Practice',
+      text: intro,
+      choices: npc
+        ? [{ label: 'Start a deposition', fn: () => open() }, { label: 'Not now' }]
+        : [
+          { label: `Defend the witness (object to bad questions)${defendDone ? ' · practice' : ''}`, fn: () => begin('defend') },
+          { label: `Take the deposition (ask the questions)${takeDone ? ' · practice' : ''}`, fn: () => begin('take') },
+          { label: `Switch to the ${other.label}`, fn: () => { setRules(other.id); open(); } },
+          { label: 'Not now' },
+        ],
+    });
+  }
+
+  return { open, resume: prompt, cancel, quit, transcript: () => openTranscript(log, () => {}), get log() { return log; }, active: live, WHO };
 }

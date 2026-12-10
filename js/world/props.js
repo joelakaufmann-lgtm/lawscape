@@ -207,6 +207,19 @@ function monitor(ctx,ox,oy,u,v,lift,back=false) {
   // Curved cable disappears under the desktop.
   ctx.strokeStyle='#252e3388';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(c.x+12,c.y-lift+3);ctx.quadraticCurveTo(c.x+23,c.y-lift+16,c.x+6,c.y-lift+24);ctx.stroke();
 }
+// A dark operations terminal: the same stand as `monitor`, green text, a live bar graph.
+function terminalMonitor(ctx,ox,oy,u,v,lift,t,seed=0) {
+  surface(ctx,ox,oy,u+.1,v+.08,lift,()=>roundRect(ctx,0,0,14,8,1,'#3a424c'));
+  face(ctx,ox,oy,u,v,lift,()=>{
+    roundRect(ctx,11,-12,3,14,1,'#4a525c');
+    roundRect(ctx,-4,-37,37,26,2,'#0b1116');
+    roundRect(ctx,-2,-35,33,21,1,'#06100c');
+    ctx.fillStyle='#5ad47a';
+    for(let i=0;i<6;i++){ctx.fillRect(0,-33+i*3.2,6+((seed*7+i*5)%14),1.1);}
+    for(let k=0;k<10;k++){const h=3+((Math.sin(t*1.7+k*1.3+seed)+1)*4);ctx.fillStyle=k%3?'#3f9f5c':'#7fb0ff';ctx.fillRect(10+k*2,-15-h,1.4,h);}
+    ctx.fillStyle=Math.floor(t*2)%2?'#5ad47a':'#06100c';ctx.fillRect(27,-12.5,2,1);
+  });
+}
 function workstation(ctx,ox,oy,prop={},executive=false) {
   const w=executive?3:2, lift=33;
   table(ctx,ox,oy,w,1,executive?'#70513a':'#87684d',lift);
@@ -372,9 +385,6 @@ export const PROPS = {
         frame(ctx,0,-74,121,42,2,'#6b4c33');
         bands(ctx,0,-74,121,42,'#4f6d66',-.1);
         for(const x of [18,62,96])stroke(ctx,[[x,-74],[x+14,-32]],'#ffffff18',3);
-        // sign
-        roundRect(ctx,28,-73,65,10,1,'#192e29');ctx.strokeStyle='#c1a46c';ctx.lineWidth=.8;ctx.strokeRect(28.5,-72.5,64,9);
-        ctx.fillStyle='#e4ce98';ctx.font='bold 6.6px Georgia';ctx.textAlign='center';ctx.fillText('SHANNON’S',60.5,-66);ctx.textAlign='left';
         // shelves with bottles
         const colors=['#79854b','#8d6251','#b48b43','#3d5a73','#a4472f','#d9c8a0'];
         for(const [base,seed] of [[-50,0],[-35,3]]){
@@ -396,34 +406,6 @@ export const PROPS = {
       ctx.fillStyle = '#86765a'; ctx.beginPath(); ctx.ellipse(c.x,c.y-3,10,4,0,0,Math.PI*2); ctx.fill();
       ctx.fillStyle = '#61383b'; ctx.beginPath(); ctx.ellipse(c.x,c.y-23,13,6,0,0,Math.PI*2); ctx.fill();
       ctx.strokeStyle = '#c4a263'; ctx.lineWidth = 1; ctx.stroke();
-    },
-  },
-  topictable: {
-    w: 2, h: 2, solid: true,
-    draw(ctx, ox, oy, prop) {
-      table(ctx,ox,oy,2,2,'#946c45',28);
-      papers(ctx,ox,oy,-.15,-.1,33);
-      // Brass table lamp with a green banker's shade.
-      const l = p(ox, oy, .95, -.05);
-      ctx.fillStyle = '#7a5d2a'; ctx.beginPath(); ctx.ellipse(l.x, l.y - 33, 5, 2.2, 0, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = PAL.brass; ctx.fillRect(l.x - .8, l.y - 47, 1.6, 14);
-      ctx.fillStyle = '#f6dc9a33'; ctx.beginPath(); ctx.ellipse(l.x, l.y - 34, 15, 6, 0, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = '#2f6a4d'; ctx.beginPath(); ctx.moveTo(l.x - 8, l.y - 44); ctx.lineTo(l.x + 8, l.y - 44); ctx.lineTo(l.x + 5, l.y - 50); ctx.lineTo(l.x - 5, l.y - 50); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#f6dc9a'; ctx.fillRect(l.x - 7, l.y - 44, 14, 1);
-      // Two drinks.
-      for (const [u, v, tint] of [[.1,.75,'#b8692e'],[.85,.85,'#8f2c38']]) {
-        const g = p(ox, oy, u, v); ctx.fillStyle = '#d8e2e0aa'; ctx.fillRect(g.x - 2.5, g.y - 40, 5, 7); ctx.fillStyle = tint; ctx.fillRect(g.x - 2.5, g.y - 37, 5, 4);
-      }
-      // A folded table-tent card replaces the old floating sign.
-      const label = prop.label || 'DISCUSSION';
-      face(ctx, ox, oy, -.05, .42, 32, () => {
-        ctx.fillStyle = '#00000033'; ctx.fillRect(1, -.5, 42, 1.5);
-        roundRect(ctx, 0, -12, 42, 12, 1, '#17392e');
-        ctx.fillStyle = shade('#17392e', .12); ctx.fillRect(0, -12, 42, 1.4);
-        ctx.strokeStyle = '#c1a46c'; ctx.lineWidth = .5; ctx.strokeRect(1.5, -10.5, 39, 9);
-        ctx.fillStyle = '#ead9ac'; ctx.font = `bold ${label.length > 9 ? 4.6 : 5.4}px Verdana`; ctx.textAlign = 'center';
-        ctx.fillText(label, 21, -4.2); ctx.textAlign = 'left';
-      });
     },
   },
   // ---- Justice Square -----------------------------------------------------
@@ -559,6 +541,159 @@ export const PROPS = {
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(top.x, top.y); ctx.closePath(); ctx.fill();
       }
       ctx.fillStyle = '#d9b656'; ctx.fillRect(top.x - 0.7, top.y - 9, 1.4, 9); ctx.beginPath(); ctx.arc(top.x, top.y - 10, 2, 0, Math.PI * 2); ctx.fill();
+    },
+  },
+  // A raised bed of blossoms; the colours follow the bed's place in the park.
+  flowerbed: {
+    w: 1, h: 1, solid: true,
+    draw(ctx, ox, oy, prop, t) {
+      box(ctx, ox, oy, -0.38, -0.38, 0.76, 0.76, 4, '#6b5a44');
+      box(ctx, ox, oy, -0.34, -0.34, 0.68, 0.68, 2, '#3f6b3a', 4);
+      const palette = ['#e36b7a', '#f2d35c', '#c478c9', '#f3f0e4'];
+      const seed = (prop.x * 3 + prop.y * 5) % 4;
+      for (let i = 0; i < 9; i++) {
+        const u = -0.24 + (i % 3) * 0.24 + ((i * 7 + seed) % 3) * 0.03, v = -0.24 + Math.floor(i / 3) * 0.24 + ((i * 5 + seed) % 3) * 0.03;
+        const c = p(ox, oy, u, v), sway = Math.sin(t * 1.4 + ox * 0.05 + i) * 0.4;
+        ctx.fillStyle = '#2f5a2c'; ctx.fillRect(c.x - 0.5 + sway, c.y - 13, 1, 8);
+        ball(ctx, c.x + sway, c.y - 14, 2.2, palette[(seed + i) % 4]);
+      }
+    },
+  },
+  // A green news kiosk under a striped awning.
+  newsstand: {
+    w: 2, h: 1, solid: true,
+    draw(ctx, ox, oy, prop, t) {
+      box(ctx, ox, oy, -0.4, -0.3, 1.8, 0.6, 30, '#2f5d4f');
+      box(ctx, ox, oy, -0.46, -0.38, 1.92, 0.76, 3, '#24483d', 30);
+      face(ctx, ox, oy, -0.4, 0.3, 0, () => {
+        ctx.fillStyle = '#1f3f35'; ctx.fillRect(1, -28, 56, 26);
+        for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#f3e9d2' : '#dcd3bb'; ctx.fillRect(3 + i * 9, -25 + (i % 2) * 4, 7, 10); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(4 + i * 9, -23 + (i % 2) * 4, 5, 0.8); ctx.fillRect(4 + i * 9, -21 + (i % 2) * 4, 5, 0.8); }
+        ctx.fillStyle = '#d9b656'; ctx.font = 'bold 3.5px Georgia'; ctx.textAlign = 'center'; ctx.fillText('JURIS NEWS', 29, -4); ctx.textAlign = 'start';
+        for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? '#b3484f' : '#f3f0e4'; ctx.fillRect(i * 7.25, -36, 7.25, 7); }
+      });
+      const c = p(ox, oy, 0.5, 0.5);
+      glow(ctx, c.x, c.y - 30, 26, '255,214,140', 0.16 + Math.sin(t * 2) * 0.02);
+    },
+  },
+  // ---- Data Center ---------------------------------------------------------
+  // A server cabinet full of blinking machines. `kind` is 'gpu' | 'storage' |
+  // 'network'; `label` is the plate on top. LEDs blink from a per-rack seed.
+  serverrack: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      const seed=(prop.x*7+prop.y*13), kind=prop.kind||'gpu';
+      box(ctx,ox,oy,-.36,-.36,.72,.72,3,'#14181f');
+      box(ctx,ox,oy,-.32,-.32,.64,.64,92,'#1e242d',3);
+      box(ctx,ox,oy,-.34,-.34,.68,.68,2,'#2b323c',95);
+      face(ctx,ox,oy,-.32,.32,3,()=>{
+        ctx.fillStyle='#0d1116';ctx.fillRect(.8,-90,18.9,88);
+        for(let i=0;i<12;i++){
+          const y=-88+i*7;
+          ctx.fillStyle=kind==='network'?'#2e2426':'#161b22';ctx.fillRect(1.4,y,17.7,5.6);
+          if(kind==='gpu'){
+            for(let k=0;k<6;k++){ctx.fillStyle='#2a3340';ctx.fillRect(2+k*2.2,y+1,1.2,3.6);}
+            ctx.fillStyle=((seed+i*7+Math.floor(t*(4+i%3)))%4)?'#ff9a3c':'#4a3a2a';ctx.fillRect(14.6,y+2,1.4,1.4);
+          } else if(kind==='storage'){
+            for(let k=0;k<4;k++){ctx.fillStyle='#3a4250';ctx.fillRect(2+k*3.2,y+1.2,2.4,3.2);ctx.fillStyle=((seed+i+k+Math.floor(t*5))%7)?'#2c6f4a':'#7fe0a0';ctx.fillRect(2.6+k*3.2,y+3.6,1,.6);}
+          } else {
+            for(let k=0;k<8;k++){ctx.fillStyle=((seed+i*3+k+Math.floor(t*6))%5)?'#ffb547':'#3d3020';ctx.fillRect(2+k*1.7,y+2,1,1.6);}
+          }
+          ctx.fillStyle=((seed+i*7+Math.floor(t*(3+i%3)))%5)<3?'#5ad47a':'#1e3a2a';ctx.fillRect(16.6,y+1,1.1,1.1);
+          ctx.fillStyle=((seed*3+i*11+Math.floor(t*(2+i%2)))%5)<2?'#7fb0ff':'#1e2a3a';ctx.fillRect(16.6,y+3.2,1.1,1.1);
+        }
+        roundRect(ctx,1,-96,18.5,4.2,.5,'#aab4c0');
+        ctx.fillStyle='#111';ctx.font='bold 2.2px Verdana';ctx.textAlign='center';ctx.fillText(String(prop.label||'RACK'),10.2,-92.8);ctx.textAlign='left';
+      });
+      const c=p(ox,oy,0,.3);
+      glow(ctx,c.x,c.y-30,22,kind==='network'?'255,180,80':'90,160,255',.08+.03*Math.sin(t*2+seed));
+    },
+  },
+  // Computer room air conditioner: louvred front, a temperature readout and
+  // faint arcs of air drifting down to the floor.
+  crac: {
+    w:2,h:1,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      box(ctx,ox,oy,-.42,-.34,1.84,.68,3,'#2a3038');
+      box(ctx,ox,oy,-.4,-.32,1.8,.64,76,'#4a5560',3);
+      surface(ctx,ox,oy,-.4,-.32,79,()=>{ctx.fillStyle='#38424c';ctx.fillRect(4,3,49.6,14.5);for(let i=0;i<8;i++){ctx.fillStyle='#1f262d';ctx.fillRect(5,4+i*1.8,47.6,.8);}});
+      face(ctx,ox,oy,-.4,.32,3,()=>{
+        ctx.fillStyle='#3d4752';ctx.fillRect(1,-74,55.6,72);
+        for(let y=-66;y<-24;y+=3){ctx.fillStyle='#2a3139';ctx.fillRect(4,y,49.6,1.4);ctx.fillStyle='#5b6773';ctx.fillRect(4,y+1.4,49.6,.6);}
+        roundRect(ctx,20,-18,16,9,1,'#0f2a3a');ctx.fillStyle='#7fe0ff';ctx.font='bold 4px Verdana';ctx.textAlign='center';ctx.fillText('18°C',28,-11.5);ctx.textAlign='left';
+        ctx.fillStyle='#9aa6b2';ctx.font='2.2px Verdana';ctx.fillText('CRAC',4,-69.5);
+        const k=(t*20)%12;ctx.strokeStyle='rgba(140,200,255,0.25)';ctx.lineWidth=.8;
+        for(let i=0;i<3;i++){const y=-22+((k+i*4)%12);ctx.beginPath();ctx.moveTo(8+i*16,y);ctx.quadraticCurveTo(14+i*16,y+3,20+i*16,y);ctx.stroke();}
+      });
+    },
+  },
+  // Power distribution unit: a narrow cabinet with A/B feed stripes and a load readout.
+  pdu: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      box(ctx,ox,oy,-.24,-.32,.48,.64,3,'#1d2128');
+      box(ctx,ox,oy,-.22,-.3,.44,.6,88,'#2a2f38',3);
+      face(ctx,ox,oy,-.22,.3,3,()=>{
+        ctx.fillStyle='#b3484f';ctx.fillRect(1,-84,2,80);ctx.fillStyle='#3a6fd0';ctx.fillRect(11,-84,2,80);
+        for(let i=0;i<10;i++){ctx.fillStyle='#14181f';ctx.fillRect(4,-80+i*7.5,6,4);ctx.fillStyle=i%3?'#5ad47a':'#2a4a3a';ctx.fillRect(5,-79+i*7.5,1,1);}
+        roundRect(ctx,2.5,-12,9,6,.6,'#0f2a1a');ctx.fillStyle='#7fe0a0';ctx.font='bold 2.4px Verdana';ctx.fillText(Math.floor(t)%2?'42.0 kW':'41.7 kW',3,-7.8);
+        ctx.fillStyle='#9aa6b2';ctx.font='2px Verdana';ctx.fillText('PDU',4.5,-85.5);
+      });
+    },
+  },
+  // Battery cabinet: a battery icon whose top bar blinks while charged.
+  ups: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      box(ctx,ox,oy,-.36,-.36,.72,.72,3,'#262c36');
+      box(ctx,ox,oy,-.34,-.34,.68,.68,70,'#3a4150',3);
+      face(ctx,ox,oy,-.34,.34,3,()=>{
+        ctx.fillStyle='#2b313c';ctx.fillRect(1,-68,19.7,66);
+        ctx.strokeStyle='#9aa6b2';ctx.lineWidth=.8;ctx.strokeRect(6,-52,9.7,22);ctx.fillStyle='#9aa6b2';ctx.fillRect(9,-54,3.7,2);
+        for(let i=0;i<5;i++){const top=i===0;ctx.fillStyle=top&&Math.floor(t*2)%2?'#2b313c':'#5ad47a';ctx.fillRect(7.2,-50+i*4.2,7.3,3.2);}
+        ctx.fillStyle='#d9e2ec';ctx.font='bold 3px Verdana';ctx.textAlign='center';ctx.fillText('UPS',10.8,-58);ctx.textAlign='left';
+        ctx.fillStyle='#e0c43a';ctx.font='1.8px Verdana';ctx.fillText('480 V · DO NOT OPEN',2.5,-20);
+      });
+    },
+  },
+  // Clean-agent fire suppression: three red tanks on a manifold.
+  suppression: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy) {
+      box(ctx,ox,oy,-.38,-.3,.76,.6,3,'#2a2f38');
+      for(const u of [-.3,-.07,.16]){box(ctx,ox,oy,u,-.1,.14,.14,54,'#b3202c',3);const c=p(ox,oy,u+.07,-.03);ball(ctx,c.x,c.y-60,2.6,'#8d9aa8');}
+      const a=p(ox,oy,-.3,-.03),b=p(ox,oy,.3,-.03);
+      stroke(ctx,[[a.x,a.y-64],[b.x,b.y-64]],'#8d9aa8',1.6);
+      face(ctx,ox,oy,-.38,.3,3,()=>{roundRect(ctx,1,-14,22,8,.6,'#f3e9d2');ctx.fillStyle='#b3202c';ctx.font='bold 2px Verdana';ctx.fillText('CLEAN AGENT · NO WATER',1.6,-9.2);});
+    },
+  },
+  // Cable tray and the water loop along the back wall (four tiles wide, not solid).
+  wallservices: {
+    w:4,h:1,solid:false,noShadow:true,
+    draw(ctx,ox,oy,prop,t) {
+      face(ctx,ox,oy,-.5,.5,0,()=>{
+        const L=128;
+        ctx.fillStyle='#55606c';ctx.fillRect(0,-70,L,6);
+        ctx.strokeStyle='rgba(0,0,0,0.35)';ctx.lineWidth=.5;for(let x=0;x<L;x+=4){ctx.beginPath();ctx.moveTo(x,-70);ctx.lineTo(x+3,-64);ctx.stroke();}
+        roundRect(ctx,0,-68.5,L,2,1,'#e0c43a');roundRect(ctx,0,-66,L,1.6,.8,'#3a6fd0');
+        for(let x=10;x<L;x+=32){ctx.fillStyle='#2a3038';ctx.fillRect(x,-72,1.6,10);}
+        roundRect(ctx,0,-50,L,4,2,'#3f7fd0');roundRect(ctx,0,-43,L,4,2,'#c0443a');
+        for(let x=6;x<L;x+=26){ctx.fillStyle='#8a97a8';ctx.fillRect(x,-51,3,13);}
+        const k=(t*18)%14;ctx.fillStyle='rgba(255,255,255,0.45)';
+        for(let x=k;x<L;x+=14){ctx.beginPath();ctx.moveTo(x,-49.3);ctx.lineTo(x+3,-48);ctx.lineTo(x,-46.7);ctx.fill();}
+        for(let x=L-k;x>0;x-=14){ctx.beginPath();ctx.moveTo(x,-42.3);ctx.lineTo(x-3,-41);ctx.lineTo(x,-39.7);ctx.fill();}
+        ctx.fillStyle='#9aa6b2';ctx.font='1.8px Verdana';ctx.fillText(prop.kind==='pipes'?'CHW SUPPLY ▸ · ◂ RETURN':'FIBRE · COPPER · POWER',2,-54);
+      });
+    },
+  },
+  // The operations console: a dark desk with three terminals.
+  consoledesk: {
+    w:3,h:1,solid:true,
+    draw(ctx,ox,oy,prop,t) {
+      table(ctx,ox,oy,3,1,'#2b3038',31);
+      for(const [u,i] of [[.2,0],[1.08,1],[1.96,2]])terminalMonitor(ctx,ox,oy,u,-.1,31,t,i);
+      const c=p(ox,oy,1.1,.25);
+      box(ctx,ox,oy,.6,.12,.9,.2,1.5,'#14181f',31);
+      glow(ctx,c.x,c.y-40,30,'90,220,140',.08);
     },
   },
   // ---- Law Office ----------------------------------------------------------
@@ -1214,6 +1349,29 @@ export const PROPS = {
     },
   },
   // A museum plaque on a short brass post: a section letter and a short title.
+  // A brass wall plaque: engraved title, a line of smaller text, four screws.
+  // Wall-plane and walk-through (it hangs on the back wall above the bar).
+  goldplaque: {
+    w:1,h:1,solid:false,noShadow:true,
+    draw(ctx,ox,oy,prop,t) {
+      face(ctx,ox,oy,-.5,WALL_V,0,()=>{
+        const w=34,h=20,x=-1,y=-94;
+        roundRect(ctx,x-1,y-1,w+2,h+2,2,'#5a4316');
+        const g=ctx.createLinearGradient(x,y,x+w,y+h);g.addColorStop(0,'#e7c768');g.addColorStop(.5,'#b58b2a');g.addColorStop(1,'#e2bd5a');
+        roundRect(ctx,x,y,w,h,1.6,g);
+        ctx.strokeStyle='#7a5b18';ctx.lineWidth=.6;ctx.strokeRect(x+1.5,y+1.5,w-3,h-3);
+        for(const [sx,sy] of [[x+2.2,y+2.2],[x+w-2.2,y+2.2],[x+2.2,y+h-2.2],[x+w-2.2,y+h-2.2]]){ctx.fillStyle='#6b4f14';ctx.beginPath();ctx.arc(sx,sy,.8,0,Math.PI*2);ctx.fill();}
+        ctx.fillStyle='#3d2c0a';ctx.textAlign='center';
+        ctx.font='bold 4.6px Georgia';ctx.fillText('SHANNON’S',x+w/2,y+7.2);
+        ctx.font='italic 2.1px Georgia';ctx.fillText('Established Over Counsel’s',x+w/2,y+11.2);ctx.fillText('Strongest Objections',x+w/2,y+14.2);
+        ctx.font='1.6px Verdana';ctx.fillText('D. M. SHANNON · 1955–2019',x+w/2,y+17.4);
+        ctx.textAlign='left';
+        // a slow sheen
+        const k=((t||0)*.25)%2; if(k<1){ctx.save();ctx.globalAlpha=.22*(1-Math.abs(k*2-1));ctx.fillStyle='#fff8d8';ctx.fillRect(x+k*w-3,y,5,h);ctx.restore();}
+      });
+      const c=p(ox,oy,0,0);glow(ctx,c.x,c.y-80,22,'233,196,106',.05);
+    },
+  },
   plaque: {
     w:1,h:1,solid:true,
     draw(ctx,ox,oy,prop) {
@@ -1498,13 +1656,16 @@ export const PROPS = {
       ctx.fillStyle = '#fff3cf'; ctx.beginPath(); ctx.ellipse(c.x, c.y - 50, 11, 2.4, 0, 0, Math.PI * 2); ctx.fill();
     },
   },
+  // Shannon's cabinets: `prop.game` is 'dash' (Briefcase Dash, burgundy) or
+  // 'stack' (Paper Stack, green). Same chassis, different art and attract loop.
   arcade: {
     w: 1, h: 1, solid: true,
     draw(ctx, ox, oy, prop, t) {
       // Upright cabinet facing the room: base, slanted control deck, screen and lit marquee.
-      const body = '#3a1d27', side = '#6e2436';
+      const stack = prop.game === 'stack';
+      const body = stack ? '#1d3a2b' : '#3a1d27', side = stack ? '#2f6a4d' : '#6e2436';
       const c = p(ox, oy, 0, .2);
-      for (const k of [1, .65]) { ctx.fillStyle = `rgba(120,220,180,${(.08 + Math.sin(t * 4) * .015) * (1.4 - k)})`; ctx.beginPath(); ctx.ellipse(c.x, c.y + 4, 30 * k, 14 * k, 0, 0, Math.PI * 2); ctx.fill(); }
+      for (const k of [1, .65]) { ctx.fillStyle = `rgba(${stack ? '233,196,106' : '120,220,180'},${(.08 + Math.sin(t * 4) * .015) * (1.4 - k)})`; ctx.beginPath(); ctx.ellipse(c.x, c.y + 4, 30 * k, 14 * k, 0, 0, Math.PI * 2); ctx.fill(); }
       box(ctx, ox, oy, -.3, -.4, .6, .66, 40, body);
       box(ctx, ox, oy, -.3, .26, .6, .12, 6, '#24141a', 36); // control deck lip
       box(ctx, ox, oy, -.3, -.4, .6, .5, 42, body, 40);
@@ -1530,9 +1691,23 @@ export const PROPS = {
       const j = p(ox, oy, -.18, .33);
       stroke(ctx, [[j.x, j.y - 43], [j.x + .5, j.y - 49]], '#1d1b1f', 1.2);
       ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.arc(j.x + .5, j.y - 50, 2, 0, Math.PI * 2); ctx.fill();
-      // screen with an attract-mode loop of the runner game
+      // screen with an attract-mode loop: the runner, or blocks dropping into a tray
       face(ctx, ox, oy, -.3, .1, 40, () => {
         roundRect(ctx, 1.4, -34, 16.6, 22, 1, '#0b0f12');
+        if (stack) {
+          ctx.fillStyle = '#5a4630'; ctx.fillRect(2.6, -32.6, 14.2, 19);
+          ctx.fillStyle = '#2b2520'; ctx.fillRect(3.9, -32, 12, 18);
+          const cols = ['#f1e9d2', '#7a2534', '#24416b', '#d9b982', '#3f7a5c', '#5b6f8c'];
+          const seed = prop.x * 3 + prop.y;
+          for (let row = 0; row < 5; row++) for (let col = 0; col < 6; col++) { if (((seed + row * 7 + col * 3) % 5) === 0 && row > 0) continue; ctx.fillStyle = cols[(row + col + seed) % cols.length]; ctx.fillRect(4 + col * 2, -16 - row * 2, 1.8, 1.8); }
+          const phase = (t * .5) % 1, drop = Math.min(1, phase / .85);
+          ctx.fillStyle = cols[Math.floor(t * .5) % cols.length];
+          for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) ctx.fillRect(8 + dx * 2, -31 + drop * 12 + dy * 2, 1.8, 1.8);
+          if (phase > .9) { ctx.fillStyle = 'rgba(192,57,43,0.85)'; ctx.fillRect(4, -18, 11.8, 1.9); }
+          ctx.fillStyle = '#ffffff14'; for (let y = -32.6; y < -13.6; y += 1.2) ctx.fillRect(2.6, y, 14.2, .4);
+          ctx.fillStyle = '#ffffff1f'; ctx.beginPath(); ctx.moveTo(10, -32.6); ctx.lineTo(16.8, -32.6); ctx.lineTo(16.8, -26); ctx.closePath(); ctx.fill();
+          return;
+        }
         bands(ctx, 2.6, -32.6, 14.2, 19, '#203a5e', .14, 4);
         ctx.fillStyle = '#152536'; for (const [x, h] of [[3, 6], [6, 9], [10, 7], [13, 10]]) ctx.fillRect(x, -17.5 - h, 3, h);
         ctx.fillStyle = '#5a7c49'; ctx.fillRect(2.6, -17.5, 14.2, 3.9);
@@ -1549,8 +1724,8 @@ export const PROPS = {
         const on = .85 + Math.sin(t * 5) * .08;
         roundRect(ctx, .5, -42, 18.2, 7.4, .6, '#120a0e');
         ctx.fillStyle = `rgba(233,196,106,${on})`; ctx.fillRect(1.3, -41.3, 16.6, 6);
-        ctx.fillStyle = '#3a1d27'; ctx.font = 'bold 2.5px Verdana'; ctx.textAlign = 'center';
-        ctx.fillText('BRIEFCASE', 9.6, -38.6); ctx.fillText('DASH', 9.6, -35.9); ctx.textAlign = 'left';
+        ctx.fillStyle = body; ctx.font = 'bold 2.5px Verdana'; ctx.textAlign = 'center';
+        ctx.fillText(stack ? 'PAPER' : 'BRIEFCASE', 9.6, -38.6); ctx.fillText(stack ? 'STACK' : 'DASH', 9.6, -35.9); ctx.textAlign = 'left';
       });
     },
   },

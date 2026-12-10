@@ -21,7 +21,7 @@ export const ARCADE = {
 };
 
 // Small deterministic PRNG so a seed reproduces a whole run in tests.
-function rng(seed) {
+export function rng(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

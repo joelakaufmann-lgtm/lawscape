@@ -68,15 +68,38 @@ Holmes**: approach the bench to put a question to the Court; the answer comes
 by BarMail (see [Playing online](#playing-online)). Live hearings are planned;
 the witness stand is a simulation addition the real Court does not have.
 
-The **conference table** opens **Deposition Practice**, a preview: defend a
-witness and object when a question is leading, speculative, mischaracterizes
-testimony or invades privilege, or take the deposition and deal with opposing
-counsel's objections. Answers are typed out as if spoken. It awards no gold and
-costs no Ethics.
-Shannon’s offers seating, drinks, local table notes, a local completed-run
-billable-time board and the Briefcase Dash arcade cabinet: insert 5 gold for
-three rounds, then press Space to jump caterpillars and the down arrow to duck
-butterflies on the walk to the office. Drinks at Shannon’s cost no Ethics but
+The **conference table** opens **Deposition Practice**. You take a seat, the
+music stops, and the witness and opposing counsel across the table speak their
+lines (with your system's voices; turn them off in Settings) as speech bubbles,
+so other attorneys in the room online can watch. Defend a witness and object
+when a question is compound, argumentative, speculative, mischaracterizes
+testimony or invades privilege, or take the deposition and handle opposing
+counsel's objections. Every note on the record quotes the rule it rests on.
+Under the **Federal Rules of Civil Procedure** (the default) a bare "objection,
+form" preserves a defect of form (Fed. R. Civ. P. 30(c)(2), 32(d)(3)(B)); under
+the **California Code of Civil Procedure** toggle (Cal. Code Civ. Proc.
+§ 2025.460) the specific defect must be named and a generic form objection is
+not offered. A correct objection when defending, or a clean question when
+taking, earns 5 gold; a baseless objection or an objectionable question costs
+1 Ethics. The first completed run of each side per UTC day counts; later runs
+that day are practice. You can leave the table at any time and read the
+transcript between questions.
+
+The Court stands back from the avenue behind its **plaza**: fountains, flags,
+the seated statues and two readable plaques, with the steps up to the Great
+Hall. At the east end of the avenue the **Juris Data Center** is a walkable
+server hall; every rack and plaque explains what it is, W.A.T.T., the robot
+facilities technician, will talk, and the **Operations Console** streams the
+code that runs LawScape with a link to each file on GitHub.
+
+Shannon’s offers seating, drinks, a brass plaque above the taps that explains
+the name, a local completed-run billable-time board and two arcade cabinets. Insert 5 gold for three rounds on
+either. **Briefcase Dash:** press Space to jump caterpillars and the down arrow
+to duck butterflies on the walk to the office. **Paper Stack:** stack reams,
+casebooks, binders and folders in the in-tray (arrows or A/D move, up or X
+rotates, Z rotates back, down soft-drops, Space hard-drops, P pauses). Each
+line you file pays 2 gold, up to 60 per UTC day; online the server replays the
+game to verify it and the hall of fame shows the top filers. Drinks at Shannon’s cost no Ethics but
 slow you down; arriving at the firm or the courthouse while still impaired costs
 10 Ethics, once per drink. Your apartment, the street and the lounge are safe,
 and the office Espresso Machine upgrade sobers you up.
@@ -178,8 +201,7 @@ sends a one-time code to your invited email; nothing else is collected.
   midnight UTC. The bench never grades you or touches your gold or Ethics, and
   nothing it says is legal advice. If the judge is asleep, the key is not set.
 - AI grading, live hearings and other AI agents are not part of this pilot.
-  Chat is not moderated or saved. Shannon’s table notes stay private to your
-  account.
+  Chat is not moderated or saved.
 
 Use **BarMail → Email HR · Report a bug** to prepare a report. Review and submit
 it yourself on GitHub; the game sends nothing automatically. Avoid client facts
