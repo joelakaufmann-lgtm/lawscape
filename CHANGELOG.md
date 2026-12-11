@@ -1,5 +1,11 @@
 # LawScape changelog
 
+## 0.13.1 — December 11, 2026
+
+- **The Supreme Court is half as tall.** The 0.13.0 facade overshot: its wall
+  is back from 320 to 160 px (total 250), with the colonnade, window tiers,
+  attic and pediment re-spaced. Doors and the forty-four steps are unchanged.
+
 ## 0.13.0 — December 11, 2026
 
 - **Juris Avenue grows up.** The buildings were toy-sized next to the avatar

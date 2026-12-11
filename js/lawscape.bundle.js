@@ -20494,7 +20494,7 @@
     // steps climb from Juris Avenue to the bronze doors. The flags and Fraser's
     // seated statues are street props so they animate and can be read.
     // ---------------------------------------------------------------------------
-    const COURT = { w: 11, depth: 3, height: 480, wall: 320 };
+    const COURT = { w: 11, depth: 3, height: 250, wall: 160 };
     function column(ctx, x, yTop, h, r, color) {
       const g = ctx.createLinearGradient(x - r, 0, x + r, 0);
       g.addColorStop(0, shade(color, 0.08)); g.addColorStop(0.45, shade(color, 0.02)); g.addColorStop(1, shade(color, -0.2));
@@ -20517,13 +20517,13 @@
     // reach: .94 keeps them on the avenue's back row; the plaza runs them to 1.5.
     function paintCourt(ctx, ox, oy, { stepsTo = 0.94 } = {}) {
       const { w, depth, wall: H } = COURT, W = w * HW, D = depth * HW;
-      const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 60;
+      const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 40;
       const px0 = W / 2 - 80, pw = 160;
       // East flank: a plain marble wall with pilasters, two tiers of windows and the cornice.
       side(ctx, ox, oy, w - 0.5, 0.5, () => {
         stone(ctx, 0, -H, D, H, shade(MARBLE, -0.14), 9);
         stone(ctx, 0, -TERRACE - 22, D, TERRACE + 22, shade(MARBLE, -0.2), 6);
-        windows(ctx, 14, -H + 48, 3, 2, 10, 72, 18, 16, { seed: 4, lit: 0.45, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+        windows(ctx, 14, -H + 36, 3, 1, 10, 60, 18, 0, { seed: 4, lit: 0.45, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
         for (const x of [6, 34, 62, 90]) column(ctx, x, -H + 16, H - 56, 2.6, shade(MARBLE, -0.12));
         ctx.fillStyle = shade(MARBLE, -0.08); ctx.fillRect(0, -H - 2, D, 14);
         for (let x = 2; x < D; x += 5) { ctx.fillStyle = shade(MARBLE, -0.16); ctx.fillRect(x, -H + 8, 2, 3); }
@@ -20544,11 +20544,10 @@
         // Wings: pilasters between two tiers of tall windows, a frieze and a dentil cornice.
         for (const wx of [0, W - px0]) {
           for (let i = 0; i < 2; i++) {
-            windows(ctx, wx + 20 + i * 36, -H + 48, 1, 1, 14, 72, 0, 0, { seed: wx + i, lit: 0.55, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
-            windows(ctx, wx + 20 + i * 36, -H + 136, 1, 1, 14, 72, 0, 0, { seed: wx + i + 3, lit: 0.5, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+            windows(ctx, wx + 20 + i * 36, -H + 34, 1, 1, 14, 50, 0, 0, { seed: wx + i, lit: 0.55, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+            windows(ctx, wx + 20 + i * 36, -H + 92, 1, 1, 14, 32, 0, 0, { seed: wx + i + 3, lit: 0.5, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
           }
           for (const px of [8, 44, 80]) column(ctx, wx + px, -H + 18, H - 60, 2.8, MARBLE);
-          windows(ctx, wx + 24, -H + 224, 2, 1, 10, 12, 26, 0, { seed: wx + 9, lit: 0.1, frame: shade(MARBLE, -0.08) });
         }
         ctx.fillStyle = shade(MARBLE, 0.05); ctx.fillRect(-2, -H - 2, W + 4, 16);
         ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(-2, -H + 14, W + 4, 1.4);
@@ -20557,7 +20556,7 @@
         // Portico: the recessed back wall, the bronze doors, then two rows of columns.
         ctx.fillStyle = shade(MARBLE, -0.26); ctx.fillRect(px0, -H + 14, pw, H - 14 - TERRACE);
         ctx.fillStyle = shade(MARBLE, -0.32); ctx.fillRect(px0, -H + 14, pw, 6);
-        windows(ctx, px0 + 18, -H + 60, 2, 1, 16, 96, 108, 0, { seed: 77, lit: 0.85, frame: shade(MARBLE, -0.2) });
+        windows(ctx, px0 + 18, -H + 44, 2, 1, 16, 70, 108, 0, { seed: 77, lit: 0.85, frame: shade(MARBLE, -0.2) });
         const dx = W / 2, dh = DOOR_H;
         ctx.fillStyle = shade(MARBLE, -0.05); ctx.fillRect(dx - 28, -TERRACE - dh - 12, 56, dh + 12);
         ctx.fillStyle = shade(MARBLE, 0.04); ctx.fillRect(dx - 30, -TERRACE - dh - 14, 60, 5);
@@ -20576,11 +20575,11 @@
         ctx.fillStyle = shade(MARBLE, 0.12); ctx.fillRect(px0 - 9, -H - 7, pw + 18, 4);
         // Pediment with the sculpture group: Liberty Enthroned, guarded by Order
         // and Authority, with the figures shrinking toward the corners.
-        const pb = -H - 7, apex = pb - 56;
+        const pb = -H - 7, apex = pb - 42;
         ctx.fillStyle = shade(MARBLE, 0.06); ctx.beginPath(); ctx.moveTo(px0 - 10, pb); ctx.lineTo(px0 + pw + 10, pb); ctx.lineTo(W / 2, apex); ctx.closePath(); ctx.fill();
         ctx.fillStyle = shade(MARBLE, -0.18); ctx.beginPath(); ctx.moveTo(px0 + 2, pb - 4); ctx.lineTo(px0 + pw - 2, pb - 4); ctx.lineTo(W / 2, apex + 10); ctx.closePath(); ctx.fill();
-        pedimentFigure(ctx, W / 2, pb - 5, 34, shade(MARBLE, 0.1), true);
-        const group = [[22, 27, false], [42, 21, true], [60, 16, true], [74, 10, true]];
+        pedimentFigure(ctx, W / 2, pb - 5, 26, shade(MARBLE, 0.1), true);
+        const group = [[22, 21, false], [42, 16, true], [60, 12, true], [74, 8, true]];
         for (const [d, s, seated] of group) for (const sgn of [-1, 1]) pedimentFigure(ctx, W / 2 + sgn * d, pb - 5, s, shade(MARBLE, 0.08), seated);
         ctx.fillStyle = shade(MARBLE, 0.12); ctx.beginPath(); ctx.moveTo(px0 - 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 - 6, pb + 1); ctx.closePath(); ctx.fill();
         ctx.beginPath(); ctx.moveTo(px0 + pw + 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 + pw + 6, pb + 1); ctx.closePath(); ctx.fill();

@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ![An attorney exploring the LawScape office](media/demo-30s/captures/office-full.png)
 
 Free to play. No account, installation or API key required for the solo game.
-The current release is **0.13.0**: a redrawn world with real lighting, zoom, an
+The current release is **0.13.1**: a redrawn world with real lighting, zoom, an
 original synthesized score, a human-scale Juris Avenue (a glass tower for the firm,
 the Supreme Court of the United States with its Great Hall and nine-seat
 courtroom, an 1887 Tudor apartment block, driverless traffic and a park), a
