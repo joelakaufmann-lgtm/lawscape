@@ -1,6 +1,6 @@
 # LawScape changelog
 
-## Unreleased
+## 0.13.0 — December 11, 2026
 
 - **Juris Avenue grows up.** The buildings were toy-sized next to the avatar
   (the Tudor's door came up to its chest). Every street facade is rebuilt to
