@@ -88,10 +88,3 @@ export const DC_TECH_LINES = [
 ];
 
 // Signs in the park across the avenue.
-export const STREET_SIGNS = {
-  // (the park's own sign is gone; the lake keeps its plaque)
-  lake: { short: 'THE LAKE', title: 'Holmes Lake', text: [
-    'A cooling pond. The Juris Data Center across the avenue returns its heat to this lake through a water loop under the street, and the lake sheds it to the air.',
-    'Real data centers do the same with cooling towers, rivers, seawater or deep lake water: downtown Toronto has cooled office towers with water drawn from the bottom of Lake Ontario since 2004.',
-  ] },
-};

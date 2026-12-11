@@ -15,7 +15,7 @@ original synthesized score, a rebuilt Juris Avenue (a glass tower for the firm,
 the Supreme Court of the United States with its Great Hall and nine-seat
 courtroom, an 1887 Tudor apartment block, driverless traffic and a park), a
 Supreme Court plaza on a bigger avenue, a deeper park, the Juris Data Center
-with a live operations console, voiced deposition practice across five files with
+with a live operations console, LQ HQ with the live LegalQuants globe, voiced deposition practice across five files with
 exhibits, a robot court reporter, a 20-second objection clock and an exportable
 learning ledger, paying gold under federal or California rules, two arcade cabinets at Shannon's, a zen garden in Linda's office, and, in the online firm, a chat bar,
 named desks, a shared billable-hours board and a personal apartment for every

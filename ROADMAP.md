@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 10, 2026 · Release 0.12.0 (five deposition files with exhibits, the robot court reporter, the objection clock, the ledger and the firm board) · Direction: Astra Plan v1.4
+Updated December 11, 2026 · Release 0.12.0 (next: a human-scale Juris Avenue, LQ HQ with the live LegalQuants globe, world fixes) · Direction: Astra Plan v1.4
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside

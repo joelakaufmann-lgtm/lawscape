@@ -63,3 +63,16 @@ test('room service reserves a booth atomically, queues two diners, and releases 
   dine('bob', 1, 'sit', b.delivery + 1);
   assert.equal(room.conns.get('bob').dinner.table, 1);
 });
+
+test('four booths seat four diners at once and every service tile is beside its table', () => {
+  assert.equal(DINING_TABLES.length, 4);
+  assert.deepEqual(DINING_TABLES.map((booth) => booth.id), [1, 2, 3, 4]);
+  let visits = [];
+  for (const booth of DINING_TABLES) {
+    visits = [...visits, diningAction(visits, `pid${booth.id}`, booth.id, 'sit', 0)];
+    assert.equal(Math.abs(booth.service.x - booth.table.x) + Math.abs(booth.service.y - booth.table.y), 1, `service ${booth.id}`);
+    assert.equal(booth.seat.y, booth.table.y + 1, `the banquette is on the near side of table ${booth.id}`);
+  }
+  assert.equal(visits.length, 4);
+  assert.throws(() => diningAction(visits, 'pid5', 3, 'sit', 0), /occupied/);
+});

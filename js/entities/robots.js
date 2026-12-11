@@ -173,6 +173,115 @@ export function drawRobotReporter(ctx,x,y,t) {
   ctx.restore();
 }
 
+// Flo, the Juris Avenue barber: the butler's chassis in a cream finish with a
+// red-and-white striped apron, a barber-pole badge on the bib, a comb in one
+// hand and a pair of scissors in the other that snip as `t` runs.
+export function drawRobotBarber(ctx,x,y,t) {
+  ctx.save(); ctx.translate(x,y);
+  oval(ctx,0,2,15,5,'#10191840');
+  for (const side of [-1,1]) {
+    rounded(ctx,side*4-2.5,-36,5,32,2,'#ddd6c2');
+    line(ctx,[[side*4,-32],[side*4,-5]],'#b5ac95',.7);
+    rounded(ctx,side*4-3,-4,9,4,1.5,'#4a3b31');
+  }
+  polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#ece6d3');
+  polygon(ctx,[[-5,-58],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#dcd4bd');
+  polygon(ctx,[[5,-58],[9,-55],[4,-47],[0,-40],[2,-54]],'#d3cbb3');
+  // Red bow tie at the collar, then the apron: a white bib with red stripes,
+  // a neck strap and a tie at the hip.
+  polygon(ctx,[[-.8,-58.6],[-3.2,-60],[-3.2,-57.2]],'#c8333a'); polygon(ctx,[[.8,-58.6],[3.2,-60],[3.2,-57.2]],'#c8333a');
+  rounded(ctx,-.8,-59.3,1.6,1.5,.4,'#9e2730');
+  const apron=[[-6,-53],[6,-53],[8,-38],[9,-29],[-9,-29],[-8,-38]];
+  polygon(ctx,apron,'#f7f3ea');
+  ctx.save(); ctx.beginPath(); apron.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
+  for (let sx=-7.5;sx<=7.5;sx+=3) line(ctx,[[sx,-54],[sx*1.15,-28]],'#c8333a',1.3);
+  ctx.restore();
+  line(ctx,[[-5,-53],[-2,-56.2],[2,-56.2],[5,-53]],'#c8333a',.9);
+  line(ctx,[[8.4,-37.5],[12,-35.5],[11,-32.5]],'#c8333a',.9);
+  // Barber-pole badge pinned to the bib: brass caps over a striped cylinder.
+  ctx.save(); ctx.beginPath(); ctx.roundRect(-5.6,-51.6,2.2,5.6,.8); ctx.clip();
+  ctx.fillStyle='#f4f4f4'; ctx.fillRect(-6,-52,3,6.4);
+  for (let k=0;k<5;k++) line(ctx,[[-6.4,-51.2+k*1.5],[-3.2,-52.6+k*1.5]],k%2?'#2b4d9b':'#c8333a',.7);
+  ctx.restore();
+  rounded(ctx,-5.9,-52.2,2.8,.9,.3,'#c9a44a'); rounded(ctx,-5.9,-46.3,2.8,.9,.3,'#c9a44a');
+  // Left arm hangs with a comb; the right is raised with the scissors.
+  line(ctx,[[-9,-56],[-13,-45],[-12,-34]],'#d4ccb4',5);
+  oval(ctx,-12,-32,2.3,3.4,'#f5f0dd');
+  rounded(ctx,-18.5,-33.4,9,2,.6,'#2d3038');
+  for (let k=0;k<8;k++) line(ctx,[[-18+k*1.1,-31.4],[-18+k*1.1,-29.4]],'#2d3038',.6);
+  line(ctx,[[9,-56],[15,-49],[14,-60]],'#d4ccb4',5);
+  oval(ctx,14,-61,2.6,2.6,'#f5f0dd');
+  const open=.22+Math.abs(Math.sin(t*5))*.32;
+  ctx.save(); ctx.translate(14,-64);
+  for (const s of [-1,1]) {
+    ctx.save(); ctx.rotate(s*open);
+    line(ctx,[[0,0],[0,-9]],'#d9dee2',1.6); line(ctx,[[0,-1],[0,-8.5]],'#f6f8f9',.5);
+    ctx.strokeStyle='#3a4047'; ctx.lineWidth=1; ctx.beginPath(); ctx.ellipse(0,3.6,1.5,2.2,0,0,Math.PI*2); ctx.stroke();
+    ctx.restore();
+  }
+  oval(ctx,0,0,.9,.9,'#b59c64');
+  ctx.restore();
+  // Head: cream shell, a rounder visor with two round eyes, a smile and blush.
+  rounded(ctx,-2,-66,4,7,1,'#c9c1a8');
+  rounded(ctx,-7,-80,14,16,4,'#d8d1ba');
+  rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#f1ecdd');
+  rounded(ctx,-5,-75.6,10,5,2.2,'#223f45');
+  const glow=.75+Math.sin(t*1.3)*.15;
+  ctx.globalAlpha=glow; oval(ctx,-2.4,-73.1,1.3,1.3,'#a6eee0'); oval(ctx,2.4,-73.1,1.3,1.3,'#a6eee0'); ctx.globalAlpha=1;
+  oval(ctx,-2.8,-73.5,.4,.4,'#ffffff'); oval(ctx,2,-73.5,.4,.4,'#ffffff');
+  oval(ctx,-4.2,-69.6,1,.6,'#efb7ab'); oval(ctx,4.2,-69.6,1,.6,'#efb7ab');
+  ctx.strokeStyle='#526868'; ctx.lineWidth=.9; ctx.lineCap='round'; ctx.beginPath(); ctx.arc(0,-70.2,2,Math.PI*.18,Math.PI*.82); ctx.stroke();
+  oval(ctx,-7.5,-72,1.4,2.2,'#b9b09a'); oval(ctx,7.5,-72,1.4,2.2,'#b9b09a');
+  line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#e0575c');
+  ctx.restore();
+}
+
+// Q.U.B.I.T., the startup office's concierge: the butler's chassis in matte
+// black with green light strips down the arms, a visor whose dots scroll with
+// `t`, and a tablet showing a tiny spinning globe.
+export function drawRobotConcierge(ctx,x,y,t) {
+  const green='#00ff41';
+  ctx.save(); ctx.translate(x,y);
+  oval(ctx,0,2,15,5,'#10191840');
+  for (const side of [-1,1]) {
+    rounded(ctx,side*4-2.5,-36,5,32,2,'#15181c');
+    line(ctx,[[side*4,-32],[side*4,-5]],'#2c3238',.7);
+    rounded(ctx,side*4-3,-4,9,4,1.5,'#0a0d10');
+  }
+  polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#1b1f24');
+  polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-38],[-2,-54]],'#22272d');
+  polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-38],[2,-54]],'#1f242a');
+  // A pulsing centre seam and a 3x3 dot badge on the chest.
+  ctx.globalAlpha=.55+Math.sin(t*2)*.25; line(ctx,[[0,-57],[0,-40]],green,.6); ctx.globalAlpha=1;
+  for (let r=0;r<3;r++) for (let c=0;c<3;c++) { const on=((r*3+c+Math.floor(t*3))%4)!==0; ctx.globalAlpha=on?.9:.25; oval(ctx,-6+c*1.4,-54+r*1.4,.45,.45,green); }
+  ctx.globalAlpha=1;
+  // Left arm hangs; the right holds the tablet. Each carries a light strip.
+  line(ctx,[[-9,-56],[-13,-44],[-11,-32]],'#1d2227',5);
+  ctx.globalAlpha=.8; line(ctx,[[-9.5,-55],[-13.3,-44],[-11.5,-33]],green,.7); ctx.globalAlpha=1;
+  oval(ctx,-11,-30,2.3,3.4,'#2a3036');
+  line(ctx,[[9,-56],[15,-47],[8,-42]],'#1d2227',5);
+  ctx.globalAlpha=.8; line(ctx,[[9.5,-55],[15.3,-47],[8.5,-42.5]],green,.7); ctx.globalAlpha=1;
+  rounded(ctx,2,-50,10,13,1.2,'#0d1114'); rounded(ctx,3,-49,8,11,.8,'#03140a');
+  ctx.strokeStyle=green; ctx.lineWidth=.6; ctx.lineCap='round';
+  ctx.beginPath(); ctx.arc(7,-45,2.6,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(7,-45,Math.max(.3,Math.abs(Math.cos(t*.9))*2.3),2.6,0,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(7,-45,2.6,.9,0,0,Math.PI); ctx.stroke();
+  oval(ctx,7,-40.5,3,2.2,'#2a3036');
+  // Head: black shell, a green visor band with a dot pattern that scrolls.
+  rounded(ctx,-2,-66,4,7,1,'#23282e');
+  rounded(ctx,-7,-80,14,16,4,'#101316');
+  rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#1c2126');
+  rounded(ctx,-5,-75.5,10,4.4,1.5,'#04150a');
+  const scroll=Math.floor(t*6);
+  for (let k=0;k<7;k++) { const lit=(((k-scroll)%7)+7)%7<3; ctx.globalAlpha=lit?1:.18; oval(ctx,-4.2+k*1.4,-73.3,.5,.5,green); }
+  ctx.globalAlpha=.35; line(ctx,[[-5,-71.1],[5,-71.1]],green,.5); ctx.globalAlpha=1;
+  line(ctx,[[-2,-68],[2,-68]],'#3a4249',.9);
+  oval(ctx,-7.5,-72,1.4,2.2,'#2a3036'); oval(ctx,7.5,-72,1.4,2.2,'#2a3036');
+  line(ctx,[[5,-82],[5,-85]],'#3a4249',.8);
+  ctx.globalAlpha=Math.sin(t*3)>0?1:.3; oval(ctx,5,-86,1.4,1.4,green); ctx.globalAlpha=1;
+  ctx.restore();
+}
+
 // A tall padded judicial chair, seen from the front. The justices' bench is
 // drawn in front of it by the caller; `drawSleepingJudge` seats the robot in one.
 export function drawJudgeChair(ctx,x,y) {

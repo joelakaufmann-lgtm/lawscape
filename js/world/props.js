@@ -10,10 +10,6 @@
 import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawSleepingJudge, drawJudgeChair } from '../entities/robots.js';
 import { BUILDINGS } from './buildings.js';
-import { DISTRICT_DIAGRAM } from './district-court.js';
-
-let entranceDiagram;
-
 // Screen offset of a point (u, v) tiles away from the anchor tile center.
 function p(ox, oy, u, v) {
   return { x: ox + (u - v) * 32, y: oy + (u + v) * 16 };
@@ -300,35 +296,50 @@ function clientChairAt(ctx,ox,oy,du,n) {
 }
 
 // Bed art shared by the single bed and the queen. `depth` is the footprint depth
-// in tiles along v; the headboard spans the full width at the west end.
+// in tiles along v. The bed stands against the back wall, so the headboard
+// runs along the far (north) edge and is painted first: the camera sees its
+// padded face above the pillows, with everything else lying in front of it.
 function drawBed(ctx,ox,oy,{ depth, quilt, panel, pillows, throw: throwColor }) {
-  const near=depth-.3, far=-.35;
-  for(const [u,v] of [[-.36,far+.05],[1.28,far+.05],[-.36,near-.06],[1.28,near-.06]])box(ctx,ox,oy,u,v,.08,.08,5,'#4f3420');
-  box(ctx,ox,oy,-.4,far,1.8,near-far+.05,8,'#66503e',5);           // frame
-  box(ctx,ox,oy,-.34,far+.05,1.68,near-far-.05,9,'#e8e1cf',13);     // mattress
-  box(ctx,ox,oy,-.4,near,1.8,.06,16,'#5a3b29',5);                   // footboard rail (south edge)
-  // quilt over the foot two-thirds, with a turned-down fold near the pillows
-  const qv=far+.03, qd=near-far-.08;
-  box(ctx,ox,oy,.2,qv,1.18,qd,3,quilt,20);
-  box(ctx,ox,oy,.2,near-.05,1.18,.05,10,shade(quilt,-.05),12);
-  box(ctx,ox,oy,.2,qv,.14,qd,1,shade(quilt,.12),23);
-  surface(ctx,ox,oy,.36,qv,23.5,()=>{const h=qd*32;for(let x=4;x<32;x+=7)stroke(ctx,[[x,1],[x,h-1]],'#ffffff22',.6);for(let y=4;y<h;y+=7)stroke(ctx,[[0,y],[32,y]],'#00000018',.6);});
-  if(throwColor)box(ctx,ox,oy,.9,qv+.1,.48,qd-.2,1.5,throwColor,23.5);
-  // pillows along the headboard
-  const span=near-far-.1, pw=Math.min(.3,(span-.06*(pillows-1))/pillows);
-  for(let i=0;i<pillows;i++){const v=far+.05+i*(pw+.06);box(ctx,ox,oy,-.28,v,.38,pw,4,'#d8d0bc',22);box(ctx,ox,oy,-.27,v+.01,.36,pw-.02,1.5,'#f4efe3',25);}
-  // headboard: two turned posts with finials and a tall padded panel between them
-  for(const v of [far-.05,near-.04]){box(ctx,ox,oy,-.5,v,.1,.1,42,'#5a3b29');const f=p(ox,oy,-.45,v+.05);ball(ctx,f.x,f.y-45,2.4,'#8a6a4a');}
-  box(ctx,ox,oy,-.49,far+.05,.07,near-far-.1,34,'#5a3b29',4);
-  box(ctx,ox,oy,-.49,far+.02,.08,near-far-.04,2.5,'#7a5a3e',36);     // top rail
-  faceU(ctx,ox,oy,-.42,near-.05,6,()=>{
-    const w=(near-far-.1)*32;
-    roundRect(ctx,1.5,-30,w-3,25,3,panel);
-    ctx.strokeStyle='#00000033';ctx.lineWidth=.6;ctx.strokeRect(3,-28.5,w-6,22);
-    for(let x=6;x<w-3;x+=6.5)for(const y of [-23,-15]){ctx.fillStyle='#00000040';ctx.beginPath();ctx.arc(x,y,.8,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffffff30';ctx.fillRect(x-.6,y-1.6,1.2,.6);}
-    ctx.fillStyle='#ffffff14';ctx.fillRect(2.5,-29,w-5,2);
+  const near=depth-.3, far=-.35, W='#5a3b29';
+  // headboard: two turned posts with finials, a tall panel and a rounded top rail
+  for(const u of [-.5,1.4]){box(ctx,ox,oy,u,far-.14,.1,.1,46,W);const f=p(ox,oy,u+.05,far-.09);ball(ctx,f.x,f.y-49,2.6,'#8a6a4a');}
+  box(ctx,ox,oy,-.4,far-.1,1.8,.1,36,W,4);
+  box(ctx,ox,oy,-.42,far-.13,1.84,.14,2.5,'#7a5a3e',40);
+  face(ctx,ox,oy,-.4,far,4,()=>{
+    const w=1.8*32;
+    roundRect(ctx,2,-33,w-4,27,3,panel);
+    ctx.strokeStyle='#00000033';ctx.lineWidth=.6;ctx.strokeRect(3.5,-31.5,w-7,24);
+    for(let x=7;x<w-4;x+=6.5)for(const y of [-29.5,-24.5]){ctx.fillStyle='#00000040';ctx.beginPath();ctx.arc(x,y,.8,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffffff30';ctx.fillRect(x-.6,y-1.6,1.2,.6);}
+    ctx.fillStyle='#ffffff14';ctx.fillRect(3,-32,w-6,2);
   });
+  // frame on its near legs, then the mattress
+  for(const u of [-.36,1.28])box(ctx,ox,oy,u,near-.06,.08,.08,5,'#4f3420');
+  box(ctx,ox,oy,-.4,far,1.8,near-far+.05,8,'#66503e',5);
+  box(ctx,ox,oy,-.34,far+.04,1.68,near-far-.04,9,'#e8e1cf',13);
+  // pillows against the headboard, spaced across the width
+  const span=1.6, pw=Math.min(.52,(span-.06*(pillows-1))/pillows), u0=-.3+(span-pillows*pw-.06*(pillows-1))/2;
+  for(let i=0;i<pillows;i++){const u=u0+i*(pw+.06);box(ctx,ox,oy,u,far+.07,pw,.26,4,'#d8d0bc',22);box(ctx,ox,oy,u+.01,far+.08,pw-.02,.24,1.5,'#f4efe3',25);}
+  // quilt over the near two thirds, turned down toward the pillows, draped over the foot
+  const qv=far+.36, qd=near-qv-.02;
+  box(ctx,ox,oy,-.3,qv,1.6,qd,3,quilt,20);
+  box(ctx,ox,oy,-.3,qv,1.6,.12,1,shade(quilt,.12),23);
+  box(ctx,ox,oy,-.3,near-.05,1.6,.05,10,shade(quilt,-.05),12);
+  surface(ctx,ox,oy,-.3,qv+.14,23.5,()=>{const w=1.6*32,h=(qd-.16)*32;for(let x=5;x<w;x+=7)stroke(ctx,[[x,1],[x,h-1]],'#ffffff22',.6);for(let y=4;y<h;y+=7)stroke(ctx,[[0,y],[w,y]],'#00000018',.6);});
+  if(throwColor)box(ctx,ox,oy,-.22,qv+qd*.5,1.44,Math.min(.3,qd*.3),1.5,throwColor,23.5);
+  // low footboard rail along the near edge
+  box(ctx,ox,oy,-.4,near,1.8,.06,16,W,5);
+  for(const u of [-.42,1.36])box(ctx,ox,oy,u,near-.01,.08,.08,19,W,4);
 }
+
+// The megascreen's globe: ~200 "continent" dots clustered on a sphere, fixed
+// per module load (a small LCG, so every client shows the same world).
+const GLOBE_DOTS=(()=>{
+  let s=20261210;const rnd=()=>((s=(s*1664525+1013904223)>>>0)/4294967296), g=()=>rnd()+rnd()-1;
+  const clusters=[[45,-100,22,30],[-15,-60,18,12],[50,15,14,22],[5,20,22,16],[-25,25,12,10],[55,80,16,40],[20,80,12,14],[30,110,14,16],[-25,135,10,14],[65,-40,6,10],[-5,110,8,14],[35,-5,6,10]];
+  const dots=[];
+  for(let i=0;i<200;i++){const [lat,lon,sl,so]=clusters[i%clusters.length];dots.push([(lat+g()*sl)*Math.PI/180,(lon+g()*so)*Math.PI/180]);}
+  return dots;
+})();
 
 // ---------------------------------------------------------------------------
 // Prop registry. w/h = tile footprint, solid = blocks walking.
@@ -388,28 +399,6 @@ export const PROPS = {
       }
       const tent=p(ox,oy,.35,-.22); ctx.fillStyle='#e5cd96';ctx.fillRect(tent.x-3,tent.y-44,7,8);
       ctx.fillStyle='#53392b';ctx.font='bold 6px Georgia';ctx.fillText(String(prop.tableId),tent.x-1.5,tent.y-38);
-    },
-  },
-  districtboard: {
-    w: 1, h: 1, solid: true,
-    draw(ctx, ox, oy) {
-      if (!entranceDiagram && typeof Image !== 'undefined') {
-        entranceDiagram = new Image();
-        entranceDiagram.src = DISTRICT_DIAGRAM;
-      }
-      box(ctx, ox, oy, -.45, -.18, .9, .36, 5, '#666867');
-      box(ctx, ox, oy, -.1, -.1, .2, .2, 29, '#354849', 5);
-      face(ctx, ox, oy, 0, 0, 25, () => {
-        frame(ctx, -23, -47, 46, 42, 2, '#ae9153');
-        ctx.fillStyle = '#f6f2e9';
-        ctx.fillRect(-22, -46, 44, 34);
-        if (entranceDiagram?.complete && entranceDiagram.naturalWidth) ctx.drawImage(entranceDiagram, -22, -46, 44, 34);
-        ctx.fillStyle = '#263b3d'; ctx.fillRect(-23, -11, 46, 8);
-        ctx.textAlign = 'center'; ctx.font = 'bold 4.3px Verdana'; ctx.fillStyle = '#f8e7b6';
-        ctx.fillText('COURTROOM PLAN', 0, -5.2);
-        ctx.fillStyle = '#3f4746'; ctx.fillRect(-18, -51, 36, 3);
-        ctx.fillStyle = '#ffe4a6'; ctx.fillRect(-15, -48, 30, 1.5);
-      });
     },
   },
   jurypartition: {
@@ -600,6 +589,20 @@ export const PROPS = {
         ctx.fillStyle = '#352a1e'; ctx.font = 'bold 5.4px Georgia'; ctx.textAlign = 'center';
         ctx.fillText(prop.section, 28.5, 1.8, 46);
       });
+    },
+  },
+  // The same bench turned to run north–south along a side wall. `facing: 'e'`
+  // (the default) puts the backrest on the west edge, against the x = 0 wall,
+  // so the seat faces east; 'w' mirrors it.
+  benchv: {
+    w:1,h:2,solid:true,
+    draw(ctx,ox,oy,prop) {
+      const w=prop?.facing==='w', bu=w?.26:-.29;
+      for(const v of [-.3,1.2])box(ctx,ox,oy,-.12,v,.5,.12,17,'#594531');
+      box(ctx,ox,oy,-.24,-.4,.62,1.85,5,'#94704a',17);
+      for(const z of [24,34])box(ctx,ox,oy,bu,-.4,.12,1.85,8,'#a07b52',z);
+      for(const v of [-.39,1.34])box(ctx,ox,oy,w?.24:-.3,v,.15,.1,43,'#6b4c34');
+      faceU(ctx,ox,oy,bu+.12,1.45,0,()=>{for(const y of [-27,-37])stroke(ctx,[[2,y],[57,y]],'#dfc18a44',.7);});
     },
   },
   // Cast-iron gas-style lamp with a warm halo and a pool of light on the ground.
@@ -1103,8 +1106,7 @@ export const PROPS = {
       ctx.fillRect(ox + 3, oy - 32, 2, 3);
     },
   },
-  // Beds. The head is the west (u = -.4) end. `bed` is the starter single;
-  // `bigbed` is the 2×2 queen the Better Mattress upgrade swaps in.
+  // Beds. The head is the north (far) end, against the back wall.
   bed: {
     w:2,h:1,solid:true,
     draw(ctx,ox,oy) { drawBed(ctx,ox,oy,{ depth:.7, quilt:'#888979', panel:'#6b5a4a', pillows:2 }); },
@@ -1286,18 +1288,26 @@ export const PROPS = {
       }
     },
   },
+  // Two-seat sofa. The backrest sits on the far edge; `facing: 'n'` turns the
+  // sofa toward the back wall, so the backrest moves to the near edge and is
+  // painted last, over the cushions.
   sofa: {
     w:2,h:1,solid:true,
-    draw(ctx,ox,oy) {
+    draw(ctx,ox,oy,prop) {
+      const n=prop?.facing==='n';
       for(const u of [-.32,1.14])for(const v of [-.2,.26])box(ctx,ox,oy,u,v,.12,.12,8,'#5c4837');
       box(ctx,ox,oy,-.4,-.25,1.8,.68,8,'#243953',8);
-      box(ctx,ox,oy,-.4,-.32,1.8,.17,30,'#28415e',10);
+      if(!n)box(ctx,ox,oy,-.4,-.32,1.8,.17,30,'#28415e',10);
       for(const u of [-.24,.51]) {
-        box(ctx,ox,oy,u,-.15,.69,.51,6,'#486681',16);
-        box(ctx,ox,oy,u,-.27,.69,.14,18,'#3b5872',20);
-        face(ctx,ox,oy,u,-.12,20,()=>{ctx.strokeStyle='#96aba155';ctx.lineWidth=.6;ctx.strokeRect(2,-16,17,13);});
+        box(ctx,ox,oy,u,n?-.08:-.15,.69,.51,6,'#486681',16);
+        box(ctx,ox,oy,u,n?.3:-.27,.69,.14,18,'#3b5872',20);
+        if(!n)face(ctx,ox,oy,u,-.12,20,()=>{ctx.strokeStyle='#96aba155';ctx.lineWidth=.6;ctx.strokeRect(2,-16,17,13);});
       }
       for(const u of [-.42,1.2])box(ctx,ox,oy,u,-.22,.19,.62,18,'#395673',12);
+      if(n){
+        box(ctx,ox,oy,-.4,.3,1.8,.17,30,'#28415e',10);
+        face(ctx,ox,oy,-.4,.47,10,()=>{ctx.strokeStyle='#96aba133';ctx.lineWidth=.6;ctx.strokeRect(3,-27,51.6,22);stroke(ctx,[[28.8,-27],[28.8,-5]],'#96aba133',.6);});
+      }
     },
   },
   barcart: {
@@ -1402,6 +1412,43 @@ export const PROPS = {
   clerkcounter: {
     w:2,h:1,solid:true,
     draw(ctx,ox,oy){workstation(ctx,ox,oy);},
+  },
+  // The court reporter's desk: the clerk counter's table with no monitor or
+  // keyboard. The robot reporter brings its own stenotype, so the top stays
+  // clear apart from a paper tray, a stack of fan-fold steno paper, a water
+  // glass and a brass plate on the apron.
+  reporterdesk: {
+    w:2,h:1,solid:true,
+    draw(ctx,ox,oy) {
+      const lift=33;
+      table(ctx,ox,oy,2,1,'#87684d',lift);
+      box(ctx,ox,oy,-.3,-.18,.5,.58,26,'#72553e',3);
+      face(ctx,ox,oy,-.3,.4,3,()=>{
+        for(let y=-24;y<-4;y+=8){ctx.strokeStyle='#453c31';ctx.lineWidth=.6;ctx.strokeRect(1,y,14,7);ctx.fillStyle='#bba474';ctx.fillRect(5,y+3,6,1.2);}
+      });
+      // paper tray at the far right corner with a few sheets in it
+      surface(ctx,ox,oy,1.02,-.32,lift+5,()=>{
+        roundRect(ctx,0,0,17,12,1,'#2f353a');roundRect(ctx,1,1,15,10,.8,'#454c53');
+        roundRect(ctx,1.6,1.4,13.8,9.2,.5,'#e9e4d6');roundRect(ctx,2.2,.6,13.8,9.2,.5,'#f3efe4');
+        for(let y=3;y<8;y+=2)stroke(ctx,[[4,y],[13-(y%3)*2,y]],'#9aa09a',.5);
+      });
+      // fan-fold steno paper: a squat stack with alternating fold shadows and a loose tail
+      surface(ctx,ox,oy,-.22,-.3,lift+5,()=>{
+        roundRect(ctx,.6,.6,9,15,.6,'#c9c3b2');roundRect(ctx,0,0,9,15,.6,'#efeadb');
+        for(let y=1.6;y<14;y+=1.6){ctx.fillStyle=((y/1.6)|0)%2?'#00000012':'#ffffff55';ctx.fillRect(.4,y,8.2,.8);}
+        roundRect(ctx,9,10,7,4,.4,'#e6e1d1');roundRect(ctx,15,8,4,6,.4,'#efeadb');
+        stroke(ctx,[[2,2],[2,13]],'#d47070',.5);
+      });
+      // water glass, half full
+      const g=p(ox,oy,1.3,.3), gy=g.y-lift-4;
+      ctx.fillStyle='#9cc7d8aa';ctx.fillRect(g.x-2.6,gy-4.5,5.2,4.5);
+      ctx.fillStyle='#d6ecf255';ctx.fillRect(g.x-2.6,gy-9.5,5.2,9.5);
+      ctx.strokeStyle='#e8f4f8cc';ctx.lineWidth=.6;ctx.strokeRect(g.x-2.6,gy-9.5,5.2,9.5);
+      ctx.fillStyle='#ffffffaa';ctx.beginPath();ctx.ellipse(g.x,gy-9.5,2.6,1.1,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#ffffff99';ctx.fillRect(g.x-1.8,gy-8,.7,6);
+      // brass plate on the front apron
+      face(ctx,ox,oy,.55,.39,lift+4,()=>{roundRect(ctx,0,-4.2,30,5.2,1,'#b69b58');ctx.fillStyle='#423d32';ctx.font='3.2px Verdana';ctx.textAlign='center';ctx.fillText('COURT REPORTER',15,-.4);ctx.textAlign='left';});
+    },
   },
   // ---- Supreme Court --------------------------------------------------------
   // The justices' bench: a carpeted dais, nine high-backed chairs, a straight
@@ -1530,18 +1577,85 @@ export const PROPS = {
     },
   },
   // A marble bust on a pedestal with a brass name plate (`short`).
+  // A marble portrait bust on a fluted pedestal, lit from the left in three
+  // marble tones. `prop.look` picks the sitter's hair: { wig } for an
+  // 18th-century side-curled wig, { beard }, { moustache }, { bald } (beard
+  // and bald combine). Without it, short hair.
   bust: {
     w:1,h:1,solid:true,
     draw(ctx,ox,oy,prop) {
-      box(ctx,ox,oy,-.26,-.26,.52,.52,4,'#cfc8b8');
-      box(ctx,ox,oy,-.2,-.2,.4,.4,40,'#e2dccd',4);
-      box(ctx,ox,oy,-.24,-.24,.48,.48,3,'#eae4d6',44);
-      const c=p(ox,oy,0,0), y=c.y-48;
-      ctx.fillStyle='#ece6d8';ctx.beginPath();ctx.moveTo(c.x-9,y);ctx.quadraticCurveTo(c.x-9,y-9,c.x-3,y-10);ctx.lineTo(c.x+3,y-10);ctx.quadraticCurveTo(c.x+9,y-9,c.x+9,y);ctx.closePath();ctx.fill();
-      ctx.fillStyle='#e0d9c9';ctx.fillRect(c.x-2.2,y-14,4.4,5);
-      ball(ctx,c.x,y-18,4.6,'#ece6d8');
-      ctx.fillStyle='#d8d1c1';ctx.beginPath();ctx.arc(c.x,y-19.5,4.6,Math.PI*1.05,Math.PI*1.95);ctx.fill();
-      face(ctx,ox,oy,-.2,.2,4,()=>{roundRect(ctx,.8,-16,11.2,4.2,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.3px Verdana';ctx.textAlign='center';ctx.fillText((prop?.short||'').slice(0,9),6.4,-13);ctx.textAlign='left';});
+      const look=prop?.look||{}, M='#ece6d8', MID=shade(M,-.09), DK=shade(M,-.2), LT=shade(M,.06), HAIR=shade(M,-.14);
+      // pedestal: base and cap mouldings around a fluted shaft
+      box(ctx,ox,oy,-.3,-.3,.6,.6,3,'#cfc8b8');
+      box(ctx,ox,oy,-.26,-.26,.52,.52,3,'#d9d3c4',3);
+      box(ctx,ox,oy,-.2,-.2,.4,.4,26,'#e2dccd',6);
+      face(ctx,ox,oy,-.2,.2,6,()=>{for(let x=1.4;x<12;x+=2.6){stroke(ctx,[[x,-1.5],[x,-24.5]],'#00000022',1);stroke(ctx,[[x+1.1,-1.5],[x+1.1,-24.5]],'#ffffff40',.6);}});
+      faceU(ctx,ox,oy,.2,.2,6,()=>{for(let x=1.4;x<12;x+=2.6){stroke(ctx,[[x,-1.5],[x,-24.5]],'#00000033',1);stroke(ctx,[[x+1.1,-1.5],[x+1.1,-24.5]],'#ffffff26',.6);}});
+      box(ctx,ox,oy,-.24,-.24,.48,.48,2.5,'#e6e0d2',32);
+      box(ctx,ox,oy,-.27,-.27,.54,.54,2,'#eae4d6',34.5);
+      // brass name plate on the shaft
+      face(ctx,ox,oy,-.2,.2,6,()=>{roundRect(ctx,.8,-14,11.2,4.2,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.3px Verdana';ctx.textAlign='center';ctx.fillText((prop?.short||'').slice(0,9),6.4,-11);ctx.textAlign='left';});
+      // walnut socle
+      box(ctx,ox,oy,-.14,-.14,.28,.28,5,'#4a3222',36.5);
+      box(ctx,ox,oy,-.16,-.16,.32,.32,1.2,'#5a3e2a',41.5);
+      const c=p(ox,oy,0,0), cx=c.x, b=c.y-43, hy=b-20.5;
+      // draped shoulders tapering to the neck, with robe folds and a lapel V
+      const torso=()=>{ctx.beginPath();ctx.moveTo(cx-12.5,b+.5);ctx.quadraticCurveTo(cx-12.5,b-7,cx-6,b-9.5);ctx.lineTo(cx+6,b-9.5);ctx.quadraticCurveTo(cx+12.5,b-7,cx+12.5,b+.5);ctx.closePath();};
+      ctx.fillStyle=MID;torso();ctx.fill();
+      ctx.save();torso();ctx.clip();
+      ctx.fillStyle=LT;ctx.fillRect(cx-13,b-10,8,11);
+      ctx.fillStyle=DK;ctx.fillRect(cx+5,b-10,8,11);
+      for(const [x1,x2] of [[-10,-6],[-8,-3],[9,5],[7,3]])stroke(ctx,[[cx+x1,b-6],[cx+x2,b+1]],'#00000022',.8);
+      stroke(ctx,[[cx-4,b-9.5],[cx-.5,b-2]],'#ffffff55',.9);
+      stroke(ctx,[[cx+4,b-9.5],[cx+.5,b-2]],'#00000033',.9);
+      stroke(ctx,[[cx,b-2],[cx,b+1]],'#00000033',.8);
+      ctx.fillStyle='#ffffff30';ctx.fillRect(cx-13,b-10,26,.8);
+      ctx.restore();
+      // neck
+      ctx.fillStyle=MID;ctx.fillRect(cx-3,b-14,6,5.5);
+      ctx.fillStyle=LT;ctx.fillRect(cx-3,b-14,1.6,5.5);
+      ctx.fillStyle=DK;ctx.fillRect(cx+1.2,b-14,1.8,5.5);
+      ctx.fillStyle='#00000022';ctx.fillRect(cx-3,b-14,6,1.5);
+      // head: cranium ellipse over a narrower jaw
+      const head=()=>{ctx.beginPath();ctx.ellipse(cx,hy,6,6.6,0,0,Math.PI*2);ctx.ellipse(cx,hy+3.2,4.6,4.4,0,0,Math.PI*2);};
+      ctx.fillStyle=MID;head();ctx.fill();
+      ctx.save();head();ctx.clip();
+      ctx.fillStyle=LT;ctx.beginPath();ctx.ellipse(cx-2.2,hy-1.5,5,6.2,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=DK;ctx.beginPath();ctx.ellipse(cx+5.6,hy+1,3.4,7.5,0,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#00000014';ctx.beginPath();ctx.ellipse(cx+2.6,hy+4.6,3.2,2.6,.3,0,Math.PI*2);ctx.fill();   // cheek / jaw
+      ctx.fillStyle='#00000012';ctx.beginPath();ctx.ellipse(cx-3.6,hy+4,1.8,2,-.3,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#ffffff44';ctx.fillRect(cx-4,hy-2.4,8,1);                                                  // brow ridge
+      ctx.fillStyle='#00000018';ctx.fillRect(cx-4.2,hy-1.4,8.4,1.1);
+      for(const s of [-1,1]){ctx.fillStyle='#0000002a';ctx.beginPath();ctx.ellipse(cx+s*2.3,hy+.2,1.6,1,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#00000026';ctx.beginPath();ctx.ellipse(cx+s*2.3,hy+.5,.9,.5,0,0,Math.PI*2);ctx.fill();}
+      ctx.fillStyle=LT;ctx.beginPath();ctx.moveTo(cx-.3,hy-.2);ctx.lineTo(cx-1.4,hy+3.6);ctx.lineTo(cx+.3,hy+3.8);ctx.closePath();ctx.fill();   // nose wedge
+      ctx.fillStyle=DK;ctx.beginPath();ctx.moveTo(cx-.3,hy-.2);ctx.lineTo(cx+.3,hy+3.8);ctx.lineTo(cx+1.7,hy+3.4);ctx.closePath();ctx.fill();
+      ctx.fillStyle='#00000022';ctx.fillRect(cx-1.2,hy+3.8,3,.7);
+      stroke(ctx,[[cx-1.8,hy+5.7],[cx,hy+6],[cx+1.8,hy+5.7]],'#00000055',.7);                                 // mouth
+      stroke(ctx,[[cx-1.2,hy+6.9],[cx+1.2,hy+6.9]],'#ffffff40',.6);
+      ctx.fillStyle='#ffffffb0';ctx.beginPath();ctx.ellipse(cx-2.4,hy-2.3,1.1,.6,0,0,Math.PI*2);ctx.fill();   // specular
+      ctx.restore();
+      // ears
+      for(const s of [-1,1]){ctx.fillStyle=s<0?LT:DK;ctx.beginPath();ctx.ellipse(cx+s*6,hy+1.6,1.1,1.9,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#00000030';ctx.beginPath();ctx.ellipse(cx+s*6.1,hy+1.8,.5,1.1,0,0,Math.PI*2);ctx.fill();}
+      // hair: a cap clipped above the hairline, so the forehead stays bare
+      const cap=(rx,ry,dy,line,col)=>{ctx.save();ctx.beginPath();ctx.rect(cx-10,hy-12,20,12+line);ctx.clip();ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(cx,hy+dy,rx,ry,0,0,Math.PI*2);ctx.fill();ctx.restore();};
+      if(look.wig){
+        cap(7.2,7.2,-.4,-3.6,LT);ctx.save();ctx.translate(4.2,0);cap(3.2,6.6,-1,-3.6,DK);ctx.restore();ctx.save();ctx.translate(-3,0);cap(2.6,3,-5,-3.6,'#ffffff40');ctx.restore();
+        for(let x=cx-5;x<cx+6;x+=2.2)stroke(ctx,[[x,hy-7.2],[x+.6,hy-3.8]],'#00000018',.6);
+        for(const s of [-1,1])for(let k=0;k<2;k++)ball(ctx,cx+s*(6.6+k*.3),hy+.4+k*2.7,1.7,k?MID:LT);
+      } else if(!look.bald){
+        cap(6.3,6.9,0,-3.2,HAIR);cap(3,2.6,-4,-3.2,shade(M,-.06));
+        stroke(ctx,[[cx-1.5,hy-6.7],[cx-1.2,hy-3.4]],'#00000030',.6);
+        for(const s of [-1,1]){ctx.fillStyle=HAIR;ctx.beginPath();ctx.ellipse(cx+s*5.7,hy-1.2,.9,2.2,0,0,Math.PI*2);ctx.fill();}
+      } else {
+        for(const s of [-1,1]){ctx.fillStyle=s<0?HAIR:shade(M,-.22);ctx.beginPath();ctx.ellipse(cx+s*5.6,hy-.6,1.3,2.6,0,0,Math.PI*2);ctx.fill();}
+        ctx.fillStyle='#ffffff90';ctx.beginPath();ctx.ellipse(cx-2,hy-4.8,1.7,.9,.3,0,Math.PI*2);ctx.fill();
+      }
+      if(look.beard){
+        ctx.fillStyle=MID;ctx.beginPath();ctx.moveTo(cx-5.6,hy+1.8);ctx.quadraticCurveTo(cx-6.4,hy+9,cx,hy+10.6);ctx.quadraticCurveTo(cx+6.4,hy+9,cx+5.6,hy+1.8);ctx.quadraticCurveTo(cx+4,hy+4.6,cx+2.2,hy+5);ctx.lineTo(cx-2.2,hy+5);ctx.quadraticCurveTo(cx-4,hy+4.6,cx-5.6,hy+1.8);ctx.closePath();ctx.fill();
+        for(let i=0;i<6;i++){const x=cx-4.5+i*1.8;stroke(ctx,[[x,hy+5.4],[x-.5,hy+7.6],[x+.3,hy+9.4]],i<3?'#ffffff55':'#00000030',.6);}
+        stroke(ctx,[[cx-1.6,hy+5.6],[cx,hy+5.9],[cx+1.6,hy+5.6]],'#00000055',.7);
+      }
+      if(look.moustache){ctx.strokeStyle=look.beard?'#00000040':DK;ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(cx-2.8,hy+5.7);ctx.quadraticCurveTo(cx-1.2,hy+3.9,cx,hy+4.9);ctx.quadraticCurveTo(cx+1.2,hy+3.9,cx+2.8,hy+5.7);ctx.stroke();}
     },
   },
   // A museum plaque on a short brass post: a section letter and a short title.
@@ -1854,6 +1968,84 @@ export const PROPS = {
   },
   // Shannon's cabinets: `prop.game` is 'dash' (Briefcase Dash, burgundy) or
   // 'stack' (Paper Stack, green). Same chassis, different art and attract loop.
+  // A wall-hung LED video wall on the back wall: a retro green CRT globe that
+  // turns with `t`, blinking beacons, scanlines and a caption strip.
+  megascreen: {
+    w:5,h:1,solid:true,noShadow:true,
+    draw(ctx,ox,oy,prop,t) {
+      face(ctx,ox,oy,-.5,WALL_V,0,()=>{
+        roundRect(ctx,3,-134,154,126,1.5,'#15171a');
+        ctx.fillStyle='#2a2d31';ctx.fillRect(4,-133,152,1);
+        ctx.fillStyle='#020a04';ctx.fillRect(5,-132,150,122);
+        const cx=80,cy=-82,r=44,G='#00ff41',rot=t*.25;
+        // dim lat / long wireframe
+        ctx.strokeStyle='#0a3f19';ctx.lineWidth=.6;
+        for(const lat of [-60,-30,0,30,60]){const a=lat*Math.PI/180,rx=r*Math.cos(a);ctx.beginPath();ctx.ellipse(cx,cy-r*Math.sin(a),rx,rx*.12,0,0,Math.PI*2);ctx.stroke();}
+        for(let k=0;k<6;k++){const rx=Math.abs(r*Math.sin(k*Math.PI/6+rot));ctx.beginPath();ctx.ellipse(cx,cy,Math.max(.3,rx),r,0,0,Math.PI*2);ctx.stroke();}
+        ctx.strokeStyle='#0f6a2a';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.stroke();
+        // continents: dots turn about the vertical axis; back-facing ones hide
+        for(let i=0;i<GLOBE_DOTS.length;i++){
+          const [lat,lon]=GLOBE_DOTS[i],cl=Math.cos(lat),z=cl*Math.cos(lon+rot);
+          if(z<=0)continue;
+          const x=cx+r*cl*Math.sin(lon+rot),y=cy-r*Math.sin(lat);
+          ctx.fillStyle=`rgba(0,255,65,${(.35+.65*z).toFixed(2)})`;ctx.fillRect(x-.8,y-.8,1.6,1.6);
+          if(i%37===0&&Math.sin(t*3+i)>.1){ctx.fillStyle='#b8ffcc';ctx.fillRect(x-1.2,y-1.2,2.4,2.4);glow(ctx,x,y,5,'0,255,65',.35);}
+        }
+        ctx.fillStyle='rgba(0,0,0,.28)';for(let y=-131;y<-10;y+=3)ctx.fillRect(5,y,150,1);   // scanlines
+        // caption strip
+        ctx.fillStyle='#031207';ctx.fillRect(5,-30,150,20);
+        ctx.fillStyle='#0f6a2a';ctx.fillRect(5,-30.5,150,.8);
+        ctx.fillStyle=G;ctx.textAlign='center';ctx.font='bold 5px "Courier New", Courier, monospace';
+        ctx.fillText('WHERE IN THE WORLD ARE THE LEGALQUANTS?',80,-21.5);
+        ctx.font='4px "Courier New", Courier, monospace';
+        const line2='LQGPS · DISCOVERY TERMINAL · PRESS D';
+        ctx.fillText(line2,80,-14);
+        if(Math.floor(t*2)%2){const half=(ctx.measureText(line2)?.width??line2.length*2.4)/2;ctx.fillRect(80+half+1.5,-17.5,2.6,4);}
+        ctx.textAlign='left';
+      });
+    },
+  },
+  // A blue table-tennis table: white lines, a net on two posts, two paddles.
+  pingpong: {
+    w:2,h:1,solid:true,
+    draw(ctx,ox,oy) {
+      for(const u of [-.3,1.18]){for(const v of [-.2,.1])box(ctx,ox,oy,u,v,.1,.1,26,'#3a3d42');box(ctx,ox,oy,u,-.1,.1,.2,2,'#3a3d42',14);}
+      box(ctx,ox,oy,-.42,-.3,1.84,.6,3,'#1d4f8a',26);
+      surface(ctx,ox,oy,-.42,-.3,29,()=>{
+        const w=1.84*32,h=.6*32;
+        ctx.strokeStyle='#f2f4f6';ctx.lineWidth=1;ctx.strokeRect(1,1,w-2,h-2);
+        stroke(ctx,[[1,h/2],[w-1,h/2]],'#f2f4f6',.6);
+      });
+      surface(ctx,ox,oy,-.12,-.08,29.3,()=>{ctx.fillStyle='#b3362f';ctx.beginPath();ctx.ellipse(4,4,4.2,4.8,.3,0,Math.PI*2);ctx.fill();roundRect(ctx,6.5,7.5,2.4,6,.8,'#c69b64');});
+      const b=p(ox,oy,.28,.2);ball(ctx,b.x,b.y-30.5,1.4,'#f4f1e6');
+      for(const v of [-.37,.31])box(ctx,ox,oy,.47,v,.06,.06,8,'#3a3d42',29);
+      faceU(ctx,ox,oy,.52,.31,29,()=>{
+        ctx.fillStyle='rgba(235,238,240,.5)';ctx.fillRect(0,-6.5,21.8,6.5);
+        for(let x=1;x<21.8;x+=1.6)stroke(ctx,[[x,-6.5],[x,0]],'rgba(30,40,60,.45)',.4);
+        for(let y=-1.3;y>-6.5;y-=1.3)stroke(ctx,[[0,y],[21.8,y]],'rgba(30,40,60,.45)',.4);
+        ctx.fillStyle='#f6f7f8';ctx.fillRect(0,-7.2,21.8,1.2);
+      });
+      surface(ctx,ox,oy,1.02,.1,29.3,()=>{ctx.fillStyle='#24262b';ctx.beginPath();ctx.ellipse(4,4,4.2,4.8,-.4,0,Math.PI*2);ctx.fill();roundRect(ctx,-.5,6.8,2.4,6,.8,'#c69b64');});
+    },
+  },
+  // A squashy beanbag chair; `prop.color` overrides the plum default.
+  beanbag: {
+    w:1,h:1,solid:true,
+    draw(ctx,ox,oy,prop) {
+      const C=prop?.color||'#7a4b6e', c=p(ox,oy,0,0);
+      const rgba=(amt,a)=>shade(C,amt).replace('rgb(','rgba(').replace(')',`,${a})`);
+      const blob=(x,y,rx,ry,col)=>{ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();};
+      blob(c.x,c.y+1,16,8.5,shade(C,-.28));              // squashed base
+      blob(c.x-6,c.y-5,9.5,7,shade(C,-.08));              // left lobe
+      blob(c.x+6,c.y-6,9.5,7.5,shade(C,-.14));            // right lobe
+      blob(c.x,c.y-6,13.5,9,C);                           // body
+      blob(c.x-3,c.y-11,8.5,4.2,shade(C,.1));             // sat-in top
+      blob(c.x-2,c.y-10,5,2.4,shade(C,-.05));             // the dent
+      for(const [x1,y1] of [[-13,-2],[-9,3],[9,3],[13,-3],[0,3]])stroke(ctx,[[c.x+x1,c.y+y1],[c.x-2,c.y-10]],rgba(-.22,.5),.7);
+      stroke(ctx,[[c.x-11,c.y+2],[c.x-6,c.y+4],[c.x+2,c.y+4.5]],rgba(-.3,.45),.8);
+      blob(c.x-7,c.y-9,3,1.5,rgba(.24,.65));              // highlight
+    },
+  },
   arcade: {
     w: 1, h: 1, solid: true,
     draw(ctx, ox, oy, prop, t) {

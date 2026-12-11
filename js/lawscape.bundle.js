@@ -54,7 +54,7 @@
     const { buildDepositionLedger, ledgerSummary } = require("js/deposition-ledger.js");
     const { COURT_SEATING } = require("js/data/court.js");
     const { OBJECTIONS, DEPOSITION_RULES } = require("js/data/deposition.js");
-    const { showDistrictDiagram } = require("js/ui/district-diagram.js");
+    const { showLQGlobe } = require("js/ui/lq-globe.js");
     const { DC_TECH_LINES } = require("js/data/datacenter.js");
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES } = require("js/data/upgrades.js");
@@ -495,7 +495,7 @@
     }
 
     function overlayOpen() {
-      return $('district-diagram').open || desk.isOpen() || !$('email').classList.contains('hidden')
+      return $('lq-globe').open || desk.isOpen() || !$('email').classList.contains('hidden')
           || !$('panel').classList.contains('hidden')
           || !$('gameover').classList.contains('hidden');
     }
@@ -581,7 +581,7 @@
         case 'arcade': openArcade(); break;
         case 'paperstack': openPaperStack(); break;
         case 'judge': openJudgeStatus(); break;
-        case 'district_diagram': showDistrictDiagram(); break;
+        case 'lq_globe': case 'lq_terminal': openLQGlobe(action); break;
         case 'district_judge':
           showDialogue({ name: 'Judge GPT', text: 'Judge GPT is asleep at the bench. Court is in recess.' });
           break;
@@ -590,6 +590,7 @@
           watchReturnPos = { x: player.x, y: player.y };
           player.stop();
           player.x = prop.x; player.y = prop.y;
+          player.facing = 1;
           player.activity = 'sitting';
           showDialogue({ name: prop.section + ' · Gallery', text: 'From this bench you face Judge GPT, with the jury to your left and the witness box to your right.',
             choices: [{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
@@ -635,11 +636,23 @@
       if (def.talk === 'grill_waiter') {
         const visit = myDinner();
         if (visit) showDinnerMenu(visit);
-        else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to the Copper Grill. Take a seat in either open booth. I’ll bring the menu.' });
+        else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to the Copper Grill. Take a seat in any open booth. I’ll bring the menu.' });
         return;
       }
-      if (def.talk === 'district_staff') {
+      if (def.talk === 'district_staff' || def.talk === 'staff_note') {
         showDialogue({ name: def.name, text: def.note });
+      } else if (def.talk === 'lq_concierge') {
+        showDialogue({
+          name: def.name,
+          text: '“Welcome to LQ HQ, home of the LegalQuants: lawyers, technologists and researchers who build in public. The big screen is our globe. Every member city and meetup is a signal on it, and the signals start hidden. Find them from any workstation: press D for the Discovery Terminal and type find lq in a city.”',
+          choices: [
+            { label: 'Open the globe', fn: () => openLQGlobe('lq_terminal') },
+            { label: 'What is LegalQuants?', fn: () => showDialogue({ name: def.name,
+              text: '“A community of legal quants: people who treat law as data and ship tools about it. The globe maps where they are, with meetups, court seats, world clocks and live feeds. It is open source under Apache-2.0, built by the same hand as this firm.”',
+              choices: [{ label: 'Open the globe', fn: () => openLQGlobe('lq_terminal') }, { label: 'Thank you' }] }) },
+            { label: 'Thank you' },
+          ],
+        });
       } else if (def.talk === 'bailiff') {
         showDialogue({
           name: def.name,
@@ -1334,6 +1347,18 @@
     }
 
     // Shannon’s arcade cabinet: a short runner played in the shared panel.
+    // LQ HQ: the live LQ Globe page in a panel. The workstations and the big
+    // screen open the same thing; the score pauses while it is up.
+    function openLQGlobe(kind = 'lq_globe') {
+      if (state.zone !== 'lq_hq') return;
+      hideDialogue();
+      showLQGlobe({
+        terminal: kind === 'lq_terminal',
+        onOpen: () => setMusicPaused(true),
+        onClose: () => { setMusicPaused(false); },
+      });
+    }
+
     function openArcade() {
       if (state.zone !== 'sidebar') return;
       const body = openPanel('Briefcase Dash — Shannon’s Arcade');
@@ -14230,7 +14255,7 @@
     const { hasUpgrade, state, persistenceMode, homeHas, homePet } = require("js/state.js");
     const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
     const { DISTRICT_COURT } = require("js/world/district-court.js");
-    const { STREET_SIGNS, DC_LABELS, DC_FOOTER } = require("js/data/datacenter.js");
+    const { DC_LABELS, DC_FOOTER } = require("js/data/datacenter.js");
     const { AVENUE_ROAD } = require("js/world/avenue-road.js");
     const { DINING_TABLES, KITCHEN_PASS } = require("js/steakhouse.js");
     const { depositionRoles } = require("js/deposition.js");
@@ -14269,11 +14294,11 @@
         props: [
           { type: 'barbermirror', x: 3, y: 1 },
           { type: 'barberchair', x: 4, y: 3, interact: { label: 'Barber chair — preview a haircut · 100 gold', action: 'haircut' } },
-          { type: 'bench', x: 1, y: 5 }, { type: 'plant', x: 7, y: 6 },
+          { type: 'benchv', x: 1, y: 4, facing: 'e' }, { type: 'plant', x: 7, y: 6 },
         ],
         portals: [{ x: 4, y: 8, label: 'Leave the barber shop — to Juris Avenue', to: 'street', dest: { x: 51, y: 6 } }],
-        npcs: [{ id: 'juris_barber', name: 'Flo, Barber', x: 5, y: 3, facing: -1, icon: 'dot', talk: 'barber',
-          look: { suit: '#e4d9bd', shirt: '#ede2c9', tie: '#812f32', skin: 4, hair: 3, hairStyle: 12, glasses: true } }],
+        npcs: [{ id: 'juris_barber', name: 'Flo, Robot Barber', x: 5, y: 3, facing: -1, icon: 'dot', talk: 'barber',
+          look: { robotBarber: true } }],
       },
       // ------------------------------------------------------------------ OFFICE
       office: {
@@ -14472,7 +14497,7 @@
           { type: 'sconce', x: 1, y: 0 },
           { type: 'sconce', x: 7, y: 0 },
           ...CHIEF_JUSTICES.map((chief, i) => ({
-            type: 'bust', x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short,
+            type: 'bust', x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short, look: chief.look,
             title: `${chief.name}, Chief Justice ${chief.years}`, text: [chief.note],
             interact: { label: `Bust — ${chief.name} (${chief.years})`, action: 'court_plaque' },
           })),
@@ -14559,7 +14584,8 @@
           { type: 'grillpass', x: 5, y: 2 },
           { type: 'sconce', x: 2, y: 0 }, { type: 'sconce', x: 10, y: 0 },
           { type: 'drape', x: 2, y: 0 }, { type: 'drape', x: 10, y: 0 },
-          { type: 'plant', x: 1, y: 9 }, { type: 'plant', x: 11, y: 9 },
+          { type: 'plant', x: 1, y: 3 }, { type: 'plant', x: 11, y: 3 },
+          { type: 'grilltable', x: 1, y: 6 }, { type: 'grilltable', x: 11, y: 6 },
           ...DINING_TABLES.flatMap((booth) => {
             const interact = { label: `Booth ${booth.id} — Sit down for dinner`, action: 'steakhouse_booth' };
             return [
@@ -14600,7 +14626,7 @@
           { type: 'arcade', game: 'stack', x: 7, y: 1,
             interact: { label: 'Paper Stack — Arcade Cabinet', action: 'paperstack' } },
         ],
-        portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 29, y: 6 } }],
+        portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 31, y: 6 } }],
         npcs: [
           { id: 'sidebar_host', name: 'B.A.R.T., Robotic Butler & Bartender', x: 5, y: 2,
             look: { robotButler: true },
@@ -14660,8 +14686,10 @@
         traffic: { road: AVENUE_ROAD, count: 8, speed: 3.4 },
         tile(x, y) {
           if (y <= 4) {                                                   // the Court's plaza; nothing behind the other buildings
-            if (x < 16 || x > 26) return 'x';
-            if ((x === 16 || x === 26) && y >= 2) return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
+            if (x < 16 || x > 28) return 'x';
+            const grass = (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
+            if (x > 26) return grass;                                     // the Court's east lawn keeps Shannon's clear of the fountain
+            if ((x === 16 || x === 26) && y >= 2) return grass;
             if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
             return 'P';
           }
@@ -14696,14 +14724,14 @@
           { type: 'planter', x: 16, y: 1 }, { type: 'planter', x: 26, y: 1 },
           { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
           { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
-          { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 },
-          { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' },
+          { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
+          { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' }, { type: 'bench', x: 27, y: 4, facing: 'n' },
           { type: 'plaque', x: 17, y: 4, short: 'THE PLAZA', title: COURT_PLAQUES.plaza.title, text: COURT_PLAQUES.plaza.text, panel: true,
             interact: { label: COURT_PLAQUES.plaza.title, action: 'court_plaque' } },
           { type: 'plaque', x: 25, y: 4, short: 'THE LINES', title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
             interact: { label: 'Where the Public Line Forms', action: 'court_plaque' } },
-          { type: 'bldg_tavern', x: 27, y: 4 },
-          { type: 'bldg_glass4', x: 32, y: 4 },
+          { type: 'bldg_tavern', x: 29, y: 4 },
+          { type: 'tree', x: 34, y: 5 }, { type: 'planter', x: 35, y: 5 },
           { type: 'bldg_steakhouse', x: 36, y: 4 },
           { type: 'bldg_deco4', x: 40, y: 4 },
           { type: 'tree', x: 0, y: 6 },
@@ -14729,13 +14757,10 @@
           // stretch of sidewalk leads to the District Court just before the bend.
           { type: 'bldg_datacenter', x: 44, y: 4 },
           { type: 'bldg_barber', x: 50, y: 4 },
+          { type: 'bldg_lqhq', x: 56, y: 4 },
           { type: 'bldg_district_court', x: 64, y: 4 },
-          { type: 'districtboard', x: 66, y: 6, interact: { label: 'View courtroom diagram', action: 'district_diagram' } },
           { type: 'lamppost', x: 65, y: 5 },
-          { type: 'plaque', x: 56, y: 5, short: 'DISTRICT COURT →', title: 'East to the District Court',
-            text: 'Follow this pavement past the lamps. The framed courtroom diagram is beside the public entrance.',
-            interact: { label: 'Directions to the District Court', action: 'read_plaque' } },
-          { type: 'tree', x: 57, y: 5 }, { type: 'bench', x: 59, y: 5, facing: 'n' }, { type: 'tree', x: 62, y: 5 },
+          { type: 'tree', x: 63, y: 6 }, { type: 'tree', x: 62, y: 5 },
           { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
           { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 54, y: 5 },
           { type: 'tree', x: 55, y: 6 },
@@ -14750,8 +14775,6 @@
           // Holmes Lake.
           { type: 'bench', x: 44, y: 13 }, { type: 'bench', x: 47, y: 13 },
           { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
-          { type: 'plaque', x: 44, y: 15, short: STREET_SIGNS.lake.short, title: STREET_SIGNS.lake.title, text: STREET_SIGNS.lake.text, panel: true,
-            interact: { label: `Lakeside Sign — ${STREET_SIGNS.lake.title}`, action: 'read_plaque' } },
           // The south lawn.
           { type: 'bench', x: 9, y: 15, facing: 'n' }, { type: 'bench', x: 24, y: 15, facing: 'n' },
           { type: 'bench', x: 10, y: 18, facing: 'n' }, { type: 'bench', x: 30, y: 18, facing: 'n' },
@@ -14764,13 +14787,45 @@
           { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
           { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
           { x: 21, y: 1, label: 'Supreme Court of the United States — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
-          { x: 29, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+          { x: 31, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
           { x: 38, y: 5, label: 'Enter the steakhouse', to: 'steakhouse', dest: { x: 6, y: 9 } },
           { x: 46, y: 5, label: 'Juris Data Center', to: 'datacenter', dest: { x: 9, y: 13 } },
           { x: 51, y: 5, label: 'Enter the barber shop', to: 'barbershop', dest: { x: 4, y: 7 } },
+          { x: 59, y: 5, label: 'LQ HQ — LegalQuants', to: 'lq_hq', dest: { x: 6, y: 9 } },
           { x: 68, y: 5, label: 'Enter District Court', to: 'district_court', dest: { x: 12, y: 20 } },
         ],
         npcs: [],
+      },
+
+      // LQ HQ: the LegalQuants startup office. The big screen frames the live LQ
+      // Globe page; every workstation opens the same terminal.
+      lq_hq: {
+        id: 'lq_hq', name: 'LQ HQ — LegalQuants',
+        w: 14, h: 11, walls: 'graphite', spawn: { x: 6, y: 9 },
+        light: { pool: '0,255,65', poolAlpha: 0.08, dark: 0.38, backdrop: ['#0b1a12', '#04080a'] },
+        tile(x, y) { return inRect(x, y, 10, 7, 13, 9) ? 'r' : 'w'; },
+        props: [
+          { type: 'megascreen', x: 4, y: 0, interact: { label: 'The big screen — LQ Globe, live', action: 'lq_globe' } },
+          ...[2, 5, 8].flatMap((x) => [3, 6].map((y) => ({ type: 'desk', x, y, screen: 'n', monitors: () => 1,
+            interact: { label: 'Workstation — find the LegalQuants', action: 'lq_terminal' } }))),
+          ...[2, 3, 5, 6, 8, 9].flatMap((x) => [2, 5].map((y) => ({ type: 'clientchair', x, y }))),
+          { type: 'coffeemachine', x: 11, y: 1, owned: () => true, interact: { label: 'Cold brew on tap', action: 'flavor_coffee' } },
+          { type: 'fridge', x: 12, y: 1 },
+          { type: 'plant', x: 1, y: 1 }, { type: 'plant', x: 13, y: 4 }, { type: 'plant', x: 1, y: 6 },
+          { type: 'pingpong', x: 1, y: 8 },
+          { type: 'sofa', x: 10, y: 8 },
+          { type: 'beanbag', x: 12, y: 7, color: '#2a7a4a' }, { type: 'beanbag', x: 13, y: 9, color: '#4a2a6a' },
+        ],
+        portals: [{ x: 6, y: 10, label: 'Leave LQ HQ — to Juris Avenue', to: 'street', dest: { x: 59, y: 6 } }],
+        npcs: [
+          { id: 'lq_concierge', name: 'Q.U.B.I.T., Robot Concierge', x: 11, y: 4, facing: -1, icon: 'dot', talk: 'lq_concierge', look: { robotConcierge: true } },
+          { id: 'lq_engineer_a', name: 'Priya, Data Engineer', x: 3, y: 2, seated: true, facing: 1, icon: 'dot', talk: 'staff_note',
+            note: 'Every dot on the big screen is a LegalQuants member or a meetup. The terminal only shows the ones you have found: press D in the globe and type find lq in a city.',
+            look: { suit: '#2b3a4a', shirt: '#dfe9e2', tie: '#2b3a4a', skin: 3, hair: 1, hairStyle: 6 } },
+          { id: 'lq_engineer_b', name: 'Theo, Globe Developer', x: 9, y: 5, seated: true, facing: -1, icon: 'dot', talk: 'staff_note',
+            note: 'The globe is three.js in one HTML file, open source under Apache-2.0. In here it runs in arcade mode, so it makes no outside calls from your browser.',
+            look: { suit: '#1f2a2a', shirt: '#f1efe6', tie: '#3f6f5a', skin: 2, hair: 2, hairStyle: 3, glasses: true } },
+        ],
       },
 
       // ------------------------------------------------------------- DATA CENTER
@@ -14902,7 +14957,7 @@
             interact: { label: 'Furniture Catalog', action: 'shop_apartment' } },
           { type: 'wallclock', x: 6, y: 0, visible: () => homeHas('homedesk') },
           { type: 'wallwindow', x: 3, y: 0, visible: () => homeHas('cityview') },
-          { type: 'sofa', x: 4, y: 5, visible: () => homeHas('cityview'),
+          { type: 'sofa', x: 4, y: 5, facing: 'n', visible: () => homeHas('cityview'),
             interact: { label: 'Couch — Sit and Enjoy the City View', action: 'watch_tv' } },
           { type: 'plant', x: 1, y: 7 },
         ],
@@ -14917,7 +14972,22 @@
         ],
       },
     };
-    Object.assign(exports, { tileBlocked, ZONES });
+
+    // Which way a seat on this tile faces: 'n' means the sitter looks toward the
+    // back wall (the bench, the judge), so the figure is drawn from behind.
+    // Only gallery seating turns the sitter round; chairs at desks and tables keep the side view.
+    const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow']);
+    function seatFacingAt(zone, x, y) {
+      for (const prop of zone?.props || []) {
+        if (!SEAT_TYPES.has(prop.type) || !prop.facing) continue;
+        if (prop.visible && !prop.visible()) continue;
+        const w = prop.type === 'bench' ? 2 : 1;
+        const h = prop.type === 'benchv' || prop.type === 'pressbench' ? 2 : 1;
+        if (x >= prop.x && x < prop.x + w && y >= prop.y && y < prop.y + h) return prop.facing;
+      }
+      return null;
+    }
+    Object.assign(exports, { tileBlocked, ZONES, seatFacingAt });
   },
   "js/data/court.js": (exports, require) => {
     // The Supreme Court tour: text for the busts in the Great Hall, the lettered
@@ -14926,21 +14996,22 @@
     // approximate and change from term to term. zones.js maps these into props.
 
     // Every former Chief Justice, in order. The Great Hall of the real building
-    // keeps a marble bust of each along its side walls.
+    // keeps a marble bust of each along its side walls. `look` hints the likeness
+    // (wig, beard, moustache, bald); the rest are plain heads.
     const CHIEF_JUSTICES = [
-      { name: 'John Jay', short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
-      { name: 'John Rutledge', short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
-      { name: 'Oliver Ellsworth', short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
+      { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
+      { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
+      { name: 'Oliver Ellsworth', look: { wig: true }, short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
       { name: 'John Marshall', short: 'MARSHALL', years: '1801–1835', note: 'The longest-serving Chief Justice. Marbury v. Madison (1803) established that the Court may strike down laws that conflict with the Constitution.' },
       { name: 'Roger B. Taney', short: 'TANEY', years: '1836–1864', note: 'Author of Dred Scott v. Sandford (1857), widely regarded as the worst decision in the Court’s history.' },
-      { name: 'Salmon P. Chase', short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
-      { name: 'Morrison R. Waite', short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
-      { name: 'Melville W. Fuller', short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
-      { name: 'Edward D. White', short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
-      { name: 'William Howard Taft', short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
-      { name: 'Charles Evans Hughes', short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
+      { name: 'Salmon P. Chase', look: { bald: true }, short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
+      { name: 'Morrison R. Waite', look: { beard: true }, short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
+      { name: 'Melville W. Fuller', look: { moustache: true }, short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
+      { name: 'Edward D. White', look: { bald: true }, short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
+      { name: 'William Howard Taft', look: { moustache: true }, short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
+      { name: 'Charles Evans Hughes', look: { beard: true, bald: true }, short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
       { name: 'Harlan F. Stone', short: 'STONE', years: '1941–1946', note: 'As an associate justice he wrote footnote four of Carolene Products (1938), the seed of modern equal-protection review.' },
-      { name: 'Fred M. Vinson', short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
+      { name: 'Fred M. Vinson', look: { bald: true }, short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
       { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
       { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
       { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
@@ -15022,9 +15093,8 @@
     Object.assign(exports, { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
   },
   "js/world/district-court.js": (exports, require) => {
-    // Screen-left and screen-right on the entrance plan are the spectator's left
-    // and right while facing the bench. The back (north) wall is grid row zero.
-    const DISTRICT_DIAGRAM = 'planning/district-court-entrance-reference.png';
+    // Screen-left and screen-right are the spectator's left and right while
+    // facing the bench. The back (north) wall is grid row zero.
 
     const GALLERY_ROWS = [
       ['Media', 'Victims', 'US Attorney’s Office', 'Family'],
@@ -15039,7 +15109,8 @@
 
     const staff = [
       { id: 'district_clerk', name: 'Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
-      { id: 'district_reporter', name: 'Court reporter', x: 16, y: 3, skin: 1, hairStyle: 2, note: 'You can find my station on the entrance diagram, just to the right of the clerk.' },
+      { id: 'district_reporter', name: 'R.E.C.O.R.D., Robot Court Reporter', x: 16, y: 3, robot: true,
+        note: 'I keep the record of everything said in this courtroom, to the right of the clerk. No screen needed: the stenotype is built in.' },
     ];
 
     const DISTRICT_COURT = {
@@ -15055,7 +15126,7 @@
         { type: 'districtbench', x: 10, y: 1, interact: { label: 'Inspect Judge GPT', action: 'district_judge', standAt: { x: 10, y: 3 } } },
         ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
         fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'),
-        fixture('clerkcounter', 16, 4, 'Court reporter', 'The court reporter’s workstation faces the well, to the right of the clerk.'),
+        fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
         ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
           ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
         }))),
@@ -15075,11 +15146,11 @@
       ],
       npcs: staff.map(person => ({
         ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
-        look: { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
+        look: person.robot ? { robotReporter: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
       })),
       portals: [{ x: 12, y: 21, label: 'Leave District Court — Juris Avenue', to: 'street', dest: { x: 68, y: 6 } }],
     };
-    Object.assign(exports, { DISTRICT_DIAGRAM, GALLERY_ROWS, DISTRICT_COURT });
+    Object.assign(exports, { GALLERY_ROWS, DISTRICT_COURT });
   },
   "js/data/datacenter.js": (exports, require) => {
     // The Juris Data Center tour and the park signs on Juris Avenue. Each label is
@@ -15172,14 +15243,7 @@
     ];
 
     // Signs in the park across the avenue.
-    const STREET_SIGNS = {
-      // (the park's own sign is gone; the lake keeps its plaque)
-      lake: { short: 'THE LAKE', title: 'Holmes Lake', text: [
-        'A cooling pond. The Juris Data Center across the avenue returns its heat to this lake through a water loop under the street, and the lake sheds it to the air.',
-        'Real data centers do the same with cooling towers, rivers, seawater or deep lake water: downtown Toronto has cooled office towers with water drawn from the bottom of Lake Ontario since 2004.',
-      ] },
-    };
-    Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES, STREET_SIGNS });
+    Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES });
   },
   "js/world/avenue-road.js": (exports, require) => {
     // One centerline drives the pavement, collision tiles, car poses and braking.
@@ -15246,6 +15310,8 @@
     const DINING_TABLES = [
       { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
       { id: 2, seat: { x: 9, y: 6 }, table: { x: 9, y: 5 }, service: { x: 8, y: 5 } },
+      { id: 3, seat: { x: 3, y: 9 }, table: { x: 3, y: 8 }, service: { x: 4, y: 8 } },
+      { id: 4, seat: { x: 9, y: 9 }, table: { x: 9, y: 8 }, service: { x: 8, y: 8 } },
     ];
     const KITCHEN_PASS = { x: 6, y: 3 };
     const WALK_MS = 1600;
@@ -16767,7 +16833,11 @@
     // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
     const { PAL, shade } = require("js/engine/palette.js");
-    const { drawRobotButler, drawRobotGuard, drawRobotTech, drawRobotReporter, drawPet } = require("js/entities/robots.js");
+    const { drawRobotButler, drawRobotGuard, drawRobotTech, drawRobotReporter, drawRobotBarber, drawRobotConcierge, drawPet } = require("js/entities/robots.js");
+
+    // A seated figure is drawn from behind when the renderer asks for the back
+    // view (a seat that faces into the scene). Robots and pets ignore it.
+    function facesAway(activity, backView) { return !!backView && ['reviewing','watching','sitting'].includes(activity); }
 
     class Actor {
       constructor(x, y, look = {}, opts = {}) {
@@ -16780,6 +16850,7 @@
         this.facing = 1;              // -1 left, 1 right (screen-space flip)
         this.onArrive = null;         // callback when path completes
         this.activity = null;         // null | 'reviewing' | 'watching'
+        this.backView = false;        // renderer sets it; seated figures then face away from the camera
       }
 
       get walking() { return this.path.length > 0; }
@@ -16829,8 +16900,11 @@
         if (look.robotGuard) { drawRobotGuard(ctx,sx,sy,t); return; }
         if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
         if (look.robotReporter) { drawRobotReporter(ctx,sx,sy,t); return; }
+        if (look.robotBarber) { drawRobotBarber(ctx,sx,sy,t); return; }
+        if (look.robotConcierge) { drawRobotConcierge(ctx,sx,sy,t); return; }
         if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
         const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
+        const back = facesAway(this.activity, this.backView);
         const walking = (this.walking || this.activity === 'treadmill') && !seated;
         const stride = walking ? Math.sin(t * 9) : 0;
         const breath = Math.sin(t * 1.7) * 0.15;
@@ -16886,13 +16960,13 @@
 
         // A powdered wig replaces the hair entirely: tail and side rolls behind,
         // cap and frontal roll in front of the head.
-        if (wig) {
+        if (wig && !back) {
           round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
           for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
           poly([[-5,-65.5],[-1.5,-64],[-5,-62.5]],'#15151a'); poly([[5,-65.5],[1.5,-64],[5,-62.5]],'#15151a');
         }
         // Rear hair is attached to the skull and sits behind the shoulders.
-        if (!wig && [1, 8, 10, 11, 15].includes(style)) {
+        if (!wig && !back && [1, 8, 10, 11, 15].includes(style)) {
           const length = style === 8 ? 14 : 24;
           round(-6.4, -77, 13, length, [6,6,3,3], shade(hair, -0.06));
           if ([1, 15].includes(style)) {
@@ -16911,7 +16985,7 @@
             }
           }
         }
-        if (!wig && [2,9].includes(style)) {
+        if (!wig && !back && [2,9].includes(style)) {
           const rootY = style === 9 ? -77 : -69;
           const sway = walking ? stride * 1.4 : 0;
           // Curved taper grows from the back of the head; never a floating rectangle.
@@ -16924,8 +16998,8 @@
           ellipse(-5.3,rootY,2,1.2,'#b59458');
           line([[-7,rootY+2],[-8+sway,rootY+10],[-7+sway,rootY+17]], shade(hair,.12),.65);
         }
-        if (!wig && style === 3) ellipse(-4.3,-77,3.6,3.5,hair);
-        if (!wig && style === 15) ellipse(-4,-73,2.4,2.5,hair);
+        if (!wig && !back && style === 3) ellipse(-4.3,-77,3.6,3.5,hair);
+        if (!wig && !back && style === 15) ellipse(-4,-73,2.4,2.5,hair);
 
         // Legs articulate from the hip, with separate knee and shoe placement.
         // A skirt shows hosiery-toned legs; a gown covers them to the floor.
@@ -16944,7 +17018,16 @@
             line([[1,-34],[1.5+sway*.5,-4]],gownSeam,.5);
           }
         }
-        for (const side of gown ? [] : [-1,1]) {
+        if (back && !gown) {
+          // From behind, the lower legs drop straight from the seat to the floor;
+          // the bench the renderer draws in front hides most of them.
+          for (const side of [-1,1]) {
+            const hipX = side * 3.8;
+            poly([[hipX-3.1,-36],[hipX+3.1,-36],[hipX+2.6,-lift-2],[hipX-2.6,-lift-2]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
+            round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
+          }
+        }
+        for (const side of (gown || back) ? [] : [-1,1]) {
           const step = side * stride;
           const footY = seated ? -lift : -Math.max(0, step) * 3.2;
           const hipX = side * 3.8;
@@ -16972,7 +17055,23 @@
           }
         }
 
-        if (gown) {
+        if (back && gown) {
+          // Open back: bare shoulders above the bodice, then the gown's back panel.
+          poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-52],[-shoulder+2,-52]],skin);
+          poly([[-shoulder+1.4,-53],[shoulder-1.4,-53],[waist+1,-36],[-waist-1,-36]],gownColor);
+          poly([[0,-53],[shoulder-1.4,-53],[waist+1,-36],[0,-36]],gownLight);
+          line([[0,-52],[0,-37]],gownDark,.6);
+          line([[-shoulder+2,-53],[-shoulder+3,-61]],gownColor,.8); line([[shoulder-2,-53],[shoulder-3,-61]],gownColor,.8);
+          line([[-waist-1,-36.5],[waist+1,-36.5]],gownDark,.6);
+        } else if (back) {
+          // The back of the jacket: shoulders, a centre seam, shoulder seams and the hem.
+          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[waist+1,-32],[waist,-36],[shoulder-.8,-49],[shoulder,-58],[4.5,-62]],suit);
+          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[0,-32],[0,-62]],shade(suit,-.08));
+          poly([[0,-62],[4.5,-62],[shoulder,-58],[shoulder-2,-50],[0,-52]],shade(suit,.05));
+          line([[0,-60],[0,-33]],shade(suit,-.22),.7);
+          line([[-shoulder+1,-57.5],[-5,-61]],shade(suit,.12),.6); line([[shoulder-1,-57.5],[5,-61]],shade(suit,.12),.6);
+          line([[-waist-1,-32],[waist+1,-32]],shade(suit,-.25),.6);
+        } else if (gown) {
           // Décolletage, then a fitted bodice with thin straps. No jacket or tie.
           poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-56],[-shoulder+2,-56]],skin);
           poly([[-shoulder+1.4,-57],[shoulder-1.4,-57],[waist+1,-36],[-waist-1,-36]],gownColor);
@@ -17008,7 +17107,7 @@
           if (look.pocketSquare) poly([[4.6,-49],[5.6,-50.8],[6.6,-49.6],[7.5,-49]],look.pocketSquare);
           line([[-6,-38],[-3,-38]],shade(suit,-.22),.65);
         }
-        if (look.necklace) {
+        if (look.necklace && !back) {
           for (let i = 0; i < 7; i++) {
             const x = -3.6 + i * 1.2, y = -59.6 + Math.sin(i / 6 * Math.PI) * 2.2;
             ellipse(x+.2,y+.3,.8,.8,'#00000033'); ellipse(x,y,.8,.8,look.necklace);
@@ -17017,6 +17116,14 @@
 
         // Arms, cuffs and hands are separate tapered shapes, with a restrained swing.
         for (const side of [-1,1]) {
+          if (back) {
+            // Upper arms hang at the sides; the forearms angle forward into the lap,
+            // so only a sliver of each hand shows past the hip.
+            const elbowX = side * (shoulder + 1.7), handX = side * (waist + 1.6), handY = -37;
+            poly([[side*(shoulder-1),-58],[side*(shoulder+2),-56],[elbowX+side*1.5,-45],[handX+side*1.6,handY],[handX-side*1.8,handY+1],[elbowX-side*2,-45]],gown ? shade(skin,side < 0 ? -.05 : .02) : shade(suit,side < 0 ? -.09 : -.02));
+            ellipse(handX,handY+1.8,1.5,1.3,shade(skin,-.05));
+            continue;
+          }
           const swing = walking ? -side * stride * 2.8 : 0;
           const elbowX = side * (shoulder + 1.7);
           const handX = seated ? side * 6 : side * (shoulder + 1.1) + swing * .45;
@@ -17026,6 +17133,72 @@
           if (look.watch && side < 0) { round(handX-2.2,handY-.2,4.4,1.6,.5,look.watch); ellipse(handX,handY+.6,1,1,'#efe6c8'); }
           ellipse(handX,handY+2.2,1.8,3,skin);
           line([[handX+.8,handY+1],[handX+.8,handY+3]],shade(skin,-.13),.5);
+        }
+
+        if (back) {
+          // Back view: nape, the collar around it, the skull, then the hair mass in
+          // the character's colour. No face: the figure looks into the scene.
+          round(-2,-66,4,6,1.5,shade(skin,-.09));
+          if (!gown) {
+            poly([[-4.2,-63.4],[4.2,-63.4],[3.6,-60.6],[-3.6,-60.6]],shirt);
+            poly([[-5.2,-62.4],[5.2,-62.4],[4.2,-59.8],[-4.2,-59.8]],shade(suit,tux ? .12 : -.2));
+          }
+          ellipse(-5,-70.2,1.1,2.2,shade(skin,-.065)); ellipse(5,-70.2,1.1,2.2,skin);
+          ctx.fillStyle = skin; ctx.beginPath();
+          ctx.moveTo(-4.8,-74.8);
+          ctx.bezierCurveTo(-4.8,-79,4.8,-79,4.8,-74.8);
+          ctx.lineTo(4.6,-68.2);
+          ctx.quadraticCurveTo(3.4,-64.8,0,-64.6);
+          ctx.quadraticCurveTo(-3.4,-64.8,-4.6,-68.2);
+          ctx.closePath(); ctx.fill();
+          poly([[2.5,-74],[4.6,-71],[4.4,-68],[2.2,-65.2],[.5,-65],[1.4,-69]],shade(skin,-.07));
+          if (wig) {
+            // The wig from behind: the queue down the back, side rolls and its black bow.
+            round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
+            round(-5.6,-80.5,11.2,9,[4,4,2,2],'#e8e4da');
+            for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
+            poly([[-3.5,-58.5],[0,-57],[-3.5,-55.5]],'#15151a'); poly([[3.5,-58.5],[0,-57],[3.5,-55.5]],'#15151a'); ellipse(0,-57,.9,.9,'#15151a');
+          } else if (style === 5) {
+            // Bald: the scalp with a soft highlight.
+            ellipse(0,-76.5,2.6,1.3,shade(skin,.07));
+          } else {
+            const long = [1,10,11,15].includes(style), bob = style === 8;
+            const crop = [6,14].includes(style), curly = [4,12].includes(style);
+            // Hair that hangs down the back sits over the collar and the jacket.
+            if (long || bob) {
+              round(-6.4,-77,13,bob ? 13 : 24,[6,6,4,4],shade(hair,-.06));
+              if ([1,15].includes(style)) for (const x of [-4.2,-1.4,1.4,4.2]) line([[x,-70],[x+Math.sin(x)*1.2,-61],[x,-54]],shade(hair,x > 0 ? .08 : -.04),.7);
+              if ([10,11].includes(style)) for (const x of [-5.2,-2.8,0,2.8,5.2]) {
+                line([[x,-73],[x + Math.sin(x)*1.2,-64],[x + Math.sin(x+1)*1.5,-54]], shade(hair, x > 0 ? .07 : -.05), style === 10 ? 2.5 : 2.8);
+                if (style === 10) for (let y=-70;y<-55;y+=3) line([[x-0.7,y],[x+0.7,y+1.3]], shade(hair,.14),.55);
+              }
+            }
+            if ([2,9].includes(style)) {
+              // Ponytail: tied at the crown or the nape, the tail falls straight down.
+              const rootY = style === 9 ? -77 : -68;
+              poly([[-2.4,rootY],[2.4,rootY],[3.2,rootY+16],[-2.2,rootY+16]],shade(hair,-.025));
+              line([[0,rootY+2],[.6,rootY+14]],shade(hair,.12),.6);
+            }
+            // The cap of hair over the skull, down to the nape.
+            const nape = crop ? -68.5 : -66.5, crown = crop ? -79.4 : -80.4;
+            ctx.fillStyle = hair; ctx.beginPath();
+            ctx.moveTo(-5.2,-72);
+            ctx.lineTo(-5.3,-75.5);
+            ctx.bezierCurveTo(-4.8,crown,4.8,crown,5.3,-75.5);
+            ctx.lineTo(5.2,-72);
+            ctx.quadraticCurveTo(4,nape+.4,0,nape);
+            ctx.quadraticCurveTo(-4,nape+.4,-5.2,-72);
+            ctx.closePath(); ctx.fill();
+            line([[-3,-78.6],[0,-79.4],[3,-78.6]],shade(hair,.14),.5);
+            if (curly) for (let i=0;i<7;i++) { const a = Math.PI*(1+i/6); ellipse(Math.cos(a)*5.3,-75+Math.sin(a)*4.6,style===4?2.1:1.5,style===4?2.3:1.5,shade(hair,(i%3)*.03)); }
+            if ([2,9].includes(style)) ellipse(0,style === 9 ? -77 : -68,2,1.2,'#b59458');
+            if (style === 3) { ellipse(0,-76.5,3.6,3.3,hair); ellipse(1,-77.5,1.6,1.2,shade(hair,.12)); }
+            if (style === 15) ellipse(0,-73.5,2.4,2.3,hair);
+            if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[x,-78],[x*.9,-72]],shade(hair,.13),.65);
+          }
+          if (look.earrings) for (const side of [-1,1]) ellipse(side*5.3,-67.4,.6,.6,look.earrings);
+          ctx.restore();
+          return;
         }
 
         // Neck and jaw give the face a distinct silhouette instead of a round mask.
@@ -17135,7 +17308,7 @@
         ctx.restore();
       }
     }
-    Object.assign(exports, { Actor });
+    Object.assign(exports, { facesAway, Actor });
   },
   "js/entities/robots.js": (exports, require) => {
     // Original character art: scripted personalities, with no live AI service.
@@ -17313,6 +17486,115 @@
       ctx.restore();
     }
 
+    // Flo, the Juris Avenue barber: the butler's chassis in a cream finish with a
+    // red-and-white striped apron, a barber-pole badge on the bib, a comb in one
+    // hand and a pair of scissors in the other that snip as `t` runs.
+    function drawRobotBarber(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4-2.5,-36,5,32,2,'#ddd6c2');
+        line(ctx,[[side*4,-32],[side*4,-5]],'#b5ac95',.7);
+        rounded(ctx,side*4-3,-4,9,4,1.5,'#4a3b31');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#ece6d3');
+      polygon(ctx,[[-5,-58],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#dcd4bd');
+      polygon(ctx,[[5,-58],[9,-55],[4,-47],[0,-40],[2,-54]],'#d3cbb3');
+      // Red bow tie at the collar, then the apron: a white bib with red stripes,
+      // a neck strap and a tie at the hip.
+      polygon(ctx,[[-.8,-58.6],[-3.2,-60],[-3.2,-57.2]],'#c8333a'); polygon(ctx,[[.8,-58.6],[3.2,-60],[3.2,-57.2]],'#c8333a');
+      rounded(ctx,-.8,-59.3,1.6,1.5,.4,'#9e2730');
+      const apron=[[-6,-53],[6,-53],[8,-38],[9,-29],[-9,-29],[-8,-38]];
+      polygon(ctx,apron,'#f7f3ea');
+      ctx.save(); ctx.beginPath(); apron.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
+      for (let sx=-7.5;sx<=7.5;sx+=3) line(ctx,[[sx,-54],[sx*1.15,-28]],'#c8333a',1.3);
+      ctx.restore();
+      line(ctx,[[-5,-53],[-2,-56.2],[2,-56.2],[5,-53]],'#c8333a',.9);
+      line(ctx,[[8.4,-37.5],[12,-35.5],[11,-32.5]],'#c8333a',.9);
+      // Barber-pole badge pinned to the bib: brass caps over a striped cylinder.
+      ctx.save(); ctx.beginPath(); ctx.roundRect(-5.6,-51.6,2.2,5.6,.8); ctx.clip();
+      ctx.fillStyle='#f4f4f4'; ctx.fillRect(-6,-52,3,6.4);
+      for (let k=0;k<5;k++) line(ctx,[[-6.4,-51.2+k*1.5],[-3.2,-52.6+k*1.5]],k%2?'#2b4d9b':'#c8333a',.7);
+      ctx.restore();
+      rounded(ctx,-5.9,-52.2,2.8,.9,.3,'#c9a44a'); rounded(ctx,-5.9,-46.3,2.8,.9,.3,'#c9a44a');
+      // Left arm hangs with a comb; the right is raised with the scissors.
+      line(ctx,[[-9,-56],[-13,-45],[-12,-34]],'#d4ccb4',5);
+      oval(ctx,-12,-32,2.3,3.4,'#f5f0dd');
+      rounded(ctx,-18.5,-33.4,9,2,.6,'#2d3038');
+      for (let k=0;k<8;k++) line(ctx,[[-18+k*1.1,-31.4],[-18+k*1.1,-29.4]],'#2d3038',.6);
+      line(ctx,[[9,-56],[15,-49],[14,-60]],'#d4ccb4',5);
+      oval(ctx,14,-61,2.6,2.6,'#f5f0dd');
+      const open=.22+Math.abs(Math.sin(t*5))*.32;
+      ctx.save(); ctx.translate(14,-64);
+      for (const s of [-1,1]) {
+        ctx.save(); ctx.rotate(s*open);
+        line(ctx,[[0,0],[0,-9]],'#d9dee2',1.6); line(ctx,[[0,-1],[0,-8.5]],'#f6f8f9',.5);
+        ctx.strokeStyle='#3a4047'; ctx.lineWidth=1; ctx.beginPath(); ctx.ellipse(0,3.6,1.5,2.2,0,0,Math.PI*2); ctx.stroke();
+        ctx.restore();
+      }
+      oval(ctx,0,0,.9,.9,'#b59c64');
+      ctx.restore();
+      // Head: cream shell, a rounder visor with two round eyes, a smile and blush.
+      rounded(ctx,-2,-66,4,7,1,'#c9c1a8');
+      rounded(ctx,-7,-80,14,16,4,'#d8d1ba');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#f1ecdd');
+      rounded(ctx,-5,-75.6,10,5,2.2,'#223f45');
+      const glow=.75+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; oval(ctx,-2.4,-73.1,1.3,1.3,'#a6eee0'); oval(ctx,2.4,-73.1,1.3,1.3,'#a6eee0'); ctx.globalAlpha=1;
+      oval(ctx,-2.8,-73.5,.4,.4,'#ffffff'); oval(ctx,2,-73.5,.4,.4,'#ffffff');
+      oval(ctx,-4.2,-69.6,1,.6,'#efb7ab'); oval(ctx,4.2,-69.6,1,.6,'#efb7ab');
+      ctx.strokeStyle='#526868'; ctx.lineWidth=.9; ctx.lineCap='round'; ctx.beginPath(); ctx.arc(0,-70.2,2,Math.PI*.18,Math.PI*.82); ctx.stroke();
+      oval(ctx,-7.5,-72,1.4,2.2,'#b9b09a'); oval(ctx,7.5,-72,1.4,2.2,'#b9b09a');
+      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#e0575c');
+      ctx.restore();
+    }
+
+    // Q.U.B.I.T., the startup office's concierge: the butler's chassis in matte
+    // black with green light strips down the arms, a visor whose dots scroll with
+    // `t`, and a tablet showing a tiny spinning globe.
+    function drawRobotConcierge(ctx,x,y,t) {
+      const green='#00ff41';
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4-2.5,-36,5,32,2,'#15181c');
+        line(ctx,[[side*4,-32],[side*4,-5]],'#2c3238',.7);
+        rounded(ctx,side*4-3,-4,9,4,1.5,'#0a0d10');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#1b1f24');
+      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-38],[-2,-54]],'#22272d');
+      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-38],[2,-54]],'#1f242a');
+      // A pulsing centre seam and a 3x3 dot badge on the chest.
+      ctx.globalAlpha=.55+Math.sin(t*2)*.25; line(ctx,[[0,-57],[0,-40]],green,.6); ctx.globalAlpha=1;
+      for (let r=0;r<3;r++) for (let c=0;c<3;c++) { const on=((r*3+c+Math.floor(t*3))%4)!==0; ctx.globalAlpha=on?.9:.25; oval(ctx,-6+c*1.4,-54+r*1.4,.45,.45,green); }
+      ctx.globalAlpha=1;
+      // Left arm hangs; the right holds the tablet. Each carries a light strip.
+      line(ctx,[[-9,-56],[-13,-44],[-11,-32]],'#1d2227',5);
+      ctx.globalAlpha=.8; line(ctx,[[-9.5,-55],[-13.3,-44],[-11.5,-33]],green,.7); ctx.globalAlpha=1;
+      oval(ctx,-11,-30,2.3,3.4,'#2a3036');
+      line(ctx,[[9,-56],[15,-47],[8,-42]],'#1d2227',5);
+      ctx.globalAlpha=.8; line(ctx,[[9.5,-55],[15.3,-47],[8.5,-42.5]],green,.7); ctx.globalAlpha=1;
+      rounded(ctx,2,-50,10,13,1.2,'#0d1114'); rounded(ctx,3,-49,8,11,.8,'#03140a');
+      ctx.strokeStyle=green; ctx.lineWidth=.6; ctx.lineCap='round';
+      ctx.beginPath(); ctx.arc(7,-45,2.6,0,Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(7,-45,Math.max(.3,Math.abs(Math.cos(t*.9))*2.3),2.6,0,0,Math.PI*2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(7,-45,2.6,.9,0,0,Math.PI); ctx.stroke();
+      oval(ctx,7,-40.5,3,2.2,'#2a3036');
+      // Head: black shell, a green visor band with a dot pattern that scrolls.
+      rounded(ctx,-2,-66,4,7,1,'#23282e');
+      rounded(ctx,-7,-80,14,16,4,'#101316');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#1c2126');
+      rounded(ctx,-5,-75.5,10,4.4,1.5,'#04150a');
+      const scroll=Math.floor(t*6);
+      for (let k=0;k<7;k++) { const lit=(((k-scroll)%7)+7)%7<3; ctx.globalAlpha=lit?1:.18; oval(ctx,-4.2+k*1.4,-73.3,.5,.5,green); }
+      ctx.globalAlpha=.35; line(ctx,[[-5,-71.1],[5,-71.1]],green,.5); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#3a4249',.9);
+      oval(ctx,-7.5,-72,1.4,2.2,'#2a3036'); oval(ctx,7.5,-72,1.4,2.2,'#2a3036');
+      line(ctx,[[5,-82],[5,-85]],'#3a4249',.8);
+      ctx.globalAlpha=Math.sin(t*3)>0?1:.3; oval(ctx,5,-86,1.4,1.4,green); ctx.globalAlpha=1;
+      ctx.restore();
+    }
+
     // A tall padded judicial chair, seen from the front. The justices' bench is
     // drawn in front of it by the caller; `drawSleepingJudge` seats the robot in one.
     function drawJudgeChair(ctx,x,y) {
@@ -17393,7 +17675,7 @@
       }
       ctx.restore();
     }
-    Object.assign(exports, { drawRobotButler, drawRobotGuard, drawRobotTech, drawRobotReporter, drawJudgeChair, drawSleepingJudge, drawPet });
+    Object.assign(exports, { drawRobotButler, drawRobotGuard, drawRobotTech, drawRobotReporter, drawRobotBarber, drawRobotConcierge, drawJudgeChair, drawSleepingJudge, drawPet });
   },
   "js/ui/appearance.js": (exports, require) => {
     const { PAL } = require("js/engine/palette.js");
@@ -17574,10 +17856,6 @@
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawSleepingJudge, drawJudgeChair } = require("js/entities/robots.js");
     const { BUILDINGS } = require("js/world/buildings.js");
-    const { DISTRICT_DIAGRAM } = require("js/world/district-court.js");
-
-    let entranceDiagram;
-
     // Screen offset of a point (u, v) tiles away from the anchor tile center.
     function p(ox, oy, u, v) {
       return { x: ox + (u - v) * 32, y: oy + (u + v) * 16 };
@@ -17864,35 +18142,50 @@
     }
 
     // Bed art shared by the single bed and the queen. `depth` is the footprint depth
-    // in tiles along v; the headboard spans the full width at the west end.
+    // in tiles along v. The bed stands against the back wall, so the headboard
+    // runs along the far (north) edge and is painted first: the camera sees its
+    // padded face above the pillows, with everything else lying in front of it.
     function drawBed(ctx,ox,oy,{ depth, quilt, panel, pillows, throw: throwColor }) {
-      const near=depth-.3, far=-.35;
-      for(const [u,v] of [[-.36,far+.05],[1.28,far+.05],[-.36,near-.06],[1.28,near-.06]])box(ctx,ox,oy,u,v,.08,.08,5,'#4f3420');
-      box(ctx,ox,oy,-.4,far,1.8,near-far+.05,8,'#66503e',5);           // frame
-      box(ctx,ox,oy,-.34,far+.05,1.68,near-far-.05,9,'#e8e1cf',13);     // mattress
-      box(ctx,ox,oy,-.4,near,1.8,.06,16,'#5a3b29',5);                   // footboard rail (south edge)
-      // quilt over the foot two-thirds, with a turned-down fold near the pillows
-      const qv=far+.03, qd=near-far-.08;
-      box(ctx,ox,oy,.2,qv,1.18,qd,3,quilt,20);
-      box(ctx,ox,oy,.2,near-.05,1.18,.05,10,shade(quilt,-.05),12);
-      box(ctx,ox,oy,.2,qv,.14,qd,1,shade(quilt,.12),23);
-      surface(ctx,ox,oy,.36,qv,23.5,()=>{const h=qd*32;for(let x=4;x<32;x+=7)stroke(ctx,[[x,1],[x,h-1]],'#ffffff22',.6);for(let y=4;y<h;y+=7)stroke(ctx,[[0,y],[32,y]],'#00000018',.6);});
-      if(throwColor)box(ctx,ox,oy,.9,qv+.1,.48,qd-.2,1.5,throwColor,23.5);
-      // pillows along the headboard
-      const span=near-far-.1, pw=Math.min(.3,(span-.06*(pillows-1))/pillows);
-      for(let i=0;i<pillows;i++){const v=far+.05+i*(pw+.06);box(ctx,ox,oy,-.28,v,.38,pw,4,'#d8d0bc',22);box(ctx,ox,oy,-.27,v+.01,.36,pw-.02,1.5,'#f4efe3',25);}
-      // headboard: two turned posts with finials and a tall padded panel between them
-      for(const v of [far-.05,near-.04]){box(ctx,ox,oy,-.5,v,.1,.1,42,'#5a3b29');const f=p(ox,oy,-.45,v+.05);ball(ctx,f.x,f.y-45,2.4,'#8a6a4a');}
-      box(ctx,ox,oy,-.49,far+.05,.07,near-far-.1,34,'#5a3b29',4);
-      box(ctx,ox,oy,-.49,far+.02,.08,near-far-.04,2.5,'#7a5a3e',36);     // top rail
-      faceU(ctx,ox,oy,-.42,near-.05,6,()=>{
-        const w=(near-far-.1)*32;
-        roundRect(ctx,1.5,-30,w-3,25,3,panel);
-        ctx.strokeStyle='#00000033';ctx.lineWidth=.6;ctx.strokeRect(3,-28.5,w-6,22);
-        for(let x=6;x<w-3;x+=6.5)for(const y of [-23,-15]){ctx.fillStyle='#00000040';ctx.beginPath();ctx.arc(x,y,.8,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffffff30';ctx.fillRect(x-.6,y-1.6,1.2,.6);}
-        ctx.fillStyle='#ffffff14';ctx.fillRect(2.5,-29,w-5,2);
+      const near=depth-.3, far=-.35, W='#5a3b29';
+      // headboard: two turned posts with finials, a tall panel and a rounded top rail
+      for(const u of [-.5,1.4]){box(ctx,ox,oy,u,far-.14,.1,.1,46,W);const f=p(ox,oy,u+.05,far-.09);ball(ctx,f.x,f.y-49,2.6,'#8a6a4a');}
+      box(ctx,ox,oy,-.4,far-.1,1.8,.1,36,W,4);
+      box(ctx,ox,oy,-.42,far-.13,1.84,.14,2.5,'#7a5a3e',40);
+      face(ctx,ox,oy,-.4,far,4,()=>{
+        const w=1.8*32;
+        roundRect(ctx,2,-33,w-4,27,3,panel);
+        ctx.strokeStyle='#00000033';ctx.lineWidth=.6;ctx.strokeRect(3.5,-31.5,w-7,24);
+        for(let x=7;x<w-4;x+=6.5)for(const y of [-29.5,-24.5]){ctx.fillStyle='#00000040';ctx.beginPath();ctx.arc(x,y,.8,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffffff30';ctx.fillRect(x-.6,y-1.6,1.2,.6);}
+        ctx.fillStyle='#ffffff14';ctx.fillRect(3,-32,w-6,2);
       });
+      // frame on its near legs, then the mattress
+      for(const u of [-.36,1.28])box(ctx,ox,oy,u,near-.06,.08,.08,5,'#4f3420');
+      box(ctx,ox,oy,-.4,far,1.8,near-far+.05,8,'#66503e',5);
+      box(ctx,ox,oy,-.34,far+.04,1.68,near-far-.04,9,'#e8e1cf',13);
+      // pillows against the headboard, spaced across the width
+      const span=1.6, pw=Math.min(.52,(span-.06*(pillows-1))/pillows), u0=-.3+(span-pillows*pw-.06*(pillows-1))/2;
+      for(let i=0;i<pillows;i++){const u=u0+i*(pw+.06);box(ctx,ox,oy,u,far+.07,pw,.26,4,'#d8d0bc',22);box(ctx,ox,oy,u+.01,far+.08,pw-.02,.24,1.5,'#f4efe3',25);}
+      // quilt over the near two thirds, turned down toward the pillows, draped over the foot
+      const qv=far+.36, qd=near-qv-.02;
+      box(ctx,ox,oy,-.3,qv,1.6,qd,3,quilt,20);
+      box(ctx,ox,oy,-.3,qv,1.6,.12,1,shade(quilt,.12),23);
+      box(ctx,ox,oy,-.3,near-.05,1.6,.05,10,shade(quilt,-.05),12);
+      surface(ctx,ox,oy,-.3,qv+.14,23.5,()=>{const w=1.6*32,h=(qd-.16)*32;for(let x=5;x<w;x+=7)stroke(ctx,[[x,1],[x,h-1]],'#ffffff22',.6);for(let y=4;y<h;y+=7)stroke(ctx,[[0,y],[w,y]],'#00000018',.6);});
+      if(throwColor)box(ctx,ox,oy,-.22,qv+qd*.5,1.44,Math.min(.3,qd*.3),1.5,throwColor,23.5);
+      // low footboard rail along the near edge
+      box(ctx,ox,oy,-.4,near,1.8,.06,16,W,5);
+      for(const u of [-.42,1.36])box(ctx,ox,oy,u,near-.01,.08,.08,19,W,4);
     }
+
+    // The megascreen's globe: ~200 "continent" dots clustered on a sphere, fixed
+    // per module load (a small LCG, so every client shows the same world).
+    const GLOBE_DOTS=(()=>{
+      let s=20261210;const rnd=()=>((s=(s*1664525+1013904223)>>>0)/4294967296), g=()=>rnd()+rnd()-1;
+      const clusters=[[45,-100,22,30],[-15,-60,18,12],[50,15,14,22],[5,20,22,16],[-25,25,12,10],[55,80,16,40],[20,80,12,14],[30,110,14,16],[-25,135,10,14],[65,-40,6,10],[-5,110,8,14],[35,-5,6,10]];
+      const dots=[];
+      for(let i=0;i<200;i++){const [lat,lon,sl,so]=clusters[i%clusters.length];dots.push([(lat+g()*sl)*Math.PI/180,(lon+g()*so)*Math.PI/180]);}
+      return dots;
+    })();
 
     // ---------------------------------------------------------------------------
     // Prop registry. w/h = tile footprint, solid = blocks walking.
@@ -17952,28 +18245,6 @@
           }
           const tent=p(ox,oy,.35,-.22); ctx.fillStyle='#e5cd96';ctx.fillRect(tent.x-3,tent.y-44,7,8);
           ctx.fillStyle='#53392b';ctx.font='bold 6px Georgia';ctx.fillText(String(prop.tableId),tent.x-1.5,tent.y-38);
-        },
-      },
-      districtboard: {
-        w: 1, h: 1, solid: true,
-        draw(ctx, ox, oy) {
-          if (!entranceDiagram && typeof Image !== 'undefined') {
-            entranceDiagram = new Image();
-            entranceDiagram.src = DISTRICT_DIAGRAM;
-          }
-          box(ctx, ox, oy, -.45, -.18, .9, .36, 5, '#666867');
-          box(ctx, ox, oy, -.1, -.1, .2, .2, 29, '#354849', 5);
-          face(ctx, ox, oy, 0, 0, 25, () => {
-            frame(ctx, -23, -47, 46, 42, 2, '#ae9153');
-            ctx.fillStyle = '#f6f2e9';
-            ctx.fillRect(-22, -46, 44, 34);
-            if (entranceDiagram?.complete && entranceDiagram.naturalWidth) ctx.drawImage(entranceDiagram, -22, -46, 44, 34);
-            ctx.fillStyle = '#263b3d'; ctx.fillRect(-23, -11, 46, 8);
-            ctx.textAlign = 'center'; ctx.font = 'bold 4.3px Verdana'; ctx.fillStyle = '#f8e7b6';
-            ctx.fillText('COURTROOM PLAN', 0, -5.2);
-            ctx.fillStyle = '#3f4746'; ctx.fillRect(-18, -51, 36, 3);
-            ctx.fillStyle = '#ffe4a6'; ctx.fillRect(-15, -48, 30, 1.5);
-          });
         },
       },
       jurypartition: {
@@ -18164,6 +18435,20 @@
             ctx.fillStyle = '#352a1e'; ctx.font = 'bold 5.4px Georgia'; ctx.textAlign = 'center';
             ctx.fillText(prop.section, 28.5, 1.8, 46);
           });
+        },
+      },
+      // The same bench turned to run north–south along a side wall. `facing: 'e'`
+      // (the default) puts the backrest on the west edge, against the x = 0 wall,
+      // so the seat faces east; 'w' mirrors it.
+      benchv: {
+        w:1,h:2,solid:true,
+        draw(ctx,ox,oy,prop) {
+          const w=prop?.facing==='w', bu=w?.26:-.29;
+          for(const v of [-.3,1.2])box(ctx,ox,oy,-.12,v,.5,.12,17,'#594531');
+          box(ctx,ox,oy,-.24,-.4,.62,1.85,5,'#94704a',17);
+          for(const z of [24,34])box(ctx,ox,oy,bu,-.4,.12,1.85,8,'#a07b52',z);
+          for(const v of [-.39,1.34])box(ctx,ox,oy,w?.24:-.3,v,.15,.1,43,'#6b4c34');
+          faceU(ctx,ox,oy,bu+.12,1.45,0,()=>{for(const y of [-27,-37])stroke(ctx,[[2,y],[57,y]],'#dfc18a44',.7);});
         },
       },
       // Cast-iron gas-style lamp with a warm halo and a pool of light on the ground.
@@ -18667,8 +18952,7 @@
           ctx.fillRect(ox + 3, oy - 32, 2, 3);
         },
       },
-      // Beds. The head is the west (u = -.4) end. `bed` is the starter single;
-      // `bigbed` is the 2×2 queen the Better Mattress upgrade swaps in.
+      // Beds. The head is the north (far) end, against the back wall.
       bed: {
         w:2,h:1,solid:true,
         draw(ctx,ox,oy) { drawBed(ctx,ox,oy,{ depth:.7, quilt:'#888979', panel:'#6b5a4a', pillows:2 }); },
@@ -18850,18 +19134,26 @@
           }
         },
       },
+      // Two-seat sofa. The backrest sits on the far edge; `facing: 'n'` turns the
+      // sofa toward the back wall, so the backrest moves to the near edge and is
+      // painted last, over the cushions.
       sofa: {
         w:2,h:1,solid:true,
-        draw(ctx,ox,oy) {
+        draw(ctx,ox,oy,prop) {
+          const n=prop?.facing==='n';
           for(const u of [-.32,1.14])for(const v of [-.2,.26])box(ctx,ox,oy,u,v,.12,.12,8,'#5c4837');
           box(ctx,ox,oy,-.4,-.25,1.8,.68,8,'#243953',8);
-          box(ctx,ox,oy,-.4,-.32,1.8,.17,30,'#28415e',10);
+          if(!n)box(ctx,ox,oy,-.4,-.32,1.8,.17,30,'#28415e',10);
           for(const u of [-.24,.51]) {
-            box(ctx,ox,oy,u,-.15,.69,.51,6,'#486681',16);
-            box(ctx,ox,oy,u,-.27,.69,.14,18,'#3b5872',20);
-            face(ctx,ox,oy,u,-.12,20,()=>{ctx.strokeStyle='#96aba155';ctx.lineWidth=.6;ctx.strokeRect(2,-16,17,13);});
+            box(ctx,ox,oy,u,n?-.08:-.15,.69,.51,6,'#486681',16);
+            box(ctx,ox,oy,u,n?.3:-.27,.69,.14,18,'#3b5872',20);
+            if(!n)face(ctx,ox,oy,u,-.12,20,()=>{ctx.strokeStyle='#96aba155';ctx.lineWidth=.6;ctx.strokeRect(2,-16,17,13);});
           }
           for(const u of [-.42,1.2])box(ctx,ox,oy,u,-.22,.19,.62,18,'#395673',12);
+          if(n){
+            box(ctx,ox,oy,-.4,.3,1.8,.17,30,'#28415e',10);
+            face(ctx,ox,oy,-.4,.47,10,()=>{ctx.strokeStyle='#96aba133';ctx.lineWidth=.6;ctx.strokeRect(3,-27,51.6,22);stroke(ctx,[[28.8,-27],[28.8,-5]],'#96aba133',.6);});
+          }
         },
       },
       barcart: {
@@ -18966,6 +19258,43 @@
       clerkcounter: {
         w:2,h:1,solid:true,
         draw(ctx,ox,oy){workstation(ctx,ox,oy);},
+      },
+      // The court reporter's desk: the clerk counter's table with no monitor or
+      // keyboard. The robot reporter brings its own stenotype, so the top stays
+      // clear apart from a paper tray, a stack of fan-fold steno paper, a water
+      // glass and a brass plate on the apron.
+      reporterdesk: {
+        w:2,h:1,solid:true,
+        draw(ctx,ox,oy) {
+          const lift=33;
+          table(ctx,ox,oy,2,1,'#87684d',lift);
+          box(ctx,ox,oy,-.3,-.18,.5,.58,26,'#72553e',3);
+          face(ctx,ox,oy,-.3,.4,3,()=>{
+            for(let y=-24;y<-4;y+=8){ctx.strokeStyle='#453c31';ctx.lineWidth=.6;ctx.strokeRect(1,y,14,7);ctx.fillStyle='#bba474';ctx.fillRect(5,y+3,6,1.2);}
+          });
+          // paper tray at the far right corner with a few sheets in it
+          surface(ctx,ox,oy,1.02,-.32,lift+5,()=>{
+            roundRect(ctx,0,0,17,12,1,'#2f353a');roundRect(ctx,1,1,15,10,.8,'#454c53');
+            roundRect(ctx,1.6,1.4,13.8,9.2,.5,'#e9e4d6');roundRect(ctx,2.2,.6,13.8,9.2,.5,'#f3efe4');
+            for(let y=3;y<8;y+=2)stroke(ctx,[[4,y],[13-(y%3)*2,y]],'#9aa09a',.5);
+          });
+          // fan-fold steno paper: a squat stack with alternating fold shadows and a loose tail
+          surface(ctx,ox,oy,-.22,-.3,lift+5,()=>{
+            roundRect(ctx,.6,.6,9,15,.6,'#c9c3b2');roundRect(ctx,0,0,9,15,.6,'#efeadb');
+            for(let y=1.6;y<14;y+=1.6){ctx.fillStyle=((y/1.6)|0)%2?'#00000012':'#ffffff55';ctx.fillRect(.4,y,8.2,.8);}
+            roundRect(ctx,9,10,7,4,.4,'#e6e1d1');roundRect(ctx,15,8,4,6,.4,'#efeadb');
+            stroke(ctx,[[2,2],[2,13]],'#d47070',.5);
+          });
+          // water glass, half full
+          const g=p(ox,oy,1.3,.3), gy=g.y-lift-4;
+          ctx.fillStyle='#9cc7d8aa';ctx.fillRect(g.x-2.6,gy-4.5,5.2,4.5);
+          ctx.fillStyle='#d6ecf255';ctx.fillRect(g.x-2.6,gy-9.5,5.2,9.5);
+          ctx.strokeStyle='#e8f4f8cc';ctx.lineWidth=.6;ctx.strokeRect(g.x-2.6,gy-9.5,5.2,9.5);
+          ctx.fillStyle='#ffffffaa';ctx.beginPath();ctx.ellipse(g.x,gy-9.5,2.6,1.1,0,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle='#ffffff99';ctx.fillRect(g.x-1.8,gy-8,.7,6);
+          // brass plate on the front apron
+          face(ctx,ox,oy,.55,.39,lift+4,()=>{roundRect(ctx,0,-4.2,30,5.2,1,'#b69b58');ctx.fillStyle='#423d32';ctx.font='3.2px Verdana';ctx.textAlign='center';ctx.fillText('COURT REPORTER',15,-.4);ctx.textAlign='left';});
+        },
       },
       // ---- Supreme Court --------------------------------------------------------
       // The justices' bench: a carpeted dais, nine high-backed chairs, a straight
@@ -19094,18 +19423,85 @@
         },
       },
       // A marble bust on a pedestal with a brass name plate (`short`).
+      // A marble portrait bust on a fluted pedestal, lit from the left in three
+      // marble tones. `prop.look` picks the sitter's hair: { wig } for an
+      // 18th-century side-curled wig, { beard }, { moustache }, { bald } (beard
+      // and bald combine). Without it, short hair.
       bust: {
         w:1,h:1,solid:true,
         draw(ctx,ox,oy,prop) {
-          box(ctx,ox,oy,-.26,-.26,.52,.52,4,'#cfc8b8');
-          box(ctx,ox,oy,-.2,-.2,.4,.4,40,'#e2dccd',4);
-          box(ctx,ox,oy,-.24,-.24,.48,.48,3,'#eae4d6',44);
-          const c=p(ox,oy,0,0), y=c.y-48;
-          ctx.fillStyle='#ece6d8';ctx.beginPath();ctx.moveTo(c.x-9,y);ctx.quadraticCurveTo(c.x-9,y-9,c.x-3,y-10);ctx.lineTo(c.x+3,y-10);ctx.quadraticCurveTo(c.x+9,y-9,c.x+9,y);ctx.closePath();ctx.fill();
-          ctx.fillStyle='#e0d9c9';ctx.fillRect(c.x-2.2,y-14,4.4,5);
-          ball(ctx,c.x,y-18,4.6,'#ece6d8');
-          ctx.fillStyle='#d8d1c1';ctx.beginPath();ctx.arc(c.x,y-19.5,4.6,Math.PI*1.05,Math.PI*1.95);ctx.fill();
-          face(ctx,ox,oy,-.2,.2,4,()=>{roundRect(ctx,.8,-16,11.2,4.2,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.3px Verdana';ctx.textAlign='center';ctx.fillText((prop?.short||'').slice(0,9),6.4,-13);ctx.textAlign='left';});
+          const look=prop?.look||{}, M='#ece6d8', MID=shade(M,-.09), DK=shade(M,-.2), LT=shade(M,.06), HAIR=shade(M,-.14);
+          // pedestal: base and cap mouldings around a fluted shaft
+          box(ctx,ox,oy,-.3,-.3,.6,.6,3,'#cfc8b8');
+          box(ctx,ox,oy,-.26,-.26,.52,.52,3,'#d9d3c4',3);
+          box(ctx,ox,oy,-.2,-.2,.4,.4,26,'#e2dccd',6);
+          face(ctx,ox,oy,-.2,.2,6,()=>{for(let x=1.4;x<12;x+=2.6){stroke(ctx,[[x,-1.5],[x,-24.5]],'#00000022',1);stroke(ctx,[[x+1.1,-1.5],[x+1.1,-24.5]],'#ffffff40',.6);}});
+          faceU(ctx,ox,oy,.2,.2,6,()=>{for(let x=1.4;x<12;x+=2.6){stroke(ctx,[[x,-1.5],[x,-24.5]],'#00000033',1);stroke(ctx,[[x+1.1,-1.5],[x+1.1,-24.5]],'#ffffff26',.6);}});
+          box(ctx,ox,oy,-.24,-.24,.48,.48,2.5,'#e6e0d2',32);
+          box(ctx,ox,oy,-.27,-.27,.54,.54,2,'#eae4d6',34.5);
+          // brass name plate on the shaft
+          face(ctx,ox,oy,-.2,.2,6,()=>{roundRect(ctx,.8,-14,11.2,4.2,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.3px Verdana';ctx.textAlign='center';ctx.fillText((prop?.short||'').slice(0,9),6.4,-11);ctx.textAlign='left';});
+          // walnut socle
+          box(ctx,ox,oy,-.14,-.14,.28,.28,5,'#4a3222',36.5);
+          box(ctx,ox,oy,-.16,-.16,.32,.32,1.2,'#5a3e2a',41.5);
+          const c=p(ox,oy,0,0), cx=c.x, b=c.y-43, hy=b-20.5;
+          // draped shoulders tapering to the neck, with robe folds and a lapel V
+          const torso=()=>{ctx.beginPath();ctx.moveTo(cx-12.5,b+.5);ctx.quadraticCurveTo(cx-12.5,b-7,cx-6,b-9.5);ctx.lineTo(cx+6,b-9.5);ctx.quadraticCurveTo(cx+12.5,b-7,cx+12.5,b+.5);ctx.closePath();};
+          ctx.fillStyle=MID;torso();ctx.fill();
+          ctx.save();torso();ctx.clip();
+          ctx.fillStyle=LT;ctx.fillRect(cx-13,b-10,8,11);
+          ctx.fillStyle=DK;ctx.fillRect(cx+5,b-10,8,11);
+          for(const [x1,x2] of [[-10,-6],[-8,-3],[9,5],[7,3]])stroke(ctx,[[cx+x1,b-6],[cx+x2,b+1]],'#00000022',.8);
+          stroke(ctx,[[cx-4,b-9.5],[cx-.5,b-2]],'#ffffff55',.9);
+          stroke(ctx,[[cx+4,b-9.5],[cx+.5,b-2]],'#00000033',.9);
+          stroke(ctx,[[cx,b-2],[cx,b+1]],'#00000033',.8);
+          ctx.fillStyle='#ffffff30';ctx.fillRect(cx-13,b-10,26,.8);
+          ctx.restore();
+          // neck
+          ctx.fillStyle=MID;ctx.fillRect(cx-3,b-14,6,5.5);
+          ctx.fillStyle=LT;ctx.fillRect(cx-3,b-14,1.6,5.5);
+          ctx.fillStyle=DK;ctx.fillRect(cx+1.2,b-14,1.8,5.5);
+          ctx.fillStyle='#00000022';ctx.fillRect(cx-3,b-14,6,1.5);
+          // head: cranium ellipse over a narrower jaw
+          const head=()=>{ctx.beginPath();ctx.ellipse(cx,hy,6,6.6,0,0,Math.PI*2);ctx.ellipse(cx,hy+3.2,4.6,4.4,0,0,Math.PI*2);};
+          ctx.fillStyle=MID;head();ctx.fill();
+          ctx.save();head();ctx.clip();
+          ctx.fillStyle=LT;ctx.beginPath();ctx.ellipse(cx-2.2,hy-1.5,5,6.2,0,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle=DK;ctx.beginPath();ctx.ellipse(cx+5.6,hy+1,3.4,7.5,0,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle='#00000014';ctx.beginPath();ctx.ellipse(cx+2.6,hy+4.6,3.2,2.6,.3,0,Math.PI*2);ctx.fill();   // cheek / jaw
+          ctx.fillStyle='#00000012';ctx.beginPath();ctx.ellipse(cx-3.6,hy+4,1.8,2,-.3,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle='#ffffff44';ctx.fillRect(cx-4,hy-2.4,8,1);                                                  // brow ridge
+          ctx.fillStyle='#00000018';ctx.fillRect(cx-4.2,hy-1.4,8.4,1.1);
+          for(const s of [-1,1]){ctx.fillStyle='#0000002a';ctx.beginPath();ctx.ellipse(cx+s*2.3,hy+.2,1.6,1,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#00000026';ctx.beginPath();ctx.ellipse(cx+s*2.3,hy+.5,.9,.5,0,0,Math.PI*2);ctx.fill();}
+          ctx.fillStyle=LT;ctx.beginPath();ctx.moveTo(cx-.3,hy-.2);ctx.lineTo(cx-1.4,hy+3.6);ctx.lineTo(cx+.3,hy+3.8);ctx.closePath();ctx.fill();   // nose wedge
+          ctx.fillStyle=DK;ctx.beginPath();ctx.moveTo(cx-.3,hy-.2);ctx.lineTo(cx+.3,hy+3.8);ctx.lineTo(cx+1.7,hy+3.4);ctx.closePath();ctx.fill();
+          ctx.fillStyle='#00000022';ctx.fillRect(cx-1.2,hy+3.8,3,.7);
+          stroke(ctx,[[cx-1.8,hy+5.7],[cx,hy+6],[cx+1.8,hy+5.7]],'#00000055',.7);                                 // mouth
+          stroke(ctx,[[cx-1.2,hy+6.9],[cx+1.2,hy+6.9]],'#ffffff40',.6);
+          ctx.fillStyle='#ffffffb0';ctx.beginPath();ctx.ellipse(cx-2.4,hy-2.3,1.1,.6,0,0,Math.PI*2);ctx.fill();   // specular
+          ctx.restore();
+          // ears
+          for(const s of [-1,1]){ctx.fillStyle=s<0?LT:DK;ctx.beginPath();ctx.ellipse(cx+s*6,hy+1.6,1.1,1.9,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#00000030';ctx.beginPath();ctx.ellipse(cx+s*6.1,hy+1.8,.5,1.1,0,0,Math.PI*2);ctx.fill();}
+          // hair: a cap clipped above the hairline, so the forehead stays bare
+          const cap=(rx,ry,dy,line,col)=>{ctx.save();ctx.beginPath();ctx.rect(cx-10,hy-12,20,12+line);ctx.clip();ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(cx,hy+dy,rx,ry,0,0,Math.PI*2);ctx.fill();ctx.restore();};
+          if(look.wig){
+            cap(7.2,7.2,-.4,-3.6,LT);ctx.save();ctx.translate(4.2,0);cap(3.2,6.6,-1,-3.6,DK);ctx.restore();ctx.save();ctx.translate(-3,0);cap(2.6,3,-5,-3.6,'#ffffff40');ctx.restore();
+            for(let x=cx-5;x<cx+6;x+=2.2)stroke(ctx,[[x,hy-7.2],[x+.6,hy-3.8]],'#00000018',.6);
+            for(const s of [-1,1])for(let k=0;k<2;k++)ball(ctx,cx+s*(6.6+k*.3),hy+.4+k*2.7,1.7,k?MID:LT);
+          } else if(!look.bald){
+            cap(6.3,6.9,0,-3.2,HAIR);cap(3,2.6,-4,-3.2,shade(M,-.06));
+            stroke(ctx,[[cx-1.5,hy-6.7],[cx-1.2,hy-3.4]],'#00000030',.6);
+            for(const s of [-1,1]){ctx.fillStyle=HAIR;ctx.beginPath();ctx.ellipse(cx+s*5.7,hy-1.2,.9,2.2,0,0,Math.PI*2);ctx.fill();}
+          } else {
+            for(const s of [-1,1]){ctx.fillStyle=s<0?HAIR:shade(M,-.22);ctx.beginPath();ctx.ellipse(cx+s*5.6,hy-.6,1.3,2.6,0,0,Math.PI*2);ctx.fill();}
+            ctx.fillStyle='#ffffff90';ctx.beginPath();ctx.ellipse(cx-2,hy-4.8,1.7,.9,.3,0,Math.PI*2);ctx.fill();
+          }
+          if(look.beard){
+            ctx.fillStyle=MID;ctx.beginPath();ctx.moveTo(cx-5.6,hy+1.8);ctx.quadraticCurveTo(cx-6.4,hy+9,cx,hy+10.6);ctx.quadraticCurveTo(cx+6.4,hy+9,cx+5.6,hy+1.8);ctx.quadraticCurveTo(cx+4,hy+4.6,cx+2.2,hy+5);ctx.lineTo(cx-2.2,hy+5);ctx.quadraticCurveTo(cx-4,hy+4.6,cx-5.6,hy+1.8);ctx.closePath();ctx.fill();
+            for(let i=0;i<6;i++){const x=cx-4.5+i*1.8;stroke(ctx,[[x,hy+5.4],[x-.5,hy+7.6],[x+.3,hy+9.4]],i<3?'#ffffff55':'#00000030',.6);}
+            stroke(ctx,[[cx-1.6,hy+5.6],[cx,hy+5.9],[cx+1.6,hy+5.6]],'#00000055',.7);
+          }
+          if(look.moustache){ctx.strokeStyle=look.beard?'#00000040':DK;ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(cx-2.8,hy+5.7);ctx.quadraticCurveTo(cx-1.2,hy+3.9,cx,hy+4.9);ctx.quadraticCurveTo(cx+1.2,hy+3.9,cx+2.8,hy+5.7);ctx.stroke();}
         },
       },
       // A museum plaque on a short brass post: a section letter and a short title.
@@ -19418,6 +19814,84 @@
       },
       // Shannon's cabinets: `prop.game` is 'dash' (Briefcase Dash, burgundy) or
       // 'stack' (Paper Stack, green). Same chassis, different art and attract loop.
+      // A wall-hung LED video wall on the back wall: a retro green CRT globe that
+      // turns with `t`, blinking beacons, scanlines and a caption strip.
+      megascreen: {
+        w:5,h:1,solid:true,noShadow:true,
+        draw(ctx,ox,oy,prop,t) {
+          face(ctx,ox,oy,-.5,WALL_V,0,()=>{
+            roundRect(ctx,3,-134,154,126,1.5,'#15171a');
+            ctx.fillStyle='#2a2d31';ctx.fillRect(4,-133,152,1);
+            ctx.fillStyle='#020a04';ctx.fillRect(5,-132,150,122);
+            const cx=80,cy=-82,r=44,G='#00ff41',rot=t*.25;
+            // dim lat / long wireframe
+            ctx.strokeStyle='#0a3f19';ctx.lineWidth=.6;
+            for(const lat of [-60,-30,0,30,60]){const a=lat*Math.PI/180,rx=r*Math.cos(a);ctx.beginPath();ctx.ellipse(cx,cy-r*Math.sin(a),rx,rx*.12,0,0,Math.PI*2);ctx.stroke();}
+            for(let k=0;k<6;k++){const rx=Math.abs(r*Math.sin(k*Math.PI/6+rot));ctx.beginPath();ctx.ellipse(cx,cy,Math.max(.3,rx),r,0,0,Math.PI*2);ctx.stroke();}
+            ctx.strokeStyle='#0f6a2a';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.stroke();
+            // continents: dots turn about the vertical axis; back-facing ones hide
+            for(let i=0;i<GLOBE_DOTS.length;i++){
+              const [lat,lon]=GLOBE_DOTS[i],cl=Math.cos(lat),z=cl*Math.cos(lon+rot);
+              if(z<=0)continue;
+              const x=cx+r*cl*Math.sin(lon+rot),y=cy-r*Math.sin(lat);
+              ctx.fillStyle=`rgba(0,255,65,${(.35+.65*z).toFixed(2)})`;ctx.fillRect(x-.8,y-.8,1.6,1.6);
+              if(i%37===0&&Math.sin(t*3+i)>.1){ctx.fillStyle='#b8ffcc';ctx.fillRect(x-1.2,y-1.2,2.4,2.4);glow(ctx,x,y,5,'0,255,65',.35);}
+            }
+            ctx.fillStyle='rgba(0,0,0,.28)';for(let y=-131;y<-10;y+=3)ctx.fillRect(5,y,150,1);   // scanlines
+            // caption strip
+            ctx.fillStyle='#031207';ctx.fillRect(5,-30,150,20);
+            ctx.fillStyle='#0f6a2a';ctx.fillRect(5,-30.5,150,.8);
+            ctx.fillStyle=G;ctx.textAlign='center';ctx.font='bold 5px "Courier New", Courier, monospace';
+            ctx.fillText('WHERE IN THE WORLD ARE THE LEGALQUANTS?',80,-21.5);
+            ctx.font='4px "Courier New", Courier, monospace';
+            const line2='LQGPS · DISCOVERY TERMINAL · PRESS D';
+            ctx.fillText(line2,80,-14);
+            if(Math.floor(t*2)%2){const half=(ctx.measureText(line2)?.width??line2.length*2.4)/2;ctx.fillRect(80+half+1.5,-17.5,2.6,4);}
+            ctx.textAlign='left';
+          });
+        },
+      },
+      // A blue table-tennis table: white lines, a net on two posts, two paddles.
+      pingpong: {
+        w:2,h:1,solid:true,
+        draw(ctx,ox,oy) {
+          for(const u of [-.3,1.18]){for(const v of [-.2,.1])box(ctx,ox,oy,u,v,.1,.1,26,'#3a3d42');box(ctx,ox,oy,u,-.1,.1,.2,2,'#3a3d42',14);}
+          box(ctx,ox,oy,-.42,-.3,1.84,.6,3,'#1d4f8a',26);
+          surface(ctx,ox,oy,-.42,-.3,29,()=>{
+            const w=1.84*32,h=.6*32;
+            ctx.strokeStyle='#f2f4f6';ctx.lineWidth=1;ctx.strokeRect(1,1,w-2,h-2);
+            stroke(ctx,[[1,h/2],[w-1,h/2]],'#f2f4f6',.6);
+          });
+          surface(ctx,ox,oy,-.12,-.08,29.3,()=>{ctx.fillStyle='#b3362f';ctx.beginPath();ctx.ellipse(4,4,4.2,4.8,.3,0,Math.PI*2);ctx.fill();roundRect(ctx,6.5,7.5,2.4,6,.8,'#c69b64');});
+          const b=p(ox,oy,.28,.2);ball(ctx,b.x,b.y-30.5,1.4,'#f4f1e6');
+          for(const v of [-.37,.31])box(ctx,ox,oy,.47,v,.06,.06,8,'#3a3d42',29);
+          faceU(ctx,ox,oy,.52,.31,29,()=>{
+            ctx.fillStyle='rgba(235,238,240,.5)';ctx.fillRect(0,-6.5,21.8,6.5);
+            for(let x=1;x<21.8;x+=1.6)stroke(ctx,[[x,-6.5],[x,0]],'rgba(30,40,60,.45)',.4);
+            for(let y=-1.3;y>-6.5;y-=1.3)stroke(ctx,[[0,y],[21.8,y]],'rgba(30,40,60,.45)',.4);
+            ctx.fillStyle='#f6f7f8';ctx.fillRect(0,-7.2,21.8,1.2);
+          });
+          surface(ctx,ox,oy,1.02,.1,29.3,()=>{ctx.fillStyle='#24262b';ctx.beginPath();ctx.ellipse(4,4,4.2,4.8,-.4,0,Math.PI*2);ctx.fill();roundRect(ctx,-.5,6.8,2.4,6,.8,'#c69b64');});
+        },
+      },
+      // A squashy beanbag chair; `prop.color` overrides the plum default.
+      beanbag: {
+        w:1,h:1,solid:true,
+        draw(ctx,ox,oy,prop) {
+          const C=prop?.color||'#7a4b6e', c=p(ox,oy,0,0);
+          const rgba=(amt,a)=>shade(C,amt).replace('rgb(','rgba(').replace(')',`,${a})`);
+          const blob=(x,y,rx,ry,col)=>{ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();};
+          blob(c.x,c.y+1,16,8.5,shade(C,-.28));              // squashed base
+          blob(c.x-6,c.y-5,9.5,7,shade(C,-.08));              // left lobe
+          blob(c.x+6,c.y-6,9.5,7.5,shade(C,-.14));            // right lobe
+          blob(c.x,c.y-6,13.5,9,C);                           // body
+          blob(c.x-3,c.y-11,8.5,4.2,shade(C,.1));             // sat-in top
+          blob(c.x-2,c.y-10,5,2.4,shade(C,-.05));             // the dent
+          for(const [x1,y1] of [[-13,-2],[-9,3],[9,3],[13,-3],[0,3]])stroke(ctx,[[c.x+x1,c.y+y1],[c.x-2,c.y-10]],rgba(-.22,.5),.7);
+          stroke(ctx,[[c.x-11,c.y+2],[c.x-6,c.y+4],[c.x+2,c.y+4.5]],rgba(-.3,.45),.8);
+          blob(c.x-7,c.y-9,3,1.5,rgba(.24,.65));              // highlight
+        },
+      },
       arcade: {
         w: 1, h: 1, solid: true,
         draw(ctx, ox, oy, prop, t) {
@@ -19509,6 +19983,14 @@
     const HW = 32, HH = 16;
     const P = (ox, oy, u, v, z = 0) => ({ x: ox + (u - v) * HW, y: oy + (u + v) * HH - z });
 
+    // Human scale. A player figure stands 80 px tall, so every street door is
+    // DOOR_H px high and a storey about STOREY px; footprints never change, only
+    // the facades grow. LQ_GREEN is LegalQuants' terminal green.
+    const DOOR_H = 95;
+    const STOREY = 120;
+    const LQ_GREEN = '#00ff41';
+    const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };
+
     // Front plane: x runs along the street (32 px per tile), y is height (negative up).
     function front(ctx, ox, oy, u, v, fn) {
       const at = P(ox, oy, u, v);
@@ -19567,6 +20049,80 @@
       for (let y = yTop, row = 0; y < yTop + h; y += course, row++) for (let bx = x + (row % 2 ? course : 0); bx < x + w; bx += course * 2) ctx.fillRect(bx, y, 0.7, course);
     }
 
+    // A leaded casement on the current plane: glass under a diamond lattice in an
+    // oak frame, a mullion, a transom on tall lights and an optional stone sill.
+    function leaded(ctx, x, y, w, h, lit, { frame = '#3b2a1d', sill = null, arch = false } = {}) {
+      const top = arch ? y + w / 2 : y;
+      ctx.fillStyle = frame;
+      if (arch) { ctx.beginPath(); ctx.moveTo(x - 1.6, y + h); ctx.lineTo(x - 1.6, top); ctx.arc(x + w / 2, top, w / 2 + 1.6, Math.PI, 0); ctx.lineTo(x + w + 1.6, y + h + 1.6); ctx.lineTo(x - 1.6, y + h + 1.6); ctx.closePath(); ctx.fill(); }
+      else ctx.fillRect(x - 1.6, y - 1.6, w + 3.2, h + 3.2);
+      ctx.save();
+      ctx.beginPath();
+      if (arch) { ctx.moveTo(x, y + h); ctx.lineTo(x, top); ctx.arc(x + w / 2, top, w / 2, Math.PI, 0); ctx.lineTo(x + w, y + h); ctx.closePath(); }
+      else ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.fillStyle = lit ? WARM[(x | 0) % WARM.length] : '#1c2733';
+      ctx.fillRect(x, y, w, h);
+      if (!lit) { ctx.fillStyle = 'rgba(190,215,235,0.16)'; ctx.fillRect(x, y, w * 0.45, h * 0.5); }
+      ctx.strokeStyle = lit ? 'rgba(70,45,20,0.4)' : 'rgba(0,0,0,0.5)'; ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      for (let d = -h; d < w + h; d += 5) { ctx.moveTo(x + d, y); ctx.lineTo(x + d + h, y + h); ctx.moveTo(x + d, y); ctx.lineTo(x + d - h, y + h); }
+      ctx.stroke();
+      ctx.fillStyle = frame; ctx.fillRect(x + w / 2 - 0.8, top, 1.6, y + h - top);
+      if (h > 40) ctx.fillRect(x, y + h * 0.32, w, 1.4);
+      ctx.restore();
+      if (sill) { ctx.fillStyle = sill; ctx.fillRect(x - 2.6, y + h, w + 5.2, 2.2); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(x - 2.6, y + h + 2.2, w + 5.2, 0.8); }
+    }
+
+    // One storey of Tudor framing: plaster infill, oak posts at `posts`, head and
+    // sill beams and short curved braces in the top corners of every bay.
+    function timberFrame(ctx, x0, yTop, w, h, posts, { fill = '#e4d9bf', oak = '#3b2a1d' } = {}) {
+      ctx.fillStyle = vgrad(ctx, yTop, yTop + h, [[0, shade(fill, 0.03)], [1, shade(fill, -0.07)]]);
+      ctx.fillRect(x0, yTop, w, h);
+      ctx.fillStyle = 'rgba(120,95,60,0.09)';
+      for (let i = 0; i < (w * h) / 40; i++) { const n = hash(i + 1, 3, 11); ctx.fillRect(x0 + (n % Math.max(1, w | 0)), yTop + ((n >> 9) % Math.max(1, h | 0)), 1.6, 1); }
+      ctx.strokeStyle = oak; ctx.lineWidth = 2;
+      for (let i = 0; i + 1 < posts.length; i++) {
+        const a = posts[i] + 1.6, b = posts[i + 1] - 1.6, reach = Math.min(12, (b - a) * 0.3);
+        ctx.beginPath(); ctx.moveTo(a, yTop + 18); ctx.quadraticCurveTo(a + reach * 0.3, yTop + 6, a + reach, yTop + 3);
+        ctx.moveTo(b, yTop + 18); ctx.quadraticCurveTo(b - reach * 0.3, yTop + 6, b - reach, yTop + 3); ctx.stroke();
+      }
+      ctx.fillStyle = oak;
+      for (const px of posts) ctx.fillRect(px - 1.6, yTop, 3.2, h);
+      ctx.fillRect(x0, yTop, w, 3); ctx.fillRect(x0, yTop + h - 3, w, 3);
+      ctx.fillStyle = 'rgba(255,230,190,0.12)'; ctx.fillRect(x0, yTop, w, 0.8);
+      for (const px of posts) ctx.fillRect(px - 1.6, yTop, 0.7, h);
+    }
+
+    // A slate-covered roof plane. `pts` is the screen polygon, `origin` a point on
+    // its eaves, `a` the screen vector along the eaves (per px) and `b` the unit
+    // vector up the slope. Courses are 5 px apart along the slope, each row
+    // staggered half a slate, with lighter grout lines and a few odd-toned slates.
+    function slates(ctx, pts, origin, a, b, span, color) {
+      ctx.save();
+      ctx.beginPath(); pts.forEach((pt, i) => (i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y))); ctx.closePath(); ctx.clip();
+      ctx.fillStyle = color; ctx.fill();
+      ctx.transform(a.x, a.y, -b.x, -b.y, origin.x, origin.y);
+      for (let t = 0, row = 0; t < span + 5; t += 5, row++) {
+        const off = (row % 2) * 4.5;
+        for (let s = -340 + off; s < 340; s += 9) {
+          const n = hash(row + 1, (s + 340) | 0, 5) % 9;
+          if (n < 2) { ctx.fillStyle = n ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)'; ctx.fillRect(s, -t - 5, 9, 5); }
+          ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(s, -t - 5, 0.6, 5);
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(-340, -t - 0.8, 680, 0.8);
+      }
+      ctx.restore();
+    }
+
+    // Lead flashing along a valley or an abutment, as a screen-space line.
+    function flashing(ctx, from, to, width = 2.4) {
+      ctx.strokeStyle = '#7f858e'; ctx.lineWidth = width; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = width * 0.3;
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+    }
+
     // ---------------------------------------------------------------------------
     // Sprite cache
     // ---------------------------------------------------------------------------
@@ -19593,7 +20149,8 @@
     // ---------------------------------------------------------------------------
     // The law office: a tall glass tower that tapers to a rounded, glowing crown.
     // ---------------------------------------------------------------------------
-    const TOWER = { w: 6, depth: 2.4, height: 430 };
+    const TOWER = { w: 6, depth: 2.4, height: 560 };
+    const LOBBY = STOREY; // the two-storey glass lobby at the tower's foot
     const towerInset = (h, span) => {
       const H = TOWER.height, k = h / H;
       let inset = 0.12 * span * Math.pow(k, 2.3);
@@ -19616,11 +20173,15 @@
         ctx.fillStyle = vgrad(ctx, -H, 0, [[0, '#9fb9cc'], [0.3, '#5c7f9c'], [1, '#1d3247']]);
         ctx.fillRect(0, -H, D, H);
         ctx.fillStyle = 'rgba(10,22,36,0.28)';
-        for (let y = -H; y < -46; y += 6.4) ctx.fillRect(0, y, D, 0.9);
+        for (let y = -H; y < -LOBBY; y += 6.4) ctx.fillRect(0, y, D, 0.9);
         ctx.fillStyle = 'rgba(255,255,255,0.1)';
-        for (let x = 0; x < D; x += 8) ctx.fillRect(x, -H, 0.7, H - 46);
-        for (let r = 0; r < 58; r++) for (let c = 0; c < D / 8; c++) if (hash(c, r, 21) % 11 === 0) { ctx.fillStyle = WARM[(r + c) % 3]; ctx.globalAlpha = 0.6; ctx.fillRect(c * 8 + 1, -52 - r * 6.4 - 5, 6, 4.6); ctx.globalAlpha = 1; }
-        ctx.fillStyle = '#16212c'; ctx.fillRect(0, -46, D, 46);
+        for (let x = 0; x < D; x += 8) ctx.fillRect(x, -H, 0.7, H - LOBBY);
+        const rows = Math.floor((H - LOBBY - 82) / 6.4);
+        for (let r = 0; r < rows; r++) for (let c = 0; c < D / 8; c++) if (hash(c, r, 21) % 11 === 0) { ctx.fillStyle = WARM[(r + c) % 3]; ctx.globalAlpha = 0.6; ctx.fillRect(c * 8 + 1, -LOBBY - 11 - r * 6.4, 6, 4.6); ctx.globalAlpha = 1; }
+        // Lobby flank: dark glass behind slim mullions.
+        ctx.fillStyle = vgrad(ctx, -LOBBY, 0, [[0, '#1b2834'], [1, '#0f161d']]); ctx.fillRect(0, -LOBBY, D, LOBBY);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)'; for (let x = 0; x < D; x += 16) ctx.fillRect(x, -LOBBY, 1, LOBBY);
+        ctx.fillStyle = '#8a6d24'; ctx.fillRect(0, -LOBBY - 10, D, 10);
         ctx.restore();
       });
       // Rounded corner: a bright sliver between the two planes, widening with the taper.
@@ -19641,32 +20202,42 @@
         ctx.fillStyle = sheen; ctx.fillRect(0, -H, W, H);
         // Floor plates and the vertical fins of the curtain wall.
         ctx.fillStyle = 'rgba(14,30,48,0.26)';
-        for (let y = -H; y < -46; y += 6.4) ctx.fillRect(0, y, W, 0.9);
+        for (let y = -H; y < -LOBBY; y += 6.4) ctx.fillRect(0, y, W, 0.9);
         ctx.fillStyle = 'rgba(255,255,255,0.2)';
-        for (let x = 0; x <= W; x += 8) ctx.fillRect(x, -H, 0.8, H - 46);
-        for (let r = 0; r < 58; r++) for (let c = 0; c < 24; c++) if (hash(c, r, 7) % 9 === 0) { ctx.fillStyle = WARM[(r * 3 + c) % 3]; ctx.fillRect(c * 8 + 1.2, -52 - r * 6.4 - 5, 5.8, 4.6); }
+        for (let x = 0; x <= W; x += 8) ctx.fillRect(x, -H, 0.8, H - LOBBY);
+        const rows = Math.floor((H - LOBBY - 82) / 6.4);
+        for (let r = 0; r < rows; r++) for (let c = 0; c < 24; c++) if (hash(c, r, 7) % 9 === 0) { ctx.fillStyle = WARM[(r * 3 + c) % 3]; ctx.fillRect(c * 8 + 1.2, -LOBBY - 11 - r * 6.4, 5.8, 4.6); }
         // The crown: a perforated screen wrapping the top floors.
         ctx.fillStyle = 'rgba(236,246,250,0.42)'; ctx.fillRect(0, -H, W, 70);
         ctx.fillStyle = 'rgba(30,60,84,0.22)';
         for (let y = -H; y < -H + 70; y += 3.2) ctx.fillRect(0, y, W, 0.6);
-        // Lobby: two tall storeys of clear glass with warm light and a brass band.
-        ctx.fillStyle = vgrad(ctx, -46, 0, [[0, '#f3d79a'], [0.5, '#d9a65a'], [1, '#7a5630']]);
-        ctx.fillRect(0, -46, W, 46);
+        // Lobby: two storeys of clear glass with warm light under a brass band.
+        ctx.fillStyle = vgrad(ctx, -LOBBY, 0, [[0, '#f3d79a'], [0.5, '#d9a65a'], [1, '#7a5630']]);
+        ctx.fillRect(0, -LOBBY, W, LOBBY);
+        // Reception desk, people and planters glimpsed through the glass.
+        ctx.fillStyle = 'rgba(70,40,20,0.55)'; ctx.fillRect(10, -34, 40, 20); ctx.fillRect(W - 60, -34, 44, 20);
+        ctx.fillStyle = 'rgba(40,25,12,0.6)';
+        for (const px of [22, 38, W - 48, W - 24]) { ctx.beginPath(); ctx.arc(px, -66, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(px - 5.5, -62, 11, 28); }
+        ctx.fillStyle = 'rgba(60,110,70,0.6)'; for (const px of [6, W - 14]) { ctx.beginPath(); ctx.arc(px + 4, -30, 7, Math.PI, 0); ctx.fill(); ctx.fillRect(px, -30, 8, 30); }
         ctx.fillStyle = 'rgba(20,30,40,0.5)';
-        for (let x = 0; x <= W; x += 16) ctx.fillRect(x, -46, 1.6, 46);
-        ctx.fillStyle = '#b8912f'; ctx.fillRect(0, -52, W, 7);
-        ctx.fillStyle = '#f7ecd0'; ctx.fillRect(0, -52, W, 0.8);
-        ctx.fillStyle = '#1f2a36'; ctx.font = 'bold 5.4px Georgia'; ctx.textAlign = 'center';
-        ctx.fillText('HARDSELL  &  FIRESTONE', W / 2, -46.6);
-        // Revolving-door bay in front of the entrance tile.
-        ctx.fillStyle = '#10161c'; ctx.fillRect(2 * HW + 4, -40, HW - 8, 40);
-        ctx.fillStyle = vgrad(ctx, -40, 0, [[0, 'rgba(255,225,160,0.55)'], [1, 'rgba(255,225,160,0.12)']]);
-        ctx.fillRect(2 * HW + 6, -38, HW - 12, 38);
-        ctx.fillStyle = '#b8912f'; ctx.fillRect(2 * HW + HW / 2 - 0.6, -38, 1.2, 38);
+        for (let x = 0; x <= W; x += 24) ctx.fillRect(x, -LOBBY, 1.6, LOBBY);
+        ctx.fillRect(0, -DOOR_H - 6, W, 1.2); // transom line at door-head height
+        ctx.fillStyle = '#b8912f'; ctx.fillRect(0, -LOBBY - 10, W, 10);
+        ctx.fillStyle = '#f7ecd0'; ctx.fillRect(0, -LOBBY - 10, W, 0.8);
+        ctx.fillStyle = '#1f2a36'; ctx.font = 'bold 7px Georgia'; ctx.textAlign = 'center';
+        ctx.fillText('HARDSELL  &  FIRESTONE', W / 2, -LOBBY - 2.4);
+        // Revolving-door bay in front of the entrance tile: a tall glass door in a dark frame.
+        const dx = 2 * HW + HW / 2;
+        ctx.fillStyle = '#10161c'; ctx.fillRect(dx - 24, -DOOR_H - 4, 48, DOOR_H + 4);
+        ctx.fillStyle = vgrad(ctx, -DOOR_H, 0, [[0, 'rgba(255,225,160,0.6)'], [1, 'rgba(255,225,160,0.14)']]);
+        ctx.fillRect(dx - 21, -DOOR_H, 42, DOOR_H);
+        ctx.fillStyle = '#b8912f'; ctx.fillRect(dx - 0.7, -DOOR_H, 1.4, DOOR_H); ctx.fillRect(dx - 21, -DOOR_H * 0.5, 42, 1.2);
+        for (const hx of [dx - 6, dx + 4.6]) ctx.fillRect(hx, -56, 1.4, 18);
         ctx.textAlign = 'start';
         ctx.restore();
         // Canopy over the door.
-        ctx.fillStyle = '#b8912f'; ctx.fillRect(2 * HW - 2, -44, HW + 4, 3);
+        ctx.fillStyle = '#b8912f'; ctx.fillRect(dx - 32, -DOOR_H - 12, 64, 4);
+        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(dx - 32, -DOOR_H - 8, 64, 2);
       });
     }
     function liveTower(ctx, ox, oy, t) {
@@ -19688,92 +20259,232 @@
     }
 
     // ---------------------------------------------------------------------------
-    // The apartments: an 1887 Boston Tudor block. Red brick over a brownstone
-    // base, bay-window stacks, steep slate gables, tall chimneys and a corner turret.
+    // The apartments: an 1887 Boston Tudor block. A brick ground floor over a
+    // brownstone plinth, two jettied half-timbered storeys with leaded casements,
+    // and a hipped slate roof carrying three cross gables, a dormer, two chimneys
+    // and the corner turret.
     // ---------------------------------------------------------------------------
-    const TUDOR = { w: 6, depth: 2.2, height: 250, wall: 168 };
+    const TUDOR = { w: 6, depth: 2.2, height: 440, wall: 310 };
     function paintTudor(ctx, ox, oy) {
       const { w, depth, wall: H } = TUDOR, W = w * HW, D = depth * HW;
-      const BRICK = '#8e3f31', STONE = '#8a6a55', SLATE = '#3b4250';
+      const BRICK = '#8e3f31', STONE = '#8a6a55', SLATE = '#3b4250', OAK = '#3b2a1d', PLASTER = '#e4d9bf';
+      const G = STOREY, F1 = G + 95, F2 = H; // floor lines: first jetty, second jetty, eaves
+      const pt = (u, v, z) => P(ox, oy, u, v, z);
+      const lit = (a, b) => hash(a | 0, b | 0, 8) % 100 < 45;
+
+      // --- Side wall: the same three storeys wrapping round the corner. ---
       side(ctx, ox, oy, w - 0.5, 0.5, () => {
-        brick(ctx, 0, -H, D, H, shade(BRICK, -0.12));
-        stone(ctx, 0, -30, D, 30, shade(STONE, -0.14), 7);
-        windows(ctx, 9, -H + 14, 3, 5, 9, 16, 12, 11, { seed: 33, lit: 0.35, frame: shade(STONE, -0.05), sill: shade(STONE, 0.08) });
-        ctx.fillStyle = shade(STONE, -0.1); ctx.fillRect(0, -H, D, 4);
+        brick(ctx, 0, -G, D, G, shade(BRICK, -0.12));
+        stone(ctx, 0, -36, D, 36, shade(STONE, -0.14), 7);
+        for (const x of [10, 40]) leaded(ctx, x, -100, 16, 64, lit(x, 1), { frame: shade(STONE, -0.08), sill: shade(STONE, -0.02) });
+        timberFrame(ctx, 0, -F1, D, F1 - G - 7, [1.6, D / 2, D - 1.6], { fill: shade(PLASTER, -0.1), oak: shade(OAK, -0.06) });
+        ctx.fillStyle = shade(OAK, -0.08); ctx.fillRect(0, -G - 7, D, 7);
+        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, -G, D, 5);
+        for (const x of [10, 44]) leaded(ctx, x, -F1 + 15, 15, 50, lit(x, 2), { frame: shade(OAK, -0.06), sill: shade(OAK, 0.1) });
+        timberFrame(ctx, 0, -F2, D, F2 - F1 - 7, [1.6, D / 2, D - 1.6], { fill: shade(PLASTER, -0.12), oak: shade(OAK, -0.08) });
+        ctx.fillStyle = shade(OAK, -0.1); ctx.fillRect(0, -F1 - 7, D, 7);
+        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, -F1, D, 5);
+        for (const x of [10, 44]) leaded(ctx, x, -F2 + 14, 15, 48, lit(x, 3), { frame: shade(OAK, -0.06), sill: shade(OAK, 0.1) });
+        ctx.fillStyle = vgrad(ctx, -F2, -F2 + 12, [[0, 'rgba(0,0,0,0.45)'], [1, 'rgba(0,0,0,0)']]); ctx.fillRect(0, -F2, D, 12);
       });
-      // Side roof slope.
-      poly(ctx, [P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, w - 1.3, 0.5 - depth, H + 44), P(ox, oy, w - 1.3, 0.2, H + 44)], shade(SLATE, -0.12));
-      // Main roof behind the gables.
-      poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 1.3, 0.2, H + 44), P(ox, oy, 0.1, 0.2, H + 44)], SLATE);
+
+      // --- Street front. ---
+      const dx = 2 * HW + HW / 2, r = 21, sideH = DOOR_H - r; // a 42 px arched opening, DOOR_H to its crown
       front(ctx, ox, oy, -0.5, 0.5, () => {
-        // Slate courses on the main slope (drawn on the front plane for texture).
-        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-        for (let y = -H - 40; y < -H; y += 4) ctx.fillRect(14, y, W - 40, 0.6);
-        brick(ctx, 0, -H, W, H, BRICK);
-        stone(ctx, 0, -32, W, 32, STONE, 8);
-        // Brownstone string courses and quoins.
-        for (const y of [-H, -H + 58, -H + 112]) { ctx.fillStyle = shade(STONE, 0.06); ctx.fillRect(0, y, W, 3.4); ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, y + 3.4, W, 0.8); }
-        for (let y = -H + 6; y < -34; y += 10) { ctx.fillStyle = shade(STONE, 0.02); ctx.fillRect(0, y, 5, 6); ctx.fillRect(W - 5, y + 5, 5, 6); }
-        windows(ctx, 12, -H + 12, 2, 5, 9, 17, 9, 10, { seed: 5, lit: 0.45, frame: shade(STONE, 0.04), sill: shade(STONE, 0.12) });
-        windows(ctx, W - 40, -H + 12, 2, 5, 9, 17, 9, 10, { seed: 9, lit: 0.45, frame: shade(STONE, 0.04), sill: shade(STONE, 0.12) });
-        windows(ctx, W / 2 - 13.5, -H + 12, 2, 5, 9, 17, 9, 10, { seed: 14, lit: 0.5, frame: shade(STONE, 0.04), sill: shade(STONE, 0.12) });
-        // Two projecting bay stacks with copper spandrels.
-        for (const bx of [50, W - 74]) {
-          ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(bx + 24, -H + 20, 3, H - 52);
-          ctx.fillStyle = vgrad(ctx, -H + 20, -32, [[0, shade(STONE, 0.1)], [1, shade(STONE, -0.04)]]); ctx.fillRect(bx, -H + 20, 24, H - 52);
-          for (let r = 0; r < 4; r++) {
-            const y = -H + 26 + r * 27;
-            windows(ctx, bx + 2.5, y, 3, 1, 5, 16, 2, 0, { seed: 40 + r + bx, lit: 0.55 });
-            ctx.fillStyle = '#4f8a78'; ctx.fillRect(bx, y + 18, 24, 6); ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(bx, y + 18, 24, 1);
-          }
-          // Conical copper cap over each bay.
-          ctx.fillStyle = '#4f8a78'; ctx.beginPath(); ctx.moveTo(bx - 2, -H + 20); ctx.lineTo(bx + 26, -H + 20); ctx.lineTo(bx + 12, -H + 2); ctx.closePath(); ctx.fill();
+        // Ground floor: brick over a brownstone plinth that rises to the sills, with quoins.
+        brick(ctx, 0, -G, W, G, BRICK);
+        stone(ctx, 0, -36, W, 36, STONE, 9);
+        ctx.fillStyle = shade(STONE, 0.08); ctx.fillRect(0, -36, W, 2.4);
+        for (let y = -G + 6; y < -40; y += 12) { ctx.fillStyle = shade(STONE, 0.02); ctx.fillRect(0, y, 6, 7); ctx.fillRect(W - 6, y + 6, 6, 7); }
+        const ground = [6, 28, 118, 142, 166];
+        ctx.fillStyle = shade(STONE, 0.06); for (const x of ground) ctx.fillRect(x - 3.5, -105.5, 23, 3.8);
+        for (const x of ground) leaded(ctx, x, -100, 16, 65, lit(x, 4), { frame: shade(STONE, 0.02), sill: shade(STONE, 0.12) });
+        // Arched brownstone entrance in front of the door tile: voussoirs, a keystone,
+        // a leaded fanlight over the transom and two panelled oak leaves.
+        ctx.fillStyle = shade(STONE, 0.1);
+        ctx.beginPath(); ctx.moveTo(dx - r - 7, 0); ctx.lineTo(dx - r - 7, -sideH); ctx.arc(dx, -sideH, r + 7, Math.PI, 0); ctx.lineTo(dx + r + 7, 0); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 0.7; ctx.beginPath();
+        for (let a = 0; a <= 8; a++) { const th = Math.PI + (a / 8) * Math.PI; ctx.moveTo(dx + Math.cos(th) * r, -sideH + Math.sin(th) * r); ctx.lineTo(dx + Math.cos(th) * (r + 7), -sideH + Math.sin(th) * (r + 7)); }
+        ctx.stroke();
+        ctx.fillStyle = shade(STONE, 0.18); ctx.fillRect(dx - 3, -sideH - r - 9, 6, 6.5);
+        ctx.fillStyle = '#2b1810'; ctx.beginPath(); ctx.moveTo(dx - r, 0); ctx.lineTo(dx - r, -sideH); ctx.arc(dx, -sideH, r, Math.PI, 0); ctx.lineTo(dx + r, 0); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,214,140,0.6)'; ctx.beginPath(); ctx.arc(dx, -sideH, r - 3, Math.PI, 0); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(40,20,10,0.6)'; ctx.lineWidth = 0.8; ctx.beginPath();
+        for (let a = 1; a < 6; a++) { const th = Math.PI + (a / 6) * Math.PI; ctx.moveTo(dx, -sideH); ctx.lineTo(dx + Math.cos(th) * (r - 3), -sideH + Math.sin(th) * (r - 3)); }
+        ctx.moveTo(dx + (r - 3) * 0.55, -sideH); ctx.arc(dx, -sideH, (r - 3) * 0.55, 0, Math.PI, true); ctx.stroke();
+        ctx.fillStyle = '#5a2f1c'; ctx.fillRect(dx - r, -sideH - 1.6, r * 2, 3.2);
+        for (const lx of [dx - r + 2, dx + 1]) {
+          ctx.fillStyle = vgrad(ctx, -sideH + 2, 0, [[0, '#6a3a22'], [1, '#4a2616']]); ctx.fillRect(lx, -sideH + 2, r - 3, sideH - 2);
+          ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(lx + 3, -sideH + 7, r - 9, 24); ctx.fillRect(lx + 3, -36, r - 9, 28);
+          ctx.fillStyle = 'rgba(255,220,180,0.1)'; ctx.fillRect(lx + 3, -sideH + 7, r - 9, 1); ctx.fillRect(lx + 3, -36, r - 9, 1);
         }
-        // Steep stone-coped gables with a lancet window each.
-        for (const gx of [8, W / 2 - 22, W - 52]) {
-          const gw = 44, gh = 62;
-          ctx.fillStyle = BRICK; ctx.beginPath(); ctx.moveTo(gx, -H); ctx.lineTo(gx + gw, -H); ctx.lineTo(gx + gw / 2, -H - gh); ctx.closePath(); ctx.fill();
-          ctx.save(); ctx.clip(); ctx.fillStyle = 'rgba(30,14,10,0.2)'; for (let y = -H - gh; y < -H; y += 3) ctx.fillRect(gx, y, gw, 0.5); ctx.restore();
-          ctx.strokeStyle = shade(STONE, 0.1); ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(gx - 1, -H); ctx.lineTo(gx + gw / 2, -H - gh); ctx.lineTo(gx + gw + 1, -H); ctx.stroke();
-          windows(ctx, gx + gw / 2 - 4, -H - 34, 1, 1, 8, 20, 0, 0, { seed: gx, lit: 0.7, arch: true, frame: shade(STONE, 0.05) });
-          ctx.fillStyle = shade(STONE, 0.12); ctx.fillRect(gx + gw / 2 - 1.2, -H - gh - 9, 2.4, 10); // finial
+        ctx.fillStyle = '#d9b656'; ctx.fillRect(dx - 4.4, -44, 2, 3); ctx.fillRect(dx + 2.4, -44, 2, 3);
+        ctx.fillStyle = shade(STONE, 0.14); ctx.fillRect(dx - r - 9, -2.5, r * 2 + 18, 2.5);
+        // Carriage lamps on the arch surround.
+        for (const lx of [dx - r - 12, dx + r + 12]) {
+          ctx.fillStyle = 'rgba(255,200,110,0.16)'; ctx.beginPath(); ctx.arc(lx, -63, 12, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#1b1a1c'; ctx.fillRect(lx - 0.8, -78, 1.6, 10); ctx.fillRect(lx - 3.5, -79, 7, 1.6);
+          ctx.fillStyle = 'rgba(255,200,110,0.95)'; ctx.fillRect(lx - 3, -68, 6, 9);
+          ctx.fillStyle = '#1b1a1c'; ctx.fillRect(lx - 4, -69.5, 8, 1.6); ctx.fillRect(lx - 3.5, -59, 7, 1.6);
         }
-        // Chimney stacks.
-        for (const cx of [60, W - 84]) {
-          brick(ctx, cx, -H - 78, 11, 48, shade(BRICK, -0.06));
-          ctx.fillStyle = shade(STONE, 0.02); ctx.fillRect(cx - 1.5, -H - 80, 14, 3.5);
-          ctx.fillStyle = '#2a2320'; ctx.fillRect(cx + 1.5, -H - 85, 3, 5); ctx.fillRect(cx + 6.5, -H - 85, 3, 5);
-        }
-        // Arched brownstone entrance in front of the door tile.
-        const dx = 2 * HW + 3;
-        ctx.fillStyle = shade(STONE, 0.1); ctx.beginPath(); ctx.moveTo(dx - 3, 0); ctx.lineTo(dx - 3, -30); ctx.arc(dx + 13, -30, 16, Math.PI, 0); ctx.lineTo(dx + 29, 0); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#2b1810'; ctx.beginPath(); ctx.moveTo(dx + 1, 0); ctx.lineTo(dx + 1, -29); ctx.arc(dx + 13, -29, 12, Math.PI, 0); ctx.lineTo(dx + 25, 0); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = 'rgba(255,214,140,0.55)'; ctx.beginPath(); ctx.arc(dx + 13, -29, 9, Math.PI, 0); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#5a2f1c'; ctx.fillRect(dx + 3, -27, 9, 27); ctx.fillRect(dx + 14, -27, 9, 27);
-        ctx.fillStyle = '#d9b656'; ctx.fillRect(dx + 11, -14, 1.2, 2.4); ctx.fillRect(dx + 14.2, -14, 1.2, 2.4);
-        ctx.fillStyle = '#f3e9d2'; ctx.font = 'bold 4.6px Georgia'; ctx.textAlign = 'center';
-        ctx.fillText('THE TUDOR · 1887', dx + 13, -49);
-        ctx.textAlign = 'start';
-        // Wrought-iron area railing.
+        // First jetty: an oak bressummer on brackets, the storey above standing proud of the brick.
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, -G, W, 6);
+        ctx.fillStyle = OAK; for (let x = 4; x < W; x += 24) ctx.fillRect(x, -G, 4, 6);
+        timberFrame(ctx, -3, -F1, W + 6, F1 - G - 7, [-1.4, 36, 76, 116, 156, W + 1.4], { fill: PLASTER, oak: OAK });
+        ctx.fillStyle = shade(OAK, 0.04); ctx.fillRect(-3, -G - 7, W + 6, 7);
+        ctx.fillStyle = 'rgba(255,230,190,0.18)'; ctx.fillRect(-3, -G - 7, W + 6, 1);
+        ctx.fillStyle = '#d9b656'; ctx.font = 'bold 5.2px Georgia'; ctx.textAlign = 'center'; ctx.fillText('THE TUDOR · 1887', dx, -G - 1.8); ctx.textAlign = 'start';
+        for (const x of [9.3, 48, 88, 128, 166.7]) leaded(ctx, x, -F1 + 15, 16, 50, lit(x, 5), { frame: OAK, sill: shade(OAK, 0.12) });
+        ctx.fillStyle = '#4f8a78'; ctx.fillRect(83, -F1 + 8, 26, 5.5); ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(83, -F1 + 8, 26, 1); // copper hood over the centre light
+        // Second jetty.
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-3, -F1, W + 6, 6);
+        ctx.fillStyle = OAK; for (let x = 1; x < W + 3; x += 24) ctx.fillRect(x, -F1, 4, 6);
+        timberFrame(ctx, -6, -F2, W + 12, F2 - F1 - 7, [-4.4, 36, 76, 116, 156, W + 4.4], { fill: shade(PLASTER, 0.02), oak: OAK });
+        ctx.fillStyle = shade(OAK, 0.04); ctx.fillRect(-6, -F1 - 7, W + 12, 7);
+        ctx.fillStyle = 'rgba(255,230,190,0.18)'; ctx.fillRect(-6, -F1 - 7, W + 12, 1);
+        for (const x of [8, 48, 88, 128, 168]) leaded(ctx, x, -F2 + 14, 16, 48, lit(x, 6), { frame: OAK, sill: shade(OAK, 0.12) });
+        // The eaves overhang throws a shadow across the top storey.
+        ctx.fillStyle = vgrad(ctx, -F2, -F2 + 12, [[0, 'rgba(0,0,0,0.45)'], [1, 'rgba(0,0,0,0)']]); ctx.fillRect(-6, -F2, W + 12, 12);
+        // Wrought-iron area railing either side of the door.
         ctx.fillStyle = '#17181c';
-        for (let x = 4; x < W - 4; x += 3) { if (x > dx - 6 && x < dx + 32) continue; ctx.fillRect(x, -9, 0.7, 9); }
-        ctx.fillRect(4, -9, dx - 10, 0.9); ctx.fillRect(dx + 32, -9, W - dx - 36, 0.9);
+        for (let x = 4; x < W - 4; x += 3) { if (x > dx - 34 && x < dx + 34) continue; ctx.fillRect(x, -13, 0.7, 13); }
+        ctx.fillRect(4, -13, dx - 38, 0.9); ctx.fillRect(dx + 34, -13, W - dx - 38, 0.9);
+        for (let x = 4; x < W - 4; x += 15) { if (x > dx - 36 && x < dx + 36) continue; ctx.fillRect(x - 0.5, -15, 1.7, 15); }
       });
-      // Corner turret: a round brick drum under a conical slate cap.
-      const base = P(ox, oy, w - 0.5, 0.5, 0);
+
+      // --- Hipped slate roof. The eaves overhang the walls by `e` tiles; the ridge
+      // runs along the block at mid-depth, RISE above them. All four planes show
+      // from this camera: the lit front slope, the right hip, and the darker back
+      // slope and left hip beyond the ridge. ---
+      const e = 0.18, E = H + 6, RISE = 80;
+      const uL = -0.5 - e, uR = w - 0.5 + e, vF = 0.5 + e, vB = 0.5 - depth - e, hip = (vF - vB) / 2, vM = (vF + vB) / 2;
+      const slopeZ = (v) => E + (RISE * (vF - v)) / (2 * hip); // height of the front slope at depth v
+      const slopeV = (z) => vF - ((z - E) * 2 * hip) / RISE;  // depth where the front slope reaches z
+      const FL = pt(uL, vF, E), FR = pt(uR, vF, E), BL = pt(uL, vB, E), BR = pt(uR, vB, E);
+      const R0 = pt(uL + hip, vM, E + RISE), R1 = pt(uR - hip, vM, E + RISE);
+      const run = Math.hypot(hip * HW, hip * HH + RISE), runBack = Math.hypot(hip * HW, RISE - hip * HH);
+      slates(ctx, [BR, BL, R0, R1], BR, { x: -1, y: -0.5 }, unit(-hip * HW, hip * HH - RISE), runBack, shade(SLATE, -0.1));
+      slates(ctx, [BL, FL, R0], BL, { x: -1, y: 0.5 }, unit(hip * HW, hip * HH - RISE), runBack, shade(SLATE, -0.06));
+      slates(ctx, [FR, BR, R1], FR, { x: 1, y: -0.5 }, unit(-hip * HW, -hip * HH - RISE), run, shade(SLATE, -0.01));
+      slates(ctx, [FL, FR, R1, R0], FL, { x: 1, y: 0.5 }, unit(hip * HW, -hip * HH - RISE), run, shade(SLATE, 0.1));
+      // Fascia boards under the eaves, hip tiles up the corners, ridge tiles and iron finials.
+      poly(ctx, [pt(uL, vF, E - 4), pt(uR, vF, E - 4), FR, FL], shade(OAK, 0.02));
+      poly(ctx, [pt(uR, vF, E - 4), pt(uR, vB, E - 4), BR, FR], shade(OAK, -0.12));
+      ctx.lineCap = 'round';
+      for (const [a, b] of [[FL, R0], [BL, R0], [FR, R1], [BR, R1]]) {
+        ctx.strokeStyle = shade(SLATE, -0.22); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      ctx.strokeStyle = shade(SLATE, -0.28); ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(R0.x, R0.y - 0.5); ctx.lineTo(R1.x, R1.y - 0.5); ctx.stroke();
+      ctx.setLineDash([3.2, 2.2]); ctx.strokeStyle = shade(SLATE, 0.16); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(R0.x, R0.y - 1.4); ctx.lineTo(R1.x, R1.y - 1.4); ctx.stroke(); ctx.setLineDash([]);
+      ctx.lineCap = 'butt';
+      for (const f of [R0, R1]) {
+        ctx.fillStyle = '#1c1c22'; ctx.fillRect(f.x - 0.7, f.y - 13, 1.4, 13); ctx.fillRect(f.x - 3, f.y - 8.5, 6, 1);
+        ctx.beginPath(); ctx.arc(f.x, f.y - 13.5, 1.9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#d9b656'; ctx.beginPath(); ctx.arc(f.x, f.y - 13.5, 1, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Chimney stacks rising through the front slope, lead-flashed where they meet
+      // it, with stepped stone caps and two pots each.
+      const chimney = (x0, vc) => {
+        const cw = 12, cd = 0.28, u0 = x0 / HW - 0.5, u1 = u0 + cw / HW, vb = vc - cd;
+        const zTop = E + RISE + 26, zF = slopeZ(vc), zB = slopeZ(vb);
+        side(ctx, ox, oy, u1, vc, () => {
+          ctx.save(); ctx.beginPath(); ctx.moveTo(0, -zTop); ctx.lineTo(cd * HW, -zTop); ctx.lineTo(cd * HW, -zB); ctx.lineTo(0, -zF); ctx.closePath(); ctx.clip();
+          brick(ctx, 0, -zTop, cd * HW, zTop - zF, shade(BRICK, -0.3)); ctx.restore();
+          ctx.fillStyle = shade(STONE, -0.2); ctx.fillRect(-1.2, -zTop - 3, cd * HW + 2.4, 3); ctx.fillRect(-2.4, -zTop - 6.5, cd * HW + 4.8, 3.5);
+        });
+        flashing(ctx, pt(u1, vc, zF + 1.2), pt(u1, vb, zB + 1.2), 2.2);
+        front(ctx, ox, oy, u0, vc, () => {
+          brick(ctx, 0, -zTop, cw, zTop - zF, shade(BRICK, -0.08));
+          ctx.fillStyle = shade(STONE, 0.02); ctx.fillRect(-1.2, -zTop - 3, cw + 2.4, 3); ctx.fillRect(-2.4, -zTop - 6.5, cw + 4.8, 3.5);
+          ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-1.2, -zTop, cw + 2.4, 1); ctx.fillRect(-2.4, -zTop - 3, cw + 4.8, 0.8);
+          for (const px of [1.8, 6.8]) {
+            ctx.fillStyle = '#6a4434'; ctx.fillRect(px, -zTop - 14.5, 3.6, 8);
+            ctx.fillStyle = '#4a2e26'; ctx.fillRect(px - 0.5, -zTop - 15.5, 4.6, 1.8);
+            ctx.fillStyle = '#1a1412'; ctx.fillRect(px + 0.8, -zTop - 15.5, 2, 0.9);
+          }
+          ctx.fillStyle = '#7f858e'; ctx.fillRect(-0.8, -zF - 3.5, cw + 1.6, 3.5);
+          ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(-0.8, -zF - 3.5, cw + 1.6, 0.8);
+        });
+      };
+      chimney(30, -0.3); chimney(98, -0.3);
+
+      // A gabled projection whose face stands at depth `vFace`: two slate slopes
+      // run back to meet the main slope at the apex height, barge boards edge them
+      // in front and lead lines the valleys.
+      const gablet = (uMid, half, vFace, zEave, zApex, over) => {
+        const vA = vFace + over, vMeet = slopeV(zApex);
+        const A = pt(uMid, vA, zApex), M = pt(uMid, vMeet, zApex);
+        const L = pt(uMid - half - 3 / HW, vA, zEave), Rr = pt(uMid + half + 3 / HW, vA, zEave);
+        const along = unit(M.x - A.x, M.y - A.y);
+        slates(ctx, [A, M, L], L, along, unit(A.x - L.x, A.y - L.y), Math.hypot(A.x - L.x, A.y - L.y), shade(SLATE, -0.06));
+        slates(ctx, [A, M, Rr], Rr, along, unit(A.x - Rr.x, A.y - Rr.y), Math.hypot(A.x - Rr.x, A.y - Rr.y), shade(SLATE, 0.06));
+        flashing(ctx, L, M, 2.2); flashing(ctx, Rr, M, 2.2);
+        ctx.lineCap = 'round';
+        for (const b of [L, Rr]) {
+          ctx.strokeStyle = OAK; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,230,190,0.22)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(A.x - 0.6, A.y - 0.6); ctx.lineTo(b.x - 0.6, b.y - 0.6); ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
+        ctx.fillStyle = OAK; ctx.fillRect(A.x - 0.8, A.y - 8, 1.6, 14);
+        ctx.fillStyle = '#d9b656'; ctx.beginPath(); ctx.arc(A.x, A.y - 8.5, 1.6, 0, Math.PI * 2); ctx.fill();
+      };
+
+      // Three half-timbered cross gables with a lancet light each.
+      const gw = 44, gh = 58;
+      for (const gx of [8, W / 2 - 22, W - 52]) {
+        front(ctx, ox, oy, -0.5, 0.5, () => {
+          ctx.save(); ctx.beginPath(); ctx.moveTo(gx - 1, -H + 1); ctx.lineTo(gx + gw + 1, -H + 1); ctx.lineTo(gx + gw / 2, -H - gh); ctx.closePath(); ctx.clip();
+          ctx.fillStyle = vgrad(ctx, -H - gh, -H, [[0, shade(PLASTER, 0.04)], [1, shade(PLASTER, -0.06)]]); ctx.fillRect(gx - 1, -H - gh, gw + 2, gh + 1);
+          ctx.fillStyle = OAK;
+          for (const sx of [gx + 10, gx + gw / 2, gx + gw - 10]) ctx.fillRect(sx - 1.4, -H - gh, 2.8, gh);
+          ctx.fillRect(gx - 1, -H - 20, gw + 2, 2.6); ctx.fillRect(gx - 1, -H - 3, gw + 2, 4);
+          ctx.strokeStyle = OAK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(gx + 3, -H - 3); ctx.lineTo(gx + 10, -H - 20); ctx.moveTo(gx + gw - 3, -H - 3); ctx.lineTo(gx + gw - 10, -H - 20); ctx.stroke();
+          ctx.restore();
+          leaded(ctx, gx + gw / 2 - 5, -H - 46, 10, 26, lit(gx, 7), { frame: OAK, arch: true });
+        });
+        gablet((gx + gw / 2) / HW - 0.5, gw / 2 / HW, 0.5, E, H + gh, e);
+      }
+
+      // A small dormer on the front slope between the first two gables.
+      {
+        const dxl = 52, dw = 16, vD = 0.2, zb = slopeZ(vD), zE = zb + 15, zA = zE + 9;
+        const uM = (dxl + dw / 2) / HW - 0.5, uRr = (dxl + dw) / HW - 0.5;
+        poly(ctx, [pt(uRr, vD, zb), pt(uRr, vD, zE), pt(uRr, slopeV(zE), zE)], shade(PLASTER, -0.3));
+        front(ctx, ox, oy, -0.5, vD, () => {
+          ctx.fillStyle = shade(PLASTER, -0.04); ctx.fillRect(dxl, -zE, dw, zE - zb);
+          ctx.fillStyle = OAK; ctx.fillRect(dxl, -zE, 2, zE - zb); ctx.fillRect(dxl + dw - 2, -zE, 2, zE - zb);
+          leaded(ctx, dxl + 3.5, -zE + 3, 9, 9, true, { frame: OAK });
+          ctx.fillStyle = shade(PLASTER, 0.02); ctx.beginPath(); ctx.moveTo(dxl - 1, -zE); ctx.lineTo(dxl + dw + 1, -zE); ctx.lineTo(dxl + dw / 2, -zA); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = OAK; ctx.fillRect(dxl, -zE - 1.2, dw, 2);
+        });
+        gablet(uM, dw / 2 / HW, vD, zE, zA, 0.06);
+      }
+
+      // Corner turret: a round brick drum under a conical slate cap, its lights
+      // following the storeys.
+      const base = pt(w - 0.5, 0.5, 0), T = H + 30;
       const tg = ctx.createLinearGradient(base.x - 13, 0, base.x + 13, 0);
       tg.addColorStop(0, shade(BRICK, 0.06)); tg.addColorStop(0.55, shade(BRICK, -0.04)); tg.addColorStop(1, shade(BRICK, -0.24));
-      ctx.fillStyle = tg; ctx.fillRect(base.x - 13, base.y - H - 26, 26, H + 26);
+      ctx.fillStyle = tg; ctx.fillRect(base.x - 13, base.y - T, 26, T);
       ctx.beginPath(); ctx.ellipse(base.x, base.y, 13, 6.5, 0, 0, Math.PI); ctx.fill();
-      for (let r = 0; r < 5; r++) {
-        const y = base.y - H + 4 + r * 30;
-        ctx.fillStyle = hash(r, 2, 8) % 2 ? WARM[r % 3] : '#1c2733'; ctx.fillRect(base.x - 8, y, 5, 14); ctx.fillRect(base.x + 1, y + 1, 5, 14);
-        ctx.fillStyle = shade(STONE, 0.08); ctx.fillRect(base.x - 13, y + 17, 26, 2.4);
-      }
-      const cap = ctx.createLinearGradient(base.x - 16, 0, base.x + 16, 0);
-      cap.addColorStop(0, shade(SLATE, 0.12)); cap.addColorStop(1, shade(SLATE, -0.2));
-      ctx.fillStyle = cap; ctx.beginPath(); ctx.moveTo(base.x - 16, base.y - H - 26); ctx.lineTo(base.x + 16, base.y - H - 26); ctx.lineTo(base.x, base.y - H - 84); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#d9b656'; ctx.fillRect(base.x - 0.6, base.y - H - 96, 1.2, 13); ctx.beginPath(); ctx.arc(base.x, base.y - H - 97, 1.8, 0, Math.PI * 2); ctx.fill();
+      const sg = ctx.createLinearGradient(base.x - 13, 0, base.x + 13, 0);
+      sg.addColorStop(0, shade(STONE, 0.02)); sg.addColorStop(1, shade(STONE, -0.22));
+      ctx.fillStyle = sg; ctx.fillRect(base.x - 13, base.y - 36, 26, 36);
+      for (const [top, hgt] of [[100, 62], [F1 - 15, 50], [F2 - 14, 48]]) for (const cx of [base.x - 9, base.x + 1]) leaded(ctx, cx, base.y - top, 6, hgt, lit(top, cx), { frame: shade(STONE, -0.02) });
+      for (const y of [G, F1]) { ctx.fillStyle = shade(STONE, 0.08); ctx.fillRect(base.x - 14, base.y - y - 2, 28, 3); ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(base.x - 14, base.y - y + 1, 28, 1.2); }
+      ctx.fillStyle = shade(STONE, 0.1); ctx.fillRect(base.x - 15, base.y - T - 3, 30, 3);
+      const cap = ctx.createLinearGradient(base.x - 17, 0, base.x + 17, 0);
+      cap.addColorStop(0, shade(SLATE, 0.14)); cap.addColorStop(0.5, shade(SLATE, 0.02)); cap.addColorStop(1, shade(SLATE, -0.22));
+      const cone = () => { ctx.beginPath(); ctx.moveTo(base.x - 17, base.y - T - 3); ctx.lineTo(base.x + 17, base.y - T - 3); ctx.lineTo(base.x, base.y - T - 92); ctx.closePath(); };
+      ctx.fillStyle = cap; cone(); ctx.fill();
+      ctx.save(); cone(); ctx.clip();
+      ctx.fillStyle = 'rgba(255,255,255,0.14)'; for (let y = base.y - T - 8; y > base.y - T - 92; y -= 5) ctx.fillRect(base.x - 17, y, 34, 0.7);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; for (const k of [-0.5, -0.25, 0.25, 0.5]) { ctx.beginPath(); ctx.moveTo(base.x, base.y - T - 92); ctx.lineTo(base.x + k * 34, base.y - T - 3); ctx.lineTo(base.x + k * 34 + 0.8, base.y - T - 3); ctx.closePath(); ctx.fill(); }
+      ctx.restore();
+      ctx.fillStyle = '#1c1c22'; ctx.fillRect(base.x - 0.7, base.y - T - 106, 1.4, 15);
+      ctx.fillStyle = '#d9b656'; ctx.beginPath(); ctx.arc(base.x, base.y - T - 107, 2, 0, Math.PI * 2); ctx.fill();
     }
 
     // ---------------------------------------------------------------------------
@@ -19783,7 +20494,7 @@
     // steps climb from Juris Avenue to the bronze doors. The flags and Fraser's
     // seated statues are street props so they animate and can be read.
     // ---------------------------------------------------------------------------
-    const COURT = { w: 11, depth: 3, height: 230, wall: 120 };
+    const COURT = { w: 11, depth: 3, height: 480, wall: 320 };
     function column(ctx, x, yTop, h, r, color) {
       const g = ctx.createLinearGradient(x - r, 0, x + r, 0);
       g.addColorStop(0, shade(color, 0.08)); g.addColorStop(0.45, shade(color, 0.02)); g.addColorStop(1, shade(color, -0.2));
@@ -19806,14 +20517,14 @@
     // reach: .94 keeps them on the avenue's back row; the plaza runs them to 1.5.
     function paintCourt(ctx, ox, oy, { stepsTo = 0.94 } = {}) {
       const { w, depth, wall: H } = COURT, W = w * HW, D = depth * HW;
-      const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 36;
+      const MARBLE = '#e3dccb', TERRACE = 14, ATTIC = 60;
       const px0 = W / 2 - 80, pw = 160;
-      // East flank: a plain marble wall with pilasters, windows and the cornice.
+      // East flank: a plain marble wall with pilasters, two tiers of windows and the cornice.
       side(ctx, ox, oy, w - 0.5, 0.5, () => {
         stone(ctx, 0, -H, D, H, shade(MARBLE, -0.14), 9);
         stone(ctx, 0, -TERRACE - 22, D, TERRACE + 22, shade(MARBLE, -0.2), 6);
-        windows(ctx, 12, -H + 30, 3, 1, 10, 40, 18, 0, { seed: 4, lit: 0.45, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
-        for (const x of [6, 34, 62, 90]) column(ctx, x, -H + 16, H - 56, 2.2, shade(MARBLE, -0.12));
+        windows(ctx, 14, -H + 48, 3, 2, 10, 72, 18, 16, { seed: 4, lit: 0.45, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+        for (const x of [6, 34, 62, 90]) column(ctx, x, -H + 16, H - 56, 2.6, shade(MARBLE, -0.12));
         ctx.fillStyle = shade(MARBLE, -0.08); ctx.fillRect(0, -H - 2, D, 14);
         for (let x = 2; x < D; x += 5) { ctx.fillStyle = shade(MARBLE, -0.16); ctx.fillRect(x, -H + 8, 2, 3); }
         ctx.fillStyle = shade(MARBLE, -0.04); ctx.fillRect(0, -H - 8, D, 3);
@@ -19830,46 +20541,50 @@
         // Terrace base: a darker rusticated plinth the whole width.
         stone(ctx, 0, -TERRACE - 20, W, TERRACE + 20, shade(MARBLE, -0.1), 6);
         ctx.fillStyle = shade(MARBLE, 0.08); ctx.fillRect(0, -TERRACE - 22, W, 3);
-        // Wings: pilasters between tall windows, a frieze and a dentil cornice.
+        // Wings: pilasters between two tiers of tall windows, a frieze and a dentil cornice.
         for (const wx of [0, W - px0]) {
-          for (let i = 0; i < 2; i++) windows(ctx, wx + 20 + i * 36, -H + 32, 1, 1, 14, 46, 0, 0, { seed: wx + i, lit: 0.55, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
-          for (const px of [8, 44, 80]) column(ctx, wx + px, -H + 18, H - 60, 2.6, MARBLE);
-          windows(ctx, wx + 24, -H + 86, 2, 1, 10, 9, 26, 0, { seed: wx + 9, lit: 0.1, frame: shade(MARBLE, -0.08) });
+          for (let i = 0; i < 2; i++) {
+            windows(ctx, wx + 20 + i * 36, -H + 48, 1, 1, 14, 72, 0, 0, { seed: wx + i, lit: 0.55, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+            windows(ctx, wx + 20 + i * 36, -H + 136, 1, 1, 14, 72, 0, 0, { seed: wx + i + 3, lit: 0.5, frame: shade(MARBLE, -0.08), sill: shade(MARBLE, -0.02) });
+          }
+          for (const px of [8, 44, 80]) column(ctx, wx + px, -H + 18, H - 60, 2.8, MARBLE);
+          windows(ctx, wx + 24, -H + 224, 2, 1, 10, 12, 26, 0, { seed: wx + 9, lit: 0.1, frame: shade(MARBLE, -0.08) });
         }
         ctx.fillStyle = shade(MARBLE, 0.05); ctx.fillRect(-2, -H - 2, W + 4, 16);
         ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(-2, -H + 14, W + 4, 1.4);
         for (let x = 1; x < W; x += 4) { ctx.fillStyle = shade(MARBLE, -0.12); ctx.fillRect(x, -H + 9, 2, 3); }
         ctx.fillStyle = shade(MARBLE, 0.1); ctx.fillRect(-1, -H - 6, W + 2, 4);
-        // Portico: the recessed back wall, the doors, then two rows of columns.
+        // Portico: the recessed back wall, the bronze doors, then two rows of columns.
         ctx.fillStyle = shade(MARBLE, -0.26); ctx.fillRect(px0, -H + 14, pw, H - 14 - TERRACE);
         ctx.fillStyle = shade(MARBLE, -0.32); ctx.fillRect(px0, -H + 14, pw, 6);
-        windows(ctx, px0 + 18, -H + 34, 2, 1, 13, 40, 102, 0, { seed: 77, lit: 0.85, frame: shade(MARBLE, -0.2) });
-        const dx = 5 * HW + 5;
-        ctx.fillStyle = shade(MARBLE, -0.05); ctx.fillRect(dx - 5, -TERRACE - 54, 32, 54);
-        ctx.fillStyle = '#3a2a16'; ctx.fillRect(dx - 1, -TERRACE - 48, 24, 48);
-        ctx.fillStyle = '#7a5a2c'; ctx.fillRect(dx + 1, -TERRACE - 46, 9.4, 46); ctx.fillRect(dx + 11.6, -TERRACE - 46, 9.4, 46);
-        ctx.fillStyle = 'rgba(0,0,0,0.2)'; for (let r = 0; r < 4; r++) for (const x of [dx + 3, dx + 13.6]) ctx.fillRect(x, -TERRACE - 43 + r * 11, 5.4, 8);
-        ctx.fillStyle = 'rgba(255,221,150,0.75)'; ctx.fillRect(dx + 10.4, -TERRACE - 46, 1.2, 46);
-        ctx.fillStyle = '#d9b656'; ctx.fillRect(dx + 8.6, -TERRACE - 24, 1.1, 4); ctx.fillRect(dx + 12.3, -TERRACE - 24, 1.1, 4);
+        windows(ctx, px0 + 18, -H + 60, 2, 1, 16, 96, 108, 0, { seed: 77, lit: 0.85, frame: shade(MARBLE, -0.2) });
+        const dx = W / 2, dh = DOOR_H;
+        ctx.fillStyle = shade(MARBLE, -0.05); ctx.fillRect(dx - 28, -TERRACE - dh - 12, 56, dh + 12);
+        ctx.fillStyle = shade(MARBLE, 0.04); ctx.fillRect(dx - 30, -TERRACE - dh - 14, 60, 5);
+        ctx.fillStyle = '#3a2a16'; ctx.fillRect(dx - 24, -TERRACE - dh - 4, 48, dh + 4);
+        ctx.fillStyle = '#7a5a2c'; ctx.fillRect(dx - 22, -TERRACE - dh, 21.3, dh); ctx.fillRect(dx + 0.7, -TERRACE - dh, 21.3, dh);
+        ctx.fillStyle = 'rgba(0,0,0,0.2)'; for (let r = 0; r < 4; r++) for (const x of [dx - 19, dx + 3.7]) ctx.fillRect(x, -TERRACE - dh + 5 + r * 22, 15.3, 17);
+        ctx.fillStyle = 'rgba(255,221,150,0.75)'; ctx.fillRect(dx - 0.7, -TERRACE - dh, 1.4, dh);
+        ctx.fillStyle = '#d9b656'; ctx.fillRect(dx - 4.6, -TERRACE - 50, 1.4, 6); ctx.fillRect(dx + 3.2, -TERRACE - 50, 1.4, 6);
         const cols = [8, 27, 46, 65, 95, 114, 133, 152], top = -H + 20, colH = H - 20 - TERRACE - 6;
-        for (const cx of cols) column(ctx, px0 + cx + 5, top + 2, colH, 3.0, shade(MARBLE, -0.18));
-        for (const cx of cols) column(ctx, px0 + cx, top, colH + 2, 3.6, shade(MARBLE, 0.04));
+        for (const cx of cols) column(ctx, px0 + cx + 5, top + 2, colH, 3.8, shade(MARBLE, -0.18));
+        for (const cx of cols) column(ctx, px0 + cx, top, colH + 2, 4.6, shade(MARBLE, 0.04));
         // Architrave, frieze and cornice over the portico.
         ctx.fillStyle = shade(MARBLE, 0.07); ctx.fillRect(px0 - 6, -H - 4, pw + 12, 20);
         ctx.fillStyle = shade(MARBLE, -0.06); ctx.fillRect(px0 - 6, -H + 10, pw + 12, 1.2);
-        ctx.fillStyle = '#4b4438'; ctx.font = 'bold 6px Georgia'; ctx.textAlign = 'center'; ctx.fillText('EQUAL JUSTICE UNDER LAW', W / 2, -H + 8.2);
+        ctx.fillStyle = '#4b4438'; ctx.font = 'bold 7.4px Georgia'; ctx.textAlign = 'center'; ctx.fillText('EQUAL JUSTICE UNDER LAW', W / 2, -H + 9.4);
         ctx.fillStyle = shade(MARBLE, 0.12); ctx.fillRect(px0 - 9, -H - 7, pw + 18, 4);
         // Pediment with the sculpture group: Liberty Enthroned, guarded by Order
         // and Authority, with the figures shrinking toward the corners.
-        const pb = -H - 7, apex = pb - 48;
+        const pb = -H - 7, apex = pb - 56;
         ctx.fillStyle = shade(MARBLE, 0.06); ctx.beginPath(); ctx.moveTo(px0 - 10, pb); ctx.lineTo(px0 + pw + 10, pb); ctx.lineTo(W / 2, apex); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = shade(MARBLE, -0.18); ctx.beginPath(); ctx.moveTo(px0 + 2, pb - 4); ctx.lineTo(px0 + pw - 2, pb - 4); ctx.lineTo(W / 2, apex + 9); ctx.closePath(); ctx.fill();
-        pedimentFigure(ctx, W / 2, pb - 5, 30, shade(MARBLE, 0.1), true);
-        const group = [[20, 24, false], [38, 19, true], [54, 14, true], [66, 9, true]];
+        ctx.fillStyle = shade(MARBLE, -0.18); ctx.beginPath(); ctx.moveTo(px0 + 2, pb - 4); ctx.lineTo(px0 + pw - 2, pb - 4); ctx.lineTo(W / 2, apex + 10); ctx.closePath(); ctx.fill();
+        pedimentFigure(ctx, W / 2, pb - 5, 34, shade(MARBLE, 0.1), true);
+        const group = [[22, 27, false], [42, 21, true], [60, 16, true], [74, 10, true]];
         for (const [d, s, seated] of group) for (const sgn of [-1, 1]) pedimentFigure(ctx, W / 2 + sgn * d, pb - 5, s, shade(MARBLE, 0.08), seated);
         ctx.fillStyle = shade(MARBLE, 0.12); ctx.beginPath(); ctx.moveTo(px0 - 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 - 6, pb + 1); ctx.closePath(); ctx.fill();
         ctx.beginPath(); ctx.moveTo(px0 + pw + 12, pb - 1); ctx.lineTo(W / 2, apex - 3); ctx.lineTo(W / 2, apex + 1); ctx.lineTo(px0 + pw + 6, pb + 1); ctx.closePath(); ctx.fill();
-        for (const [x, h] of [[W / 2, 7], [px0 - 8, 5], [px0 + pw + 8, 5]]) { ctx.fillStyle = shade(MARBLE, 0.1); ctx.fillRect(x - 2.5, (x === W / 2 ? apex : pb) - h, 5, h); }
+        for (const [x, h] of [[W / 2, 8], [px0 - 8, 6], [px0 + pw + 8, 6]]) { ctx.fillStyle = shade(MARBLE, 0.1); ctx.fillRect(x - 2.5, (x === W / 2 ? apex : pb) - h, 5, h); }
         ctx.textAlign = 'start';
       });
       // Forty-four steps in two flights with a landing, between low cheek walls.
@@ -19890,107 +20605,145 @@
     }
 
     // ---------------------------------------------------------------------------
-    // Shannon’s: an old cast-iron and brick tavern front under a neon sign.
+    // Juris Barber Shop: a teal clapboard front under a framed sign and a
+    // red-and-cream check band, with the striped pole beside a glazed door.
     // ---------------------------------------------------------------------------
-    const BARBER = { w: 4, depth: 2, height: 91 };
+    const BARBER = { w: 4, depth: 2, height: 165, wall: 150 };
     function paintBarber(ctx, ox, oy) {
-      const w = BARBER.w, d = BARBER.depth, h = 80, width = w * HW;
+      const { w, depth: d, wall: h } = BARBER, width = w * HW;
       side(ctx, ox, oy, w - .5, .5, () => {
         brick(ctx, 0, -h, d * HW, h, '#765644');
-        windows(ctx, 12, -58, 2, 1, 14, 28, 9, 0, { seed: 9, frame: '#524333' });
+        windows(ctx, 12, -100, 2, 1, 14, 60, 9, 0, { seed: 9, frame: '#524333', sill: '#9a8468' });
       });
       poly(ctx, [P(ox,oy,-.5,.5,h), P(ox,oy,w-.5,.5,h), P(ox,oy,w-.5,.5-d,h), P(ox,oy,-.5,.5-d,h)], '#554f43');
       front(ctx, ox, oy, -.5, .5, () => {
         ctx.fillStyle = '#234740'; ctx.fillRect(0, -h, width, h);
+        ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let y = -h + 6; y < 0; y += 6) ctx.fillRect(0, y, width, 0.6);
         ctx.fillStyle = '#c9ae6a'; ctx.fillRect(-2, -h-3, width+4, 4);
-        ctx.strokeStyle = '#c9ae6a'; ctx.strokeRect(4, -76, width-8, 17);
-        ctx.fillStyle = '#f2dba1'; ctx.textAlign = 'center'; ctx.font = 'bold 10px Georgia'; ctx.fillText('JURIS BARBER SHOP', width/2, -64);
-        ctx.fillStyle = vgrad(ctx, -48, -11, [[0,'#eadbb6'],[1,'#9e7656']]);
-        ctx.fillRect(6, -48, 23, 34); ctx.fillRect(66, -48, 54, 34);
-        ctx.fillStyle = '#795443'; ctx.fillRect(33,-51,27,51);
-        ctx.fillStyle = '#b9d0be'; ctx.fillRect(36,-47,21,26);
-        ctx.fillStyle = '#d3b26b'; ctx.fillRect(53,-17,3,5);
-        ctx.fillStyle = '#5d4333'; ctx.font = 'italic bold 8px Georgia'; ctx.fillText('Haircuts', 93,-31);
-        ctx.font = '6px Georgia'; ctx.fillText('100 GOLD',93,-21);
-        for (let x = 3; x < width-3; x += 10) {
-          ctx.fillStyle = x%20 === 3 ? '#ede4cc' : '#8a3935'; ctx.fillRect(x,-56,10,6);
+        ctx.strokeStyle = '#c9ae6a'; ctx.lineWidth = 1; ctx.strokeRect(4, -140, width-8, 22);
+        ctx.fillStyle = '#f2dba1'; ctx.textAlign = 'center'; ctx.font = 'bold 11px Georgia'; ctx.fillText('JURIS BARBER SHOP', width/2, -125);
+        for (let x = 3; x < width-3; x += 10) { ctx.fillStyle = x%20 === 3 ? '#ede4cc' : '#8a3935'; ctx.fillRect(x,-112,10,7); }
+        // Shop window with a customer in the chair and the price card.
+        ctx.fillStyle = '#5d4333'; ctx.fillRect(74, -103, 50, 72);
+        ctx.fillStyle = vgrad(ctx, -100, -34, [[0,'#eadbb6'],[1,'#9e7656']]); ctx.fillRect(76, -100, 46, 66);
+        ctx.fillStyle = 'rgba(40,25,15,0.5)'; ctx.fillRect(84, -62, 10, 28); ctx.beginPath(); ctx.arc(89, -66, 4.5, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(76, -100, 16, 66);
+        ctx.fillStyle = '#5d4333'; ctx.font = 'italic bold 8px Georgia'; ctx.fillText('Haircuts', 103,-84);
+        ctx.font = '6px Georgia'; ctx.fillText('100 GOLD',103,-75);
+        // Glazed door in front of the entrance tile.
+        ctx.fillStyle = '#795443'; ctx.fillRect(26,-DOOR_H-3,44,DOOR_H+3);
+        ctx.fillStyle = '#b9d0be'; ctx.fillRect(30,-DOOR_H+3,36,50);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(30,-DOOR_H+3,14,50);
+        ctx.fillStyle = '#4a3328'; ctx.fillRect(30,-38,36,30); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(33,-35,30,24);
+        ctx.fillStyle = '#d3b26b'; ctx.fillRect(61,-48,3,7);
+        ctx.fillStyle = '#3f6a60'; ctx.font = 'bold 4.5px Georgia'; ctx.fillText('OPEN', 48, -DOOR_H + 13);
+        // The pole: slanted enamel stripes clipped to the cylinder, brass caps, a wall bracket.
+        ctx.fillStyle = '#3a3a3a'; ctx.fillRect(13,-104,2,6); ctx.fillRect(13,-42,2,8); ctx.fillRect(10,-36,8,2);
+        ctx.save(); ctx.beginPath(); ctx.rect(10,-96,8,52); ctx.clip();
+        ctx.fillStyle = '#f3eee0'; ctx.fillRect(10,-96,8,52);
+        for (let y=-104; y<-36; y+=12) {
+          ctx.strokeStyle = '#ae4842'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(8,y); ctx.lineTo(21,y-8); ctx.stroke();
+          ctx.strokeStyle = '#345978'; ctx.beginPath(); ctx.moveTo(8,y+5); ctx.lineTo(21,y-3); ctx.stroke();
         }
-        // Slanted enamel stripes clipped to the cylinder, framed by brass caps.
-        ctx.save(); ctx.beginPath(); ctx.rect(22,-45,8,26); ctx.clip();
-        ctx.fillStyle = '#f3eee0'; ctx.fillRect(22,-45,8,26);
-        for (let y=-53; y<-10; y+=12) {
-          ctx.strokeStyle = '#ae4842'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(20,y); ctx.lineTo(33,y-8); ctx.stroke();
-          ctx.strokeStyle = '#345978'; ctx.beginPath(); ctx.moveTo(20,y+5); ctx.lineTo(33,y-3); ctx.stroke();
-        }
-        ctx.restore(); ctx.fillStyle = '#c5a464'; ctx.fillRect(21,-47,10,3); ctx.fillRect(21,-20,10,3);
+        ctx.restore(); ctx.fillStyle = '#c5a464'; ctx.fillRect(9,-99,10,4); ctx.fillRect(9,-45,10,4);
+        ctx.textAlign = 'start';
       });
     }
 
-    const TAVERN = { w: 5, depth: 2, height: 150, wall: 112 };
-    const STEAKHOUSE = { w: 4, depth: 2, height: 100 };
+    // ---------------------------------------------------------------------------
+    // The Copper Grill: a dark-panelled steakhouse front in a brick shell.
+    // ---------------------------------------------------------------------------
+    const TAVERN = { w: 5, depth: 2, height: 300, wall: 220 };
+    const STEAKHOUSE = { w: 4, depth: 2, height: 170, wall: 150 };
     function paintSteakhouse(ctx, ox, oy) {
-      const W = STEAKHOUSE.w * HW, H = 86;
-      side(ctx, ox, oy, 3.5, 0.5, () => brick(ctx, 0, -H, HW * 2, H, '#56372f'));
+      const W = STEAKHOUSE.w * HW, H = STEAKHOUSE.wall;
+      side(ctx, ox, oy, 3.5, 0.5, () => { brick(ctx, 0, -H, HW * 2, H, '#56372f'); windows(ctx, 12, -100, 2, 1, 12, 56, 12, 0, { seed: 12, lit: 0.5, frame: '#2e1c17' }); });
       poly(ctx, [P(ox,oy,-.5,.5,H), P(ox,oy,3.5,.5,H), P(ox,oy,3.5,-1.5,H), P(ox,oy,-.5,-1.5,H)], '#402b26');
       front(ctx, ox, oy, -.5, .5, () => {
         brick(ctx, 0, -H, W, H, '#864f3e');
-        ctx.fillStyle = '#42251e'; ctx.fillRect(0,-71,W,71);
-        ctx.fillStyle = '#c29351'; ctx.fillRect(-1,-72,W+2,3); ctx.fillRect(0,-50,W,2);
-        ctx.fillStyle = '#d8b974'; ctx.textAlign = 'center'; ctx.font = 'bold 10px Georgia';
-        ctx.fillText('THE COPPER GRILL',W/2,-56);
-        for (const [x,w] of [[6,54],[94,28]]) {
-          ctx.fillStyle = vgrad(ctx,-43,-10,[[0,'#4a4741'],[.55,'#a77748'],[1,'#6a4936']]);
-          ctx.fillRect(x,-43,w,32);
-          ctx.strokeStyle='#b69865'; ctx.strokeRect(x,-43,w,32);
-          ctx.fillStyle='#dfbd7d'; ctx.font='italic 6px Georgia';
-          ctx.fillText(x===6?'Steak House':'Dining',x+w/2,-22);
-          ctx.fillRect(x,-7,w,1);
+        ctx.fillStyle = '#42251e'; ctx.fillRect(0,-124,W,124);
+        ctx.fillStyle = 'rgba(0,0,0,0.15)'; for (let y = -120; y < 0; y += 8) ctx.fillRect(0, y, W, 0.6);
+        ctx.fillStyle = '#c29351'; ctx.fillRect(-1,-125,W+2,3); ctx.fillRect(0,-106,W,2);
+        ctx.fillStyle = '#d8b974'; ctx.textAlign = 'center'; ctx.font = 'bold 11px Georgia';
+        ctx.fillText('THE COPPER GRILL',W/2,-111);
+        ctx.fillStyle='#692e2e'; ctx.fillRect(0,-104,W,6);
+        for (const [x,w] of [[6,46],[108,16]]) {
+          ctx.fillStyle = vgrad(ctx,-100,-34,[[0,'#4a4741'],[.55,'#a77748'],[1,'#6a4936']]);
+          ctx.fillRect(x,-100,w,66);
+          ctx.strokeStyle='#b69865'; ctx.lineWidth = 1; ctx.strokeRect(x,-100,w,66);
+          if (w > 30) {
+            ctx.fillStyle='rgba(30,15,10,0.55)'; for (const px of [x+12, x+34]) { ctx.beginPath(); ctx.arc(px,-62,4,0,Math.PI*2); ctx.fill(); ctx.fillRect(px-5,-58,10,14); }
+            ctx.fillStyle='rgba(255,200,120,0.9)'; ctx.fillRect(x+21,-70,5,3);
+            ctx.fillStyle='#dfbd7d'; ctx.font='italic 7px Georgia'; ctx.fillText('Steak House',x+w/2,-82);
+          } else { ctx.fillStyle='#dfbd7d'; ctx.font='italic 5px Georgia'; ctx.fillText('Bar',x+w/2,-82); }
+          ctx.fillStyle='#b69865'; ctx.fillRect(x-1,-32,w+2,2);
         }
-        ctx.fillStyle='#281d18'; ctx.fillRect(65,-46,24,46);
-        ctx.fillStyle='#816951'; ctx.fillRect(68,-42,18,22);
-        ctx.fillStyle='#ddb779'; ctx.fillRect(84,-18,1.8,5);
-        ctx.fillStyle='#692e2e'; ctx.fillRect(0,-48,W,5);
+        // Door in front of the entrance tile: dark oak, glazed above, under a copper canopy.
+        ctx.fillStyle='#281d18'; ctx.fillRect(60,-DOOR_H-4,44,DOOR_H+4);
+        ctx.fillStyle='#5a3a2a'; ctx.fillRect(63,-DOOR_H,38,DOOR_H);
+        ctx.fillStyle = vgrad(ctx,-DOOR_H+4,-44,[[0,'#9a8266'],[1,'#6c5240']]); ctx.fillRect(66,-DOOR_H+4,32,46);
+        ctx.fillStyle='rgba(0,0,0,0.25)'; ctx.fillRect(66,-34,32,26);
+        ctx.fillStyle='#ddb779'; ctx.fillRect(79,-50,1.8,9); ctx.fillRect(83.2,-50,1.8,9);
+        ctx.fillStyle='#c29351'; ctx.fillRect(56,-DOOR_H-10,52,4); ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.fillRect(56,-DOOR_H-6,52,2);
+        // Lanterns on the canopy posts.
+        for (const lx of [57, 107]) { ctx.fillStyle='rgba(255,190,100,0.2)'; ctx.beginPath(); ctx.arc(lx,-DOOR_H-18,8,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#2a1c16'; ctx.fillRect(lx-2.5,-DOOR_H-24,5,1.5); ctx.fillStyle='rgba(255,200,110,0.95)'; ctx.fillRect(lx-2,-DOOR_H-22,4,7); }
         ctx.textAlign='start';
       });
     }
+
+    // ---------------------------------------------------------------------------
+    // Shannon’s: an old cast-iron and brick tavern. A pub floor of plate glass and
+    // a tall door under a striped awning, the neon sign on the flat above.
+    // ---------------------------------------------------------------------------
     function paintTavern(ctx, ox, oy) {
       const { w, depth, wall: H } = TAVERN, W = w * HW, D = depth * HW;
-      const BRICK = '#5b3a34', IRON = '#1e2b2a';
+      const BRICK = '#5b3a34', IRON = '#1e2b2a', G = STOREY;
       side(ctx, ox, oy, w - 0.5, 0.5, () => {
         brick(ctx, 0, -H, D, H, shade(BRICK, -0.12));
-        windows(ctx, 12, -H + 14, 2, 2, 10, 20, 16, 14, { seed: 61, lit: 0.4, arch: true, frame: '#2b1d1a' });
-        // Faded painted sign on the side wall.
-        ctx.fillStyle = 'rgba(243,233,210,0.2)'; ctx.fillRect(8, -36, D - 16, 22);
-        ctx.fillStyle = 'rgba(243,233,210,0.5)'; ctx.font = 'bold 6px Georgia'; ctx.fillText('ALES · WINES', 12, -26); ctx.font = '4.5px Georgia'; ctx.fillText('EST. 1888', 20, -18);
+        windows(ctx, 10, -H + 26, 2, 1, 12, 50, 18, 0, { seed: 61, lit: 0.4, arch: true, frame: '#2b1d1a', sill: '#8a7a66' });
+        windows(ctx, 10, -100, 2, 1, 12, 58, 18, 0, { seed: 62, lit: 0.5, frame: '#2b1d1a', sill: '#8a7a66' });
+        // Faded painted sign between the storeys.
+        ctx.fillStyle = 'rgba(243,233,210,0.2)'; ctx.fillRect(6, -140, D - 12, 26);
+        ctx.fillStyle = 'rgba(243,233,210,0.5)'; ctx.font = 'bold 6.5px Georgia'; ctx.fillText('ALES · WINES', 10, -127); ctx.font = '4.5px Georgia'; ctx.fillText('EST. 1888', 20, -118);
       });
       poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], '#2a2422');
       front(ctx, ox, oy, -0.5, 0.5, () => {
         brick(ctx, 0, -H, W, H, BRICK);
-        windows(ctx, 12, -H + 16, 5, 2, 12, 22, 16, 12, { seed: 17, lit: 0.5, arch: true, frame: '#2b1d1a', sill: '#8a7a66' });
+        windows(ctx, 12, -H + 26, 5, 1, 14, 52, 16, 0, { seed: 17, lit: 0.5, arch: true, frame: '#2b1d1a', sill: '#8a7a66' });
         // Bracketed cornice.
-        ctx.fillStyle = '#3a2a26'; ctx.fillRect(-2, -H - 5, W + 4, 9);
-        for (let x = 2; x < W; x += 7) { ctx.fillStyle = '#241816'; ctx.fillRect(x, -H + 4, 3, 5); }
-        // Cast-iron shopfront with glowing plate glass.
-        ctx.fillStyle = IRON; ctx.fillRect(0, -46, W, 46);
-        ctx.fillStyle = vgrad(ctx, -40, -8, [[0, 'rgba(255,196,110,0.95)'], [1, 'rgba(190,96,48,0.9)']]);
-        ctx.fillRect(6, -40, 2 * HW - 10, 32); ctx.fillRect(3 * HW + 4, -40, 2 * HW - 10, 32);
-        ctx.fillStyle = 'rgba(30,18,12,0.55)';
-        for (const [bx, bw] of [[6, 2 * HW - 10], [3 * HW + 4, 2 * HW - 10]]) {
-          // Silhouettes of patrons and bottles inside.
-          for (let i = 0; i < 4; i++) { const x = bx + 6 + i * (bw - 12) / 3.4; ctx.beginPath(); ctx.arc(x, -22, 3, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(x - 3.6, -19, 7.2, 11); }
-          ctx.fillRect(bx, -30.6, bw, 0.8);
+        ctx.fillStyle = '#3a2a26'; ctx.fillRect(-2, -H - 5, W + 4, 10);
+        for (let x = 2; x < W; x += 7) { ctx.fillStyle = '#241816'; ctx.fillRect(x, -H + 5, 3, 5); }
+        // Cast-iron shopfront: glowing plate glass over panelled stall risers.
+        ctx.fillStyle = IRON; ctx.fillRect(0, -G, W, G);
+        const bays = [[6, 50], [104, 50]];
+        ctx.fillStyle = vgrad(ctx, -100, -30, [[0, 'rgba(255,196,110,0.95)'], [1, 'rgba(190,96,48,0.9)']]);
+        for (const [bx, bw] of bays) ctx.fillRect(bx, -100, bw, 70);
+        for (const [bx, bw] of bays) {
+          // Bottles on the back shelf, patrons at the bar, the bar top.
+          ctx.fillStyle = 'rgba(30,18,12,0.55)';
+          for (let i = 0; i < 7; i++) ctx.fillRect(bx + 4 + i * (bw - 8) / 6.5, -92, 2.2, 8);
+          ctx.fillRect(bx, -84, bw, 0.8);
+          for (let i = 0; i < 3; i++) { const x = bx + 9 + i * (bw - 18) / 2; ctx.beginPath(); ctx.arc(x, -66, 4.6, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(x - 5.5, -61, 11, 31); }
+          ctx.fillRect(bx, -56, bw, 1.2);
+          ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(bx, -100, bw * 0.35, 70);
+          ctx.fillStyle = '#243533'; ctx.fillRect(bx, -28, bw, 28); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(bx + 3, -25, bw - 6, 20);
         }
-        for (let x = 0; x <= W; x += HW) { ctx.fillStyle = '#2c3d3b'; ctx.fillRect(x - 1.5, -46, 3, 46); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x - 1.5, -46, 0.8, 46); }
-        // Door in front of the entrance tile.
-        ctx.fillStyle = '#3d2417'; ctx.fillRect(2 * HW + 5, -40, HW - 10, 40);
-        ctx.fillStyle = 'rgba(255,196,110,0.8)'; ctx.fillRect(2 * HW + 9, -36, HW - 18, 16);
-        ctx.fillStyle = '#d9b656'; ctx.fillRect(2 * HW + HW - 9, -18, 1.4, 3.4);
-        // Striped awning.
-        for (let i = 0; i < 20; i++) { ctx.fillStyle = i % 2 ? '#7a2a34' : '#e8dcc2'; ctx.beginPath(); ctx.moveTo(i * 8, -47); ctx.lineTo(i * 8 + 8, -47); ctx.lineTo(i * 8 + 8, -39); ctx.lineTo(i * 8, -39); ctx.closePath(); ctx.fill(); }
-        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, -39, W, 1.5);
-        // Sign board (the tubes glow live).
-        ctx.fillStyle = '#141012'; ctx.fillRect(W / 2 - 46, -68, 92, 18);
-        ctx.strokeStyle = '#3a2f33'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 46, -68, 92, 18);
+        for (const x of [0, 32, 128, 160]) { ctx.fillStyle = '#2c3d3b'; ctx.fillRect(x - 1.5, -G, 3, G); ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x - 1.5, -G, 0.8, G); }
+        ctx.fillStyle = '#2c3d3b'; ctx.fillRect(0, -104, W, 2);
+        // Door in front of the entrance tile: glazed above, brass kick plate below.
+        ctx.fillStyle = '#2c3d3b'; ctx.fillRect(56, -DOOR_H - 4, 48, DOOR_H + 4);
+        ctx.fillStyle = '#3d2417'; ctx.fillRect(60, -DOOR_H, 40, DOOR_H);
+        ctx.fillStyle = 'rgba(255,196,110,0.8)'; ctx.fillRect(64, -DOOR_H + 5, 32, 40);
+        ctx.fillStyle = 'rgba(30,18,12,0.5)'; ctx.fillRect(79.3, -DOOR_H + 5, 1.4, 40);
+        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(64, -44, 32, 30);
+        ctx.fillStyle = '#d9b656'; ctx.fillRect(92, -50, 1.6, 8); ctx.fillRect(60, -8, 40, 5);
+        // Striped awning over the windows and door.
+        for (let i = 0; i < 20; i++) { ctx.fillStyle = i % 2 ? '#7a2a34' : '#e8dcc2'; ctx.fillRect(i * 8, -112, 8, 10); }
+        ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, -102, W, 1.5);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(0, -112, W, 1);
+        // Sign board on the first-floor wall (the tubes glow live).
+        ctx.fillStyle = '#141012'; ctx.fillRect(W / 2 - 60, -140, 120, 22);
+        ctx.strokeStyle = '#3a2f33'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 60, -140, 120, 22);
       });
       // Rooftop water tank on timber legs.
       const r = P(ox, oy, 1.2, -0.6, H);
@@ -20005,15 +20758,18 @@
       front(ctx, ox, oy, -0.5, 0.5, () => {
         const flicker = Math.sin(t * 31) > 0.96 ? 0.45 : 1;
         ctx.save();
-        ctx.shadowColor = `rgba(255,70,150,${0.9 * flicker})`; ctx.shadowBlur = 9;
-        ctx.fillStyle = `rgba(255,170,205,${flicker})`; ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center';
-        ctx.fillText('SHANNON’S', W / 2, -55);
+        ctx.shadowColor = `rgba(255,70,150,${0.9 * flicker})`; ctx.shadowBlur = 10;
+        ctx.fillStyle = `rgba(255,170,205,${flicker})`; ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'center';
+        ctx.fillText('SHANNON’S', W / 2, -124);
         ctx.shadowColor = 'rgba(80,230,255,0.9)'; ctx.strokeStyle = 'rgba(160,240,255,0.95)'; ctx.lineWidth = 1;
-        ctx.strokeRect(W / 2 - 44, -66.5, 88, 15);
+        ctx.strokeRect(W / 2 - 57, -137.5, 114, 17);
         ctx.restore(); ctx.textAlign = 'start';
+        // The pub light breathing in the plate glass.
+        ctx.fillStyle = `rgba(255,190,110,${0.08 + 0.05 * Math.sin(t * 0.9)})`;
+        for (const bx of [6, 104]) ctx.fillRect(bx, -100, 50, 70);
       });
-      // A hologram of a tilted cocktail glass turning above the door.
-      const h = P(ox, oy, 2, 0.75, 96 + Math.sin(t * 1.4) * 3);
+      // A hologram of a tilted cocktail glass turning above the sign.
+      const h = P(ox, oy, 2, 0.75, 158 + Math.sin(t * 1.4) * 3);
       const squeeze = Math.cos(t * 1.1);
       ctx.save(); ctx.translate(h.x, h.y); ctx.scale(squeeze, 1);
       ctx.strokeStyle = 'rgba(120,240,255,0.85)'; ctx.lineWidth = 1.3; ctx.shadowColor = 'rgba(80,230,255,0.9)'; ctx.shadowBlur = 8;
@@ -20027,7 +20783,7 @@
     // The Juris Data Center: a windowless panel box with a plant screen, rooftop
     // chillers and a lit canopy over the only door.
     // ---------------------------------------------------------------------------
-    const DATACENTER = { w: 6, depth: 2.2, height: 170, wall: 150 };
+    const DATACENTER = { w: 6, depth: 2.2, height: 270, wall: 240 };
     function paintDataCenter(ctx, ox, oy) {
       const { w, depth, wall: H } = DATACENTER, W = w * HW, D = depth * HW;
       const PANEL = '#2a313c', DARK = '#171b22', TRIM = '#8a97a8';
@@ -20060,21 +20816,25 @@
       front(ctx, ox, oy, -0.5, 0.5, () => {
         ctx.fillStyle = vgrad(ctx, -H, 0, [[0, shade(PANEL, 0.04)], [1, DARK]]); ctx.fillRect(0, -H, W, H);
         seams(W, H);
-        louvres(70, -H + 30, W - 76, 40);
+        louvres(8, -H + 30, 54, 40); louvres(70, -H + 30, W - 76, 40);
+        louvres(8, -H + 100, W - 16, 24);
         // Parapet LED strip (pulses live) and the sign plate.
         ctx.fillStyle = 'rgba(90,160,255,0.35)'; ctx.fillRect(0, -H - 2, W, 1.6);
         ctx.fillStyle = shade(PANEL, -0.1); ctx.fillRect(-1, -H - 4, W + 2, 3);
-        ctx.fillStyle = '#0b1018'; ctx.beginPath(); ctx.roundRect(W / 2 - 64, -74, 128, 18, 2); ctx.fill();
-        ctx.strokeStyle = 'rgba(120,200,255,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 64, -74, 128, 18);
-        ctx.fillStyle = '#cfe6ff'; ctx.font = 'bold 7px Verdana'; ctx.textAlign = 'center'; ctx.fillText('JURIS DATA CENTER', W / 2, -62);
-        ctx.fillStyle = '#7fb0e0'; ctx.font = '3.4px Verdana'; ctx.fillText('HOME OF JUSTICE HOLMES · EST. 2026', W / 2, -57); ctx.textAlign = 'start';
-        // Entrance canopy over tile 2, a glass door leaking cyan light, a card reader.
-        ctx.fillStyle = vgrad(ctx, -50, -30, [[0, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(2 * HW - 8, -50, HW + 16, 20);
-        ctx.fillStyle = TRIM; ctx.fillRect(2 * HW - 8, -50, HW + 16, 4);
-        ctx.fillStyle = '#0e1a26'; ctx.fillRect(2 * HW + 6, -42, HW - 12, 42);
-        ctx.fillStyle = 'rgba(120,230,255,0.25)'; ctx.fillRect(2 * HW + 6 + (HW - 12) / 2 - 1.5, -42, 3, 42);
-        ctx.strokeStyle = TRIM; ctx.lineWidth = 1; ctx.strokeRect(2 * HW + 6, -42, HW - 12, 42);
-        ctx.fillStyle = '#1c232c'; ctx.fillRect(3 * HW + 4, -30, 3, 5);
+        ctx.fillStyle = '#0b1018'; ctx.beginPath(); ctx.roundRect(W / 2 - 70, -166, 140, 26, 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(120,200,255,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 70, -166, 140, 26);
+        ctx.fillStyle = '#cfe6ff'; ctx.font = 'bold 9px Verdana'; ctx.textAlign = 'center'; ctx.fillText('JURIS DATA CENTER', W / 2, -150);
+        ctx.fillStyle = '#7fb0e0'; ctx.font = '4px Verdana'; ctx.fillText('HOME OF JUSTICE HOLMES · EST. 2026', W / 2, -143.5); ctx.textAlign = 'start';
+        // Entrance canopy over tile 2, a tall glass door leaking cyan light, a card reader and status panel.
+        ctx.fillStyle = vgrad(ctx, -DOOR_H - 14, -DOOR_H + 14, [[0, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(2 * HW - 10, -DOOR_H - 14, HW + 20, 28);
+        ctx.fillStyle = TRIM; ctx.fillRect(2 * HW - 10, -DOOR_H - 14, HW + 20, 4);
+        ctx.fillStyle = '#0e1a26'; ctx.fillRect(59, -DOOR_H, 42, DOOR_H);
+        ctx.fillStyle = 'rgba(120,230,255,0.25)'; ctx.fillRect(78.5, -DOOR_H, 3, DOOR_H);
+        ctx.fillStyle = 'rgba(120,230,255,0.08)'; ctx.fillRect(61, -DOOR_H + 2, 16, DOOR_H - 4);
+        ctx.strokeStyle = TRIM; ctx.lineWidth = 1; ctx.strokeRect(59, -DOOR_H, 42, DOOR_H);
+        ctx.fillStyle = 'rgba(138,151,168,0.7)'; ctx.fillRect(73, -52, 1.4, 12); ctx.fillRect(85.6, -52, 1.4, 12);
+        ctx.fillStyle = '#10151c'; ctx.fillRect(104, -72, 10, 32); ctx.strokeStyle = TRIM; ctx.lineWidth = 0.6; ctx.strokeRect(104, -72, 10, 32);
+        ctx.fillStyle = '#1c232c'; ctx.fillRect(106, -56, 5, 8);
         // Camera dome and floor-level vents.
         ctx.fillStyle = '#9aa6b2'; ctx.beginPath(); ctx.arc(6, -H + 8, 2.4, 0, Math.PI * 2); ctx.fill();
         for (const x of [10, W / 2 - 10, W - 30]) louvres(x, -10, 20, 7);
@@ -20085,10 +20845,10 @@
       front(ctx, ox, oy, -0.5, 0.5, () => {
         for (let i = 0; i < 6; i++) {
           const on = hash(i, Math.floor(t * 2 + i)) % 3 !== 0;
-          ctx.fillStyle = on ? '#5ad47a' : '#5a2a2a'; ctx.fillRect(3 * HW + 10, -40 + i * 4, 1.8, 1.8);
+          ctx.fillStyle = on ? '#5ad47a' : '#5a2a2a'; ctx.fillRect(108, -69 + i * 4, 2, 2);
         }
         ctx.fillStyle = `rgba(120,190,255,${0.4 + 0.4 * Math.sin(t * 1.3)})`; ctx.fillRect(0, -H - 2, W, 1.6);
-        ctx.fillStyle = Math.floor(t / 1.5) % 2 ? '#5ad47a' : '#d9534f'; ctx.fillRect(3 * HW + 5, -29, 1.2, 1.2);
+        ctx.fillStyle = Math.floor(t / 1.5) % 2 ? '#5ad47a' : '#d9534f'; ctx.fillRect(107.8, -54.5, 1.4, 1.4);
       });
       for (const u of [0.9, 2.5, 4.1]) {
         const c = P(ox, oy, u, -0.6, H), cx = c.x, cy = c.y - 10;
@@ -20103,59 +20863,88 @@
     // Neighbours: old brick walk-ups and warehouses beside glass and neon.
     // ---------------------------------------------------------------------------
     const NEIGHBOURS = {
-      bldg_brick2: { w: 2, depth: 2, height: 150, wall: 124, kind: 'brick', color: '#7a4a3a', sign: 'BAIL BONDS', tank: true },
+      bldg_brick2: { w: 2, depth: 2, height: 240, wall: 220, kind: 'brick', color: '#7a4a3a', sign: 'BAIL BONDS', tank: true },
       bldg_glass2: { w: 2, depth: 2, height: 300, wall: 290, kind: 'glass', color: '#3f6f86' },
-      bldg_stone2: { w: 2, depth: 2, height: 130, wall: 104, kind: 'stone', color: '#b9ae98', sign: 'STATIONER' },
+      bldg_stone2: { w: 2, depth: 2, height: 240, wall: 220, kind: 'stone', color: '#b9ae98', sign: 'STATIONER' },
       bldg_glass4: { w: 4, depth: 2.2, height: 250, wall: 210, kind: 'glass', color: '#4a5f8f', billboard: true },
-      bldg_brick4: { w: 4, depth: 2.2, height: 150, wall: 118, kind: 'warehouse', color: '#6a4233', sign: 'JURIS PRESS & BINDERY' },
-      bldg_deco4: { w: 4, depth: 2, height: 330, wall: 250, kind: 'deco', color: '#c9bfa6' },
+      bldg_brick4: { w: 4, depth: 2.2, height: 240, wall: 220, kind: 'warehouse', color: '#6a4233', sign: 'JURIS PRESS & BINDERY' },
+      bldg_deco4: { w: 4, depth: 2, height: 520, wall: 380, kind: 'deco', color: '#c9bfa6' },
     };
+    // Upper floors stack on a STOREY-high shopfront, about PITCH px each.
+    const SHOP = STOREY + 4, PITCH = 100;
+    const upperFloors = (H) => Math.max(1, Math.round((H - SHOP - 6) / PITCH));
     function paintNeighbour(ctx, ox, oy, spec, seed) {
       const { w, depth, wall: H, kind, color } = spec, W = w * HW, D = depth * HW;
       const glass = kind === 'glass';
+      const floors = upperFloors(H), pitch = (H - SHOP - 6) / floors;
       side(ctx, ox, oy, w - 0.5, 0.5, () => {
         if (glass) { ctx.fillStyle = vgrad(ctx, -H, 0, [[0, shade(color, 0.2)], [1, shade(color, -0.3)]]); ctx.fillRect(0, -H, D, H); ctx.fillStyle = 'rgba(255,255,255,0.1)'; for (let x = 0; x < D; x += 7) ctx.fillRect(x, -H, 0.6, H); ctx.fillStyle = 'rgba(0,0,0,0.22)'; for (let y = -H; y < 0; y += 9) ctx.fillRect(0, y, D, 0.8); }
         else if (kind === 'stone' || kind === 'deco') stone(ctx, 0, -H, D, H, shade(color, -0.13), 8);
         else brick(ctx, 0, -H, D, H, shade(color, -0.12));
-        if (!glass) windows(ctx, 9, -H + 14, 2, Math.floor((H - 44) / 26), 9, 15, 14, 11, { seed: seed + 2, lit: 0.3, frame: 'rgba(0,0,0,0.3)' });
+        if (!glass) {
+          windows(ctx, 9, -100, 2, 1, 12, 58, 14, 0, { seed: seed + 2, lit: 0.35, frame: 'rgba(0,0,0,0.3)' });
+          for (let f = 0; f < floors; f++) windows(ctx, 9, -SHOP - pitch * f - 74, 2, 1, 12, 46, 14, 0, { seed: seed + 3 + f, lit: 0.3, frame: 'rgba(0,0,0,0.3)' });
+        }
       });
       poly(ctx, [P(ox, oy, -0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], glass ? shade(color, -0.2) : '#2c2624');
       front(ctx, ox, oy, -0.5, 0.5, () => {
         if (glass) {
           ctx.fillStyle = vgrad(ctx, -H, 0, [[0, shade(color, 0.42)], [0.2, '#c4a9b4'], [0.5, shade(color, 0.08)], [1, shade(color, -0.2)]]);
           ctx.fillRect(0, -H, W, H);
-          ctx.fillStyle = 'rgba(255,255,255,0.16)'; for (let x = 0; x <= W; x += 8) ctx.fillRect(x, -H, 0.7, H - 30);
-          ctx.fillStyle = 'rgba(8,20,34,0.25)'; for (let y = -H; y < -30; y += 9) ctx.fillRect(0, y, W, 0.9);
-          for (let r = 0; r < (H - 40) / 9; r++) for (let c = 0; c < W / 8; c++) if (hash(c, r, seed) % 7 === 0) { ctx.fillStyle = WARM[(r + c) % 3]; ctx.fillRect(c * 8 + 1, -38 - r * 9 - 6, 6, 6.6); }
-          ctx.fillStyle = '#121a22'; ctx.fillRect(0, -30, W, 30);
-          ctx.fillStyle = 'rgba(120,220,255,0.5)'; ctx.fillRect(4, -26, W - 8, 1.4);
-          ctx.fillStyle = 'rgba(255,225,170,0.5)'; ctx.fillRect(6, -22, W - 12, 20);
+          ctx.fillStyle = 'rgba(255,255,255,0.16)'; for (let x = 0; x <= W; x += 8) ctx.fillRect(x, -H, 0.7, H - STOREY);
+          ctx.fillStyle = 'rgba(8,20,34,0.25)'; for (let y = -H; y < -STOREY; y += 9) ctx.fillRect(0, y, W, 0.9);
+          for (let r = 0; r < (H - STOREY - 20) / 9; r++) for (let c = 0; c < W / 8; c++) if (hash(c, r, seed) % 7 === 0) { ctx.fillStyle = WARM[(r + c) % 3]; ctx.fillRect(c * 8 + 1, -STOREY - 14 - r * 9, 6, 6.6); }
+          // Lobby: a lit glass box with a tall door on the centreline.
+          ctx.fillStyle = '#121a22'; ctx.fillRect(0, -STOREY, W, STOREY);
+          ctx.fillStyle = 'rgba(120,220,255,0.5)'; ctx.fillRect(4, -STOREY + 8, W - 8, 1.4);
+          ctx.fillStyle = 'rgba(255,225,170,0.5)'; ctx.fillRect(6, -STOREY + 14, W - 12, STOREY - 16);
+          ctx.fillStyle = 'rgba(18,26,34,0.7)'; for (let x = 24; x < W - 6; x += 24) ctx.fillRect(x - 0.8, -STOREY + 14, 1.6, STOREY - 16);
+          ctx.fillStyle = '#0e141a'; ctx.fillRect(W / 2 - 22, -DOOR_H - 3, 44, DOOR_H + 3);
+          ctx.fillStyle = 'rgba(255,235,190,0.7)'; ctx.fillRect(W / 2 - 20, -DOOR_H, 40, DOOR_H);
+          ctx.fillStyle = '#0e141a'; ctx.fillRect(W / 2 - 0.7, -DOOR_H, 1.4, DOOR_H);
         } else if (kind === 'deco') {
           stone(ctx, 0, -H, W, H, color, 10);
           // Vertical piers and recessed window strips, stepping back near the top.
-          for (let i = 0; i < w * 2; i++) { const x = 6 + i * 16; ctx.fillStyle = '#1d2630'; ctx.fillRect(x, -H + 20, 8, H - 62); for (let r = 0; r < (H - 70) / 12; r++) if (hash(i, r, seed) % 3 === 0) { ctx.fillStyle = WARM[r % 3]; ctx.fillRect(x + 1, -H + 23 + r * 12, 6, 7); } ctx.fillStyle = '#b8912f'; ctx.fillRect(x, -H + 16, 8, 2); }
-          ctx.fillStyle = shade(color, -0.1); ctx.fillRect(0, -40, W, 40); ctx.fillStyle = '#b8912f'; ctx.fillRect(0, -42, W, 2.4);
-          ctx.fillStyle = 'rgba(255,225,170,0.7)'; for (let x = 8; x < W - 8; x += 20) ctx.fillRect(x, -34, 13, 28);
+          for (let i = 0; i < w * 2; i++) {
+            const x = 6 + i * 16;
+            ctx.fillStyle = '#1d2630'; ctx.fillRect(x, -H + 20, 8, H - 30 - SHOP);
+            for (let r = 0; -H + 24 + r * 80 + 52 < -SHOP - 12; r++) if (hash(i, r, seed) % 3 === 0) { ctx.fillStyle = WARM[r % 3]; ctx.fillRect(x + 1, -H + 24 + r * 80, 6, 52); }
+            ctx.fillStyle = '#b8912f'; ctx.fillRect(x, -H + 16, 8, 2);
+          }
+          ctx.fillStyle = shade(color, -0.1); ctx.fillRect(0, -SHOP, W, SHOP); ctx.fillStyle = '#b8912f'; ctx.fillRect(0, -SHOP - 2.4, W, 2.4);
+          ctx.fillStyle = 'rgba(255,225,170,0.7)'; for (const x of [6, W - 34]) ctx.fillRect(x, -100, 28, 66);
+          ctx.fillStyle = '#6b5a2e'; ctx.fillRect(W / 2 - 23, -DOOR_H - 4, 46, DOOR_H + 4);
+          ctx.fillStyle = 'rgba(255,225,170,0.55)'; ctx.fillRect(W / 2 - 20, -DOOR_H, 40, DOOR_H);
+          ctx.fillStyle = '#6b5a2e'; ctx.fillRect(W / 2 - 0.8, -DOOR_H, 1.6, DOOR_H); ctx.fillRect(W / 2 - 20, -DOOR_H + 40, 40, 1.4);
           // Setbacks and a stainless spire.
-          stone(ctx, 14, -H - 34, W - 28, 34, shade(color, 0.03), 10);
-          stone(ctx, 34, -H - 60, W - 68, 26, shade(color, 0.05), 10);
-          ctx.fillStyle = vgrad(ctx, -H - 108, -H - 60, [[0, '#f4f7f9'], [1, '#8d99a3']]);
-          ctx.beginPath(); ctx.moveTo(W / 2 - 9, -H - 60); ctx.lineTo(W / 2 + 9, -H - 60); ctx.lineTo(W / 2, -H - 112); ctx.closePath(); ctx.fill();
+          stone(ctx, 14, -H - 40, W - 28, 40, shade(color, 0.03), 10);
+          stone(ctx, 34, -H - 70, W - 68, 30, shade(color, 0.05), 10);
+          ctx.fillStyle = vgrad(ctx, -H - 126, -H - 70, [[0, '#f4f7f9'], [1, '#8d99a3']]);
+          ctx.beginPath(); ctx.moveTo(W / 2 - 9, -H - 70); ctx.lineTo(W / 2 + 9, -H - 70); ctx.lineTo(W / 2, -H - 126); ctx.closePath(); ctx.fill();
         } else {
           (kind === 'stone' ? stone : brick)(ctx, 0, -H, W, H, color, 8);
-          const floors = Math.floor((H - 46) / 26), cols = w * 2;
-          windows(ctx, 7, -H + 14, cols, floors, 10, 16, (W - 14 - cols * 10) / Math.max(1, cols - 1), 10, { seed, lit: 0.42, arch: kind === 'warehouse', frame: 'rgba(0,0,0,0.3)', sill: shade(color, 0.14) });
+          const cols = w, gap = (W - 14 - cols * 14) / Math.max(1, cols - 1);
+          for (let f = 0; f < floors; f++) windows(ctx, 7, -SHOP - pitch * f - 74, cols, 1, 14, 46, gap, 0, { seed: seed + f, lit: 0.42, arch: kind === 'warehouse', frame: 'rgba(0,0,0,0.3)', sill: shade(color, 0.14) });
           ctx.fillStyle = shade(color, -0.2); ctx.fillRect(-2, -H - 4, W + 4, 8);
           for (let x = 1; x < W; x += 6) { ctx.fillStyle = shade(color, -0.3); ctx.fillRect(x, -H + 4, 2.4, 4); }
-          // Shopfront.
-          ctx.fillStyle = '#231c1a'; ctx.fillRect(0, -38, W, 38);
-          ctx.fillStyle = 'rgba(255,214,150,0.75)'; ctx.fillRect(5, -30, W - 10, 22);
-          ctx.fillStyle = '#231c1a'; for (let x = W / 2; x < W - 5; x += W) ctx.fillRect(x - 1, -30, 2, 22);
-          ctx.fillStyle = shade(color, 0.24); ctx.fillRect(2, -38, W - 4, 7);
-          if (spec.sign) { ctx.fillStyle = '#231c1a'; ctx.font = `bold ${w > 2 ? 5 : 4.4}px Georgia`; ctx.textAlign = 'center'; ctx.fillText(spec.sign, W / 2, -32.4); ctx.textAlign = 'start'; }
+          // Shopfront: a fascia with the sign, a lit window and a door at the right.
+          ctx.fillStyle = '#231c1a'; ctx.fillRect(0, -SHOP, W, SHOP);
+          ctx.fillStyle = 'rgba(255,214,150,0.75)'; ctx.fillRect(5, -100, W - 50, 66);
+          ctx.fillStyle = '#231c1a'; ctx.fillRect(W - 48, -DOOR_H - 3, 44, DOOR_H + 3);
+          ctx.fillStyle = '#3a2a22'; ctx.fillRect(W - 46, -DOOR_H, 40, DOOR_H);
+          ctx.fillStyle = 'rgba(255,214,150,0.6)'; ctx.fillRect(W - 42, -DOOR_H + 5, 32, 40);
+          ctx.fillStyle = '#d9b656'; ctx.fillRect(W - 14, -50, 1.6, 8);
+          ctx.fillStyle = shade(color, 0.24); ctx.fillRect(2, -SHOP, W - 4, 12);
+          if (spec.sign) { ctx.fillStyle = '#231c1a'; ctx.font = `bold ${w > 2 ? 6 : 5}px Georgia`; ctx.textAlign = 'center'; ctx.fillText(spec.sign, W / 2, -SHOP + 8.6); ctx.textAlign = 'start'; }
           // Fire escape zig-zagging down the front.
           ctx.strokeStyle = '#15171a'; ctx.lineWidth = 0.9;
-          for (let f = 0; f < floors; f++) { const y = -H + 34 + f * 26; ctx.strokeRect(W - 30, y, 24, 0.1); ctx.beginPath(); ctx.moveTo(W - 30, y - 7); ctx.lineTo(W - 6, y - 7); ctx.moveTo(W - 30, y); ctx.lineTo(W - 30, y - 7); ctx.moveTo(W - 6, y); ctx.lineTo(W - 6, y - 7); if (f < floors - 1) { ctx.moveTo(W - 28, y); ctx.lineTo(W - 10, y + 26); } ctx.stroke(); }
+          for (let f = 0; f < floors; f++) {
+            const y = -SHOP - pitch * f - 14;
+            ctx.beginPath(); ctx.moveTo(W - 30, y); ctx.lineTo(W - 6, y); ctx.moveTo(W - 30, y - 9); ctx.lineTo(W - 6, y - 9);
+            ctx.moveTo(W - 30, y); ctx.lineTo(W - 30, y - 9); ctx.moveTo(W - 6, y); ctx.lineTo(W - 6, y - 9);
+            for (let x = W - 27; x < W - 6; x += 3) { ctx.moveTo(x, y); ctx.lineTo(x, y - 9); }
+            ctx.moveTo(W - 28, y); ctx.lineTo(W - 10, f ? y + pitch - 14 : -SHOP - 1); ctx.stroke();
+          }
         }
       });
       if (spec.tank) {
@@ -20173,7 +20962,7 @@
           const y = -((t * 40 + seed * 37) % H);
           const g = ctx.createLinearGradient(0, y - 30, 0, y + 30);
           g.addColorStop(0, 'rgba(120,230,255,0)'); g.addColorStop(0.5, 'rgba(120,230,255,0.9)'); g.addColorStop(1, 'rgba(120,230,255,0)');
-          ctx.fillStyle = 'rgba(120,230,255,0.25)'; ctx.fillRect(W - 4, -H, 2, H - 30);
+          ctx.fillStyle = 'rgba(120,230,255,0.25)'; ctx.fillRect(W - 4, -H, 2, H - STOREY);
           ctx.fillStyle = g; ctx.fillRect(W - 4, Math.max(-H, y - 30), 2, 60);
           if (spec.billboard) {
             // Holographic billboard cycling legal-flavoured ads.
@@ -20190,8 +20979,8 @@
       } else if (spec.kind === 'deco') {
         front(ctx, ox, oy, -0.5, 0.5, () => {
           const pulse = 0.5 + 0.5 * Math.sin(t * 1.6);
-          ctx.fillStyle = `rgba(255,120,90,${0.35 + pulse * 0.5})`; ctx.fillRect(14, -H - 1.5, W - 28, 1.6); ctx.fillRect(34, -H - 35.5, W - 68, 1.6);
-          ctx.fillStyle = `rgba(255,240,200,${0.5 + pulse * 0.5})`; ctx.beginPath(); ctx.arc(W / 2, -H - 113, 1.8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = `rgba(255,120,90,${0.35 + pulse * 0.5})`; ctx.fillRect(14, -H - 1.5, W - 28, 1.6); ctx.fillRect(34, -H - 41.5, W - 68, 1.6);
+          ctx.fillStyle = `rgba(255,240,200,${0.5 + pulse * 0.5})`; ctx.beginPath(); ctx.arc(W / 2, -H - 127, 1.8, 0, Math.PI * 2); ctx.fill();
         });
       }
     }
@@ -20207,41 +20996,174 @@
       },
     });
 
-    // A low limestone courthouse with a recessed bronze doorway on its centreline.
+    // A limestone courthouse of two storeys: arched ground-floor windows, a
+    // recessed bronze double door on its centreline under the name board, and a
+    // pediment breaking the cornice above it.
+    const DISTRICT = { w: 9, depth: 2.5, height: 260, wall: 220 };
     function paintDistrictCourt(ctx, ox, oy) {
-      const width = 9 * HW, height = 102, depth = 2.5 * HW;
-      side(ctx, ox, oy, 8.5, .5, () => {
-        stone(ctx, 0, -height, depth, height, '#807c73');
-        windows(ctx, 11, -72, 3, 2, 11, 17, 9, 15, { seed: 19, frame: '#5c5950', lit: .4 });
+      const { w, depth, wall: height } = DISTRICT, width = w * HW, dpx = depth * HW;
+      side(ctx, ox, oy, w - .5, .5, () => {
+        stone(ctx, 0, -height, dpx, height, '#807c73');
+        windows(ctx, 11, -200, 3, 1, 11, 40, 11, 0, { seed: 19, frame: '#5c5950', lit: .4 });
+        windows(ctx, 11, -100, 3, 1, 11, 56, 11, 0, { seed: 21, frame: '#5c5950', lit: .4, arch: true });
       });
+      poly(ctx, [P(ox,oy,-.5,.5,height+3), P(ox,oy,w-.5,.5,height+3), P(ox,oy,w-.5,.5-depth,height+3), P(ox,oy,-.5,.5-depth,height+3)], '#9d998c');
       front(ctx, ox, oy, -.5, .5, () => {
         stone(ctx, 0, -height, width, height, '#c2b39a');
-        ctx.fillStyle = '#8c7f6b'; ctx.fillRect(-2, -height, width + 4, 8);
-        ctx.fillStyle = '#dfd1b8'; ctx.fillRect(-5, -height - 3, width + 10, 4);
-        for (const x of [16, 188]) {
-          windows(ctx, x, -65, 3, 1, 20, 36, 7, 0, { seed: 9, arch: true, dark: '#414e51', frame: '#827864', sill: '#e4d5b7' });
-        }
+        // Rusticated base to the sills, a string course between the storeys, the cornice.
+        stone(ctx, 0, -36, width, 36, '#b3a48b', 6);
+        ctx.fillStyle = '#a99a80'; ctx.fillRect(0, -118, width, 4); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(0, -114, width, 1);
+        ctx.fillStyle = '#8c7f6b'; ctx.fillRect(-2, -height, width + 4, 10);
+        for (let x = 2; x < width; x += 6) { ctx.fillStyle = '#6f645a'; ctx.fillRect(x, -height + 6, 3, 3); }
+        ctx.fillStyle = '#dfd1b8'; ctx.fillRect(-5, -height - 4, width + 10, 5);
+        for (const x of [16, 188]) windows(ctx, x, -100, 3, 1, 20, 64, 7, 0, { seed: 9, arch: true, dark: '#414e51', frame: '#827864', sill: '#e4d5b7' });
+        for (const x of [12, 212]) windows(ctx, x, -200, 3, 1, 16, 44, 8, 0, { seed: 11, dark: '#414e51', frame: '#827864', sill: '#e4d5b7' });
         const mid = width / 2;
-        ctx.fillStyle = '#534d41'; ctx.fillRect(mid - 29, -63, 58, 63);
-        for (const x of [mid - 23, mid + 1]) {
-          ctx.fillStyle = '#735740'; ctx.fillRect(x, -57, 22, 56);
-          ctx.fillStyle = '#afafa1'; ctx.fillRect(x + 3, -52, 16, 26);
-          ctx.strokeStyle = '#ad8b61'; ctx.strokeRect(x + 3, -22, 16, 16);
+        // Entrance bay: pilasters, a recessed bronze double door, lintel, name board and pediment.
+        ctx.fillStyle = '#534d41'; ctx.fillRect(mid - 30, -DOOR_H - 10, 60, DOOR_H + 10);
+        for (const x of [mid - 26, mid + 2]) {
+          ctx.fillStyle = '#735740'; ctx.fillRect(x, -DOOR_H, 24, DOOR_H);
+          ctx.fillStyle = '#afafa1'; ctx.fillRect(x + 3, -DOOR_H + 5, 18, 42);
+          ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 3, -DOOR_H + 5, 7, 42);
+          ctx.strokeStyle = '#ad8b61'; ctx.lineWidth = 1; ctx.strokeRect(x + 3, -40, 18, 30);
         }
-        for (const x of [mid - 35, mid + 30]) {
-          ctx.fillStyle = '#e0cfac'; ctx.fillRect(x, -69, 5, 68);
-        }
-        ctx.fillStyle = '#263d40'; ctx.fillRect(mid - 68, -92, 136, 20);
-        ctx.strokeStyle = '#c6ab74'; ctx.strokeRect(mid - 66, -90, 132, 16);
-        ctx.font = 'bold 11px Georgia'; ctx.fillStyle = '#f1e3bf'; ctx.textAlign = 'center';
-        ctx.fillText('DISTRICT COURT', mid, -78);
+        ctx.fillStyle = '#d9b656'; ctx.fillRect(mid - 4.5, -50, 1.6, 8); ctx.fillRect(mid + 2.9, -50, 1.6, 8);
+        for (const x of [mid - 40, mid + 34]) { ctx.fillStyle = '#e0cfac'; ctx.fillRect(x, -DOOR_H - 22, 6, DOOR_H + 22); ctx.fillStyle = '#efe2c6'; ctx.fillRect(x - 1.5, -DOOR_H - 25, 9, 3.5); ctx.fillRect(x - 1.5, -3, 9, 3); }
+        ctx.fillStyle = '#e0cfac'; ctx.fillRect(mid - 44, -DOOR_H - 32, 88, 10);
+        ctx.fillStyle = '#263d40'; ctx.fillRect(mid - 64, -168, 128, 24);
+        ctx.strokeStyle = '#c6ab74'; ctx.lineWidth = 1; ctx.strokeRect(mid - 62, -166, 124, 20);
+        ctx.font = 'bold 12px Georgia'; ctx.fillStyle = '#f1e3bf'; ctx.textAlign = 'center';
+        ctx.fillText('DISTRICT COURT', mid, -151.5);
+        ctx.fillStyle = '#d8c9ad'; ctx.beginPath(); ctx.moveTo(mid - 56, -height + 2); ctx.lineTo(mid + 56, -height + 2); ctx.lineTo(mid, -height - 30); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#b9aa8f'; ctx.beginPath(); ctx.moveTo(mid - 46, -height - 1); ctx.lineTo(mid + 46, -height - 1); ctx.lineTo(mid, -height - 24); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#efe2c6'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(mid - 58, -height + 1); ctx.lineTo(mid, -height - 31); ctx.lineTo(mid + 58, -height + 1); ctx.stroke();
+        ctx.fillStyle = '#8c7f6b'; ctx.beginPath(); ctx.arc(mid, -height - 10, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#d9b656'; ctx.beginPath(); ctx.arc(mid, -height - 10, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.textAlign = 'start';
       });
-      poly(ctx, [P(ox,oy,-.5,.5,height+3), P(ox,oy,8.5,.5,height+3),
-        P(ox,oy,8.5,-2,height+3), P(ox,oy,-.5,-2,height+3)], '#9d998c');
+    }
+
+    // ---------------------------------------------------------------------------
+    // LQ HQ: LegalQuants' startup headquarters. Four storeys of dark glass behind
+    // thin mullions, the top floor cantilevered out over the street, a terminal-
+    // green LED band over the lobby, an antenna array and a glowing double door.
+    // ---------------------------------------------------------------------------
+    const LQHQ = { w: 6, depth: 2.2, height: 520, wall: 480 };
+    const LQ_DIM = '#1e6b39', LQ_HI = '#b6ffcf';
+    const LQ_OVER = 12 / HW; // the top floor overhangs the front by 12 px
+    const LQ_MASTS = [[1.0, -0.4, 26], [2.5, -0.6, 36], [4.0, -0.4, 26]]; // u, v, height above the roof
+    function paintLQHQ(ctx, ox, oy) {
+      const { w, depth, wall: H } = LQHQ, W = w * HW, D = depth * HW;
+      const GLASS = '#0d1a22', TOP = H - STOREY; // the main block stops where the cantilever begins
+      const curtain = (x0, y0, width, height, seed) => {
+        ctx.fillStyle = vgrad(ctx, y0, y0 + height, [[0, shade(GLASS, 0.1)], [0.5, GLASS], [1, shade(GLASS, -0.04)]]); ctx.fillRect(x0, y0, width, height);
+        const sheen = ctx.createLinearGradient(x0, y0, x0 + width, y0 + height * 0.5);
+        sheen.addColorStop(0.35, 'rgba(120,180,200,0)'); sheen.addColorStop(0.5, 'rgba(120,180,200,0.12)'); sheen.addColorStop(0.65, 'rgba(120,180,200,0)');
+        ctx.fillStyle = sheen; ctx.fillRect(x0, y0, width, height);
+        for (let r = 0; r < height / 12; r++) for (let c = 0; c < width / 12; c++) {
+          const n = hash(c + 1, r + 1, seed);
+          if (n % 5 === 0) { ctx.fillStyle = n % 11 === 0 ? 'rgba(0,255,65,0.35)' : 'rgba(200,235,255,0.22)'; ctx.fillRect(x0 + c * 12 + 1, y0 + r * 12 + 2, 10, 8); }
+        }
+        ctx.fillStyle = 'rgba(140,200,220,0.22)'; for (let x = x0; x <= x0 + width; x += 12) ctx.fillRect(x, y0, 0.7, height);
+        ctx.fillStyle = 'rgba(0,0,0,0.45)'; for (let y = y0; y < y0 + height; y += STOREY) ctx.fillRect(x0, y, width, 5);
+      };
+      side(ctx, ox, oy, w - 0.5, 0.5, () => {
+        curtain(0, -TOP, D, TOP, 31);
+        ctx.fillStyle = '#060a0c'; ctx.fillRect(0, -STOREY, D, STOREY);
+        ctx.fillStyle = 'rgba(140,200,220,0.12)'; for (let x = 0; x < D; x += 24) ctx.fillRect(x, -STOREY, 0.8, STOREY);
+        ctx.fillStyle = '#04080a'; ctx.fillRect(0, -STOREY - 10, D, 12);
+        ctx.fillStyle = LQ_DIM; ctx.fillRect(0, -STOREY - 8, D, 8);
+      });
+      // The cantilevered top floor stands LQ_OVER forward on its own two planes.
+      side(ctx, ox, oy, w - 0.5, 0.5 + LQ_OVER, () => {
+        curtain(0, -H, D + LQ_OVER * HW, STOREY, 37);
+        ctx.fillStyle = '#0a1216'; ctx.fillRect(0, -TOP - 6, D + LQ_OVER * HW, 6);
+        ctx.fillStyle = '#121c22'; ctx.fillRect(0, -H - 5, D + LQ_OVER * HW, 5);
+      });
+      front(ctx, ox, oy, -0.5, 0.5, () => {
+        curtain(0, -TOP, W, TOP - STOREY, 41);
+        // Shadow thrown by the cantilever onto the floor below.
+        ctx.fillStyle = vgrad(ctx, -TOP, -TOP + 26, [[0, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]); ctx.fillRect(0, -TOP, W, 26);
+        // Lobby: a dark glass box lit faintly green from inside, with reception desks.
+        ctx.fillStyle = vgrad(ctx, -STOREY, 0, [[0, '#07110f'], [0.7, '#0a1a14'], [1, '#0f2a1a']]); ctx.fillRect(0, -STOREY, W, STOREY);
+        ctx.fillStyle = 'rgba(0,255,65,0.06)'; ctx.fillRect(0, -70, W, 70);
+        ctx.fillStyle = 'rgba(0,255,65,0.12)'; ctx.fillRect(14, -40, 36, 22); ctx.fillRect(W - 50, -40, 36, 22);
+        ctx.fillStyle = 'rgba(182,255,207,0.35)'; ctx.fillRect(14, -40, 36, 1); ctx.fillRect(W - 50, -40, 36, 1);
+        ctx.fillStyle = 'rgba(140,200,220,0.16)'; for (let x = 0; x <= W; x += 24) ctx.fillRect(x - 0.4, -STOREY, 0.8, STOREY);
+        ctx.fillRect(0, -DOOR_H - 8, W, 0.8);
+        // LED band (pulses live) between the lobby and the offices, with the LEGALQUANTS strip.
+        ctx.fillStyle = '#04080a'; ctx.fillRect(0, -STOREY - 10, W, 12);
+        ctx.fillStyle = LQ_DIM; ctx.fillRect(0, -STOREY - 8, W, 8);
+        ctx.fillStyle = '#030504'; ctx.fillRect(W - 78, -STOREY - 9, 72, 10);
+        ctx.fillStyle = LQ_GREEN; ctx.font = 'bold 5.4px "Courier New", Menlo, monospace'; ctx.textAlign = 'center'; ctx.fillText('> LEGALQUANTS', W - 42, -STOREY - 1.8);
+        // Door: a tall glass pair in a black frame, lit green from inside, under the name panel.
+        const dx = 3 * HW + HW / 2; // centred on the fourth facade tile, where the portal is
+        ctx.fillStyle = '#04080a'; ctx.fillRect(dx - 27, -DOOR_H - 6, 54, DOOR_H + 6);
+        ctx.fillStyle = vgrad(ctx, -DOOR_H, 0, [[0, 'rgba(0,255,65,0.12)'], [0.6, 'rgba(0,255,65,0.22)'], [1, 'rgba(0,255,65,0.42)']]); ctx.fillRect(dx - 24, -DOOR_H, 48, DOOR_H);
+        ctx.fillStyle = 'rgba(182,255,207,0.14)'; ctx.fillRect(dx - 24, -DOOR_H, 18, DOOR_H);
+        ctx.fillStyle = '#04080a'; ctx.fillRect(dx - 0.9, -DOOR_H, 1.8, DOOR_H);
+        ctx.fillStyle = LQ_HI; ctx.fillRect(dx - 5.5, -62, 1.6, 26); ctx.fillRect(dx + 3.9, -62, 1.6, 26);
+        ctx.fillStyle = 'rgba(0,255,65,0.5)'; ctx.fillRect(dx - 24, -1.5, 48, 1.5);
+        ctx.fillStyle = '#030504'; ctx.fillRect(dx - 38, -DOOR_H - 26, 76, 19);
+        ctx.strokeStyle = LQ_DIM; ctx.lineWidth = 0.8; ctx.strokeRect(dx - 38, -DOOR_H - 26, 76, 19);
+        ctx.fillStyle = LQ_GREEN; ctx.font = 'bold 11px "Courier New", Menlo, monospace'; ctx.fillText('LQ HQ', dx, -DOOR_H - 11.5);
+        ctx.textAlign = 'start';
+      });
+      front(ctx, ox, oy, -0.5, 0.5 + LQ_OVER, () => {
+        curtain(0, -H, W, STOREY, 43);
+        ctx.fillStyle = '#0a1216'; ctx.fillRect(0, -TOP - 6, W, 6);
+        ctx.fillStyle = 'rgba(182,255,207,0.25)'; ctx.fillRect(0, -TOP - 6, W, 0.8);
+        ctx.fillStyle = '#121c22'; ctx.fillRect(-1, -H - 5, W + 2, 5);
+        ctx.fillStyle = 'rgba(0,255,65,0.5)'; ctx.fillRect(0, -H - 2, W, 1);
+      });
+      // Pavement glow spilling from the door.
+      poly(ctx, [P(ox, oy, 1.75, 0.5, 0), P(ox, oy, 3.25, 0.5, 0), P(ox, oy, 3.35, 0.95, 0), P(ox, oy, 1.65, 0.95, 0)], 'rgba(0,255,65,0.1)');
+      // Roof: a flat deck over the cantilever, a plant box and the three masts.
+      poly(ctx, [P(ox, oy, -0.5, 0.5 + LQ_OVER, H), P(ox, oy, w - 0.5, 0.5 + LQ_OVER, H), P(ox, oy, w - 0.5, 0.5 - depth, H), P(ox, oy, -0.5, 0.5 - depth, H)], '#111a1f');
+      const box = P(ox, oy, 4.6, -1.2, H);
+      ctx.fillStyle = '#2a333b'; ctx.fillRect(box.x - 14, box.y - 12, 28, 12); ctx.fillStyle = '#3a454f'; ctx.fillRect(box.x - 14, box.y - 14, 28, 3);
+      for (const [u, v, h] of LQ_MASTS) {
+        const b = P(ox, oy, u, v, H), tip = P(ox, oy, u, v, H + h);
+        ctx.strokeStyle = 'rgba(154,166,178,0.5)'; ctx.lineWidth = 0.6; ctx.beginPath();
+        for (const d of [-9, 9]) { ctx.moveTo(b.x, b.y - h * 0.7); ctx.lineTo(b.x + d, b.y + 4 - Math.abs(d) * 0.3); }
+        ctx.stroke();
+        ctx.strokeStyle = '#9aa6b2'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(b.x, b.y + 1); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+        ctx.fillStyle = '#9aa6b2'; ctx.fillRect(b.x - 3, b.y - h * 0.55, 6, 1); ctx.fillRect(b.x - 2, b.y - h * 0.8, 4, 1);
+        ctx.fillStyle = '#4a545e'; ctx.fillRect(b.x - 2.5, b.y - 1, 5, 3);
+      }
+    }
+    function liveLQHQ(ctx, ox, oy, t) {
+      const { w, depth, wall: H } = LQHQ, W = w * HW, D = depth * HW;
+      const k = 0.5 + 0.5 * Math.sin(t * 1.2);
+      const band = (width) => {
+        ctx.fillStyle = `rgba(0,255,65,${0.3 + 0.5 * k})`; ctx.fillRect(0, -STOREY - 8, width, 8);
+        ctx.fillStyle = `rgba(182,255,207,${0.25 + 0.6 * k})`; ctx.fillRect(0, -STOREY - 5.5, width, 1.4);
+      };
+      side(ctx, ox, oy, w - 0.5, 0.5, () => band(D));
+      front(ctx, ox, oy, -0.5, 0.5, () => {
+        const span = W - 80; // the band stops short of the LEGALQUANTS strip
+        band(span);
+        // A data pulse racing along the band, and the prompt cursor blinking on the strip.
+        const x = ((t * 110) % (span + 60)) - 30;
+        ctx.save(); ctx.beginPath(); ctx.rect(0, -STOREY - 8, span, 8); ctx.clip();
+        const g = ctx.createLinearGradient(x - 24, 0, x + 6, 0); g.addColorStop(0, 'rgba(182,255,207,0)'); g.addColorStop(1, 'rgba(182,255,207,0.9)');
+        ctx.fillStyle = g; ctx.fillRect(x - 24, -STOREY - 8, 30, 8);
+        ctx.restore();
+        if (Math.floor(t * 2) % 2) { ctx.fillStyle = LQ_GREEN; ctx.fillRect(W - 18, -STOREY - 7, 2.6, 5.5); }
+        // The door's glow breathing.
+        ctx.fillStyle = `rgba(0,255,65,${0.04 + 0.06 * k})`; ctx.fillRect(3 * HW + HW / 2 - 24, -DOOR_H, 48, DOOR_H);
+      });
+      // Antenna tips: red on the outer masts, green on the tall centre one.
+      LQ_MASTS.forEach(([u, v, h], i) => {
+        const tip = P(ox, oy, u, v, H + h), on = Math.sin(t * 2.6 + i * 2.1) > 0.2, green = i === 1;
+        if (on) { ctx.fillStyle = green ? 'rgba(0,255,65,0.25)' : 'rgba(255,59,48,0.25)'; ctx.beginPath(); ctx.arc(tip.x, tip.y, 4.5, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = on ? (green ? LQ_GREEN : '#ff3b30') : (green ? LQ_DIM : '#5a1a16');
+        ctx.beginPath(); ctx.arc(tip.x, tip.y, 1.8, 0, Math.PI * 2); ctx.fill();
+      });
     }
 
     const BUILDINGS = {
-      bldg_district_court: landmark({ w: 9, depth: 2.5, height: 107 }, 'district_court', paintDistrictCourt),
+      bldg_district_court: landmark(DISTRICT, 'district_court', paintDistrictCourt),
       bldg_steakhouse: landmark(STEAKHOUSE, 'steakhouse', paintSteakhouse, null),
       bldg_tower: landmark(TOWER, 'tower', paintTower, liveTower),
       bldg_tudor: landmark(TUDOR, 'tudor', paintTudor, null),
@@ -20250,6 +21172,7 @@
       bldg_tavern: landmark(TAVERN, 'tavern', paintTavern, liveTavern),
       bldg_barber: landmark(BARBER, 'barber', paintBarber),
       bldg_datacenter: landmark(DATACENTER, 'datacenter', paintDataCenter, liveDataCenter),
+      bldg_lqhq: landmark(LQHQ, 'lqhq', paintLQHQ, liveLQHQ),
     };
     for (const [type, spec] of Object.entries(NEIGHBOURS)) {
       BUILDINGS[type] = {
@@ -20261,7 +21184,7 @@
         },
       };
     }
-    Object.assign(exports, { BUILDINGS });
+    Object.assign(exports, { DOOR_H, STOREY, LQ_GREEN, BUILDINGS });
   },
   "js/engine/iso.js": (exports, require) => {
     // Isometric projection math. 2:1 diamond tiles, 64x32 px.
@@ -20303,6 +21226,7 @@
     const { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } = require("js/engine/iso.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { PROPS, shadow } = require("js/world/props.js");
+    const { seatFacingAt } = require("js/world/zones.js");
     const { lunarDome, drawDomeBase, drawDomeGlass, drawMoonscape } = require("js/engine/lunar-dome.js");
 
     const TILE_COLORS = {
@@ -20331,11 +21255,17 @@
       burgundy: '#5d3540',
       navy: PAL.navy,
       steel: '#3b4452',
+      graphite: '#23282f',
     };
 
     // Painter's depth for a figure. Someone seated on furniture (the couch, a desk
     // chair) stands on a tile inside that prop's footprint; the prop's own depth is
     // measured from its far corner, so it would otherwise draw over the figure.
+    // A figure seated on a north-facing seat (a gallery bench) shows its back.
+    function facesAway(zone, actor) {
+      return ['sitting', 'watching', 'reviewing'].includes(actor.activity) && seatFacingAt(zone, actor.x, actor.y) === 'n';
+    }
+
     function actorDepth(zone, actor) {
       let depth = actor.x + actor.y;
       const tx = Math.round(actor.x), ty = Math.round(actor.y);
@@ -20521,15 +21451,18 @@
             d.def.draw(ctx, s.x, s.y, d.prop, t);
           } else if (d.kind === 'npc') {
             const s = gridToScreen(d.npc.actor.x, d.npc.actor.y);
+            d.npc.actor.backView = facesAway(zone, d.npc.actor);
             d.npc.actor.draw(ctx, s.x, s.y, t, false);
             this.drawIndicator(d.npc.def, s, t);
           } else if (d.kind === 'extra') {
             d.extra.draw(ctx, t);
           } else if (d.kind === 'remote') {
             const s = gridToScreen(d.remote.actor.x, d.remote.actor.y);
+            d.remote.actor.backView = facesAway(zone, d.remote.actor);
             d.remote.actor.draw(ctx, s.x, s.y, t, false);
           } else {
             const s = gridToScreen(player.x, player.y);
+            player.backView = facesAway(zone, player);
             player.draw(ctx, s.x, s.y, t, true);
           }
         }
@@ -23030,42 +23963,38 @@
     }
     Object.assign(exports, { describeEntry, ledgerRuns, ledgerSummary, buildDepositionLedger });
   },
-  "js/ui/district-diagram.js": (exports, require) => {
-    const { DISTRICT_DIAGRAM, GALLERY_ROWS } = require("js/world/district-court.js");
+  "js/ui/lq-globe.js": (exports, require) => {
+    // The LQ Globe panel: frames the live LQ-globe-game page (GitHub Pages,
+    // Apache-2.0, by the same author) inside a <dialog>. Arcade mode keeps the
+    // globe from making third-party calls from the player's browser. Nothing from
+    // LawScape is sent to it (no referrer); its "find lq" progress lives in its
+    // own storage. No sandbox attribute: the page needs scripts and its own origin,
+    // and that pair is no sandbox at all, only a console warning.
+    const LQ_GLOBE_URL = 'https://joelakaufmann-lgtm.github.io/LQ-globe-game/?arcade=1';
+    const LQ_GLOBE_HOME = 'https://joelakaufmann-lgtm.github.io/LQ-globe-game/';
 
-    function showDistrictDiagram() {
-      const dialog = document.getElementById('district-diagram');
-      const picture = dialog.querySelector('img');
-      const viewport = dialog.querySelector('.diagram-viewport');
-      const magnify = dialog.querySelector('[data-zoom]');
-      if (!picture.hasAttribute('src')) picture.src = DISTRICT_DIAGRAM;
-      function setZoom(enlarged) {
-        viewport.classList.toggle('magnified', enlarged);
-        viewport.scrollTo(0, 0);
-        magnify.setAttribute('aria-pressed', String(enlarged));
-        magnify.textContent = enlarged ? 'Fit diagram' : 'Enlarge diagram';
-      }
-      magnify.onclick = () => setZoom(!viewport.classList.contains('magnified'));
-      function closeDiagram() {
-        dialog.close();
-        document.getElementById('world').focus({ preventScroll: true });
-      }
-      dialog.querySelector('[data-close]').onclick = closeDiagram;
-      dialog.oncancel = event => { event.preventDefault(); closeDiagram(); };
-      dialog.querySelector('details').open = false;
-      const rows = dialog.querySelector('ol');
-      rows.replaceChildren(...GALLERY_ROWS.map(labels => {
-        const li = document.createElement('li');
-        li.textContent = labels.map(label => label || 'Unlabeled').join(' · ');
-        return li;
-      }));
-      // Native modal focus containment, Escape and a return to the same street tile.
-      dialog.onkeydown = event => event.stopPropagation();
+    function showLQGlobe({ terminal = false, onOpen, onClose } = {}) {
+      const dialog = document.getElementById('lq-globe');
+      if (!dialog || dialog.open) return;
+      const frame = dialog.querySelector('iframe');
+      const status = dialog.querySelector('[data-status]');
+      const hint = dialog.querySelector('[data-hint]');
+      hint.classList.toggle('lq-globe-hint-strong', terminal);
+      let loaded = false;
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      status.textContent = offline ? 'The globe needs the internet. Try again when you are back online.' : 'Connecting to the globe…';
+      const slow = setTimeout(() => { if (!loaded) status.textContent = 'Still loading. The globe is a 1.5 MB page; if it stays dark, open it in a new tab.'; }, 9000);
+      frame.onload = () => { loaded = true; status.textContent = terminal
+        ? 'Terminal ready: click the globe, press D, then type find lq in <city>.'
+        : 'Live. Drag to spin, scroll to zoom, press D for the Discovery Terminal.'; };
+      frame.src = LQ_GLOBE_URL;
+      const finish = () => { clearTimeout(slow); frame.onload = null; frame.src = 'about:blank'; onClose?.(); };
+      dialog.querySelector('[data-close]').onclick = () => dialog.close();
+      dialog.onclose = finish;
       dialog.showModal();
-      setZoom(false);
-      dialog.querySelector('[data-close]').focus();
+      onOpen?.();
     }
-    Object.assign(exports, { showDistrictDiagram });
+    Object.assign(exports, { LQ_GLOBE_URL, LQ_GLOBE_HOME, showLQGlobe });
   },
   "js/data/rules.js": (exports, require) => {
     // Generated from the local Ethics Agents authoring corpus and the verbatim extracts under content/references.

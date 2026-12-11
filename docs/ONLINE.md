@@ -120,6 +120,9 @@ exporting the accounts first.
   Account object reports each attorney's deposition figures (objections caught, clean
   questions, calls, runs) to the Firm Room with the billable board, where `/api/board`
   returns them as `depo` for the hall of fame and the conference-room wall board.
+- The LQ Globe panel in LQ HQ frames a public GitHub Pages site in an iframe. LawScape
+  sends it nothing (no referrer, no identity); its discovery progress lives in that site's own
+  storage, so it is per browser and not part of the account.
 - A Paper Stack round is two account actions: `arcade_round` returns the seed, and
   `paperstack_result` sends the input log (at most 32 KB), which the Account object
   replays to verify the score before paying.

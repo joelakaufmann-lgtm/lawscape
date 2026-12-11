@@ -112,6 +112,16 @@ server hall; every rack and plaque explains what it is, W.A.T.T., the robot
 facilities technician, will talk, and the **Operations Console** streams the
 code that runs LawScape with a link to each file on GitHub.
 
+East of the barber, **LQ HQ** is the LegalQuants startup office: a glass
+building with a green LED band. Inside, the back wall is one enormous screen
+with a rotating globe. Click it, or sit at any workstation, and the live
+[LQ Globe](https://github.com/joelakaufmann-lgtm/LQ-globe-game) opens in a
+panel (a public page by the same author, framed in arcade mode so it makes no
+outside calls from your browser). The minigame is its Discovery Terminal:
+click the globe, press **D**, and type `find lq in <city>`; every LegalQuants
+city or meetup you find stays lit in that browser. Q.U.B.I.T., the robot
+concierge, explains the rest.
+
 ### Walk the lunar avenue
 
 Head east from the office, past The Tudor, the Supreme Court plaza and Shannon’s.

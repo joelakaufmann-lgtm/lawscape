@@ -66,18 +66,15 @@
     <div id="toast" class="hidden" role="status" aria-live="polite"></div>
     <div id="hoverlabel" class="hidden"></div>
 
-    <dialog id="district-diagram" aria-labelledby="diagram-heading">
-      <header><h2 id="diagram-heading">District Court · Courtroom plan</h2><button type="button" data-close>Close</button></header>
-      <p>The entrance plan shows the original seating labels. In LawScape, Judge GPT occupies the bench.</p>
-      <button type="button" data-zoom aria-controls="court-diagram-view" aria-pressed="false">Enlarge diagram</button>
-      <div class="diagram-viewport" id="court-diagram-view" tabindex="0" role="region" aria-label="Courtroom diagram. Scroll to pan the enlarged image.">
-        <img alt="Labeled courtroom floor plan viewed from the rear gallery. The complete readable seating key follows." />
-      </div>
-      <details><summary>Read the seating key</summary>
-        <p>Front wall, left to right: Door, Judge Denise D. Casper, U.S. flag. The Clerk sits below the judge, with the Court reporter on the right. The Jury box runs down the left wall and the Witness box is on the right. Prosecution sits at the left table and Defense at the right.</p>
-        <p>Gallery rows, starting nearest the bench and reading left to right</p>
-        <ol></ol>
-      </details>
+    <dialog id="lq-globe" aria-labelledby="lq-globe-heading">
+      <header>
+        <div><h2 id="lq-globe-heading">LQ Globe · Where in the world are the LegalQuants?</h2>
+          <p class="lq-globe-credit">Live from GitHub Pages · <a href="https://github.com/joelakaufmann-lgtm/LQ-globe-game" target="_blank" rel="noopener">LQ-globe-game</a> · Apache-2.0 · by Joel Kaufmann</p></div>
+        <div class="lq-globe-actions"><a class="lq-globe-link" href="https://joelakaufmann-lgtm.github.io/LQ-globe-game/" target="_blank" rel="noopener">Open in a new tab ↗</a><button type="button" data-close>Close</button></div>
+      </header>
+      <p class="lq-globe-hint" data-hint>Minigame: click inside the globe, press <kbd>D</kbd> for the Discovery Terminal, then type <code>find lq in &lt;city&gt;</code>. Found signals light up and stay found in this browser.</p>
+      <div class="lq-globe-frame"><iframe title="LQ Globe, the LegalQuants community map" allow="fullscreen" referrerpolicy="no-referrer" loading="eager"></iframe></div>
+      <p class="lq-globe-status" data-status aria-live="polite"></p>
     </dialog>
 
     <!-- Dialogue (OSRS-style chatbox) -->

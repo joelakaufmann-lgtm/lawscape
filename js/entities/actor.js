@@ -2,7 +2,11 @@
 // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
 import { PAL, shade } from '../engine/palette.js';
-import { drawRobotButler, drawRobotGuard, drawRobotTech, drawRobotReporter, drawPet } from './robots.js';
+import { drawRobotButler, drawRobotGuard, drawRobotTech, drawRobotReporter, drawRobotBarber, drawRobotConcierge, drawPet } from './robots.js';
+
+// A seated figure is drawn from behind when the renderer asks for the back
+// view (a seat that faces into the scene). Robots and pets ignore it.
+export function facesAway(activity, backView) { return !!backView && ['reviewing','watching','sitting'].includes(activity); }
 
 export class Actor {
   constructor(x, y, look = {}, opts = {}) {
@@ -15,6 +19,7 @@ export class Actor {
     this.facing = 1;              // -1 left, 1 right (screen-space flip)
     this.onArrive = null;         // callback when path completes
     this.activity = null;         // null | 'reviewing' | 'watching'
+    this.backView = false;        // renderer sets it; seated figures then face away from the camera
   }
 
   get walking() { return this.path.length > 0; }
@@ -64,8 +69,11 @@ export class Actor {
     if (look.robotGuard) { drawRobotGuard(ctx,sx,sy,t); return; }
     if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
     if (look.robotReporter) { drawRobotReporter(ctx,sx,sy,t); return; }
+    if (look.robotBarber) { drawRobotBarber(ctx,sx,sy,t); return; }
+    if (look.robotConcierge) { drawRobotConcierge(ctx,sx,sy,t); return; }
     if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
     const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
+    const back = facesAway(this.activity, this.backView);
     const walking = (this.walking || this.activity === 'treadmill') && !seated;
     const stride = walking ? Math.sin(t * 9) : 0;
     const breath = Math.sin(t * 1.7) * 0.15;
@@ -121,13 +129,13 @@ export class Actor {
 
     // A powdered wig replaces the hair entirely: tail and side rolls behind,
     // cap and frontal roll in front of the head.
-    if (wig) {
+    if (wig && !back) {
       round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
       for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
       poly([[-5,-65.5],[-1.5,-64],[-5,-62.5]],'#15151a'); poly([[5,-65.5],[1.5,-64],[5,-62.5]],'#15151a');
     }
     // Rear hair is attached to the skull and sits behind the shoulders.
-    if (!wig && [1, 8, 10, 11, 15].includes(style)) {
+    if (!wig && !back && [1, 8, 10, 11, 15].includes(style)) {
       const length = style === 8 ? 14 : 24;
       round(-6.4, -77, 13, length, [6,6,3,3], shade(hair, -0.06));
       if ([1, 15].includes(style)) {
@@ -146,7 +154,7 @@ export class Actor {
         }
       }
     }
-    if (!wig && [2,9].includes(style)) {
+    if (!wig && !back && [2,9].includes(style)) {
       const rootY = style === 9 ? -77 : -69;
       const sway = walking ? stride * 1.4 : 0;
       // Curved taper grows from the back of the head; never a floating rectangle.
@@ -159,8 +167,8 @@ export class Actor {
       ellipse(-5.3,rootY,2,1.2,'#b59458');
       line([[-7,rootY+2],[-8+sway,rootY+10],[-7+sway,rootY+17]], shade(hair,.12),.65);
     }
-    if (!wig && style === 3) ellipse(-4.3,-77,3.6,3.5,hair);
-    if (!wig && style === 15) ellipse(-4,-73,2.4,2.5,hair);
+    if (!wig && !back && style === 3) ellipse(-4.3,-77,3.6,3.5,hair);
+    if (!wig && !back && style === 15) ellipse(-4,-73,2.4,2.5,hair);
 
     // Legs articulate from the hip, with separate knee and shoe placement.
     // A skirt shows hosiery-toned legs; a gown covers them to the floor.
@@ -179,7 +187,16 @@ export class Actor {
         line([[1,-34],[1.5+sway*.5,-4]],gownSeam,.5);
       }
     }
-    for (const side of gown ? [] : [-1,1]) {
+    if (back && !gown) {
+      // From behind, the lower legs drop straight from the seat to the floor;
+      // the bench the renderer draws in front hides most of them.
+      for (const side of [-1,1]) {
+        const hipX = side * 3.8;
+        poly([[hipX-3.1,-36],[hipX+3.1,-36],[hipX+2.6,-lift-2],[hipX-2.6,-lift-2]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
+        round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
+      }
+    }
+    for (const side of (gown || back) ? [] : [-1,1]) {
       const step = side * stride;
       const footY = seated ? -lift : -Math.max(0, step) * 3.2;
       const hipX = side * 3.8;
@@ -207,7 +224,23 @@ export class Actor {
       }
     }
 
-    if (gown) {
+    if (back && gown) {
+      // Open back: bare shoulders above the bodice, then the gown's back panel.
+      poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-52],[-shoulder+2,-52]],skin);
+      poly([[-shoulder+1.4,-53],[shoulder-1.4,-53],[waist+1,-36],[-waist-1,-36]],gownColor);
+      poly([[0,-53],[shoulder-1.4,-53],[waist+1,-36],[0,-36]],gownLight);
+      line([[0,-52],[0,-37]],gownDark,.6);
+      line([[-shoulder+2,-53],[-shoulder+3,-61]],gownColor,.8); line([[shoulder-2,-53],[shoulder-3,-61]],gownColor,.8);
+      line([[-waist-1,-36.5],[waist+1,-36.5]],gownDark,.6);
+    } else if (back) {
+      // The back of the jacket: shoulders, a centre seam, shoulder seams and the hem.
+      poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[waist+1,-32],[waist,-36],[shoulder-.8,-49],[shoulder,-58],[4.5,-62]],suit);
+      poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[0,-32],[0,-62]],shade(suit,-.08));
+      poly([[0,-62],[4.5,-62],[shoulder,-58],[shoulder-2,-50],[0,-52]],shade(suit,.05));
+      line([[0,-60],[0,-33]],shade(suit,-.22),.7);
+      line([[-shoulder+1,-57.5],[-5,-61]],shade(suit,.12),.6); line([[shoulder-1,-57.5],[5,-61]],shade(suit,.12),.6);
+      line([[-waist-1,-32],[waist+1,-32]],shade(suit,-.25),.6);
+    } else if (gown) {
       // Décolletage, then a fitted bodice with thin straps. No jacket or tie.
       poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-56],[-shoulder+2,-56]],skin);
       poly([[-shoulder+1.4,-57],[shoulder-1.4,-57],[waist+1,-36],[-waist-1,-36]],gownColor);
@@ -243,7 +276,7 @@ export class Actor {
       if (look.pocketSquare) poly([[4.6,-49],[5.6,-50.8],[6.6,-49.6],[7.5,-49]],look.pocketSquare);
       line([[-6,-38],[-3,-38]],shade(suit,-.22),.65);
     }
-    if (look.necklace) {
+    if (look.necklace && !back) {
       for (let i = 0; i < 7; i++) {
         const x = -3.6 + i * 1.2, y = -59.6 + Math.sin(i / 6 * Math.PI) * 2.2;
         ellipse(x+.2,y+.3,.8,.8,'#00000033'); ellipse(x,y,.8,.8,look.necklace);
@@ -252,6 +285,14 @@ export class Actor {
 
     // Arms, cuffs and hands are separate tapered shapes, with a restrained swing.
     for (const side of [-1,1]) {
+      if (back) {
+        // Upper arms hang at the sides; the forearms angle forward into the lap,
+        // so only a sliver of each hand shows past the hip.
+        const elbowX = side * (shoulder + 1.7), handX = side * (waist + 1.6), handY = -37;
+        poly([[side*(shoulder-1),-58],[side*(shoulder+2),-56],[elbowX+side*1.5,-45],[handX+side*1.6,handY],[handX-side*1.8,handY+1],[elbowX-side*2,-45]],gown ? shade(skin,side < 0 ? -.05 : .02) : shade(suit,side < 0 ? -.09 : -.02));
+        ellipse(handX,handY+1.8,1.5,1.3,shade(skin,-.05));
+        continue;
+      }
       const swing = walking ? -side * stride * 2.8 : 0;
       const elbowX = side * (shoulder + 1.7);
       const handX = seated ? side * 6 : side * (shoulder + 1.1) + swing * .45;
@@ -261,6 +302,72 @@ export class Actor {
       if (look.watch && side < 0) { round(handX-2.2,handY-.2,4.4,1.6,.5,look.watch); ellipse(handX,handY+.6,1,1,'#efe6c8'); }
       ellipse(handX,handY+2.2,1.8,3,skin);
       line([[handX+.8,handY+1],[handX+.8,handY+3]],shade(skin,-.13),.5);
+    }
+
+    if (back) {
+      // Back view: nape, the collar around it, the skull, then the hair mass in
+      // the character's colour. No face: the figure looks into the scene.
+      round(-2,-66,4,6,1.5,shade(skin,-.09));
+      if (!gown) {
+        poly([[-4.2,-63.4],[4.2,-63.4],[3.6,-60.6],[-3.6,-60.6]],shirt);
+        poly([[-5.2,-62.4],[5.2,-62.4],[4.2,-59.8],[-4.2,-59.8]],shade(suit,tux ? .12 : -.2));
+      }
+      ellipse(-5,-70.2,1.1,2.2,shade(skin,-.065)); ellipse(5,-70.2,1.1,2.2,skin);
+      ctx.fillStyle = skin; ctx.beginPath();
+      ctx.moveTo(-4.8,-74.8);
+      ctx.bezierCurveTo(-4.8,-79,4.8,-79,4.8,-74.8);
+      ctx.lineTo(4.6,-68.2);
+      ctx.quadraticCurveTo(3.4,-64.8,0,-64.6);
+      ctx.quadraticCurveTo(-3.4,-64.8,-4.6,-68.2);
+      ctx.closePath(); ctx.fill();
+      poly([[2.5,-74],[4.6,-71],[4.4,-68],[2.2,-65.2],[.5,-65],[1.4,-69]],shade(skin,-.07));
+      if (wig) {
+        // The wig from behind: the queue down the back, side rolls and its black bow.
+        round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
+        round(-5.6,-80.5,11.2,9,[4,4,2,2],'#e8e4da');
+        for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
+        poly([[-3.5,-58.5],[0,-57],[-3.5,-55.5]],'#15151a'); poly([[3.5,-58.5],[0,-57],[3.5,-55.5]],'#15151a'); ellipse(0,-57,.9,.9,'#15151a');
+      } else if (style === 5) {
+        // Bald: the scalp with a soft highlight.
+        ellipse(0,-76.5,2.6,1.3,shade(skin,.07));
+      } else {
+        const long = [1,10,11,15].includes(style), bob = style === 8;
+        const crop = [6,14].includes(style), curly = [4,12].includes(style);
+        // Hair that hangs down the back sits over the collar and the jacket.
+        if (long || bob) {
+          round(-6.4,-77,13,bob ? 13 : 24,[6,6,4,4],shade(hair,-.06));
+          if ([1,15].includes(style)) for (const x of [-4.2,-1.4,1.4,4.2]) line([[x,-70],[x+Math.sin(x)*1.2,-61],[x,-54]],shade(hair,x > 0 ? .08 : -.04),.7);
+          if ([10,11].includes(style)) for (const x of [-5.2,-2.8,0,2.8,5.2]) {
+            line([[x,-73],[x + Math.sin(x)*1.2,-64],[x + Math.sin(x+1)*1.5,-54]], shade(hair, x > 0 ? .07 : -.05), style === 10 ? 2.5 : 2.8);
+            if (style === 10) for (let y=-70;y<-55;y+=3) line([[x-0.7,y],[x+0.7,y+1.3]], shade(hair,.14),.55);
+          }
+        }
+        if ([2,9].includes(style)) {
+          // Ponytail: tied at the crown or the nape, the tail falls straight down.
+          const rootY = style === 9 ? -77 : -68;
+          poly([[-2.4,rootY],[2.4,rootY],[3.2,rootY+16],[-2.2,rootY+16]],shade(hair,-.025));
+          line([[0,rootY+2],[.6,rootY+14]],shade(hair,.12),.6);
+        }
+        // The cap of hair over the skull, down to the nape.
+        const nape = crop ? -68.5 : -66.5, crown = crop ? -79.4 : -80.4;
+        ctx.fillStyle = hair; ctx.beginPath();
+        ctx.moveTo(-5.2,-72);
+        ctx.lineTo(-5.3,-75.5);
+        ctx.bezierCurveTo(-4.8,crown,4.8,crown,5.3,-75.5);
+        ctx.lineTo(5.2,-72);
+        ctx.quadraticCurveTo(4,nape+.4,0,nape);
+        ctx.quadraticCurveTo(-4,nape+.4,-5.2,-72);
+        ctx.closePath(); ctx.fill();
+        line([[-3,-78.6],[0,-79.4],[3,-78.6]],shade(hair,.14),.5);
+        if (curly) for (let i=0;i<7;i++) { const a = Math.PI*(1+i/6); ellipse(Math.cos(a)*5.3,-75+Math.sin(a)*4.6,style===4?2.1:1.5,style===4?2.3:1.5,shade(hair,(i%3)*.03)); }
+        if ([2,9].includes(style)) ellipse(0,style === 9 ? -77 : -68,2,1.2,'#b59458');
+        if (style === 3) { ellipse(0,-76.5,3.6,3.3,hair); ellipse(1,-77.5,1.6,1.2,shade(hair,.12)); }
+        if (style === 15) ellipse(0,-73.5,2.4,2.3,hair);
+        if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[x,-78],[x*.9,-72]],shade(hair,.13),.65);
+      }
+      if (look.earrings) for (const side of [-1,1]) ellipse(side*5.3,-67.4,.6,.6,look.earrings);
+      ctx.restore();
+      return;
     }
 
     // Neck and jaw give the face a distinct silhouette instead of a round mask.

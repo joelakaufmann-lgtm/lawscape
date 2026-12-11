@@ -1,5 +1,45 @@
 # LawScape changelog
 
+## Unreleased
+
+- **Juris Avenue grows up.** The buildings were toy-sized next to the avatar
+  (the Tudor's door came up to its chest). Every street facade is rebuilt to
+  human scale: doors about an avatar and a quarter tall, storeys you could
+  stand in, the Supreme Court's colonnade three times taller, a taller tower
+  and Data Center. Footprints are unchanged, so nothing moved.
+- **The Tudor's roof** is a real hipped slate roof now: two shaded slopes with
+  slate courses, ridge tiles, eaves that throw a shadow, lead flashing at the
+  gables and chimneys, barge boards, a dormer and stepped chimney caps.
+- **LQ HQ.** A new futuristic glass building between the barber and the
+  District Court: the LegalQuants startup office, with a green LED band, an
+  antenna array and a cantilevered top floor. Inside, an open-plan office with
+  standing desks, a kitchen, beanbags, a ping-pong table, two engineers and
+  Q.U.B.I.T., a robot concierge. The back wall is one huge screen showing a
+  rotating green CRT globe; click it, or any workstation, and the live
+  [LQ Globe](https://github.com/joelakaufmann-lgtm/LQ-globe-game) opens in a
+  panel (GitHub Pages, Apache-2.0, in arcade mode so it makes no outside
+  calls). The minigame is its Discovery Terminal: press D and type
+  `find lq in <city>` to light up the hidden LegalQuants signals.
+- **More lawn for the Court.** The plaza's east lawn is three tiles wide and
+  Shannon's stands two tiles further east, so the fountain no longer paints
+  over the bar's corner. The decorative glass filler beside the bar is gone.
+- **Removed from the avenue:** the "District Court →" directions sign, the
+  framed courtroom diagram (and its panel), and the Holmes Lake sign.
+- **Apartment.** The bed's headboard is on the wall side, behind the pillows,
+  for both the single bed and the queen; the couch faces the window.
+- **Flo is a robot.** The Juris barber has a cream chassis, a striped apron and
+  snipping scissors; the waiting bench runs along the side wall.
+- **The Copper Grill** seats four: two more booths at the back, and two small
+  tables for dressing.
+- **The Great Hall's busts** are portrait busts now, with brow, nose, jaw,
+  draped shoulders, fluted pedestals and a likeness hint per Chief Justice
+  (wigs for Jay, Rutledge and Ellsworth; Waite's and Hughes's beards; Taft's
+  moustache).
+- **District Court.** The court reporter is R.E.C.O.R.D., a robot with a
+  built-in stenotype at a desk with no monitor. Sitting in the gallery now
+  turns you to face the bench: seated figures on north-facing benches are
+  drawn from behind, for you and for everyone watching online.
+
 ## 0.12.0 — December 10, 2026
 
 - **Five deposition files, with exhibits.** Beside *Penrose v. Juris

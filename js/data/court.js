@@ -4,21 +4,22 @@
 // approximate and change from term to term. zones.js maps these into props.
 
 // Every former Chief Justice, in order. The Great Hall of the real building
-// keeps a marble bust of each along its side walls.
+// keeps a marble bust of each along its side walls. `look` hints the likeness
+// (wig, beard, moustache, bald); the rest are plain heads.
 export const CHIEF_JUSTICES = [
-  { name: 'John Jay', short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
-  { name: 'John Rutledge', short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
-  { name: 'Oliver Ellsworth', short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
+  { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
+  { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
+  { name: 'Oliver Ellsworth', look: { wig: true }, short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
   { name: 'John Marshall', short: 'MARSHALL', years: '1801–1835', note: 'The longest-serving Chief Justice. Marbury v. Madison (1803) established that the Court may strike down laws that conflict with the Constitution.' },
   { name: 'Roger B. Taney', short: 'TANEY', years: '1836–1864', note: 'Author of Dred Scott v. Sandford (1857), widely regarded as the worst decision in the Court’s history.' },
-  { name: 'Salmon P. Chase', short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
-  { name: 'Morrison R. Waite', short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
-  { name: 'Melville W. Fuller', short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
-  { name: 'Edward D. White', short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
-  { name: 'William Howard Taft', short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
-  { name: 'Charles Evans Hughes', short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
+  { name: 'Salmon P. Chase', look: { bald: true }, short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
+  { name: 'Morrison R. Waite', look: { beard: true }, short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
+  { name: 'Melville W. Fuller', look: { moustache: true }, short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
+  { name: 'Edward D. White', look: { bald: true }, short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
+  { name: 'William Howard Taft', look: { moustache: true }, short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
+  { name: 'Charles Evans Hughes', look: { beard: true, bald: true }, short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
   { name: 'Harlan F. Stone', short: 'STONE', years: '1941–1946', note: 'As an associate justice he wrote footnote four of Carolene Products (1938), the seed of modern equal-protection review.' },
-  { name: 'Fred M. Vinson', short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
+  { name: 'Fred M. Vinson', look: { bald: true }, short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
   { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
   { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
   { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },

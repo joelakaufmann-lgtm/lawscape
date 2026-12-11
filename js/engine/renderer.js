@@ -4,6 +4,7 @@
 import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.js';
 import { PAL, shade, litGradient } from './palette.js';
 import { PROPS, shadow } from '../world/props.js';
+import { seatFacingAt } from '../world/zones.js';
 import { lunarDome, drawDomeBase, drawDomeGlass, drawMoonscape } from './lunar-dome.js';
 
 const TILE_COLORS = {
@@ -32,11 +33,17 @@ const WALL_COLORS = {
   burgundy: '#5d3540',
   navy: PAL.navy,
   steel: '#3b4452',
+  graphite: '#23282f',
 };
 
 // Painter's depth for a figure. Someone seated on furniture (the couch, a desk
 // chair) stands on a tile inside that prop's footprint; the prop's own depth is
 // measured from its far corner, so it would otherwise draw over the figure.
+// A figure seated on a north-facing seat (a gallery bench) shows its back.
+function facesAway(zone, actor) {
+  return ['sitting', 'watching', 'reviewing'].includes(actor.activity) && seatFacingAt(zone, actor.x, actor.y) === 'n';
+}
+
 export function actorDepth(zone, actor) {
   let depth = actor.x + actor.y;
   const tx = Math.round(actor.x), ty = Math.round(actor.y);
@@ -222,15 +229,18 @@ export class WorldRenderer {
         d.def.draw(ctx, s.x, s.y, d.prop, t);
       } else if (d.kind === 'npc') {
         const s = gridToScreen(d.npc.actor.x, d.npc.actor.y);
+        d.npc.actor.backView = facesAway(zone, d.npc.actor);
         d.npc.actor.draw(ctx, s.x, s.y, t, false);
         this.drawIndicator(d.npc.def, s, t);
       } else if (d.kind === 'extra') {
         d.extra.draw(ctx, t);
       } else if (d.kind === 'remote') {
         const s = gridToScreen(d.remote.actor.x, d.remote.actor.y);
+        d.remote.actor.backView = facesAway(zone, d.remote.actor);
         d.remote.actor.draw(ctx, s.x, s.y, t, false);
       } else {
         const s = gridToScreen(player.x, player.y);
+        player.backView = facesAway(zone, player);
         player.draw(ctx, s.x, s.y, t, true);
       }
     }

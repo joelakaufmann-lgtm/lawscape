@@ -45,7 +45,7 @@ import { speechMs } from './deposition-scene.js';
 import { buildDepositionLedger, ledgerSummary } from './deposition-ledger.js';
 import { COURT_SEATING } from './data/court.js';
 import { OBJECTIONS, DEPOSITION_RULES } from './data/deposition.js';
-import { showDistrictDiagram } from './ui/district-diagram.js';
+import { showLQGlobe } from './ui/lq-globe.js';
 import { DC_TECH_LINES } from './data/datacenter.js';
 import { SHANNONS_PLAQUE } from './data/sidebar.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES } from './data/upgrades.js';
@@ -506,7 +506,7 @@ function walkTo(path, onArrive = null) {
 }
 
 function overlayOpen() {
-  return $('district-diagram').open || desk.isOpen() || !$('email').classList.contains('hidden')
+  return $('lq-globe').open || desk.isOpen() || !$('email').classList.contains('hidden')
       || !$('panel').classList.contains('hidden')
       || !$('gameover').classList.contains('hidden');
 }
@@ -592,7 +592,7 @@ function runAction(action, prop = null) {
     case 'arcade': openArcade(); break;
     case 'paperstack': openPaperStack(); break;
     case 'judge': openJudgeStatus(); break;
-    case 'district_diagram': showDistrictDiagram(); break;
+    case 'lq_globe': case 'lq_terminal': openLQGlobe(action); break;
     case 'district_judge':
       showDialogue({ name: 'Judge GPT', text: 'Judge GPT is asleep at the bench. Court is in recess.' });
       break;
@@ -601,6 +601,7 @@ function runAction(action, prop = null) {
       watchReturnPos = { x: player.x, y: player.y };
       player.stop();
       player.x = prop.x; player.y = prop.y;
+      player.facing = 1;
       player.activity = 'sitting';
       showDialogue({ name: prop.section + ' · Gallery', text: 'From this bench you face Judge GPT, with the jury to your left and the witness box to your right.',
         choices: [{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
@@ -646,11 +647,23 @@ function talkTo(def) {
   if (def.talk === 'grill_waiter') {
     const visit = myDinner();
     if (visit) showDinnerMenu(visit);
-    else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to the Copper Grill. Take a seat in either open booth. I’ll bring the menu.' });
+    else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to the Copper Grill. Take a seat in any open booth. I’ll bring the menu.' });
     return;
   }
-  if (def.talk === 'district_staff') {
+  if (def.talk === 'district_staff' || def.talk === 'staff_note') {
     showDialogue({ name: def.name, text: def.note });
+  } else if (def.talk === 'lq_concierge') {
+    showDialogue({
+      name: def.name,
+      text: '“Welcome to LQ HQ, home of the LegalQuants: lawyers, technologists and researchers who build in public. The big screen is our globe. Every member city and meetup is a signal on it, and the signals start hidden. Find them from any workstation: press D for the Discovery Terminal and type find lq in a city.”',
+      choices: [
+        { label: 'Open the globe', fn: () => openLQGlobe('lq_terminal') },
+        { label: 'What is LegalQuants?', fn: () => showDialogue({ name: def.name,
+          text: '“A community of legal quants: people who treat law as data and ship tools about it. The globe maps where they are, with meetups, court seats, world clocks and live feeds. It is open source under Apache-2.0, built by the same hand as this firm.”',
+          choices: [{ label: 'Open the globe', fn: () => openLQGlobe('lq_terminal') }, { label: 'Thank you' }] }) },
+        { label: 'Thank you' },
+      ],
+    });
   } else if (def.talk === 'bailiff') {
     showDialogue({
       name: def.name,
@@ -1345,6 +1358,18 @@ function stackTable(rows, shared) {
 }
 
 // Shannon’s arcade cabinet: a short runner played in the shared panel.
+// LQ HQ: the live LQ Globe page in a panel. The workstations and the big
+// screen open the same thing; the score pauses while it is up.
+function openLQGlobe(kind = 'lq_globe') {
+  if (state.zone !== 'lq_hq') return;
+  hideDialogue();
+  showLQGlobe({
+    terminal: kind === 'lq_terminal',
+    onOpen: () => setMusicPaused(true),
+    onClose: () => { setMusicPaused(false); },
+  });
+}
+
 function openArcade() {
   if (state.zone !== 'sidebar') return;
   const body = openPanel('Briefcase Dash — Shannon’s Arcade');

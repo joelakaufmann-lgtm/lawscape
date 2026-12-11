@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DC_LABELS, DC_FOOTER, DC_TECH_LINES, STREET_SIGNS } from '../js/data/datacenter.js';
+import * as DC from '../js/data/datacenter.js';
+const { DC_LABELS, DC_FOOTER, DC_TECH_LINES } = DC;
 
 test('the data center tour covers the machines, the air, the power and the judge, without naming a model', () => {
   for (const key of ['welcome', 'gpu', 'gpupod', 'storage', 'network', 'coldaisle', 'hotaisle', 'crac', 'pdu', 'ups', 'fibre', 'water', 'inference', 'holmes', 'console', 'redundancy', 'fire']) {
@@ -16,6 +17,5 @@ test('the data center tour covers the machines, the air, the power and the judge
   assert.doesNotMatch(judge, /opus|sonnet|haiku|claude-/i);
   assert.ok(DC_TECH_LINES.length >= 5 && new Set(DC_TECH_LINES).size === DC_TECH_LINES.length);
   assert.ok(DC_FOOTER.length > 10);
-  assert.equal(STREET_SIGNS.park, undefined, 'the park sign is gone');
-  assert.ok(STREET_SIGNS.lake.title && STREET_SIGNS.lake.text.length >= 2);
+  assert.equal(DC.STREET_SIGNS, undefined, 'the park and lake signs are gone');
 });

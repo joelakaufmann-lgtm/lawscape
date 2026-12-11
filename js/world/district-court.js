@@ -1,6 +1,5 @@
-// Screen-left and screen-right on the entrance plan are the spectator's left
-// and right while facing the bench. The back (north) wall is grid row zero.
-export const DISTRICT_DIAGRAM = 'planning/district-court-entrance-reference.png';
+// Screen-left and screen-right are the spectator's left and right while
+// facing the bench. The back (north) wall is grid row zero.
 
 export const GALLERY_ROWS = [
   ['Media', 'Victims', 'US Attorney’s Office', 'Family'],
@@ -15,7 +14,8 @@ function fixture(type, x, y, title, text) {
 
 const staff = [
   { id: 'district_clerk', name: 'Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
-  { id: 'district_reporter', name: 'Court reporter', x: 16, y: 3, skin: 1, hairStyle: 2, note: 'You can find my station on the entrance diagram, just to the right of the clerk.' },
+  { id: 'district_reporter', name: 'R.E.C.O.R.D., Robot Court Reporter', x: 16, y: 3, robot: true,
+    note: 'I keep the record of everything said in this courtroom, to the right of the clerk. No screen needed: the stenotype is built in.' },
 ];
 
 export const DISTRICT_COURT = {
@@ -31,7 +31,7 @@ export const DISTRICT_COURT = {
     { type: 'districtbench', x: 10, y: 1, interact: { label: 'Inspect Judge GPT', action: 'district_judge', standAt: { x: 10, y: 3 } } },
     ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
     fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'),
-    fixture('clerkcounter', 16, 4, 'Court reporter', 'The court reporter’s workstation faces the well, to the right of the clerk.'),
+    fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
     ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
       ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
     }))),
@@ -51,7 +51,7 @@ export const DISTRICT_COURT = {
   ],
   npcs: staff.map(person => ({
     ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
-    look: { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
+    look: person.robot ? { robotReporter: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
   })),
   portals: [{ x: 12, y: 21, label: 'Leave District Court — Juris Avenue', to: 'street', dest: { x: 68, y: 6 } }],
 };
