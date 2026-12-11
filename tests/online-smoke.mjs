@@ -373,8 +373,8 @@ await check('chat reaches the same room only', async () => {
   const one = await connect(email(21)), two = await connect(email(22)), away = await connect(email(23));
   const snap = await one.next(is('snapshot'));
   await two.next(is('snapshot')); await away.next(is('snapshot'));
-  one.send({ t: 'join', zone: 'street', x: 4, y: 2 });
-  two.send({ t: 'join', zone: 'street', x: 5, y: 2 });
+  one.send({ t: 'join', zone: 'street', x: 4, y: 6 });
+  two.send({ t: 'join', zone: 'street', x: 5, y: 6 });
   away.send({ t: 'join', zone: 'office', x: 6, y: 10 });
   await sleep(200);
   let sawAway = false;
@@ -393,7 +393,7 @@ await check('chat reaches the same room only', async () => {
 await check('the firm board lists runs by billable time', async () => {
   const res = await api('/api/board', email(1));
   const body = await res.json();
-  expect(res.status === 200 && body.ok && Array.isArray(body.rows) && typeof body.you === 'string', JSON.stringify(body).slice(0, 200));
+  expect(res.status === 200 && body.ok && Array.isArray(body.rows) && Array.isArray(body.depo) && typeof body.you === 'string', JSON.stringify(body).slice(0, 200));
 });
 
 for (const s of sockets) s.close();

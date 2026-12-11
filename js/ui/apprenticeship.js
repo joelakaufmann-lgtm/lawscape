@@ -4,7 +4,7 @@ import { now } from '../clock.js';
 import { DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, FIRM_PACKS, COSMETICS, TRAINING_JURISDICTION, evidenceAt } from '../data/apprenticeship.js';
 import { taskById, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, requestIssueUrl, cosmeticLock, partnerReply } from '../apprenticeship.js';
 import { Actor } from '../entities/actor.js';
-import { appearanceLook } from '../data/appearance.js';
+import { appearanceLook, HAIRCUT_PRICE } from '../data/appearance.js';
 import { mountAppearanceEditor } from './appearance.js';
 import { GLOBAL_CURRICULUM } from '../data/jurisdictions.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
@@ -221,7 +221,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
   }
 
   function renderWardrobe() {
-    body.innerHTML = section('The wardrobe', 'An attorney with character.', 'Change your hair, face and clothes whenever you like. Identity options are free; accessories, jewelry and formal wear are bought with study gold or earned, and stay with this character run.')
+    body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your facial hair, face and clothes here.`)
       + '<div id="wardrobe-appearance"></div>'
       + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.map((item) => {
         const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);
@@ -231,7 +231,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
         return `<article class="desk-card"><span class="desk-badge">${badge}</span><h3>${e(item.label)}</h3><p>${e(item.note)}</p>${lock ? `<p class="desk-note">${e(lock)}</p>` : ''}${button(label, owned ? 'equip' : 'buy', item.id, !owned && (lock || state.gold < item.price || pendingAttempt(state)) ? 'disabled' : '')}</article>`;
       }).join('')}</div>` + note('The gold tie overrides the base tie color while equipped; selecting another tie color puts it away. The tuxedo and gown replace your suit while worn and need the apartment Wardrobe Rack. Only one formal outfit is worn at a time.');
     mountAppearanceEditor($('wardrobe-appearance'), {
-      prefix: 'wardrobe', read: () => state, equipped: () => state.apprenticeship.equipped,
+      prefix: 'wardrobe', mode: 'wardrobe', read: () => state, equipped: () => state.apprenticeship.equipped,
       onChange: (key, value) => {
         dispatch({ type: 'set_appearance', key, value }).then(() => {
           onChange();

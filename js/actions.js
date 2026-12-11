@@ -11,7 +11,7 @@ import {
   answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop,
   rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
   arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet,
-  depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter,
+  depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut,
 } from './economy.js';
 
 const HANDLERS = {
@@ -31,9 +31,9 @@ const HANDLERS = {
   arcade_round: (p, a, ctx) => arcadeStartRound(p, a.game, ctx),
   paperstack_result: (p, a, ctx) => paperstackResult(p, a, ctx),
   deposition_start: (p, a, ctx) => depositionStart(p, a, ctx),
-  deposition_answer: (p, a) => depositionAnswer(p, a.choice),
-  deposition_ask: (p, a) => depositionAsk(p, a.option),
-  deposition_resolve: (p, a) => depositionResolve(p, a.how),
+  deposition_answer: (p, a, ctx) => depositionAnswer(p, a.choice, a.ms, ctx),
+  deposition_ask: (p, a, ctx) => depositionAsk(p, a.option, a.ms, ctx),
+  deposition_resolve: (p, a, ctx) => depositionResolve(p, a.how, a.ms, ctx),
   deposition_quit: (p) => depositionQuit(p),
   adopt_pet: (p, a) => adoptPet(p, a),
   take_moneybags: (p) => takeMoneybags(p),
@@ -50,6 +50,7 @@ const HANDLERS = {
   set_practice_pack: (p, a) => setPracticePack(p, a.id),
   set_zone: (p, a, ctx) => setZone(p, a.zone, ctx),
   set_appearance: (p, a) => setAppearance(p, a.key, a.value),
+  buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
   apprenticeship_introduced: (p) => { p.apprenticeship.introduced = true; return { introduced: true }; },
   apprenticeship_save_draft: (p, a) => ({ saved: saveDraft(p, a.taskId, a.draft || {}) }),
   apprenticeship_review_draft: (p, a) => {

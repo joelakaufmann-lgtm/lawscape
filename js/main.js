@@ -7,7 +7,7 @@ import { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed
 import { now } from './clock.js';
 import { prefs, setPref, ZOOM_MIN, ZOOM_MAX } from './prefs.js';
 import { unlockAudio, setMusicZone, setMusicPaused, applyAudioPrefs, sfx } from './audio/music.js';
-import { speak, hush, voicesAvailable } from './audio/voice.js';
+import { speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } from './audio/voice.js';
 import { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } from './progress.js';
 import { tipPool, docReviewActive } from './economy.js';
 import { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes, fetchBoard } from './online/client.js';
@@ -23,6 +23,7 @@ import { WorldRenderer } from './engine/renderer.js';
 import { findPath, adjacentTile } from './engine/pathfind.js';
 import { Actor } from './entities/actor.js';
 import { createTraffic } from './entities/vehicles.js';
+import { DINING_TABLES, diningStage, diningAction, waiterAt } from './steakhouse.js';
 import { updateHUD, setZoneName, toast, hoverLabel, drawMinimap } from './ui/hud.js';
 import { showDialogue, hideDialogue, dialogueOpen } from './ui/dialogue.js';
 import { createApprenticeshipUI, escapeHtml } from './ui/apprenticeship.js';
@@ -34,13 +35,17 @@ import { missedScenarios, buildStudyList } from './study-list.js';
 import { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard, readStackBoard, recordStackBoard } from './lounge.js';
 import { appearanceLook, normalizeAppearance, randomAppearance, randomGender } from './data/appearance.js';
 import { mountAppearanceEditor } from './ui/appearance.js';
+import { mountBarber } from './ui/barber.js';
 import { mountArcade } from './ui/arcade.js';
 import { mountPaperStack } from './ui/paperstack.js';
 import { mountZenGarden } from './ui/zengarden.js';
 import { createDepositionScene } from './ui/deposition.js';
 import { mountOpsConsole } from './ui/opsconsole.js';
 import { speechMs } from './deposition-scene.js';
+import { buildDepositionLedger, ledgerSummary } from './deposition-ledger.js';
 import { COURT_SEATING } from './data/court.js';
+import { OBJECTIONS, DEPOSITION_RULES } from './data/deposition.js';
+import { showDistrictDiagram } from './ui/district-diagram.js';
 import { DC_TECH_LINES } from './data/datacenter.js';
 import { SHANNONS_PLAQUE } from './data/sidebar.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES } from './data/upgrades.js';
@@ -92,6 +97,9 @@ const docReview = { active: false, settling: false };
 const PLAYER_BASE_SPEED = 4;
 let watchReturnPos = null;
 let claimedDesk = null;   // deskId while seated at an Associates' Floor desk
+let localDinner = null;
+let diningStageShown = '';
+let leavingBooth = false;
 let zoneInst = 0;         // which copy of the zone: hallway floor (1-5) or apartment unit (1-10); 0 elsewhere
 let visiting = null;      // { unit, host } while a guest in another attorney's apartment
 const bubbles = new Map(); // pid ('me' for the player) -> { text, until }
@@ -158,7 +166,7 @@ function isWalkable(x, y) {
 
 function buildNpcs() {
   traffic = createTraffic(zone, now());
-  for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = boardEntries();
+  for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = board.board === 'depo' ? depoBoardEntries() : boardEntries();
   for (const prop of zone.props) if (prop.interact?.action === 'judge') prop.awake = judgeAwake();
   npcs = (zone.npcs || []).map((def) => {
     const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def, speed: def.speed || 3 });
@@ -194,9 +202,18 @@ function updateRoutine(npc, dt, t) {
 }
 
 function boardEntries() { return online?.board?.length ? online.board : readBillableBoard(); }
+// The deposition board: the firm's table online, your own totals in solo play.
+function localDepoEntry() {
+  const stats = state.depoStats || {};
+  const calls = stats.calls || 0, points = (stats.caught || 0) + (stats.asked || 0);
+  if (!calls && !points) return [];
+  return [{ name: state.name, points, caught: stats.caught || 0, calls, runs: stats.runs || 0, accuracy: calls ? Math.round(((stats.caught + stats.passed) / calls) * 100) : 0, you: true }];
+}
+function depoBoardEntries() { return online ? online.depo || [] : localDepoEntry(); }
 
 function updateNpcs(dt) {
   const t = now();
+  if (zone.id === 'steakhouse') updateDiningRoom(t);
   for (const npc of npcs) {
     if (npc.routine) { updateRoutine(npc, dt, t); continue; }
     if (!npc.wander || (npc.def.visible && !npc.def.visible())) continue;
@@ -242,6 +259,7 @@ function zoneTitle() {
 }
 
 function enterZone(id, pos = null, inst = 0) {
+  if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
   if (docReview.active) stopDocumentReview(false);
   stopWatchingTV();
   const nextInst = instanceFor(id, inst);
@@ -266,6 +284,7 @@ function enterZone(id, pos = null, inst = 0) {
   applyDeskOccupancy();
   refreshHallway();
   setZoneName(zoneTitle());
+  refreshZoomTools();
   setMusicZone(zone.id);
   sfx('door');
   updateQuickActions();
@@ -274,7 +293,7 @@ function enterZone(id, pos = null, inst = 0) {
   bubbles.clear();
   depo.cancel();
   online?.client.sendZone(id, p.x, p.y, zoneInst);
-  if (online && ['associates', 'sidebar'].includes(id)) refreshFirmBoard();
+  if (online && ['associates', 'sidebar', 'conference_room'].includes(id)) refreshFirmBoard();
   save();
 }
 
@@ -314,8 +333,10 @@ function targetAt(mx, my) {
           for (let xx = prop.x; xx < prop.x + def.w; xx++) tiles.push({ x: xx, y: yy });
         return {
           tiles,
+          tableId: prop.tableId,
           label: typeof prop.interact.label === 'function' ? prop.interact.label(prop) : prop.interact.label,
-          approach: { x: cx, y: cy },
+          walkOnto: !!prop.interact.standAt,
+          approach: prop.interact.standAt || { x: cx, y: cy },
           run: () => runAction(prop.interact.action, prop),
         };
       }
@@ -354,10 +375,11 @@ canvas.addEventListener('click', (e) => {
     toast('Document review stopped. Click again to move.');
     return;
   }
-  if (['watching', 'sitting'].includes(player.activity)) stopWatchingTV();
-  if (dialogueOpen()) hideDialogue();
   const target = targetAt(e.offsetX, e.offsetY);
   if (!target) return;
+  if (target.tableId && myDinner()?.table === target.tableId) { showDinnerMenu(myDinner()); return; }
+  if (['watching', 'sitting'].includes(player.activity)) stopWatchingTV();
+  if (dialogueOpen()) hideDialogue();
 
   let dest;
   if (target.walkOnto) {
@@ -388,7 +410,9 @@ function setZoom(value) {
   refreshZoomTools();
 }
 function refreshZoomTools() {
-  $('zoom-reset').textContent = `${Math.round(renderer.zoom * 100)}%`;
+  const domeOverview = zone?.id === 'street' && renderer.zoom === ZOOM_MIN;
+  $('zoom-reset').textContent = domeOverview ? 'Dome' : `${Math.round(renderer.zoom * 100)}%`;
+  $('zoom-out').title = zone?.id === 'street' ? 'Zoom out to see the lunar dome' : 'Zoom out';
   $('zoom-out').disabled = renderer.zoom <= ZOOM_MIN;
   $('zoom-in').disabled = renderer.zoom >= ZOOM_MAX;
   $('btn-mute').classList.toggle('muted', prefs.muted);
@@ -433,7 +457,8 @@ for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
 }
 
 // Browsers hold audio until the first gesture; any click or key starts the score.
-for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { unlockAudio(); }, { passive: true });
+// Every gesture also primes speech: Safari lets a page speak only after it has spoken from a gesture once.
+for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { unlockAudio(); if (prefs.voices) primeSpeech(); }, { passive: true });
 
 function openSettings() {
   const body = openPanel('Settings');
@@ -441,7 +466,7 @@ function openSettings() {
   body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-sfx', 'Sound effects', prefs.sfx)}
     <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
     <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
-    <div class="row-item"><div class="grow"><h4>Voices at the deposition table</h4><p>${voicesAvailable() ? 'The witness and opposing counsel speak their lines with your system’s own voices. The score pauses while a deposition is on the record.' : 'This browser offers no speech voices; the lines still appear as bubbles.'}</p></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
+    <div class="row-item"><div class="grow"><h4>Voices at the deposition table</h4><p>${voicesAvailable() ? 'The witness, opposing counsel and the court reporter speak their lines with your system’s own voices, the most natural ones first. The score pauses while a deposition is on the record.' : 'This browser offers no speech voices; the lines still appear as bubbles.'}</p><p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test voices</button></div></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
     <p class="settings-note">The score is original and synthesized in your browser. These settings stay in this browser and are separate from your attorney, so a reset or a disbarment never changes them.</p>`;
   const bind = (id, apply) => $(id).addEventListener('input', (event) => {
     const value = Number(event.target.value) / 100;
@@ -453,6 +478,21 @@ function openSettings() {
   bind('set-zoom', (value) => setZoom(value));
   $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
   $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
+  // The test speaks a witness line and a reporter line from the click itself,
+  // then reports which voices were used and whether the browser refused.
+  $('set-voices-test').addEventListener('click', () => {
+    clearSpeechError(); primeSpeech();
+    const ok = speak('I do. I manage operations: the schedule, the bindery floor and deliveries.', { key: 'test:witness', gender: 'female' }, { enabled: true })
+      && speak('Marked as Exhibit 2 for identification.', { key: 'test:reporter', robot: true }, { enabled: true });
+    const report = () => {
+      const status = speechStatus();
+      const names = status.chosen.filter((entry) => entry.key.startsWith('test:')).map((entry) => `${entry.key.slice(5)}: ${entry.name}`).join(' · ');
+      $('set-voices-status').textContent = !ok ? 'Speech could not be queued in this browser.'
+        : status.lastError ? `The browser refused to speak (${status.lastError}). Click or tap the page once, then try again.`
+          : `${status.voices} voices available${names ? ` · ${names}` : ''}${status.spoken ? ' · speaking' : ' · queued'}${prefs.muted ? ' · the game is muted, so the table stays quiet' : !prefs.voices ? ' · voices are switched off for the table' : ''}`;
+    };
+    report(); setTimeout(report, 1500);
+  });
 }
 $('btn-settings').addEventListener('click', openSettings);
 
@@ -466,7 +506,7 @@ function walkTo(path, onArrive = null) {
 }
 
 function overlayOpen() {
-  return desk.isOpen() || !$('email').classList.contains('hidden')
+  return $('district-diagram').open || desk.isOpen() || !$('email').classList.contains('hidden')
       || !$('panel').classList.contains('hidden')
       || !$('gameover').classList.contains('hidden');
 }
@@ -477,6 +517,36 @@ function moveBy(dx, dy) {
   const dest = { x: player.tileX + dx, y: player.tileY + dy };
   if (!isWalkable(dest.x, dest.y)) return;
   walkTo([dest]);
+}
+
+// Keyboard equivalent of choosing a nearby object or a doorway on the ground.
+function interactNearby() {
+  if (player.walking) return;
+  const nearby = [];
+  const touch = (x, y, w = 1, h = 1) =>
+    player.tileX >= x - 1 && player.tileX <= x + w && player.tileY >= y - 1 && player.tileY <= y + h;
+  for (const prop of zone.props) {
+    if (!prop.interact || visitingHome() || (prop.visible && !prop.visible())) continue;
+    const def = PROPS[prop.type];
+    if (def && touch(prop.x, prop.y, def.w, def.h)) {
+      const label = prop.interact.label;
+      nearby.push({ label: typeof label === 'function' ? label(prop) : label, fn: () => runAction(prop.interact.action, prop) });
+    }
+  }
+  for (const portal of zone.portals) {
+    if (touch(portal.x, portal.y)) {
+      nearby.push({ label: portal.label, fn: () => portal.to
+        ? enterZone(portal.to, portal.dest, portal.to === 'hallway' ? floorOfUnit(zoneInst || 1) : 0)
+        : openTravelMenu() });
+    }
+  }
+  if (!nearby.length) { toast('Move beside a door or an object to use it.'); return; }
+  if (nearby.length === 1) {
+    nearby[0].fn();
+  } else {
+    showDialogue({ name: zone.name, text: 'Choose a nearby door or object.', choices: [...nearby, { label: 'Cancel' }] });
+  }
+  if (dialogueOpen()) $('dialogue-choices').querySelector('button')?.focus();
 }
 
 function updateQuickActions() {
@@ -508,13 +578,33 @@ function runAction(action, prop = null) {
     case 'record': openRecord(); break;
     case 'rest': doRest(); break;
     case 'wardrobe': openWardrobe(); break;
+    case 'haircut': openBarber(prop); break;
     case 'sidebar_sit': sitInSidebar(prop); break;
+    case 'steakhouse_booth': {
+      const visit = myDinner();
+      if (visit?.table === prop.tableId) showDinnerMenu(visit);
+      else requestDinner(prop.tableId, 'sit');
+      break;
+    }
     case 'desk_sit': sitAtDesk(prop); break;
     case 'bartender': openBartender(); break;
     case 'high_scores': openHighScores(); break;
     case 'arcade': openArcade(); break;
     case 'paperstack': openPaperStack(); break;
     case 'judge': openJudgeStatus(); break;
+    case 'district_diagram': showDistrictDiagram(); break;
+    case 'district_judge':
+      showDialogue({ name: 'Judge GPT', text: 'Judge GPT is asleep at the bench. Court is in recess.' });
+      break;
+    case 'district_gallery':
+      stopWatchingTV();
+      watchReturnPos = { x: player.x, y: player.y };
+      player.stop();
+      player.x = prop.x; player.y = prop.y;
+      player.activity = 'sitting';
+      showDialogue({ name: prop.section + ' · Gallery', text: 'From this bench you face Judge GPT, with the jury to your left and the witness box to your right.',
+        choices: [{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
+      break;
     case 'flavor_coffee':
       drinkCoffee();
       break;
@@ -553,7 +643,15 @@ function runAction(action, prop = null) {
 function npcName(def) { return typeof def.name === 'function' ? def.name() : def.name; }
 
 function talkTo(def) {
-  if (def.talk === 'bailiff') {
+  if (def.talk === 'grill_waiter') {
+    const visit = myDinner();
+    if (visit) showDinnerMenu(visit);
+    else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to the Copper Grill. Take a seat in either open booth. I’ll bring the menu.' });
+    return;
+  }
+  if (def.talk === 'district_staff') {
+    showDialogue({ name: def.name, text: def.note });
+  } else if (def.talk === 'bailiff') {
     showDialogue({
       name: def.name,
       text: 'Derek Balam checks the courtroom clock. “Counselor, welcome to the Supreme Court. I keep order here. The hearing calendar is still being built, so today you can explore the room: the bench, the bar, the press, the gallery. Please keep your briefcase out of the aisle.”',
@@ -568,6 +666,8 @@ function talkTo(def) {
     });
   } else if (def.talk === 'sidebar_host') {
     openBartender();
+  } else if (def.talk === 'barber') {
+    showDialogue({ name: def.name, text: '“Take the chair, counselor. We can try a few looks in the mirror. Cut, color, or both for a hundred gold.”' });
   } else if (def.talk === 'tudor_guard') {
     const lines = [
       'Stay safe out there.',
@@ -578,7 +678,7 @@ function talkTo(def) {
       'Lock your door. Bill your hours. Stay safe out there.',
     ];
     showDialogue({ name: def.name, text: lines[Math.floor(Math.random() * lines.length)] });
-  } else if (def.talk === 'depo') {
+  } else if (def.talk === 'depo' || def.talk === 'depo_reporter') {
     if (state.zone === 'conference_room') depo.open({ npc: def });
   } else if (def.talk === 'dc_tech') {
     showDialogue({ name: def.name, text: DC_TECH_LINES[Math.floor(Math.random() * DC_TECH_LINES.length)] });
@@ -733,6 +833,12 @@ function openTravelMenu() {
   if (state.zone !== 'datacenter') {
     choices.push({ label: 'Go to the Juris Data Center', fn: () => enterZone('datacenter') });
   }
+  if (state.zone !== 'barbershop') {
+    choices.push({ label: 'Go to the barber shop', fn: () => enterZone('barbershop') });
+  }
+  if (state.zone !== 'district_court') {
+    choices.push({ label: 'Go to the District Court', fn: () => enterZone('district_court') });
+  }
   if (state.zone !== 'great_hall') {
     choices.push({ label: 'Go to the Supreme Court — Great Hall', fn: () => enterZone('great_hall') });
   }
@@ -741,6 +847,9 @@ function openTravelMenu() {
   }
   if (state.zone !== 'sidebar') {
     choices.push({ label: 'Go to Shannon’s', fn: () => enterZone('sidebar') });
+  }
+  if (state.zone !== 'steakhouse') {
+    choices.push({ label: 'Go to the Copper Grill — Steakhouse', fn: () => enterZone('steakhouse') });
   }
   choices.push({ label: 'Stay here', fn: () => {} });
   showDialogue({
@@ -1076,7 +1185,32 @@ function openPanel(title) {
   hoverLabel(null);
   return $('panel-body');
 }
-$('panel-close').addEventListener('click', () => { $('panel').classList.add('hidden'); opsConsole?.stop(); opsConsole = null; });
+$('panel-close').addEventListener('click', () => {
+  if (zone?.id === 'barbershop' && $('barber-mirror')) stopWatchingTV();
+  $('panel').classList.add('hidden');
+  opsConsole?.stop(); opsConsole = null;
+});
+
+function openBarber(chair) {
+  if (zone?.id !== 'barbershop') return;
+  const body = openPanel('Juris Barber Shop');
+  stopWatchingTV();
+  watchReturnPos = { x: player.x, y: player.y };
+  player.x = chair.x; player.y = chair.y; player.facing = -1; player.activity = 'sitting';
+  mountBarber(body, {
+    playerState: state,
+    purchase: async (hairStyle, hair) => {
+      try { await dispatch({ type: 'buy_haircut', hairStyle, hair }); }
+      finally {
+        // A lost reply may still have refreshed the server-owned look and wallet.
+        if (player) player.look = playerLook();
+        updateHUD();
+        sendLook();
+      }
+    },
+    close: () => $('panel-close').click(),
+  });
+}
 
 function sitInSidebar(prop) {
   if (!prop || state.zone !== 'sidebar') return;
@@ -1087,6 +1221,71 @@ function sitInSidebar(prop) {
   showDialogue({ name: 'Shannon’s', text: 'You take a seat at the bar. A little distance from the inbox can help.',
     choices: [{ label: 'Order a drink', fn: () => { stopWatchingTV(); openBartender(); } }, { label: 'Stand up', fn: stopWatchingTV }],
   });
+}
+
+const DINING_SPEAKER = 'Copper, the Robot Waiter';
+function myDinner() {
+  return online ? online.room.dining.find((visit) => visit.pid === online.room.me?.pid) : localDinner;
+}
+
+function requestDinner(table, action) {
+  if (state.zone !== 'steakhouse') return;
+  if (online) {
+    if (!online.client?.send('dining', { table, action })) toast('Reconnect to the firm to use the dining room.');
+    return;
+  }
+  try {
+    localDinner = diningAction(localDinner ? [localDinner] : [], 'solo', table, action, now());
+    updateDiningRoom(now());
+  } catch (error) { toast(error.message); }
+}
+
+function showDinnerMenu(visit) {
+  if (!visit) return;
+  const stage = diningStage(visit, now());
+  const messages = {
+    seated: 'Make yourself comfortable. I’ll be at your table shortly.',
+    menu: 'Tonight’s dinner is a grilled steak, golden potatoes and garden greens. The meal is on the house.',
+    ordered: 'Order received. Your steak is coming from the kitchen.',
+    served: 'Your steak, potatoes and greens. Enjoy your dinner.',
+    finished: 'Thank you for dining with us. Stay as long as you like.',
+  };
+  const choices = [];
+  if (stage === 'menu') choices.push({ label: 'Order steak dinner', fn: () => requestDinner(visit.table, 'order') });
+  if (stage === 'served') choices.push({ label: 'Eat', fn: () => requestDinner(visit.table, 'eat') });
+  choices.push({ label: 'Stand up', fn: stopWatchingTV });
+  showDialogue({ name: DINING_SPEAKER, text: `Booth ${visit.table} · ${messages[stage]}`, choices });
+}
+
+function updateDiningRoom(t) {
+  const visits = online ? online.room.dining : localDinner ? [localDinner] : [];
+  const waiter = npcs.find((npc) => npc.def.id === 'grill_waiter')?.actor;
+  if (waiter) {
+    const position = waiterAt(visits, t);
+    waiter.x = position.x; waiter.y = position.y;
+    waiter.look.carryingMeal = position.carryingMeal;
+  }
+  for (const table of zone.props) {
+    if (table.type !== 'grilltable') continue;
+    const visit = visits.find((entry) => entry.table === table.tableId);
+    table.served = !!visit && diningStage(visit, t) === 'served';
+  }
+  const visit = myDinner();
+  if (!visit) {
+    if (diningStageShown && player.activity === 'sitting') player.activity = null;
+    diningStageShown = ''; leavingBooth = false;
+    return;
+  }
+  if (leavingBooth) return;
+  const stage = diningStage(visit, t);
+  if (!diningStageShown) {
+    const { seat } = DINING_TABLES.find((booth) => booth.id === visit.table);
+    player.stop(); player.x = seat.x; player.y = seat.y; player.activity = 'sitting';
+  }
+  if (stage !== diningStageShown && !overlayOpen() && (!dialogueOpen() || $('dialogue-name').textContent === DINING_SPEAKER)) {
+    diningStageShown = stage;
+    showDinnerMenu(visit);
+  }
 }
 
 function openBartender() {
@@ -1112,7 +1311,8 @@ function openHighScores() {
       body.innerHTML = '<div class="help-lede"><h3>The hours outlive the office.</h3><p>The firm’s top ten runs by billable time, counted by the firm’s server. A run keeps climbing while its attorney is still practicing and is fixed when they are disbarred.</p></div>'
         + (rows.length ? `<table class="score-table"><caption>Firm board</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th><th scope="col">Questions</th><th scope="col">Status</th></tr></thead><tbody>${rows.map((row, index) => `<tr${row.you ? ' class="roster-you"' : ''}><td>${index + 1}</td><th scope="row">${escapeHtml(row.name)}${row.you ? ' <span class="muted">(you)</span>' : ''}</th><td>${formatBillableTime(row.billableMs)}</td><td>${row.casesDone}</td><td>${row.ended ? 'Disbarred' : 'Practicing'}</td></tr>`).join('')}</tbody></table>` : '<p class="sidebar-empty">No billable time on the board yet. Open a question in BarMail to start the clock.</p>')
         + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. The board updates about once a minute.</p>'
-        + stackTable(online?.stack || [], true);
+        + stackTable(online?.stack || [], true)
+        + depoTable(online?.depo || [], true);
     };
     draw();
     refreshFirmBoard().then(() => { if (!$('panel').classList.contains('hidden') && $('panel-title').textContent.includes('Billable Hours Board')) draw(); });
@@ -1123,7 +1323,17 @@ function openHighScores() {
   body.innerHTML = `<div class="help-lede"><h3>The hours outlive the office.</h3><p>Top 10 completed runs, ranked by billable time before disbarment. This board belongs to this browser; it is not an online or verified ranking.</p></div><p class="board-current">Current run: <b>${escapeHtml(state.name)}</b> · ${formatBillableTime(state.billableStudyMs)} · still practicing</p>`
     + (entries.length ? `<table class="score-table"><caption>Completed local runs</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Billable time</th></tr></thead><tbody>${entries.map((entry,index) => `<tr><td>${index+1}</td><th scope="row">${escapeHtml(entry.name)}</th><td>${formatBillableTime(entry.billableMs)}</td></tr>`).join('')}</tbody></table>` : '<p class="board-empty">No completed runs yet. A score is recorded when an attorney is disbarred.</p>')
     + '<p class="board-note">The clock counts visible time inside an open ethics email or writing assignment, including its feedback. It pauses in the inbox list, other windows, and hidden tabs. Scores survive character resets; gold, inventory and progress do not. Shared scores will require the future server-backed multiplayer build.</p>'
-    + stackTable(readStackBoard(), false);
+    + stackTable(readStackBoard(), false)
+    + depoTable(localDepoEntry(), false);
+}
+
+// The third table: deposition practice, ranked by objections caught and clean questions asked.
+function depoTable(rows, shared) {
+  const stats = state.depoStats || {};
+  const mine = stats.calls || stats.asked ? `<p class="board-current">You: <b>${(stats.caught || 0) + (stats.asked || 0)}</b> points · ${stats.caught || 0} objections caught of ${stats.calls || 0} calls · ${stats.asked || 0} clean question${stats.asked === 1 ? '' : 's'} · ${stats.runs || 0} run${stats.runs === 1 ? '' : 's'}</p>` : '';
+  return '<div class="help-lede"><h3>Deposition board</h3><p>' + (shared ? 'Every attorney at the firm, ranked by points: one for each objection caught when defending and each clean question asked when taking, counted by the server across every file and run.' : 'Your own totals on this browser. Online, the firm keeps a shared table of everyone’s calls.') + '</p></div>'
+    + mine
+    + (rows.length ? `<table class="score-table"><caption>Depositions</caption><thead><tr><th scope="col">Rank</th><th scope="col">Attorney</th><th scope="col">Points</th><th scope="col">Caught</th><th scope="col">Accuracy</th><th scope="col">Runs</th></tr></thead><tbody>${rows.map((row, index) => `<tr${row.you ? ' class="roster-you"' : ''}><td>${index + 1}</td><th scope="row">${escapeHtml(row.name)}${row.you ? ' <span class="muted">(you)</span>' : ''}</th><td>${row.points}</td><td>${row.caught}</td><td>${row.accuracy}%</td><td>${row.runs}</td></tr>`).join('')}</tbody></table>` : '<p class="sidebar-empty">Nobody has sat at the conference table yet.</p>');
 }
 
 // The hall of fame's second table: Paper Stack's top filers.
@@ -1597,6 +1807,19 @@ function renderStudyList(body) {
     row.querySelector('.grow').appendChild(actions);
   }
   body.appendChild(row);
+  const ledger = ledgerSummary(state);
+  const ledgerRow = document.createElement('div');
+  ledgerRow.className = 'row-item';
+  ledgerRow.innerHTML = `<div class="grow"><h4>Deposition ledger</h4><p>${ledger.entries ? `${ledger.caught} objections caught, ${ledger.missed} missed, ${ledger.wrong} without a good ground, ${ledger.passed} rightly let through (${ledger.accuracy}% right); ${ledger.asked} clean questions asked, ${ledger.drawn} that drew an objection.${ledger.weakest ? ` Work on: ${escapeHtml(OBJECTIONS[ledger.weakest.key].label)}.` : ''} Export every call with the rule it rests on.` : 'No calls yet. Sit at the conference table to defend or take a deposition; every call is recorded here with the rule behind it.'}</p></div><div class="meta">${ledger.entries}</div>`;
+  if (ledger.entries) {
+    const actions = document.createElement('div');
+    actions.className = 'sidebar-compose-actions';
+    const download = document.createElement('button'); download.type = 'button'; download.className = 'small'; download.textContent = 'Export ledger (.md)'; download.onclick = exportDepositionLedger;
+    const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'small'; copy.textContent = 'Copy as text'; copy.onclick = copyDepositionLedger;
+    actions.append(download, copy);
+    ledgerRow.querySelector('.grow').appendChild(actions);
+  }
+  body.appendChild(ledgerRow);
 }
 
 function doRest() {
@@ -1665,6 +1888,11 @@ function watchTV() {
 
 function stopWatchingTV() {
   if (!player || !['watching', 'sitting'].includes(player.activity)) return;
+  const visit = myDinner();
+  if (zone?.id === 'steakhouse' && visit) {
+    leavingBooth = true;
+    requestDinner(visit.table, 'leave');
+  }
   player.activity = null;
   if (watchReturnPos) {
     player.x = watchReturnPos.x;
@@ -1855,6 +2083,7 @@ function clearScene() {
 function voicePersona(npcId) {
   const def = zone?.npcs.find((npc) => npc.id === npcId);
   const look = typeof def?.look === 'function' ? def.look() : def?.look;
+  if (look && Object.keys(look).some((key) => key.startsWith('robot'))) return { key: `${npcId}:robot`, gender: null, robot: true };
   return { key: `${npcId}:${look?.gender || ''}:${look?.skin ?? ''}`, gender: look?.gender || null };
 }
 
@@ -1865,7 +2094,8 @@ function refreshFirmBoard() {
     if (!online || !res.ok || !res.data?.ok) return;
     online.board = res.data.rows.map((row) => ({ ...row, you: row.pid === res.data.you }));
     online.stack = (res.data.stack || []).map((row) => ({ ...row, you: row.pid === res.data.you }));
-    for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = online.board;
+    online.depo = (res.data.depo || []).map((row) => ({ ...row, you: row.pid === res.data.you }));
+    for (const board of zone.props.filter((prop) => prop.type === 'scoreboard')) board.entries = board.board === 'depo' ? online.depo : online.board;
   }).catch(() => {});
 }
 
@@ -1936,13 +2166,29 @@ function openOpsConsole() {
   sfx('click');
 }
 
-function openDepositionTranscript(log, back) {
+function openDepositionTranscript(log, back, { exhibits = [] } = {}) {
   const body = openPanel('Deposition — The Record');
   body.classList.add('sidebar-panel');
-  body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(state.deposition ? `${depo.active() ? 'On' : 'Off'} the record · ${state.deposition.mode === 'defend' ? 'defending' : 'taking'} · ${state.deposition.jurisdiction === 'california' ? 'California Code of Civil Procedure' : 'Federal Rules of Civil Procedure'}` : 'The record')}</h3><p>Everything said at the table so far, with the notes for the record.</p></div>`
+  const rules = state.deposition ? DEPOSITION_RULES[state.deposition.jurisdiction]?.label : null;
+  body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(state.deposition ? `${depo.active() ? 'On' : 'Off'} the record · ${state.deposition.mode === 'defend' ? 'defending' : 'taking'} · ${rules}` : 'The record')}</h3><p>Everything said at the table so far, with the notes for the record.</p></div>`
+    + (exhibits.length ? `<div class="help-lede"><h3>Exhibits marked</h3>${exhibits.map((exhibit) => `<p><b>${escapeHtml(exhibit.tag)}</b> — ${escapeHtml(exhibit.name)}. <span class="muted">${escapeHtml(exhibit.desc)}</span></p>`).join('')}</div>` : '')
     + `<div class="holmes-transcript depo-transcript">${log.map((entry) => `<blockquote class="depo-${escapeHtml(entry.who)}"><span>${escapeHtml(depo.WHO[entry.who] || entry.who)}</span><p>${escapeHtml(entry.text)}</p></blockquote>`).join('') || '<p class="sidebar-empty">Nothing on the record yet.</p>'}</div>`
-    + '<div class="sidebar-compose-actions"><button type="button" id="depo-back">Back to the table</button></div>';
+    + '<div class="sidebar-compose-actions"><button type="button" id="depo-back">Back to the table</button><button type="button" id="depo-ledger-export" class="small">Export ledger (.md)</button><button type="button" id="depo-ledger-copy" class="small">Copy ledger</button></div>';
   $('depo-back').onclick = () => { $('panel').classList.add('hidden'); back(); };
+  $('depo-ledger-export').onclick = exportDepositionLedger;
+  $('depo-ledger-copy').onclick = copyDepositionLedger;
+}
+
+// The learning ledger: every call at the table, as Markdown to keep.
+function exportDepositionLedger() {
+  const markdown = buildDepositionLedger(state, Date.now());
+  const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown' }));
+  const a = document.createElement('a'); a.href = url; a.download = `lawscape-deposition-ledger-${new Date().toISOString().slice(0, 10)}.md`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Deposition ledger exported.');
+}
+function copyDepositionLedger() {
+  navigator.clipboard?.writeText(buildDepositionLedger(state, Date.now())).then(() => toast('Deposition ledger copied.'), () => toast('Copy blocked by the browser; use Export instead.'));
 }
 
 // Taking a seat at the near side of the conference table, and getting up again.
@@ -1969,6 +2215,7 @@ const depo = createDepositionScene({
   sit: depoSit, stand: depoStand,
   music: setMusicPaused,
   getRules: () => prefs.depoRules, setRules: (id) => setPref('depoRules', id),
+  getFile: () => prefs.depoFile, setFile: (id) => setPref('depoFile', id),
   buildNpcs: () => { if (inGame) buildNpcs(); },
   sfx,
   openTranscript: openDepositionTranscript,
@@ -2041,7 +2288,7 @@ function openHelp() {
   body.innerHTML = `
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>Use <b>Journal → Firm jurisdictions</b> or BarMail’s practice selector: LawScape original dilemmas (where new attorneys start), California, New York, US MPRE-style, England &amp; Wales SQE-style, or Canada. Mixed practice includes all six. The inbox shows your current difficulty tier.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact; WASD and arrow keys also move. Scroll, pinch or press + and − to zoom (0 resets); M mutes, and Settings has the volume. Online, press Enter to chat with the room. Use <b>Travel</b> for locations and <b>Journal → Wardrobe</b> to change your attorney. The Work Phone unlocks BarMail outside your office.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom out on Juris Avenue to see the lunar dome. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for clothing and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
@@ -2236,7 +2483,7 @@ document.addEventListener('keydown', (event) => {
 
   if (event.key === 'Escape') {
     if (!$('email').classList.contains('hidden')) closeEmail();
-    else if (!$('panel').classList.contains('hidden')) $('panel').classList.add('hidden');
+    else if (!$('panel').classList.contains('hidden')) $('panel-close').click();
     else if (dialogueOpen()) hideDialogue();
     return;
   }
@@ -2252,6 +2499,9 @@ document.addEventListener('keydown', (event) => {
   if (moves[key]) {
     event.preventDefault();
     moveBy(...moves[key]);
+  } else if (key === 'e' && !overlayOpen() && !dialogueOpen()) {
+    event.preventDefault();
+    interactNearby();
   } else if (key === 'j' && !overlayOpen()) {
     desk.open();
   } else if (key === 'b' && mailAccess() && !overlayOpen()) {
@@ -2387,6 +2637,9 @@ $('btn-start').addEventListener('click', () => {
 });
 
 function startGame() {
+  localDinner = null;
+  diningStageShown = '';
+  leavingBooth = false;
   if (state.ethics <= 0 || state.runStatus === 'ended') { gameOver(); return; }
   if (docReviewActive(state)) dispatch({ type: 'doc_review_stop' }).catch(() => {});
   player = new Actor(state.pos.x, state.pos.y,
@@ -2401,10 +2654,10 @@ function startGame() {
   buildNpcs();
   refreshHallway();
   setZoneName(zoneTitle());
+  refreshZoomTools();
   setMusicZone(zone.id);
   updateQuickActions();
   updateHUD();
-  refreshZoomTools();
   $('hud').classList.remove('hidden');
   inGame = true;
   desk.tick();
@@ -2523,6 +2776,13 @@ function onRoomState(status) {
   if (!online) return;
   online.status = status;
   setOnlineStatus(status, online.room);
+  if (status !== 'online' && zone?.id === 'steakhouse' && myDinner()) {
+    online.room.dining = [];
+    player.activity = null;
+    diningStageShown = '';
+    leavingBooth = false;
+    if ($('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
+  }
   if (status === 'online') {
     // (Re)announce where we are and how we look; the snapshot answers first.
     online.client.sendJoin(state.zone, player.tileX, player.tileY, zoneInst);
@@ -2660,6 +2920,7 @@ function applyRoomEffect(effect) {
       break;
     case 'error':
       if (effect.code === 'full') onRoomState('full');
+      else if (effect.code === 'dining') { diningStageShown = ''; toast(effect.detail); }
       else if (effect.code === 'desk_taken') toast('Someone just took that desk.');
       else if (effect.code === 'rate') toast('Slow down a little.');
       else if (effect.code === 'bad_move') online.client.sendJoin(state.zone, player.tileX, player.tileY, zoneInst);

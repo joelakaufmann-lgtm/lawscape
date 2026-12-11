@@ -13,6 +13,7 @@ import {
   deskSeats, sanitizeName, UNITS, floorOfUnit,
 } from '../js/online/protocol.js';
 import { ZONES } from '../js/world/zones.js';
+import { DINING_TABLES, diningAction } from '../js/steakhouse.js';
 import { validatePath, plausiblePositions, expectedPosition, near } from './movement.mjs';
 
 const V = PROTOCOL_VERSION;
@@ -95,6 +96,17 @@ export function desksOf(room) {
   return desks;
 }
 
+function diningVisits(room) {
+  return [...room.conns.values()].filter((conn) => conn.dinner).map((conn) => conn.dinner);
+}
+
+function leaveDinner(room, fx, conn) {
+  if (!conn.dinner) return;
+  conn.dinner = null;
+  conn.activity = null;
+  broadcast(room, fx, { t: 'dining', pid: conn.pid, visits: diningVisits(room) });
+}
+
 export function snapshotFor(room, cid, now = Date.now()) {
   const me = room.conns.get(cid);
   return {
@@ -102,7 +114,7 @@ export function snapshotFor(room, cid, now = Date.now()) {
     you: { pid: me?.pid ?? null, name: me?.name ?? 'Attorney', unit: me?.unit || 0 },
     units: unitNames(room.units),
     players: [...room.conns.values()].filter((conn) => conn.joined).map((conn) => playerView(conn, now)),
-    desks: desksOf(room),
+    desks: desksOf(room), dining: diningVisits(room),
   };
 }
 
@@ -160,6 +172,7 @@ export function onLeave(room, cid, reason = 'left', now = Date.now()) {
   const fx = effects();
   const conn = room.conns.get(cid);
   if (!conn) return fx;
+  leaveDinner(room, fx, conn);
   releaseDesk(room, fx, conn);
   room.conns.delete(cid);
   showGuestsOut(room, fx, conn, now);
@@ -218,6 +231,7 @@ export function onMessage(room, cid, raw, now) {
     case 'zone': return conn.joined ? changeZone(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'move': return conn.joined ? move(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'sit': return conn.joined ? sit(room, fx, conn, msg, now) : notJoined(fx, cid);
+    case 'dining': return conn.joined ? dine(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'stand': return conn.joined ? stand(room, fx, conn) : notJoined(fx, cid);
     case 'chat': return conn.joined ? chat(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'scene': return conn.joined ? scene(room, fx, conn, msg, now) : notJoined(fx, cid);
@@ -276,6 +290,7 @@ function join(room, fx, conn, msg, now) {
 function changeZone(room, fx, conn, msg, now) {
   if (!mayEnter(room, conn, msg)) { error(fx, conn.cid, 'locked', 'that apartment is not yours'); return fx; }
   releaseDesk(room, fx, conn);
+  leaveDinner(room, fx, conn);
   const wasHome = isHome(conn);
   place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
   if (wasHome && !isHome(conn)) showGuestsOut(room, fx, conn, now);
@@ -307,8 +322,27 @@ function move(room, fx, conn, msg, now) {
   const sdx = (first[0] - from.x) - (first[1] - from.y);
   if (sdx !== 0) conn.facing = sdx > 0 ? 1 : -1;
   if (conn.desk) releaseDesk(room, fx, conn);
+  leaveDinner(room, fx, conn);
   if (conn.activity === 'sitting') conn.activity = null;
   broadcast(room, fx, { t: 'moved', pid: conn.pid, path: conn.path, at: now }, conn.cid);
+  return fx;
+}
+
+function dine(room, fx, conn, msg, now) {
+  if (conn.zone !== 'steakhouse') { error(fx, conn.cid, 'dining', 'Visit the steakhouse to dine.'); return fx; }
+  if (msg.action === 'leave') { leaveDinner(room, fx, conn); return fx; }
+  const booth = DINING_TABLES.find((entry) => entry.id === msg.table);
+  if (msg.action === 'sit' && !near(expectedPosition(conn, now), booth.seat, 2)) {
+    error(fx, conn.cid, 'dining', 'Walk up to the booth to sit down.'); return fx;
+  }
+  try {
+    conn.dinner = diningAction(diningVisits(room), conn.pid, msg.table, msg.action, now);
+  } catch (err) { error(fx, conn.cid, 'dining', err.message); return fx; }
+  if (msg.action === 'sit') {
+    place(conn, 'steakhouse', booth.seat.x, booth.seat.y, now);
+    conn.activity = 'sitting';
+  }
+  broadcast(room, fx, { t: 'dining', pid: conn.pid, visits: diningVisits(room) });
   return fx;
 }
 
@@ -384,7 +418,7 @@ function admit(room, fx, conn, msg) {
 function setStatus(room, fx, conn, msg) {
   conn.status = { kind: msg.kind, pack: msg.pack, taskId: msg.taskId };
   conn.label = labelFor(conn);
-  conn.activity = activityForStatus(msg.kind, !!conn.desk);
+  conn.activity = conn.dinner ? 'sitting' : activityForStatus(msg.kind, !!conn.desk);
   if (conn.joined) broadcast(room, fx, { t: 'status', pid: conn.pid, label: conn.label, activity: conn.activity });
   return fx;
 }

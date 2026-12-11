@@ -1,0 +1,54 @@
+// Both the local room and the online room schedule the same waiter. Each visit
+// owns two round trips from the kitchen, one for the menu and one for the plate.
+export const DINING_TABLES = [
+  { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
+  { id: 2, seat: { x: 9, y: 6 }, table: { x: 9, y: 5 }, service: { x: 8, y: 5 } },
+];
+export const KITCHEN_PASS = { x: 6, y: 3 };
+const WALK_MS = 1600;
+const TABLE_PAUSE_MS = 600;
+const TRIP_MS = WALK_MS * 2 + TABLE_PAUSE_MS;
+
+export function diningStage(visit, now) {
+  if (visit.finished) return 'finished';
+  if (visit.delivery != null) return now >= visit.delivery + WALK_MS ? 'served' : 'ordered';
+  return now >= visit.greeting + WALK_MS ? 'menu' : 'seated';
+}
+
+function nextTrip(visits, now) {
+  return Math.max(now, ...visits.map((v) => (v.delivery ?? v.greeting) + TRIP_MS));
+}
+
+export function diningAction(visits, pid, tableId, action, now) {
+  const visit = visits.find((entry) => entry.pid === pid);
+  if (action === 'leave') return null;
+  if (action === 'sit') {
+    if (!DINING_TABLES.some((booth) => booth.id === tableId)) throw new Error('Choose a dining booth.');
+    if (visit?.table === tableId) return visit;
+    if (visit) throw new Error('Stand up before choosing another booth.');
+    if (visits.some((entry) => entry.table === tableId)) throw new Error('That booth is occupied.');
+    return { pid, table: tableId, greeting: nextTrip(visits, now), delivery: null, finished: false };
+  }
+  if (!visit || visit.table !== tableId) throw new Error('Sit down at this booth first.');
+  const stage = diningStage(visit, now);
+  if (action === 'order' && stage === 'menu') return { ...visit, delivery: nextTrip(visits, now) };
+  if (action === 'eat' && stage === 'served') return { ...visit, finished: true };
+  throw new Error('The waiter is still serving this table.');
+}
+
+export function waiterAt(visits, now) {
+  for (const visit of visits) {
+    const booth = DINING_TABLES.find((entry) => entry.id === visit.table);
+    if (!booth) continue;
+    for (const start of [visit.greeting, visit.delivery]) {
+      if (start == null || now < start || now >= start + TRIP_MS) continue;
+      const elapsed = now - start;
+      const progress = Math.min(1, elapsed / WALK_MS, (TRIP_MS - elapsed) / WALK_MS);
+      // A right-angle aisle keeps both approaches clear of occupied furniture.
+      const x = KITCHEN_PASS.x + (booth.service.x - KITCHEN_PASS.x) * Math.max(0, 2 * progress - 1);
+      const y = KITCHEN_PASS.y + (booth.service.y - KITCHEN_PASS.y) * Math.min(1, 2 * progress);
+      return { x, y, carryingMeal: start === visit.delivery && elapsed < WALK_MS };
+    }
+  }
+  return { ...KITCHEN_PASS, carryingMeal: false };
+}

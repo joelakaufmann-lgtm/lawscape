@@ -135,7 +135,7 @@ test('room notices: chat lines, the apartment register, doorbells and chambers m
 });
 
 test('scene messages: timed lines for the speaker or a known character, bounded in count, length and delay', () => {
-  assert.ok(NPC_IDS.includes('depo_witness') && NPC_IDS.includes('depo_counsel') && NPC_IDS.includes('dc_tech'));
+  assert.ok(NPC_IDS.includes('depo_witness') && NPC_IDS.includes('depo_counsel') && NPC_IDS.includes('depo_reporter') && NPC_IDS.includes('dc_tech'));
   const ok = validateClientMessage({ v: 1, t: 'scene', seq: 4, lines: [{ npc: 'depo_witness', text: ' I do.\u0007 ', delayMs: 1200 }, { npc: null, text: 'Objection — form.', delayMs: 99_999 }, { text: 'no npc key' }] });
   assert.deepEqual(ok.msg, { t: 'scene', seq: 4, lines: [{ npc: 'depo_witness', text: 'I do.', delayMs: 1200 }, { npc: null, text: 'Objection — form.', delayMs: LIMITS.sceneDelayMs }, { npc: null, text: 'no npc key', delayMs: 0 }] });
   for (const bad of [

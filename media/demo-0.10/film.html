@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>LawScape 0.10 — 30-second demo master</title>
+<style>html,body{margin:0;background:#0b1220;overflow:hidden}#film{width:100vw;height:100vh;object-fit:contain}.world{position:absolute;left:-9999px;top:0}</style>
+<canvas id="film" width="1920" height="1080"></canvas>
+<script type="module">
+import { WorldRenderer, actorDepth } from '../../js/engine/renderer.js';
+import { Actor } from '../../js/entities/actor.js';
+import { ZONES } from '../../js/world/zones.js';
+import { state, setHomeView } from '../../js/state.js';
+import { gridToScreen } from '../../js/engine/iso.js';
+import { appearanceLook } from '../../js/data/appearance.js';
+import { createTraffic } from '../../js/entities/vehicles.js';
+
+const W = 1920, H = 1080, FPS = 30, DUR = 30;
+const canvas = document.querySelector('#film'); let ctx = canvas.getContext('2d', { alpha: false }); const mainCtx = ctx;
+const HOME = ['mattress', 'coffee', 'wardrobe_rack', 'homedesk', 'kitchen', 'cityview'];
+state.upgrades = ['monitor', 'subscription', 'liz_chair', 'houseplants', 'paralegal', 'work_phone', 'artwork', 'espresso', 'snack_fridge', ...HOME];
+state.name = 'Alex Barrister';
+
+// ---------------------------------------------------------------- assets (real captures from the 0.10 build)
+const pics = {};
+for (const name of ['settings', 'zen-0', 'zen-1', 'zen-2', 'conflict', 'chat', 'desk-name', 'doorbell', 'residents', 'holmes-ask', 'inbox-chambers']) {
+  const im = new Image(); im.src = `captures/${name}.png`; await im.decode(); pics[name] = im;
+}
+
+// ---------------------------------------------------------------- palette
+const C = { bg: '#0b1220', bg2: '#101a2e', gold: '#d9b76a', goldDim: '#9c8248', cream: '#f4ead8', ink: '#0a0f1a', muted: '#9aa3b2', green: '#7ccf8a', red: '#e96a62', navy: '#1f3a5f', brass: '#b8912f' };
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const easeIn = (x) => Math.pow(clamp(x), 3);
+const easeInOut = (x) => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const bounce = (x) => { x = clamp(x); const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + .75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + .9375; return n * (x -= 2.625 / d) * x + .984375; };
+function rect(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
+function grad(x0, y0, x1, y1, stops) { const g = ctx.createLinearGradient(x0, y0, x1, y1); for (const [s, c] of stops) g.addColorStop(s, c); return g; }
+function txt(s, x, y, size = 32, color = C.cream, { font = 'Georgia', weight = 400, align = 'left', style = '' } = {}) {
+  ctx.font = `${style} ${weight} ${size}px ${font}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillText(s, x, y);
+}
+
+// ---------------------------------------------------------------- bitmap pixel font (original 5x7 glyphs)
+const GLYPHS = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'], D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'], F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01111'], H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'], J: ['00111', '00010', '00010', '00010', '00010', '10010', '01100'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'], L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'], N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'], P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'], R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'], T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'], V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  W: ['10001', '10001', '10001', '10101', '10101', '10101', '01010'], X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'], Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
+  0: ['01110', '10001', '10011', '10101', '11001', '10001', '01110'], 1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  2: ['01110', '10001', '00001', '00010', '00100', '01000', '11111'], 3: ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  4: ['00010', '00110', '01010', '10010', '11111', '00010', '00010'], 5: ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  6: ['00110', '01000', '10000', '11110', '10001', '10001', '01110'], 7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'], 9: ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'], '.': ['00000', '00000', '00000', '00000', '00000', '01100', '01100'],
+  ',': ['00000', '00000', '00000', '00000', '01100', '00100', '01000'], '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+  '/': ['00001', '00010', '00010', '00100', '01000', '01000', '10000'], '&': ['01100', '10010', '10100', '01000', '10101', '10010', '01101'],
+  "'": ['00100', '00100', '01000', '00000', '00000', '00000', '00000'], '!': ['00100', '00100', '00100', '00100', '00100', '00000', '00100'],
+  ':': ['00000', '01100', '01100', '00000', '01100', '01100', '00000'], '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
+  '·': ['00000', '00000', '00000', '01100', '01100', '00000', '00000'], '§': ['01110', '10000', '01110', '10001', '01110', '00001', '01110'],
+  '(': ['00010', '00100', '01000', '01000', '01000', '00100', '00010'], ')': ['01000', '00100', '00010', '00010', '00010', '00100', '01000'],
+  '>': ['10000', '01000', '00100', '00010', '00100', '01000', '10000'], '?': ['01110', '10001', '00001', '00110', '00100', '00000', '00100'],
+  '%': ['11001', '11010', '00010', '00100', '01000', '01011', '10011'], '$': ['00100', '01111', '10100', '01110', '00101', '11110', '00100'],
+};
+function pixWidth(s, cell) { return s.length * 6 * cell - cell; }
+// Draw upper-case bitmap text. cell = size of one pixel. Text is snapped to whole cells for crisp edges.
+function pix(s, x, y, cell = 8, color = C.cream, { align = 'left', shadow = C.ink, glow = null } = {}) {
+  s = String(s).replace(/’/g, "'").toUpperCase();
+  const w = pixWidth(s, cell);
+  let ox = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x), oy = Math.round(y);
+  const draw = (dx, dy, col) => {
+    ctx.fillStyle = col;
+    let cx = ox + dx;
+    for (const ch of s) {
+      const g = GLYPHS[ch] || GLYPHS['?'];
+      for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (g[r][c] === '1') ctx.fillRect(cx + c * cell, oy + dy + r * cell, cell, cell);
+      cx += 6 * cell;
+    }
+  };
+  if (glow) { ctx.save(); ctx.shadowColor = glow; ctx.shadowBlur = cell * 3; draw(0, 0, color); ctx.restore(); }
+  if (shadow) draw(cell, cell, shadow);
+  draw(0, 0, color);
+  return w;
+}
+
+// ---------------------------------------------------------------- shared decor
+function backdrop(t, variant = 0) {
+  rect(0, 0, W, H, variant ? C.bg2 : C.bg);
+  ctx.save(); ctx.translate(960, 640); ctx.scale(1, .5); ctx.rotate(Math.PI / 4);
+  ctx.strokeStyle = 'rgba(130,150,180,.06)'; ctx.lineWidth = 2;
+  const off = (t * 18) % 96;
+  for (let i = -24; i <= 24; i++) { ctx.beginPath(); ctx.moveTo(i * 96 + off, -2400); ctx.lineTo(i * 96 + off, 2400); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-2400, i * 96 - off); ctx.lineTo(2400, i * 96 - off); ctx.stroke(); }
+  ctx.restore();
+}
+function vignette(strength = .55) { const g = ctx.createRadialGradient(960, 540, 300, 960, 540, 1250); g.addColorStop(0, 'rgba(5,8,14,0)'); g.addColorStop(1, `rgba(5,8,14,${strength})`); rect(0, 0, W, H, g); }
+function scanlines(alpha = .05) { ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = '#000'; for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 2); ctx.restore(); }
+function sparkles(t, alpha = 1, n = 40) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  for (let i = 0; i < n; i++) {
+    const x = (i * 431.7 + Math.sin(t * .4 + i) * 30 + W * 4) % W, y = (i * 137.3 - t * (10 + i % 9) * 3 + H * 40) % H;
+    const a = .12 + .3 * (.5 + .5 * Math.sin(i * 5.3 + t * 2)); const s = 2 + i % 3;
+    ctx.fillStyle = `rgba(217,183,106,${a})`; ctx.fillRect(Math.round(x), Math.round(y), s, s);
+  }
+  ctx.restore();
+}
+// Bottom-left location chip in pixel type, with a small brass accent.
+function chip(label, sub = null, a = 1) {
+  ctx.save(); ctx.globalAlpha = a;
+  const cell = 5, w = Math.max(pixWidth(label, cell), sub ? pixWidth(sub, 4) : 0) + 56;
+  rect(72, 940, w, sub ? 84 : 62, 'rgba(8,12,22,.92)'); rect(72, 940, 6, sub ? 84 : 62, C.gold);
+  pix(label, 104, 958, cell, C.cream);
+  if (sub) pix(sub, 104, 1002, 4, C.gold, { shadow: null });
+  ctx.restore();
+}
+// Top-right build tag and bottom progress line.
+function frameTag(t) {
+  pix('LAWSCAPE · NEW IN 0.10', 1848, 40, 4, C.muted, { align: 'right', shadow: null });
+  rect(0, H - 6, W, 6, 'rgba(255,255,255,.06)'); rect(0, H - 6, W * clamp(t / DUR), 6, C.gold);
+}
+// Callout pin: a pixel diamond marker with a parchment label.
+function callout(p, label, a, side = 1) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a;
+  const lift = (1 - a) * 14;
+  ctx.fillStyle = C.gold; ctx.beginPath(); ctx.moveTo(p.x, p.y - 4 + lift); ctx.lineTo(p.x + 9, p.y + 5 + lift); ctx.lineTo(p.x, p.y + 14 + lift); ctx.lineTo(p.x - 9, p.y + 5 + lift); ctx.closePath(); ctx.fill();
+  ctx.font = '700 24px Georgia'; const w = ctx.measureText(label).width + 36;
+  const bx = side > 0 ? p.x + 22 : p.x - 22 - w, by = p.y - 26 + lift;
+  rect(bx, by, w, 46, '#f3e9d2'); rect(bx, by, w, 3, C.brass); rect(bx, by + 43, w, 3, '#8a6d2f');
+  rect(side > 0 ? bx : bx + w - 4, by, 4, 46, C.brass);
+  txt(label, bx + 18, by + 31, 24, '#2b2b33', { weight: 700 });
+  ctx.restore();
+}
+function imageFit(im, x, y, w, h, { cover = false, anchorTop = false } = {}) {
+  const scale = (cover ? Math.max : Math.min)(w / im.width, h / im.height), iw = im.width * scale, ih = im.height * scale;
+  ctx.drawImage(im, x + (w - iw) / 2, anchorTop ? y : y + (h - ih) / 2, iw, ih); return { x: x + (w - iw) / 2, y: anchorTop ? y : y + (h - ih) / 2, w: iw, h: ih, scale };
+}
+// Draws a capture as a floating "window" with a drop shadow, scaled to fit the box; sw/sh crop source (px in capture space).
+function windowShot(im, box, { crop = null, shadow = 60, a = 1, anchorTop = false } = {}) {
+  ctx.save(); ctx.globalAlpha = a;
+  const sx = crop?.x || 0, sy = crop?.y || 0, sw = crop?.w || im.width, sh = crop?.h || im.height;
+  const scale = Math.min(box.w / sw, box.h / sh), dw = sw * scale, dh = sh * scale, dx = box.x + (box.w - dw) / 2, dy = anchorTop ? box.y : box.y + (box.h - dh) / 2;
+  ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = shadow; ctx.shadowOffsetY = shadow / 3;
+  rect(dx, dy, dw, dh, '#0a0f1a'); ctx.shadowColor = 'transparent';
+  ctx.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh);
+  ctx.strokeStyle = 'rgba(217,183,106,.35)'; ctx.lineWidth = 2; ctx.strokeRect(dx - 1, dy - 1, dw + 2, dh + 2);
+  ctx.restore(); return { x: dx, y: dy, w: dw, h: dh, scale };
+}
+// Retro pointer.
+function cursor(x, y, click = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.fillStyle = '#fff8e9'; ctx.strokeStyle = '#0a1019'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 34); ctx.lineTo(9, 26); ctx.lineTo(15, 41); ctx.lineTo(22, 38); ctx.lineTo(16, 24); ctx.lineTo(27, 24); ctx.closePath(); ctx.fill(); ctx.stroke();
+  if (click > 0) { ctx.strokeStyle = C.gold; ctx.lineWidth = 4; ctx.globalAlpha = 1 - click; ctx.beginPath(); ctx.arc(2, 2, 12 + click * 60, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
+}
+// Headline block used by feature scenes: pixel kicker, big pixel title, Georgia sub-lines.
+function headline(x, y, kicker, title, lines, a, { titleCell = 11, width = 760 } = {}) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(0, (1 - a) * 30);
+  rect(x, y - 44, 72, 6, C.gold);
+  pix(kicker, x, y - 20, 4, C.gold, { shadow: null });
+  let yy = y + 30;
+  for (const line of title.split('\n')) { pix(line, x, yy, titleCell, C.cream); yy += titleCell * 7 + titleCell * 2.2; }
+  yy += 18;
+  for (const line of lines) { ctx.font = '400 30px Georgia'; ctx.fillStyle = '#c9cfda'; ctx.textAlign = 'left'; wrap(line, x, yy, width, 40); yy += 40 * Math.ceil(ctx.measureText(line).width / width) + 8; }
+  ctx.restore();
+}
+function wrap(s, x, y, maxW, lh) { const words = s.split(' '); let line = ''; for (const w of words) { const test = line ? line + ' ' + w : w; if (ctx.measureText(test).width > maxW && line) { ctx.fillText(line, x, y); y += lh; line = w; } else line = test; } ctx.fillText(line, x, y); }
+function bullets(x, y, items, a, lh = 46) { if (a <= 0) return; ctx.save(); ctx.globalAlpha = a; items.forEach((s, i) => { const k = ease((a * items.length - i)); if (k <= 0) return; ctx.globalAlpha = a * k; pix('>', x, y + i * lh - 14, 4, C.gold, { shadow: null }); txt(s, x + 36, y + i * lh, 28, '#e3e7ee'); }); ctx.restore(); }
+
+
+// ---------------------------------------------------------------- live world view (the game's own renderer)
+// The world is drawn at 2.4 device pixels per CSS pixel, as on a high-density display, so the game's own
+// name tags and speech bubbles (fixed CSS sizes) stay legible in the film.
+const K = 2.4; Object.defineProperty(window, 'devicePixelRatio', { get: () => K });
+const worldCanvas = document.createElement('canvas'); worldCanvas.className = 'world';
+worldCanvas.style.width = `${W / K}px`; worldCanvas.style.height = `${H / K}px`; document.body.appendChild(worldCanvas);
+const world = new WorldRenderer(worldCanvas);
+const look = (o) => appearanceLook({ shirtColor: '#f3eee1', ...o });
+const playerLook = look({ skin: 3, hair: 6, hairStyle: 7, eye: 2, glasses: true, suitColor: '#1f3a5f', tieColor: '#b8912f' });
+const LOOKS = {
+  priya: look({ skin: 4, hair: 0, hairStyle: 3, eye: 0, suitColor: '#6e2436', tieColor: '#1f3a5f', outfit: 'skirt' }),
+  sam: look({ skin: 1, hair: 8, hairStyle: 9, eye: 2, suitColor: '#3f5d4b', tieColor: '#6e2436', glasses: true }),
+  morgan: look({ skin: 5, hair: 12, hairStyle: 11, eye: 0, suitColor: '#7a5a3a', tieColor: '#b8912f', facialHair: 4 }),
+};
+const npcCache = {};
+function zoneNpcs(id) {
+  return npcCache[id] ??= (ZONES[id].npcs || []).filter((def) => def.id !== 'pet').map((def) => {
+    const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def });
+    if (def.seated) actor.activity = 'sitting';
+    return { def, actor };
+  });
+}
+// Deterministic walk: re-simulated from the scene start every frame.
+function walker(start, path, speed, elapsed, lk = playerLook) {
+  const a = new Actor(start.x, start.y, lk, { speed });
+  a.setPath(path.map((p) => ({ ...p })));
+  const steps = Math.max(0, Math.floor(elapsed * FPS));
+  for (let i = 0; i < steps; i++) a.update(1 / FPS);
+  return a;
+}
+function seated(x, y, lk) { const a = new Actor(x, y, lk); a.activity = 'sitting'; return a; }
+// Renders a zone looking at `cam` (grid coords). `shift` moves the subject right on screen (film px).
+// Returns a mapper from grid coords to film coords for callouts.
+function renderWorld(zoneId, t, { cam, zoom = 1.6, hero = null, remotes = [], extras = [], bubbles = [], npcs = null, shift = 0 }) {
+  const zone = ZONES[zoneId];
+  const d = shift / zoom / 64;
+  const eye = { x: cam.x - d, y: cam.y + d, draw() {} };
+  const list = [...extras];
+  if (hero) list.push({ depth: actorDepth(zone, hero), draw: (c, tt) => { const s = gridToScreen(hero.x, hero.y); hero.draw(c, s.x, s.y, tt, true); } });
+  world.zoom = zoom / K; world.focus = null; world.bubbles = bubbles;
+  world.render(zone, eye, npcs || zoneNpcs(zoneId), null, t, remotes, list);
+  ctx.drawImage(worldCanvas, 0, 0, W, H);
+  return (gx, gy, dy = 0) => { const s = world.worldToScreen(gx, gy); return { x: s.x * K, y: s.y * K + dy * zoom }; };
+}
+
+// ---------------------------------------------------------------- scenes
+const S = { title: 0, avenue: 3.2, cross: 6.0, light: 8.4, music: 11.4, linda: 13.8, jim: 16.0, floor: 17.8, tudor: 21.2, holmes: 24.4, end: 27.2 };
+const lerp = (a, b, k) => a + (b - a) * k;
+
+// Left-hand title block over a world shot.
+function shade(left = 820) {
+  rect(0, 0, W, H, grad(0, 0, 0, H, [[0, 'rgba(5,8,14,.4)'], [.3, 'rgba(5,8,14,0)'], [.8, 'rgba(5,8,14,0)'], [1, 'rgba(5,8,14,.5)']]));
+  rect(0, 0, left, H, grad(0, 0, left, 0, [[0, 'rgba(8,12,22,.92)'], [.55, 'rgba(8,12,22,.6)'], [1, 'rgba(8,12,22,0)']]));
+  scanlines(.035);
+}
+function head(u, kicker, title, lines = [], { cell = 9, note = null } = {}) {
+  const a = ease((u - .15) / .5); const rows = title.split('\n'), rh = cell * 9.4;
+  ctx.save(); ctx.globalAlpha = a; ctx.translate((1 - a) * -40, 0);
+  rect(72, 90, 12, 34 + rows.length * rh, C.gold); pix(kicker, 108, 96, 4, C.gold, { shadow: null });
+  rows.forEach((row, i) => pix(row, 108, 132 + i * rh, cell, C.cream)); ctx.restore();
+  const y0 = 132 + rows.length * rh + 44;
+  lines.forEach((line, i) => { const b = ease((u - .6 - i * .25) / .4); if (b > 0) { ctx.save(); ctx.globalAlpha = b; txt(line, 108, y0 + i * 40, 29, '#e3e7ee'); ctx.restore(); } });
+  if (note) { const b = ease((u - 1.2) / .4); ctx.save(); ctx.globalAlpha = b; txt(note, 108, y0 + lines.length * 40 + 8, 22, C.muted, { style: 'italic' }); ctx.restore(); }
+}
+// A "NEW" stamp that pops beside the chip.
+function stamp(label, u, x = 1848, y = 96) {
+  const k = bounce(clamp((u - .3) / .5)); if (u < .3) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-.06); ctx.scale(k, k);
+  const w = pixWidth(label, 5) + 40; rect(-w, -8, w, 56, C.gold); pix(label, -w + 20, 4, 5, C.ink, { shadow: null }); ctx.restore();
+}
+
+// Juris Avenue: one shared deterministic simulation of the traffic and the attorney who crosses.
+function streetSim(T) {
+  const zone = ZONES.street, traffic = createTraffic(zone, 0), hero = new Actor(21.5, 2, playerLook, { speed: 3 });
+  let phase = 0; const steps = Math.max(0, Math.floor(T * FPS));
+  for (let i = 0; i < steps; i++) {
+    const tt = i / FPS, present = tt >= S.cross;
+    if (present) {
+      if (phase === 0 && tt >= S.cross + .45) { hero.setPath([{ x: 21.5, y: 3 }]); phase = 1; }
+      if (phase === 1 && tt >= S.cross + 1.25) { hero.setPath([{ x: 21.5, y: 7 }, { x: 22, y: 9 }]); phase = 2; }
+      hero.update(1 / FPS);
+    }
+    traffic.update(1 / FPS, present ? (x, y) => hero.tileX === x && hero.tileY === y : null);
+  }
+  return { traffic, hero };
+}
+
+function logo(y, cell = 22) {
+  pix('§', 960, y - 104, 10, C.gold, { align: 'center', glow: 'rgba(217,183,106,.8)' });
+  pix('LAWSCAPE', 960, y, cell, C.cream, { align: 'center', glow: 'rgba(217,183,106,.35)' });
+}
+
+function sceneTitle(t) {
+  const u = t - S.title, sim = streetSim(t);
+  renderWorld('street', t, { cam: { x: lerp(9, 12, u / 3.6), y: 3 }, zoom: 1.15, extras: sim.traffic.drawables() });
+  rect(0, 0, W, H, `rgba(7,11,20,${.5 - .12 * ease(u / 2.5)})`); vignette(.55); sparkles(t, .9);
+  const drop = bounce(clamp(u / .9));
+  ctx.save(); ctx.translate(0, -160 + drop * 160); logo(330); ctx.restore();
+  const a2 = ease((u - .9) / .5); ctx.save(); ctx.globalAlpha = a2;
+  const bw = pixWidth('VERSION 0.10', 9) + 64; rect(960 - bw / 2, 528, bw, 96, C.gold); pix('VERSION 0.10', 960, 545, 9, C.ink, { align: 'center', shadow: null });
+  txt('The biggest update yet.', 960, 706, 50, '#f1ecdf', { align: 'center', style: 'italic' });
+  ctx.restore();
+  const a3 = ease((u - 1.5) / .5); ctx.save(); ctx.globalAlpha = a3;
+  pix('A NEW CITY · NEW LIGHT · A LIVE SCORE · AN ONLINE FIRM', 960, 770, 5, C.gold, { align: 'center' }); ctx.restore();
+  chip('A LEGALQUANTS EXPERIMENT', 'FREE BROWSER RPG · LEGAL ETHICS', a2);
+  if (u < .35) rect(0, 0, W, H, `rgba(0,0,0,${1 - u / .35})`);
+}
+
+function sceneAvenue(t) {
+  const u = t - S.avenue, sim = streetSim(t);
+  const k = easeInOut(u / 3.0);
+  const map = renderWorld('street', t, { cam: { x: lerp(8.5, 24, k), y: 3.4 }, zoom: 1.12, extras: sim.traffic.drawables(), shift: 280 });
+  shade(700);
+  head(u, 'REBUILT FROM THE KERB UP', 'JURIS AVENUE', ['Landmark buildings under a dusk skyline.']);
+  [[5, 'The firm · glass tower', -235, .5], [13, 'The Tudor · 1887 apartments', -215, .9], [21.5, 'Beaux-Arts courthouse', -260, 1.3], [29.5, 'The Sidebar tavern', -150, 1.7]]
+    .forEach(([gx, label, dy, at]) => { const p = map(gx, 0, dy); callout(p, label, ease((u - at) / .35) * clamp((p.x - 620) / 120) * clamp((1900 - p.x) / 200), 1); });
+  stamp('NEW CITY', u);
+  chip('JURIS AVENUE', 'TOWER · TUDOR · COURTHOUSE · TAVERN · PARK', ease(u / .35));
+}
+
+function sceneCross(t) {
+  const u = t - S.cross, sim = streetSim(t);
+  const map = renderWorld('street', t, { cam: { x: 21.5, y: lerp(3.6, 5.6, easeInOut((u - .9) / 1.8)) }, zoom: 1.9, hero: sim.hero, extras: sim.traffic.drawables(), shift: 150 });
+  shade(700);
+  head(u, 'JURIS AVENUE', 'THE STREET\nIS ALIVE', ['Driverless cabs stop at the crosswalk.', 'A park to walk through across the road.']);
+  callout(map(18.4, 4.5, -60), 'Robocabs wait for you', ease((u - 1.3) / .35), -1);
+  callout(map(26, 8.6, -40), 'A park across the road', ease((u - 1.7) / .35), 1);
+  chip('JURIS AVENUE', 'DRIVERLESS TRAFFIC · CROSSWALK · PARK', ease(u / .35));
+}
+
+function sceneLight(t) {
+  const u = t - S.light;
+  const hero = walker({ x: 6, y: 10 }, [{ x: 6, y: 6 }, { x: 8, y: 5 }], 1.7, u);
+  const zoom = lerp(.78, 2.0, easeInOut((u - .5) / 2.2));
+  renderWorld('office', t, { cam: { x: hero.x, y: hero.y - 1 }, zoom, hero, shift: 230 });
+  shade(760);
+  head(u, 'THE WORLD, RELIT', 'REAL LIGHT.\nREAL ZOOM.', ['Gradients, soft shadows and warm pools of light.', 'Scroll or pinch from 60% to 200%.']);
+  // Zoom readout modelled on the in-game control.
+  const a = ease((u - .4) / .4); ctx.save(); ctx.globalAlpha = a;
+  const bx = 1500, by = 930; rect(bx, by, 340, 74, 'rgba(8,12,22,.92)'); ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.strokeRect(bx, by, 340, 74);
+  pix('ZOOM', bx + 24, by + 24, 4, C.gold, { shadow: null }); pix(`${Math.round(zoom * 100)}%`, bx + 316, by + 18, 6, C.cream, { align: 'right' });
+  rect(bx + 24, by + 58, 292, 4, 'rgba(255,255,255,.15)'); rect(bx + 24, by + 58, 292 * clamp((zoom - .6) / 1.4), 4, C.gold);
+  ctx.restore();
+  chip('HARDSELL & FIRESTONE', 'THE MAIN OFFICE · SAME ROOM, NEW LIGHT', ease(u / .35));
+}
+
+const THEMES = ['OFFICE', 'PARTNERS', 'ASSOCIATES', 'AVENUE', 'COURTROOM', 'THE SIDEBAR', 'HOME'];
+function sceneMusic(t) {
+  const u = t - S.music; backdrop(t, 1); sparkles(t, .5, 28);
+  headline(96, 250, 'MUSIC AND SOUND', 'AN ORIGINAL\nSCORE', [], ease(u / .5), { titleCell: 11 });
+  bullets(100, 520, ['Synthesized live in your browser. No audio files.', 'Seven themes that crossfade as you move.', 'You are hearing it right now.'], ease((u - .4) / 1.2));
+  const slide = ease(u / .55);
+  windowShot(pics.settings, { x: 980 + (1 - slide) * 160, y: 170, w: 860, h: 360 }, { a: slide });
+  // Theme chips and a level meter.
+  const a = ease((u - .5) / .5); ctx.save(); ctx.globalAlpha = a;
+  let cx = 980, cy = 572; const now = Math.floor(u / .32) % THEMES.length;
+  THEMES.forEach((s, i) => { const w = pixWidth(s, 4) + 30; if (cx + w > 1840) { cx = 980; cy += 54; } const on = i === 1;
+    rect(cx, cy, w, 42, on ? C.gold : 'rgba(217,183,106,.12)'); ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.strokeRect(cx, cy, w, 42); pix(s, cx + 15, cy + 14, 4, on ? C.ink : C.cream, { shadow: null }); cx += w + 12; });
+  const beat = 60 / 72;
+  for (let i = 0; i < 43; i++) { const v = .18 + .82 * Math.abs(Math.sin(i * .7 + u * 5.1) * Math.cos(i * .23 - u * 3.3)) * (.6 + .4 * Math.pow(1 - ((u / beat * 2) % 1), 2)); const h = v * 230;
+    rect(980 + i * 20, 960 - h, 14, h, grad(0, 960 - h, 0, 960, [[0, C.gold], [1, 'rgba(217,183,106,.25)']])); }
+  ctx.restore();
+  stamp('NEW SCORE', u);
+  chip('SETTINGS · MUSIC, EFFECTS, ZOOM', 'NOW PLAYING · THE PARTNERS’ THEME', 1);
+}
+
+function sceneLinda(t) {
+  const u = t - S.linda;
+  const npcs = zoneNpcs('linda_office'); const linda = npcs[0].actor; linda.x = 7; linda.y = 5; linda.activity = 'treadmill'; linda.facing = 1;
+  const hero = walker({ x: 4, y: 6 }, [{ x: 2, y: 5 }, { x: 2, y: 4 }], 2.2, u); if (!hero.walking) hero.facing = -1;
+  const map = renderWorld('linda_office', t, { cam: { x: 4, y: 3.6 }, zoom: 2.05, hero, shift: -40 });
+  shade(700);
+  head(u, 'LINDA FIRESTONE’S OFFICE', 'RAKE THE\nZEN GARDEN', ['A new mini-game. Settle the sand: +3 Ethics.']);
+  callout(map(7, 5, -100), 'Linda, on her walking treadmill', ease((u - .9) / .35), -1);
+  const im = u < 1.25 ? pics['zen-0'] : u < 1.9 ? pics['zen-1'] : pics['zen-2'];
+  const slide = ease((u - .5) / .5);
+  windowShot(im, { x: 1310 + (1 - slide) * 160, y: 400, w: 540, h: 500 }, { a: slide });
+  stamp('MINI-GAME', u);
+  chip('LINDA’S ZEN GARDEN', u < 1.9 ? 'STILL WATER · COMB EVERY ROW' : 'SETTLED · +3 ETHICS', ease(u / .35));
+}
+
+function sceneJim(t) {
+  const u = t - S.jim;
+  const hero = walker({ x: 4, y: 6 }, [{ x: 2, y: 5 }, { x: 2, y: 4 }], 2.6, u); if (!hero.walking) hero.facing = -1;
+  const map = renderWorld('corner_office', t, { cam: { x: 3.4, y: 3.6 }, zoom: 2.05, hero, shift: 120 });
+  shade(700);
+  head(u, 'JIM HARDSELL’S OFFICE', 'DO NOT OPEN', ['A file you are screened from.']);
+  callout(map(1, 3, -120), 'Ethical wall', ease((u - .7) / .3), 1);
+  const k = bounce(clamp((u - .8) / .5));
+  if (u > .8) { ctx.save(); ctx.translate(0, (1 - k) * 60); windowShot(pics.conflict, { x: 760, y: 700, w: 1040, h: 230 }); ctx.restore(); }
+  const b = ease((u - 1.3) / .3); ctx.save(); ctx.globalAlpha = b; pix('LOOK ANYWAY AND YOU ARE DISBARRED', 108, 330, 4, C.red, { shadow: null }); ctx.restore();
+  chip('THE CONFLICTED FILE CABINET', 'TEMPTATION, WITH CONSEQUENCES', ease(u / .35));
+}
+
+// Associates' Floor: four attorneys, named desks, live chat.
+const FLOOR = ZONES.associates;
+for (const [deskId, label, who] of [['B2', 'Appeals Corner', 'Alex Barrister'], ['B3', 'Privilege Desk', 'Priya Advocate'], ['A2', 'Conflicts Check', 'Sam Solicitor']]) { const d = FLOOR.props.find((p) => p.deskId === deskId); d.deskLabel = label; d.occupant = who; }
+FLOOR.props.find((p) => p.type === 'scoreboard').entries = [{ name: 'Morgan Q.C.', billableMs: 212 * 60000 }, { name: 'Priya Advocate', billableMs: 187 * 60000 }, { name: 'Sam Solicitor', billableMs: 154 * 60000 }];
+function sceneFloor(t) {
+  const u = t - S.floor;
+  const hero = seated(6, 7, playerLook);
+  const priya = seated(10, 7, LOOKS.priya), sam = seated(6, 2, LOOKS.sam);
+  const morgan = walker({ x: 9, y: 11 }, [{ x: 15, y: 11 }, { x: 15, y: 9 }, { x: 16, y: 6 }], 2.8, u, LOOKS.morgan);
+  const remotes = [{ pid: 'p', actor: priya, name: 'Priya Advocate', label: 'At an open desk' }, { pid: 's', actor: sam, name: 'Sam Solicitor', label: 'At an open desk' }, { pid: 'm', actor: morgan, name: 'Morgan Q.C.', label: 'Exploring Associates’ Floor' }];
+  const bubbles = [];
+  if (u > .8 && u < 2.15) bubbles.push({ x: priya.x, y: priya.y, text: 'Anyone seen the Hardsell memo?', lift: 128 });
+  if (u > 1.5 && u < 3.5) bubbles.push({ x: sam.x, y: sam.y, text: 'Check the conflict wall first.', lift: 128 });
+  if (u > 2.3) bubbles.push({ x: hero.x, y: hero.y, text: 'On it. Sidebar after?', lift: 96 });
+  const map = renderWorld('associates', t, { cam: { x: 8.6, y: lerp(5.6, 5.0, ease(u / 3.6)) }, zoom: lerp(1.42, 1.56, ease(u / 3.6)), hero, remotes, bubbles, shift: 190 });
+  shade(700);
+  head(u, 'THE ONLINE FIRM · INVITE ONLY', 'WORK\nTOGETHER', ['Room chat. Named desks.', 'A shared billable-hours board.']);
+  callout(map(13, 1, -110), 'Firm board', ease((u - 1.2) / .35), 1);
+  const slide = ease((u - .6) / .5);
+  windowShot(pics.chat, { x: 72, y: 600 + (1 - slide) * 60, w: 560, h: 250 }, { a: slide });
+  stamp('MULTIPLAYER', u);
+  chip('THE ASSOCIATES’ FLOOR', 'CHAT IS NEVER STORED · 200 CHARACTERS A LINE', ease(u / .35));
+}
+
+// The Tudor: the hallway and a doorbell, then the visit.
+{ const doors = ZONES.hallway.props.filter((p) => p.type === 'aptdoor'); doors[0].plate = '1A|Alex Barrister'; doors[1].plate = '1B|Priya Advocate'; }
+function sceneTudor(t) {
+  const u = t - S.tudor, CUT = 2.15;
+  if (u < CUT) {
+    const hero = walker({ x: 5, y: 2 }, [{ x: 8, y: 2 }, { x: 8, y: 1 }], 3, u - .2);
+    const map = renderWorld('hallway', t, { cam: { x: 5.5, y: 1.6 }, zoom: 2.1, hero, shift: 210 });
+    shade(700);
+    if (u > 1.45) { const ring = (u - 1.45) % .5; const p = map(8, 0, -62); ctx.save(); ctx.strokeStyle = C.gold; ctx.lineWidth = 5; ctx.globalAlpha = 1 - ring / .5; ctx.beginPath(); ctx.arc(p.x, p.y, 20 + ring * 150, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+    callout(map(2, 0, -120), '1A · yours', ease((u - .7) / .3), -1);
+    callout(map(8, 0, -125), '1B · ring the bell', ease((u - 1.1) / .3), 1);
+  } else {
+    setHomeView({ upgrades: HOME, pet: null });
+    const host = walker({ x: 6, y: 4 }, [{ x: 5, y: 6 }], 1.6, u - CUT, LOOKS.priya);
+    const hero = walker({ x: 4, y: 8 }, [{ x: 4, y: 6 }], 2.4, u - CUT);
+    const bubbles = u > CUT + .45 ? [{ x: host.x, y: host.y, text: 'Come in! Mind the case files.', lift: 128 }] : [];
+    renderWorld('apartment', t, { cam: { x: 4.4, y: 4.2 }, zoom: 1.95, hero, remotes: [{ pid: 'p', actor: host, name: 'Priya Advocate', label: 'At home' }], bubbles, shift: 230 });
+    setHomeView(null);
+    shade(700);
+    const k = bounce(clamp((u - CUT) / .45)); ctx.save(); ctx.translate(0, (1 - k) * -50); ctx.globalAlpha = clamp(1.6 - (u - CUT) * 1.1);
+    windowShot(pics.doorbell, { x: 1010, y: 190, w: 780, h: 150 }); ctx.restore();
+    if (u - CUT < .14) rect(0, 0, W, H, `rgba(244,234,216,${.75 * (1 - (u - CUT) / .14)})`);
+  }
+  head(u, 'THE TUDOR · TEN APARTMENTS', 'RING A\nNEIGHBOUR', ['A lobby, a lift and your own front door.', 'Visits by doorbell. The tenant decides.']);
+  stamp('NEW HOME', u);
+  chip(u < CUT ? 'THE TUDOR · FLOOR 1' : 'PRIYA ADVOCATE’S APARTMENT · 1B', u < CUT ? 'TWO APARTMENTS TO A FLOOR' : 'SEE THEIR FURNITURE. SHOWN OUT WHEN THEY LEAVE.', ease(u / .35));
+}
+
+const CHAMBERS = { x: 40, y: 645, w: 1400, h: 222 };
+function sceneHolmes(t) {
+  const u = t - S.holmes;
+  ZONES.courtroom.props.find((p) => p.type === 'judgebench').awake = true;
+  const hero = walker({ x: 6, y: 9 }, [{ x: 6, y: 4 }], 2.6, u);
+  const map = renderWorld('courtroom', t, { cam: { x: 5.6, y: 3.6 }, zoom: 1.75, hero, shift: -70 });
+  shade(720);
+  head(u, 'THE ONLINE FIRM · AI JUDGE', 'JUSTICE HOLMES\nIS AWAKE', ['Put a question to the bench.', 'The ruling arrives by BarMail.'], { cell: 8 });
+  callout(map(6.4, 1, -150), 'Court in session', ease((u - .8) / .3), -1);
+  const slide = ease((u - .5) / .5);
+  if (u < 1.95) windowShot(pics['holmes-ask'], { x: 1220 + (1 - slide) * 160, y: 490, w: 640, h: 420 }, { a: slide, crop: { x: 0, y: 0, w: 1800, h: 1180 } });
+  else { const k = ease((u - 1.95) / .4); windowShot(pics['inbox-chambers'], { x: 930, y: 640 + (1 - k) * 40, w: 930, h: 170 }, { a: k, crop: CHAMBERS });
+    ctx.save(); ctx.globalAlpha = k; rect(930, 588, 590, 46, 'rgba(8,12,22,.94)'); rect(930, 588, 6, 46, C.gold); pix('YOU HAVE MAIL FROM CHAMBERS', 954, 598, 4, C.gold, { shadow: null }); ctx.restore(); }
+  stamp('AI JUDGE', u);
+  chip('THE COURTROOM', 'HOLMES-INSPIRED ANALYSIS BY CLAUDE OPUS 5.5 · NOT LEGAL ADVICE', ease(u / .35));
+}
+
+function sceneEnd(t) {
+  const u = t - S.end, sim = streetSim(t);
+  renderWorld('street', t, { cam: { x: lerp(20, 23, u / 3.2), y: 4.5 }, zoom: 1.2, extras: sim.traffic.drawables() });
+  rect(0, 0, W, H, 'rgba(7,11,20,.66)'); vignette(.6); sparkles(t, 1, 60);
+  const k = bounce(clamp(u / .8));
+  ctx.save(); ctx.translate(0, (1 - k) * -120); logo(290); ctx.restore();
+  const a = ease((u - .5) / .5); ctx.save(); ctx.globalAlpha = a;
+  const bw = pixWidth('VERSION 0.10', 7) + 56; rect(960 - bw / 2, 478, bw, 78, C.gold); pix('VERSION 0.10', 960, 493, 7, C.ink, { align: 'center', shadow: null });
+  txt('A new way to learn legal ethics.', 960, 640, 44, '#e7e2d4', { align: 'center', style: 'italic' });
+  pix('NEW CITY · NEW LIGHT · LIVE SCORE · ONLINE FIRM · AI JUDGE', 960, 690, 4, C.gold, { align: 'center', shadow: null });
+  txt('joelakaufmann-lgtm.github.io/lawscape', 960, 820, 38, '#f1ecdf', { align: 'center', weight: 700 });
+  pix('FREE · IN YOUR BROWSER · NO INSTALL', 960, 856, 4, C.muted, { align: 'center', shadow: null });
+  ctx.restore();
+  const b = ease((u - 1.1) / .5); ctx.save(); ctx.globalAlpha = b;
+  txt('A LegalQuants experiment · Fictional educational game · Not legal advice · Online firm is invite-only', 960, 1010, 22, '#8b93a0', { align: 'center' });
+  ctx.restore();
+  frameTag(realT);
+  if (realT > DUR - .45) rect(0, 0, W, H, `rgba(0,0,0,${clamp((realT - (DUR - .45)) / .45)})`);
+}
+
+// ---------------------------------------------------------------- transitions
+const SCENES = [[S.title, sceneTitle, 'diamond'], [S.avenue, sceneAvenue, 'cut'], [S.cross, sceneCross, 'wipe'], [S.light, sceneLight, 'diamond'], [S.music, sceneMusic, 'wipe'], [S.linda, sceneLinda, 'wipe'], [S.jim, sceneJim, 'diamond'], [S.floor, sceneFloor, 'wipe'], [S.tudor, sceneTudor, 'diamond'], [S.holmes, sceneHolmes, 'wipe'], [S.end, sceneEnd, null]];
+const TRANS = .4;
+const off = document.createElement('canvas'); off.width = W; off.height = H; const offCtx = off.getContext('2d', { alpha: false });
+function sceneAt(t) { let i = 0; for (let k = 0; k < SCENES.length; k++) if (t >= SCENES[k][0]) i = k; return i; }
+// Scenes after the first run TRANS seconds early so their entrances are already in motion when revealed.
+let realT = 0;
+function drawScene(i, t) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; SCENES[i][1](i === 0 ? t : t + TRANS); if (i < SCENES.length - 1) frameTag(realT); }
+function composite(kind, progress) {
+  ctx.save();
+  if (kind === 'diamond') { const r = ease(progress) * 1500; const path = () => { ctx.beginPath(); ctx.moveTo(960, 540 - r); ctx.lineTo(960 + r * 1.9, 540); ctx.lineTo(960, 540 + r); ctx.lineTo(960 - r * 1.9, 540); ctx.closePath(); };
+    path(); ctx.clip(); ctx.drawImage(off, 0, 0); ctx.restore(); ctx.save(); ctx.strokeStyle = C.gold; ctx.lineWidth = 10; path(); ctx.stroke(); }
+  else { const x = easeInOut(progress) * (W + 200) - 200; ctx.beginPath(); ctx.rect(0, 0, x, H); ctx.clip(); ctx.drawImage(off, 0, 0); ctx.restore(); ctx.save(); rect(x - 16, 0, 16, H, C.gold); }
+  ctx.restore();
+}
+window.renderFrame = (t) => {
+  realT = t;
+  const i = sceneAt(t), next = SCENES[i + 1], kind = SCENES[i][2];
+  if (next && kind && kind !== 'cut' && t >= next[0] - TRANS) {
+    drawScene(i, t);
+    ctx = offCtx; drawScene(i + 1, t); ctx = mainCtx;
+    composite(kind, (t - (next[0] - TRANS)) / TRANS);
+  } else drawScene(i, t);
+  return canvas.toDataURL('image/jpeg', .95).split(',')[1];
+};
+window.filmReady = true;
+let start; function play(now) { start ??= now; renderFrame(((now - start) / 1000) % DUR); requestAnimationFrame(play); }
+if (!new URLSearchParams(location.search).has('render')) requestAnimationFrame(play); else renderFrame(0);
+
+</script></html>

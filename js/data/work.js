@@ -21,6 +21,11 @@ export const PAPERSTACK_GOLD_PER_LINE = 2;
 export const PAPERSTACK_DAILY_CAP = 60;
 export const DEPOSITION_GOLD_PER_POINT = 5;
 export const DEPOSITION_ETHICS_DAMAGE = 1;
+export const DEPOSITION_OBJECTION_MS = 20_000; // defending: object within this, or the witness answers
+export const DEPOSITION_MS_MAX = 60_000;       // the longest decision time a ledger entry records
+export const DEPOSITION_LEDGER_LIMIT = 200;    // learning-ledger entries kept per character
+export const DEPO_STAT_KEYS = ['runs', 'calls', 'caught', 'wrong', 'missed', 'passed', 'asked', 'drawn'];
+export const freshDepoStats = () => Object.fromEntries(DEPO_STAT_KEYS.map((key) => [key, 0]));
 // The UTC calendar day of a timestamp: the key for every once-a-day ledger
 // (Paper Stack payouts, Holmes quotas). Never local time.
 export function dayKey(now) {

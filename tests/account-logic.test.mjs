@@ -26,6 +26,20 @@ function account() {
   return { doc, ledger, act, create, seqOf: () => seq };
 }
 
+test('a retried online barber purchase keeps one debit and the purchased look survives account reload', () => {
+  const { doc, act, seqOf } = account();
+  act({ type: 'create_character', name: 'Courtney', appearance: { hairStyle: 2, hair: 7 } });
+  assert.deepEqual([doc.character.hairStyle, doc.character.hair, doc.character.gold], [2, 7, 0]);
+  doc.character.gold = 100;
+  act({ type: 'set_zone', zone: 'barbershop' });
+  const cut = { type: 'buy_haircut', hairStyle: 12, hair: 3 };
+  assert.equal(act(cut).body.result.cost, 100);
+  assert.equal(act(cut, { seq: seqOf() }).body.ok, true);
+  const reloaded = loadDoc(JSON.parse(JSON.stringify(doc)), doc.email, T0);
+  const { look } = presenceOf(reloaded);
+  assert.deepEqual([look.hairStyle, look.hair, reloaded.character.gold], [12, 3, 0]);
+});
+
 test('create_character seeds the account and is refused while the run is active', () => {
   const { doc, act, create } = account();
   assert.equal(meOf(doc, doc.email).hasCharacter, false);
@@ -229,4 +243,9 @@ test('a deposition plays the same online as offline, and a replayed envelope doe
   assert.deepEqual(replayed.body.result, second.body.result);
   assert.equal(doc.character.deposition.turn, 2, 'the ledger answered without replaying');
   assert.equal(doc.character.ethics, 99);
+  assert.equal(doc.character.depositionLedger.length, 2, 'the learning ledger keeps both calls');
+  assert.deepEqual(boardRowOf(doc).depo, { points: 0, caught: 0, calls: 2, runs: 0, accuracy: 50 });
+  assert.equal(act({ type: 'deposition_answer', choice: 'form' }, { seq: seq + 1 }).body.result.result, 'correct');
+  assert.equal(act({ type: 'deposition_answer', choice: 'none' }, { seq: seq + 2 }).body.result.result, 'clean');
+  assert.deepEqual(boardRowOf(doc).depo, { points: 1, caught: 1, calls: 4, runs: 0, accuracy: 75 });
 });

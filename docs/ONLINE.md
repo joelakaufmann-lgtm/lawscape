@@ -116,7 +116,10 @@ exporting the accounts first.
 - A deposition at the conference table sends `scene` messages: up to six timed lines
   (900 characters in all) spoken by the sender or by a character of that room, relayed
   to everyone else in the room. Twelve scenes per 10 s per connection; the sender draws
-  its own copy locally. The rules and rewards themselves are account actions.
+  its own copy locally. The rules and rewards themselves are account actions, and the
+  Account object reports each attorney's deposition figures (objections caught, clean
+  questions, calls, runs) to the Firm Room with the billable board, where `/api/board`
+  returns them as `depo` for the hall of fame and the conference-room wall board.
 - A Paper Stack round is two account actions: `arcade_round` returns the seed, and
   `paperstack_result` sends the input log (at most 32 KB), which the Account object
   replays to verify the score before paying.

@@ -4,6 +4,7 @@
 import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.js';
 import { PAL, shade, litGradient } from './palette.js';
 import { PROPS, shadow } from '../world/props.js';
+import { lunarDome, drawDomeBase, drawDomeGlass, drawMoonscape } from './lunar-dome.js';
 
 const TILE_COLORS = {
   '.': PAL.grass,
@@ -46,7 +47,7 @@ export function actorDepth(zone, actor) {
     const propDepth = (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1;
     if (tx >= prop.x && tx < prop.x + def.w && ty >= prop.y && ty < prop.y + def.h) {
       depth = Math.max(depth, propDepth + 0.05);
-    } else if (def.w >= 4 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
+    } else if (def.w >= 3 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
       // Wide furniture (the Justices' bench, the back bar) is sorted by its far
       // corner, which lies deeper than a figure standing right in front of its
       // near columns; that figure must still draw over it.
@@ -62,6 +63,7 @@ export class WorldRenderer {
     this.ctx = canvas.getContext('2d');
     this.cam = { x: 0, y: 0 };
     this.zoom = 1;
+    this.viewScale = 1;   // actual fitted scale in the street overview
     this.focus = null;      // smoothed world point the camera looks at
     this.focusZone = null;
     this.lastT = 0;
@@ -83,19 +85,19 @@ export class WorldRenderer {
 
   // World space -> device pixels: screen = (world + cam) * zoom.
   applyWorldTransform(ctx = this.ctx) {
-    const k = this.dpr * this.zoom;
+    const k = this.dpr * this.viewScale;
     ctx.setTransform(k, 0, 0, k, this.cam.x * k, this.cam.y * k);
   }
 
   // Mouse (CSS px) -> fractional grid coords, using the current camera.
   screenToWorld(mx, my) {
-    return screenToGrid(mx / this.zoom - this.cam.x, my / this.zoom - this.cam.y);
+    return screenToGrid(mx / this.viewScale - this.cam.x, my / this.viewScale - this.cam.y);
   }
 
   // Grid coords -> CSS px on the canvas (for DOM overlays such as speech bubbles).
   worldToScreen(gx, gy) {
     const s = gridToScreen(gx, gy);
-    return { x: (s.x + this.cam.x) * this.zoom, y: (s.y + this.cam.y) * this.zoom };
+    return { x: (s.x + this.cam.x) * this.viewScale, y: (s.y + this.cam.y) * this.viewScale };
   }
 
   render(zone, player, npcs, hover, t, remotes = [], extras = []) {
@@ -103,7 +105,6 @@ export class WorldRenderer {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (this.canvas.width !== Math.round(w * (window.devicePixelRatio || 1))) this.resize();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawBackdrop(zone, w, h, t);
 
     // The camera eases toward the player and snaps on a zone change.
     const pp = gridToScreen(player.x, player.y);
@@ -117,28 +118,45 @@ export class WorldRenderer {
       this.focus.x += (pp.x - this.focus.x) * k;
       this.focus.y += (pp.y - this.focus.y) * k;
     }
+    const dome = zone.traffic ? lunarDome(zone) : null;
+    const overview = !!dome && this.zoom === 0.6;
+    this.viewScale = this.zoom;
     this.cam.x = w / (2 * this.zoom) - this.focus.x;
     this.cam.y = h / (2 * this.zoom) - this.focus.y + 40;
+    if (overview) {
+      const { left, top, right, bottom } = dome.bounds;
+      const topInset = Math.min(112, h * 0.17), bottomInset = Math.min(90, h * 0.16);
+      this.viewScale = Math.min(w * 0.94 / (right-left), (h-topInset-bottomInset)/(bottom-top));
+      this.cam.x = w/(2*this.viewScale) - (right+left)/2;
+      this.cam.y = (h+topInset-bottomInset)/(2*this.viewScale) - (bottom+top)/2;
+    }
+    // Seat the complete foundation on the lunar plain when the camera pulls back.
+    const horizon = overview ? (dome.baseTop + this.cam.y)*this.viewScale - h*0.05 : h*0.45;
+    this.drawBackdrop(zone, w, h, horizon);
     this.applyWorldTransform();
 
-    // ---- distant skyline behind an outdoor zone ----
-    if (zone.outdoor) this.drawSkyline(zone);
+    if (dome) drawDomeBase(ctx, dome);
 
-    // ---- ground ----
+    const left = -this.cam.x, right = left + w/this.viewScale;
+    const top = -this.cam.y, bottom = top + h/this.viewScale;
+    // Skip tile detail outside the canvas at walking zoom.
     for (let y = 0; y < zone.h; y++) {
       for (let x = 0; x < zone.w; x++) {
         const ch = zone.tile(x, y);
         if (ch === 'x') continue;
-        const c = TILE_COLORS[ch] || PAL.stone;
         const s = gridToScreen(x, y);
+        if (s.x < left-32 || s.x > right+32 || s.y < top-16 || s.y > bottom+16) continue;
+        const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
+        const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
         diamondPath(ctx, s.x, s.y);
         // tiny per-tile variation keeps large floors from looking flat
         ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
         ctx.fill();
-        this.drawFloorDetail(zone, ch, x, y, s, c, t);
+        if (!roadTile) this.drawFloorDetail(zone, ch, x, y, s, c, t);
       }
     }
 
+    if (zone.traffic) this.drawRoad(zone);
     this.drawFloorEdge(zone);
     this.drawRoomLight(zone, t);
 
@@ -217,6 +235,8 @@ export class WorldRenderer {
       }
     }
 
+    if (dome) drawDomeGlass(ctx, dome, overview);
+
     // Name tags last, so another attorney's name is never hidden behind furniture.
     for (const remote of remotes) this.drawNameTag(remote, gridToScreen(remote.actor.x, remote.actor.y));
     for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
@@ -254,27 +274,12 @@ export class WorldRenderer {
     }
   }
 
-  // Behind the world: a dusk sky outdoors, a dim studio falloff indoors.
+  // The lunar horizon outdoors, a dim studio falloff indoors.
   // `zone.light.backdrop` tints the indoor falloff (the data center is blue-black).
-  drawBackdrop(zone, w, h, t) {
+  drawBackdrop(zone, w, h, horizon) {
     const { ctx } = this;
     if (zone.outdoor) {
-      const sky = ctx.createLinearGradient(0, 0, 0, h);
-      // Dusk above the rooftops, fading to evening haze below the street.
-      sky.addColorStop(0, '#111830');
-      sky.addColorStop(0.22, '#2f3560');
-      sky.addColorStop(0.42, '#8a5f7c');
-      sky.addColorStop(0.55, '#d08e6f');
-      sky.addColorStop(0.72, '#4a4560');
-      sky.addColorStop(1, '#141a28');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h);
-      // A few fixed stars high in the sky.
-      for (let i = 0; i < 46; i++) {
-        const x = ((i * 197 + 61) % 1000) / 1000 * w, y = ((i * 89 + 17) % 300) / 1000 * h;
-        ctx.fillStyle = `rgba(255,244,214,${0.25 + 0.3 * Math.abs(Math.sin(t * 0.7 + i))})`;
-        ctx.fillRect(x, y, 1.2, 1.2);
-      }
+      drawMoonscape(ctx, w, h, horizon);
       return;
     }
     const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
@@ -420,27 +425,27 @@ export class WorldRenderer {
     ctx.restore();
   }
 
-  // Two hazy rows of city behind the avenue: old water towers and spires
-  // among needle-thin towers with beacon lights.
-  drawSkyline(zone) {
-    const { ctx } = this;
-    for (const layer of [{ back: -9, step: 2, tall: 300, color: ['#4a4a72', '#3c3f66'], alpha: 0.5 }, { back: -4.5, step: 1.5, tall: 210, color: ['#2b3350', '#232a44'], alpha: 0.9 }]) {
-      for (let x = -10; x <= zone.w + 6; x += layer.step) {
-        const seed = Math.abs(Math.round(x * 73 + layer.back * 31 + 11)) % 23;
-        const s = gridToScreen(x, layer.back);
-        const height = layer.tall * (0.45 + (seed % 9) / 12), width = 30 + (seed % 5) * 9;
-        const g = ctx.createLinearGradient(0, s.y - height, 0, s.y);
-        g.addColorStop(0, layer.color[0]); g.addColorStop(1, layer.color[1]);
-        ctx.globalAlpha = layer.alpha; ctx.fillStyle = g;
-        ctx.fillRect(s.x - width / 2, s.y - height, width, height + 40);
-        if (seed % 4 === 0) { ctx.beginPath(); ctx.moveTo(s.x - width / 2, s.y - height); ctx.lineTo(s.x, s.y - height - 30 - seed); ctx.lineTo(s.x + width / 2, s.y - height); ctx.fill(); }
-        else if (seed % 4 === 1) { ctx.fillRect(s.x - 1, s.y - height - 26, 2, 26); ctx.fillStyle = 'rgba(255,90,80,0.9)'; ctx.fillRect(s.x - 1.5, s.y - height - 28, 3, 3); }
-        else if (seed % 4 === 2) { ctx.fillRect(s.x - 8, s.y - height - 16, 16, 12); ctx.fillRect(s.x - 6, s.y - height - 4, 2, 4); ctx.fillRect(s.x + 4, s.y - height - 4, 2, 4); }
-        ctx.fillStyle = 'rgba(255,221,150,0.5)';
-        for (let wy = 10; wy < height - 10; wy += 13) for (let wx = 5; wx < width - 6; wx += 8) if ((seed * 7 + wy * 3 + wx) % 6 === 0) ctx.fillRect(s.x - width / 2 + wx, s.y - height + wy, 3.5, 5);
-      }
+  drawRoad(zone) {
+    const { ctx } = this, { road } = zone.traffic;
+    if (!this.roadPath) {
+      this.roadPath = new Path2D();
+      this.roadPath.moveTo(road.points[0].x, road.points[0].y);
+      for (const p of road.points.slice(1)) this.roadPath.lineTo(p.x,p.y);
+      this.roadPath.closePath();
     }
-    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.transform(32,16,-32,16,0,0); // draw kerbs and bends in grid space
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#aabecc'; ctx.lineWidth = 1.48; ctx.stroke(this.roadPath);
+    ctx.strokeStyle = '#43505b'; ctx.lineWidth = 1.32; ctx.stroke(this.roadPath);
+    ctx.strokeStyle = '#3a424a'; ctx.lineWidth = 1.13; ctx.stroke(this.roadPath);
+    ctx.fillStyle = '#c8b780';
+    for (let x=road.west+road.flare; x<road.east-road.flare; x+=2) ctx.fillRect(x,8.47,0.70,0.065);
+    ctx.fillStyle = '#e3e1d4';
+    for (const {x0,x1,y0,y1} of zone.crossings) {
+      for (let x=x0-0.4; x<x1+0.4; x+=0.3) ctx.fillRect(x,y0-0.5,0.14,y1-y0+1);
+    }
+    ctx.restore();
   }
 
   // Surface detail in tile space: x runs along +u, y along +v, 32 units per tile.

@@ -2,10 +2,10 @@ import { PAL } from '../engine/palette.js';
 import { Actor } from '../entities/actor.js';
 import { HAIR_STYLES, HAIR_COLORS, FACIAL_HAIR, EYE_COLORS, SKIN_COLORS, TIE_COLORS, SUIT_COLORS, SHIRT_COLORS, FACE_SHAPES, OUTFITS, appearanceLook, appearanceDescription, normalizeAppearance } from '../data/appearance.js';
 
-// One editor for new attorneys and existing characters. No gender-specific limits.
-export function mountAppearanceEditor(container, { prefix, read, equipped = () => [], onChange }) {
+// The creator, wardrobe and barber share the same catalog and renderer.
+export function mountAppearanceEditor(container, { prefix, mode = 'creator', read, equipped = () => [], onChange }) {
   const events = new AbortController();
-  let category = 'hair', pose = 'stand', facing = 0, frame = 0, disposed = false;
+  let category = 'hair', pose = mode === 'barber' ? 'sit' : 'stand', facing = 0, frame = 0, disposed = false;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const groups = {
     hair: { label: 'Hair & grooming', description: 'Choose a silhouette, then make the color your own.', fields: [
@@ -28,7 +28,19 @@ export function mountAppearanceEditor(container, { prefix, read, equipped = () =
     ] },
   };
 
-  container.innerHTML = `<div class="appearance-editor"><section class="avatar-stage" aria-label="Attorney preview"><p class="avatar-eyebrow">Your attorney</p><canvas class="avatar-portrait" width="300" height="360" role="img"></canvas><div class="avatar-facing" role="group" aria-label="Preview angle"><button type="button" data-facing="-1" aria-label="View attorney facing left">↶</button><button type="button" data-facing="0" aria-label="View attorney from the front" aria-pressed="true">Front</button><button type="button" data-facing="1" aria-label="View attorney facing right">↷</button></div><div class="avatar-poses" role="group" aria-label="Preview pose"><button type="button" data-pose="stand" aria-pressed="true">Stand</button><button type="button" data-pose="walk">Walk</button><button type="button" data-pose="sit">Sit</button></div><div class="avatar-world-scale"><canvas width="90" height="96" class="avatar-mini" role="img" aria-label="Attorney at game scale"></canvas><p>In-world size<br><span>Same character, every room.</span></p></div></section><section class="appearance-options"><div class="appearance-tabs" role="tablist" aria-label="Appearance categories">${Object.entries(groups).map(([id, group]) => `<button id="${prefix}-tab-${id}" type="button" role="tab" data-category="${id}" aria-controls="${prefix}-options" aria-selected="${id === category}" tabindex="${id === category ? 0 : -1}">${group.label}</button>`).join('')}</div><div id="${prefix}-options" class="appearance-fields" role="tabpanel" aria-labelledby="${prefix}-tab-hair"></div><p class="appearance-status" role="status" aria-live="polite"></p><p class="appearance-footnote">All identity, hair and clothing choices are free. They never change a grade.</p></section></div>`;
+  let footnote = 'Your starting appearance is free.';
+  if (mode === 'wardrobe') {
+    groups.hair = { label: 'Grooming', description: 'Choose your facial hair.', fields: groups.hair.fields.filter((field) => field.key === 'facialHair') };
+    footnote = 'Hairstyles and hair colors are available at the barber shop on Juris Avenue.';
+  }
+  if (mode === 'barber') {
+    groups.hair = { label: 'Cut & color', description: 'Choose a style and color in the mirror.', fields: groups.hair.fields.filter((field) => field.key !== 'facialHair') };
+    delete groups.face;
+    delete groups.clothes;
+    footnote = 'Your haircut is saved when you confirm.';
+  }
+
+  container.innerHTML = `<div class="appearance-editor"><section class="avatar-stage" aria-label="Attorney preview"><p class="avatar-eyebrow">${mode === 'barber' ? 'Barber’s mirror' : 'Your attorney'}</p><canvas class="avatar-portrait" width="300" height="360" role="img"></canvas><div class="avatar-facing" role="group" aria-label="Preview angle"><button type="button" data-facing="-1" aria-label="View attorney facing left">↶</button><button type="button" data-facing="0" aria-label="View attorney from the front" aria-pressed="true">Front</button><button type="button" data-facing="1" aria-label="View attorney facing right">↷</button></div><div class="avatar-poses" role="group" aria-label="Preview pose"><button type="button" data-pose="stand" aria-pressed="${pose === 'stand'}">Stand</button><button type="button" data-pose="walk">Walk</button><button type="button" data-pose="sit" aria-pressed="${pose === 'sit'}">Sit</button></div><div class="avatar-world-scale"><canvas width="90" height="96" class="avatar-mini" role="img" aria-label="Attorney at game scale"></canvas><p>In-world size<br><span>Same character, every room.</span></p></div></section><section class="appearance-options"><div class="appearance-tabs" role="tablist" aria-label="Appearance categories">${Object.entries(groups).map(([id, group]) => `<button id="${prefix}-tab-${id}" type="button" role="tab" data-category="${id}" aria-controls="${prefix}-options" aria-selected="${id === category}" tabindex="${id === category ? 0 : -1}">${group.label}</button>`).join('')}</div><div id="${prefix}-options" class="appearance-fields" role="tabpanel" aria-labelledby="${prefix}-tab-hair"></div><p class="appearance-status" role="status" aria-live="polite"></p><p class="appearance-footnote">${footnote}</p></section></div>`;
   const fields = container.querySelector('.appearance-fields');
   const portrait = container.querySelector('.avatar-portrait');
   const mini = container.querySelector('.avatar-mini');

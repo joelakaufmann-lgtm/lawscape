@@ -41,7 +41,7 @@ guidance, and export your responses from a committed email. They are not graded.
 ## Move and explore
 
 Click or tap a floor tile to walk. Select a highlighted person or object to walk
-over and interact. WASD and arrow keys also move. Every building door opens onto
+over and interact. WASD and arrow keys also move. Press `E` beside a door or object to use it. Every building door opens onto
 **Juris Avenue**, a street with the law office, the apartments, the Supreme
 Court and Shannon’s; walk along it and step into a doorway. **Travel** (or T) is a
 quick-travel shortcut. Close a panel with its close button or Escape.
@@ -81,16 +81,57 @@ the **California Code of Civil Procedure** toggle (Cal. Code Civ. Proc.
 § 2025.460) the specific defect must be named and a generic form objection is
 not offered. A correct objection when defending, or a clean question when
 taking, earns 5 gold; a baseless objection or an objectionable question costs
-1 Ethics. The first completed run of each side per UTC day counts; later runs
-that day are practice. You can leave the table at any time and read the
-transcript between questions.
+1 Ethics. The first completed run of each side per UTC day counts, whichever
+of the five files you pick; later runs that day are practice. You can leave the
+table at any time and read the transcript between questions.
+
+Five **files** are on the table: *Penrose v. Juris Stationers* and four adapted
+from the author's [Depo Doom](https://github.com/joelakaufmann-lgtm/depo-doom)
+(*Nguyen v. Holloway*, *Sandoval v. QuickShip Logistics*, *Warehouse Partners
+v. Nightwatch Security* and *Bhatt v. Deeds Realty*), each with its own witness
+and opposing counsel. Each file comes with documents. When one is handed across
+the table, **S.T.E.N.O.**, the robot court reporter at the west end, marks it
+as an exhibit for identification; a question about a document nobody has marked
+yet **lacks foundation**, and that is the objection to make. S.T.E.N.O. also
+swears the witness in, goes off the record at the end, and will explain the job
+if you talk to it. When you defend, a **20-second clock** runs under every
+question: object in time or the reporter notes "no objection" and the witness
+answers. Taking a deposition has no clock.
+
+Every call you make goes into your **deposition ledger** (the last 200), with
+how long you took. The Record panel and the transcript export it as Markdown:
+each run with the question, your call, the right call, why, and the rule
+quoted, and a "what to study" list that names your weakest ground. Online, the
+**deposition board** on the conference-room wall and the hall of fame rank the
+firm by objections caught plus clean questions asked.
 
 The Court stands back from the avenue behind its **plaza**: fountains, flags,
 the seated statues and two readable plaques, with the steps up to the Great
-Hall. At the east end of the avenue the **Juris Data Center** is a walkable
+Hall. Farther east, the **Juris Data Center** is a walkable
 server hall; every rack and plaque explains what it is, W.A.T.T., the robot
 facilities technician, will talk, and the **Operations Console** streams the
 code that runs LawScape with a link to each file on GitHub.
+
+### Walk the lunar avenue
+
+Head east from the office, past The Tudor, the Supreme Court plaza and Shannon’s.
+At the **steakhouse**, pick a booth and take a seat. The robot waiter comes to
+your table, takes your order at no charge and brings steak, potatoes and greens
+from the kitchen. Select **Eat** when the plate arrives.
+
+The **barber shop** is the next public door after the Data Center. Sit in the
+chair by the mirror to try styles and colors. Confirming a new style, color or
+both costs **100 gold**. Character creation includes the initial choice for free.
+
+Continue east past the barber to the **District Court**. Read the framed **courtroom
+diagram** outside the doors. Enlarge it to read the labels, or open the seating key.
+Enter through the rear gallery and follow the aisle toward the bench. The jury
+box is on your left, the witness box on your right, and **Judge GPT** is asleep
+in the high-backed chair. The exit leads back to the east forecourt.
+
+Follow a cab around the turn to see it come back down the other lane. Cross at
+a marked crosswalk to visit the food beds and walk around Holmes Lake. Zoom all
+the way out on the avenue to see the road and park inside the lunar dome.
 
 Shannon’s offers seating, drinks, a brass plaque above the taps that explains
 the name, a local completed-run billable-time board and two arcade cabinets. Insert 5 gold for three rounds on

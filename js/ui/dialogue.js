@@ -23,6 +23,22 @@ export function showDialogue({ name, text, choices = [] }) {
 
 export function hideDialogue() {
   $('dialogue').classList.add('hidden');
+  hideDialogueTimer();
+}
+
+// The deposition clock under the question: `fraction` of the time left (1 → 0).
+export function showDialogueTimer(fraction) {
+  const timer = $('dialogue-timer');
+  if (!timer) return;
+  timer.classList.remove('hidden');
+  timer.classList.toggle('urgent', fraction <= 0.25);
+  $('dialogue-timer-bar').style.width = `${Math.max(0, Math.min(1, fraction)) * 100}%`;
+}
+export function hideDialogueTimer() {
+  const timer = $('dialogue-timer');
+  if (!timer) return;
+  timer.classList.add('hidden');
+  timer.classList.remove('urgent');
 }
 
 export function dialogueOpen() {

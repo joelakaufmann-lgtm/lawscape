@@ -7,7 +7,7 @@
 // and randomness in `ctx.rng`, so the same code can run inside a server.
 
 import { freshState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, MISSED_LIMIT } from './state.js';
-import { normalizeAppearance } from './data/appearance.js';
+import { normalizeAppearance, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } from './data/appearance.js';
 import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
 import { bonuses, findUpgrade } from './data/upgrades.js';
@@ -24,7 +24,7 @@ import {
   COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE,
   DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE,
   WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS,
-  ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, dayKey, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS,
+  ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, dayKey, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, DEPOSITION_MS_MAX, DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS,
   SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS,
   DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES,
   moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier,
@@ -318,8 +318,10 @@ export function paperstackResult(player, { seed, log } = {}, ctx = {}) {
 // session (js/deposition.js) so the server, online, decides every reward: +5
 // gold for a correct objection (defending) or a clean question (taking), −1
 // Ethics for a baseless objection or an objectionable question. Only the first
-// run of a file and side per UTC day pays; the lock is taken at the start, so
-// a run begun today is paid for its whole life and a restart is practice.
+// run of each side per UTC day pays, whichever file it is taken from; the lock
+// is taken at the start, so a run begun today is paid for its whole life and a
+// restart is practice. Every call also goes into the character's learning
+// ledger and the running totals the firm board shows.
 const depoKey = (file, mode) => `${file}:${mode}`;
 function liveDeposition(player) {
   const session = player.deposition;
@@ -333,44 +335,66 @@ export function depositionStart(player, { file = 'demo', mode = 'defend', jurisd
   const session = startDeposition(file, mode, jurisdiction);
   const now = Number.isFinite(ctx.now) ? ctx.now : 0, today = dayKey(now), key = depoKey(file, mode);
   const ledger = Object.fromEntries(Object.entries(player.depositionPaid || {}).filter(([, day]) => day === today));
-  const paid = ledger[key] !== today;
+  const paid = !Object.keys(ledger).some((entry) => entry.endsWith(`:${mode}`));
   ledger[key] = today;
   player.depositionPaid = ledger;
   const abandoned = !!player.deposition && !player.deposition.done;
   player.deposition = { ...session, transcript: [], paid, startedAt: now };
   return { id: file, mode, jurisdiction, paid, abandoned };
 }
-function settleDepositionStep(player, session, out, kind) {
+const clampMs = (ms) => (Number.isFinite(ms) && ms > 0 ? Math.min(DEPOSITION_MS_MAX, Math.round(ms)) : 0);
+// One line of the learning ledger and the matching totals. `call` is what the
+// player did ('none', an objection key, 'ask', 'withdraw' or 'proceed');
+// `result` is how it went; `right` the ground that actually fit the question.
+function recordDepositionStep(player, session, out, { call, result, option = null, ms = 0, now = 0 }) {
+  const entry = { at: now, file: session.id, mode: session.mode, jurisdiction: session.jurisdiction, turn: session.turn, option, call, result, right: out.key || null, ms: clampMs(ms) };
+  player.depositionLedger = [...(player.depositionLedger || []), entry].slice(-DEPOSITION_LEDGER_LIMIT);
+  const stats = { ...freshDepoStats(), ...(player.depoStats || {}) };
+  if (session.mode === 'defend') {
+    stats.calls += 1;
+    stats[{ correct: 'caught', wrong: 'wrong', missed: 'missed', clean: 'passed' }[result]] += 1;
+  } else if (call === 'ask') {
+    stats[result === 'drawn' ? 'drawn' : 'asked'] += 1;
+  }
+  if (out.session.done) stats.runs += 1;
+  player.depoStats = Object.fromEntries(DEPO_STAT_KEYS.map((key) => [key, stats[key]]));
+  return entry;
+}
+function settleDepositionStep(player, session, out, kind, record) {
   const paid = session.paid;
   let earned = 0, dmg = 0, disbarred = false;
   if (paid && kind === 'reward') { earned = DEPOSITION_GOLD_PER_POINT; player.gold += earned; }
   if (paid && kind === 'penalty') { dmg = DEPOSITION_ETHICS_DAMAGE; disbarred = damagePlayer(player, dmg); }
   const next = out.session;
+  recordDepositionStep(player, session, out, record);
   player.deposition = disbarred ? null : { ...next, transcript: [], paid, startedAt: session.startedAt };
   return {
     entries: out.entries, why: out.why || null, tally: next.tally, turn: next.turn, done: next.done, pending: next.pending || null, paid,
+    exhibits: next.exhibits, marked: out.marked || null,
     summary: next.done ? depositionSummary(next) : null, earned, dmg, disbarred,
   };
 }
-export function depositionAnswer(player, choice) {
+export function depositionAnswer(player, choice, ms = 0, ctx = {}) {
   activeRun(player);
   const session = liveDeposition(player);
   const out = defendTurn(session, choice);
   const kind = out.result === 'correct' ? 'reward' : out.result === 'wrong' ? 'penalty' : null;
-  return { ...settleDepositionStep(player, session, out, kind), result: out.result };
+  return { ...settleDepositionStep(player, session, out, kind, { call: choice, result: out.result, ms, now: ctx.now }), result: out.result };
 }
-export function depositionAsk(player, option) {
+export function depositionAsk(player, option, ms = 0, ctx = {}) {
   activeRun(player);
   const session = liveDeposition(player);
   if (!Number.isInteger(option)) throw new Error('That question is not available.');
   const out = takeTurn(session, option);
-  return { ...settleDepositionStep(player, session, out, out.objection ? 'penalty' : 'reward'), objection: out.objection || null };
+  return { ...settleDepositionStep(player, session, out, out.objection ? 'penalty' : 'reward', { call: 'ask', result: out.objection ? 'drawn' : 'clean', option, ms, now: ctx.now }), objection: out.objection || null };
 }
-export function depositionResolve(player, how) {
+export function depositionResolve(player, how, ms = 0, ctx = {}) {
   activeRun(player);
   const session = liveDeposition(player);
+  const option = session.pending?.optionIndex ?? null;
   const out = resolveObjection(session, how);
-  return { ...settleDepositionStep(player, session, out, null), resolution: how };
+  const result = how === 'withdraw' ? 'withdrawn' : session.pending?.flaw === 'privilege' ? 'refused' : 'pressed';
+  return { ...settleDepositionStep(player, session, out, null, { call: how, result, option, ms, now: ctx.now }), resolution: how };
 }
 // Leaving the table clears the session; a disbarred attorney may clear a stale one.
 export function depositionQuit(player) {
@@ -490,6 +514,7 @@ export function setZone(player, zone, ctx) {
 }
 
 export function setAppearance(player, key, value) {
+  if (key === 'hairStyle' || key === 'hair') throw new Error('Visit the barber shop on Juris Avenue to change your hair.');
   const keys = Object.keys(normalizeAppearance());
   if (!keys.includes(key)) throw new Error('Unknown appearance option.');
   Object.assign(player, normalizeAppearance({ ...player, [key]: value }));
@@ -499,6 +524,22 @@ export function setAppearance(player, key, value) {
     player.apprenticeship.equipped = player.apprenticeship.equipped.filter((id) => !ties.has(id));
   }
   return { key, value: player[key] };
+}
+
+export function buyHaircut(player, hairStyle, hair) {
+  activeRun(player);
+  if (player.zone !== 'barbershop') throw new Error('Visit the barber shop on Juris Avenue.');
+  if (!Number.isInteger(hairStyle) || hairStyle < 0 || hairStyle >= HAIR_STYLES.length
+    || !Number.isInteger(hair) || hair < 0 || hair >= HAIR_COLORS.length) {
+    throw new Error('Choose a style and color from the barber’s catalog.');
+  }
+  if (player.hairStyle === hairStyle && player.hair === hair) return { cost: 0 };
+  if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
+  if (player.gold < HAIRCUT_PRICE) throw new Error(`You need ${HAIRCUT_PRICE - player.gold} more gold.`);
+  player.gold -= HAIRCUT_PRICE;
+  player.hairStyle = hairStyle;
+  player.hair = hair;
+  return { cost: HAIRCUT_PRICE };
 }
 
 // A brand-new character on this save or account. Nothing from a previous run

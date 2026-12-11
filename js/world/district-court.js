@@ -1,0 +1,57 @@
+// Screen-left and screen-right on the entrance plan are the spectator's left
+// and right while facing the bench. The back (north) wall is grid row zero.
+export const DISTRICT_DIAGRAM = 'planning/district-court-entrance-reference.png';
+
+export const GALLERY_ROWS = [
+  ['Media', 'Victims', 'US Attorney’s Office', 'Family'],
+  ['Media', 'Victims', 'Defense', 'Public'],
+  ['Media', 'Victims', 'Agents', 'Public'],
+  ['Media', null, null, 'Public'],
+];
+
+function fixture(type, x, y, title, text) {
+  return { type, x, y, title, text, interact: { label: title, action: 'read_plaque' } };
+}
+
+const staff = [
+  { id: 'district_clerk', name: 'Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
+  { id: 'district_reporter', name: 'Court reporter', x: 16, y: 3, skin: 1, hairStyle: 2, note: 'You can find my station on the entrance diagram, just to the right of the clerk.' },
+];
+
+export const DISTRICT_COURT = {
+  id: 'district_court', name: 'District Court', w: 25, h: 22,
+  walls: 'wood', spawn: { x: 12, y: 20 },
+  tile(x, y) {
+    if (y < 12) return 'w';
+    return x >= 11 && x <= 13 ? 'r' : 'w';
+  },
+  props: [
+    fixture('bronzedoors', 3, 0, 'Side door', 'The side door opens behind the jury box. Visitors enter through the rear gallery.'),
+    { type: 'flag', x: 20, y: 1 },
+    { type: 'districtbench', x: 10, y: 1, interact: { label: 'Inspect Judge GPT', action: 'district_judge', standAt: { x: 10, y: 3 } } },
+    ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
+    fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'),
+    fixture('clerkcounter', 16, 4, 'Court reporter', 'The court reporter’s workstation faces the well, to the right of the clerk.'),
+    ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
+      ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
+    }))),
+    ...Array.from({ length: 8 }, (_, index) => fixture('jurypartition', 5, 3 + index, 'Jury box', 'The low oak partition encloses the jury seats along the left wall.')),
+    fixture('districtwitnessbox', 20, 5, 'Witness box', 'A single chair faces the jury from this wooden enclosure on the right side of the courtroom.'),
+    fixture('counseltable', 8, 8, 'Prosecution', 'The prosecution sits at the left table facing the bench.'),
+    fixture('counseltable', 15, 8, 'Defense', 'The defense sits at the right table facing the bench.'),
+    ...[8, 9, 15, 16].map(x => ({ type: 'clientchair', x, y: 9, facing: 'n' })),
+    ...Array.from({ length: 23 }, (_, index) => index + 1)
+      .filter(x => x !== 12 && x !== 13).map(x => ({ type: 'brassrail', x, y: 12 })),
+    ...GALLERY_ROWS.flatMap((labels, row) => labels.flatMap((section, col) => {
+      if (!section) return [];
+      const x = [3, 8, 15, 20][col];
+      return { type: 'bench', x, y: 14 + row * 2, facing: 'n', section,
+        interact: { label: section + ' — Gallery seating', action: 'district_gallery' } };
+    })),
+  ],
+  npcs: staff.map(person => ({
+    ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
+    look: { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
+  })),
+  portals: [{ x: 12, y: 21, label: 'Leave District Court — Juris Avenue', to: 'street', dest: { x: 68, y: 6 } }],
+};

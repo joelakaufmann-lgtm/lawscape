@@ -321,6 +321,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #dialogue {
   position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
   width: min(680px, 92%);
+  max-height: calc(100dvh - 40px); overflow-y: auto;
   background: var(--parchment);
   border: 3px solid var(--brass); border-radius: 8px;
   box-shadow: 0 4px 14px rgba(0,0,0,0.5);
@@ -334,6 +335,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 14px; margin-bottom: 8px;
 }
 #dialogue-text { font-size: 16px; line-height: 1.45; margin-bottom: 10px; }
+/* The deposition clock: a bar that drains while an objection may still be made. */
+#dialogue-timer { height: 5px; margin: -4px 0 10px; background: rgba(31,58,95,.18); border-radius: 3px; overflow: hidden; }
+#dialogue-timer-bar { height: 100%; width: 100%; background: var(--brass); border-radius: 3px; transition: width .25s linear, background .3s; }
+#dialogue-timer.urgent #dialogue-timer-bar { background: #b4322e; }
 #dialogue-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 #dialogue-choices button { font-size: 14px; padding: 6px 14px; }
 
@@ -853,6 +858,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .creator-identity input { display: block; width: 100%; margin-top: 7px; padding: 10px; background: #fffaf0; border: 1px solid #a69977; border-radius: 4px; font: 15px Georgia, serif; }
 .creator-identity .pill-row { margin-top: 7px; }
 .appearance-editor { display: grid; grid-template-columns: minmax(210px, 300px) minmax(0, 1fr); gap: 24px; text-align: left; align-items: start; }
+#panel-inner:has(.barber-shop) { width: min(760px, calc(100vw - 20px)); background: #efe8d7; color: #283c35; }
+.barber-register { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 0 0; border-top: 1px solid #b29b71; }
+.barber-register p { margin: 4px 0; font-size: 12px; }
+.barber-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .avatar-stage { background: #263e3b; border: 1px solid #a58c55; border-radius: 7px; overflow: hidden; color: #f2e9d2; }
 .avatar-eyebrow { text-align: center; padding: 14px 0 0; font: 10px/1.5 Verdana, sans-serif; text-transform: uppercase; letter-spacing: .18em; color: #d9c38e; }
 #desk-body .avatar-eyebrow { margin: 0; }
@@ -1099,3 +1108,24 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .depo-transcript blockquote.depo-note { background: #ddd9cf; border-left-color: #6b6b66; font: 12px/1.6 Verdana, sans-serif; color: #3f4a46; }
 .depo-transcript blockquote span { display: block; font: bold 10px/1.6 Verdana, sans-serif; margin-bottom: 2px; color: #6d4a2c; }
 .depo-transcript blockquote p { margin: 0; }
+#district-diagram {
+  box-sizing: border-box;
+  width: min(56rem, 96vw);
+  max-height: 94dvh;
+  overflow: auto;
+  background: #222d30;
+  color: #f6ecd6;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid #ba9e68;
+  border-radius: 6px;
+}
+#district-diagram::backdrop { background: #0d141beb; }
+#district-diagram header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+#district-diagram h2 { margin: 0; font: 600 clamp(17px, 3vw, 25px) Georgia, serif; }
+#district-diagram p, #district-diagram li { font: 15px/1.45 system-ui, sans-serif; }
+#district-diagram button, #district-diagram summary { cursor: pointer; }
+#district-diagram button { padding: .45rem .8rem; }
+#district-diagram summary { padding: .5rem 0; }
+.diagram-viewport { overflow: auto; margin: .6rem 0; max-height: 58dvh; background: #121c20; }
+.diagram-viewport img { display: block; width: 100%; height: 58dvh; object-fit: contain; }
+.diagram-viewport.magnified img { width: max(1380px, 160%); height: auto; max-width: none; }

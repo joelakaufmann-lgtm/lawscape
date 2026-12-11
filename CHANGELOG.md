@@ -1,6 +1,44 @@
 # LawScape changelog
 
-## Unreleased
+## 0.12.0 — December 10, 2026
+
+- **Five deposition files, with exhibits.** Beside *Penrose v. Juris
+  Stationers* the conference table now offers four files adapted from the
+  author's own [Depo Doom](https://github.com/joelakaufmann-lgtm/depo-doom):
+  *Nguyen v. Holloway* (Gina Goodman, the eyewitness neighbour, against Beth
+  Butcher), *Sandoval v. QuickShip Logistics* (Bobby "Big Rig" Benson against
+  James Boone), *Warehouse Partners v. Nightwatch Security* (Calvin Cross, the
+  night guard, against Jeff Jones) and *Bhatt v. Deeds Realty* (Darla Deeds
+  against Federico Moreno Mendoza). Every file carries documents that are
+  handed across the table and **marked as exhibits** by the court reporter; a
+  question about a document nobody has marked yet is answered with the new
+  **lacks foundation** objection, and California play gains **vague and
+  ambiguous**. The first completed run of each side per UTC day pays, whichever
+  file you pick; the rest is practice.
+- **S.T.E.N.O., the robot court reporter**, sits at the west end of the
+  conference table with a stenotype: swears the witness in, marks the exhibits,
+  goes off the record at the end, and explains the job if you talk to it.
+- **A 20-second objection clock.** When defending, a bar under each question
+  counts down; if you have not objected when it runs out, the reporter notes
+  "no objection" and the witness answers. Taking a deposition keeps no clock.
+- **A deposition ledger.** Every call you make, right or wrong, with how long
+  you took, is kept on your character (the last 200). The Record panel and the
+  transcript export it as Markdown grouped by run, with the question, your
+  call, the right call, why, and the rule quoted, and a "what to study" list
+  that names your weakest ground.
+- **A firm deposition board.** Online, the hall of fame and a new board on the
+  conference-room wall rank the firm by objections caught plus clean questions
+  asked, with accuracy and runs; the Account object reports the figures, the
+  Firm Room keeps them.
+- **Voices that sound less like a robot.** The browser's most natural English
+  voices (Premium, Enhanced, Siri, Google) are chosen first, novelty voices
+  never; lines are read sentence by sentence at a human pitch and pace; rule
+  citations are read as words ("Federal Rule of Civil Procedure"); only
+  S.T.E.N.O. keeps a robot voice. The first click or key press primes speech so
+  Safari will speak lines that arrive after a server round trip, and Settings
+  gains a **Test voices** button that names the voices chosen and any refusal.
+- **Fixed:** your head no longer sinks into the conference table when you take
+  a seat.
 
 - **The Supreme Court.** The courthouse on Juris Avenue is now the Supreme
   Court of the United States: a marble west front with two rows of columns,

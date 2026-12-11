@@ -47,6 +47,10 @@ export class FirmRoom extends DurableObject {
       const columns = sql.exec('PRAGMA table_info(board)').toArray().map((row) => row.name);
       if (!columns.includes('paperstack')) sql.exec('ALTER TABLE board ADD COLUMN paperstack INTEGER NOT NULL DEFAULT 0');
       if (!columns.includes('paperstack_lines')) sql.exec('ALTER TABLE board ADD COLUMN paperstack_lines INTEGER NOT NULL DEFAULT 0');
+      // 0.12: the deposition board columns.
+      for (const column of ['depo_points', 'depo_caught', 'depo_calls', 'depo_runs']) {
+        if (!columns.includes(column)) sql.exec(`ALTER TABLE board ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
+      }
     });
   }
 
@@ -74,18 +78,28 @@ export class FirmRoom extends DurableObject {
     if (!run || typeof run.runId !== 'string' || !Number.isInteger(run.minutes)) return;
     const sql = this.ctx.storage.sql;
     const stack = Number.isInteger(run.paperstack) && run.paperstack > 0 ? run.paperstack : 0;
-    sql.exec(`INSERT INTO board (run_id, pid, name, minutes, cases, ended, at, paperstack, paperstack_lines) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    const depo = run.depo && typeof run.depo === 'object' ? run.depo : {};
+    const count = (value) => (Number.isInteger(value) && value > 0 ? value : 0);
+    sql.exec(`INSERT INTO board (run_id, pid, name, minutes, cases, ended, at, paperstack, paperstack_lines, depo_points, depo_caught, depo_calls, depo_runs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(run_id) DO UPDATE SET name = excluded.name, minutes = excluded.minutes, cases = excluded.cases, ended = excluded.ended, at = excluded.at,
-        paperstack = MAX(board.paperstack, excluded.paperstack), paperstack_lines = CASE WHEN excluded.paperstack >= board.paperstack THEN excluded.paperstack_lines ELSE board.paperstack_lines END`,
+        paperstack = MAX(board.paperstack, excluded.paperstack), paperstack_lines = CASE WHEN excluded.paperstack >= board.paperstack THEN excluded.paperstack_lines ELSE board.paperstack_lines END,
+        depo_points = MAX(board.depo_points, excluded.depo_points), depo_caught = MAX(board.depo_caught, excluded.depo_caught), depo_calls = MAX(board.depo_calls, excluded.depo_calls), depo_runs = MAX(board.depo_runs, excluded.depo_runs)`,
     run.runId.slice(0, 64), pid, String(run.name || 'Attorney').slice(0, LIMITS.nameChars), run.minutes, Number.isInteger(run.casesDone) ? run.casesDone : 0, run.ended ? 1 : 0, now,
-    stack, stack && Number.isInteger(run.paperstackLines) ? run.paperstackLines : 0);
+    stack, stack ? (Number.isInteger(run.paperstackLines) ? run.paperstackLines : 0) : 0, count(depo.points), count(depo.caught), count(depo.calls), count(depo.runs));
     sql.exec(`DELETE FROM board WHERE run_id NOT IN (SELECT run_id FROM board ORDER BY minutes DESC, at DESC LIMIT 200)
-      AND run_id NOT IN (SELECT run_id FROM board WHERE paperstack > 0 ORDER BY paperstack DESC, at ASC LIMIT 50)`);
+      AND run_id NOT IN (SELECT run_id FROM board WHERE paperstack > 0 ORDER BY paperstack DESC, at ASC LIMIT 50)
+      AND run_id NOT IN (SELECT run_id FROM board WHERE depo_points > 0 ORDER BY depo_points DESC, at ASC LIMIT 50)`);
   }
 
   boardRows() {
     return this.ctx.storage.sql.exec('SELECT pid, name, minutes, cases, ended, at FROM board ORDER BY minutes DESC, at ASC LIMIT 10').toArray()
       .map((row) => ({ pid: row.pid, name: row.name, billableMs: Number(row.minutes) * 60000, casesDone: Number(row.cases), ended: !!row.ended, at: Number(row.at) }));
+  }
+
+  // The deposition board: points first, then the share of right calls.
+  depoRows() {
+    return this.ctx.storage.sql.exec('SELECT pid, name, depo_points, depo_caught, depo_calls, depo_runs, at FROM board WHERE depo_points > 0 ORDER BY depo_points DESC, at ASC LIMIT 10').toArray()
+      .map((row) => ({ pid: row.pid, name: row.name, points: Number(row.depo_points), caught: Number(row.depo_caught), calls: Number(row.depo_calls), runs: Number(row.depo_runs), accuracy: Number(row.depo_calls) ? Math.round((Number(row.depo_caught) / Number(row.depo_calls)) * 100) : 0, at: Number(row.at) }));
   }
 
   // Paper Stack's top filers: the best verified game per run.
@@ -162,7 +176,7 @@ export class FirmRoom extends DurableObject {
       return json({ ok: true });
     }
 
-    if (request.method === 'GET' && url.pathname === '/internal/board') return json({ ok: true, rows: this.boardRows(), stack: this.stackRows(), you: await pidFor(email) });
+    if (request.method === 'GET' && url.pathname === '/internal/board') return json({ ok: true, rows: this.boardRows(), stack: this.stackRows(), depo: this.depoRows(), you: await pidFor(email) });
 
     // A short notice for one player's open sockets (new BarMail from chambers).
     if (request.method === 'POST' && url.pathname === '/internal/notify') {

@@ -16,7 +16,7 @@
 <body>
   <a class="skip-link" href="#title-screen">Skip to game controls</a>
   <div id="game">
-    <canvas id="world" tabindex="0" aria-label="LawScape game world. Click or tap the floor to walk and objects to interact."></canvas>
+    <canvas id="world" tabindex="0" aria-label="LawScape game world. Click or tap to walk and interact. Use arrow keys to walk and E to use a nearby door or object."></canvas>
 
     <!-- HUD -->
     <div id="hud" class="hidden" aria-label="Game status and quick actions">
@@ -66,10 +66,25 @@
     <div id="toast" class="hidden" role="status" aria-live="polite"></div>
     <div id="hoverlabel" class="hidden"></div>
 
+    <dialog id="district-diagram" aria-labelledby="diagram-heading">
+      <header><h2 id="diagram-heading">District Court · Courtroom plan</h2><button type="button" data-close>Close</button></header>
+      <p>The entrance plan shows the original seating labels. In LawScape, Judge GPT occupies the bench.</p>
+      <button type="button" data-zoom aria-controls="court-diagram-view" aria-pressed="false">Enlarge diagram</button>
+      <div class="diagram-viewport" id="court-diagram-view" tabindex="0" role="region" aria-label="Courtroom diagram. Scroll to pan the enlarged image.">
+        <img alt="Labeled courtroom floor plan viewed from the rear gallery. The complete readable seating key follows." />
+      </div>
+      <details><summary>Read the seating key</summary>
+        <p>Front wall, left to right: Door, Judge Denise D. Casper, U.S. flag. The Clerk sits below the judge, with the Court reporter on the right. The Jury box runs down the left wall and the Witness box is on the right. Prosecution sits at the left table and Defense at the right.</p>
+        <p>Gallery rows, starting nearest the bench and reading left to right</p>
+        <ol></ol>
+      </details>
+    </dialog>
+
     <!-- Dialogue (OSRS-style chatbox) -->
     <div id="dialogue" class="hidden" role="dialog" aria-live="polite" aria-labelledby="dialogue-name">
       <div id="dialogue-name"></div>
       <div id="dialogue-text"></div>
+      <div id="dialogue-timer" class="hidden" aria-hidden="true"><div id="dialogue-timer-bar"></div></div>
       <div id="dialogue-choices"></div>
     </div>
 
@@ -181,7 +196,7 @@
         <p class="disclaimer">LawScape is a fictional educational game. It is not legal advice
         and does not create an attorney-client relationship. US and England-and-Wales rules
         are simplified for gameplay — always read the operative text.</p>
-        <p class="hr-note">Version <span id="game-version">0.10.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.12.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 

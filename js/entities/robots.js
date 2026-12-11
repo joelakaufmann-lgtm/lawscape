@@ -7,7 +7,7 @@ function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ct
 function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
 function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
 
-export function drawRobotButler(ctx,x,y,t) {
+export function drawRobotButler(ctx,x,y,t,tray='drink') {
   ctx.save(); ctx.translate(x,y);
   oval(ctx,0,2,15,5,'#10191840');
   for (const side of [-1,1]) {
@@ -27,9 +27,17 @@ export function drawRobotButler(ctx,x,y,t) {
   oval(ctx,23,-42,3.2,2,'#f5f0dd');
   oval(ctx,25,-46,12,3,'#8faaa9');
   line(ctx,[[14,-47],[35,-47]],'#e0e4cd',1.2);
-  rounded(ctx,24,-60,6,12,1,'#abc8c67a');
-  rounded(ctx,25,-55,4,6,1,'#ae7134');
-  line(ctx,[[25,-59],[25,-51]],'#e3eeeb',.7);
+  if (tray==='dinner') {
+    oval(ctx,25,-48,10,2.4,'#f8e9d1');oval(ctx,23,-50,6.2,2.5,'#864a30');
+    oval(ctx,29,-50.5,1.8,1.3,'#d8b071');oval(ctx,31,-49.2,2,1,'#7c995f');
+  } else if (tray==='menu') {
+    polygon(ctx,[[18,-48],[27,-51],[32,-49],[23,-46]],'#90413a');
+    line(ctx,[[21,-48.5],[26,-50]],'#dfbf85',.7);
+  } else {
+    rounded(ctx,24,-60,6,12,1,'#abc8c67a');
+    rounded(ctx,25,-55,4,6,1,'#ae7134');
+    line(ctx,[[25,-59],[25,-51]],'#e3eeeb',.7);
+  }
   rounded(ctx,-2,-66,4,7,1,'#9eafaf');
   rounded(ctx,-7,-80,14,16,4,'#9eafb0');
   rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
@@ -122,6 +130,46 @@ export function drawRobotTech(ctx,x,y,t) {
   ctx.globalAlpha=.22; polygon(ctx,[[-1.5,-80],[1.5,-80],[12,-62],[4,-62]],'#fff2b0'); ctx.globalAlpha=1;
   line(ctx,[[4,-80],[6,-90]],'#6b7a85',.8);
   ctx.globalAlpha=Math.sin(t*2.6)>.2?1:.25; oval(ctx,6.2,-91,1.5,1.5,'#7fb0ff'); ctx.globalAlpha=1;
+  ctx.restore();
+}
+
+// S.T.E.N.O., the conference room's court reporter: the butler's chassis,
+// seated low, with a headset, a REC light and both hands on a stenotype whose
+// keys it works whenever anyone speaks. Drawn at the chair's ground point.
+export function drawRobotReporter(ctx,x,y,t) {
+  ctx.save(); ctx.translate(x,y+6);
+  oval(ctx,0,-2,15,5,'#10191840');
+  // Short seated legs, knees forward.
+  for (const side of [-1,1]) {
+    rounded(ctx,side*5-3,-26,6,14,2,'#20282e');
+    rounded(ctx,side*5-3.5,-13,7,4,1.5,'#111b23');
+  }
+  polygon(ctx,[[-10,-58],[10,-58],[9,-38],[11,-24],[3,-28],[0,-34],[-3,-28],[-11,-24],[-9,-38]],'#18232a');
+  polygon(ctx,[[-4,-60],[4,-60],[5,-40],[-5,-40]],'#eee9da');
+  polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#3c464c');
+  polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-40],[2,-54]],'#303b43');
+  rounded(ctx,-2.2,-50,4.4,6,1,'#7a1f2e');
+  // Stenotype on a short tripod in front; the paper tape curls up behind it.
+  line(ctx,[[-9,-14],[-6,-33]],'#5a6368',1.4); line(ctx,[[1,-14],[-3,-33]],'#5a6368',1.4); line(ctx,[[-13,-16],[-5,-33]],'#5a6368',1.4);
+  rounded(ctx,-13,-41,16,8,2,'#20272c'); rounded(ctx,-12,-40,14,3,1,'#2f3a40');
+  for (let k=0;k<6;k++) { const press=((Math.floor(t*9)+k*2)%5)===0; rounded(ctx,-11.5+k*2.3,press?-36.2:-36.8,1.7,1.6,.4,press?'#c9d6cf':'#8f9ea0'); }
+  rounded(ctx,-8,-46,6,6,1,'#e6e2d8'); line(ctx,[[-5,-46],[-4,-52],[-7,-55]],'#d8d3c6',1.4);
+  // Arms down to the keys; the hands rise and fall with the typing.
+  const tap=Math.sin(t*18)*.8;
+  line(ctx,[[-9,-56],[-13,-47],[-9,-42+tap]],'#293841',5); oval(ctx,-8,-41+tap,2.6,2,'#f5f0dd');
+  line(ctx,[[9,-56],[11,-47],[0,-42-tap]],'#293841',5); oval(ctx,0,-41-tap,2.6,2,'#f5f0dd');
+  // Head with the faceplate, a headset arc and a blinking REC light.
+  rounded(ctx,-2,-66,4,7,1,'#9eafaf');
+  rounded(ctx,-7,-80,14,16,4,'#9eafb0');
+  rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
+  rounded(ctx,-5,-75,10,4,1.5,'#223f45');
+  const glow=.65+Math.sin(t*1.3)*.15;
+  ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
+  line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
+  ctx.strokeStyle='#39474d'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(0,-74,8.5,Math.PI*1.05,Math.PI*1.95); ctx.stroke();
+  rounded(ctx,-9.5,-76,3,5,1,'#39474d'); rounded(ctx,6.5,-76,3,5,1,'#39474d');
+  line(ctx,[[7.5,-71],[7,-66],[3,-65]],'#39474d',.9); oval(ctx,3,-65,1.1,.9,'#5b6b70');
+  ctx.globalAlpha=Math.sin(t*2.4)>0?1:.2; oval(ctx,-8.5,-78.5,1.3,1.3,'#ff5a4a'); ctx.globalAlpha=1;
   ctx.restore();
 }
 

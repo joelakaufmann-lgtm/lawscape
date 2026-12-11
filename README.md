@@ -10,13 +10,14 @@ and improve your office while protecting your Ethics.
 ![An attorney exploring the LawScape office](media/demo-30s/captures/office-full.png)
 
 Free to play. No account, installation or API key required for the solo game.
-The current release is **0.10.0**: a redrawn world with real lighting, zoom, an
+The current release is **0.12.0**: a redrawn world with real lighting, zoom, an
 original synthesized score, a rebuilt Juris Avenue (a glass tower for the firm,
 the Supreme Court of the United States with its Great Hall and nine-seat
 courtroom, an 1887 Tudor apartment block, driverless traffic and a park), a
 Supreme Court plaza on a bigger avenue, a deeper park, the Juris Data Center
-with a live operations console, voiced deposition practice that pays gold under
-federal or California rules, two arcade cabinets at Shannon's, a zen garden in Linda's office, and, in the online firm, a chat bar,
+with a live operations console, voiced deposition practice across five files with
+exhibits, a robot court reporter, a 20-second objection clock and an exportable
+learning ledger, paying gold under federal or California rules, two arcade cabinets at Shannon's, a zen garden in Linda's office, and, in the online firm, a chat bar,
 named desks, a shared billable-hours board and a personal apartment for every
 attorney. It keeps the six rule shelves, the study-list export and California,
 New York and Canada practice. Prefer a quick look first?

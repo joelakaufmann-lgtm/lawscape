@@ -28,6 +28,7 @@
 
 import { ZONES, tileBlocked } from '../world/zones.js';
 import { normalizeAppearance } from '../data/appearance.js';
+import { DINING_TABLES } from '../steakhouse.js';
 import { COSMETICS, WRITING_TASKS, CAPSTONE } from '../data/apprenticeship.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
 
@@ -135,6 +136,10 @@ export function validateClientMessage(raw) {
     case 'sit': {
       if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
       return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
+    }
+    case 'dining': {
+      if (!DINING_TABLES.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
+      return { ok: true, msg: { t: 'dining', seq, table: raw.table, action: raw.action } };
     }
     case 'chat': {
       const text = sanitizeChat(raw.text);

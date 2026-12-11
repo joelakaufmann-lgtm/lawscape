@@ -7,12 +7,23 @@
 //   take   — you examine the other side's witness; opposing counsel objects to
 //            questions with a flaw and you withdraw or press on.
 //
+// Several files adapt characters and fact patterns from the author's own
+// deposition arcade, Depo Doom (github.com/joelakaufmann-lgtm/depo-doom,
+// Apache-2.0); every person, company, case and document is fictional.
+//
+// Exhibits: `exhibits` lists the file's documents. A question that carries
+// `marks: 'exN'` hands the document to the witness and the court reporter marks
+// it. A question that carries `needs: 'exN'` is about a document; asked before
+// that exhibit is marked it lacks foundation (the right objection), and the
+// examiner's rephrase marks it.
+//
 // Depositions have no judge in the room, so an "objection" is a short statement
 // for the record: it preserves the point, the witness still answers, and only
 // privilege (or a court's limit) justifies an instruction not to answer. Which
 // words preserve what depends on the rules the deposition is taken under:
 // DEPOSITION_RULES below holds the two sets the table offers.
 
+import { DEPO_DOOM_FILES } from './deposition-files.js';
 export const OBJECTIONS = {
   form: {
     label: 'Objection — form',
@@ -31,6 +42,18 @@ export const OBJECTIONS = {
     short: 'Argumentative',
     kind: 'form',
     note: 'The question argues with the witness, or assumes facts not in evidence, instead of asking for one fact. A defect of form, named specifically.',
+  },
+  vague: {
+    label: 'Objection — vague and ambiguous',
+    short: 'Vague',
+    kind: 'form',
+    note: 'The question has no fixed meaning ("that whole thing", "it", "far"), so no answer can be pinned to it. A defect of form, named specifically.',
+  },
+  foundation: {
+    label: 'Objection — lacks foundation',
+    short: 'Foundation',
+    kind: 'form',
+    note: 'The question assumes a document the witness has not been handed, or a fact nobody has shown the witness knows. Mark the exhibit and lay the foundation first; a curable defect, waived if it is not raised at the deposition.',
   },
   speculation: {
     label: 'Objection — calls for speculation',
@@ -64,7 +87,7 @@ export const DEPOSITION_RULES = {
     label: 'Federal Rules of Civil Procedure',
     short: 'FRCP',
     formGeneric: true,
-    keys: ['form', 'speculation', 'mischaracterizes', 'privilege'],
+    keys: ['form', 'foundation', 'speculation', 'mischaracterizes', 'privilege'],
     manner: 'Fed. R. Civ. P. 30(c)(2): an objection “must be noted on the record, but the examination still proceeds; the testimony is taken subject to any objection,” and it “must be stated concisely in a nonargumentative and nonsuggestive manner.”',
     form: 'Fed. R. Civ. P. 32(d)(3)(B): an objection to “the form of a question or answer” or other matters “that might have been corrected at that time” is waived if “it is not timely made during the deposition.”',
     instruct: 'Fed. R. Civ. P. 30(c)(2): a person “may instruct a deponent not to answer only when necessary to preserve a privilege, to enforce a limitation ordered by the court, or to present a motion under Rule 30(d)(3).”',
@@ -77,7 +100,7 @@ export const DEPOSITION_RULES = {
     label: 'California Code of Civil Procedure',
     short: 'Cal. CCP',
     formGeneric: false,
-    keys: ['compound', 'argumentative', 'speculation', 'mischaracterizes', 'privilege'],
+    keys: ['vague', 'compound', 'argumentative', 'foundation', 'speculation', 'mischaracterizes', 'privilege'],
     manner: 'Cal. Code Civ. Proc. § 2025.460(b): the deposition “shall proceed subject to the objection” unless the objecting party demands a suspension to seek a protective order; an objection with no specific ground preserves nothing.',
     form: 'Cal. Code Civ. Proc. § 2025.460(b): errors and irregularities “that might be cured if promptly presented are waived unless a specific objection to them is timely made during the deposition,” including those relating “to the form of any question or answer.” In California the objection names the defect: a bare “objection, form” is not a specific objection.',
     instruct: 'Cal. Code Civ. Proc. § 2025.460(a): privilege and work-product protection are “waived unless a specific objection to its disclosure is timely made during the deposition.” An instruction not to answer is reserved for privilege and work product; everything else proceeds subject to the objection (§ 2025.460(b)).',
@@ -96,12 +119,12 @@ export const DEPOSITIONS = {
     counsel: { name: 'Avery Quill', role: 'Counsel for Penrose', look: { suit: '#4a3a5c', gender: 'nonbinary', skin: 1, hair: 2, hairStyle: 1, eye: 1, glasses: true } },
     court: 'State of Juris District Court · fictional',
     summary: 'A trial lawyer ordered forty custom binders for a trial. They arrived three days late and a day after the trial began. The lawyer sues for the cost of a rush replacement set; the stationer points to a clause capping damages at the price paid.',
-    file: [
-      'Exhibit 1 — Order form, March 3: forty tabbed trial binders, "deliver by March 14", price 320 gold.',
-      'Exhibit 2 — Email from Juris Stationers, March 12, 9:14 a.m.: "The bindery is running two days behind."',
-      'Exhibit 3 — Delivery slip: binders signed for on March 17. Penrose’s trial began March 16.',
-      'Exhibit 4 — Capital Copies invoice, March 15: same-day binder set, 1,480 gold.',
-      'Exhibit 5 — Terms of sale, clause 9: liability for late delivery is limited to the price paid.',
+    exhibits: [
+      { id: 'ex1', tag: 'Exhibit 1', name: 'Order form, March 3', desc: 'Forty tabbed trial binders, "deliver by March 14", price 320 gold.' },
+      { id: 'ex2', tag: 'Exhibit 2', name: 'Email from Juris Stationers, March 12, 9:14 a.m.', desc: '"The bindery is running two days behind."' },
+      { id: 'ex3', tag: 'Exhibit 3', name: 'Delivery slip', desc: 'Binders signed for on March 17. Penrose’s trial began March 16.' },
+      { id: 'ex4', tag: 'Exhibit 4', name: 'Capital Copies invoice, March 15', desc: 'Same-day binder set, 1,480 gold.' },
+      { id: 'ex5', tag: 'Exhibit 5', name: 'Terms of sale, clause 9', desc: 'Liability for late delivery is limited to the price paid.' },
     ],
     defend: {
       side: 'You defend Juris Stationers. Opposing counsel, Avery Quill, examines your witness.',
@@ -111,9 +134,9 @@ export const DEPOSITIONS = {
         { q: 'Please state your name and your position at Juris Stationers.', flaw: null,
           answer: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.',
           why: 'A plain background question. Nothing to object to.' },
-        { q: 'You knew on March 12 that the order would be late, didn’t you?', flaw: null,
-          answer: 'On March 12 I knew the bindery was behind. I sent the email that morning.',
-          why: 'Leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
+        { q: 'I’m handing you what the reporter has marked as Exhibit 2, your email of March 12. You knew that morning that the order would be late, didn’t you?', flaw: null, marks: 'ex2',
+          answer: 'On March 12 I knew the bindery was behind. I sent that email that morning.',
+          why: 'The document is marked and in the witness’s hands, and leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
         { q: 'Why did your bindery fall behind, and who decided not to tell Mr. Penrose until March 12, and was that your decision?', flaw: 'form', ground: 'compound',
           answer: 'A laminator failed on the ninth, I think, and then the part, and I suppose it was my call to wait, or partly.',
           rephrase: 'Let me take those one at a time. Why did the bindery fall behind?',
@@ -122,6 +145,11 @@ export const DEPOSITIONS = {
         { q: 'What did Mr. Penrose’s paralegal tell you about how the trial was going?', flaw: null, cite: 'preserved',
           answer: 'She said the judge had moved the start date up. We did not know that when we took the order.',
           why: 'Hearsay goes to admissibility at trial and is preserved without an objection. The witness answers now; you argue it later.' },
+        { q: 'The delivery slip, Exhibit 3, shows your driver had the binders signed for on March 17, three days late. Correct?', flaw: null, needs: 'ex3',
+          answer: 'If that is what it says. I have not seen it today.',
+          rephrase: 'I’m handing you Exhibit 3, the delivery slip. Is that your company’s slip for the Penrose order?',
+          rephrasedAnswer: 'Yes. That is our slip, and the signature is dated March 17.',
+          why: 'Exhibit 3 had not been marked or shown to the witness; the question assumed its contents. Lacking foundation is a defect that can be cured on the spot, so it must be raised now or it is waived.' },
         { q: 'Isn’t it true that your company always delivers late?', flaw: 'form', ground: 'argumentative',
           answer: 'No. I mean, not always. Sometimes things slip.',
           rephrase: 'How many deadlines did Juris Stationers miss last year?',
@@ -165,7 +193,8 @@ export const DEPOSITIONS = {
           { text: 'Earlier you said you learned of the delay on March 9. What did you do that day?', flaw: 'mischaracterizes', why: 'The witness said March 12. Misstating testimony invites a correction and clouds the record.', answer: 'I did not say the ninth.' },
         ] },
         { topic: 'Damages', options: [
-          { text: 'Walk me through Exhibit 4, the Capital Copies invoice.', flaw: null, answer: 'I paid 1,480 gold on March 15 for a same-day set of binders, so I would have something on the first morning of trial.' },
+          { text: 'I’m handing you what has been marked as Exhibit 4, the Capital Copies invoice. Is this the invoice you paid?', flaw: null, marks: 'ex4', answer: 'Yes. 1,480 gold on March 15, for a same-day set of binders.' },
+          { text: 'Exhibit 4 shows you paid 1,480 gold. Why that shop?', flaw: null, needs: 'ex4', why: 'Ask about a document only after it is marked and the witness has it in hand; before that, the question lacks foundation.', answer: 'They were the only shop that could do it the same day, so I would have something on the first morning of trial.' },
           { text: 'What did your own lawyer advise you about clause 9, the damages cap?', flaw: 'privilege', why: 'Advice from the witness’s lawyer is privileged. Counsel will instruct the witness not to answer; ask what the witness understood the clause to mean when signing.', answer: null },
           { text: 'How much would a jury award you for this?', flaw: 'speculation', why: 'Calls for speculation. Ask what the witness paid and why.', answer: 'Whatever is fair.' },
         ] },
@@ -177,4 +206,5 @@ export const DEPOSITIONS = {
       ],
     },
   },
+  ...DEPO_DOOM_FILES,
 };

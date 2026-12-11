@@ -67,6 +67,7 @@ const THEMES = {
 THEMES.datacenter = { ambient: 'hum' };
 
 const ZONE_THEMES = {
+  district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
   office: 'office', conference_room: 'office',
   corner_office: 'partner', linda_office: 'partner',
   associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',

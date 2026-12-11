@@ -3,9 +3,10 @@
 // effects; nothing here touches the DOM, the canvas or the network.
 
 import { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } from './protocol.js';
+import { DINING_TABLES } from '../steakhouse.js';
 
 export function newRoom() {
-  return { me: null, meLabel: '', players: {}, desks: {}, units: {}, seq: 0, connected: false };
+  return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], seq: 0, connected: false };
 }
 
 function record(p) {
@@ -39,6 +40,7 @@ export function applyRoomMessage(room, msg) {
   if (msg.t === 'snapshot') {
     room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0 } : null;
     room.units = unitsOf(msg.units);
+    room.dining = msg.dining || [];
     room.players = {};
     for (const p of Array.isArray(msg.players) ? msg.players : []) {
       if (!p || String(p.pid) === room.me?.pid) continue;
@@ -59,6 +61,16 @@ export function applyRoomMessage(room, msg) {
   const mine = room.me && String(msg.pid) === room.me.pid;
   const player = room.players[String(msg.pid)];
   switch (msg.t) {
+    case 'dining': {
+      room.dining = msg.visits || [];
+      if (!player) return [];
+      const visit = room.dining.find((entry) => entry.pid === player.pid);
+      if (visit) {
+        const { seat } = DINING_TABLES.find((booth) => booth.id === visit.table);
+        Object.assign(player, seat, { activity: 'sitting', path: [] });
+      } else { player.activity = null; }
+      return [{ type: 'teleport', pid: player.pid }];
+    }
     case 'joined': {
       if (!msg.p || String(msg.p.pid) === room.me?.pid) return [];
       const existed = !!room.players[String(msg.p.pid)];

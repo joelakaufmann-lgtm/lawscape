@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 9, 2026 · Release 0.10.0 (Supreme Court plaza, Data Center, voiced deposition rewards and Paper Stack unreleased) · Direction: Astra Plan v1.4
+Updated December 10, 2026 · Release 0.12.0 (five deposition files with exhibits, the robot court reporter, the objection clock, the ledger and the firm board) · Direction: Astra Plan v1.4
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -251,11 +251,12 @@ procedure. Public deployment follows the reviewed private pilot.
 
 ## Following — jurisdiction packs, court, and art
 
-- **Deposition practice, beyond one file:** more files, one per jurisdiction
-  pack, each with a reviewed objection key; an AI opposing counsel and witness
-  through the Worker on the same pattern as the Holmes bench (identified model,
-  caps, no instruction channel); online depositions with a human on each side
-  and a court reporter NPC; transcript export to the journal.
+- **Deposition practice, beyond five files:** files per jurisdiction pack, each
+  with a reviewed objection key (five files, exhibits, the robot court reporter
+  S.T.E.N.O., the 20-second objection clock, the exportable ledger and the firm
+  deposition board shipped in 0.12); an AI opposing counsel and witness through
+  the Worker on the same pattern as the Holmes bench (identified model, caps,
+  no instruction channel); online depositions with a human on each side.
 
 - **Global Law Firm:** reviewed packs for California, Nevada and Arizona first,
   followed by contributor-supported jurisdictions, including the planned

@@ -90,7 +90,18 @@ export function boardRowOf(doc) {
     minutes: Math.floor((character.billableStudyMs || 0) / 60000), billableMs: character.billableStudyMs || 0,
     casesDone: character.casesDone || 0, ended: character.runStatus === 'ended',
     paperstack: character.paperstackBest?.score || 0, paperstackLines: character.paperstackBest?.lines || 0,
+    depo: depoRowOf(character),
   };
+}
+
+// The deposition board's line: one point per objection caught when defending
+// and per clean question asked when taking; accuracy is the share of defend
+// calls that were right (caught, or rightly let through).
+export function depoRowOf(character) {
+  const stats = character?.depoStats || {};
+  const n = (key) => (Number.isInteger(stats[key]) && stats[key] > 0 ? stats[key] : 0);
+  const calls = n('calls'), caught = n('caught');
+  return { points: caught + n('asked'), caught, calls, runs: n('runs'), accuracy: calls ? Math.round(((caught + n('passed')) / calls) * 100) : 0 };
 }
 
 export const HOLMES_MAIL_LIMIT = 20;

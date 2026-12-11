@@ -1,6 +1,8 @@
 import { PAL } from '../engine/palette.js';
 import { COSMETICS } from './apprenticeship.js';
 
+export const HAIRCUT_PRICE = 100;
+
 // The first six hair IDs and the first six color indices match legacy saves.
 export const HAIR_STYLES = ['Side part', 'Long waves', 'Low ponytail', 'Neat bun', 'Natural curls', 'Bald',
   'Close crop', 'Swept back', 'Chin-length bob', 'High ponytail', 'Braids', 'Locs', 'Tapered curls', 'Side-swept fringe', 'Textured crop', 'Half-up waves'];

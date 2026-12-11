@@ -11,6 +11,7 @@ import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
 import { petKind, sanitizePetName } from './data/pets.js';
 import { ARCADE_GAMES } from './data/work.js';
 import { DEPOSITIONS, OBJECTION_KEYS } from './data/deposition.js';
+import { DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, DEPOSITION_MS_MAX } from './data/work.js';
 import { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, startDeposition } from './deposition.js';
 
 const SAVE_KEY = 'lawscape_save_v2'; // Preserve the legacy origin/key on migration.
@@ -80,6 +81,8 @@ export function freshState() {
     paperstackBest: null,  // null | { score, lines, level, at }
     deposition: null,      // null | the live deposition session (transcript kept client-side)
     depositionPaid: {},    // { 'demo:defend': 'YYYY-MM-DD' }: sides already paid today
+    depositionLedger: [],  // learning ledger: one line per call at the table, newest last
+    depoStats: freshDepoStats(), // running totals of every call (the firm board reads these)
     drunkPenaltyFor: 0,    // slowUntil value of the drinking episode already charged at work
     lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
     lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
@@ -200,9 +203,17 @@ export function normalizeSave(data) {
     next.deposition = {
       id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done,
       tally: Object.fromEntries(Object.keys(base.tally).map((key) => [key, Number.isInteger(depo.tally?.[key]) ? depo.tally[key] : 0])),
+      exhibits: Array.isArray(depo.exhibits) ? depo.exhibits.filter((id) => (DEPOSITIONS[depo.id].exhibits || []).some((exhibit) => exhibit.id === id)) : [],
       transcript: [], paid: !!depo.paid, startedAt: Number.isFinite(depo.startedAt) ? depo.startedAt : 0,
     };
   } else next.deposition = null;
+  const LEDGER_RESULTS = ['correct', 'wrong', 'missed', 'clean', 'drawn', 'withdrawn', 'pressed', 'refused'];
+  next.depositionLedger = Array.isArray(next.depositionLedger)
+    ? next.depositionLedger.filter((e) => e && typeof e === 'object' && DEPOSITIONS[e.file] && DEPOSITION_MODES.includes(e.mode) && Number.isInteger(e.turn) && e.turn >= 0 && LEDGER_RESULTS.includes(e.result) && typeof e.call === 'string')
+      .map((e) => ({ at: Number.isFinite(e.at) ? e.at : 0, file: e.file, mode: e.mode, jurisdiction: DEPOSITION_JURISDICTIONS.includes(e.jurisdiction) ? e.jurisdiction : 'federal', turn: e.turn, option: Number.isInteger(e.option) ? e.option : null, call: e.call.slice(0, 20), result: e.result, right: OBJECTION_KEYS.includes(e.right) ? e.right : null, ms: Number.isFinite(e.ms) && e.ms > 0 ? Math.min(DEPOSITION_MS_MAX, Math.round(e.ms)) : 0 }))
+      .slice(-DEPOSITION_LEDGER_LIMIT)
+    : [];
+  next.depoStats = Object.fromEntries(DEPO_STAT_KEYS.map((key) => [key, Number.isInteger(next.depoStats?.[key]) && next.depoStats[key] >= 0 ? next.depoStats[key] : 0]));
   next.depositionPaid = next.depositionPaid && typeof next.depositionPaid === 'object' && !Array.isArray(next.depositionPaid)
     ? Object.fromEntries(Object.entries(next.depositionPaid).filter(([key, day]) => /^[a-z0-9_-]+:(defend|take)$/.test(key) && /^\d{4}-\d{2}-\d{2}$/.test(String(day))))
     : {};

@@ -71,12 +71,18 @@ export function rewardLine(result) {
 
 export function introText(file, { defendDone = false, takeDone = false } = {}) {
   const caption = file.caption.replace(/\.$/, '');
+  const exhibits = file.exhibits?.length ? ` ${file.exhibits.length} exhibits in the file.` : '';
   const rules = `Correct objections when defending and clean questions when taking earn ${DEPOSITION_GOLD_PER_POINT} gold each; a baseless objection or an objectionable question costs ${DEPOSITION_ETHICS_DAMAGE} Ethics.`;
   const today = defendDone && takeDone ? 'Both sides already counted today; another run is practice.'
     : defendDone ? 'Defending already counted today; taking still pays.'
       : takeDone ? 'Taking already counted today; defending still pays.'
-        : 'The first completed run of each side counts each day.';
-  return `${caption}. ${file.summary} ${rules} ${today}`;
+        : 'The first completed run of each side counts each day, whichever file.';
+  return `${caption}. ${file.summary}${exhibits} ${rules} ${today}`;
+}
+
+// The seconds left on the objection clock, as the dialogue shows them.
+export function clockLabel(remainingMs) {
+  return `${Math.max(0, Math.ceil(remainingMs / 1000))} s`;
 }
 
 export function summaryText(session, summary, totals = { gold: 0, ethics: 0 }) {

@@ -15,6 +15,27 @@ import { STUDY_TICK_MAX_MS } from '../js/economy.js';
 const ctx = (now, rng = () => 0) => ({ now, rng });
 const run = (p, action, now = 1000, rng) => applyAction(p, action, ctx(now, rng));
 function office(gold = 0) { const p = freshState(); p.gold = gold; p.zone = 'office'; return p; }
+
+test('haircuts require the shop and charge once for a confirmed style and color together', () => {
+  const p = office(99);
+  const cut = { type: 'buy_haircut', hairStyle: 15, hair: 17 };
+  assert.throws(() => run(p, cut), /Visit the barber/);
+  run(p, { type: 'set_zone', zone: 'barbershop' });
+  const before = structuredClone(p);
+  assert.throws(() => run(p, cut), /1 more gold/);
+  for (const invalid of [{ hairStyle: -1 }, { hair: '17' }, { hairStyle: 16 }, { hair: 18 }]) {
+    assert.throws(() => run(p, { ...cut, ...invalid }), /catalog/);
+  }
+  for (const key of ['hair', 'hairStyle']) {
+    assert.throws(() => run(p, { type: 'set_appearance', key, value: 4 }), /barber shop/);
+  }
+  assert.deepEqual(p, before);
+  p.gold = 100;
+  assert.equal(run(p, cut).result.cost, 100);
+  assert.deepEqual([p.hairStyle, p.hair, p.gold], [15, 17, 0]);
+  assert.equal(run(p, cut).result.cost, 0);
+  assert.equal(run(p, { type: 'set_appearance', key: 'facialHair', value: 2 }).result.value, 2);
+});
 function scenario(p, grade) {
   const pool = practiceInbox(p, ALL_MAIL_SCENARIOS).unread.filter((s) => !s.isTestPack);
   for (const s of pool) { const i = s.choices.findIndex((c) => c.grade === grade); if (i >= 0) return { s, i }; }
@@ -202,6 +223,13 @@ test('a deposition starts at the conference table, pays on the first run of a si
   const tomorrow = run(p, { type: 'deposition_start', mode: 'defend' }, DAY + 86_400_000).result;
   assert.equal(tomorrow.paid, true);
   assert.deepEqual(Object.keys(p.depositionPaid), ['demo:defend'], 'yesterday’s ledger is pruned');
+  // One paid run per side per day, whichever file: another file's defend is practice, its take still pays.
+  const q = depoPlayer();
+  assert.equal(run(q, { type: 'deposition_start', mode: 'defend', file: 'goodman' }, DAY).result.paid, true);
+  assert.equal(run(q, { type: 'deposition_start', mode: 'defend', file: 'benson' }, DAY).result.paid, false);
+  assert.equal(run(q, { type: 'deposition_start', mode: 'take', file: 'cross' }, DAY).result.paid, true);
+  assert.equal(run(q, { type: 'deposition_start', mode: 'take' }, DAY).result.paid, false);
+  assert.deepEqual(Object.keys(q.depositionPaid).sort(), ['benson:defend', 'cross:take', 'demo:take', 'goodman:defend']);
 });
 
 test('defending: correct objections pay 5 gold, baseless ones cost 1 Ethics, missed and clean cost nothing, and the last turn carries the summary', () => {
@@ -276,7 +304,8 @@ test('a baseless objection on the last point of Ethics ends the run and clears t
   assert.throws(() => run(p, { type: 'deposition_answer', choice: 'none' }, DAY));
   assert.deepEqual(run(p, { type: 'deposition_quit' }, DAY).result, { cleared: false });
   const saved = normalizeSave({ deposition: { id: 'demo', mode: 'take', turn: 2, used: [1, 'x'], pending: { optionIndex: 0, flaw: 'form' }, tally: { clean: 2 }, transcript: [{ who: 'you', text: 'x' }], paid: 1 }, depositionPaid: { 'demo:defend': '2026-12-09', bogus: 'no', 'demo:take': 7 } });
-  assert.deepEqual(saved.deposition, { id: 'demo', mode: 'take', jurisdiction: 'federal', turn: 2, used: [1], pending: { optionIndex: 0, flaw: 'form' }, done: false, tally: { clean: 2, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 }, transcript: [], paid: true, startedAt: 0 });
+  assert.deepEqual(saved.deposition, { id: 'demo', mode: 'take', jurisdiction: 'federal', turn: 2, used: [1], pending: { optionIndex: 0, flaw: 'form' }, done: false, tally: { clean: 2, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 }, exhibits: [], transcript: [], paid: true, startedAt: 0 });
+  assert.deepEqual(normalizeSave({ deposition: { id: 'demo', mode: 'take', turn: 0, exhibits: ['ex4', 'bogus', 3] } }).deposition.exhibits, ['ex4']);
   assert.deepEqual(saved.depositionPaid, { 'demo:defend': '2026-12-09' });
   assert.equal(normalizeSave({ deposition: { id: 'nope', mode: 'defend', turn: 0 } }).deposition, null);
   assert.equal(normalizeSave({ deposition: { id: 'demo', mode: 'defend', turn: 0, jurisdiction: 'california' } }).deposition.jurisdiction, 'california');

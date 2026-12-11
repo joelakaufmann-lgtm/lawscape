@@ -14,7 +14,10 @@
 
 import { hasUpgrade, state, persistenceMode, homeHas, homePet } from '../state.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js';
+import { DISTRICT_COURT } from './district-court.js';
 import { STREET_SIGNS, DC_LABELS, DC_FOOTER } from '../data/datacenter.js';
+import { AVENUE_ROAD } from './avenue-road.js';
+import { DINING_TABLES, KITCHEN_PASS } from '../steakhouse.js';
 import { depositionRoles } from '../deposition.js';
 import { SHANNONS_PLAQUE } from '../data/sidebar.js';
 
@@ -44,6 +47,19 @@ const courtPlaque = (x, y, key, type = 'plaque') => {
 const courtDesk = (x, y, key) => ({ ...courtPlaque(x, y, key, 'clerkcounter'), screen: 'n' });
 
 export const ZONES = {
+  barbershop: {
+    id: 'barbershop', name: 'Juris Barber Shop',
+    w: 9, h: 9, walls: 'wood', spawn: { x: 4, y: 7 },
+    tile(x, y) { return (x + y) % 2 ? 'm' : 'M'; },
+    props: [
+      { type: 'barbermirror', x: 3, y: 1 },
+      { type: 'barberchair', x: 4, y: 3, interact: { label: 'Barber chair — preview a haircut · 100 gold', action: 'haircut' } },
+      { type: 'bench', x: 1, y: 5 }, { type: 'plant', x: 7, y: 6 },
+    ],
+    portals: [{ x: 4, y: 8, label: 'Leave the barber shop — to Juris Avenue', to: 'street', dest: { x: 51, y: 6 } }],
+    npcs: [{ id: 'juris_barber', name: 'Flo, Barber', x: 5, y: 3, facing: -1, icon: 'dot', talk: 'barber',
+      look: { suit: '#e4d9bd', shirt: '#ede2c9', tie: '#812f32', skin: 4, hair: 3, hairStyle: 12, glasses: true } }],
+  },
   // ------------------------------------------------------------------ OFFICE
   office: {
     id: 'office',
@@ -188,6 +204,8 @@ export const ZONES = {
     },
     props: [
       { type: 'tv', x: 4, y: 1 },
+      { type: 'scoreboard', x: 7, y: 1, board: 'depo', title: 'DEPOSITIONS',
+        interact: { label: 'Deposition Board — Objections Caught', action: 'high_scores' } },
       { type: 'conftable', x: 4, y: 4,
         interact: { label: 'Conference Table — Deposition Practice', action: 'deposition' } },
       { type: 'clientchair', x: 3, y: 4 },
@@ -212,6 +230,9 @@ export const ZONES = {
         look: () => depositionRoles(state.deposition).witness.look, icon: 'dot', talk: 'depo' },
       { id: 'depo_counsel', name: () => `${depositionRoles(state.deposition).counsel.name}, ${depositionRoles(state.deposition).counsel.role}`, x: 6, y: 3, seated: true, facing: -1,
         look: () => depositionRoles(state.deposition).counsel.look, icon: 'dot', talk: 'depo' },
+      // The court reporter keeps the record from the west end of the table.
+      { id: 'depo_reporter', name: 'S.T.E.N.O., Robot Court Reporter', x: 3, y: 4, seated: true, facing: 1,
+        look: { robotReporter: true }, icon: 'dot', talk: 'depo_reporter' },
     ],
   },
 
@@ -308,7 +329,34 @@ export const ZONES = {
     ],
   },
 
+  district_court: DISTRICT_COURT,
+
   // --------------------------------------------------------------- THE SIDEBAR
+  steakhouse: {
+    id: 'steakhouse', name: 'The Copper Grill — Steakhouse',
+    w: 13, h: 11, walls: 'wood', spawn: { x: 6, y: 9 },
+    light: { pool: '255,194,108', poolAlpha: 0.16, dark: 0.27, backdrop: ['#352626', '#120f12'] },
+    tile(x, y) {
+      if (y <= 2 && x >= 4 && x <= 8) return 'm';
+      return (x >= 5 && x <= 7 && y > 3) ? 'r' : 'w';
+    },
+    props: [
+      { type: 'grillpass', x: 5, y: 2 },
+      { type: 'sconce', x: 2, y: 0 }, { type: 'sconce', x: 10, y: 0 },
+      { type: 'drape', x: 2, y: 0 }, { type: 'drape', x: 10, y: 0 },
+      { type: 'plant', x: 1, y: 9 }, { type: 'plant', x: 11, y: 9 },
+      ...DINING_TABLES.flatMap((booth) => {
+        const interact = { label: `Booth ${booth.id} — Sit down for dinner`, action: 'steakhouse_booth' };
+        return [
+          { type: 'grillseat', ...booth.seat, tableId: booth.id, interact },
+          { type: 'grilltable', ...booth.table, tableId: booth.id, interact },
+        ];
+      }),
+    ],
+    portals: [{ x: 6, y: 10, label: 'Leave the Copper Grill — to Juris Avenue', to: 'street', dest: { x: 38, y: 6 } }],
+    npcs: [{ id: 'grill_waiter', name: 'Copper, the Robot Waiter', ...KITCHEN_PASS, look: { robotWaiter: true }, icon: 'dot', talk: 'grill_waiter' }],
+  },
+
   sidebar: {
     id: 'sidebar', name: 'Shannon’s — Local Lounge',
     w: 14, h: 12, walls: 'green', spawn: { x: 7, y: 10 },
@@ -390,11 +438,11 @@ export const ZONES = {
   street: {
     id: 'street',
     name: 'Juris Avenue',
-    w: 56, h: 20,
+    w: 80, h: 20,
     outdoor: true,
     spawn: { x: 4, y: 6 },
     crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }],
-    traffic: [{ y: 8, dir: 1, speed: 3.4, cars: 4 }, { y: 9, dir: -1, speed: 2.9, cars: 4 }],
+    traffic: { road: AVENUE_ROAD, count: 8, speed: 3.4 },
     tile(x, y) {
       if (y <= 4) {                                                   // the Court's plaza; nothing behind the other buildings
         if (x < 16 || x > 26) return 'x';
@@ -402,12 +450,14 @@ export const ZONES = {
         if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
         return 'P';
       }
-      if (y <= 7) return 'p';
-      if (y <= 9) return (x === 21 || x === 22 || x === 50 || x === 51) ? 'c' : 'a';
-      if (y === 10) return 'p';
+      if (AVENUE_ROAD.asphalt.has(y * 80 + x)) {
+        return (x === 21 || x === 22 || x === 50 || x === 51) ? 'c' : 'a';
+      }
+      if (y <= 10 || x <= 1 || x >= 77) return 'p';
       if (inRect(x, y, 7, 12, 11, 13)) return 'o';                   // the pond
       if (inRect(x, y, 45, 15, 50, 18)) return 'o';                  // Holmes Lake
-      if (y === 14 && x >= 2 && x <= 53) return 'd';                 // the main path
+      if (y === 14 && x >= 2 && x <= 76) return 'd';                 // connects the old park to the food beds
+      if (x >= 55 && (y === 18 || x === 76 || x === 55)) return 'd';
       if (y === 17 && x >= 4 && x <= 41) return 'd';                 // the south path
       if (y === 19 && x >= 40 && x <= 52) return 'd';                // lakeside promenade
       if ((x === 21 || x === 22) && y >= 11) return 'd';             // central walk
@@ -439,7 +489,7 @@ export const ZONES = {
         interact: { label: 'Where the Public Line Forms', action: 'court_plaque' } },
       { type: 'bldg_tavern', x: 27, y: 4 },
       { type: 'bldg_glass4', x: 32, y: 4 },
-      { type: 'bldg_brick4', x: 36, y: 4 },
+      { type: 'bldg_steakhouse', x: 36, y: 4 },
       { type: 'bldg_deco4', x: 40, y: 4 },
       { type: 'tree', x: 0, y: 6 },
       { type: 'lamppost', x: 8, y: 7 },
@@ -460,13 +510,28 @@ export const ZONES = {
       { type: 'lamppost', x: 30, y: 13 },
       { type: 'lamppost', x: 13, y: 13 },
       ...[[1, 11], [3, 12], [5, 11], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [6, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
-      // The east end: the data center, the stationer and a glass tower.
+      // Beyond the Data Center, the barber pole marks the last shop. A broad
+      // stretch of sidewalk leads to the District Court just before the bend.
       { type: 'bldg_datacenter', x: 44, y: 4 },
-      { type: 'bldg_stone2', x: 50, y: 4 },
-      { type: 'bldg_glass2', x: 52, y: 4 },
+      { type: 'bldg_barber', x: 50, y: 4 },
+      { type: 'bldg_district_court', x: 64, y: 4 },
+      { type: 'districtboard', x: 66, y: 6, interact: { label: 'View courtroom diagram', action: 'district_diagram' } },
+      { type: 'lamppost', x: 65, y: 5 },
+      { type: 'plaque', x: 56, y: 5, short: 'DISTRICT COURT →', title: 'East to the District Court',
+        text: 'Follow this pavement past the lamps. The framed courtroom diagram is beside the public entrance.',
+        interact: { label: 'Directions to the District Court', action: 'read_plaque' } },
+      { type: 'tree', x: 57, y: 5 }, { type: 'bench', x: 59, y: 5, facing: 'n' }, { type: 'tree', x: 62, y: 5 },
+      { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
       { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 54, y: 5 },
       { type: 'tree', x: 55, y: 6 },
       { type: 'lamppost', x: 52, y: 7 },
+      // Raised food beds along the perimeter path, with space to walk between rows.
+      ...[57, 62, 67, 72].flatMap(x => [12, 16].map(y => {
+        const beans = y === 12;
+        return { type: 'foodbed', x, y, crop: beans ? 'beans' : 'greens', title: beans ? 'Climbing beans' : 'Leafy greens',
+          text: beans ? 'Bean vines climb the trellises toward the dome light. Pods hang above the soil where they can be picked by hand.' : 'Rows of butter lettuce and dark kale grow in raised soil beds along the lake path.',
+          interact: { label: beans ? 'Inspect the bean trellis' : 'Inspect the leafy greens', action: 'read_plaque' } };
+      })),
       // Holmes Lake.
       { type: 'bench', x: 44, y: 13 }, { type: 'bench', x: 47, y: 13 },
       { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
@@ -485,7 +550,10 @@ export const ZONES = {
       { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
       { x: 21, y: 1, label: 'Supreme Court of the United States — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
       { x: 29, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+      { x: 38, y: 5, label: 'Enter the steakhouse', to: 'steakhouse', dest: { x: 6, y: 9 } },
       { x: 46, y: 5, label: 'Juris Data Center', to: 'datacenter', dest: { x: 9, y: 13 } },
+      { x: 51, y: 5, label: 'Enter the barber shop', to: 'barbershop', dest: { x: 4, y: 7 } },
+      { x: 68, y: 5, label: 'Enter District Court', to: 'district_court', dest: { x: 12, y: 20 } },
     ],
     npcs: [],
   },

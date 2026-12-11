@@ -394,7 +394,67 @@ function paintCourt(ctx, ox, oy, { stepsTo = 0.94 } = {}) {
 // ---------------------------------------------------------------------------
 // Shannon’s: an old cast-iron and brick tavern front under a neon sign.
 // ---------------------------------------------------------------------------
+const BARBER = { w: 4, depth: 2, height: 91 };
+function paintBarber(ctx, ox, oy) {
+  const w = BARBER.w, d = BARBER.depth, h = 80, width = w * HW;
+  side(ctx, ox, oy, w - .5, .5, () => {
+    brick(ctx, 0, -h, d * HW, h, '#765644');
+    windows(ctx, 12, -58, 2, 1, 14, 28, 9, 0, { seed: 9, frame: '#524333' });
+  });
+  poly(ctx, [P(ox,oy,-.5,.5,h), P(ox,oy,w-.5,.5,h), P(ox,oy,w-.5,.5-d,h), P(ox,oy,-.5,.5-d,h)], '#554f43');
+  front(ctx, ox, oy, -.5, .5, () => {
+    ctx.fillStyle = '#234740'; ctx.fillRect(0, -h, width, h);
+    ctx.fillStyle = '#c9ae6a'; ctx.fillRect(-2, -h-3, width+4, 4);
+    ctx.strokeStyle = '#c9ae6a'; ctx.strokeRect(4, -76, width-8, 17);
+    ctx.fillStyle = '#f2dba1'; ctx.textAlign = 'center'; ctx.font = 'bold 10px Georgia'; ctx.fillText('JURIS BARBER SHOP', width/2, -64);
+    ctx.fillStyle = vgrad(ctx, -48, -11, [[0,'#eadbb6'],[1,'#9e7656']]);
+    ctx.fillRect(6, -48, 23, 34); ctx.fillRect(66, -48, 54, 34);
+    ctx.fillStyle = '#795443'; ctx.fillRect(33,-51,27,51);
+    ctx.fillStyle = '#b9d0be'; ctx.fillRect(36,-47,21,26);
+    ctx.fillStyle = '#d3b26b'; ctx.fillRect(53,-17,3,5);
+    ctx.fillStyle = '#5d4333'; ctx.font = 'italic bold 8px Georgia'; ctx.fillText('Haircuts', 93,-31);
+    ctx.font = '6px Georgia'; ctx.fillText('100 GOLD',93,-21);
+    for (let x = 3; x < width-3; x += 10) {
+      ctx.fillStyle = x%20 === 3 ? '#ede4cc' : '#8a3935'; ctx.fillRect(x,-56,10,6);
+    }
+    // Slanted enamel stripes clipped to the cylinder, framed by brass caps.
+    ctx.save(); ctx.beginPath(); ctx.rect(22,-45,8,26); ctx.clip();
+    ctx.fillStyle = '#f3eee0'; ctx.fillRect(22,-45,8,26);
+    for (let y=-53; y<-10; y+=12) {
+      ctx.strokeStyle = '#ae4842'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(20,y); ctx.lineTo(33,y-8); ctx.stroke();
+      ctx.strokeStyle = '#345978'; ctx.beginPath(); ctx.moveTo(20,y+5); ctx.lineTo(33,y-3); ctx.stroke();
+    }
+    ctx.restore(); ctx.fillStyle = '#c5a464'; ctx.fillRect(21,-47,10,3); ctx.fillRect(21,-20,10,3);
+  });
+}
+
 const TAVERN = { w: 5, depth: 2, height: 150, wall: 112 };
+const STEAKHOUSE = { w: 4, depth: 2, height: 100 };
+function paintSteakhouse(ctx, ox, oy) {
+  const W = STEAKHOUSE.w * HW, H = 86;
+  side(ctx, ox, oy, 3.5, 0.5, () => brick(ctx, 0, -H, HW * 2, H, '#56372f'));
+  poly(ctx, [P(ox,oy,-.5,.5,H), P(ox,oy,3.5,.5,H), P(ox,oy,3.5,-1.5,H), P(ox,oy,-.5,-1.5,H)], '#402b26');
+  front(ctx, ox, oy, -.5, .5, () => {
+    brick(ctx, 0, -H, W, H, '#864f3e');
+    ctx.fillStyle = '#42251e'; ctx.fillRect(0,-71,W,71);
+    ctx.fillStyle = '#c29351'; ctx.fillRect(-1,-72,W+2,3); ctx.fillRect(0,-50,W,2);
+    ctx.fillStyle = '#d8b974'; ctx.textAlign = 'center'; ctx.font = 'bold 10px Georgia';
+    ctx.fillText('THE COPPER GRILL',W/2,-56);
+    for (const [x,w] of [[6,54],[94,28]]) {
+      ctx.fillStyle = vgrad(ctx,-43,-10,[[0,'#4a4741'],[.55,'#a77748'],[1,'#6a4936']]);
+      ctx.fillRect(x,-43,w,32);
+      ctx.strokeStyle='#b69865'; ctx.strokeRect(x,-43,w,32);
+      ctx.fillStyle='#dfbd7d'; ctx.font='italic 6px Georgia';
+      ctx.fillText(x===6?'Steak House':'Dining',x+w/2,-22);
+      ctx.fillRect(x,-7,w,1);
+    }
+    ctx.fillStyle='#281d18'; ctx.fillRect(65,-46,24,46);
+    ctx.fillStyle='#816951'; ctx.fillRect(68,-42,18,22);
+    ctx.fillStyle='#ddb779'; ctx.fillRect(84,-18,1.8,5);
+    ctx.fillStyle='#692e2e'; ctx.fillRect(0,-48,W,5);
+    ctx.textAlign='start';
+  });
+}
 function paintTavern(ctx, ox, oy) {
   const { w, depth, wall: H } = TAVERN, W = w * HW, D = depth * HW;
   const BRICK = '#5b3a34', IRON = '#1e2b2a';
@@ -649,12 +709,48 @@ const landmark = (spec, key, paint, live) => ({
   },
 });
 
+// A low limestone courthouse with a recessed bronze doorway on its centreline.
+function paintDistrictCourt(ctx, ox, oy) {
+  const width = 9 * HW, height = 102, depth = 2.5 * HW;
+  side(ctx, ox, oy, 8.5, .5, () => {
+    stone(ctx, 0, -height, depth, height, '#807c73');
+    windows(ctx, 11, -72, 3, 2, 11, 17, 9, 15, { seed: 19, frame: '#5c5950', lit: .4 });
+  });
+  front(ctx, ox, oy, -.5, .5, () => {
+    stone(ctx, 0, -height, width, height, '#c2b39a');
+    ctx.fillStyle = '#8c7f6b'; ctx.fillRect(-2, -height, width + 4, 8);
+    ctx.fillStyle = '#dfd1b8'; ctx.fillRect(-5, -height - 3, width + 10, 4);
+    for (const x of [16, 188]) {
+      windows(ctx, x, -65, 3, 1, 20, 36, 7, 0, { seed: 9, arch: true, dark: '#414e51', frame: '#827864', sill: '#e4d5b7' });
+    }
+    const mid = width / 2;
+    ctx.fillStyle = '#534d41'; ctx.fillRect(mid - 29, -63, 58, 63);
+    for (const x of [mid - 23, mid + 1]) {
+      ctx.fillStyle = '#735740'; ctx.fillRect(x, -57, 22, 56);
+      ctx.fillStyle = '#afafa1'; ctx.fillRect(x + 3, -52, 16, 26);
+      ctx.strokeStyle = '#ad8b61'; ctx.strokeRect(x + 3, -22, 16, 16);
+    }
+    for (const x of [mid - 35, mid + 30]) {
+      ctx.fillStyle = '#e0cfac'; ctx.fillRect(x, -69, 5, 68);
+    }
+    ctx.fillStyle = '#263d40'; ctx.fillRect(mid - 68, -92, 136, 20);
+    ctx.strokeStyle = '#c6ab74'; ctx.strokeRect(mid - 66, -90, 132, 16);
+    ctx.font = 'bold 11px Georgia'; ctx.fillStyle = '#f1e3bf'; ctx.textAlign = 'center';
+    ctx.fillText('DISTRICT COURT', mid, -78);
+  });
+  poly(ctx, [P(ox,oy,-.5,.5,height+3), P(ox,oy,8.5,.5,height+3),
+    P(ox,oy,8.5,-2,height+3), P(ox,oy,-.5,-2,height+3)], '#9d998c');
+}
+
 export const BUILDINGS = {
+  bldg_district_court: landmark({ w: 9, depth: 2.5, height: 107 }, 'district_court', paintDistrictCourt),
+  bldg_steakhouse: landmark(STEAKHOUSE, 'steakhouse', paintSteakhouse, null),
   bldg_tower: landmark(TOWER, 'tower', paintTower, liveTower),
   bldg_tudor: landmark(TUDOR, 'tudor', paintTudor, null),
   bldg_court: landmark(COURT, 'court', paintCourt, null),
   bldg_court_plaza: landmark(COURT, 'court_plaza', (ctx, ox, oy) => paintCourt(ctx, ox, oy, { stepsTo: 1.5 }), null),
   bldg_tavern: landmark(TAVERN, 'tavern', paintTavern, liveTavern),
+  bldg_barber: landmark(BARBER, 'barber', paintBarber),
   bldg_datacenter: landmark(DATACENTER, 'datacenter', paintDataCenter, liveDataCenter),
 };
 for (const [type, spec] of Object.entries(NEIGHBOURS)) {
