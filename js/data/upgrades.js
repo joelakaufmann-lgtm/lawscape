@@ -27,7 +27,7 @@ export const APARTMENT_UPGRADES = [
   { id: 'coffee', name: 'Coffee Machine', cost: 500,
     desc: 'Drink a cup to restore 2 Ethics. Clarity in a cup.' },
   { id: 'wardrobe_rack', name: 'Wardrobe Rack', cost: 160,
-    desc: 'Adds a brass rail with displayed suits to your apartment wardrobe and unlocks formal wear (tuxedo, evening gown) for purchase. Robo Tailor offers custom suit colors without this upgrade.' },
+    desc: 'Adds a brass rail with displayed suits to your apartment wardrobe and unlocks formal wear (tuxedo, evening gown) for purchase. Tailor offers custom suit colors without this upgrade.' },
   { id: 'homedesk', name: 'Clock', cost: 260,
     desc: 'Adds a wall clock. Keeping a healthy sleep schedule makes bed rest restore +10 more Ethics.' },
   { id: 'kitchen', name: 'Kitchen Upgrade', cost: 400,

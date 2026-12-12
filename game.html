@@ -19,6 +19,15 @@
   <div id="game">
     <canvas id="world" tabindex="0" aria-label="LawScape game world. Click or tap to walk and interact. Use arrow keys to walk and E to use a nearby door or object."></canvas>
 
+    <div id="arrival" class="hidden">
+      <div role="status">
+        <span>Day one · The Judicial Dome</span>
+        Hardsell &amp; Firestone
+        <span class="sr-only">Your cab drops you at the law office.</span>
+      </div>
+      <button type="button" id="skip-ride" aria-keyshortcuts="Escape">Skip ride</button>
+    </div>
+
     <!-- HUD -->
     <div id="hud" class="hidden" aria-label="Game status and quick actions">
       <div id="hud-stats">

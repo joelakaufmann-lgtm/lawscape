@@ -28,7 +28,7 @@ import { gridToScreen } from './engine/iso.js';
 import { WorldRenderer } from './engine/renderer.js';
 import { findPath, adjacentTile } from './engine/pathfind.js';
 import { Actor } from './entities/actor.js';
-import { createTraffic } from './entities/vehicles.js';
+import { createTraffic, createArrival } from './entities/vehicles.js';
 import { CAFE_MENU, DINING_TABLES, diningStage, diningAction, waiterAt } from './steakhouse.js';
 import { updateHUD, setZoneName, toast, hoverLabel, drawMinimap } from './ui/hud.js';
 import { showDialogue, hideDialogue, dialogueOpen } from './ui/dialogue.js';
@@ -99,6 +99,7 @@ let zone = null;
 let player = null;
 let npcs = [];
 let traffic = null;       // driverless cars, on zones that have a road
+let arrival = null;       // new attorney's ride, before normal input and presence
 let hover = null;         // { tiles, label, run } — current mouse target
 let clickFx = null;       // { x, y, at } — OSRS yellow X on click
 let inGame = false;
@@ -755,7 +756,7 @@ function runAction(action, prop = null) {
       showDialogue({name:'Widget, Inc. · For rent',text:'I can almost see my name on that door. Maybe one day I’ll go in-house and work here.'});
       break;
     case 'tailoring':
-      mountTailor(openPanel('Robo Tailor · Fitting room'), state, async outfit => {
+      mountTailor(openPanel('Tailor · Fitting room'), state, async outfit => {
         try { await dispatch({type:'buy_outfit',outfit}); }
         finally { if (player) player.look=playerLook(); updateHUD(); sendLook(); }
       }, ()=>$('panel-close').click());
@@ -2391,7 +2392,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between packs. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or compare a misdirected memo in two jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Robo Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
@@ -2577,6 +2578,11 @@ $('email').addEventListener('keydown', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (arrival) {
+    if (event.key === 'Escape') finishArrival();
+    else if (event.key.toLowerCase() === 'm') toggleMute();
+    return;
+  }
   if (desk.isOpen()) return;
   const target = event.target;
   const typing = target instanceof HTMLInputElement
@@ -2680,6 +2686,8 @@ function pillRow(el, labels, isSelected, onPick) {
 }
 
 function buildCreator() {
+  // Warm the first shot while the attorney is being dressed.
+  for (const file of ['ground','civic','garden','orchard','orbital','room-office']) texture(file);
   creatorEditor?.destroy();
   function genderControls() {
     pillRow($('c-gender'), GENDERS.map((g) => g.label),
@@ -2739,12 +2747,24 @@ $('btn-start').addEventListener('click', () => {
     .then(() => {
       creatorEditor?.destroy();
       $('creator').classList.add('hidden');
-      if (creatorMode === 'online') enterOnlineWorld();
-      else startGame();
+      if (renderer.reducedMotion?.matches) { finishArrival(); return; }
+      arrival = createArrival(ZONES.street, playerLook());
+      renderer.setZoom(canvas.clientWidth < 600 ? 1 : 1.2);
+      $('arrival').classList.remove('hidden');
+      $('skip-ride').focus({ preventScroll: true });
     })
     .catch((error) => toast(error.message))
     .finally(() => { button.disabled = false; });
 });
+
+$('skip-ride').addEventListener('click', finishArrival);
+function finishArrival() {
+  arrival = null;
+  $('arrival').classList.add('hidden');
+  renderer.setZoom(prefs.zoom);
+  if (creatorMode === 'online') enterOnlineWorld();
+  else startGame();
+}
 
 function startGame() {
   localDinner = null;
@@ -3133,7 +3153,15 @@ function loop(frameNow) {
   const dt = Math.min(0.05, (frameNow - lastT) / 1000);
   lastT = frameNow;
 
-  if (inGame) {
+  if (arrival) {
+    const { passenger, traffic } = arrival;
+    const done = arrival.update(dt);
+    renderer.render(ZONES.street, passenger, [], null, frameNow / 1000, [], traffic.drawables());
+    if (done || renderer.reducedMotion?.matches) {
+      sfx('door');
+      finishArrival();
+    }
+  } else if (inGame) {
     desk.tick();
     player.speed = PLAYER_BASE_SPEED * movementMultiplier(state, now());
     player.update(dt);

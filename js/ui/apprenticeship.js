@@ -223,7 +223,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
   }
 
   function renderWardrobe() {
-    body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Robo Tailor beside the law firm for a new outfit (100 gold).`)
+    body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Tailor beside the law firm for a new outfit (100 gold).`)
       + '<div id="wardrobe-appearance"></div>'
       + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.map((item) => {
         const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);

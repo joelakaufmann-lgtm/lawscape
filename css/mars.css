@@ -35,6 +35,18 @@
 #creator .brand-eyebrow {font:12px var(--mono);letter-spacing:.12em;color:#93482d}
 #creator h2 {font:400 36px var(--serif);letter-spacing:-.04em}
 #creator #btn-start {margin:14px 0 0}
+#arrival {
+  position:absolute;inset:0;display:flex;justify-content:space-between;align-items:flex-end;
+  gap:12px;padding:clamp(16px,4vw,54px);color:#fff6e9;
+  background:linear-gradient(transparent 63%,#070c14eb);
+  font:clamp(23px,4vw,52px)/1.08 var(--serif);
+}
+#arrival span:first-child {
+  display:block;color:var(--sun);text-transform:uppercase;letter-spacing:.12em;
+  margin-bottom:8px;font:clamp(10px,1.2vw,14px)/1.4 var(--mono);
+}
+#skip-ride {background:var(--glass);border:1px solid var(--line);color:#ffdfbc;white-space:nowrap;padding:12px 16px;font:14px var(--font)}
+#skip-ride:is(:hover,:focus-visible) {background:var(--sun);color:#160f0a}
 #hud {font:14px var(--font);align-items:flex-start}
 #hud :is(#hud-stats,#hud-zone,#control-hint,#quest-status,button), #minimap,#dialogue,#toast {
   color:#fff7ec;background:var(--glass);border:1px solid #ffe1be48;

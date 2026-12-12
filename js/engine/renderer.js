@@ -4,6 +4,7 @@
 import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.js';
 import { PAL, shade, litGradient } from './palette.js';
 import { PROPS, shadow } from '../world/props.js';
+import { drawRamp, drawTunnel } from '../world/tunnels.js';
 import { seatFacingAt } from '../world/zones.js';
 import { STREET_ASPECT, marsDome, frameDome, drawMarsSurface, drawDomeBase, drawDomeGlass } from './mars-dome.js';
 import { INTERIORS, paintInterior } from './interiors.js';
@@ -277,6 +278,12 @@ export class WorldRenderer {
       drawables.push({ depth: actorDepth(zone, remote.actor), kind: 'remote', remote });
     }
     drawables.push({ depth: actorDepth(zone, player), kind: 'player' });
+    if (zone.traffic) {
+      // We see into the west opening and over the roof of the east one.
+      const { road } = zone.traffic;
+      drawables.push({ depth: road.westGate + road.mid - 1.25, kind: 'tunnel', west: true },
+        { depth: road.eastGate + road.mid + 2.5, kind: 'tunnel', west: false });
+    }
     for (const extra of extras) drawables.push({ depth: extra.depth, kind: 'extra', extra });
 
     drawables.sort((a, b) => a.depth - b.depth);
@@ -284,7 +291,7 @@ export class WorldRenderer {
     for (const d of drawables) {
       // Keep people and freestanding props upright and at their original
       // proportions. Only the footprint and architecture use the wider lens.
-      const sprite = street && (d.kind==='player' || d.kind==='npc' || d.kind==='remote' ||
+      const sprite = street && (d.kind==='player' || d.kind==='npc' || d.kind==='remote' || d.extra?.sprite ||
         (d.kind==='prop' && !d.def.backdrop));
       if (sprite) { ctx.save(); ctx.scale(1/this.aspect,1); }
       if (d.kind === 'wall') {
@@ -309,8 +316,10 @@ export class WorldRenderer {
         d.npc.actor.backView = facesAway(zone, d.npc.actor);
         d.npc.actor.draw(ctx, s.x, s.y, t, false);
         this.drawIndicator(d.npc.def, s, t);
+      } else if (d.kind === 'tunnel') {
+        drawTunnel(ctx, zone.traffic.road, d.west);
       } else if (d.kind === 'extra') {
-        d.extra.draw(ctx, t);
+        d.extra.draw(ctx, t, this.aspect);
       } else if (d.kind === 'remote') {
         const s = this.spritePoint(d.remote.actor);
         d.remote.actor.backView = facesAway(zone, d.remote.actor);
@@ -520,25 +529,22 @@ export class WorldRenderer {
 
   drawRoad(zone) {
     const { ctx } = this, { road } = zone.traffic;
-    if (!this.roadPath) {
-      this.roadPath = new Path2D();
-      this.roadPath.moveTo(road.points[0].x, road.points[0].y);
-      for (const p of road.points.slice(1)) this.roadPath.lineTo(p.x,p.y);
-      this.roadPath.closePath();
-    }
+    const start = road.westGate + road.ramp, end = road.eastGate - road.ramp;
     ctx.save();
-    ctx.transform(32,16,-32,16,0,0); // draw kerbs and bends in grid space
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#aabecc'; ctx.lineWidth = 1.48; ctx.stroke(this.roadPath);
-    ctx.strokeStyle = '#43505b'; ctx.lineWidth = 1.32; ctx.stroke(this.roadPath);
-    ctx.strokeStyle = '#3a424a'; ctx.lineWidth = 1.13; ctx.stroke(this.roadPath);
+    ctx.transform(32,16,-32,16,0,0);
+    for (const [width, color] of [[2.48,'#aabecc'], [2.32,'#43505b'], [2.13,'#3a424a']]) {
+      ctx.fillStyle = color;
+      ctx.fillRect(start, road.mid-width/2, end-start, width);
+    }
     ctx.fillStyle = '#c8b780';
-    for (let x=road.west+road.flare; x<road.east-road.flare; x+=2) ctx.fillRect(x,8.47,0.70,0.065);
+    for (let x=start+0.5; x<end-0.5; x+=2) ctx.fillRect(x,road.mid-0.03,0.70,0.065);
     ctx.fillStyle = '#e3e1d4';
     for (const {x0,x1,y0,y1} of zone.crossings) {
       for (let x=x0-0.4; x<x1+0.4; x+=0.3) ctx.fillRect(x,y0-0.5,0.14,y1-y0+1);
     }
     ctx.restore();
+    drawRamp(ctx, road, true);
+    drawRamp(ctx, road, false);
   }
 
   // Surface detail in tile space: x runs along +u, y along +v, 32 units per tile.

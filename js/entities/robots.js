@@ -7,6 +7,37 @@ function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ct
 function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
 function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
 
+// A wheeled courier in its van's livery. The parcel rides between the forks.
+export function drawCourier(ctx, x, y, t, color) {
+  ctx.save();
+  ctx.translate(x,y);
+  oval(ctx,0,1,15,4,'#26191166');
+  for (const side of [-1,1]) {
+    rounded(ctx,side*8-3,-10,6,11,2,'#1e2629');
+    rounded(ctx,side*8-2,-7+Math.sin(t*19),4,1,0.5,'#768186');
+  }
+  ctx.translate(0,Math.sin(t*9)*0.5);
+  rounded(ctx,-9,-22,18,19,5,'#273846');
+  rounded(ctx,-10,-24,20,18,5,color);
+  rounded(ctx,-7,-28,14,7,2,'#1b2b34');
+  line(ctx,[[-7,-35],[-9,-44]],'#283849',1.6);
+  oval(ctx,-9,-44,2,2,'#ffca6d');
+  rounded(ctx,-11,-40,23,15,6,'#ece3cd');
+  rounded(ctx,-8,-38,19,10,4,'#13252d');
+  for (const side of [-1,1]) {
+    rounded(ctx,side*4,-35,2.6,4,1.3,'#80fff1');
+    line(ctx,[[side*9,-21],[side*13,-15],[side*9,-11]],'#223641',4);
+    oval(ctx,side*9,-21,3,3,'#f2e5ce');
+  }
+  rounded(ctx,-8,-22,17,12,1,'#ac6c39');
+  polygon(ctx,[[-8,-22],[6,-22],[9,-25],[-5,-25]],'#ffdb91');
+  rounded(ctx,-8,-22,14,12,1,'#e8aa60');
+  rounded(ctx,-2,-22,3,5,0.5,'#fbeac3');
+  rounded(ctx,-7,-14,5,3,0.5,'#fff1d6');
+  rounded(ctx,-10,-11,21,2,1,'#1c3037');
+  ctx.restore();
+}
+
 export function drawRobotButler(ctx,x,y,t,tray='drink') {
   ctx.save(); ctx.translate(x,y);
   oval(ctx,0,2,15,5,'#10191840');

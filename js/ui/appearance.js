@@ -32,7 +32,7 @@ export function mountAppearanceEditor(container, { prefix, mode = 'creator', rea
   if (mode === 'wardrobe') {
     groups.hair = { label: 'Grooming', description: 'Choose your facial hair.', fields: groups.hair.fields.filter((field) => field.key === 'facialHair') };
     delete groups.clothes;
-    footnote = 'Visit Robo Tailor for a new suit and the barber for a new haircut.';
+    footnote = 'Visit Tailor for a new suit and the barber for a new haircut.';
   }
   if (mode === 'tailor') {
     category = 'clothes';

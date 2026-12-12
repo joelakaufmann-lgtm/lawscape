@@ -1063,7 +1063,7 @@ function paintDistrictCourt(ctx, ox, oy) {
     ctx.fillStyle = '#263d40'; ctx.fillRect(mid - 64, -168, 128, 24);
     ctx.strokeStyle = '#c6ab74'; ctx.lineWidth = 1; ctx.strokeRect(mid - 62, -166, 124, 20);
     ctx.font = 'bold 12px Georgia'; ctx.fillStyle = '#f1e3bf'; ctx.textAlign = 'center';
-    ctx.fillText('DISTRICT COURT', mid, -151.5);
+    ctx.fillText('DISTRICT COURT OF MARS', mid, -151.5, 116);
     ctx.fillStyle = '#d8c9ad'; ctx.beginPath(); ctx.moveTo(mid - 56, -height + 2); ctx.lineTo(mid + 56, -height + 2); ctx.lineTo(mid, -height - 30); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#b9aa8f'; ctx.beginPath(); ctx.moveTo(mid - 46, -height - 1); ctx.lineTo(mid + 46, -height - 1); ctx.lineTo(mid, -height - 24); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = '#efe2c6'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(mid - 58, -height + 1); ctx.lineTo(mid, -height - 31); ctx.lineTo(mid + 58, -height + 1); ctx.stroke();

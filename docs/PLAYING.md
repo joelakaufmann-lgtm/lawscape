@@ -11,9 +11,10 @@ the previews leaves your saved attorney alone.
 
 ## Start with one activity
 
-Create a new attorney and enter Hardsell & Firestone. Customize freely, or press
-**Surprise me** for a random look. Change accessories in **Journal → Wardrobe**,
-visit the barber for a haircut and head to **Robo Tailor** for a new suit.
+Create an attorney and customize your look, or press **Surprise me**.
+On your first day, a cab drops you outside Hardsell & Firestone. Choose **Skip ride**
+to go straight to the office. Change accessories in **Journal → Wardrobe**,
+visit the barber for a haircut and head to **Tailor** for a new suit.
 
 - **A quick ethics question:** open **BarMail** at your office computer and
   select a subject line. Read all the facts before choosing
@@ -66,8 +67,11 @@ On the Associates’ Floor, select the large screen on the left wall or choose
 Explore your office, Jim's corner office, Linda's office, the conference room,
 the Associates' Floor, the Supreme Court of Mars, Shannon’s, The Judicial Dome and its park,
 and The Tudor, where your apartment is (lobby, lift, a hallway on each floor).
-Scroll, pinch or press `+` and `-` to zoom; `0` resets it. **Settings** has
-music and sound-effect volume; `M` mutes. Linda keeps a tabletop zen garden.
+Scroll, pinch or press `+` and `-` to zoom. Press `0` to reset the zoom or `M` to mute.
+In **Settings**, adjust **Music** and **Sound effects** separately. In the Data Center,
+you’ll hear only the fans. Use **Sound effects** to adjust their volume.
+
+Linda keeps a tabletop zen garden.
 Drag the rake along the faint lines to comb the sand, or use **Soft brush** to
 erase a patch. Match 90% of a pattern to settle the garden and recover a little
 Ethics when the cooldown allows. Jim keeps a file cabinet for a matter you are screened from. Leave it shut:
@@ -159,7 +163,7 @@ Try `find lq in London` to find a signal.
 
 ### Walk through The Judicial Dome
 
-Visit **Robo Tailor** between the law office and The Tudor. Try on a suit
+Visit **Tailor** between the law office and The Tudor. Try on a suit
 and choose its colors for free. A confirmed fitting costs **100 gold** for the
 whole outfit. Your accessories stay in your wardrobe.
 
@@ -176,15 +180,16 @@ Between the barber and LQ HQ, open the **Shipping Depot** catalog to order
 furniture and upgrades for your apartment or adopt a pet. Deliveries appear
 at home immediately.
 
-Continue east past LQ HQ to the **District Court**. Enter through the rear gallery and follow the aisle toward the bench. The jury
+Continue east past LQ HQ to the **District Court of Mars**. Enter through the rear gallery and follow the aisle toward the bench. The jury
 box is on your left, the witness box on your right, and **Judge GPT** is asleep
 in the high-backed chair. The exit leads back to the east forecourt.
 
-Just past District Court, **Widget, Inc.** occupies a twisting glass tower with
+Just past the District Court of Mars, **Widget, Inc.** occupies a twisting glass tower with
 planted balconies. Read the **For rent** sign in the lobby and explore the empty floor.
 An in-house counsel career, staff and assignments are planned for a later release.
 
-Follow a cab around the turn to see it come back down the other lane. Cross at
+At either end of the avenue, cars descend into underground tunnels to the lunar domes.
+Watch for vans dropping off robots with parcels at the curb. Cross at
 a marked crosswalk to walk around Holmes Lake. Choose **Walk to garden** to
 follow the path east to the redwood, palm, maple and orange trees. Walk
 past the vegetable beds to the koi pond, or take a seat on the garden bench.

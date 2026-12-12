@@ -18,7 +18,8 @@ export class Actor {
     this.path = [];
     this.facing = 1;              // -1 left, 1 right (screen-space flip)
     this.onArrive = null;         // callback when path completes
-    this.activity = null;         // null | 'reviewing' | 'watching'
+    this.activity = null;
+    this.rise = 1;                // 0 to 1 as a passenger stands up behind the cab
     this.backView = false;        // renderer sets it; seated figures then face away from the camera
   }
 
@@ -63,6 +64,7 @@ export class Actor {
   // Original articulated figure shared by portraits, the creator and the world.
   // Adult proportions: a small head, visible neck, tapered torso and long legs.
   draw(ctx, sx, sy, t, isPlayer = false) {
+    if (this.activity === 'riding') return;
     const look = this.look;
     if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
@@ -117,6 +119,10 @@ export class Actor {
     ctx.save();
     ctx.translate(sx, sy);
     ellipse(0, 2, seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
+    if (this.rise < 1) {
+      ctx.beginPath(); ctx.rect(-40,-100,80,100); ctx.clip();
+      ctx.translate(0, 70 * (1-this.rise) ** 2);
+    }
     ctx.scale(this.facing < 0 ? -1 : 1, 1);
     if (seated && (look.previewSeat || this.activity === 'reviewing')) {
       round(-12, -39, 24, 27, 3, '#60452f');

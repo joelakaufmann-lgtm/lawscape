@@ -501,17 +501,17 @@ test('rule modules never read the browser clock or storage at import time', asyn
   }
 });
 
-test('Robo Tailor charges once for a complete fitting, never for previews or invalid choices', () => {
+test('Tailor charges once for a complete fitting, never for previews or invalid choices', () => {
   const p = office(99);
   const outfit = { outfit:'skirt', suitColor:PAL.suits[2], shirtColor:PAL.shirts[1], tieColor:PAL.ties[3] };
   const suit = { type:'buy_outfit', outfit };
-  assert.throws(() => run(p, suit), /Robo Tailor/);
+  assert.throws(() => run(p, suit), /Tailor/);
   run(p, { type:'set_zone', zone:'tailor' });
   const before = structuredClone(p);
   assert.throws(() => run(p, suit), /1 more gold/);
   assert.throws(() => run(p, { ...suit, outfit:{...outfit, suitColor:'anything'} }), /catalog/);
   for (const key of Object.keys(outfit)) {
-    assert.throws(() => run(p, { type:'set_appearance', key, value:outfit[key] }), /Robo Tailor/);
+    assert.throws(() => run(p, { type:'set_appearance', key, value:outfit[key] }), /Tailor/);
   }
   assert.deepEqual(p, before);
   p.gold = 200;

@@ -23,10 +23,10 @@ Check the wall of billable hours on the Associates’ Floor. At **Shannon’s**,
 take a leather sofa or play a free round of darts. Alcohol affects aim for
 40 seconds. Choose **Walk to garden** in The Judicial Dome for the paths
 between the redwood, palm, citrus trees, koi pond and vegetable beds.
-Zoom out to see the spaceport and the neighboring domes. Beyond District Court,
+Zoom out to see the spaceport and the neighboring domes. Beyond the District Court of Mars,
 read the **For rent** sign in **Widget, Inc.** for a hint about a future career.
 
-**Robo Tailor** fits a complete outfit for 100 gold. Visit the **Shipping Depot**
+**Tailor** fits a complete outfit for 100 gold. Visit the **Shipping Depot**
 to furnish your apartment or adopt a pet, then stop at **Mothership Cafe** for
 a free vegan meal. In the conference room, select **Exhibits** to preview a
 case file or review marked documents during a deposition.

@@ -49,14 +49,14 @@ const courtDesk = (x, y, key) => ({ ...courtPlaque(x, y, key, 'clerkcounter'), s
 
 export const ZONES = {
   tailor: {
-    id:'tailor', name:'Robo Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
+    id:'tailor', name:'Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
     tile(){return 'w';},
     props:[
       {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
       {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
     ],
-    npcs:[{id:'tailor',name:'Hem, Robo Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
-    portals:[{x:4,y:8,label:'Leave Robo Tailor',to:'street',dest:{x:9,y:6}}],
+    npcs:[{id:'tailor',name:'Hem, Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
+    portals:[{x:4,y:8,label:'Leave Tailor',to:'street',dest:{x:9,y:6}}],
   },
   depot: {
     id:'depot', name:'Shipping Depot', w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
@@ -118,7 +118,7 @@ export const ZONES = {
         interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso' } },
       { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
       { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
-      { type: 'fridge', x: 1, y: 1, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
+      { type: 'fridge', x: 1, y: 5, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
         interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
     ],
     portals: [
@@ -479,7 +479,7 @@ export const ZONES = {
         if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
         return 'P';
       }
-      if (AVENUE_ROAD.asphalt.has(y * 80 + x)) {
+      if (AVENUE_ROAD.paved(x, y)) {
         return (x === 21 || x === 22 || x === 50 || x === 51) ? 'c' : 'a';
       }
       if (y <= 10 || x <= 1 || x >= 77) return 'p';
@@ -516,7 +516,7 @@ export const ZONES = {
       { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
       { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
       { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
-      { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' }, { type: 'bench', x: 27, y: 4, facing: 'n' },
+      { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' },
       { type: 'bldg_tavern', x: 29, y: 4 },
       { type: 'tree', x: 34, y: 5 }, { type: 'planter', x: 35, y: 5 },
       { type: 'bldg_steakhouse', x: 36, y: 4 },
@@ -533,15 +533,11 @@ export const ZONES = {
       // The park.
       { type: 'fountain', x: 24, y: 11 },
       { type: 'gazebo', x: 32, y: 11 },
-      { type: 'bench', x: 17, y: 13 },
-      { type: 'bench', x: 28, y: 13 },
-      { type: 'bench', x: 37, y: 13 },
       { type: 'lamppost', x: 20, y: 11 },
       { type: 'lamppost', x: 30, y: 13 },
       { type: 'lamppost', x: 13, y: 13 },
-      ...[[1, 11], [3, 12], [5, 11], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [6, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
-      // Beyond the Data Center, the barber pole marks the last shop. A broad
-      // stretch of sidewalk leads to the District Court just before the bend.
+      ...[[1, 11], [3, 12], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [6, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
+      // The eastern shops and the District Court of Mars.
       { type: 'bldg_datacenter', x: 44, y: 4 },
       { type: 'bldg_barber', x: 50, y: 4 },
       { type: 'bldg_depot', x: 53, y: 4 },
@@ -553,7 +549,6 @@ export const ZONES = {
       { type: 'tree', x: 63, y: 6 }, { type: 'tree', x: 62, y: 5 },
       { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
       { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 53, y: 5 },
-      { type: 'tree', x: 55, y: 6 },
       { type: 'lamppost', x: 52, y: 7 },
       // Botanical garden at the east end. The plants are scenery.
       ...[[57,11,0],[62,11,2],[68,14,1],[70,11,4],[74,15,6],[58,15,5],[64,16,3]].map(([x,y,variant])=>({type:'gardenisland',x,y,variant})),
@@ -567,7 +562,6 @@ export const ZONES = {
       { type: 'bench', x: 47, y: 13 },
       { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
       // The south lawn.
-      { type: 'bench', x: 24, y: 15, facing: 'n' },
       ...[[10,18],[30,18],[40,16]].map(([x,y])=>({type:'gardenisland',x,y,variant:6})),
       { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
       ...[[3, 15], [5, 15], [16, 15], [18, 15], [25, 15], [27, 15], [36, 15], [38, 15], [24, 18], [26, 18]].map(([x, y]) => ({ type: 'flowerbed', x, y })),
@@ -576,7 +570,7 @@ export const ZONES = {
     ],
     portals: [
       { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
-      { x: 9, y: 5, label: 'Enter Robo Tailor', to: 'tailor', dest: { x:4,y:7 } },
+      { x: 9, y: 5, label: 'Enter Tailor', to: 'tailor', dest: { x:4,y:7 } },
       { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
       { x: 21, y: 1, label: 'Supreme Court of Mars — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
       { x: 31, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
@@ -586,7 +580,7 @@ export const ZONES = {
       { x: 51, y: 5, label: 'Enter the barber shop', to: 'barbershop', dest: { x: 4, y: 7 } },
       { x: 54, y: 5, label: 'Enter Shipping Depot', to:'depot',dest:{x:4,y:5} },
       { x: 59, y: 5, label: 'LQ HQ — LegalQuants', to: 'lq_hq', dest: { x: 6, y: 9 } },
-      { x: 68, y: 5, label: 'Enter District Court', to: 'district_court', dest: { x: 12, y: 20 } },
+      { x: 68, y: 5, label: 'Enter District Court of Mars', to: 'district_court', dest: { x: 12, y: 20 } },
       { x: 76, y: 5, label: 'Enter Widget, Inc.', to: 'widget', dest: { x: 8, y: 11 } },
     ],
     npcs: [],
@@ -619,7 +613,6 @@ export const ZONES = {
       ...[1, 10].flatMap(x => [2,5].map(y=>({ type:'discovery', x, y,
         interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal', standAt:{x:x+1,y:y+1}} }))),
       { type:'plant',x:1,y:1 }, { type:'plant',x:12,y:1 }, { type:'plant',x:12,y:9 },
-      { type:'coffeemachine',x:1,y:8,owned:()=>true,interact:{label:'Cold brew on tap',action:'flavor_coffee'} },
     ],
     portals: [{ x: 6, y: 10, label: 'Leave LQ HQ — to The Judicial Dome', to: 'street', dest: { x: 59, y: 6 } }],
     npcs: [],

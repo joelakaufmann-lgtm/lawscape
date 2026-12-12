@@ -34,7 +34,7 @@ to go elsewhere. See the [production art notes](planning/mars/art/world-prompts.
 
 - **The Judicial Dome** has a triangular glass dome, a Martian horizon, clickable
   building signs and a view of the launch pad and distant habitats.
-- **Shipping Depot** delivers apartment purchases. **Robo Tailor** fits a new
+- **Shipping Depot** delivers apartment purchases. **Tailor** fits a new
   outfit for 100 gold. **Mothership Cafe** offers three vegan dishes.
 - The **conference room** projects marked exhibits on the wall display.
   In Linda’s office, rake patterns into the sand or brush away a single track.
@@ -51,7 +51,7 @@ to go elsewhere. See the [production art notes](planning/mars/art/world-prompts.
   and vegetable rows. Every interior has custom architectural artwork.
 - The **Associates’ Floor** displays billable hours across the left wall. All nine
   judges at the **Supreme Court of Mars** are asleep while court is in recess.
-- **Widget, Inc.** stands just beyond District Court. Read the **For rent** sign
+- **Widget, Inc.** stands just beyond District Court of Mars. Read the **For rent** sign
   in its lobby. A future in-house counsel path will start here, with
   colleagues, bots and assignments specific to the company. Entering the office
   today keeps your law firm career intact.

@@ -37,7 +37,7 @@
     const { WorldRenderer } = require("js/engine/renderer.js");
     const { findPath, adjacentTile } = require("js/engine/pathfind.js");
     const { Actor } = require("js/entities/actor.js");
-    const { createTraffic } = require("js/entities/vehicles.js");
+    const { createTraffic, createArrival } = require("js/entities/vehicles.js");
     const { CAFE_MENU, DINING_TABLES, diningStage, diningAction, waiterAt } = require("js/steakhouse.js");
     const { updateHUD, setZoneName, toast, hoverLabel, drawMinimap } = require("js/ui/hud.js");
     const { showDialogue, hideDialogue, dialogueOpen } = require("js/ui/dialogue.js");
@@ -88,6 +88,7 @@
     let player = null;
     let npcs = [];
     let traffic = null;       // driverless cars, on zones that have a road
+    let arrival = null;       // new attorney's ride, before normal input and presence
     let hover = null;         // { tiles, label, run } — current mouse target
     let clickFx = null;       // { x, y, at } — OSRS yellow X on click
     let inGame = false;
@@ -744,7 +745,7 @@
           showDialogue({name:'Widget, Inc. · For rent',text:'I can almost see my name on that door. Maybe one day I’ll go in-house and work here.'});
           break;
         case 'tailoring':
-          mountTailor(openPanel('Robo Tailor · Fitting room'), state, async outfit => {
+          mountTailor(openPanel('Tailor · Fitting room'), state, async outfit => {
             try { await dispatch({type:'buy_outfit',outfit}); }
             finally { if (player) player.look=playerLook(); updateHUD(); sendLook(); }
           }, ()=>$('panel-close').click());
@@ -2380,7 +2381,7 @@
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between packs. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or compare a misdirected memo in two jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Robo Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
@@ -2566,6 +2567,11 @@
     });
 
     document.addEventListener('keydown', (event) => {
+      if (arrival) {
+        if (event.key === 'Escape') finishArrival();
+        else if (event.key.toLowerCase() === 'm') toggleMute();
+        return;
+      }
       if (desk.isOpen()) return;
       const target = event.target;
       const typing = target instanceof HTMLInputElement
@@ -2669,6 +2675,8 @@
     }
 
     function buildCreator() {
+      // Warm the first shot while the attorney is being dressed.
+      for (const file of ['ground','civic','garden','orchard','orbital','room-office']) texture(file);
       creatorEditor?.destroy();
       function genderControls() {
         pillRow($('c-gender'), GENDERS.map((g) => g.label),
@@ -2728,12 +2736,24 @@
         .then(() => {
           creatorEditor?.destroy();
           $('creator').classList.add('hidden');
-          if (creatorMode === 'online') enterOnlineWorld();
-          else startGame();
+          if (renderer.reducedMotion?.matches) { finishArrival(); return; }
+          arrival = createArrival(ZONES.street, playerLook());
+          renderer.setZoom(canvas.clientWidth < 600 ? 1 : 1.2);
+          $('arrival').classList.remove('hidden');
+          $('skip-ride').focus({ preventScroll: true });
         })
         .catch((error) => toast(error.message))
         .finally(() => { button.disabled = false; });
     });
+
+    $('skip-ride').addEventListener('click', finishArrival);
+    function finishArrival() {
+      arrival = null;
+      $('arrival').classList.add('hidden');
+      renderer.setZoom(prefs.zoom);
+      if (creatorMode === 'online') enterOnlineWorld();
+      else startGame();
+    }
 
     function startGame() {
       localDinner = null;
@@ -3122,7 +3142,15 @@
       const dt = Math.min(0.05, (frameNow - lastT) / 1000);
       lastT = frameNow;
 
-      if (inGame) {
+      if (arrival) {
+        const { passenger, traffic } = arrival;
+        const done = arrival.update(dt);
+        renderer.render(ZONES.street, passenger, [], null, frameNow / 1000, [], traffic.drawables());
+        if (done || renderer.reducedMotion?.matches) {
+          sfx('door');
+          finishArrival();
+        }
+      } else if (inGame) {
         desk.tick();
         player.speed = PLAYER_BASE_SPEED * movementMultiplier(state, now());
         player.update(dt);
@@ -14894,7 +14922,7 @@
       { id: 'coffee', name: 'Coffee Machine', cost: 500,
         desc: 'Drink a cup to restore 2 Ethics. Clarity in a cup.' },
       { id: 'wardrobe_rack', name: 'Wardrobe Rack', cost: 160,
-        desc: 'Adds a brass rail with displayed suits to your apartment wardrobe and unlocks formal wear (tuxedo, evening gown) for purchase. Robo Tailor offers custom suit colors without this upgrade.' },
+        desc: 'Adds a brass rail with displayed suits to your apartment wardrobe and unlocks formal wear (tuxedo, evening gown) for purchase. Tailor offers custom suit colors without this upgrade.' },
       { id: 'homedesk', name: 'Clock', cost: 260,
         desc: 'Adds a wall clock. Keeping a healthy sleep schedule makes bed rest restore +10 more Ethics.' },
       { id: 'kitchen', name: 'Kitchen Upgrade', cost: 400,
@@ -16259,7 +16287,10 @@
     function levels() {
       if (!ctx) return;
       const t = ctx.currentTime;
-      musicBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.music * 0.5, t, 0.08);
+      // Silence the entire score, including queued notes and the shared delay.
+      // The fans are room sound and remain audible with the Music slider at zero.
+      const ambient = THEMES[wanted].ambient;
+      musicBus.gain.setTargetAtTime(prefs.muted || ambient ? 0 : prefs.music * 0.5, t, ambient ? 0.006 : 0.08);
       sfxBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.sfx * 0.8, t, 0.03);
     }
 
@@ -16295,6 +16326,7 @@
     // Pick the theme for a zone; the change crossfades on the next scheduler tick.
     function setMusicZone(zoneId) {
       wanted = ZONE_THEMES[zoneId] || 'office';
+      levels();
     }
     // Fade the score out (and back in) without forgetting the zone's theme.
     function setMusicPaused(on) { paused = !!on; }
@@ -16392,31 +16424,25 @@
       }
     }
 
-    // The data center's fan hum: filtered noise with a slow beat, plus the 60 Hz
-    // and 120 Hz of the transformers. Everything loops until the track crossfades.
+    // Air moving through the racks, with a low fan resonance. No pitched voices,
+    // rhythmic modulation or reverb send.
     function startAmbient(track) {
-      if (!ambientBuffer) ambientBuffer = whiteNoise(2);
+      if (!ambientBuffer) ambientBuffer = whiteNoise(6);
       const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
-      const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 420; low.Q.value = 0.7;
-      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 120; band.Q.value = 1.2;
-      const nGain = ctx.createGain(); nGain.gain.value = 0.22;
+      const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 520; low.Q.value = 0.7;
+      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 134; band.Q.value = 3;
+      const nGain = ctx.createGain(); nGain.gain.value = 0.28;
       src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(track.gain);
-      const lfo = ctx.createOscillator(), lfoGain = ctx.createGain();
-      lfo.frequency.value = 0.37; lfoGain.gain.value = 0.05; lfo.connect(lfoGain); lfoGain.connect(nGain.gain);
-      const hums = [[60, 0.06], [120, 0.03]].map(([freq, level]) => {
-        const osc = ctx.createOscillator(), g = ctx.createGain();
-        osc.frequency.value = freq; g.gain.value = level; osc.connect(g); g.connect(track.gain); osc.start();
-        return osc;
-      });
-      src.start(); lfo.start();
-      track.sources = [src, lfo, ...hums];
+      src.start();
+      track.sources = [src];
     }
 
     function startTrack(id) {
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.6);
-      gain.connect(musicBus);
+      const ambient = THEMES[id].ambient;
+      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + (ambient ? 0.35 : 1.6));
+      gain.connect(ambient ? sfxBus : musicBus);
       const track = { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, sources: [] };
       if (track.theme.ambient) startAmbient(track);
       return track;
@@ -16452,7 +16478,7 @@
     const lastPlayed = {};
 
     function sfx(name) {
-      if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0) return;
+      if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0 || THEMES[wanted].ambient) return;
       const t = ctx.currentTime;
       if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
       lastPlayed[name] = t;
@@ -17481,7 +17507,7 @@
 
     function setAppearance(player, key, value) {
       if (key === 'hairStyle' || key === 'hair') throw new Error('Visit the barber shop inside The Judicial Dome to change your hair.');
-      if (CLOTHING.includes(key)) throw new Error('Visit Robo Tailor to change your outfit.');
+      if (CLOTHING.includes(key)) throw new Error('Visit Tailor to change your outfit.');
       const keys = Object.keys(normalizeAppearance());
       if (!keys.includes(key)) throw new Error('Unknown appearance option.');
       Object.assign(player, normalizeAppearance({ ...player, [key]: value }));
@@ -17490,7 +17516,7 @@
 
     function buyOutfit(player, draft) {
       activeRun(player);
-      if (player.zone !== 'tailor') throw new Error('Visit Robo Tailor inside The Judicial Dome.');
+      if (player.zone !== 'tailor') throw new Error('Visit Tailor inside The Judicial Dome.');
       const valid = normalizeAppearance(draft || {});
       if (!draft || CLOTHING.some(key => draft[key] !== valid[key])) throw new Error('Choose an outfit from the tailor’s catalog.');
       if (CLOTHING.every(key => player[key] === valid[key])) return { cost: 0 };
@@ -17752,14 +17778,14 @@
 
     const ZONES = {
       tailor: {
-        id:'tailor', name:'Robo Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
+        id:'tailor', name:'Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
         tile(){return 'w';},
         props:[
           {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
           {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
         ],
-        npcs:[{id:'tailor',name:'Hem, Robo Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
-        portals:[{x:4,y:8,label:'Leave Robo Tailor',to:'street',dest:{x:9,y:6}}],
+        npcs:[{id:'tailor',name:'Hem, Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
+        portals:[{x:4,y:8,label:'Leave Tailor',to:'street',dest:{x:9,y:6}}],
       },
       depot: {
         id:'depot', name:'Shipping Depot', w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
@@ -17821,7 +17847,7 @@
             interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso' } },
           { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
           { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
-          { type: 'fridge', x: 1, y: 1, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
+          { type: 'fridge', x: 1, y: 5, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
             interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
         ],
         portals: [
@@ -18182,7 +18208,7 @@
             if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
             return 'P';
           }
-          if (AVENUE_ROAD.asphalt.has(y * 80 + x)) {
+          if (AVENUE_ROAD.paved(x, y)) {
             return (x === 21 || x === 22 || x === 50 || x === 51) ? 'c' : 'a';
           }
           if (y <= 10 || x <= 1 || x >= 77) return 'p';
@@ -18219,7 +18245,7 @@
           { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
           { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
           { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
-          { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' }, { type: 'bench', x: 27, y: 4, facing: 'n' },
+          { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' },
           { type: 'bldg_tavern', x: 29, y: 4 },
           { type: 'tree', x: 34, y: 5 }, { type: 'planter', x: 35, y: 5 },
           { type: 'bldg_steakhouse', x: 36, y: 4 },
@@ -18236,15 +18262,11 @@
           // The park.
           { type: 'fountain', x: 24, y: 11 },
           { type: 'gazebo', x: 32, y: 11 },
-          { type: 'bench', x: 17, y: 13 },
-          { type: 'bench', x: 28, y: 13 },
-          { type: 'bench', x: 37, y: 13 },
           { type: 'lamppost', x: 20, y: 11 },
           { type: 'lamppost', x: 30, y: 13 },
           { type: 'lamppost', x: 13, y: 13 },
-          ...[[1, 11], [3, 12], [5, 11], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [6, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
-          // Beyond the Data Center, the barber pole marks the last shop. A broad
-          // stretch of sidewalk leads to the District Court just before the bend.
+          ...[[1, 11], [3, 12], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [6, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
+          // The eastern shops and the District Court of Mars.
           { type: 'bldg_datacenter', x: 44, y: 4 },
           { type: 'bldg_barber', x: 50, y: 4 },
           { type: 'bldg_depot', x: 53, y: 4 },
@@ -18256,7 +18278,6 @@
           { type: 'tree', x: 63, y: 6 }, { type: 'tree', x: 62, y: 5 },
           { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
           { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 53, y: 5 },
-          { type: 'tree', x: 55, y: 6 },
           { type: 'lamppost', x: 52, y: 7 },
           // Botanical garden at the east end. The plants are scenery.
           ...[[57,11,0],[62,11,2],[68,14,1],[70,11,4],[74,15,6],[58,15,5],[64,16,3]].map(([x,y,variant])=>({type:'gardenisland',x,y,variant})),
@@ -18270,7 +18291,6 @@
           { type: 'bench', x: 47, y: 13 },
           { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
           // The south lawn.
-          { type: 'bench', x: 24, y: 15, facing: 'n' },
           ...[[10,18],[30,18],[40,16]].map(([x,y])=>({type:'gardenisland',x,y,variant:6})),
           { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
           ...[[3, 15], [5, 15], [16, 15], [18, 15], [25, 15], [27, 15], [36, 15], [38, 15], [24, 18], [26, 18]].map(([x, y]) => ({ type: 'flowerbed', x, y })),
@@ -18279,7 +18299,7 @@
         ],
         portals: [
           { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
-          { x: 9, y: 5, label: 'Enter Robo Tailor', to: 'tailor', dest: { x:4,y:7 } },
+          { x: 9, y: 5, label: 'Enter Tailor', to: 'tailor', dest: { x:4,y:7 } },
           { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
           { x: 21, y: 1, label: 'Supreme Court of Mars — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
           { x: 31, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
@@ -18289,7 +18309,7 @@
           { x: 51, y: 5, label: 'Enter the barber shop', to: 'barbershop', dest: { x: 4, y: 7 } },
           { x: 54, y: 5, label: 'Enter Shipping Depot', to:'depot',dest:{x:4,y:5} },
           { x: 59, y: 5, label: 'LQ HQ — LegalQuants', to: 'lq_hq', dest: { x: 6, y: 9 } },
-          { x: 68, y: 5, label: 'Enter District Court', to: 'district_court', dest: { x: 12, y: 20 } },
+          { x: 68, y: 5, label: 'Enter District Court of Mars', to: 'district_court', dest: { x: 12, y: 20 } },
           { x: 76, y: 5, label: 'Enter Widget, Inc.', to: 'widget', dest: { x: 8, y: 11 } },
         ],
         npcs: [],
@@ -18322,7 +18342,6 @@
           ...[1, 10].flatMap(x => [2,5].map(y=>({ type:'discovery', x, y,
             interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal', standAt:{x:x+1,y:y+1}} }))),
           { type:'plant',x:1,y:1 }, { type:'plant',x:12,y:1 }, { type:'plant',x:12,y:9 },
-          { type:'coffeemachine',x:1,y:8,owned:()=>true,interact:{label:'Cold brew on tap',action:'flavor_coffee'} },
         ],
         portals: [{ x: 6, y: 10, label: 'Leave LQ HQ — to The Judicial Dome', to: 'street', dest: { x: 59, y: 6 } }],
         npcs: [],
@@ -18633,7 +18652,7 @@
     ];
 
     const DISTRICT_COURT = {
-      id: 'district_court', name: 'District Court', w: 25, h: 22,
+      id: 'district_court', name: 'District Court of Mars', w: 25, h: 22,
       walls: 'wood', spawn: { x: 12, y: 20 },
       tile(x, y) {
         if (y < 12) return 'w';
@@ -18667,7 +18686,7 @@
         ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
         look: person.robot ? { robotReporter: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
       })),
-      portals: [{ x: 12, y: 21, label: 'Leave District Court — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } }],
+      portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } }],
     };
     Object.assign(exports, { GALLERY_ROWS, DISTRICT_COURT });
   },
@@ -18765,63 +18784,40 @@
     Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES });
   },
   "js/world/avenue-road.js": (exports, require) => {
-    // One centerline drives the pavement, collision tiles, car poses and braking.
-    // The ends flare out before each semicircle so even the parcel van can turn.
-    function makeRoad() {
-      const west = 4, east = 74, flare = 4, radius = 1.55, mid = 8.5;
-      const points = [];
-      function add(x, y) {
-        const last = points.at(-1);
-        const step = last ? Math.hypot(x - last.x, y - last.y) : 0;
-        if (last && step < 1e-6) return;
-        points.push({ x, y, distance: (last?.distance || 0) + step });
-      }
-      function lane(from, to, side) {
-        const steps = Math.ceil(Math.abs(to - from) * 4);
-        for (let i = 0; i <= steps; i++) {
-          const x = from + (to - from) * i / steps;
-          const edge = Math.min(x - west, east - x);
-          const width = 0.5 + (radius - 0.5) * (1 + Math.cos(Math.PI * Math.min(1, edge / flare))) / 2;
-          add(x, mid + side * width);
-        }
-      }
-      function bend(x, startAngle) {
-        for (let i = 0; i <= 24; i++) {
-          const angle = startAngle + Math.PI * i / 24;
-          add(x + radius * Math.cos(angle), mid + radius * Math.sin(angle));
-        }
-      }
-      lane(west, east, -1);
-      bend(east, -Math.PI / 2);
-      lane(east, west, 1);
-      bend(west, Math.PI / 2);
-      const length = points.at(-1).distance;
-      const asphalt = new Set();
-      for (const point of points) {
-        const tx = Math.round(point.x), ty = Math.round(point.y);
-        for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) {
-          if (Math.hypot(x - point.x, y - point.y) < 0.78) asphalt.add(y * 80 + x);
-        }
-      }
-      return { points, length, asphalt, west, east, flare };
-    }
+    // The straight lanes run into covered passages. Keep a single distance for
+    // spacing and braking, including several seconds in transit beyond each portal.
+    const west = 2.25, east = 76.75, mid = 8.5;
+    const lane = east - west, tunnel = 12;
 
-    const AVENUE_ROAD = makeRoad();
+    const AVENUE_ROAD = {
+      west, east, mid, lane, tunnel, length: 2 * (lane + tunnel),
+      westGate: west + 1.25, eastGate: east - 1.25, ramp: 2.5, depth: 32,
+      paved(x, y) {
+        return x >= Math.floor(west) && x <= Math.ceil(east) && Math.abs(y - mid) === 0.5;
+      },
+    };
+
+    // World pixels below the sidewalk. The road surface and both ends of each
+    // vehicle use the same grade, including when only one axle is on the ramp.
+    function roadDrop(road, x) {
+      const clearance = Math.min(x - road.westGate, road.eastGate - x);
+      return road.depth * Math.max(0, Math.min(1, 1 - clearance / road.ramp));
+    }
 
     function roadPose(road, distance) {
-      const points = road.points;
-      let low = 0, high = points.length - 1;
-      while (high - low > 1) {
-        const mid = (low + high) >> 1;
-        if (points[mid].distance <= distance) low = mid;
-        else high = mid;
+      const leg = road.lane + road.tunnel;
+      const direction = distance < leg ? 1 : -1;
+      const along = distance % leg;
+      if (along < road.lane) {
+        const x = direction === 1 ? road.west + along : road.east - along;
+        return { x, y: road.mid - direction * 0.5, dx: direction, dy: 0 };
       }
-      const a = points[low], b = points[high], step = b.distance - a.distance;
-      const part = (distance - a.distance) / step;
-      return { x: a.x + part * (b.x - a.x), y: a.y + part * (b.y - a.y),
-        dx: (b.x - a.x) / step, dy: (b.y - a.y) / step };
+      // Opposite ends of each hidden connection meet the two lanes tangentially.
+      const angle = Math.PI * (along - road.lane) / road.tunnel;
+      const dx = direction * Math.cos(angle), dy = direction * Math.sin(angle);
+      return { x: (direction === 1 ? road.east : road.west) + dy * 0.5, y: road.mid - dx * 0.5, dx, dy };
     }
-    Object.assign(exports, { AVENUE_ROAD, roadPose });
+    Object.assign(exports, { AVENUE_ROAD, roadDrop, roadPose });
   },
   "js/steakhouse.js": (exports, require) => {
     // Both the local room and the online room schedule the same waiter. Each visit
@@ -20272,7 +20268,7 @@
       }
 
       function renderWardrobe() {
-        body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Robo Tailor beside the law firm for a new outfit (100 gold).`)
+        body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Tailor beside the law firm for a new outfit (100 gold).`)
           + '<div id="wardrobe-appearance"></div>'
           + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.map((item) => {
             const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);
@@ -20380,7 +20376,8 @@
         this.path = [];
         this.facing = 1;              // -1 left, 1 right (screen-space flip)
         this.onArrive = null;         // callback when path completes
-        this.activity = null;         // null | 'reviewing' | 'watching'
+        this.activity = null;
+        this.rise = 1;                // 0 to 1 as a passenger stands up behind the cab
         this.backView = false;        // renderer sets it; seated figures then face away from the camera
       }
 
@@ -20425,6 +20422,7 @@
       // Original articulated figure shared by portraits, the creator and the world.
       // Adult proportions: a small head, visible neck, tapered torso and long legs.
       draw(ctx, sx, sy, t, isPlayer = false) {
+        if (this.activity === 'riding') return;
         const look = this.look;
         if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
         if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
@@ -20479,6 +20477,10 @@
         ctx.save();
         ctx.translate(sx, sy);
         ellipse(0, 2, seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
+        if (this.rise < 1) {
+          ctx.beginPath(); ctx.rect(-40,-100,80,100); ctx.clip();
+          ctx.translate(0, 70 * (1-this.rise) ** 2);
+        }
         ctx.scale(this.facing < 0 ? -1 : 1, 1);
         if (seated && (look.previewSeat || this.activity === 'reviewing')) {
           round(-12, -39, 24, 27, 3, '#60452f');
@@ -20850,6 +20852,37 @@
     function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
     function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
 
+    // A wheeled courier in its van's livery. The parcel rides between the forks.
+    function drawCourier(ctx, x, y, t, color) {
+      ctx.save();
+      ctx.translate(x,y);
+      oval(ctx,0,1,15,4,'#26191166');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*8-3,-10,6,11,2,'#1e2629');
+        rounded(ctx,side*8-2,-7+Math.sin(t*19),4,1,0.5,'#768186');
+      }
+      ctx.translate(0,Math.sin(t*9)*0.5);
+      rounded(ctx,-9,-22,18,19,5,'#273846');
+      rounded(ctx,-10,-24,20,18,5,color);
+      rounded(ctx,-7,-28,14,7,2,'#1b2b34');
+      line(ctx,[[-7,-35],[-9,-44]],'#283849',1.6);
+      oval(ctx,-9,-44,2,2,'#ffca6d');
+      rounded(ctx,-11,-40,23,15,6,'#ece3cd');
+      rounded(ctx,-8,-38,19,10,4,'#13252d');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4,-35,2.6,4,1.3,'#80fff1');
+        line(ctx,[[side*9,-21],[side*13,-15],[side*9,-11]],'#223641',4);
+        oval(ctx,side*9,-21,3,3,'#f2e5ce');
+      }
+      rounded(ctx,-8,-22,17,12,1,'#ac6c39');
+      polygon(ctx,[[-8,-22],[6,-22],[9,-25],[-5,-25]],'#ffdb91');
+      rounded(ctx,-8,-22,14,12,1,'#e8aa60');
+      rounded(ctx,-2,-22,3,5,0.5,'#fbeac3');
+      rounded(ctx,-7,-14,5,3,0.5,'#fff1d6');
+      rounded(ctx,-10,-11,21,2,1,'#1c3037');
+      ctx.restore();
+    }
+
     function drawRobotButler(ctx,x,y,t,tray='drink') {
       ctx.save(); ctx.translate(x,y);
       oval(ctx,0,2,15,5,'#10191840');
@@ -21126,7 +21159,7 @@
       }
       ctx.restore();
     }
-    Object.assign(exports, { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawJudgeChair, drawSleepingJudge, drawPet });
+    Object.assign(exports, { drawCourier, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawJudgeChair, drawSleepingJudge, drawPet });
   },
   "js/ui/appearance.js": (exports, require) => {
     const { PAL } = require("js/engine/palette.js");
@@ -21163,7 +21196,7 @@
       if (mode === 'wardrobe') {
         groups.hair = { label: 'Grooming', description: 'Choose your facial hair.', fields: groups.hair.fields.filter((field) => field.key === 'facialHair') };
         delete groups.clothes;
-        footnote = 'Visit Robo Tailor for a new suit and the barber for a new haircut.';
+        footnote = 'Visit Tailor for a new suit and the barber for a new haircut.';
       }
       if (mode === 'tailor') {
         category = 'clothes';
@@ -21321,14 +21354,14 @@
       associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
       great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
       courtroom:       ['courts', 'Supreme Court of Mars', 'Nine sleeping judges', 'justice0', 'justice1', 275],
-      district_court:  ['courts', 'District Court', 'Trial courtroom', 'justice2', 'justice2', 240],
+      district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
       lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
       hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
       apartment:       ['tudor', 'Apartment', 'Rest & wardrobe', 'tudor2', 'tudor1', 170],
       sidebar:         ['leisure', 'Shannon’s', 'Darts, drinks & arcade', 'social1', 'tudor1', 195],
       steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
       depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'justice3', 'firm3', 162, 'room-depot'],
-      tailor:          ['leisure', 'Robo Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
+      tailor:          ['leisure', 'Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
       barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162],
     };
 
@@ -31058,7 +31091,7 @@
         ctx.fillStyle = '#263d40'; ctx.fillRect(mid - 64, -168, 128, 24);
         ctx.strokeStyle = '#c6ab74'; ctx.lineWidth = 1; ctx.strokeRect(mid - 62, -166, 124, 20);
         ctx.font = 'bold 12px Georgia'; ctx.fillStyle = '#f1e3bf'; ctx.textAlign = 'center';
-        ctx.fillText('DISTRICT COURT', mid, -151.5);
+        ctx.fillText('DISTRICT COURT OF MARS', mid, -151.5, 116);
         ctx.fillStyle = '#d8c9ad'; ctx.beginPath(); ctx.moveTo(mid - 56, -height + 2); ctx.lineTo(mid + 56, -height + 2); ctx.lineTo(mid, -height - 30); ctx.closePath(); ctx.fill();
         ctx.fillStyle = '#b9aa8f'; ctx.beginPath(); ctx.moveTo(mid - 46, -height - 1); ctx.lineTo(mid + 46, -height - 1); ctx.lineTo(mid, -height - 24); ctx.closePath(); ctx.fill();
         ctx.strokeStyle = '#efe2c6'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(mid - 58, -height + 1); ctx.lineTo(mid, -height - 31); ctx.lineTo(mid + 58, -height + 1); ctx.stroke();
@@ -31375,6 +31408,7 @@
     const { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } = require("js/engine/iso.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { PROPS, shadow } = require("js/world/props.js");
+    const { drawRamp, drawTunnel } = require("js/world/tunnels.js");
     const { seatFacingAt } = require("js/world/zones.js");
     const { STREET_ASPECT, marsDome, frameDome, drawMarsSurface, drawDomeBase, drawDomeGlass } = require("js/engine/mars-dome.js");
     const { INTERIORS, paintInterior } = require("js/engine/interiors.js");
@@ -31648,6 +31682,12 @@
           drawables.push({ depth: actorDepth(zone, remote.actor), kind: 'remote', remote });
         }
         drawables.push({ depth: actorDepth(zone, player), kind: 'player' });
+        if (zone.traffic) {
+          // We see into the west opening and over the roof of the east one.
+          const { road } = zone.traffic;
+          drawables.push({ depth: road.westGate + road.mid - 1.25, kind: 'tunnel', west: true },
+            { depth: road.eastGate + road.mid + 2.5, kind: 'tunnel', west: false });
+        }
         for (const extra of extras) drawables.push({ depth: extra.depth, kind: 'extra', extra });
 
         drawables.sort((a, b) => a.depth - b.depth);
@@ -31655,7 +31695,7 @@
         for (const d of drawables) {
           // Keep people and freestanding props upright and at their original
           // proportions. Only the footprint and architecture use the wider lens.
-          const sprite = street && (d.kind==='player' || d.kind==='npc' || d.kind==='remote' ||
+          const sprite = street && (d.kind==='player' || d.kind==='npc' || d.kind==='remote' || d.extra?.sprite ||
             (d.kind==='prop' && !d.def.backdrop));
           if (sprite) { ctx.save(); ctx.scale(1/this.aspect,1); }
           if (d.kind === 'wall') {
@@ -31680,8 +31720,10 @@
             d.npc.actor.backView = facesAway(zone, d.npc.actor);
             d.npc.actor.draw(ctx, s.x, s.y, t, false);
             this.drawIndicator(d.npc.def, s, t);
+          } else if (d.kind === 'tunnel') {
+            drawTunnel(ctx, zone.traffic.road, d.west);
           } else if (d.kind === 'extra') {
-            d.extra.draw(ctx, t);
+            d.extra.draw(ctx, t, this.aspect);
           } else if (d.kind === 'remote') {
             const s = this.spritePoint(d.remote.actor);
             d.remote.actor.backView = facesAway(zone, d.remote.actor);
@@ -31891,25 +31933,22 @@
 
       drawRoad(zone) {
         const { ctx } = this, { road } = zone.traffic;
-        if (!this.roadPath) {
-          this.roadPath = new Path2D();
-          this.roadPath.moveTo(road.points[0].x, road.points[0].y);
-          for (const p of road.points.slice(1)) this.roadPath.lineTo(p.x,p.y);
-          this.roadPath.closePath();
-        }
+        const start = road.westGate + road.ramp, end = road.eastGate - road.ramp;
         ctx.save();
-        ctx.transform(32,16,-32,16,0,0); // draw kerbs and bends in grid space
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = '#aabecc'; ctx.lineWidth = 1.48; ctx.stroke(this.roadPath);
-        ctx.strokeStyle = '#43505b'; ctx.lineWidth = 1.32; ctx.stroke(this.roadPath);
-        ctx.strokeStyle = '#3a424a'; ctx.lineWidth = 1.13; ctx.stroke(this.roadPath);
+        ctx.transform(32,16,-32,16,0,0);
+        for (const [width, color] of [[2.48,'#aabecc'], [2.32,'#43505b'], [2.13,'#3a424a']]) {
+          ctx.fillStyle = color;
+          ctx.fillRect(start, road.mid-width/2, end-start, width);
+        }
         ctx.fillStyle = '#c8b780';
-        for (let x=road.west+road.flare; x<road.east-road.flare; x+=2) ctx.fillRect(x,8.47,0.70,0.065);
+        for (let x=start+0.5; x<end-0.5; x+=2) ctx.fillRect(x,road.mid-0.03,0.70,0.065);
         ctx.fillStyle = '#e3e1d4';
         for (const {x0,x1,y0,y1} of zone.crossings) {
           for (let x=x0-0.4; x<x1+0.4; x+=0.3) ctx.fillRect(x,y0-0.5,0.14,y1-y0+1);
         }
         ctx.restore();
+        drawRamp(ctx, road, true);
+        drawRamp(ctx, road, false);
       }
 
       // Surface detail in tile space: x runs along +u, y along +v, 32 units per tile.
@@ -32111,6 +32150,139 @@
       }
     }
     Object.assign(exports, { actorDepth, WorldRenderer });
+  },
+  "js/world/tunnels.js": (exports, require) => {
+    const { gridToScreen } = require("js/engine/iso.js");
+
+    // In the plane of a portal, one pixel along the road moves a point one
+    // pixel right and one down. Vertical distances are still world pixels.
+    function portalPlane(ctx, road, west) {
+      const gate = gridToScreen(west ? road.westGate : road.eastGate, road.mid);
+      ctx.save();
+      ctx.transform(1, -0.5, 0, 1, gate.x, gate.y);
+    }
+
+    function panel(ctx, points, color) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (const [x,y] of points) ctx.lineTo(x,y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Mask the moving vehicle against the near retaining wall. At the west end
+    // the roof and jamb also frame the car before it has cleared the opening.
+    function clipToRamp(ctx, road, west) {
+      const gate = gridToScreen(west ? road.westGate : road.eastGate, road.mid);
+      const top = road.depth - 44;
+      const outline = west
+        ? [[-33,0],[-33,top+10],[-23,top],[23,top],[33,top+10],[220,top+10],[220,253]]
+        : [[-220,-187],[-220,-280],[120,-280],[120,153]];
+      ctx.beginPath();
+      for (const [x,y] of outline) ctx.lineTo(gate.x+x, gate.y+y-x/2);
+      ctx.clip();
+    }
+
+    // An open cut with a retaining wall and inset amber lamps at street level.
+    function drawRamp(ctx, road, west) {
+      portalPlane(ctx, road, west);
+      const run = (west ? 1 : -1) * road.ramp * 32;
+      const point = (u, v, drop = 0) => [u+v, u+drop];
+      const shade = ctx.createLinearGradient(0, road.depth, 0, run);
+      shade.addColorStop(0, '#07101b'); shade.addColorStop(0.5, '#232f3b'); shade.addColorStop(1, '#3a424a');
+      ctx.save();
+      // Clip the road below the lip of the near wall.
+      ctx.beginPath();
+      ctx.moveTo(-200,-250); ctx.lineTo(200,-250); ctx.lineTo(200,234); ctx.lineTo(-200,-166);
+      ctx.clip();
+      panel(ctx,[point(0,34), point(run,34), point(0,34,road.depth)],'#141e27');
+      for (const fraction of [0.05, 0.28, 0.51, 0.74]) {
+        const u = run*fraction;
+        const h = road.depth*(1-fraction);
+        panel(ctx,[point(u,34),point(u+2,34),point(u+2,34,h),point(u,34,h)],'#52646b');
+      }
+      panel(ctx,[point(0,-34,road.depth),point(0,34,road.depth),point(run,34),point(run,-34)],shade);
+      for (let i=0; i<5; i++) {
+        const u = run*i/5, v = run*(i+0.6)/5;
+        const stripe = (x, side) => point(x, side, road.depth*(1-x/run));
+        panel(ctx,[stripe(u,-1),stripe(v,-1),stripe(v,1),stripe(u,1)],'#dfbc73');
+      }
+      ctx.restore();
+      for (const side of [-1,1]) {
+        const v = side*35;
+        panel(ctx,[point(0,v-3),point(run,v-3),point(run,v+3),point(0,v+3)],'#29333b');
+        ctx.save();
+        ctx.shadowColor = '#ffb765'; ctx.shadowBlur = 4;
+        for (let i=0; i<8; i++) {
+          const u = i*run/8, end = u+run/11;
+          panel(ctx,[point(u,v-1),point(end,v-1),point(end,v+1),point(u,v+1)],i%2 ? '#ffd688' : '#bb8353');
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function drawTunnel(ctx, road, west) {
+      portalPlane(ctx, road, west);
+      function arch(r, height, bevel, color) {
+        panel(ctx,[[-r,0],[-r,bevel-height],[bevel-r,-height],[r-bevel,-height],[r,bevel-height],[r,0]],color);
+      }
+      // A ribbed pressure hood tapers to ground level behind the portal.
+      const start = west ? -64 : 0;
+      panel(ctx,[[start-46,start],[start+43,start],[start+117,start+69],[start+16,start+69]],'#21161166');
+      const metal = ctx.createLinearGradient(-32,0,32,-25);
+      metal.addColorStop(0,'#686d71'); metal.addColorStop(0.55,'#d2c7b5'); metal.addColorStop(1,'#99938b');
+      let last;
+      for (const u of [0, 3, 16, 19, 32, 35, 48, 51, 64]) {
+        const d = start + u;
+        const rib = u%16 === 3;
+        const h = 66 - road.depth - 23*(d/64)**2 + (rib ? 1 : 0);
+        const r = rib ? 44 : 42;
+        const edge = [[d-r,d], [d-r,d-h+9], [d-r+12,d-h], [d+r-12,d-h], [d+r,d-h+9], [d+r,d]];
+        if (last) {
+          const colors = rib ? ['#be8050','#eeb276','#ffe0a0','#c48850'] : ['#404953','#787a75',metal,'#6c685e'];
+          for (let i=0; i<4; i++) panel(ctx,[last[i],edge[i],edge[i+1],last[i+1]],colors[i]);
+        }
+        last = edge;
+      }
+      // Recessed louvers on the roof follow the slope of the cover.
+      for (const u of [6,22,38,54]) {
+        const d = start + u;
+        const y = d - (66 - road.depth) + 23*(d/64)**2;
+        for (let i=0; i<3; i++) {
+          ctx.fillStyle = '#373d41';
+          ctx.fillRect(d-15+i*2.5,y+i*2.5,30,1.3);
+        }
+      }
+      if (west) {
+        // Only the portion above the retaining wall is visible from this side.
+        ctx.beginPath(); ctx.moveTo(-48,-80); ctx.lineTo(48,-80); ctx.lineTo(48,82); ctx.lineTo(-48,-14); ctx.clip();
+        ctx.translate(0,road.depth);
+        arch(42,66,10,'#222b33'); arch(40,64,10,'#dcc3a0');
+        arch(38,62,10,'#82654c'); arch(36,60,10,'#29343f');
+        ctx.shadowColor = '#53fcff'; ctx.shadowBlur = 5;
+        arch(34,46,10,'#8be7e3');
+        ctx.shadowBlur = 0;
+        arch(33,44,10,'#0c141d');
+        ctx.save();
+        ctx.clip();
+        for (const light of ['#5f96a0','#375867','#203542','#101f2b']) {
+          ctx.translate(-6,-6);
+          arch(32,44,9,light); arch(31,43,9,'#0a1018');
+        }
+        ctx.restore();
+        ctx.translate(0,-53);
+      } else {
+        ctx.save(); ctx.translate(64,64); arch(42,11,9,'#25303b'); ctx.restore();
+        // From the east end of the avenue we see across the hood.
+        ctx.transform(1,1,0,1,-10,17);
+      }
+      ctx.fillStyle = '#111d25'; ctx.fillRect(-29,-5,58,10);
+      ctx.fillStyle = '#ffda96'; ctx.font = 'bold 7px Verdana'; ctx.textAlign = 'center';
+      ctx.fillText('LUNAR DOMES',0,2.5,54);
+      ctx.restore();
+    }
+    Object.assign(exports, { clipToRamp, drawRamp, drawTunnel });
   },
   "js/engine/mars-dome.js": (exports, require) => {
     // Project an ellipsoidal glass roof over the entire street footprint. Paths are
@@ -32484,35 +32656,60 @@
     Object.assign(exports, { findPath, adjacentTile });
   },
   "js/entities/vehicles.js": (exports, require) => {
-    // Driverless pods, cabs and parcel vans follow one closed route in tile space.
+    // Driverless traffic shares one route, including the underground connections.
     const { gridToScreen } = require("js/engine/iso.js");
     const { shade } = require("js/engine/palette.js");
-    const { roadPose } = require("js/world/avenue-road.js");
+    const { roadPose, roadDrop } = require("js/world/avenue-road.js");
+    const { clipToRamp } = require("js/world/tunnels.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { drawCourier } = require("js/entities/robots.js");
 
-    const MODELS = [
+    const CAB = { kind: 'cab', color: '#e4ad39', length: 1.9 };
+    const FLEET = [
+      CAB,
       { kind: 'pod', color: '#c9d9df', length: 1.7 },
-      { kind: 'cab', color: '#e4ad39', length: 1.9 },
+      { kind: 'van', color: '#bf5641', length: 2.3, route: ['office', 'steakhouse', 'depot'] },
       { kind: 'pod', color: '#515e78', length: 1.7 },
-      { kind: 'van', color: '#bf5641', length: 2.3 },
+      CAB,
       { kind: 'pod', color: '#517861', length: 1.7 },
-      { kind: 'cab', color: '#e4ad39', length: 1.9 },
+      { kind: 'van', color: '#397b85', length: 2.3, route: ['lobby', 'law_library', 'district_court'] },
+      { kind: 'pod', color: '#dcd2b7', length: 1.7 },
     ];
+    const DWELL = 1.5;
 
-    function createTraffic(zone, clock = 0) {
+    // Only the building-side lane unloads. Leave the ramp clear at the first stop.
+    function curbStop(zone, id) {
+      const { road } = zone.traffic;
+      const door = zone.portals.find(p => p.to === id);
+      const x = Math.max(road.westGate + road.ramp + 1, door.x + 0.6);
+      return { door, distance: x - road.west, exit: { x: x - 0.6, y: road.mid - 0.9 } };
+    }
+
+    function createTraffic(zone, clock = 0, { firstDay = false } = {}) {
       if (!zone?.traffic) return null;
-      const { road, speed, count } = zone.traffic;
-      const cars = Array.from({ length: count }, (_, i) => {
-        const distance = (clock / 1000 * speed + i * road.length / count) % road.length;
-        return { model: MODELS[i % MODELS.length], distance, v: speed, spin: i, ...roadPose(road, distance) };
-      });
-      const stopLines = zone.crossings.map(crossing => {
-        const lines = road.points.filter(p =>
-          (p.y === crossing.y0 && p.x === crossing.x0 - 0.75) ||
-          (p.y === crossing.y1 && p.x === crossing.x1 + 0.75));
-        return { crossing, distances: lines.map(p => p.distance) };
-      });
+      const { road, count } = zone.traffic;
+      const speed = firstDay ? 2.6 : zone.traffic.speed;
       const forward = (from, to) => (to - from + road.length) % road.length;
+      const deliveries = [];
+      const cars = Array.from({ length: firstDay ? 1 : count }, (_, i) => {
+        const model = FLEET[i % FLEET.length];
+        const distance = (clock / 1000 * speed + i * road.length / count) % road.length;
+        const route = (firstDay ? ['office'] : model.route || []).map(id => curbStop(zone, id));
+        const next = route.findIndex(stop => stop.distance > distance + 1);
+        return { model, distance, v: speed, spin: i, route, next: Math.max(0, next),
+          dwell: 0, ...roadPose(road, distance) };
+      });
+      const stopLines = zone.crossings.map(crossing => ({
+        crossing, distances: [crossing.x0 - 0.75 - road.west,
+          road.lane + road.tunnel + road.east - (crossing.x1 + 0.75)],
+      }));
+
       function update(dt, someoneAt) {
+        for (let i = deliveries.length - 1; i >= 0; i--) {
+          const bot = deliveries[i];
+          bot.update(dt);
+          if (bot.done) deliveries.splice(i, 1);
+        }
         const stops = [];
         for (const { crossing, distances } of stopLines) {
           let busy = false;
@@ -32524,6 +32721,11 @@
         // Take a snapshot so braking and spacing are independent of update order.
         const positions = cars.map(car => car.distance);
         for (const [i, car] of cars.entries()) {
+          car.spin += dt * 5;
+          if (car.dwell > 0) {
+            car.dwell = Math.max(0, car.dwell - dt);
+            continue;
+          }
           const half = car.model.length / 2;
           let free = road.length;
           for (const stop of stops) {
@@ -32533,31 +32735,108 @@
           for (const [j, position] of positions.entries()) {
             if (j !== i) free = Math.min(free, Math.max(0, forward(car.distance, position) - half - cars[j].model.length / 2 - 1.0));
           }
-          const target = Math.min(speed, free * 1.8);
+          const stop = car.route[car.next];
+          const toCurb = stop ? forward(car.distance, stop.distance) : Infinity;
+          // Brake at three tiles per second squared for a planned stop.
+          const target = Math.min(speed, free * 1.8, Math.sqrt(6 * toCurb));
           car.v += Math.max(-10 * dt, Math.min(4 * dt, target - car.v));
-          if (car.v < 0.02) car.v = 0;
-          car.distance = (car.distance + Math.min(free, car.v * dt)) % road.length;
+          if (car.v < 0.02 && free < 0.02) car.v = 0;
+          const travel = Math.min(free, car.v * dt);
+          if (toCurb <= travel + 1e-6) {
+            car.distance = stop.distance;
+            car.v = 0;
+            car.dwell = DWELL;
+            car.next = firstDay ? car.route.length : (car.next + 1) % car.route.length;
+            if (car.model.kind === 'van') deliveries.push(courier(stop, car.model.color));
+          } else {
+            car.distance = (car.distance + travel) % road.length;
+          }
           Object.assign(car, roadPose(road, car.distance));
-          car.spin += dt * 5;
         }
       }
+
       function drawables() {
-        return cars.map(car => ({
-          depth: car.x + car.y + 0.6,
-          draw: (ctx, t) => drawCar(ctx, car, t),
-        }));
+        const visible = [];
+        for (const car of cars) {
+          const half = car.model.length / 2;
+          if (car.x + half <= road.westGate || car.x - half >= road.eastGate) continue;
+          visible.push({ depth: car.x + car.y + 0.6, draw: (ctx, t) => drawCar(ctx, car, t, road) });
+        }
+        return visible.concat(deliveries);
       }
-      return { cars, update, drawables };
+      return { cars, deliveries, update, drawables };
     }
 
-    // Project every corner after rotating the footprint in grid space. Height stays
-    // vertical as the grille, glass, rear lights and wheels travel around a bend.
-    function drawCar(ctx, car, t) {
+    // Stay on the clear strip of sidewalk between the curb and the doors.
+    function walkFromCurb(actor, { exit, door }) {
+      actor.x = exit.x;
+      actor.y = exit.y;
+      actor.setPath([{ x: exit.x, y: 6 }, { x: door.x, y: 6 }, door]);
+    }
+
+    // This opening shot uses a separate actor. A reload or a reconnect can only
+    // restore the attorney inside the office, never in a traffic lane.
+    function createArrival(zone, look) {
+      const traffic = createTraffic(zone, 0, { firstDay: true });
+      const cab = traffic.cars[0];
+      const passenger = new Actor(cab.x, cab.y, look, { speed: 2.7 });
+      passenger.activity = 'riding';
+      let atDoor = 0;
+      function update(dt) {
+        traffic.update(dt);
+        if (passenger.activity === 'riding') {
+          passenger.x = cab.x;
+          passenger.y = cab.y;
+          if (cab.dwell && DWELL - cab.dwell >= 0.15) {
+            passenger.activity = null;
+            passenger.rise = 0;
+            walkFromCurb(passenger, cab.route[0]);
+          }
+        } else if (passenger.rise < 1) {
+          passenger.rise = Math.min(1, passenger.rise + dt * 4);
+        } else {
+          passenger.update(dt);
+          if (!passenger.walking) atDoor += dt;
+        }
+        return atDoor >= 0.35;
+      }
+      return { passenger, traffic, update };
+    }
+
+    // These are passing visitors, never solid furniture or persistent NPCs.
+    function courier(stop, color) {
+      const bot = new Actor(stop.exit.x, stop.exit.y, {}, { speed: 1.35 });
+      walkFromCurb(bot, stop);
+      return {
+        bot, age: 0, sprite: true,
+        get depth() { return bot.x + bot.y; },
+        get done() { return !bot.walking; },
+        update(dt) {
+          this.age += dt;
+          if (this.age >= 0.22) bot.update(dt);
+        },
+        draw(ctx, t, aspect) {
+          const p = gridToScreen(bot.x, bot.y);
+          ctx.globalAlpha = Math.min(1, this.age * 4, (bot.y - stop.door.y) * 2.5);
+          drawCourier(ctx, p.x * aspect, p.y, t, color);
+        },
+      };
+    }
+
+    // Project the body between the two axle heights as it crosses a ramp.
+    function drawCar(ctx, car, t, road) {
       const { x, y, dx, dy, model } = car, half = model.length / 2;
       const lift = 5 + Math.sin(t * 3 + car.spin) * 0.6;
+      const rear = roadDrop(road, x - half * dx), front = roadDrop(road, x + half * dx);
+      ctx.save();
+      if (rear || front) {
+        clipToRamp(ctx, road, x < road.westGate + road.ramp + half);
+        const daylight = Math.min(x - road.westGate, road.eastGate - x);
+        ctx.globalAlpha = Math.min(1, (daylight + half) / (half + 0.25));
+      }
       const at = (u, v, z) => {
         const p = gridToScreen(x + u * dx - v * dy, y + u * dy + v * dx);
-        return [p.x, p.y - z];
+        return [p.x, p.y - z + rear + (front - rear) * (u + half) / model.length];
       };
       function polygon(points, color) {
         ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(...points[0]);
@@ -32577,21 +32856,39 @@
       }
       const foot = [[-half,-0.35],[half,-0.35],[half,0.35],[-half,0.35]];
       polygon(foot.map(([u,v]) => at(u,v,0)), 'rgba(19,26,36,0.45)');
-      slab(-half, half, 0.33, lift, lift+10, model.color);
+      const hatch = Math.min(1, (DWELL-car.dwell)*4, car.dwell*4);
+      // The curbside door lifts behind the roof before the passenger steps out.
+      if (hatch) {
+        const a = -half+0.08, b = a+0.68, top = lift + 22 + 14*hatch;
+        polygon([at(a,-0.3,lift+9),at(b,-0.3,lift+9),at(b,-0.38,top),at(a,-0.38,top)],model.color);
+        polygon([at(a+0.06,-0.37,top-10),at(b-0.06,-0.37,top-10),at(b-0.06,-0.37,top-2),at(a+0.06,-0.37,top-2)],'#294654');
+      }
+      slab(-half, half, 0.33, lift, lift+12, model.color);
       const side = dx - dy >= 0 ? 0.334 : -0.334;
       function panel(from, to, bottom, top, color) {
         polygon([at(from,side,bottom),at(to,side,bottom),at(to,side,top),at(from,side,top)],color);
       }
-      panel(-half+0.08, half-0.08, lift+1, lift+3, '#27343b');
+      panel(-half+0.04, half-0.04, lift+1, lift+4, '#27343b');
+      panel(-half+0.22, half-0.22, lift+2, lift+3, '#97dbd9');
       if (model.kind === 'van') {
-        slab(-half+0.06, half-0.45, 0.32, lift+10, lift+24, model.color);
-        slab(-half+0.08, half-0.48, 0.32, lift+17, lift+19, '#ecd8bd');
-        slab(half-0.43, half-0.07, 0.29, lift+10, lift+17, '#678894');
+        slab(-half+0.06, half-0.55, 0.32, lift+12, lift+31, model.color);
+        slab(half-0.55, half-0.07, 0.29, lift+12, lift+23, '#486472');
+        slab(-half+0.09, half-0.58, 0.31, lift+31, lift+33, '#efdfc6');
+        // A taped parcel on the cargo door matches the courier's load.
+        panel(-half+0.09, half-0.59, lift+8, lift+10, '#ecd8bd');
+        panel(-0.53, -0.05, lift+13, lift+27, '#f2be74');
+        panel(-0.34, -0.23, lift+21, lift+27, '#95623e');
+        panel(-0.48, -0.33, lift+15, lift+18, '#fff1cc');
       } else {
-        slab(-half+0.24, half-0.42, 0.26, lift+10, lift+17, '#557785');
-        slab(-half+0.30, half-0.49, 0.22, lift+17, lift+19, '#93b5bb');
+        slab(-half+0.2, half-0.34, 0.28, lift+12, lift+24, '#415965');
+        slab(-half+0.27, half-0.41, 0.25, lift+24, lift+26, '#a6c4c6');
+        const glass = side*0.85;
+        for (const u of [-half+0.24, -0.04]) {
+          polygon([at(u,glass,lift+14),at(u+0.43,glass,lift+14),at(u+0.43,glass,lift+23),at(u,glass,lift+23)],'#6d9ca9');
+          polygon([at(u,glass,lift+14),at(u+0.12,glass,lift+14),at(u+0.29,glass,lift+23),at(u+0.17,glass,lift+23)],'#e1ffff5c');
+        }
         if (model.kind === 'cab') {
-          slab(-0.17, 0.15, 0.10, lift+19, lift+23, '#fff2b9');
+          slab(-0.17, 0.15, 0.10, lift+26, lift+30, '#fff2b9');
           for (let i=0; i<12; i++) {
             const u = -half+0.10+i*(model.length-0.20)/12;
             panel(u, u+(model.length-0.20)/12, lift+5, lift+8, i%2 ? '#f4e8c7' : '#293439');
@@ -32599,17 +32896,20 @@
         }
       }
       // Proximity scanner with a visible cyan emitter at the front of each car.
-      const [sx,sy] = at(half-0.14,0,lift+(model.kind==='van' ? 18 : 11));
+      const [sx,sy] = at(half-0.14,0,lift+(model.kind==='van' ? 24 : 13));
       ctx.fillStyle='#29444e';ctx.beginPath();ctx.ellipse(sx,sy,3.8,2.4,0,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#8ce9eb';ctx.beginPath();ctx.arc(sx+1.4*Math.sin(car.spin),sy-1.2,1,0,Math.PI*2);ctx.fill();
       // Lamps are fitted to the roof edges and remain readable at every heading.
       for (const v of [-0.25,0.25]) for (const nose of [true,false]) {
-        const [lx,ly] = at(nose ? half-0.035 : -half+0.035,v,lift+10.5);
-        ctx.fillStyle = nose ? '#fff3c2' : car.v < 1.6 ? '#ff6755' : '#bb463e';
-        ctx.beginPath(); ctx.arc(lx,ly,nose ? 2.0 : 1.7,0,Math.PI*2); ctx.fill();
+        const [lx,ly] = at(nose ? half-0.035 : -half+0.035,v,lift+12.5);
+        const flash = car.dwell > 0 && Math.sin(t*12) > 0;
+        ctx.fillStyle = flash ? '#ffac31' : nose ? '#fff3c2' : car.v < 1.6 ? '#ff6755' : '#bb463e';
+        ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = flash || rear || front ? 7 : 2;
+        ctx.beginPath(); ctx.arc(lx,ly,flash ? 3 : nose ? 2.0 : 1.7,0,Math.PI*2); ctx.fill();
       }
+      ctx.restore();
     }
-    Object.assign(exports, { createTraffic });
+    Object.assign(exports, { createTraffic, createArrival });
   },
   "js/ui/hud.js": (exports, require) => {
     // HUD: gold counter, Ethics health bar, streak pips, zone name, toasts,

@@ -74,7 +74,7 @@ test('room changes: fridge by the filing cabinets, Linda’s treadmill routine, 
   const fridge = office.props.find((prop) => prop.type === 'fridge');
   const filing = office.props.find((prop) => prop.type === 'filingstation');
   assert.equal(fridge.x, 1, 'against the west wall');
-  assert.ok(Math.abs(fridge.y - filing.y) <= 2 && Math.abs(fridge.x - filing.x) <= 1, 'next to the filing cabinets');
+  assert.equal(fridge.y, filing.y + 2, 'clear of the painted cabinets on their open side');
   const linda = ZONES.linda_office;
   const routine = linda.npcs.find((npc) => npc.id === 'linda').routine;
   const treadmill = linda.props.find((prop) => prop.type === 'treadmill');

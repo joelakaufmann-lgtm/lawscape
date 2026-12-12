@@ -17,14 +17,14 @@ export const CAMPUS = {
   associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
   great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
   courtroom:       ['courts', 'Supreme Court of Mars', 'Nine sleeping judges', 'justice0', 'justice1', 275],
-  district_court:  ['courts', 'District Court', 'Trial courtroom', 'justice2', 'justice2', 240],
+  district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
   lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
   hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
   apartment:       ['tudor', 'Apartment', 'Rest & wardrobe', 'tudor2', 'tudor1', 170],
   sidebar:         ['leisure', 'Shannon’s', 'Darts, drinks & arcade', 'social1', 'tudor1', 195],
   steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
   depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'justice3', 'firm3', 162, 'room-depot'],
-  tailor:          ['leisure', 'Robo Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
+  tailor:          ['leisure', 'Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
   barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162],
 };
 

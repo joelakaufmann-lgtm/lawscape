@@ -517,7 +517,7 @@ export function setZone(player, zone, ctx) {
 
 export function setAppearance(player, key, value) {
   if (key === 'hairStyle' || key === 'hair') throw new Error('Visit the barber shop inside The Judicial Dome to change your hair.');
-  if (CLOTHING.includes(key)) throw new Error('Visit Robo Tailor to change your outfit.');
+  if (CLOTHING.includes(key)) throw new Error('Visit Tailor to change your outfit.');
   const keys = Object.keys(normalizeAppearance());
   if (!keys.includes(key)) throw new Error('Unknown appearance option.');
   Object.assign(player, normalizeAppearance({ ...player, [key]: value }));
@@ -526,7 +526,7 @@ export function setAppearance(player, key, value) {
 
 export function buyOutfit(player, draft) {
   activeRun(player);
-  if (player.zone !== 'tailor') throw new Error('Visit Robo Tailor inside The Judicial Dome.');
+  if (player.zone !== 'tailor') throw new Error('Visit Tailor inside The Judicial Dome.');
   const valid = normalizeAppearance(draft || {});
   if (!draft || CLOTHING.some(key => draft[key] !== valid[key])) throw new Error('Choose an outfit from the tailor’s catalog.');
   if (CLOTHING.every(key => player[key] === valid[key])) return { cost: 0 };

@@ -77,7 +77,10 @@ const ZONE_THEMES = {
 function levels() {
   if (!ctx) return;
   const t = ctx.currentTime;
-  musicBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.music * 0.5, t, 0.08);
+  // Silence the entire score, including queued notes and the shared delay.
+  // The fans are room sound and remain audible with the Music slider at zero.
+  const ambient = THEMES[wanted].ambient;
+  musicBus.gain.setTargetAtTime(prefs.muted || ambient ? 0 : prefs.music * 0.5, t, ambient ? 0.006 : 0.08);
   sfxBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.sfx * 0.8, t, 0.03);
 }
 
@@ -113,6 +116,7 @@ export function unlockAudio() {
 // Pick the theme for a zone; the change crossfades on the next scheduler tick.
 export function setMusicZone(zoneId) {
   wanted = ZONE_THEMES[zoneId] || 'office';
+  levels();
 }
 // Fade the score out (and back in) without forgetting the zone's theme.
 export function setMusicPaused(on) { paused = !!on; }
@@ -210,31 +214,25 @@ function playStep(track, step, at) {
   }
 }
 
-// The data center's fan hum: filtered noise with a slow beat, plus the 60 Hz
-// and 120 Hz of the transformers. Everything loops until the track crossfades.
+// Air moving through the racks, with a low fan resonance. No pitched voices,
+// rhythmic modulation or reverb send.
 function startAmbient(track) {
-  if (!ambientBuffer) ambientBuffer = whiteNoise(2);
+  if (!ambientBuffer) ambientBuffer = whiteNoise(6);
   const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
-  const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 420; low.Q.value = 0.7;
-  const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 120; band.Q.value = 1.2;
-  const nGain = ctx.createGain(); nGain.gain.value = 0.22;
+  const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 520; low.Q.value = 0.7;
+  const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 134; band.Q.value = 3;
+  const nGain = ctx.createGain(); nGain.gain.value = 0.28;
   src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(track.gain);
-  const lfo = ctx.createOscillator(), lfoGain = ctx.createGain();
-  lfo.frequency.value = 0.37; lfoGain.gain.value = 0.05; lfo.connect(lfoGain); lfoGain.connect(nGain.gain);
-  const hums = [[60, 0.06], [120, 0.03]].map(([freq, level]) => {
-    const osc = ctx.createOscillator(), g = ctx.createGain();
-    osc.frequency.value = freq; g.gain.value = level; osc.connect(g); g.connect(track.gain); osc.start();
-    return osc;
-  });
-  src.start(); lfo.start();
-  track.sources = [src, lfo, ...hums];
+  src.start();
+  track.sources = [src];
 }
 
 function startTrack(id) {
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0, ctx.currentTime);
-  gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 1.6);
-  gain.connect(musicBus);
+  const ambient = THEMES[id].ambient;
+  gain.gain.linearRampToValueAtTime(1, ctx.currentTime + (ambient ? 0.35 : 1.6));
+  gain.connect(ambient ? sfxBus : musicBus);
   const track = { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, sources: [] };
   if (track.theme.ambient) startAmbient(track);
   return track;
@@ -270,7 +268,7 @@ function schedule() {
 const lastPlayed = {};
 
 export function sfx(name) {
-  if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0) return;
+  if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0 || THEMES[wanted].ambient) return;
   const t = ctx.currentTime;
   if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
   lastPlayed[name] = t;

@@ -28,6 +28,21 @@ const walkIn = (zone) => (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h 
   && !(zone.walls && (x === 0 || y === 0))
   && !zone.props.some((prop) => { if (prop.visible && !prop.visible()) return false; const def = PROPS[prop.type]; return def.solid && x >= prop.x && x < prop.x + def.w && y >= prop.y && y < prop.y + def.h; });
 
+test('street signs match Travel, the depot is clear and the remaining benches serve the plaza, lake and garden', () => {
+  const { portals, props } = ZONES.street;
+  for (const [id, name] of [['tailor', 'Tailor'], ['district_court', 'District Court of Mars']]) {
+    assert.equal(CAMPUS[id][1], name);
+    assert.equal(ZONES[id].name, name);
+    assert.equal(portals.find(p => p.to === id).label, 'Enter ' + name);
+    assert.ok(ZONES[id].portals[0].label.startsWith('Leave ' + name));
+  }
+  const depot = portals.find(p => p.to === 'depot');
+  assert.ok(!props.some(p => p.type === 'tree' && Math.abs(p.x-depot.x)<=1 && p.y>=5 && p.y<=7));
+  assert.deepEqual(props.filter(p => p.type === 'bench').map(p => p.y).sort((a,b) => a-b), [4,4,13,15]);
+  assert.ok(!ZONES.lq_hq.props.some(p => p.type === 'coffeemachine'));
+  assert.ok(ZONES.apartment.props.some(p => p.interact?.action === 'flavor_coffee'));
+});
+
 test('every building door opens onto the street and each street door leads back inside', () => {
   const street = ZONES.street;
   assert.equal(street.outdoor, true); assert.equal(street.walls, undefined);
@@ -319,10 +334,10 @@ test('The Judicial Dome has a road only cars use, two crosswalks, and a park wit
   assert.ok(road.length > 100); assert.ok(road.every(([x, y]) => !walk(x, y)), 'nobody walks in the road');
   assert.equal(street.crossings.length, 2);
   for (const { x0, x1, y0, y1 } of street.crossings) for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { assert.equal(street.tile(x, y), 'c'); assert.ok(walk(x, y)); }
-  // Walk on the pavement around both turnarounds without crossing the asphalt.
+  // Walk on the pavement behind both tunnels without crossing the asphalt.
   const pavement = (x,y) => walk(x,y) && street.tile(x,y) === 'p';
   for (const x of [1, street.w-2]) {
-    for (let y=6; y<=10; y++) assert.ok(pavement(x,y), `sidewalk around the turn at ${x},${y}`);
+    for (let y=6; y<=10; y++) assert.ok(pavement(x,y), `sidewalk around the tunnel at ${x},${y}`);
   }
   assert.notEqual(findPath(pavement, street.w, street.h, 1,6,street.w-2,6), null);
   assert.notEqual(findPath(pavement, street.w, street.h, 1,10,street.w-2,10), null);
