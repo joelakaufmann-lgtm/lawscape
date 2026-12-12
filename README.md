@@ -10,8 +10,15 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 21 destinations. Choose **Launch to Mars** to play. Version 0.16.0
+game art for all 33 destinations. Choose **Launch to Mars** to play. Version 0.17.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
+
+Start at The Tudor and spend a 15-minute day in the dome. Use your first three
+correct replies to buy a watch and a fishing rod. Visit the unstaffed floors of
+Widget, Inc., work through a shipment problem with Professor Claus, then take
+a defense or prosecution file to the jail and face the press in court. Be home
+in bed before 2 AM. The [player guide](docs/PLAYING.md) covers the new routes,
+private library reports and the online Attorney Registry.
 
 Visit the public **Law Library** for searchable rule collections, comparison exercises,
 40 international guides and a U.S. source directory linked to
@@ -24,7 +31,8 @@ take a leather sofa or play a free round of darts. Alcohol affects aim for
 40 seconds. Choose **Walk to garden** in The Judicial Dome for the paths
 between the redwood, palm, citrus trees, koi pond and vegetable beds.
 Zoom out to see the spaceport and the neighboring domes. Beyond the District Court of Mars,
-read the **For rent** sign in **Widget, Inc.** for a hint about a future career.
+visit **Widget, Inc.** and choose **Preview in-house counsel** to check a shipment
+for Mothership Cafe. The full in-house career is coming soon.
 
 **Tailor** fits a complete outfit for 100 gold. Visit the **Shipping Depot**
 to furnish your apartment or adopt a pet, then stop at **Mothership Cafe** for
@@ -36,7 +44,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.16.0** includes lighting, zoom, an
+Version **0.17.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine sleeping judges,
 an 1887 Tudor apartment block, driverless traffic and a park,

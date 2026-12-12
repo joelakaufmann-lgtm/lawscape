@@ -161,7 +161,7 @@ export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, 
   }
 
   const character = structuredClone(doc.character ?? freshState());
-  const ctx = { now, rng };
+  const ctx = { now, rng, online:true };
   if (uuid) ctx.uuid = uuid;
   try {
     const { result, delivered, ended } = applyAction(character, action, ctx);

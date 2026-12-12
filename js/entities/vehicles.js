@@ -36,7 +36,7 @@ export function createTraffic(zone, clock = 0, { firstDay = false } = {}) {
   const cars = Array.from({ length: firstDay ? 1 : count }, (_, i) => {
     const model = FLEET[i % FLEET.length];
     const distance = (clock / 1000 * speed + i * road.length / count) % road.length;
-    const route = (firstDay ? ['office'] : model.route || []).map(id => curbStop(zone, id));
+    const route = (firstDay ? ['lobby'] : model.route || []).map(id => curbStop(zone, id));
     const next = route.findIndex(stop => stop.distance > distance + 1);
     return { model, distance, v: speed, spin: i, route, next: Math.max(0, next),
       dwell: 0, ...roadPose(road, distance) };
@@ -117,7 +117,7 @@ function walkFromCurb(actor, { exit, door }) {
 }
 
 // This opening shot uses a separate actor. A reload or a reconnect can only
-// restore the attorney inside the office, never in a traffic lane.
+// restore the attorney at The Tudor, never in a traffic lane.
 export function createArrival(zone, look) {
   const traffic = createTraffic(zone, 0, { firstDay: true });
   const cab = traffic.cars[0];

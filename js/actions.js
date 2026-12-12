@@ -4,6 +4,7 @@
 // with server-supplied time. Partner replies that have come due are settled
 // first, and a failed action leaves the character exactly as it was.
 
+import { DOME_ACTIONS } from './dome-life.js';
 import { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } from './apprenticeship.js';
 import { saveCanadaDraft, commitCanadaEmail } from './canada.js';
 import { orderBarDrink } from './lounge.js';
@@ -15,6 +16,7 @@ import {
 } from './economy.js';
 
 const HANDLERS = {
+  ...DOME_ACTIONS,
   answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
   buy_hint: (p, a) => buyHint(p, a.scenarioId),
   buy_tip: (p, _a, ctx) => buyTip(p, ctx),
@@ -81,7 +83,7 @@ const HANDLERS = {
 export const ACTION_TYPES = Object.keys(HANDLERS);
 
 // Frequent or draft-only actions skip the settle pass and the rollback snapshot.
-const LIGHT = new Set(['study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
+const LIGHT = new Set(['day_checkpoint', 'study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
 
 export function isAction(type) { return Object.hasOwn(HANDLERS, type); }
 

@@ -123,8 +123,6 @@ export function drawTunnel(ctx, road, west) {
     // From the east end of the avenue we see across the hood.
     ctx.transform(1,1,0,1,-10,17);
   }
-  ctx.fillStyle = '#111d25'; ctx.fillRect(-29,-5,58,10);
-  ctx.fillStyle = '#ffda96'; ctx.font = 'bold 7px Verdana'; ctx.textAlign = 'center';
-  ctx.fillText('LUNAR DOMES',0,2.5,54);
+
   ctx.restore();
 }

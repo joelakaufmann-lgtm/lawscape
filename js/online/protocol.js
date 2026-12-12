@@ -45,7 +45,7 @@ export const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UN
 export const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
 export function instanceOk(zone, inst) {
   if (zone === 'hallway') return Number.isInteger(inst) && inst >= 1 && inst <= FLOORS;
-  if (zone === 'apartment') return Number.isInteger(inst) && inst >= 1 && inst <= UNITS;
+  if (zone === 'apartment') return Number.isInteger(inst) && ((inst >= 1 && inst <= UNITS) || (inst>=101 && inst<=110));
   return inst === 0;
 }
 export const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge', 'depo_defend', 'depo_take'];
@@ -164,7 +164,7 @@ export function validateClientMessage(raw) {
       return { ok: true, msg: { t: 'scene', seq, lines } };
     }
     case 'ring': {
-      if (!instanceOk('apartment', raw.unit)) return { ok: false, code: 'bad_zone' };
+      if (!instanceOk('apartment', raw.unit) || raw.unit>UNITS) return { ok: false, code: 'bad_zone' };
       return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
     }
     case 'admit': {

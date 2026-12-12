@@ -14,7 +14,9 @@ export function mountTailor(body, state, purchase, close) {
   const buy = body.querySelector('#tailor-confirm'), cancel = body.querySelector('#tailor-close');
   function update(message) {
     const changed = CLOTHING.some(key => draft[key] !== state[key]);
-    const due = TAILOR_PRICE - state.gold;
+    const owned = state.outfits.some(o=>CLOTHING.every(k=>o[k]===draft[k]));
+    const due = (owned ? 0 : TAILOR_PRICE) - state.gold;
+    buy.textContent = owned ? 'Wear owned suit · Free' : 'Fit suit · '+TAILOR_PRICE+' gold';
     buy.disabled = pending || !changed || due > 0;
     mirror.inert = pending;
     cancel.disabled = pending;

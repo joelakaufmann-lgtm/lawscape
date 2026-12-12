@@ -10,6 +10,7 @@
 // of the ten units in The Tudor) and the firm's billable-hours board.
 
 import { DurableObject } from 'cloudflare:workers';
+import { installRegistry, expireCredentials, registryAction, publicFlair, nextExpiry } from './registry.mjs';
 import { LIMITS } from '../js/online/protocol.js';
 import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle } from './room-logic.mjs';
 import { DEFAULT_PRESENCE } from './account-logic.mjs';
@@ -25,10 +26,12 @@ function json(body, status = 200) {
   });
 }
 
-export async function pidFor(email) {
+async function accountKey(email) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(email));
-  return [...new Uint8Array(digest)].slice(0, 6).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+
+export async function pidFor(email){return (await accountKey(email)).slice(0,12);}
 
 function readAttachment(ws) {
   try { return ws.deserializeAttachment() || null; } catch { return null; }
@@ -41,6 +44,7 @@ export class FirmRoom extends DurableObject {
     this.units = null;
     this.ctx.blockConcurrencyWhile(async () => {
       const sql = this.ctx.storage.sql;
+      installRegistry(sql);
       sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
       sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
       // 0.11: the Paper Stack columns, added to boards that predate them.
@@ -52,6 +56,33 @@ export class FirmRoom extends DurableObject {
         if (!columns.includes(column)) sql.exec(`ALTER TABLE board ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
       }
     });
+  }
+
+  async registry(email,body){
+    const owner=await accountKey(email);
+    const manager=this.env.REGISTRY_ADMIN_EMAIL?.trim().toLowerCase();
+    const sql=this.ctx.storage.sql;
+    const now=Date.now();
+    const result=this.ctx.storage.transactionSync(()=>{
+      expireCredentials(sql,now);
+      return registryAction(sql,{email,owner,admin:!!manager&&manager===email,enabled:!!manager},body,now);
+    });
+    this.refreshFlair(now);
+    await this.ensureAlarm();
+    return result;
+  }
+
+  refreshFlair(now){
+    const {room,sockets}=this.rebuild();
+    for(const conn of room.conns.values()){
+      if(!conn.owner)continue;
+      const flair=publicFlair(this.ctx.storage.sql,conn.owner,now);
+      if(JSON.stringify(flair)===JSON.stringify(conn.flair||[]))continue;
+      conn.flair=flair;
+      const msg={v:1,t:'flair',pid:conn.pid,flair,seq:++room.seq};
+      for(const ws of sockets.values())this.send(ws,msg);
+    }
+    this.persist(room,sockets);
   }
 
   loadUnits() {
@@ -157,7 +188,8 @@ export class FirmRoom extends DurableObject {
   }
 
   async ensureAlarm() {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_MS);
+    const at=await this.ctx.storage.getAlarm();
+    if(at===null || at>Date.now()+SWEEP_MS)await this.ctx.storage.setAlarm(Date.now()+SWEEP_MS);
   }
 
   async fetch(request) {
@@ -191,12 +223,14 @@ export class FirmRoom extends DurableObject {
     if (url.pathname === '/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       let presence = { ...DEFAULT_PRESENCE };
       try { presence = { ...presence, ...JSON.parse(request.headers.get('X-Lawscape-Presence') || '{}') }; } catch { /* defaults */ }
-      const pid = await pidFor(email);
+      const owner=await accountKey(email);
+      const pid=owner.slice(0,12);
       const cid = crypto.randomUUID();
       const now = Date.now();
 
       const { room, sockets } = this.rebuild();
-      const fx = onConnect(room, { cid, pid, ...presence }, now);
+      const flair=publicFlair(this.ctx.storage.sql,owner,now);
+      const fx=onConnect(room,{...presence,cid,pid,owner,flair},now);
 
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -270,6 +304,9 @@ export class FirmRoom extends DurableObject {
     };
     const fx = sweepIdle(room, now, lastSeen);
     this.apply(fx, room, sockets);
-    if (room.conns.size) await this.ctx.storage.setAlarm(now + Math.min(SWEEP_MS, LIMITS.idleMs));
+    expireCredentials(this.ctx.storage.sql,now);
+    this.refreshFlair(now);
+    const next=nextExpiry(this.ctx.storage.sql);
+    if(room.conns.size || next)await this.ctx.storage.setAlarm(Math.min(next||Infinity,room.conns.size?now+Math.min(SWEEP_MS,LIMITS.idleMs):Infinity));
   }
 }

@@ -62,11 +62,12 @@ export function answerScenario(player, scenarioId, choiceIndex, ctx) {
   player.hintScenarioId = null;
   if (!Array.isArray(player.missed)) player.missed = [];
   let earned = 0, healed = 0, dmg = 0, disbarred = false, multiplier = 1, unlocked = [];
+  const openingBonus = choice.grade==='correct' ? [40,30,20][player.correctDone] || 0 : 0;
   if (choice.grade === 'correct') {
     player.missed = player.missed.filter((entry) => entry.id !== scenario.id); // reviewed and resolved
     player.streak++;
     multiplier = streakMultiplier(player.streak);
-    earned = Math.round(scenario.gold * b.goldMult * multiplier + b.goldFlat);
+    earned = Math.round(scenario.gold * b.goldMult * multiplier + b.goldFlat) + openingBonus;
     player.gold += earned;
     player.wrongStreak = 0;
     player.correctDone++;
@@ -93,7 +94,7 @@ export function answerScenario(player, scenarioId, choiceIndex, ctx) {
   return {
     scenarioId, choiceIndex, grade: choice.grade, correct: choice.grade === 'correct',
     earned, healed, dmg, disbarred, multiplier, unlocked, streak: player.streak, wrongStreak: player.wrongStreak,
-    base: scenario.gold, goldMult: b.goldMult, missedCount: player.missed.length,
+    base: scenario.gold, openingBonus, goldMult: b.goldMult, missedCount: player.missed.length,
     rileyHalved: dmg > 0 && playerHasUpgrade(player, 'paralegal'),
   };
 }
@@ -531,13 +532,15 @@ export function buyOutfit(player, draft) {
   if (!draft || CLOTHING.some(key => draft[key] !== valid[key])) throw new Error('Choose an outfit from the tailor’s catalog.');
   if (CLOTHING.every(key => player[key] === valid[key])) return { cost: 0 };
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
-  if (player.gold < TAILOR_PRICE) throw new Error(`You need ${TAILOR_PRICE-player.gold} more gold.`);
-  player.gold -= TAILOR_PRICE;
+  const cost = player.outfits.some(o=>CLOTHING.every(k=>o[k]===valid[k])) ? 0 : TAILOR_PRICE;
+  if (player.gold < cost) throw new Error(`You need ${cost-player.gold} more gold.`);
+  if (cost) player.outfits.push(Object.fromEntries(CLOTHING.map(k=>[k,valid[k]])));
+  player.gold -= cost;
   for (const key of CLOTHING) player[key] = valid[key];
   // Reveal the suit in the mirror. The player still owns any formal wear or tie.
   const hidden = COSMETICS.filter(item => item.look?.formal || item.look?.tie).map(item => item.id);
   player.apprenticeship.equipped = player.apprenticeship.equipped.filter(id => !hidden.includes(id));
-  return { cost: TAILOR_PRICE };
+  return { cost };
 }
 
 export function buyHaircut(player, hairStyle, hair) {
@@ -562,7 +565,8 @@ export function createCharacter(player, { name, gender, appearance } = {}, ctx) 
   const fresh = freshState();
   if (ctx?.uuid) fresh.runId = ctx.uuid();
   for (const key of Object.keys(player)) delete player[key];
-  Object.assign(player, fresh);
+  Object.assign(player, fresh, {zone:'apartment', pos:{ ...ZONES.apartment.spawn }});
+  player.clock.at = ctx?.now || 0;
   player.name = String(name ?? '').trim().slice(0, 80) || 'Alex Barrister';
   player.gender = GENDERS.includes(gender) ? gender : 'nonbinary';
   Object.assign(player, normalizeAppearance(appearance || {}));

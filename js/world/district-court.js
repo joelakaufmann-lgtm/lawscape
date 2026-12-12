@@ -1,6 +1,7 @@
 // Screen-left and screen-right are the spectator's left and right while
 // facing the bench. The back (north) wall is grid row zero.
 
+import { correspondent } from './east.js';
 export const GALLERY_ROWS = [
   ['Media', 'Victims', 'US Attorney’s Office', 'Family'],
   ['Media', 'Victims', 'Defense', 'Public'],
@@ -49,9 +50,9 @@ export const DISTRICT_COURT = {
         interact: { label: section + ' — Gallery seating', action: 'district_gallery' } };
     })),
   ],
-  npcs: staff.map(person => ({
+  npcs: [correspondent('pix',5,15),...staff.map(person => ({
     ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
     look: person.robot ? { robotReporter: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
-  })),
+  }))],
   portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } }],
 };

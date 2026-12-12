@@ -3,6 +3,12 @@ import { texture } from '../engine/habitat.js';
 // Sprite crops and the two bottom corners of each street-facing wall,
 // in 480-unit atlas coordinates. Height is measured in world pixels.
 const fronts = {
+  law_school: ['east',4,3,536,496,28,478,435,486,222],
+  jail: ['east',548,56,1020,490,560,481,925,481,145],
+  defenders_lobby: ['east',1040,65,1528,500,1058,482,1434,483,156],
+  attorneys_lobby: ['east',9,580,515,1005,34,989,421,991,164],
+  newsroom: ['east',529,504,1008,1003,544,986,929,986,196],
+  registry: ['east',1033,503,1510,1009,1056,993,1424,993,177],
   tower:          ['civic',    4,  1,231,244,  10,198,201,241,357],
   tudor:          ['civic',  241,  4,479,243, 247,200,438,241,248],
   court_plaza:    ['civic',    0,248,237,479,   2,442,192,475,199],
@@ -34,7 +40,7 @@ export function paintFacade(ctx, key, x, y, tiles) {
   ctx.moveTo(0,0);ctx.lineTo(w,w/2);ctx.lineTo(w+47,w/2-24);
   ctx.lineTo(w+67,w/2-16);ctx.lineTo(w+8,w/2+9);ctx.lineTo(-4,5);ctx.fill();
   ctx.transform(sx,slope,0,sy,0,0);
-  const r=sheet.width/480, s=sheet.height/480;
+  const r=sheet.width/(file==='east'?1536:480), s=sheet.height/(file==='east'?1024:480);
   ctx.drawImage(sheet,left*r,top*s,(right-left)*r,(bottom-top)*s,
     left-x1,top-y1,right-left,bottom-top);
   ctx.restore();

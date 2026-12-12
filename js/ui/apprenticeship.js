@@ -224,6 +224,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
 
   function renderWardrobe() {
     body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Tailor beside the law firm for a new outfit (100 gold).`)
+      + (state.legacySuit ? button('Restore pre-update look','legacy-suit') : '')
       + '<div id="wardrobe-appearance"></div>'
       + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.map((item) => {
         const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);
@@ -254,6 +255,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     if (!target) return;
     const { action, value } = target.dataset;
     if (['journal', 'writing', 'files', 'firm', 'wardrobe'].includes(action)) navigate(action);
+    else if(action==='legacy-suit')dispatch({type:'legacy_suit'}).then(()=>{onChange();render();}).catch(e=>notify(e.message));
     else if (action === 'task') navigate('writing', value);
     else if (action === 'file') navigate('files', value);
     else if (action === 'practice-pack' && PRACTICE_PACKS.some(pack => pack.id === value)) { close(); onPractice(value); }

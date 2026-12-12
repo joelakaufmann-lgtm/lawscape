@@ -3,6 +3,7 @@
 
 import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.js';
 import { PAL, shade, litGradient } from './palette.js';
+import { dusk } from '../day.js';
 import { PROPS, shadow } from '../world/props.js';
 import { drawRamp, drawTunnel } from '../world/tunnels.js';
 import { seatFacingAt } from '../world/zones.js';
@@ -212,10 +213,10 @@ export class WorldRenderer {
         // Late-afternoon light along the avenue, with long shadows cast across the park.
         ctx.save();
         for (const prop of zone.props) {
-          if (!['tree','lamppost','planter'].includes(prop.type)) continue;
+          if (!['tree','lamppost','planter','saguaro','succulent'].includes(prop.type)) continue;
           const at = gridToScreen(prop.x,prop.y);
-          const r = prop.type==='tree' ? 46 : prop.type==='lamppost'?31:12;
-          ctx.fillStyle='#23140e4a';
+          const r = (['tree','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
+          ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
           ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
           if (prop.type==='tree') {
             ctx.fillStyle='#28180e47';
@@ -340,9 +341,24 @@ export class WorldRenderer {
     }
 
     if (street) drawDomeGlass(ctx, dome, street.pull);
+    if((street || zone.id==='widget_board') && dusk()){
+      ctx.save();ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
+      const sky=ctx.createLinearGradient(0,0,0,h);
+      sky.addColorStop(0,'#192352');sky.addColorStop(.4,'#86483d');sky.addColorStop(1,'#101e4a');
+      ctx.fillStyle=sky;ctx.globalAlpha=.41*dusk();ctx.fillRect(0,0,w,h);ctx.restore();
+      if(street)for(const light of zone.props){
+        if(!['lamppost','gardenlight'].includes(light.type))continue;
+        const {x,y}=gridToScreen(light.x,light.y);
+        const v=y-(light.type==='lamppost'?72:20);
+        const glow=ctx.createRadialGradient(x,v,0,x,v,48);
+        glow.addColorStop(0,'#ffda91b0');glow.addColorStop(1,'#ff9c2d00');
+        ctx.save();ctx.globalAlpha=dusk();ctx.fillStyle=glow;ctx.fillRect(x-48,v-48,96,96);ctx.restore();
+      }
+    }
     ctx.scale(1/this.aspect,1);
 
     // Name tags last, so another attorney's name is never hidden behind furniture.
+    if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player));
     for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor));
     for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
@@ -506,8 +522,15 @@ export class WorldRenderer {
     const nameWidth = ctx.measureText(name).width;
     ctx.font = '10px Verdana, sans-serif';
     const labelWidth = label ? ctx.measureText(label).width : 0;
-    const width = Math.max(nameWidth, labelWidth) + 12;
-    const height = label ? 30 : 18;
+    const flair=remote.record?.flair||remote.flair||[];
+    const rows=[];
+    for(const text of flair){
+      const size=ctx.measureText(text).width+10;
+      if(!rows.length||rows.at(-1).size+size>172)rows.push({size:0,tags:[]});
+      const row=rows.at(-1);row.size+=size;row.tags.push({text,size});
+    }
+    const width=Math.max(nameWidth,labelWidth,...rows.map(r=>r.size))+12;
+    const height=(label?30:18)+rows.length*15;
     const x = s.x - width / 2, y = s.y - 92 - height;
     ctx.fillStyle = 'rgba(243,233,210,0.92)';
     ctx.strokeStyle = PAL.ink;
@@ -518,10 +541,18 @@ export class WorldRenderer {
     ctx.fillStyle = PAL.ink;
     ctx.font = 'bold 11px Verdana, sans-serif';
     ctx.fillText(name, s.x, y + 13);
+    ctx.font='10px Verdana, sans-serif';
+    for(const [i,row] of rows.entries()){
+      let left=-row.size/2;
+      for(const {text,size} of row.tags){
+        ctx.fillStyle='#244642';ctx.fillRect(left+1,y+16+i*15,size-2,13);
+        ctx.fillStyle='#c4ffec';ctx.fillText(text,left+size/2,y+26+i*15);left+=size;
+      }
+    }
     if (label) {
       ctx.fillStyle = '#52635a';
       ctx.font = '10px Verdana, sans-serif';
-      ctx.fillText(label, s.x, y + 25);
+      ctx.fillText(label, s.x, y + 25 + rows.length*15);
     }
     ctx.textAlign = 'start';
     ctx.restore();

@@ -1,7 +1,7 @@
 // Printable names, destinations, and paired elevations for each interior.
 // Each plate has four straight-on elevations ordered left-to-right, top-to-bottom.
 export const DISTRICTS = {
-  campus: 'Mars campus', firm: 'Hardsell & Firestone', courts: 'Courts',
+  campus: 'Mars campus', east:'East garden district', tower:'Widget, Inc.', firm: 'Hardsell & Firestone', courts: 'Courts',
   tudor: 'The Tudor', leisure: 'After hours',
 };
 export const CAMPUS = {
@@ -9,7 +9,19 @@ export const CAMPUS = {
   law_library:     ['campus', 'Law Library', 'Rules & case studies', 'archive0', 'archive1', 247, 'library'],
   lq_hq:           ['campus', 'LQ Headquarters', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'hq'],
   datacenter:      ['campus', 'Data Center', 'Operations console', 'justice3', 'archive2', 196],
-  widget:          ['campus', 'Widget, Inc.', 'Office for rent', 'widgetoffice0', 'widgetoffice1', 225, 'widget'],
+  law_school: ['east','Law School','Professor Claus · The missing mugs','district0','district0',216],
+  jail: ['east','Jail','Private interviews','district1','district1',178],
+  defenders_lobby: ['east','Public Defenders Office of Mars','Enter through the double doors','tudor0','firm0',166],
+  defender: ['east','Defense office','Client intake','archive0','firm1',180],
+  attorneys_lobby: ['east','District Attorneys Office of Mars','Office on the right','justice3','firm2',166],
+  prosecutor: ['east','DA’s office','Charges & witnesses','archive3','firm0',180],
+  newsroom: ['east','Newsroom','Dome News · TV studio','district2','district2',211],
+  registry: ['east','Attorney Registry','Credentials & question reviews','justice0','archive1',188],
+  widget_sales: ['tower','2 · Sales & MSE','Martian Stock Exchange','widgetoffice0','archive2',206],
+  widget_legal: ['tower','3 · In-house legal','Shipping agreement','firm3','widgetoffice1',198],
+  widget_exec: ['tower','4 · Executive offices','Leadership floor','widgetoffice1','widgetoffice0',215],
+  widget_board: ['tower','5 · Boardroom','Dome panorama','district3','district3',237],
+  widget:          ['tower', 'Widget, Inc.', '1 · Lobby & delivery preview', 'widgetoffice0', 'widgetoffice1', 225, 'widget'],
   office:          ['firm', 'Law Office', 'BarMail & upgrades', 'archive3', 'firm0', 197],
   corner_office:   ['firm', 'Jim’s Office', 'Managing partner', 'archive0', 'firm1', 175],
   linda_office:    ['firm', 'Linda’s Office', 'Case assignments & zen garden', 'firm2', 'archive3', 168],

@@ -1,5 +1,13 @@
 # LawScape changelog
 
+## 0.17.0 — December 12, 2026 · A day in the Judicial Dome
+
+- Start at The Tudor at 6 AM. Earn 40, 30 and 20 extra gold on your first three correct scored replies. Buy the watch, fish at Tudor Pond and get home by 2 AM.
+- Review missed BarMail in the Law Library, change into purchased outfits at home and explore the new cactus walk past the court.
+- Visit all five unstaffed Widget floors. Try the delivery preview, track simulated MSE prices and compare shipping clauses with Professor Claus.
+- Choose defense or prosecution in the mineral sample file, interview at the jail and meet the press in two courtrooms or the newsroom.
+- The online firm adds a docked roster, private overflow suites and a developer-operated Attorney Registry with optional public flair and jurisdiction-specific question audits. Intake requires operator setup.
+
 ## 0.16.0 — December 12, 2026
 
 - Added 60 ungraded cases in Hawaiʻi, Idaho, Maine and Nebraska. Choose a

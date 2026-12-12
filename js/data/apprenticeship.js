@@ -190,12 +190,17 @@ export const COSMETICS = [
   { id: 'case-oxblood', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
   { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },
   { id: 'earrings-gold', label: 'Gold earrings', price: 50, note: 'Catch the light during cross-examination.', look: { earrings: '#e6c45c' } },
-  { id: 'sunglasses', label: 'Sunglasses', price: 60, note: 'For the walk from the courthouse to Shannon’s.', look: { sunglasses: true } },
+  { id:'hat-cap', slot:'head', label:'Mars cap', price:40, note:'Rust canvas with an embroidered orbit.', look:{hat:'cap'} },
+  { id:'hat-fedora', slot:'head', label:'Soft fedora', price:65, note:'Charcoal felt and a copper band.', look:{hat:'fedora'} },
+  { id:'hat-sun', slot:'head', label:'Dome sun hat', price:80, note:'A wide straw brim for pond days.', look:{hat:'sun'} },
+  { id:'aviators', slot:'shades', label:'Amber aviators', price:65, note:'Fine gold frames with amber lenses.', look:{sunglasses:'amber'} },
+  { id:'wraps', slot:'shades', label:'Mirrored wraparounds', price:75, note:'Silver-blue wraparound lenses.', look:{sunglasses:'mirror'} },
+  { id: 'sunglasses', slot:'shades', label: 'Sunglasses', price: 60, note: 'For the walk from the courthouse to Shannon’s.', look: { sunglasses: true } },
   { id: 'necklace-pearl', label: 'Pearl necklace', price: 80, note: 'Seven pearls. Zero objections.', look: { necklace: '#f1ecdf' } },
-  { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Billable to the tenth of an hour.', look: { watch: '#c9a53a' } },
+  { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Unlocks the dome clock on your HUD, even when put away.', look: { watch: '#c9a53a' } },
   { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
   { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
-  { id: 'wig-powdered', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
+  { id: 'wig-powdered', slot:'head', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
 ];
 
 export function evidenceAt(anchor) {

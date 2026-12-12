@@ -54,7 +54,7 @@ test('correct answers pay gold, build a streak and heal at two; wrong answers da
   const p = office();
   const first = scenario(p, 'correct');
   const out = run(p, { type: 'answer_scenario', scenarioId: first.s.id, choiceIndex: first.i });
-  assert.equal(out.result.correct, true); assert.equal(out.result.earned, first.s.gold); assert.equal(p.gold, first.s.gold);
+  assert.equal(out.result.correct, true); assert.equal(out.result.earned, first.s.gold+40); assert.equal(p.gold, first.s.gold+40);
   assert.equal(p.streak, 1); assert.equal(out.result.healed, 0); assert.ok(p.seen.includes(first.s.id));
   p.ethics = 50;
   const second = scenario(p, 'correct');
@@ -87,7 +87,7 @@ test('Canada questions apply the full economy, count toward their pack and accep
   const { s, i } = scenario(p, 'correct');
   assert.equal(s.sourceType, 'canada-style'); assert.ok(s.gold >= 35);
   const out = run(p, { type: 'answer_scenario', scenarioId: s.id, choiceIndex: i });
-  assert.equal(out.result.earned, s.gold); assert.equal(p.gold, s.gold); assert.equal(p.packCorrect.canada, 1); assert.equal(p.streak, 1);
+  assert.equal(out.result.earned, s.gold+40); assert.equal(p.gold, s.gold+40); assert.equal(p.packCorrect.canada, 1); assert.equal(p.streak, 1);
   const wrong = scenario(p, 'wrong');
   run(p, { type: 'answer_scenario', scenarioId: wrong.s.id, choiceIndex: wrong.i });
   assert.equal(p.ethics, 70); assert.equal(p.streak, 0);
@@ -100,7 +100,7 @@ test('consecutive correct answers multiply gold up to x1.5 and a wrong answer re
   for (const expected of [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.5]) {
     const { s, i } = scenario(p, 'correct');
     const out = run(p, { type: 'answer_scenario', scenarioId: s.id, choiceIndex: i });
-    assert.equal(out.result.multiplier, expected); assert.equal(out.result.earned, Math.round(s.gold * expected));
+    assert.equal(out.result.multiplier, expected); assert.equal(out.result.earned, Math.round(s.gold * expected)+([40,30,20][p.correctDone-1]||0));
   }
   p.upgrades.push('monitor');
   const boosted = scenario(p, 'correct');
@@ -473,8 +473,8 @@ test('creating a character resets everything except the supplied identity', () =
 
 test('normalizeSave repairs new fields, replaceState preserves client-only keys and local seeds carry identity only', () => {
   const next = normalizeSave({ schemaVersion: 5, gold: 12, docReviewStartedAt: -5, hintScenarioId: 7, pos: 'x' });
-  assert.equal(next.schemaVersion, 8); assert.equal(next.docReviewStartedAt, 0); assert.equal(next.hintScenarioId, null); assert.deepEqual(next.pos, { x: 6, y: 10 });
-  assert.equal(normalizeSave({ schemaVersion: 9 }), null);
+  assert.equal(next.schemaVersion, 9); assert.equal(next.docReviewStartedAt, 0); assert.equal(next.hintScenarioId, null); assert.deepEqual(next.pos, { x: 6, y: 10 });
+  assert.equal(normalizeSave({ schemaVersion: 10 }), null);
   assert.equal(normalizeSave({ practicePack: 'canada-test' }).practicePack, 'canada');
   assert.deepEqual(normalizeSave({ packCorrect: [1], arcadeCredits: -2 }).packCorrect, {});
   replaceState(freshState()); state.pos = { x: 1, y: 2 };

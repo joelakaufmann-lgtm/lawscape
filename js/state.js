@@ -7,7 +7,8 @@
 
 import { practicePack } from './data/practice-packs.js';
 import { freshApprenticeship } from './apprenticeship.js';
-import { normalizeAppearance } from './data/appearance.js';
+import { newDay, restoreDay } from './day.js';
+import { normalizeAppearance, CLOTHING } from './data/appearance.js';
 import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
 import { petKind, sanitizePetName } from './data/pets.js';
 import { ARCADE_GAMES } from './data/work.js';
@@ -18,7 +19,7 @@ import { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, startDeposition } from './d
 const SAVE_KEY = 'lawscape_save_v2'; // Preserve the legacy origin/key on migration.
 // 7: arcade credits, drunk-at-work ledger, espresso cooldown, pet, per-pack
 //    correct counts, Canada promoted from 'canada-test' to 'canada'.
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 // 'local' writes the character to localStorage; 'server' means an online
 // account owns the character and save() must never write it to this browser.
 let persistence = 'local';
@@ -41,6 +42,10 @@ export function freshState() {
     schemaVersion: SCHEMA_VERSION,
     runId: newRunId(),
     runStatus: 'active',
+    clock: newDay(), incidents: [],
+    outfits: [], legacySuit: null,
+    fishing: { rod:false, best:{}, cast:null, serial:0 },
+    mineral: { role:null, interviews:{}, statements:{} },
     apprenticeship: freshApprenticeship(),
     canada: freshCanadaProgress(),
     silhouette: 'tailored',
@@ -175,6 +180,18 @@ export function normalizeSave(data) {
   if (data.schemaVersion > SCHEMA_VERSION) return null;
   const next = Object.assign(freshState(), data);
   next.schemaVersion = SCHEMA_VERSION;
+  next.clock = restoreDay(data.clock);
+  next.incidents = Array.isArray(data.incidents) ? data.incidents.filter(e=>e && Number.isInteger(e.day) && Number.isFinite(e.loss)).slice(-100) : [];
+  const suit = raw => Object.fromEntries(CLOTHING.map(key=>[key,normalizeAppearance(raw)[key]]));
+  next.outfits = Array.isArray(data.outfits) ? data.outfits.filter(o=>o && CLOTHING.every(k=>o[k]===normalizeAppearance(o)[k])).map(suit) : [];
+  next.legacySuit = data.legacySuit ? suit(data.legacySuit) : (data.schemaVersion || 0)<9 ? suit(data) : null;
+  const fishing = data.fishing || {};
+  next.fishing = {rod:fishing.rod===true, serial:Number.isSafeInteger(fishing.serial) ? fishing.serial:0,
+    cast:fishing.cast && Number.isInteger(fishing.cast.id) ? fishing.cast:null,
+    best:Object.fromEntries(Object.entries(fishing.best||{}).filter(([key,v])=>['mud','glass','jaw'].includes(key)&&Number.isFinite(v)))};
+  const mineral = data.mineral || {};
+  next.mineral = {role:['defense','prosecution'].includes(mineral.role)?mineral.role:null,
+    interviews:{...mineral.interviews}, statements:{...mineral.statements}};
   next.canada = normalizeCanadaProgress(data.canada);
   Object.assign(next, normalizeAppearance(next));
   delete next.sidebar; // the lounge's private notes are gone
@@ -230,7 +247,7 @@ export function normalizeSave(data) {
   if (typeof next.hintScenarioId !== 'string') next.hintScenarioId = null;
   if (!Array.isArray(next.seen)) next.seen = [];
   next.missed = Array.isArray(next.missed)
-    ? next.missed.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isInteger(m.choiceIndex)).map((m) => ({ id: m.id, choiceIndex: m.choiceIndex, at: Number.isFinite(m.at) ? m.at : 0 })).slice(-MISSED_LIMIT)
+    ? next.missed.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isInteger(m.choiceIndex)).map((m) => ({ id: m.id, choiceIndex: m.choiceIndex, ...(m.reviewed ? {reviewed:true}:{}), at: Number.isFinite(m.at) ? m.at : 0 })).slice(-MISSED_LIMIT)
     : [];
   next.holmesMail = Array.isArray(next.holmesMail)
     ? next.holmesMail.filter((m) => m && typeof m === 'object' && typeof m.id === 'string').slice(0, 20)

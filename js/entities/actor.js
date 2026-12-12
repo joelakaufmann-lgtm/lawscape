@@ -66,6 +66,20 @@ export class Actor {
   draw(ctx, sx, sy, t, isPlayer = false) {
     if (this.activity === 'riding') return;
     const look = this.look;
+    if (look.media || look.claus){
+      drawRobotTech(ctx,sx,sy,t);
+      ctx.save();ctx.translate(sx,sy);ctx.lineWidth=2;
+      ctx.strokeStyle='#dbad64';ctx.beginPath();ctx.moveTo(10,-43);ctx.lineTo(look.claus?37:18,-65);ctx.stroke();
+      ctx.fillStyle=look.claus?'#fff7e9':'#98dffd';ctx.fillRect(-8,-74,17,5);
+      if(look.media){
+        ctx.fillStyle='#c45137';ctx.fillRect(11,-61,16,10);ctx.fillStyle='white';ctx.font='bold 7px Verdana';ctx.fillText('TV',13,-53);
+        ctx.fillStyle='#213448';ctx.beginPath();ctx.arc(17,-65,6,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#a8eff7';ctx.fillRect(15,-68,3,3);
+      }else{
+        for(const u of [-10,10]){ctx.fillStyle='#f0c686';ctx.beginPath();ctx.arc(u,-47,4,0,Math.PI*2);ctx.fill();}
+      }
+      ctx.restore();return;
+    }
     if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
     if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
@@ -89,6 +103,16 @@ export class Actor {
     const gownColor = shade(gownBase, -0.08), gownLight = shade(gownBase, -0.01), gownDark = shade(gownBase, -0.28), gownSeam = shade(gownBase, 0.06);
     const shirt = tux ? '#f7f4ec' : (look.shirt || '#f3eee1');
     const tie = look.tie || PAL.burgundy;
+    function headwear(){
+      if(!look.hat)return;
+      const sun=look.hat==='sun',cap=look.hat==='cap';
+      const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
+      const x=back?0:headX;
+      round(x-6.7,-85,13.4,9,cap?4:2,felt);
+      if(!cap)round(x-6.8,-80,13.6,2.3,.5,sun?'#864829':'#bd804b');
+      ellipse(x+(cap&&!back?3:0),-77,sun?13:cap?8:10,1.7,felt);
+      if(cap&&!back)ellipse(x+1,-81,1.5,1.5,'#ffd49a');
+    }
     const wig = !!look.wig;
     const style = look.hairStyle ?? 0;
     const beard = look.facialHair ?? 0;
@@ -370,6 +394,7 @@ export class Actor {
         if (style === 15) ellipse(0,-73.5,2.4,2.3,hair);
         if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[x,-78],[x*.9,-72]],shade(hair,.13),.65);
       }
+      headwear();
       if (look.earrings) for (const side of [-1,1]) ellipse(side*5.3,-67.4,.6,.6,look.earrings);
       ctx.restore();
       return;
@@ -455,8 +480,11 @@ export class Actor {
         ellipse(headX+side*5.3,-66.6,.8,.8,look.earrings);
       }
     }
+    headwear();
     if (look.sunglasses) {
-      for (const x of [-2.1,2.1]) { round(headX+x-1.9,-73.3,3.8,2.7,.9,'#1a1c20'); line([[headX+x-1.2,-72.7],[headX+x-.2,-72.7]],'#ffffff55',.5); }
+      const lens=look.sunglasses==='amber'?'#a96423':look.sunglasses==='mirror'?'#6cb3d1':'#1a1c20';
+      if(look.sunglasses==='mirror')round(headX-4.6,-73.5,9.2,2.5,1,lens);
+      for (const x of [-2.1,2.1]) { round(headX+x-1.9,-73.3,3.8,2.7,.9,lens); line([[headX+x-1.2,-72.7],[headX+x-.2,-72.7]],'#ffffff55',.5); }
       line([[headX-.4,-72.4],[headX+.4,-72.4]],'#1a1c20',.6);
       line([[headX-3.9,-72.2],[headX-5,-72.6]],'#1a1c20',.6);
     } else if (look.glasses) {

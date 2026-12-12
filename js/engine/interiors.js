@@ -40,6 +40,7 @@ for (const [id,[x,y,scale,fixtures]] of Object.entries(plans)) {
 export function paintInterior(ctx,image,room) {
   const {x,y,w,h}=room.bounds;
   ctx.drawImage(image,x,y,w,h);
+  if (room === INTERIORS.widget) widgetInlay(ctx);
   const margin=room.file==='readinghall' ? 9 : 0.035*h;
   for (const [u,v,dx,dy] of [[x,y,margin*2,0],[x+w,y,-margin*2,0],[x,y,0,margin],[x,y+h,0,-margin]]) {
     const fade=ctx.createLinearGradient(u,v,u+dx,v+dy);
@@ -47,4 +48,22 @@ export function paintInterior(ctx,image,room) {
     ctx.fillStyle=fade;
     ctx.fillRect(u,v,dx || w,dy || h);
   }
+}
+
+// Inlaid below the walking plane, so the lobby remains open for visitors.
+function widgetInlay(ctx) {
+  ctx.save();
+  ctx.translate(112,214);
+  ctx.scale(1,.5);
+  ctx.fillStyle='#0f3333cf';
+  ctx.beginPath();ctx.arc(0,0,124,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#ffe2a3';
+  for (const r of [115,120]) {
+    ctx.lineWidth=r===115 ? 1.5 : 3;
+    ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.textAlign='center';ctx.fillStyle='#ffe6b4';
+  ctx.font='bold 108px Georgia';ctx.fillText('W',0,20);
+  ctx.font='bold 19px Georgia';ctx.fillText('WIDGET, INC.',0,64);
+  ctx.restore();
 }

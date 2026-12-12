@@ -137,12 +137,13 @@ exporting the accounts first.
   `js/actions.js`. Finished runs are appended to `runs`.
 - **FirmRoom DO** (`main`): presence is not stored. It lives in each socket's attachment and is
   rebuilt from `ctx.getWebSockets()`; a restart empties the room and clients re-join.
-  Two small SQLite tables are stored: `units(unit, pid, name, home, at)`, the register of
+  The original tables include `units(unit, pid, name, home, at)`, the register of
   who holds which of the ten apartments (assigned on first connect; a unit is reassigned
   only when the building is full and its tenant has been away 30 days), and
   `board(run_id, pid, name, minutes, cases, ended, at, paperstack, paperstack_lines)`, the
   firm's billable-hours board and Paper Stack best scores (one row per run; the top 200 by
   minutes and the top 50 filers kept). Chat and scenes are never stored.
+  The registry uses two additional tables, `licenses` and `audits`, described below.
   The broadcast `seq` is carried in attachments so it survives hibernation but restarts
   reset it — clients treat a smaller `seq` after a `snapshot` as a new epoch.
 - **Holmes DO** (`main`): `usage(day, email, count, at)` per UTC day,
@@ -154,6 +155,42 @@ exporting the accounts first.
   [Justice Holmes at the bench](#justice-holmes-at-the-bench-anthropic-api).
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
+
+## Attorney Registry
+
+Intake is off until the operator sets **REGISTRY_ADMIN_EMAIL** to a single
+trusted Cloudflare Access identity. Use an environment secret in the Worker
+and a synthetic account in a local test firm. The administrator cannot
+approve their own license. Check the public register for current eligibility,
+then independently verify control of a contact channel linked to that record.
+Never rely on a bar number alone. Request clarification or decline if needed.
+
+In **Travel → Attorney Registry → Developer review desk**, decide each
+request separately. Store no sensitive information in the decision note.
+The signed-in player previews and consents to sharing the registered name,
+minimal official reference and account email with the administrator.
+The active license table clears those three fields upon decision, withdrawal
+or 30 days after submission. An alarm handles expiry even in an empty room.
+Annual rechecks require a new request after expiry. Status, dates, a short
+decision note and the account digest remain until replaced. Operator backups
+may retain earlier data according to the configured retention period.
+
+The account digest identifies the reviewer across character runs. Flair is
+off by default for each jurisdiction. Only approved, opted-in labels enter
+nameplates, the roster and presence messages. The server checks authorization
+and question revision on each fetch and submission. Reviews contain the
+question ID, revision, decision, dates, reason and citation. Keep these as
+editorial history. Exclude personal information, client material and player
+answers. An accepted suggestion still needs a source edit, independent review,
+tests and a release. Changing a question or its local source changes its
+revision and sends earlier reviews back for recheck. General MPRE, fictional
+and unmatched questions stay outside the queue.
+
+The daily clock sends absolute progress about every five seconds during active
+play and on pause or exit. The server bounds elapsed time, rejects duplicate
+progress and commits a late penalty and return home together. A sudden disconnect
+can lose the active time since the last accepted checkpoint. Each day belongs
+to one account. Overnight guests return to the hallway when the host sleeps.
 
 ## Inviting and removing players
 
@@ -228,8 +265,8 @@ Ethics.
   The room is not sharded by jurisdiction or firm.
 - Chat is scoped to a room copy, rate limited and sanitized, but not moderated: there is no
   mute, block or report. That is a fit for a small invited group, not a public server.
-- The building has ten apartments. With more than ten accounts, the eleventh has no unit
-  until a tenant has been away for 30 days.
+- The building has ten numbered apartments. Additional accounts receive a private
+  suite with no visitor access until a numbered unit becomes available.
 - Presence is best-effort: the server validates paths (walkable tiles, no teleporting
   ahead of a 4 tiles/s clock) but does not simulate collisions between players.
 - Rate limits are per connection (20 msg/s, burst 40, three strikes in a minute close
@@ -242,5 +279,5 @@ Ethics.
   broadcast `seq` epoch.
 - Access One-time PIN e-mails come from Cloudflare; there is no custom branding on the
   Free plan.
-- No admin UI: inviting, removing and auditing players happens in the Zero Trust
-  dashboard and `wrangler tail`.
+- The in-game developer desk covers license requests and question audits.
+  Use Zero Trust and `wrangler tail` to manage firm access and monitor activity.

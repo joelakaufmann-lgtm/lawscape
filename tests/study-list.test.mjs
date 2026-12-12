@@ -25,10 +25,10 @@ test('the study list renders newest-first Markdown with the chosen and preferred
 test('a figure seated inside a solid prop footprint draws after that prop', () => {
   const apartment = ZONES.apartment;
   const sofa = apartment.props.find((prop) => prop.type === 'sofa');
-  const sofaDepth = (sofa.x + 2 - 1) + (sofa.y + 1 - 1) - 0.1;
-  assert.ok(actorDepth(apartment, { x: 4.5, y: 5 }) < sofaDepth, 'without the sofa visible the figure keeps its own depth');
+  const sofaDepth = (sofa.x + 1 - 1) + (sofa.y + 2 - 1) - 0.1;
+  assert.ok(actorDepth(apartment, { x: 4, y: 4.5 }) < sofaDepth, 'without the sofa visible the figure keeps its own depth');
   const visible = apartment.props.map((prop) => prop === sofa ? { ...prop, visible: () => true } : prop);
-  assert.ok(actorDepth({ ...apartment, props: visible }, { x: 4.5, y: 5 }) > sofaDepth, 'on the couch the figure draws over it');
+  assert.ok(actorDepth({ ...apartment, props: visible }, { x: 4, y: 4.5 }) > sofaDepth, 'on the couch the figure draws over it');
   assert.equal(actorDepth(apartment, { x: 4, y: 7 }), 11, 'open floor keeps x + y');
   const office = ZONES.office;
   const chair = office.props.find((prop) => prop.type === 'officechair' && prop.x === 1);

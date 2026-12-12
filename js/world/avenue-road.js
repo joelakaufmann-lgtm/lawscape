@@ -1,6 +1,6 @@
 // The straight lanes run into covered passages. Keep a single distance for
 // spacing and braking, including several seconds in transit beyond each portal.
-const west = 2.25, east = 76.75, mid = 8.5;
+const west = 2.25, east = 120.75, mid = 8.5;
 const lane = east - west, tunnel = 12;
 
 export const AVENUE_ROAD = {

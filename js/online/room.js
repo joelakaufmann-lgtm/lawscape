@@ -12,7 +12,7 @@ export function newRoom() {
 function record(p) {
   const seat = p.desk ? deskSeats()[p.desk] : null;
   return {
-    pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
+    ...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
     path: Array.isArray(p.path) ? p.path.map((s) => ({ x: s[0], y: s[1] })) : [], facing: p.facing === -1 ? -1 : 1,
     activity: p.activity || null, desk: p.desk || null, label: clampLabel(p.label || ''), look: p.look || null,
     ...(seat ? { x: seat.x, y: seat.y } : {}),
@@ -38,7 +38,7 @@ function unitsOf(raw) {
 export function applyRoomMessage(room, msg) {
   if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
   if (msg.t === 'snapshot') {
-    room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0 } : null;
+    room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
     room.units = unitsOf(msg.units);
     room.dining = msg.dining || [];
     room.players = {};
@@ -61,6 +61,11 @@ export function applyRoomMessage(room, msg) {
   const mine = room.me && String(msg.pid) === room.me.pid;
   const player = room.players[String(msg.pid)];
   switch (msg.t) {
+    case 'flair': {
+      const target=mine?room.me:player;
+      if(target)target.flair=Array.isArray(msg.flair)?msg.flair:[];
+      return [{type:'flair'}];
+    }
     case 'dining': {
       room.dining = msg.visits || [];
       if (!player) return [];

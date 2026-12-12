@@ -82,7 +82,7 @@ function labelFor(conn) {
 export function playerView(conn, now = Date.now()) {
   const arrived = conn.path.length === 0 || (() => { const e = expectedPosition(conn, now); return e.x === conn.x && e.y === conn.y; })();
   return {
-    pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y,
+    pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y, ...(conn.flair?.length?{flair:conn.flair}:{}),
     path: arrived ? [] : conn.path.map(([x, y]) => [x, y]),
     inst: conn.inst || 0, facing: conn.facing, activity: conn.activity, desk: conn.desk, label: conn.label, look: conn.look,
   };
@@ -111,7 +111,7 @@ export function snapshotFor(room, cid, now = Date.now()) {
   const me = room.conns.get(cid);
   return {
     v: V, t: 'snapshot', seq: room.seq,
-    you: { pid: me?.pid ?? null, name: me?.name ?? 'Attorney', unit: me?.unit || 0 },
+    you: { pid: me?.pid ?? null, name: me?.name ?? 'Attorney', unit: me?.unit || 0, ...(me?.flair?.length?{flair:me.flair}:{}), ...(me?.suite ? {suite:me.suite} : {}) },
     units: unitNames(room.units),
     players: [...room.conns.values()].filter((conn) => conn.joined).map((conn) => playerView(conn, now)),
     desks: desksOf(room), dining: diningVisits(room),
@@ -148,10 +148,17 @@ export function onConnect(room, info, now) {
     return fx;
   }
   const conn = createConnection(info, now);
+  if(info.owner){conn.owner=info.owner;conn.flair=info.flair||[];}
   room.conns.set(conn.cid, conn);
   // Every attorney keeps one apartment in The Tudor; the register is persisted.
   const before = JSON.stringify(unitNames(room.units));
   conn.unit = claimUnit(room.units, conn.pid, conn.name, now);
+  if (!conn.unit) {
+    // Private overflow rooms are unique among active connections and have no bell.
+    const taken=new Set([...room.conns.values()].map(other=>other.suite));
+    conn.suite=101;
+    while(taken.has(conn.suite)) conn.suite++;
+  }
   if (conn.unit && info.home) room.units[conn.unit].home = info.home;
   fx.units = true;
   fx.unicast.push({ cid: conn.cid, msg: snapshotFor(room, conn.cid, now) });
@@ -257,6 +264,7 @@ const hostOf = (room, unit) => [...room.conns.values()].find((conn) => conn.unit
 // in while the tenant is still at home.
 function mayEnter(room, conn, msg) {
   if (msg.zone !== 'apartment') return true;
+  if (msg.inst>=101) return !conn.unit && conn.suite===msg.inst;
   if (conn.unit === msg.inst) return true;
   return conn.guestOf === msg.inst && !!hostOf(room, msg.inst);
 }

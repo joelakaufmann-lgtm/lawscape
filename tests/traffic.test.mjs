@@ -11,7 +11,7 @@ test('the same cab travels both underground connections and returns for a second
   const cab = traffic.cars.find(car => car.model.kind === 'cab');
   let laps = 0, eastBends = 0, westBends = 0;
   let minDirection = 1, maxDirection = -1;
-  for (let n = 0; n < 2400; n++) {
+  for (let n = 0; n < 4000; n++) {
     const { distance, x, y, dx } = cab;
     traffic.update(0.05);
     assert.ok(Math.hypot(cab.x-x, cab.y-y) < 0.18, 'no edge teleport');
@@ -35,7 +35,7 @@ test('cars descend at both ends and stay out of sight during underground travel'
     assert.ok(roadDrop(road, gate) > 0);
   }
   const hidden = [0,0];
-  for (let i = 0; i < 1100; i++) {
+  for (let i = 0; i < 1800; i++) {
     traffic.update(0.05);
     if (traffic.drawables().length === 0) {
       assert.equal(roadDrop(road, car.x), road.depth);
@@ -51,7 +51,7 @@ test('vans stop to unload, couriers reach real doors and traffic keeps its clear
   const zone = ZONES.street, { road } = zone.traffic;
   const traffic = createTraffic(zone);
   const delivered = new Set();
-  for (let i = 0; i < 1600; i++) {
+  for (let i = 0; i < 2800; i++) {
     const previous = [...traffic.deliveries];
     traffic.update(0.05);
     for (const [index, car] of traffic.cars.entries()) {
@@ -77,7 +77,7 @@ test('vans stop to unload, couriers reach real doors and traffic keeps its clear
   assert.deepEqual(delivered, new Set(['office','lobby','steakhouse','law_library','depot','district_court']));
 });
 
-test('a new attorney rides out of the tunnel, steps out at rest and walks to the office', () => {
+test('a new attorney rides out of the tunnel, steps out at rest and walks to The Tudor', () => {
   const zone = ZONES.street;
   const look = { suit: '#674238' };
   const { passenger, traffic, update } = createArrival(zone, look);
@@ -86,7 +86,7 @@ test('a new attorney rides out of the tunnel, steps out at rest and walks to the
   assert.equal(traffic.drawables().length, 0);
   assert.equal(passenger.look, look);
   let stop, done;
-  for (let i=0; i<120 && !done; i++) {
+  for (let i=0; i<220 && !done; i++) {
     done = update(0.05);
     if (passenger.activity === 'riding') {
       assert.equal(passenger.x, cab.x);
@@ -96,9 +96,9 @@ test('a new attorney rides out of the tunnel, steps out at rest and walks to the
       stop = cab.x;
     }
   }
-  const office = zone.portals.find(p => p.to === 'office');
+  const tudor = zone.portals.find(p => p.to === 'lobby');
   assert.ok(done && stop && cab.x > stop, 'the cab has pulled away');
-  assert.deepEqual([passenger.x,passenger.y], [office.x,office.y]);
+  assert.deepEqual([passenger.x,passenger.y], [tudor.x,tudor.y]);
   assert.equal(passenger.walking, false);
 });
 

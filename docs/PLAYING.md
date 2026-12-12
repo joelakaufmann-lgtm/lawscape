@@ -12,9 +12,9 @@ the previews leaves your saved attorney alone.
 ## Start with one activity
 
 Create an attorney and customize your look, or press **Surprise me**.
-On your first day, a cab drops you outside Hardsell & Firestone. Choose **Skip ride**
-to go straight to the office. Change accessories in **Journal → Wardrobe**,
-visit the barber for a haircut and head to **Tailor** for a new suit.
+Your cab takes you to **The Tudor**. Skip the ride to start in your apartment
+at 6 AM. Follow Liz to the Law Office in solo play or claim a desk on the
+Associates’ Floor online. Existing saves resume where you left off.
 
 - **A quick ethics question:** open **BarMail** at your office computer and
   select a subject line. Read all the facts before choosing
@@ -27,6 +27,27 @@ The inbox groups questions by experience level. Answer five cases to move from
 foundation to practice and 12 in total to reach advanced. Your level applies
 across packs. Finish the current tier to see unanswered earlier cases before
 starting a repeat study round.
+
+## A day in the dome
+
+A day lasts 15 minutes of active play. One in-game hour takes 45 seconds.
+Walking, sitting and waiting in the world count. Menus, mail, dialogue,
+minigames, hidden tabs and a lost firm connection pause the clock.
+Billable study time and real-time cooldowns run separately.
+
+Buy the **Gold wristwatch** for 120 gold at **Tailor → Accessories** to see
+the time in ten-minute steps. The display stays when you put the watch away.
+The apartment Clock upgrade shows the time at home and improves recovery.
+
+Everyone gets warnings at 1 AM and 1:30 AM. Select **Travel home**, then
+use the bed or **Sleep** to start the next day at 6 AM. You can sleep at
+full Ethics. Healing still has a cooldown. Staying out until 2 AM costs
+10 Ethics, up to your remaining balance. Check **Record** for the day,
+place and actual loss. Zero Ethics ends the run.
+
+Your first three correct scored BarMail replies add **40, 30 and 20 gold**
+after normal pay. A mistake saves the next bonus for later. The usual three
+opening answers pay 217 gold together, enough for the watch and a fishing rod.
 
 ## Choose a jurisdiction
 
@@ -65,7 +86,7 @@ guidance, and export your responses from a committed email. They are not graded.
 Click or tap a floor tile to walk. Select a highlighted person or object to walk
 over and interact. WASD and arrow keys also move. Press `E` beside a door or object to use it. The public entrances
 line **The Judicial Dome**. Select a building sign to walk to its door. **Travel**
-(or T) opens pictures of all 21 destinations. Choose one to go there directly. Close a panel with its close button or Escape.
+(or T) opens pictures of all 33 destinations. Choose one to go there directly. Close a panel with its close button or Escape.
 
 On the Associates’ Floor, select the large screen on the left wall or choose
 **High scores** to see the full billable-hours board.
@@ -150,7 +171,8 @@ select a station at the bottom of the screen. Your attorney walks over to it.
 Try the oak stacks for rules, the long table for the case study, the round
 catalogue for U.S. sources or the pearl reading room for world collections.
 
-- **Find rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. The library is free even without an office shelf.
+- **My report** opens the treatise shelf. Review scored misses by jurisdiction, try another reply and reveal the preferred answer and sources. A reviewed item stays open until a correct scored reply. Repeat misses replace the previous choice. Ungraded misses are available under **Session practice** until you leave. Practice remains private and carries no rewards, damage or billable time.
+- **Find rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. Rule search and personal reports are free. The 250-gold subscription unlocks the treatises, Desk research at both firm offices and eligibility for Riley’s 100-gold hints with the Paralegal upgrade.
 - **State packs** lets you practice all 60 new cases without changing your assignment. Start with the first five or jump to any subject. Open **Friday’s attachment** to compare the same delivery across four states. Try a reply, then select a second state to compare explanations and read both rules.
 - **Case study** puts the same problem in California and New York. Try both replies, check the explanations, then compare the authorities. Practice here leaves your gold, Ethics and BarMail progress alone.
 - **U.S. sources** covers 50 states, D.C. and five territories. Filter for **Playable states** or **Local shelves**. Each entry links to a publisher and an [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) example. Complete, partial and stub describe the files in that example.
@@ -163,7 +185,7 @@ local, scripted guide to [LegalQuants](https://www.legalquants.com/) and its
 [projects on GitHub](https://github.com/LegalQuants). The desk keeps questions
 on the device. Do not enter client details.
 
-Choose **Live globe** or any of the four terminals to load the external
+Choose **Discovery Terminal** at the single terminal to load the external
 [LQ Globe](https://github.com/joelakaufmann-lgtm/LQ-globe-game) with an internet
 connection. Click inside the globe and press **D** for the Discovery Terminal.
 Try `find lq in London` to find a signal.
@@ -172,7 +194,10 @@ Try `find lq in London` to find a signal.
 
 Visit **Tailor** between the law office and The Tudor. Try on a suit
 and choose its colors for free. A confirmed fitting costs **100 gold** for the
-whole outfit. Your accessories stay in your wardrobe.
+first fitting of each combination. Wear purchased looks again free from your
+apartment wardrobe. Use **Journal → Wardrobe** for character edits, earned
+pieces and the saved look from an earlier version. **Tailor → Accessories**
+has caps, fedoras, sun hats, shades and a watch.
 
 Head east past The Tudor, the Supreme Court of Mars and Shannon’s. At
 **Mothership Cafe**, sit at a booth and wait for the robot to take your order.
@@ -192,14 +217,63 @@ box is on your left, the witness box on your right, and **Judge GPT** is asleep
 in the high-backed chair. The exit leads back to the east forecourt.
 
 Just past the District Court of Mars, **Widget, Inc.** occupies a twisting glass tower with
-planted balconies. Read the **For rent** sign in the lobby and explore the empty floor.
-An in-house counsel career, staff and assignments are planned for a later release.
+planted balconies. Select the lobby sign or **Preview in-house counsel**. Dispatch
+needs a decision before the last van leaves for Mothership Cafe. Compare the signed
+order with each loading slip, then hold or release the van. Replay as often as you
+like. The preview leaves your firm, gold and Ethics unchanged. The full in-house
+counsel career is coming soon.
 
-At either end of the avenue, cars descend into underground tunnels to the lunar domes.
+Take the elevator to the empty calling desks and moving Martian Stock Exchange
+prices on 2, the marked contract on 3, the executive desks on 4 and the
+panoramic boardroom on 5. The market is a simulation. All five floors are
+unstaffed. Return to the lobby to leave the building.
+
+### East of Widget
+
+Visit **Law School** and choose **Professor Claus**. Read the agreement and
+carrier receipt. Switch the delivery term to see how it changes the missing
+mugs exercise. This fictional classroom case is ungraded and links to
+[UCC § 2-504](https://www.law.cornell.edu/ucc/2/2-504) and
+[§ 2-509](https://www.law.cornell.edu/ucc/2/2-509). Replay at the Law Library.
+
+Pass the **Jail** to find the **Public Defenders Office of Mars** and the
+**District Attorneys Office of Mars**. Go through the double doors for the
+defense or the door on the right for prosecution. Take the missing mineral
+sample file and interview the client or a witness at the jail. Notes and
+press decisions stay separate by role.
+
+Meet a robot journalist in either court or the **Newsroom**. Read fictional
+Mars Order 7 and your instructions before confirming a quote. A serious
+disclosure or prejudicial statement costs up to **45 Ethics** once for that
+role. Walking away is safe. Review your private headline and practice other
+answers at the studio. Try the amended order and see whether you can still
+confirm the hearing time. Replays leave your Ethics and saved headline
+unchanged. No quote goes to chat.
+
+The **Attorney Registry** comes last. Solo visitors can tour the room. In a
+configured online firm you can privately request verification for one
+jurisdiction at a time. Only the developer sees your registered name,
+official reference and sign-in email. Submit no documents or client data.
+The active register clears evidence on a decision, withdrawal or after 30 days.
+Status, dates and review history remain linked to your account. Approval lasts
+one year. Choose whether to display each label. Hiding a label preserves access
+to matching questions. Reviews go to the developer for a separate decision.
+
+### Paths and fishing
+
+Buy a **75-gold fishing rod** at **Shipping Depot → Outdoor gear**. Choose
+**Tudor Pond** on the street to walk to the water opposite The Tudor. Cast,
+ignore the ripples and wait for **Full dip!** Tap **Reel** or press Space or
+Enter. Try the wider timing window for a slower game. Your field guide in
+**Record** keeps your best length for each species. All fish go back in the
+water. Sit here, at Holmes Lake or at the koi garden for free.
+
+At either end of the avenue, cars descend into underground tunnels.
 Watch for vans dropping off robots with parcels at the curb. Cross at
 a marked crosswalk to walk around Holmes Lake. Choose **Walk to garden** to
 follow the path east to the redwood, palm, maple and orange trees. Walk
-past the vegetable beds to the koi pond, or take a seat on the garden bench.
+past the vegetable beds to the koi pond. Keep going east for a loop among
+saguaros, palms, succulents and Martian rocks across from the new buildings.
 Select **See full dome** or zoom all the way out to see the surrounding
 Martian plain, launch pad and distant habitats. Choose **Street view** to return.
 
@@ -303,13 +377,15 @@ sends a one-time code to your invited email; nothing else is collected.
   stored, and appear as a speech bubble over your attorney.
 - **Billable-hours board.** The screen on the Associates’ Floor and the board at
   Shannon’s show the firm’s top runs by billable time, counted by the server.
-- **Apartments.** Every attorney has a unit in The Tudor: ten apartments, two
-  to a floor. Enter from The Judicial Dome, check the mailboxes to see who lives
+- **Apartments.** The Tudor has ten numbered apartments, two to a floor.
+  If they are all assigned, use your private suite through Travel or the lift.
+  Suites have your own furnishing upgrades and bed. Only numbered units have bells. Enter from The Judicial Dome, check the mailboxes to see who lives
   where, and take the lift. Your own door opens for you. Ring a neighbour's
   bell and, if they are home and let you in, you can visit and see how they
   have furnished the place; when they leave, you are shown back to the hallway.
-- **Who's in** (the HUD button or the `O` key) lists everyone online, where
-  they are, their desk and their status. The firm holds ten attorneys.
+- **Who’s in** shows names, locations and optional verified labels on the side.
+  Expand a name for desk and status. On phones, tap the count to open the list.
+  Press **O** for the full roster. The firm holds ten attorneys.
 - Signing in from a second tab or device moves your attorney there and ends
   the first session. If your sign-in expires, the game asks you to sign in
   again; nothing is lost.

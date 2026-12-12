@@ -17,6 +17,7 @@ import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js'
 import { hallTile } from './reading-hall.js';
 import { DISTRICT_COURT } from './district-court.js';
 import { DC_LABELS, DC_FOOTER } from '../data/datacenter.js';
+import { EAST_GARDEN, EAST_DOORS, EAST_ZONES, widgetLift, correspondent } from './east.js';
 import { AVENUE_ROAD } from './avenue-road.js';
 import { DINING_TABLES, KITCHEN_PASS } from '../steakhouse.js';
 import { depositionRoles } from '../deposition.js';
@@ -48,6 +49,7 @@ const courtPlaque = (x, y, key, type = 'plaque') => {
 const courtDesk = (x, y, key) => ({ ...courtPlaque(x, y, key, 'clerkcounter'), screen: 'n' });
 
 export const ZONES = {
+  ...EAST_ZONES,
   tailor: {
     id:'tailor', name:'Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
     tile(){return 'w';},
@@ -63,7 +65,7 @@ export const ZONES = {
     tile(){return 'f';},
     props:[
       {type:'dispatchcounter',x:3,y:2,interact:{label:'Order apartment furnishings',action:'shop_apartment',standAt:{x:4,y:3}}},
-      {type:'freight',x:1,y:2}, {type:'freight',x:7,y:2}, {type:'freight',x:7,y:3},
+      {type:'freight',x:7,y:2}, {type:'freight',x:7,y:3},
     ],
     npcs:[],
     portals:[{x:4,y:6,label:'Leave Shipping Depot',to:'street',dest:{x:54,y:6}}],
@@ -102,8 +104,6 @@ export const ZONES = {
         interact: { label: 'Workstations are on the Associates’ Floor', action: 'go_associates' } },
       { type: 'caseboard', x: 2, y: 1,
         interact: { label: 'Case Board — Your Record', action: 'record' } },
-      { type: 'bookshelf', x: 10, y: 1, full: () => hasUpgrade('subscription'),
-        interact: { label: 'Ethics Treatises — Rule Library', action: 'rules' } },
       { type: 'cabinet', x: 3, y: 3,
         interact: { label: 'Office Upgrades Catalog', action: 'shop_office' } },
       { type: 'filingstation', x: 1, y: 3,
@@ -342,6 +342,7 @@ export const ZONES = {
       { x: 12, y: 20, label: 'Leave the Courtroom — to the Great Hall', to: 'great_hall', dest: { x: 4, y: 2 } },
     ],
     npcs: [
+      correspondent('iris',3,7),
       { id: 'derek_balam', name: 'Derek Balam, Bailiff', x: 18, y: 4,
         look: { suit: '#1f3a5f', shirt: '#c8d8e6', tie: '#34363c', skin: 3, hair: 6, hairStyle: 6, eye: 0, facialHair: 2, faceShape: 1, silhouette: 'relaxed', outfit: 'trousers', badge: true },
         icon: 'dot', talk: 'bailiff' },
@@ -439,8 +440,6 @@ export const ZONES = {
       ...[[2, 2], [6, 2], [10, 2], [14, 2], [2, 7], [6, 7], [10, 7], [14, 7]].map(([x, y]) => ({ type: 'officechair', x, y })),
       { type:'hourswall', x:0, y:2, current:()=>state.billableStudyMs,
         interact:{label:'Billable Hours — Firm High Scores',action:'high_scores',standAt:{x:1,y:6}} },
-      { type: 'bookshelf', x: 16, y: 1, full: () => true, label: 'FIRM LIBRARY',
-        interact: { label: 'Firm Library — Rule Library', action: 'rules' } },
       { type: 'noticeboard', x: 4, y: 0 },
       { type: 'wallclock', x: 9, y: 0 },
       { type: 'coffeemachine', x: 1, y: 11 },
@@ -464,14 +463,15 @@ export const ZONES = {
   street: {
     id: 'street',
     name: 'The Judicial Dome',
-    w: 80, h: 20,
+    w: 124, h: 20,
     outdoor: true,
     spawn: { x: 4, y: 6 },
-    crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }],
+    crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }, {x0:84,x1:85,y0:8,y1:9}, {x0:109,x1:110,y0:8,y1:9}],
     traffic: { road: AVENUE_ROAD, count: 8, speed: 3.4 },
     tile(x, y) {
       if (y <= 4) {                                                   // the Court's plaza; Widget has a landscaped forecourt
-        if (x >= 73 && y >= 2) return 'p'; // stone plinth beneath the terraces
+        if (x >= 73 && x<=79 && y >= 2) return 'p'; // stone plinth beneath the terraces
+        if (y===4 && x>=80 && x<=118) return 'p'; // foundations and planting beds along the east sidewalk
         if (x < 16 || x > 28) return 'x';
         const grass = (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
         if (x > 26) return grass;                                     // the Court's east lawn keeps Shannon's clear of the fountain
@@ -480,9 +480,10 @@ export const ZONES = {
         return 'P';
       }
       if (AVENUE_ROAD.paved(x, y)) {
-        return (x === 21 || x === 22 || x === 50 || x === 51) ? 'c' : 'a';
+        return ([21,22,50,51,84,85,109,110].includes(x)) ? 'c' : 'a';
       }
-      if (y <= 10 || x <= 1 || x >= 77) return 'p';
+      if (y <= 10 || x <= 1 || x >= 121) return 'p';
+      if(x>=77 && (y===14||y===18||([84,85,109,110,120].includes(x)&&y<=18)))return 'd';
       if (inRect(x, y, 7, 12, 11, 13)) return 'o';                   // the pond
       if (inRect(x, y, 45, 15, 50, 18)) return 'o';                  // Holmes Lake
       if (x>=55 && x<=76 && y>=11) {
@@ -516,7 +517,7 @@ export const ZONES = {
       { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
       { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
       { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
-      { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' },
+      ...EAST_GARDEN,
       { type: 'bldg_tavern', x: 29, y: 4 },
       { type: 'tree', x: 34, y: 5 }, { type: 'planter', x: 35, y: 5 },
       { type: 'bldg_steakhouse', x: 36, y: 4 },
@@ -559,13 +560,14 @@ export const ZONES = {
       {type:'bench',x:71,y:15,facing:'n',
         interact:{label:'Sit in the garden',action:'garden_seat',standAt:{x:71,y:14}}},
       // Holmes Lake.
-      { type: 'bench', x: 47, y: 13 },
+      {type:'bench',x:47,y:13,interact:{label:'Sit at Holmes Lake',action:'garden_seat',standAt:{x:47,y:14}}},
       { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
       // The south lawn.
       ...[[10,18],[30,18],[40,16]].map(([x,y])=>({type:'gardenisland',x,y,variant:6})),
       { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
       ...[[3, 15], [5, 15], [16, 15], [18, 15], [25, 15], [27, 15], [36, 15], [38, 15], [24, 18], [26, 18]].map(([x, y]) => ({ type: 'flowerbed', x, y })),
-      { type: 'newsstand', x: 13, y: 15 },
+      {type:'bench',x:8,y:15,facing:'n',interact:{label:'Sit beside the pond',action:'garden_seat',standAt:{x:8,y:14}}},
+      {type:'float',x:10,y:13,interact:{label:'Fish at Tudor Pond',action:'fish',standAt:{x:10,y:14}}},
       ...[[1, 18], [3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
     ],
     portals: [
@@ -581,7 +583,8 @@ export const ZONES = {
       { x: 54, y: 5, label: 'Enter Shipping Depot', to:'depot',dest:{x:4,y:5} },
       { x: 59, y: 5, label: 'LQ HQ — LegalQuants', to: 'lq_hq', dest: { x: 6, y: 9 } },
       { x: 68, y: 5, label: 'Enter District Court of Mars', to: 'district_court', dest: { x: 12, y: 20 } },
-      { x: 76, y: 5, label: 'Enter Widget, Inc.', to: 'widget', dest: { x: 8, y: 11 } },
+      { x: 76, y: 5, label: 'Enter Widget, Inc. · Lobby', to: 'widget', dest: { x: 8, y: 11 } },
+      ...EAST_DOORS,
     ],
     npcs: [],
   },
@@ -593,6 +596,7 @@ export const ZONES = {
     light: { pool: '255,207,137', poolAlpha: 0.22, dark: 0.32 },
     tile: hallTile,
     props: [
+      {type:'bookshelf',x:3,y:11,label:'TREATISES',full:()=>hasUpgrade('subscription'),interact:{label:'Treatises & my library report',action:'reports',standAt:{x:3,y:12}}},
       { type: 'archive', x: 2, y: 5, interact: { label: 'Oak stacks — search rules', action: 'rules', standAt: { x: 3, y: 10 } } },
       { type: 'study', x: 6, y: 4, interact: { label: 'One memo, two offices — try the case', action: 'compare', standAt: { x: 10, y: 9 } } },
       { type: 'catalogue', x: 12, y: 5, interact: { label: 'U.S. sources — 56 jurisdictions', action: 'us_atlas', standAt: { x: 11, y: 6 } } },
@@ -608,23 +612,22 @@ export const ZONES = {
     light: { pool: '49,245,165', poolAlpha: 0.16, dark: 0.38 },
     tile() { return 'f'; },
     props: [
-      { type: 'hologram', x: 5, y: 2, interact: { label: 'Open the live LQ Globe', action: 'lq_globe', standAt: { x: 6, y: 5 } } },
+      { type: 'hologram', x:5,y:2 },
       { type: 'lq_console', x: 5, y: 6, interact: { label: 'Ask LQ-AI', action: 'ask_lq', standAt: { x: 6, y: 7 } } },
-      ...[1, 10].flatMap(x => [2,5].map(y=>({ type:'discovery', x, y,
-        interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal', standAt:{x:x+1,y:y+1}} }))),
+      {type:'discovery',x:10,y:5,interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal',standAt:{x:11,y:6}}},
       { type:'plant',x:1,y:1 }, { type:'plant',x:12,y:1 }, { type:'plant',x:12,y:9 },
     ],
     portals: [{ x: 6, y: 10, label: 'Leave LQ HQ — to The Judicial Dome', to: 'street', dest: { x: 59, y: 6 } }],
     npcs: [],
   },
 
-  // Shell for the future in-house career. No firm desks, staff or assignments.
+  // The preview is local to the sign. This floor has no career or account state.
   widget: {
     id:'widget', name:'Widget, Inc.', w:17, h:13, walls:'graphite',
     spawn:{x:8,y:11},
     light:{pool:'173,224,239',poolAlpha:.14,dark:.38},
     tile(){return 'm';},
-    props:[{type:'rentboard',x:6,y:9,interact:{label:'For rent',action:'for_rent',standAt:{x:7,y:10}}}], npcs:[],
+    props:[widgetLift(1),{type:'worktop',x:8,y:5,plate:'Reception'},{type:'widgetboard',x:6,y:9,interact:{label:'Widget, Inc. · Preview the in-house role',action:'widget_preview',standAt:{x:7,y:10}}}], npcs:[],
     portals:[{x:8,y:12,label:'Leave Widget, Inc. — The Judicial Dome',to:'street',dest:{x:76,y:6}}],
   },
 
@@ -738,9 +741,9 @@ export const ZONES = {
     props: [
       // Both mattresses run three tiles from headboard to footboard.
       { type: 'bed', x: 1, y: 1, visible: () => !homeHas('mattress'),
-        interact: { label: 'Bed — Rest (restore Ethics)', action: 'rest' } },
+        interact: { label: 'Bed — Sleep until 6 AM', action: 'rest',standAt:{x:2,y:4} } },
       { type: 'bigbed', x: 1, y: 1, visible: () => homeHas('mattress'),
-        interact: { label: 'Queen Bed — Rest (restore Ethics)', action: 'rest' } },
+        interact: { label: 'Queen Bed — Sleep until 6 AM', action: 'rest',standAt:{x:2,y:4} } },
       { type: 'kitchenette', x: 5, y: 1, visible: () => !homeHas('kitchen'),
         interact: { label: 'Ramen Noodles — 5 gold / +5 Ethics', action: 'eat_ramen' } },
       { type: 'stove', x: 5, y: 1, visible: () => homeHas('kitchen'),
@@ -749,10 +752,10 @@ export const ZONES = {
       { type: 'coffeemachine', x: 8, y: 1, owned: () => homeHas('coffee'),
         interact: { label: 'Coffee Machine', action: 'flavor_coffee' } },
       { type: 'wardrobe', x: 1, y: 5, expanded: () => homeHas('wardrobe_rack'), interact: { label: 'Wardrobe', action: 'wardrobe' } },
-      { type: 'wallclock', x: 6, y: 0, visible: () => homeHas('homedesk') },
+      { type: 'wallclock', x: 6, y: 0, visible:()=>homeHas('homedesk') },
       { type: 'wallwindow', x: 3, y: 0, visible: () => homeHas('cityview') },
-      { type: 'sofa', x: 4, y: 5, facing: 'n', visible: () => homeHas('cityview'),
-        interact: { label: 'Couch — Sit and Enjoy the City View', action: 'watch_tv' } },
+      { type: 'sofa', x: 4, y: 4, facing: 'e', visible: () => homeHas('cityview'),
+        interact: { label: 'Couch — Sit and Enjoy the City View', action: 'watch_tv', standAt:{x:5,y:5} } },
       { type: 'plant', x: 1, y: 7 },
     ],
     portals: [
@@ -770,7 +773,7 @@ export const ZONES = {
 // Which way a seat on this tile faces: 'n' means the sitter looks toward the
 // back wall (the bench, the judge), so the figure is drawn from behind.
 // Only gallery seating turns the sitter round; chairs at desks and tables keep the side view.
-const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow']);
+const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair']);
 export function seatFacingAt(zone, x, y) {
   for (const prop of zone?.props || []) {
     if (!SEAT_TYPES.has(prop.type) || !prop.facing) continue;

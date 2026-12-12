@@ -8,7 +8,7 @@ npm test
 npm run release:check
 ```
 
-The game tests cover avatar rendering and migration, 21 zones and their
+The game tests cover avatar rendering and migration, 33 zones and their
 interactions, 286 graded questions, 60 ungraded cases, mail and study time, six writing assignments, two
 six-document synthetic matters, the capstone, persistence, rewards and resets.
 The static check verifies the `game.html` browser entry point and generated bundle.
@@ -22,7 +22,7 @@ commit. It excludes itself from the checksum list. For local builds the commit
 identifies the checkout's HEAD; uncommitted changes are reflected in file hashes.
 GitHub Actions builds from a committed checkout.
 
-The playable package includes all 21 destinations, the expanded attorney
+The playable package includes all 33 destinations, the expanded attorney
 creator, Shannon’s and courtroom characters, BarMail, the apprenticeship and
 document-review activities, the public Law Library and the pre-Mars demo video.
 The browser renders the game using local WebP textures in `assets/mars` and
@@ -38,7 +38,7 @@ Solo saves use browser storage. The invited online firm has separate server-owne
 Pack tests cover the opening sequence, saved selections, grading across all levels, local rule links, server enforcement and stable legacy content.
 
 Before publication, also exercise the packaged build in a fresh browser:
-create an attorney, visit all 21 zones, answer BarMail, open the journal
+create an attorney, visit all 33 zones, answer BarMail, open the journal
 and evidence files, check the four library stations, Ask LQ-AI and the globe, try the tailor, depot, cafe, garden, exhibits, darts and court doors, then reload and
 continue. Repeat the main flow at a mobile viewport. After publication, compare
 the live manifest and asset hashes with the deployment artifact and repeat the

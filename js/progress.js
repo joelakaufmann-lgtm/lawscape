@@ -147,3 +147,8 @@ export function flushStudy({ beacon = false } = {}) {
 export function adoptAccountState(response) {
   adoptServerState(response);
 }
+
+export function sendClosingDay(action) {
+  if (mode!=='online' || !transport?.beacon) return false;
+  return transport.beacon({clientId,seq:++seq,action});
+}

@@ -77,6 +77,14 @@ async function handleApi(request, env, ctx, url, identity) {
     return relay(response);
   }
 
+  if (route === 'POST /api/registry') {
+    if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json')return badRequest();
+    const body=await readJsonBody(request);
+    if(!body||typeof body.op!=='string'||JSON.stringify(body).length>4096)return badRequest();
+    const result=await firmRoom(env).registry(email,body);
+    return json(result,result.ok?200:400);
+  }
+
   if (route === 'GET /api/board') return relay(await firmRoom(env).fetch(internal('/internal/board', email)));
 
   // The bench: Justice Holmes answers from the Holmes Durable Object, which
