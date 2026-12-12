@@ -82,5 +82,61 @@
     "note": "Check later court orders. The publisher also provides the Rule 3.6 appendix.",
     "sourceDigest": "ef61cf0d2cfbf871c4d41557c1c4fa71329bfa1478846f9a498a56234140205b",
     "count": 64
+  },
+  "id": {
+    "id": "idaho",
+    "code": "id",
+    "title": "Idaho Rules of Professional Conduct",
+    "tabLabel": "Idaho",
+    "citation": "I.R.P.C.",
+    "publisher": "Idaho State Bar",
+    "officialUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+    "snapshot": "Bar listing dated March 9, 2026",
+    "retrieved": "2026-12-09",
+    "note": "Check later Idaho Supreme Court orders and separate Bar Commission rules. The Bar’s commentary and archived opinions are outside this extract.",
+    "sourceDigest": "abda7722c960749e7ca28b87e609d7cd165c7e40b00f829aaf5ccbdc907b275e",
+    "count": 59
+  },
+  "ne": {
+    "id": "nebraska",
+    "code": "ne",
+    "title": "Nebraska Rules of Professional Conduct",
+    "tabLabel": "Nebraska",
+    "citation": "Neb. Ct. R. §",
+    "publisher": "Nebraska Judicial Branch",
+    "officialUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+    "snapshot": "Chapter 3, Article 5 collected December 9, 2026",
+    "retrieved": "2026-12-09",
+    "note": "The court lists amendments by section. Check later orders, local procedure and the separate Article 9 trust rules.",
+    "sourceDigest": "cf2c0b94e7336f1cc72092593d0a5ff9b410a132f865f0883e6df2e6159d25c5",
+    "count": 57
+  },
+  "me": {
+    "id": "maine",
+    "code": "me",
+    "title": "Maine Rules of Professional Conduct",
+    "tabLabel": "Maine",
+    "citation": "M.R. Prof. Conduct",
+    "publisher": "Maine Judicial Branch",
+    "officialUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+    "snapshot": "Amendments through September 28, 2023",
+    "retrieved": "2026-12-09",
+    "note": "Check later court orders. Rule 1.17A replaces 1.17. The advertising goals in 7.2-A are aspirational. Separate notes and opinions are excluded.",
+    "sourceDigest": "e8cd073b933288efc76a38b601549a1521daa91fcb4b4aff2acd99c7158551a3",
+    "count": 61
+  },
+  "hi": {
+    "id": "hawaii",
+    "code": "hi",
+    "title": "Hawaiʻi Rules of Professional Conduct",
+    "tabLabel": "Hawaiʻi",
+    "citation": "HRPC",
+    "publisher": "Hawaiʻi State Judiciary",
+    "officialUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+    "snapshot": "Exhibit A with amendment notes through January 1, 2026",
+    "retrieved": "2026-12-12",
+    "note": "Check later orders and separate trust accounting rules. Committee comments and Board opinions are outside this collection.",
+    "sourceDigest": "748f02e6ca9f35f8e99bb47c3f95a538653bceb032d73cec56bd6dd59a61ca19",
+    "count": 57
   }
 }

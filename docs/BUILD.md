@@ -9,7 +9,7 @@ npm run release:check
 ```
 
 The game tests cover avatar rendering and migration, 21 zones and their
-interactions, 286 graded questions, mail and study time, six writing assignments, two
+interactions, 286 graded questions, 60 ungraded cases, mail and study time, six writing assignments, two
 six-document synthetic matters, the capstone, persistence, rewards and resets.
 The static check verifies the `game.html` browser entry point and generated bundle.
 The public `index.html` shares the browser bundle for its live destination previews. Only `game.html` starts the game.

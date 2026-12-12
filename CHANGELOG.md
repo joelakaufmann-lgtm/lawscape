@@ -1,5 +1,15 @@
 # LawScape changelog
 
+## 0.16.0 — December 12, 2026
+
+- Added 60 ungraded cases in Hawaiʻi, Idaho, Maine and Nebraska. Choose a
+  state in BarMail, the Journal or Linda’s office. Independent review is
+  pending. Mixed practice retains its 286 scored questions.
+- Find the 234 new rule entries by local citation, try a linked case and
+  compare Friday’s attachment across all four states in the Law Library.
+- Refreshed all 56 U.S. records and added 40 searchable international
+  research guides with 56 professional roles or practice references.
+
 ## 0.15.0 — December 12, 2026
 
 - New attorneys get three Mixed MPRE cases before Mixed practice begins.

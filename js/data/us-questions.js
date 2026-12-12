@@ -43,6 +43,44 @@ export const US_PACKS = [
     "note": "Work through coverage notices, flat fees, trust records and supervision in a Puget Sound practice."
   }
 ];
+export const STUDY_PACKS = [
+  {
+    "id": "id",
+    "label": "Idaho",
+    "sourceType": "idaho-style",
+    "review": "pending",
+    "note": "The Boise office is moving. Sort a client archive, supervise the handoff and decide what to send. Ungraded practice with independent review pending.",
+    "studyOnly": true,
+    "count": 15
+  },
+  {
+    "id": "ne",
+    "label": "Nebraska",
+    "sourceType": "nebraska-style",
+    "review": "pending",
+    "note": "Work with self-represented litigants, a cooperative and a part-time county attorney. Ungraded practice with independent review pending.",
+    "studyOnly": true,
+    "count": 15
+  },
+  {
+    "id": "me",
+    "label": "Maine",
+    "sourceType": "maine-style",
+    "review": "pending",
+    "note": "A coastal practice is changing hands. Check the notices, the buyer’s requests and the files staying behind. Ungraded practice with independent review pending.",
+    "studyOnly": true,
+    "count": 15
+  },
+  {
+    "id": "hi",
+    "label": "Hawaiʻi",
+    "sourceType": "hawaii-style",
+    "review": "pending",
+    "note": "Staff a nonprofit advice clinic, then follow a visitor into a continuing engagement. Ungraded practice with independent review pending.",
+    "studyOnly": true,
+    "count": 15
+  }
+];
 export const US_SCENARIOS = [
   {
     "id": "nv_settlement",

@@ -1,4 +1,5 @@
-import { STUDY_SHELVES, shelfForPack, searchShelf } from '../data/collections.js';
+import { STUDY_CASES } from '../data/study-cases.js';
+import { caseRules, STUDY_SHELVES, shelfForPack, searchShelf } from '../data/collections.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
 import { CALIFORNIA_SCENARIOS, NEW_YORK_SCENARIOS } from '../data/state-questions.js';
 import { GLOBAL_CURRICULUM } from '../data/jurisdictions.js';
@@ -34,7 +35,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
     heading.focus({preventScroll:true});
   }
   function tabs(active) {
-    return '<div class="switch">' + Object.entries({shelves:'Rules',practice:'Case study',atlas:'U.S. sources',world:'World'}).map(
+    return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World'}).map(
       ([id,name])=>`<button data-panel="${id}" ${active===id?'aria-current="page"':''}>${name}</button>`).join('') + '</div>';
   }
   function ask() {
@@ -70,34 +71,42 @@ export function openCampus(action, openPanel, pack = 'mixed') {
   const names = {nevada:'Nevada', arizona:'Arizona',california:'California',newyork:'New York',
     canada:'Canada · FLSC Model Code', englandwales:'England & Wales · SRA'};
   const sourcePath = p => skill + '/blob/' + data.atlas.sha + '/example-skills/' + p.path;
-  const packCounts = Object.fromEntries(PRACTICE_PACKS.filter(p => p.state).map(p => [p.id, p.count]));
+  const states = PRACTICE_PACKS.filter(p => p.state);
+  const studyPacks = states.filter(p => p.studyOnly);
+  const catalogue = skill + '/blob/' + data.atlas.sha + '/';
+  const fold = word => word.normalize('NFD').replace(/[\u0300-\u036fʻ’']/g, '').toLowerCase().trim();
+  const count = status => data.atlas.places.filter(p => p.status === status).length;
   const publisher = {
     california:'https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct',
     newyork:'https://www.nycourts.gov/ad3/agc/rules.shtml'
   };
   function atlas() {
     page('atlas','Law Library  /  Catalogue','U.S. sources',`
-      <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${Object.keys(packCounts).length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
-      <p class="note">The ${link(skill,'Ethics Check Skill Creator')} lists 8 complete examples, 41 partial examples and 7 stubs as of December 10, 2026. These labels describe the files in each example. They do not establish currency or legal review.</p>
+      <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${states.length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
+      <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check Skill Creator')} lists ${count('Complete')} complete examples, ${count('Partial')} partial examples and ${count('Stub')} stubs as of December 12, 2026. These labels describe the files in each example. They do not establish currency or legal review.</p>
       <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="State or abbreviation">
         <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option value="packs">Playable states</option><option value="local">Local shelves</option><option>Complete</option><option>Partial</option><option>Stub</option></select></div>
       <p id="stateCount" class="micro" aria-live="polite"></p><div id="places"></div>`);
     function filter() {
-      const q = $('#state').value.trim().toLowerCase();
+      const q = fold($('#state').value);
       const filterBy = $('#status').value;
       const rows = data.atlas.places.filter(p => {
-        if (q && !p.name.toLowerCase().includes(q) && p.code !== q) return false;
-        if (filterBy === 'packs') return packCounts[p.code];
+        if (q && !fold(p.name).includes(q) && p.code !== q) return false;
+        if (filterBy === 'packs') return states.some(s => s.id === p.code);
         if (filterBy === 'local') return data.shelves.some(s => s.code === p.code);
         return !filterBy || filterBy === p.status;
       });
-      $('#stateCount').textContent = rows.length + ' of 56 U.S. jurisdictions';
+      $('#stateCount').textContent = rows.length + ' of ' + data.atlas.places.length + ' U.S. jurisdictions';
       $('#places').innerHTML = rows.map(p=>{
-        const shelf = data.shelves.find(s=>s.code===p.code)?.id;
+        const shelf = data.shelves.find(s=>s.code===p.code);
+        const assignment = states.find(s => s.id === p.code);
+        const summary = assignment ? assignment.count + (assignment.studyOnly ? ' ungraded' : ' scored') + ' cases · ' +
+          (assignment.review === 'pending' ? 'review pending' : 'no independent sign-off recorded') : 'No question pack';
         const description = p.status==='Stub' ? 'Starting points' : p.code==='dc'? 'Source pointers only' :
           p.code==='az' ? 'Index and excerpts' : 'Reference file';
-        return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${packCounts[p.code] ? packCounts[p.code]+' questions' : 'No question pack'}${p.unconfirmed ? ' · Example text unconfirmed' : ''}</span></div>
-          <div class="links">${shelf?`<button data-shelf="${shelf}">Local shelf →</button>`:''}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}</div></div>`;
+        return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${summary}${p.unconfirmed ? ' · Example text unconfirmed' : ''}${p.code === 'mp' ? ' · Incorporated ABA text missing' : ''}
+          <br>${shelf ? escapeHTML(shelf.snapshot) : 'No local shelf'}</span></div>
+          <div class="links">${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}</div></div>`;
       }).join('') || '<p>No matches. Try another state or clear the status filter.</p>';
     }
     $('#state').oninput = $('#status').onchange = filter;
@@ -112,9 +121,30 @@ export function openCampus(action, openPanel, pack = 'mixed') {
       <h3>Canada</h3>
       <p>25 questions across Ontario, British Columbia and Saskatchewan plus five ungraded emails. Practitioner review is pending. Collect provincial sources before expanding. The national model code is a separate reference.</p>
       <button class="textlink" data-shelf="canada">Read the FLSC Model Code →</button>
-      <h3>Proposed next desks</h3><p>Singapore, Hong Kong and Ireland. Identify the regulator, lawyer’s role, source language, rights and local reviewer for each. Pilot one dilemma before building a full pack.</p>
+      <h3>Research guides</h3>
+      <p class="note">Find a legal system and professional role. These guides link to publishers and access notes. Verify the governing text and date before use. Hong Kong sources are live only.</p>
+      <div class="row"><input type="search" id="guide-query" aria-label="Find a legal system or profession" placeholder="Try Singapore, Québec or barristers"></div>
+      <p class="micro" id="guide-count" aria-live="polite"></p><div id="guides"></div>
       <h3>Further destinations</h3><p class="note">The July 2026 community list guides outreach. A location can involve more than one legal system.</p>
       ${data.regions.map(region=>`<p><strong>${escapeHTML(region.name)}</strong><br>${escapeHTML(region.places.join(' · '))}</p>`).join('')}`);
+    function filterGuides() {
+      const terms = fold($('#guide-query').value).split(/\s+/);
+      const guides = data.atlas.guides.filter(g => {
+        const description = fold([g.code, g.name, ...g.roles].join(' '));
+        return terms.every(t => description.includes(t));
+      });
+      $('#guide-count').textContent = guides.length + ' of ' + data.atlas.guides.length + ' guides · Source review December 12, 2026';
+      $('#guides').innerHTML = guides.map(g => {
+        const local = g.code === 'gbr-ew' ? ['englandwales','SRA shelf · 28 SQE-style cases']
+          : ['can-on','can-bc','can-sk'].includes(g.code) ? ['canada-practice','Canada practice · 25 cases across three provinces'] : null;
+        return `<div class="place"><div><strong>${escapeHTML(g.name)}</strong><span>${escapeHTML(g.roles.join(' · '))}<br>
+          ${local ? `<button class="textlink" data-shelf="${local[0]}">${local[1]} →</button>` : 'Guide only'}</span></div>
+          <div class="links">${link(catalogue + 'references/international/' + g.code + '.md','Guide')}
+          ${link(catalogue + 'example-skills/ethics-check-' + g.code + '/BUILD-NOTES.md','Publications')}</div></div>`;
+      }).join('') || '<p>No guides matched. Try a shorter name or a profession.</p>';
+    }
+    $('#guide-query').oninput = filterGuides;
+    filterGuides();
   }
 
   function shelves(id=shelfForPack(pack),query='') {
@@ -138,16 +168,84 @@ export function openCampus(action, openPanel, pack = 'mixed') {
       const matches = searchShelf(s, $('#query').value);
       $('#total').textContent = matches.length+' of '+s.rules.length+' entries · '+matches.filter(r=>r.text).length+' with text';
       $('#results').innerHTML = matches.map(r=>{
-        const reserved = /reserved|^\[blank\]$/i.test(r.title);
+        const item = STUDY_CASES.find(q => q.shelfId === s.id && q.ruleNumbers.includes(r.number));
+        const reserved = /reserved|abrogated|^\[blank\]$/i.test(r.title);
         const sample = r.number==='4.4' && ['california','newyork'].includes(s.id);
         return `<details ${matches.length===1?'open':''}><summary>${escapeHTML(r.number)} &nbsp; ${escapeHTML(r.title)} ${r.text || reserved ? '' : ' · No local text'}</summary>
-          <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,s.id === 'mpre' ? 'NCBE study source' : 'Publisher source')} ${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
+          <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,s.id === 'mpre' ? 'NCBE study source' : 'Publisher source')} ${item ? `<button data-study="${item.id}">Try a case →</button>` : ''}${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
           <div class="rule">${escapeHTML(r.text || (reserved ? 'This number has no operative text in this edition.' : 'This entry has no bundled text. Check the publisher for its status.'))}</div></details>`;
       }).join('') || '<p>No entries matched. Try a shorter term or a different collection.</p>';
     }
     $('#shelf').onchange = () => { $('#query').value=''; render(); };
     $('#query').oninput = render;
     render();
+  }
+
+  const attempts = new Map();
+  const parallels = STUDY_CASES.filter(q => q.id.endsWith('_attachment'));
+  const compareButtons = current => parallels.map(q => `<button data-study="${q.id}" aria-pressed="${q === current}">${q.jurisdiction}${attempts.has(q.id) ? ' ✓' : ''}</button>`).join('');
+  const studyRule = ({shelf, rule}) => `<details><summary>${escapeHTML(shelf.citation + ' ' + rule.number + ' · ' + rule.title)}</summary>
+    <p class="note">${escapeHTML(shelf.snapshot)} · ${link(rule.url, shelf.publisher)}</p>
+    <div class="rule">${escapeHTML(rule.text)}</div></details>`;
+
+  function study(id) {
+    const q = STUDY_CASES.find(item => item.id === id)
+      || STUDY_CASES.find(item => item.shelfId === shelfForPack(id || pack)) || STUDY_CASES[0];
+    const cases = STUDY_CASES.filter(item => item.shelfId === q.shelfId);
+    const index = cases.indexOf(q);
+    const next = cases.slice(index + 1).concat(cases.slice(0, index)).find(item => !attempts.has(item.id));
+    const comparing = parallels.includes(q);
+    const nextOffice = comparing && parallels.find(item => item !== q && !attempts.has(item.id));
+    const choices = [...q.choices];
+    for (let i = choices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [choices[i], choices[j]] = [choices[j], choices[i]];
+    }
+    page('study','Law Library  /  Practice desk', q.jurisdiction + ' · ' + q.subject, `
+      <div class="row">
+        <select id="study-pack" aria-label="Practice state">${studyPacks.map(p =>
+          `<option value="${p.id}" ${p.sourceType === q.sourceType ? 'selected' : ''}>${p.label} · ${p.count} cases</option>`).join('')}</select>
+        <select id="study-case" aria-label="Choose a case">${cases.map((item,i) =>
+          `<option value="${item.id}" ${item === q ? 'selected' : ''}>${attempts.has(item.id) ? '✓ ' : ''}${i + 1}. ${escapeHTML(item.subject)}</option>`).join('')}</select>
+      </div>
+      <p class="note">Ungraded · Independent review pending. Replies clear when you close this panel. Your assignment, gold and Ethics stay the same.</p>
+      ${comparing ? `<strong>Friday’s attachment · Try the same delivery in another state</strong><div class="questions">${compareButtons(q)}</div>` : ''}
+      <p class="micro">${index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
+      <p>${escapeHTML(q.body)}</p>
+      <div class="choices">${choices.map((choice,j) => `<button data-answer="${j}"><b>${'ABC'[j]}</b><span>${escapeHTML(choice.text)}</span></button>`).join('')}</div>
+      <div id="feedback" aria-live="polite"></div>
+      <div id="case-rules">${caseRules(q).map(studyRule).join('')}</div>
+      <div class="links"><button data-study="${cases[(index + 1) % cases.length].id}">Next case →</button>
+        ${!comparing ? `<button data-study="${cases.find(item => parallels.includes(item)).id}">Compare Friday’s attachment →</button>` : ''}
+        <button data-shelf="${q.shelfId}">Browse ${q.jurisdiction} rules →</button></div>`);
+
+    $('#study-pack').onchange = () => study(STUDY_CASES.find(item => item.shelfId === shelfForPack($('#study-pack').value)).id);
+    $('#study-case').onchange = () => study($('#study-case').value);
+    function reveal(selected, scroll) {
+      attempts.set(q.id, selected);
+      all('[data-answer]').forEach((b, j) => {
+        b.disabled = true;
+        if (choices[j].grade === 'correct') b.className = 'correct';
+        else if (selected === choices[j]) b.className = 'miss';
+      });
+      const option = $('#study-case').selectedOptions[0];
+      if (!option.text.startsWith('✓')) option.text = '✓ ' + option.text;
+      if (comparing) $('.questions').innerHTML = compareButtons(q);
+      const others = comparing ? parallels.filter(item => item !== q && attempts.has(item.id)) : [];
+      $('#feedback').innerHTML = `<h3>${selected.grade === 'correct' ? 'That matches the key.' : 'Compare your reply'}</h3>
+        ${selected.why ? `<p>${escapeHTML(selected.why)}</p><p><strong>Preferred reply</strong> · ${escapeHTML(q.choices.find(c => c.grade === 'correct').text)}</p>` : ''}
+        <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>
+        ${q.id === 'id_unsigned' ? '<details><summary>What if the drafting fee was unpaid?</summary><p>Without payment, the unsigned document may fall within the exception. Separately, 1.16A(f) limits withholding file materials for nonpayment when it would cause imminent prejudice to the client.</p></details>' : ''}
+        ${others.length ? `<h3>Compare your other offices</h3>${others.map(item => `<p><strong>${item.jurisdiction}</strong> · ${escapeHTML(item.explanation)}</p>${caseRules(item).map(studyRule).join('')}`).join('')}` : ''}
+        <div class="links"><button id="retry-study">Try again</button>
+          ${nextOffice ? `<button id="next-office">Compare with ${nextOffice.jurisdiction} →</button>` : ''}
+          ${next ? `<button data-study="${next.id}">Next unanswered case →</button>` : 'You’ve tried every case in this pack.'}</div>`;
+      if (nextOffice) $('#next-office').onclick = () => study(nextOffice.id);
+      $('#retry-study').onclick = () => { attempts.delete(q.id); study(q.id); };
+      if (scroll) $('#feedback').scrollIntoView({block:'nearest'});
+    }
+    all('[data-answer]').forEach((b,j) => b.onclick = () => reveal(choices[j], true));
+    if (attempts.has(q.id)) reveal(attempts.get(q.id), false);
   }
 
   const caseUrl = key => key==='california'
@@ -159,6 +257,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
     page('practice','Study table  /  BarMail','One memo, two offices',`
       <div class="switch">${data.cases.map((c,j)=>`<button data-case="${j}" ${i===j?'aria-current="page"':''}>${c.jurisdiction} ${answers[j]!=null?'✓':''}</button>`).join('')}</div>
       <p class="note">Two fictional exercises from LawScape. Practice only. No gold or Ethics changes.</p>
+      <button class="textlink" data-study="id_attachment">Friday’s attachment · Compare four more states →</button>
       <h3>${escapeHTML(q.subject)}</h3><p class="micro">${escapeHTML(q.from)} · ${escapeHTML(q.role)}</p>
       <p>${escapeHTML(q.body)}</p>
       <div class="choices">${q.choices.map((c,j)=>`<button data-choice="${j}"><b>${'ABCD'[j]}</b><span>${escapeHTML(c.text)}</span></button>`).join('')}</div>
@@ -188,11 +287,12 @@ export function openCampus(action, openPanel, pack = 'mixed') {
   }
 
   root.addEventListener('click', e => {
-    const b = e.target.closest('[data-panel],[data-case],[data-shelf]');
+    const b = e.target.closest('[data-panel],[data-case],[data-shelf],[data-study]');
     if (!b) return;
+    if (b.dataset.study) return study(b.dataset.study);
     if (b.dataset.shelf) return shelves(b.dataset.shelf);
     if (b.dataset.case) return practice(Number(b.dataset.case));
-    ({shelves,practice,world,atlas})[b.dataset.panel]();
+    ({shelves,practice,study,world,atlas})[b.dataset.panel]();
   });
   ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world})[action]();
 }

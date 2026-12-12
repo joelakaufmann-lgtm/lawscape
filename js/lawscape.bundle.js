@@ -68,7 +68,8 @@
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { caseRules } = require("js/data/collections.js");
-    const { PRACTICE_PACKS, practicePack } = require("js/data/practice-packs.js");
+    const { STUDY_CASES } = require("js/data/study-cases.js");
+    const { PRACTICE_PACKS, practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
     const { CANADA_PACK } = require("js/data/canada.js");
     const { canadaProgress } = require("js/canada.js");
     const { renderCanadaEmail } = require("js/ui/canada.js");
@@ -964,17 +965,17 @@
       $('panel-inner').classList.add('campus-panel');
       const current = inMpreIntro(state) ? 'Mixed MPRE → Mixed practice' : practicePack(state.practicePack).label;
       const sections = [
-        ['Practice', PRACTICE_PACKS.filter(p => !p.state && !['canada','sqe'].includes(p.id))],
+        ['Practice', PRACTICE_PACKS.filter(p => !p.state && !p.international)],
         ['U.S. states', PRACTICE_PACKS.filter(p => p.state)],
-        ['Other jurisdictions', PRACTICE_PACKS.filter(p => ['canada','sqe'].includes(p.id))],
+        ['Other jurisdictions', PRACTICE_PACKS.filter(p => p.international)],
       ];
       body.innerHTML = `<div class="study-ui" data-mode="assignments">
         <p class="micro">Linda Firestone · Partner</p>
         <h3>Currently assigned to ${escapeHtml(current)}</h3>
-        <p>Choose one pack for all your BarMail ethics cases. Choose Mixed practice to rotate between packs. Your answers, gold and writing assignments stay on file.</p>
+        <p>Choose one pack for all your BarMail ethics cases. Mixed practice rotates through scored packs. Ungraded replies have no effect on your record. Your answers, gold and writing assignments stay on file.</p>
         ${sections.map(([label, packs]) => `<h3>${label}</h3><div class="assignment-grid">${packs.map(p =>
           `<button data-assign="${p.id}" aria-pressed="${!inMpreIntro(state) && p.id === state.practicePack}"><strong>${escapeHtml(p.label)}</strong>
-            <span>${p.count} questions${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
+            <span>${p.count} questions${p.studyOnly ? ' · Ungraded' : ''}${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
         <p class="note">Canada covers Ontario, BC and Saskatchewan. LawScape originals mix Arizona and Nevada labels.</p></div>`;
       const buttons = [...body.querySelectorAll('[data-assign]')];
       for (const button of buttons) button.onclick = async () => {
@@ -1036,6 +1037,7 @@
     let hintPurchasedForCurrent = false;
 
     function billableStudyActive() {
+      if (currentScenario?.studyOnly) return false;
       return billableMessageOpen({ inGame, visible: document.visibilityState === 'visible', mailOpen: !$('email').classList.contains('hidden'), messageOpen: !!currentScenario || (mailMode === 'writing' && !!writingTaskId) });
     }
 
@@ -1047,7 +1049,7 @@
     const introOption = new Option('Mixed MPRE', 'intro');
     introOption.disabled = true;
     $('email-pack').add(introOption);
-    for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label, pack.id));
+    for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label + (pack.studyOnly ? ' · Ungraded' : ''), pack.id));
     function syncMailPack() {
       const intro = inMpreIntro(state);
       introOption.hidden = !intro;
@@ -1090,13 +1092,28 @@
 
     // Copy for an emptied tier: what a new round does and what unlocks the next level.
     function exhaustedTierCopy(pool) {
+      if (pool.studyOnly) return 'You’ve tried all the cases in this pack. Review them again for free.';
       const next = state.casesDone < 5 ? 5 : state.casesDone < 12 ? 12 : null;
       const unlock = next ? ` Answer ${next - state.casesDone} more question${next - state.casesDone === 1 ? '' : 's'} in any pack to reach Level ${pool.difficulty + 1}.` : ' You are at the top level for this pack.';
       return `You have answered every ${pool.levelLabel} question in this pack. A new study round shows the same questions again so you can retry them.${unlock}`;
     }
 
+    // Save the assignment only. Study attempts never enter the player ledger.
+    const studySeen = new Set();
+    let studyRun;
+    function mailQuestions() {
+      const pack = practicePack(state.practicePack);
+      if (!pack.studyOnly) return practiceInbox(state, ALL_MAIL_SCENARIOS);
+      if (studyRun !== state.runId) {
+        studySeen.clear();
+        studyRun = state.runId;
+      }
+      const eligible = STUDY_CASES.filter(s => s.sourceType === pack.sourceType);
+      return { eligible, unread: eligible.filter(s => !studySeen.has(s.id)), levelLabel: 'Ungraded · all levels', studyOnly: true };
+    }
+
     function renderInbox() {
-      const pool = practiceInbox(state,ALL_MAIL_SCENARIOS);
+      const pool = mailQuestions();
       const activePack = practicePack(state.practicePack);
       const isCanada = state.practicePack === 'canada';
       const writingTasks = isCanada ? CANADA_PACK.emails.map(task => ({...task, partner: task.fromName, skill: task.jurisdiction})) : [...WRITING_TASKS,CAPSTONE];
@@ -1105,9 +1122,9 @@
       $('email-inbox').innerHTML = `<header class="mail-inbox-heading"><div><span class="mail-eyebrow">HARDSELL &amp; FIRESTONE · INTERNAL MAIL</span><h2>${showPractice && showWriting ? 'Your inbox' : showWriting ? 'Writing assignments' : 'Ethics practice inbox'}</h2><p>Open a subject line to read and reply. All senders and correspondence are synthetic.</p></div><span class="mail-device">${hasUpgrade('work_phone') ? 'Work phone connected' : 'Office terminal'}</span></header>`
         + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda sent three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
         + (showPractice && activePack.id === 'mixed' ? '<p class="mail-notice">Prefer one jurisdiction? Use Travel → Linda’s Office and ask Linda Firestone to change your case assignments.</p>' : '')
-        + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} Independent practitioner review pending.</p>` : '')
+        + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} ${pool.studyOnly ? 'Replies last for this session only. No gold, Ethics changes or billable time.' : 'Independent practitioner review pending.'}</p>` : '')
         + (pendingAttempt(state) ? '<p class="mail-notice">A partner reply is pending. You can read your mail; another graded submission waits for that reply.</p>' : '')
-        + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like every pack; practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
+        + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like other scored packs. Practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
         + (state.practicePack === 'juris' ? '<p class="mail-notice">LawScape original dilemmas use mixed Arizona/Nevada rule labels for a fictional firm. They are not jurisdiction-specific practice; some cited rules (for example ER 3.10) exist in one state and not the other.</p>' : '')
         + (online && (state.holmesMail || []).length ? `<h3 class="mail-group-title">Chambers of Justice Holmes · ${state.holmesMail.filter((mail) => !mail.read).length} unread</h3><div class="mail-list">${state.holmesMail.map((mail) => `<button type="button" class="mail-row" data-chambers="${e(mail.id)}"><span class="mail-sender">Justice Holmes<small>The Court</small></span><span class="mail-subject">${mail.kind === 'answer' ? 'In re your question to the Court' : mail.kind === 'refused' ? 'The Court declines' : 'Notice from chambers'}<small>${e(mail.q.slice(0, 95))}${mail.q.length > 95 ? '…' : ''}</small></span><span class="mail-status">${mail.read ? 'Read' : mailWork() ? 'New ruling' : 'New · opens at a desk'}</span></button>`).join('')}</div>` : '')
         + (showWriting ? `<h3 class="mail-group-title">Partner correspondence · ${isCanada ? '5 Canadian email assignments' : 'Writing'}</h3><div class="mail-list">${writingTasks.map((task) => {
@@ -1122,6 +1139,10 @@
       $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
       if ($('skip-intro')) $('skip-intro').onclick = () => changeMailPack('mixed');
       if ($('mail-new-round')) $('mail-new-round').onclick = () => {
+        if (pool.studyOnly) {
+          for (const q of pool.eligible) studySeen.delete(q.id);
+          return renderInbox();
+        }
         act({ type: 'reset_seen' }).then(() => renderInbox()).catch(() => {});
       };
     }
@@ -1129,7 +1150,7 @@
     function openScenario(id) {
       if (!mailAccess()) return;
       if (!mailWork()) { toast(DESK_ONLY); return; }
-      const scenario = practiceInbox(state,ALL_MAIL_SCENARIOS).unread.find((item) => item.id === id);
+      const scenario = mailQuestions().unread.find((item) => item.id === id);
       if (!scenario) return;
       desk.releaseWriting();
       currentScenario = scenario; mailMode = 'practice'; writingTaskId = null; questionAnswered = false;
@@ -1167,14 +1188,18 @@
       ruleEl.classList.add('hidden');
 
       const hintEl = $('email-hint');
-      const canAskRiley = rileyHintEligible(state.upgrades);
+      const canAskRiley = !s.studyOnly && rileyHintEligible(state.upgrades);
       hintEl.textContent = `Ask Riley for Hint · ${RILEY_HINT_COST} gold`;
       hintEl.disabled = state.gold < RILEY_HINT_COST;
       hintEl.title = hintEl.disabled
         ? `You need ${RILEY_HINT_COST} gold for Riley to research this rule.`
         : 'Pay Riley to research the relevant rule before you answer.';
       hintEl.classList.toggle('hidden', !canAskRiley);
-      if (s.shelfId) sourceEl.textContent = s.jurisdiction + ' · review pending';
+      if (s.shelfId) {
+        const pack = practicePack(packIdForSourceType(s.sourceType));
+        sourceEl.textContent = s.jurisdiction + (s.studyOnly ? ' · Ungraded' : '')
+          + (pack.review === 'pending' ? ' · Review pending' : '');
+      }
       if (s.sourceType === 'canada-style') sourceEl.textContent = `${s.jurisdiction} · CANADA · practitioner review pending`;
 
       const wrap = $('email-choices');
@@ -1200,7 +1225,7 @@
     }
 
     function buyEthicsHint() {
-      if (!currentScenario || hintPurchasedForCurrent) return;
+      if (!currentScenario || currentScenario.studyOnly || hintPurchasedForCurrent) return;
       const scenario = currentScenario;
       act({ type: 'buy_hint', scenarioId: scenario.id }).then(({ result }) => {
         if (currentScenario !== scenario) return;
@@ -1220,6 +1245,10 @@
       const choice = s.choices[choiceIndex];
       if (!choice) return;
       questionAnswered = true;
+      if (s.studyOnly) {
+        studySeen.add(s.id);
+        return renderScenarioResult(s, choice, { correct: choice.grade === 'correct' });
+      }
       act({ type: 'answer_scenario', scenarioId: s.id, choiceIndex })
         .then(({ result }) => { if (currentScenario === s) renderScenarioResult(s, choice, result); })
         .catch(() => { if (currentScenario === s) questionAnswered = false; });
@@ -1231,7 +1260,13 @@
       const explainEl = $('email-explain');
       const deltaEl = $('email-delta');
       $('email-hint').classList.add('hidden');
-      if (result.correct) {
+      if (s.studyOnly) {
+        verdictEl.textContent = result.correct ? 'Preferred reply' : 'Compare your reply';
+        verdictEl.className = result.correct ? 'good' : '';
+        const why = result.correct ? '' : choice.why + ' Preferred reply — ' + s.choices.find(c => c.grade === 'correct').text + ' ';
+        explainEl.textContent = why + s.rule + '. ' + s.explanation;
+        deltaEl.textContent = 'Ungraded · Independent review pending · No change to gold, Ethics or progress';
+      } else if (result.correct) {
         verdictEl.textContent = '✔ Sound professional judgment.';
         verdictEl.className = 'good';
         explainEl.textContent = `${s.rule}. ${s.explanation || s.choices.find((c) => c.grade === 'correct')?.why || ''}`.trim();
@@ -1258,7 +1293,7 @@
           + `<span class="muted">wrong-answer streak x${result.wrongStreak}${rileyNote}</span>`
           + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
       }
-      if (!result.correct && s.shelfId) {
+      if (!s.studyOnly && !result.correct && s.shelfId) {
         explainEl.append(document.createElement('br'), s.rule + '. ' + s.explanation);
       }
       if (s.sourceUrl) appendScenarioSource(explainEl, s);
@@ -2379,10 +2414,10 @@
       const body = openPanel('How to play');
       body.innerHTML = `
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between packs. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or compare a misdirected memo in two jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
@@ -2632,7 +2667,7 @@
     // The title screen states the real question total and the packs behind it.
     function renderTitleFacts() {
       const packs = PRACTICE_PACKS.filter((pack) => pack.sourceType);
-      const total = PRACTICE_PACKS.find((pack) => !pack.sourceType)?.count || 0;
+      const total = packs.reduce((n, pack) => n + pack.count, 0);
       $('title-count').textContent = total >= 200 ? `${total} questions and growing` : 'Nearly 200 questions and growing';
       const names = { juris: 'LawScape originals', sqe: 'England & Wales' };
       const states = packs.filter(p => p.state);
@@ -3534,7 +3569,7 @@
     Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, visitingHome, homeHas, homePet, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
   },
   "js/data/practice-packs.js": (exports, require) => {
-    const { US_PACKS } = require("js/data/us-questions.js");
+    const { US_PACKS, STUDY_PACKS } = require("js/data/us-questions.js");
     const { SCENARIOS } = require("js/data/ethics.js");
     const { CANADA_SCENARIOS } = require("js/data/canada.js");
 
@@ -3544,17 +3579,17 @@
     const states = [
       { id: 'ca', label: 'California', sourceType: 'california-style', note: 'Original California professional-responsibility questions.' },
       { id: 'ny', label: 'New York', sourceType: 'new-york-style', note: '28 workplace emails and five short New York dilemmas.' },
-      ...US_PACKS,
+      ...US_PACKS, ...STUDY_PACKS,
     ].sort((a, b) => a.label.localeCompare(b.label, 'en'));
 
     const PRACTICE_PACKS = [
-      { id: 'mixed', label: 'Mixed practice', sourceType: null, note: 'Alternate between question packs. Check the jurisdiction on each email.' },
+      { id: 'mixed', label: 'Mixed practice', sourceType: null, note: 'Rotate through scored packs. Check the jurisdiction on each email.' },
       { id: 'mpre', label: 'US MPRE-style', sourceType: 'mpre-style', note: 'Model-rule and exam-style study, not a state-specific pack.' },
       ...states.map(pack => ({ ...pack, state: true })),
-      { id: 'canada', label: 'Canada', sourceType: 'canada-style', review: 'pending', note: '25 questions + 5 emails · Ontario, BC and Saskatchewan · Practitioner review: pending.' },
-      { id: 'sqe', label: 'England & Wales SQE-style', sourceType: 'sqe-style', note: 'Original ethics questions for England and Wales. Five correct answers earn the powdered wig.' },
+      { id: 'canada', international: true, label: 'Canada', sourceType: 'canada-style', review: 'pending', note: '25 questions + 5 emails · Ontario, BC and Saskatchewan · Practitioner review: pending.' },
+      { id: 'sqe', international: true, label: 'England & Wales SQE-style', sourceType: 'sqe-style', note: 'Original ethics questions for England and Wales. Five correct answers earn the powdered wig.' },
       { id: 'juris', label: 'LawScape original dilemmas', sourceType: 'lawscape', note: 'Fictional office dilemmas with their original mixed Arizona/Nevada rule labels.' },
-    ].map(pack => ({ ...pack, count: ALL.filter(s => !pack.sourceType || s.sourceType === pack.sourceType).length }));
+    ].map(pack => ({ ...pack, count: pack.count ?? ALL.filter(s => !pack.sourceType || s.sourceType === pack.sourceType).length }));
 
     const practicePack = id => PRACTICE_PACKS.find(pack => pack.id === id) || PRACTICE_PACKS[0];
     const packIdForSourceType = sourceType => PRACTICE_PACKS.find(pack => pack.sourceType && pack.sourceType === sourceType)?.id || null;
@@ -3604,6 +3639,44 @@
         "sourceType": "washington-style",
         "review": "pending",
         "note": "Work through coverage notices, flat fees, trust records and supervision in a Puget Sound practice."
+      }
+    ];
+    const STUDY_PACKS = [
+      {
+        "id": "id",
+        "label": "Idaho",
+        "sourceType": "idaho-style",
+        "review": "pending",
+        "note": "The Boise office is moving. Sort a client archive, supervise the handoff and decide what to send. Ungraded practice with independent review pending.",
+        "studyOnly": true,
+        "count": 15
+      },
+      {
+        "id": "ne",
+        "label": "Nebraska",
+        "sourceType": "nebraska-style",
+        "review": "pending",
+        "note": "Work with self-represented litigants, a cooperative and a part-time county attorney. Ungraded practice with independent review pending.",
+        "studyOnly": true,
+        "count": 15
+      },
+      {
+        "id": "me",
+        "label": "Maine",
+        "sourceType": "maine-style",
+        "review": "pending",
+        "note": "A coastal practice is changing hands. Check the notices, the buyer’s requests and the files staying behind. Ungraded practice with independent review pending.",
+        "studyOnly": true,
+        "count": 15
+      },
+      {
+        "id": "hi",
+        "label": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "review": "pending",
+        "note": "Staff a nonprofit advice clinic, then follow a visitor into a continuing engagement. Ungraded practice with independent review pending.",
+        "studyOnly": true,
+        "count": 15
       }
     ];
     const US_SCENARIOS = [
@@ -6848,7 +6921,7 @@
         "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
       }
     ];
-    Object.assign(exports, { US_PACKS, US_SCENARIOS });
+    Object.assign(exports, { US_PACKS, STUDY_PACKS, US_SCENARIOS });
   },
   "js/data/ethics.js": (exports, require) => {
     // BarMail ethics scenarios — progressive professional-responsibility practice.
@@ -17565,7 +17638,7 @@
     const { SCENARIOS } = require("js/data/ethics.js");
     const { CANADA_SCENARIOS } = require("js/data/canada.js");
 
-    // Every scenario BarMail can serve, across all practice packs.
+    // Every graded scenario BarMail can serve, across all practice packs.
     const ALL_MAIL_SCENARIOS = [...SCENARIOS, ...CANADA_SCENARIOS];
 
     // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
@@ -17585,7 +17658,7 @@
     }
     function scenarioMatchesPack(scenario, pack) {
       const { sourceType } = practicePack(pack);
-      return !sourceType || scenario.sourceType === sourceType;
+      return !scenario.studyOnly && (!sourceType || scenario.sourceType === sourceType);
     }
 
     // These released MPRE emails cover different subjects. The ordinary MPRE
@@ -17604,7 +17677,7 @@
         if (unread.length) return { eligible, unread, difficulty, intro: true, levelLabel: 'Mixed MPRE' };
       }
       const pack = practicePack(player.practicePack);
-      const pool = scenarios.filter(s => !pack.sourceType || s.sourceType === pack.sourceType);
+      const pool = scenarios.filter(s => !s.studyOnly && (!pack.sourceType || s.sourceType === pack.sourceType));
       const tier = pool.filter(s => s.difficulty === difficulty);
       // Progress is global. Offer earlier unseen mail before a repeat round,
       // including when an attorney switches jurisdictions at the top level.
@@ -20253,7 +20326,7 @@
       function renderFirm(prefill = '') {
         const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
         body.innerHTML = section('Your firm · Jurisdictions', 'Choose your practice', `Linda Firestone has you down for ${assignment}. Choose a pack here or speak to her in her office to change your BarMail cases for free.`)
-          + `<div class="desk-card-grid">${PRACTICE_PACKS.map(pack => `<article class="desk-card"><span class="desk-badge">${pack.count} questions · ${pack.review === 'pending' ? 'Playable · review pending' : 'Playable'}</span><h3>${e(pack.label)}</h3><p>${e(pack.note)}</p>${button('Play ' + pack.label, 'practice-pack', pack.id)}</article>`).join('')}</div>`
+          + `<div class="desk-card-grid">${PRACTICE_PACKS.map(pack => `<article class="desk-card"><span class="desk-badge">${pack.count} questions · ${pack.studyOnly ? 'Ungraded · review pending' : pack.review === 'pending' ? 'Playable · review pending' : 'Playable'}</span><h3>${e(pack.label)}</h3><p>${e(pack.note)}</p>${button('Play ' + pack.label, 'practice-pack', pack.id)}</article>`).join('')}</div>`
           + note('Unofficial educational questions with authored feedback. California and New York source checks: September 27, 2026. These question packs are separate from a full jurisdiction-specific firm curriculum.')
           + `<h3 class="desk-subheading">Your fictional firm apprenticeship</h3><p>State of Juris office policies govern six writing assignments, two synthetic files and one capstone. No real jurisdiction is implied.</p>${button('Open your journal', 'journal')}`
           + `<details class="desk-disclosure"><summary>Future firm curricula and worldwide expansion</summary><p>${e(GLOBAL_CURRICULUM.mission)}</p><div class="global-regions">${GLOBAL_CURRICULUM.regions.map(region => `<article><h4>${e(region.name)}</h4><p>${region.places.map(e).join(' · ')}</p></article>`).join('')}</div><p>These are future targets. Canada is playable above; practitioner review of its answer key and a full continuing-matter curriculum remain pending. A country may contain several legal systems.</p><div class="desk-card-grid">${FIRM_PACKS.filter(pack => pack.id !== 'juris').map(pack => `<article class="desk-card"><h4>${e(pack.label)} firm curriculum</h4><p>${e(pack.status)} · ${e(pack.note)}</p>${button('Request this curriculum', 'request-prefill', pack.label)}</article>`).join('')}</div></details>`
@@ -21745,7 +21818,8 @@
     Object.assign(exports, { scoreDart, drawDartboard, dartDrift, openDarts });
   },
   "js/ui/campus.js": (exports, require) => {
-    const { STUDY_SHELVES, shelfForPack, searchShelf } = require("js/data/collections.js");
+    const { STUDY_CASES } = require("js/data/study-cases.js");
+    const { caseRules, STUDY_SHELVES, shelfForPack, searchShelf } = require("js/data/collections.js");
     const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
     const { CALIFORNIA_SCENARIOS, NEW_YORK_SCENARIOS } = require("js/data/state-questions.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
@@ -21781,7 +21855,7 @@
         heading.focus({preventScroll:true});
       }
       function tabs(active) {
-        return '<div class="switch">' + Object.entries({shelves:'Rules',practice:'Case study',atlas:'U.S. sources',world:'World'}).map(
+        return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World'}).map(
           ([id,name])=>`<button data-panel="${id}" ${active===id?'aria-current="page"':''}>${name}</button>`).join('') + '</div>';
       }
       function ask() {
@@ -21817,34 +21891,42 @@
       const names = {nevada:'Nevada', arizona:'Arizona',california:'California',newyork:'New York',
         canada:'Canada · FLSC Model Code', englandwales:'England & Wales · SRA'};
       const sourcePath = p => skill + '/blob/' + data.atlas.sha + '/example-skills/' + p.path;
-      const packCounts = Object.fromEntries(PRACTICE_PACKS.filter(p => p.state).map(p => [p.id, p.count]));
+      const states = PRACTICE_PACKS.filter(p => p.state);
+      const studyPacks = states.filter(p => p.studyOnly);
+      const catalogue = skill + '/blob/' + data.atlas.sha + '/';
+      const fold = word => word.normalize('NFD').replace(/[\u0300-\u036fʻ’']/g, '').toLowerCase().trim();
+      const count = status => data.atlas.places.filter(p => p.status === status).length;
       const publisher = {
         california:'https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct',
         newyork:'https://www.nycourts.gov/ad3/agc/rules.shtml'
       };
       function atlas() {
         page('atlas','Law Library  /  Catalogue','U.S. sources',`
-          <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${Object.keys(packCounts).length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
-          <p class="note">The ${link(skill,'Ethics Check Skill Creator')} lists 8 complete examples, 41 partial examples and 7 stubs as of December 10, 2026. These labels describe the files in each example. They do not establish currency or legal review.</p>
+          <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${states.length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
+          <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check Skill Creator')} lists ${count('Complete')} complete examples, ${count('Partial')} partial examples and ${count('Stub')} stubs as of December 12, 2026. These labels describe the files in each example. They do not establish currency or legal review.</p>
           <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="State or abbreviation">
             <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option value="packs">Playable states</option><option value="local">Local shelves</option><option>Complete</option><option>Partial</option><option>Stub</option></select></div>
           <p id="stateCount" class="micro" aria-live="polite"></p><div id="places"></div>`);
         function filter() {
-          const q = $('#state').value.trim().toLowerCase();
+          const q = fold($('#state').value);
           const filterBy = $('#status').value;
           const rows = data.atlas.places.filter(p => {
-            if (q && !p.name.toLowerCase().includes(q) && p.code !== q) return false;
-            if (filterBy === 'packs') return packCounts[p.code];
+            if (q && !fold(p.name).includes(q) && p.code !== q) return false;
+            if (filterBy === 'packs') return states.some(s => s.id === p.code);
             if (filterBy === 'local') return data.shelves.some(s => s.code === p.code);
             return !filterBy || filterBy === p.status;
           });
-          $('#stateCount').textContent = rows.length + ' of 56 U.S. jurisdictions';
+          $('#stateCount').textContent = rows.length + ' of ' + data.atlas.places.length + ' U.S. jurisdictions';
           $('#places').innerHTML = rows.map(p=>{
-            const shelf = data.shelves.find(s=>s.code===p.code)?.id;
+            const shelf = data.shelves.find(s=>s.code===p.code);
+            const assignment = states.find(s => s.id === p.code);
+            const summary = assignment ? assignment.count + (assignment.studyOnly ? ' ungraded' : ' scored') + ' cases · ' +
+              (assignment.review === 'pending' ? 'review pending' : 'no independent sign-off recorded') : 'No question pack';
             const description = p.status==='Stub' ? 'Starting points' : p.code==='dc'? 'Source pointers only' :
               p.code==='az' ? 'Index and excerpts' : 'Reference file';
-            return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${packCounts[p.code] ? packCounts[p.code]+' questions' : 'No question pack'}${p.unconfirmed ? ' · Example text unconfirmed' : ''}</span></div>
-              <div class="links">${shelf?`<button data-shelf="${shelf}">Local shelf →</button>`:''}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}</div></div>`;
+            return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${summary}${p.unconfirmed ? ' · Example text unconfirmed' : ''}${p.code === 'mp' ? ' · Incorporated ABA text missing' : ''}
+              <br>${shelf ? escapeHTML(shelf.snapshot) : 'No local shelf'}</span></div>
+              <div class="links">${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}</div></div>`;
           }).join('') || '<p>No matches. Try another state or clear the status filter.</p>';
         }
         $('#state').oninput = $('#status').onchange = filter;
@@ -21859,9 +21941,30 @@
           <h3>Canada</h3>
           <p>25 questions across Ontario, British Columbia and Saskatchewan plus five ungraded emails. Practitioner review is pending. Collect provincial sources before expanding. The national model code is a separate reference.</p>
           <button class="textlink" data-shelf="canada">Read the FLSC Model Code →</button>
-          <h3>Proposed next desks</h3><p>Singapore, Hong Kong and Ireland. Identify the regulator, lawyer’s role, source language, rights and local reviewer for each. Pilot one dilemma before building a full pack.</p>
+          <h3>Research guides</h3>
+          <p class="note">Find a legal system and professional role. These guides link to publishers and access notes. Verify the governing text and date before use. Hong Kong sources are live only.</p>
+          <div class="row"><input type="search" id="guide-query" aria-label="Find a legal system or profession" placeholder="Try Singapore, Québec or barristers"></div>
+          <p class="micro" id="guide-count" aria-live="polite"></p><div id="guides"></div>
           <h3>Further destinations</h3><p class="note">The July 2026 community list guides outreach. A location can involve more than one legal system.</p>
           ${data.regions.map(region=>`<p><strong>${escapeHTML(region.name)}</strong><br>${escapeHTML(region.places.join(' · '))}</p>`).join('')}`);
+        function filterGuides() {
+          const terms = fold($('#guide-query').value).split(/\s+/);
+          const guides = data.atlas.guides.filter(g => {
+            const description = fold([g.code, g.name, ...g.roles].join(' '));
+            return terms.every(t => description.includes(t));
+          });
+          $('#guide-count').textContent = guides.length + ' of ' + data.atlas.guides.length + ' guides · Source review December 12, 2026';
+          $('#guides').innerHTML = guides.map(g => {
+            const local = g.code === 'gbr-ew' ? ['englandwales','SRA shelf · 28 SQE-style cases']
+              : ['can-on','can-bc','can-sk'].includes(g.code) ? ['canada-practice','Canada practice · 25 cases across three provinces'] : null;
+            return `<div class="place"><div><strong>${escapeHTML(g.name)}</strong><span>${escapeHTML(g.roles.join(' · '))}<br>
+              ${local ? `<button class="textlink" data-shelf="${local[0]}">${local[1]} →</button>` : 'Guide only'}</span></div>
+              <div class="links">${link(catalogue + 'references/international/' + g.code + '.md','Guide')}
+              ${link(catalogue + 'example-skills/ethics-check-' + g.code + '/BUILD-NOTES.md','Publications')}</div></div>`;
+          }).join('') || '<p>No guides matched. Try a shorter name or a profession.</p>';
+        }
+        $('#guide-query').oninput = filterGuides;
+        filterGuides();
       }
 
       function shelves(id=shelfForPack(pack),query='') {
@@ -21885,16 +21988,84 @@
           const matches = searchShelf(s, $('#query').value);
           $('#total').textContent = matches.length+' of '+s.rules.length+' entries · '+matches.filter(r=>r.text).length+' with text';
           $('#results').innerHTML = matches.map(r=>{
-            const reserved = /reserved|^\[blank\]$/i.test(r.title);
+            const item = STUDY_CASES.find(q => q.shelfId === s.id && q.ruleNumbers.includes(r.number));
+            const reserved = /reserved|abrogated|^\[blank\]$/i.test(r.title);
             const sample = r.number==='4.4' && ['california','newyork'].includes(s.id);
             return `<details ${matches.length===1?'open':''}><summary>${escapeHTML(r.number)} &nbsp; ${escapeHTML(r.title)} ${r.text || reserved ? '' : ' · No local text'}</summary>
-              <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,s.id === 'mpre' ? 'NCBE study source' : 'Publisher source')} ${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
+              <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,s.id === 'mpre' ? 'NCBE study source' : 'Publisher source')} ${item ? `<button data-study="${item.id}">Try a case →</button>` : ''}${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
               <div class="rule">${escapeHTML(r.text || (reserved ? 'This number has no operative text in this edition.' : 'This entry has no bundled text. Check the publisher for its status.'))}</div></details>`;
           }).join('') || '<p>No entries matched. Try a shorter term or a different collection.</p>';
         }
         $('#shelf').onchange = () => { $('#query').value=''; render(); };
         $('#query').oninput = render;
         render();
+      }
+
+      const attempts = new Map();
+      const parallels = STUDY_CASES.filter(q => q.id.endsWith('_attachment'));
+      const compareButtons = current => parallels.map(q => `<button data-study="${q.id}" aria-pressed="${q === current}">${q.jurisdiction}${attempts.has(q.id) ? ' ✓' : ''}</button>`).join('');
+      const studyRule = ({shelf, rule}) => `<details><summary>${escapeHTML(shelf.citation + ' ' + rule.number + ' · ' + rule.title)}</summary>
+        <p class="note">${escapeHTML(shelf.snapshot)} · ${link(rule.url, shelf.publisher)}</p>
+        <div class="rule">${escapeHTML(rule.text)}</div></details>`;
+
+      function study(id) {
+        const q = STUDY_CASES.find(item => item.id === id)
+          || STUDY_CASES.find(item => item.shelfId === shelfForPack(id || pack)) || STUDY_CASES[0];
+        const cases = STUDY_CASES.filter(item => item.shelfId === q.shelfId);
+        const index = cases.indexOf(q);
+        const next = cases.slice(index + 1).concat(cases.slice(0, index)).find(item => !attempts.has(item.id));
+        const comparing = parallels.includes(q);
+        const nextOffice = comparing && parallels.find(item => item !== q && !attempts.has(item.id));
+        const choices = [...q.choices];
+        for (let i = choices.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [choices[i], choices[j]] = [choices[j], choices[i]];
+        }
+        page('study','Law Library  /  Practice desk', q.jurisdiction + ' · ' + q.subject, `
+          <div class="row">
+            <select id="study-pack" aria-label="Practice state">${studyPacks.map(p =>
+              `<option value="${p.id}" ${p.sourceType === q.sourceType ? 'selected' : ''}>${p.label} · ${p.count} cases</option>`).join('')}</select>
+            <select id="study-case" aria-label="Choose a case">${cases.map((item,i) =>
+              `<option value="${item.id}" ${item === q ? 'selected' : ''}>${attempts.has(item.id) ? '✓ ' : ''}${i + 1}. ${escapeHTML(item.subject)}</option>`).join('')}</select>
+          </div>
+          <p class="note">Ungraded · Independent review pending. Replies clear when you close this panel. Your assignment, gold and Ethics stay the same.</p>
+          ${comparing ? `<strong>Friday’s attachment · Try the same delivery in another state</strong><div class="questions">${compareButtons(q)}</div>` : ''}
+          <p class="micro">${index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
+          <p>${escapeHTML(q.body)}</p>
+          <div class="choices">${choices.map((choice,j) => `<button data-answer="${j}"><b>${'ABC'[j]}</b><span>${escapeHTML(choice.text)}</span></button>`).join('')}</div>
+          <div id="feedback" aria-live="polite"></div>
+          <div id="case-rules">${caseRules(q).map(studyRule).join('')}</div>
+          <div class="links"><button data-study="${cases[(index + 1) % cases.length].id}">Next case →</button>
+            ${!comparing ? `<button data-study="${cases.find(item => parallels.includes(item)).id}">Compare Friday’s attachment →</button>` : ''}
+            <button data-shelf="${q.shelfId}">Browse ${q.jurisdiction} rules →</button></div>`);
+
+        $('#study-pack').onchange = () => study(STUDY_CASES.find(item => item.shelfId === shelfForPack($('#study-pack').value)).id);
+        $('#study-case').onchange = () => study($('#study-case').value);
+        function reveal(selected, scroll) {
+          attempts.set(q.id, selected);
+          all('[data-answer]').forEach((b, j) => {
+            b.disabled = true;
+            if (choices[j].grade === 'correct') b.className = 'correct';
+            else if (selected === choices[j]) b.className = 'miss';
+          });
+          const option = $('#study-case').selectedOptions[0];
+          if (!option.text.startsWith('✓')) option.text = '✓ ' + option.text;
+          if (comparing) $('.questions').innerHTML = compareButtons(q);
+          const others = comparing ? parallels.filter(item => item !== q && attempts.has(item.id)) : [];
+          $('#feedback').innerHTML = `<h3>${selected.grade === 'correct' ? 'That matches the key.' : 'Compare your reply'}</h3>
+            ${selected.why ? `<p>${escapeHTML(selected.why)}</p><p><strong>Preferred reply</strong> · ${escapeHTML(q.choices.find(c => c.grade === 'correct').text)}</p>` : ''}
+            <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>
+            ${q.id === 'id_unsigned' ? '<details><summary>What if the drafting fee was unpaid?</summary><p>Without payment, the unsigned document may fall within the exception. Separately, 1.16A(f) limits withholding file materials for nonpayment when it would cause imminent prejudice to the client.</p></details>' : ''}
+            ${others.length ? `<h3>Compare your other offices</h3>${others.map(item => `<p><strong>${item.jurisdiction}</strong> · ${escapeHTML(item.explanation)}</p>${caseRules(item).map(studyRule).join('')}`).join('')}` : ''}
+            <div class="links"><button id="retry-study">Try again</button>
+              ${nextOffice ? `<button id="next-office">Compare with ${nextOffice.jurisdiction} →</button>` : ''}
+              ${next ? `<button data-study="${next.id}">Next unanswered case →</button>` : 'You’ve tried every case in this pack.'}</div>`;
+          if (nextOffice) $('#next-office').onclick = () => study(nextOffice.id);
+          $('#retry-study').onclick = () => { attempts.delete(q.id); study(q.id); };
+          if (scroll) $('#feedback').scrollIntoView({block:'nearest'});
+        }
+        all('[data-answer]').forEach((b,j) => b.onclick = () => reveal(choices[j], true));
+        if (attempts.has(q.id)) reveal(attempts.get(q.id), false);
       }
 
       const caseUrl = key => key==='california'
@@ -21906,6 +22077,7 @@
         page('practice','Study table  /  BarMail','One memo, two offices',`
           <div class="switch">${data.cases.map((c,j)=>`<button data-case="${j}" ${i===j?'aria-current="page"':''}>${c.jurisdiction} ${answers[j]!=null?'✓':''}</button>`).join('')}</div>
           <p class="note">Two fictional exercises from LawScape. Practice only. No gold or Ethics changes.</p>
+          <button class="textlink" data-study="id_attachment">Friday’s attachment · Compare four more states →</button>
           <h3>${escapeHTML(q.subject)}</h3><p class="micro">${escapeHTML(q.from)} · ${escapeHTML(q.role)}</p>
           <p>${escapeHTML(q.body)}</p>
           <div class="choices">${q.choices.map((c,j)=>`<button data-choice="${j}"><b>${'ABCD'[j]}</b><span>${escapeHTML(c.text)}</span></button>`).join('')}</div>
@@ -21935,15 +22107,3042 @@
       }
 
       root.addEventListener('click', e => {
-        const b = e.target.closest('[data-panel],[data-case],[data-shelf]');
+        const b = e.target.closest('[data-panel],[data-case],[data-shelf],[data-study]');
         if (!b) return;
+        if (b.dataset.study) return study(b.dataset.study);
         if (b.dataset.shelf) return shelves(b.dataset.shelf);
         if (b.dataset.case) return practice(Number(b.dataset.case));
-        ({shelves,practice,world,atlas})[b.dataset.panel]();
+        ({shelves,practice,study,world,atlas})[b.dataset.panel]();
       });
       ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world})[action]();
     }
     Object.assign(exports, { openCampus });
+  },
+  "js/data/study-cases.js": (exports, require) => {
+    // Generated from content/questions/us by scripts/build-us-questions.mjs.
+    const STUDY_CASES = [
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "c",
+              "6"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_unsigned",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "The unsigned lease",
+        "from": "Nora Dale",
+        "role": "Records coordinator",
+        "body": "The client paid us to draft a lease, then walked away before signing it. The lease is in the requested file. Can we withhold it solely because it is unsigned?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Include it. We were paid for preparing it."
+          },
+          {
+            "grade": "wrong",
+            "text": "Hold it until the tenant signs.",
+            "why": "The payment exception matters even if nobody signs."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep every draft as internal work product.",
+            "why": "Calling an item work product does not automatically exclude it from this file."
+          }
+        ],
+        "explanation": "Idaho allows withholding certain unexecuted documents unless the lawyer was paid to prepare them. On these facts the unsigned-document exception does not justify keeping the lease.",
+        "rule": "I.R.P.C. 1.16A(c)(6) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "4.4",
+            "path": [
+              "b"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "4.4"
+        ],
+        "id": "id_attachment",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Friday’s attachment",
+        "from": "Mia Vale",
+        "role": "Litigation associate",
+        "body": "At 4:55 opposing counsel emailed the agreed schedule with an extra PDF. The first line makes clear it is confidential advice to their client, attached by mistake. Counsel left for the weekend. When do we flag it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Send a prompt notice to the sender now."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for counsel to ask for the missing PDF.",
+            "why": "The duty does not depend on a request."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for a court to decide privilege.",
+            "why": "The accidental transmission triggers the notice question."
+          }
+        ],
+        "explanation": "Idaho includes electronically stored information related to the matter. Prompt notice is required when the mistake is known or reasonably apparent. This provision alone does not determine privilege waiver or further use.",
+        "rule": "I.R.P.C. 4.4(b) — Respect For Rights Of Third Persons",
+        "ruleNumber": "4.4",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "e",
+              "1"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_copy_bill",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Forty minutes at the copier",
+        "from": "Kit Voss",
+        "role": "Billing partner",
+        "body": "A former client wants a second paper copy of the file for pickup. The first was delivered. Supplies cost $8 and staff time cost $32. What may I put on this copying bill?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "The $8 actual copying cost."
+          },
+          {
+            "grade": "wrong",
+            "text": "$40 because staff time is a real expense.",
+            "why": "The copying provision excludes time and labor."
+          },
+          {
+            "grade": "wrong",
+            "text": "Nothing because copies must always be free.",
+            "why": "Actual copying cost may be charged here."
+          }
+        ],
+        "explanation": "Idaho distinguishes copying expenses from staff time. There is no delivery charge here and no outstanding copy already paid for but never received.",
+        "rule": "I.R.P.C. 1.16A(e)(1) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "c",
+              "1"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_borrowed_memo",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The memo in two folders",
+        "from": "Sam Park",
+        "role": "Associate",
+        "body": "I used a confidential memo from an unrelated client’s matter to help write the requesting client’s own opinion letter. The old memo landed in both folders. How should we handle the request?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Separate the unrelated memo and provide the client’s own opinion."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send both because of where the copies were saved.",
+            "why": "A folder name cannot create an entitlement to another client’s document."
+          },
+          {
+            "grade": "wrong",
+            "text": "Remove the opinion too because it drew on research.",
+            "why": "The requested opinion itself is file material under paragraph (b)(6)."
+          }
+        ],
+        "explanation": "Idaho allows withholding information the requesting client is not entitled to. Check the new opinion for stray confidential details before release.",
+        "rule": "I.R.P.C. 1.16A(c)(1) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "f"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_monday_hearing",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "The hearing is Monday",
+        "from": "June Quill",
+        "role": "Trial partner",
+        "body": "Our former client owes for the exhibits under an enforceable agreement. New counsel needs the only set today to avoid imminent prejudice at Monday’s hearing. Can billing block access?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Make the exhibits available now and pursue payment separately."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for full payment under the agreement.",
+            "why": "Even an enforceable agreement does not override the imminent-prejudice condition."
+          },
+          {
+            "grade": "wrong",
+            "text": "Release only after new counsel guarantees payment.",
+            "why": "That condition could cause the very prejudice the rule addresses."
+          }
+        ],
+        "explanation": "Idaho’s nonpayment provision has an express limit when withholding would imminently prejudice the client. Coordinate the handoff and separately protect the client on termination under Rule 1.16(d).",
+        "rule": "I.R.P.C. 1.16A(f) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_first_request",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "A queue until spring",
+        "from": "Nora Dale",
+        "role": "Records coordinator",
+        "body": "A former client asks for a small, readily accessible file. Our next scheduled archive run is four months away. What should set our timetable?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Arrange access within a reasonable time after the request."
+          },
+          {
+            "grade": "wrong",
+            "text": "Use the next archive run regardless of the delay.",
+            "why": "An office schedule does not establish reasonableness."
+          },
+          {
+            "grade": "wrong",
+            "text": "Require a pending lawsuit before starting retrieval.",
+            "why": "Former clients need no pending lawsuit to request their file."
+          }
+        ],
+        "explanation": "The Idaho rule covers clients and former clients. Evaluate a reasonable response time in light of the particular request.",
+        "rule": "I.R.P.C. 1.16A(a) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.6",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.6"
+        ],
+        "id": "id_portal",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Link open to everyone",
+        "from": "Ari Lane",
+        "role": "Systems coordinator",
+        "body": "The new transfer site makes every client link public by default. Nothing has been uploaded yet. The closing file includes private tax returns. What first?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Restrict access and test the intended recipients before upload."
+          },
+          {
+            "grade": "wrong",
+            "text": "Rely solely on the unusual file name.",
+            "why": "Anyone with the public link can still read it."
+          },
+          {
+            "grade": "wrong",
+            "text": "Upload first and fix permissions if someone complains.",
+            "why": "The duty includes reasonable prevention before an incident."
+          }
+        ],
+        "explanation": "Idaho requires reasonable efforts against inadvertent or unauthorized disclosure and access. Use safeguards proportionate to the information and risk.",
+        "rule": "I.R.P.C. 1.6(c) — Confidentiality Of Information",
+        "ruleNumber": "1.6",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.4",
+            "path": [
+              "a",
+              "4"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.4"
+        ],
+        "id": "id_status",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Three unanswered messages",
+        "from": "Mia Vale",
+        "role": "Associate",
+        "body": "A client has repeatedly asked whether a routine filing arrived. We have the receipt. The lead lawyer is away for three weeks. What should I do as covering counsel?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Verify the receipt and respond promptly."
+          },
+          {
+            "grade": "wrong",
+            "text": "Save the request for the lawyer’s return.",
+            "why": "The known answer is available without that delay."
+          },
+          {
+            "grade": "wrong",
+            "text": "Respond only if the filing failed.",
+            "why": "A reasonable request also warrants a response when things went well."
+          }
+        ],
+        "explanation": "Promptly address reasonable requests for information. An office move does not suspend client communication.",
+        "rule": "I.R.P.C. 1.4(a)(4) — Communication",
+        "ruleNumber": "1.4",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "c",
+              "4"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_access_log",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Every hidden field",
+        "from": "Nora Dale",
+        "role": "Records coordinator",
+        "body": "The documents are easy to export. Recovering certain internal metadata in readable form would require a reconstruction that we have established is unreasonably expensive. No order compels it. What can we withhold on this basis?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Evaluate withholding the burdensome metadata and release the ordinary file."
+          },
+          {
+            "grade": "wrong",
+            "text": "Withhold every electronic record.",
+            "why": "Ordinary electronic documents are not categorically excluded."
+          },
+          {
+            "grade": "wrong",
+            "text": "Pay for reconstruction in every case.",
+            "why": "Paragraph (c)(4) allows a limited exception."
+          }
+        ],
+        "explanation": "Tie the exception to the burden or expense of identifying, locating and producing that material in an accessible form. Check independent preservation and production obligations separately.",
+        "rule": "I.R.P.C. 1.16A(c)(4) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.5",
+            "path": [
+              "f",
+              "2"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.5"
+        ],
+        "id": "id_billing_export",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The missing column",
+        "from": "Kit Voss",
+        "role": "Billing partner",
+        "body": "A client reasonably requests an accounting. Our export itemizes hours, charges and work in detail but accidentally removed the name of each timekeeper. What is missing?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Restore who performed each hourly service."
+          },
+          {
+            "grade": "wrong",
+            "text": "Leave it out because the rates are identical.",
+            "why": "Equal rates do not remove the identification requirement."
+          },
+          {
+            "grade": "wrong",
+            "text": "Replace the entries with the team’s total hours.",
+            "why": "The request calls for detail about work and who performed it."
+          }
+        ],
+        "explanation": "The Idaho accounting provision calls for a description of hourly services and identification of the person performing them. Provide the requested accounting without charge.",
+        "rule": "I.R.P.C. 1.5(f)(2) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "5.3",
+            "path": [
+              "b"
+            ]
+          },
+          {
+            "number": "1.6",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "5.3",
+          "1.6"
+        ],
+        "id": "id_indexer",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The overnight scan",
+        "from": "June Quill",
+        "role": "Supervising lawyer",
+        "body": "My assistant is about to send unredacted files to a vendor we have never evaluated. I supervise the work directly. Is the assistant’s assurance enough?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Pause the transfer and check safeguards, scope and instructions."
+          },
+          {
+            "grade": "wrong",
+            "text": "Leave all decisions to the assistant.",
+            "why": "Direct supervision carries its own responsibilities."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait until after transfer to review access.",
+            "why": "Prevention matters while the risk can still be controlled."
+          }
+        ],
+        "explanation": "Take reasonable steps to ensure the assistant’s conduct fits the lawyer’s obligations and to protect information. A particular vendor or technology is not automatically prohibited.",
+        "rule": "I.R.P.C. 5.3(b), 1.6(c)",
+        "ruleNumber": "5.3",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "4.2",
+            "path": []
+          }
+        ],
+        "ruleNumbers": [
+          "4.2"
+        ],
+        "id": "id_direct_call",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Call me directly",
+        "from": "Sam Park",
+        "role": "Associate",
+        "body": "In a contested lease dispute the represented tenant calls our landlord’s lawyer to negotiate that same dispute privately. Her lawyer has not consented. There is no legal or court authorization. Can we negotiate?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline a direct discussion and go through her lawyer."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed because the tenant called first.",
+            "why": "Initiating contact does not give counsel’s consent."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed if the tenant records the call.",
+            "why": "A recording supplies no missing authorization."
+          }
+        ],
+        "explanation": "The Idaho communication rule concerns the subject of a known representation. The invitation alone does not authorize opposing counsel to negotiate directly.",
+        "rule": "I.R.P.C. 4.2 — Communication With Person Represented By Counsel",
+        "ruleNumber": "4.2",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "c",
+              "5"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_sealed_record",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "One sealed exhibit",
+        "from": "Nora Dale",
+        "role": "Records coordinator",
+        "body": "A protective order expressly prohibits giving the client one expert exhibit. The client asks for the whole file. The remaining papers are unrestricted and due. What should go out?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Release the rest and keep the restricted exhibit back."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send it all under a private cover letter.",
+            "why": "A cover letter cannot override the order."
+          },
+          {
+            "grade": "wrong",
+            "text": "Withhold all papers because the order covers one.",
+            "why": "The restriction here is limited to a single item."
+          }
+        ],
+        "explanation": "Check the actual order. A legal prohibition can apply to part of a document or file. Preserve restricted material and seek clarification if necessary.",
+        "rule": "I.R.P.C. 1.16A(c)(5) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16A",
+            "path": [
+              "g",
+              "1"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16A"
+        ],
+        "id": "id_purge",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "The purge runs tonight",
+        "from": "Ari Lane",
+        "role": "Systems coordinator",
+        "body": "An old file is scheduled for deletion tonight. A detailed demand just arrived and counsel reasonably anticipates litigation over that matter. No complaint has been filed. What do we do?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Stop the deletion and preserve the file."
+          },
+          {
+            "grade": "wrong",
+            "text": "Apply the routine deletion schedule until service.",
+            "why": "Anticipated litigation is sufficient under this provision."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep only the new demand and destroy the existing file.",
+            "why": "The restriction concerns the client’s file related to the anticipated claim."
+          }
+        ],
+        "explanation": "Idaho bars destruction where counsel knows or reasonably should know of pending or anticipated related litigation or claims. Check all other retention and preservation duties too.",
+        "rule": "I.R.P.C. 1.16A(g)(1) — Client Files",
+        "ruleNumber": "1.16A",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.18",
+            "path": [
+              "c"
+            ]
+          },
+          {
+            "number": "1.18",
+            "path": [
+              "d",
+              "2"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.18"
+        ],
+        "id": "id_intake",
+        "jurisdiction": "Idaho",
+        "sourceType": "idaho-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "The consult that went nowhere",
+        "from": "June Quill",
+        "role": "Conflicts partner",
+        "body": "During intake a lawyer deliberately elicited far more significantly harmful information than necessary. We declined the matter. A colleague now wants to take the opposing side in the same dispute. Neither side consents. Would an immediate screen alone work?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline on these facts. The intake did not limit exposure."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept if the lawyer receives no fee.",
+            "why": "Fee separation is only one part of the screening route."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept because the first person never signed.",
+            "why": "Prospective-client protections can arise before engagement."
+          }
+        ],
+        "explanation": "The firm needs a valid exception. The screening route requires reasonable efforts at intake to limit exposure as well as timely screening, no share of the fee and prompt written notice. The consent route is unavailable here.",
+        "rule": "I.R.P.C. 1.18(c), 1.18(d)(2) — Duties To Prospective Client",
+        "ruleNumber": "1.18",
+        "shelfId": "idaho",
+        "sourceUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "officialSourceLabel": "Idaho State Bar",
+        "localSourceFile": "content/questions/us/id.md",
+        "sourceLabel": "Idaho questions and answer key",
+        "sourceNote": "Bar listing dated March 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.2",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.2"
+        ],
+        "id": "ne_signature",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Whose signature?",
+        "from": "Leo West",
+        "role": "Clinic associate",
+        "body": "We prepared a motion for a self-represented litigant under the document-preparation rule. We are making no appearance. Whose signature and identifying information should the filing carry?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "The litigant signs pro se. Identify the preparing lawyer by name, business address and bar number."
+          },
+          {
+            "grade": "wrong",
+            "text": "Both must sign as counsel of record.",
+            "why": "Document preparation under this paragraph does not itself constitute an appearance."
+          },
+          {
+            "grade": "wrong",
+            "text": "The litigant signs and the preparer stays anonymous.",
+            "why": "The filing must identify the preparing lawyer."
+          }
+        ],
+        "explanation": "Nebraska distinguishes preparing a filing from appearing. Include the required “Prepared By” identification, with the pro se litigant signing and the preparing lawyer leaving it unsigned.",
+        "rule": "Neb. Ct. R. § 3-501.2(c) — Scope of representation and allocation of authority between client and lawyer",
+        "ruleNumber": "3-501.2",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-504.4",
+            "path": [
+              "b"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-504.4"
+        ],
+        "id": "ne_attachment",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Friday’s attachment",
+        "from": "Mia Vale",
+        "role": "Litigation associate",
+        "body": "At 4:55 opposing counsel emailed the agreed schedule with an extra PDF. The first line makes clear it is confidential advice to their client, attached by mistake. Who must be notified under this section?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Notify the sender promptly."
+          },
+          {
+            "grade": "wrong",
+            "text": "Notify only the judge.",
+            "why": "Notice to a tribunal is not a substitute for telling the sender."
+          },
+          {
+            "grade": "wrong",
+            "text": "Tell our client and let them decide whether to notify anyone else.",
+            "why": "The recipient lawyer has the notice obligation."
+          }
+        ],
+        "explanation": "Nebraska’s rule addresses mistaken delivery of a document relating to the representation. Whether the mistake affects privilege or later use is a separate question.",
+        "rule": "Neb. Ct. R. § 3-504.4(b) — Respect for rights of third persons",
+        "ruleNumber": "3-504.4",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.2",
+            "path": [
+              "d"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.2"
+        ],
+        "id": "ne_one_hearing",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Just the hearing",
+        "from": "Leo West",
+        "role": "Clinic associate",
+        "body": "After consultation an otherwise unrepresented tenant orally agrees that I will appear at just the rent hearing. The proposed appearance form simply says “tenant’s lawyer.” What needs fixing?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Get written consent and spell out the limited appearance."
+          },
+          {
+            "grade": "wrong",
+            "text": "File the general description and rely on my attendance notes.",
+            "why": "Private notes do not define the limitation in the appearance."
+          },
+          {
+            "grade": "wrong",
+            "text": "File a detailed limitation with oral consent alone.",
+            "why": "This paragraph requires written client consent after consultation."
+          }
+        ],
+        "explanation": "A limited court appearance has its own requirements beyond an ordinary scope agreement. Confirm the relevant tribunal’s filing procedures too.",
+        "rule": "Neb. Ct. R. § 3-501.2(d) — Scope of representation and allocation of authority between client and lawyer",
+        "ruleNumber": "3-501.2",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.2",
+            "path": [
+              "e"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.2"
+        ],
+        "id": "ne_completion",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The last task is done",
+        "from": "Sam Park",
+        "role": "Associate",
+        "body": "We just completed the work specified in a valid limited appearance. The opposing party has counsel. What closing step does the Nebraska conduct rule call for?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "File the completion certificate within ten days and supply copies to our client and opposing counsel."
+          },
+          {
+            "grade": "wrong",
+            "text": "Close our internal task and send the client the bill.",
+            "why": "Internal closure leaves the court filing undone."
+          },
+          {
+            "grade": "wrong",
+            "text": "File a certificate but send it only to the court.",
+            "why": "The client and opposing counsel need copies."
+          }
+        ],
+        "explanation": "The completion filing marks withdrawal from that limited appearance under the rule. If the other side is unrepresented, the copy goes to that party instead.",
+        "rule": "Neb. Ct. R. § 3-501.2(e) — Scope of representation and allocation of authority between client and lawyer",
+        "ruleNumber": "3-501.2",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.7",
+            "path": [
+              "c",
+              "5",
+              "ii"
+            ]
+          },
+          {
+            "number": "3-501.7",
+            "path": [
+              "c",
+              "6"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.7"
+        ],
+        "id": "ne_county",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "Across the county line",
+        "from": "Lee Moss",
+        "role": "Conflicts partner",
+        "body": "My firm partner serves in a county where the county attorney need not work full time. Our new case is adverse to the state before a tribunal in another county. He was timely screened. All remaining conditions are met except fee allocation and notice. What is still needed?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Give him no part of this fee and promptly notify the tribunal in writing."
+          },
+          {
+            "grade": "wrong",
+            "text": "Pay him a share for overhead and skip notice.",
+            "why": "Screening alone does not satisfy the fee and notice conditions."
+          },
+          {
+            "grade": "wrong",
+            "text": "Exclude him from the fee and tell the clerk orally.",
+            "why": "The rule specifies written notice to the tribunal."
+          }
+        ],
+        "explanation": "Nebraska’s narrow provision also requires competent, diligent representation, proper consent and the other limits in paragraph (c). A different county alone is insufficient.",
+        "rule": "Neb. Ct. R. § 3-501.7(c)(5)(ii), 3-501.7(c)(6) — Conflict of interest; current clients",
+        "ruleNumber": "3-501.7",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.5",
+            "path": [
+              "f"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.5"
+        ],
+        "id": "ne_accounting",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "A fee to explain the fee",
+        "from": "Kit Voss",
+        "role": "Billing partner",
+        "body": "A client has made a reasonable, timely request for a breakdown of hourly fees already paid. May I charge a separate preparation fee for the required accounting?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Provide the accounting without a separate charge."
+          },
+          {
+            "grade": "wrong",
+            "text": "Bill the time because the client already paid.",
+            "why": "The rule covers fees previously collected as well as claimed."
+          },
+          {
+            "grade": "wrong",
+            "text": "Require a pending fee arbitration first.",
+            "why": "A qualifying client request is enough."
+          }
+        ],
+        "explanation": "The Nebraska accounting must show the required itemization, work descriptions and who did the hourly work. The accounting itself is free.",
+        "rule": "Neb. Ct. R. § 3-501.5(f) — Fees",
+        "ruleNumber": "3-501.5",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.13",
+            "path": [
+              "f"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.13"
+        ],
+        "id": "ne_coop",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "The co-op chair calls",
+        "from": "Dana Reed",
+        "role": "Business associate",
+        "body": "The chair assumes I am her personal lawyer because I represent the cooperative. The cooperative’s interests are now adverse to hers and we have no personal engagement. What should I explain?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Identify the cooperative as my client and clarify my role."
+          },
+          {
+            "grade": "wrong",
+            "text": "Let her rely on the assumption until suit is filed.",
+            "why": "Known adversity already puts identity of the client in issue."
+          },
+          {
+            "grade": "wrong",
+            "text": "Confirm that the office of chair makes her my client.",
+            "why": "Acting through officers does not automatically make each one a client."
+          }
+        ],
+        "explanation": "When organizational and individual interests diverge in this way, counsel must explain who the client is. Avoid inviting disclosures based on the misunderstanding.",
+        "rule": "Neb. Ct. R. § 3-501.13(f) — Organization as client",
+        "ruleNumber": "3-501.13",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-507.3",
+            "path": [
+              "b",
+              "1"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-507.3"
+        ],
+        "id": "ne_opt_out",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Take me off the list",
+        "from": "Ari Lane",
+        "role": "Office manager",
+        "body": "A prospective client told our lawyer to stop soliciting her. Can we replace the planned solicitation email with a printed postcard to the same person?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Suppress the postcard as well."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send it because the request came by email.",
+            "why": "She asked for all solicitation to stop."
+          },
+          {
+            "grade": "wrong",
+            "text": "Add an advertising label and send it anyway.",
+            "why": "A label cannot cure the express refusal."
+          }
+        ],
+        "explanation": "The Nebraska rule reaches written contact even if that form would otherwise be permitted. Respect the recipient’s stated wish.",
+        "rule": "Neb. Ct. R. § 3-507.3(b)(1) — Direct contact with prospective clients",
+        "ruleNumber": "3-507.3",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.2",
+            "path": [
+              "b"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.2"
+        ],
+        "id": "ne_limited_scope",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "A form for every client",
+        "from": "Leo West",
+        "role": "Clinic associate",
+        "body": "A clinic form limits us to reviewing a lease. A visitor mistakenly believes we will also defend tomorrow’s eviction. What must we assess before accepting this narrow job?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Whether the limit is reasonable here and the visitor gives informed consent."
+          },
+          {
+            "grade": "wrong",
+            "text": "Use the form automatically because the clinic is free.",
+            "why": "The arrangement still requires an individual judgment."
+          },
+          {
+            "grade": "wrong",
+            "text": "Rely on the visitor’s signature despite the misunderstanding.",
+            "why": "The known misunderstanding undermines informed consent."
+          }
+        ],
+        "explanation": "Discuss the excluded hearing and consequences while the visitor can act. A limited court appearance would call for additional steps.",
+        "rule": "Neb. Ct. R. § 3-501.2(b) — Scope of representation and allocation of authority between client and lawyer",
+        "ruleNumber": "3-501.2",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-507.3",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-507.3"
+        ],
+        "id": "ne_subject",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The footer looks fine",
+        "from": "Ari Lane",
+        "role": "Office manager",
+        "body": "An otherwise permitted solicitation email to a stranger who is not a lawyer has the required advertising statement only at the end. No relationship exception applies. Where else does it belong?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "At the beginning and in the subject line."
+          },
+          {
+            "grade": "wrong",
+            "text": "In the subject line only.",
+            "why": "The beginning of the electronic communication also matters."
+          },
+          {
+            "grade": "wrong",
+            "text": "In a linked disclosure page.",
+            "why": "A link alone does not fill the required positions."
+          }
+        ],
+        "explanation": "Nebraska specifies “This is an advertisement” at the beginning and end of the communication and in an email’s subject line in this situation.",
+        "rule": "Neb. Ct. R. § 3-507.3(c) — Direct contact with prospective clients",
+        "ruleNumber": "3-507.3",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.8",
+            "path": [
+              "f"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.8"
+        ],
+        "id": "ne_parent_pays",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "I paid the invoice",
+        "from": "Dana Reed",
+        "role": "Associate",
+        "body": "A parent offers to pay an adult client’s bill provided the parent controls strategy. The client agrees to the payment. May we accept those terms?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Reject the control condition and protect the client’s confidences."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept because the client approved payment.",
+            "why": "Consent to payment cannot excuse interference with judgment."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept if the parent promises to keep quiet.",
+            "why": "A confidentiality promise would leave the control condition intact."
+          }
+        ],
+        "explanation": "Third-party payment requires client consent, independence and protection of client information. Keep those requirements separate.",
+        "rule": "Neb. Ct. R. § 3-501.8(f) — Conflict of interest; current clients; specific rules",
+        "ruleNumber": "3-501.8",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-504.3",
+            "path": []
+          }
+        ],
+        "ruleNumbers": [
+          "3-504.3"
+        ],
+        "id": "ne_wrong_side",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "A neighbor needs help",
+        "from": "Sam Park",
+        "role": "Associate",
+        "body": "We represent the landowner. An unrepresented neighbor with adverse interests thinks we are neutral and asks if signing the proposed release is wise. How should I respond?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Clarify whom we represent and suggest the neighbor obtain counsel."
+          },
+          {
+            "grade": "wrong",
+            "text": "Advise the neighbor to sign after giving a disclaimer.",
+            "why": "A disclaimer cannot authorize adverse legal advice."
+          },
+          {
+            "grade": "wrong",
+            "text": "Let the misunderstanding stand and decline to answer.",
+            "why": "Counsel must make reasonable efforts to correct the known confusion."
+          }
+        ],
+        "explanation": "Where interests conflict or reasonably may conflict, advice to secure counsel is the permitted kind of legal advice for this unrepresented person.",
+        "rule": "Neb. Ct. R. § 3-504.3 — Dealing with unrepresented person",
+        "ruleNumber": "3-504.3",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.15",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.15"
+        ],
+        "id": "ne_record_clock",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Two closing dates",
+        "from": "Kit Voss",
+        "role": "Billing partner",
+        "body": "The last client trust payment cleared in April. The representation ended in December. Which date starts the five-year period for complete records under this conduct provision alone?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "The December termination of the representation."
+          },
+          {
+            "grade": "wrong",
+            "text": "The April clearance of the last transfer.",
+            "why": "The transaction did not end the representation."
+          },
+          {
+            "grade": "wrong",
+            "text": "The date the account was opened.",
+            "why": "Opening the bank account is not the specified event."
+          }
+        ],
+        "explanation": "Nebraska ties this period to termination. Verify other record, trust and preservation requirements before disposing of anything.",
+        "rule": "Neb. Ct. R. § 3-501.15(a) — Safekeeping property",
+        "ruleNumber": "3-501.15",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.9",
+            "path": [
+              "d"
+            ]
+          },
+          {
+            "number": "3-501.9",
+            "path": [
+              "e",
+              "2"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.9"
+        ],
+        "id": "ne_lateral",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "The new assistant recognizes the file",
+        "from": "Lee Moss",
+        "role": "Conflicts partner",
+        "body": "Our new paralegal worked for the opposing firm on this very case and holds material confidential information about its client. The interests are adverse. That client has not consented. What can let our firm continue under the support-person rule?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Screen the paralegal from all personal participation and protect the information."
+          },
+          {
+            "grade": "wrong",
+            "text": "Have the paralegal help with strategy under a nondisclosure agreement.",
+            "why": "Working on strategy is participation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Reject the hire because consent is the only route for the firm.",
+            "why": "The rule provides a screening alternative for the firm."
+          }
+        ],
+        "explanation": "Distinguish the individual’s restriction from the firm’s position. A real screen must prevent personal involvement and transmission of protected information.",
+        "rule": "Neb. Ct. R. § 3-501.9(d), 3-501.9(e)(2) — Duties to former clients",
+        "ruleNumber": "3-501.9",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "3-501.7",
+            "path": [
+              "c",
+              "4",
+              "i"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "3-501.7"
+        ],
+        "id": "ne_appointment",
+        "jurisdiction": "Nebraska",
+        "sourceType": "nebraska-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "Two appointments on the same list",
+        "from": "Lee Moss",
+        "role": "Conflicts partner",
+        "body": "A lawyer in a qualifying part-time county attorney’s firm receives a guardian ad litem appointment under § 43-272(2) in a different county. Under the special conflict provision, who addresses consent on the juvenile’s behalf?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "The juvenile court gives provisional consent and revisits it at first appearance after consulting the parties."
+          },
+          {
+            "grade": "wrong",
+            "text": "The county attorney signs for the juvenile.",
+            "why": "The county attorney has no such role under the provision."
+          },
+          {
+            "grade": "wrong",
+            "text": "Automatically use the parental form for appointed counsel.",
+            "why": "That is a distinct appointment in the text."
+          }
+        ],
+        "explanation": "The rule distinguishes a guardian ad litem from appointed counsel under § 43-272(1)(a). Check the actual appointment, current statute and every other condition of the conflict provision.",
+        "rule": "Neb. Ct. R. § 3-501.7(c)(4)(i) — Conflict of interest; current clients",
+        "ruleNumber": "3-501.7",
+        "shelfId": "nebraska",
+        "sourceUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "officialSourceLabel": "Nebraska Judicial Branch",
+        "localSourceFile": "content/questions/us/ne.md",
+        "sourceLabel": "Nebraska questions and answer key",
+        "sourceNote": "Chapter 3, Article 5 collected December 9, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.17A",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.17A"
+        ],
+        "id": "me_buyer",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "The out-of-state buyer",
+        "from": "Ellis North",
+        "role": "Retiring partner",
+        "body": "The proposed buyer practices only in another state and lacks authority to act in Maine. All transferred matters require Maine authorization. Can we transfer them now on the promise of admission next year?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Wait until the buyer has the necessary authorization for Maine and these matters."
+          },
+          {
+            "grade": "wrong",
+            "text": "Transfer now because the buyer holds a license somewhere.",
+            "why": "Authority elsewhere does not meet the stated condition."
+          },
+          {
+            "grade": "wrong",
+            "text": "Transfer now if the buyer discounts the bills.",
+            "why": "A discount cannot supply authority to represent these clients."
+          }
+        ],
+        "explanation": "Maine requires the purchaser to be authorized in the state and in the transferred matters and to assume the obligations owed to those clients.",
+        "rule": "M.R. Prof. Conduct 1.17A(a) — Sale Of Law Practice",
+        "ruleNumber": "1.17A",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.17A",
+            "path": [
+              "b",
+              "1",
+              "B"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.17A"
+        ],
+        "id": "me_notice",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "A letter with no options",
+        "from": "Nora Dale",
+        "role": "Office manager",
+        "body": "The written sale notice identifies the purchaser and discusses timing and fees. It says nothing about what clients can do if they want a different arrangement. What should we add?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Their right to hire other counsel or take possession of the file."
+          },
+          {
+            "grade": "wrong",
+            "text": "Only the purchaser’s biography.",
+            "why": "Credentials do not explain the client’s choices."
+          },
+          {
+            "grade": "wrong",
+            "text": "A statement that the transfer is irrevocable.",
+            "why": "That misstates the client’s options."
+          }
+        ],
+        "explanation": "The seller must tell affected clients about these alternatives as part of the required written notice. The rest of the notice requirements still apply.",
+        "rule": "M.R. Prof. Conduct 1.17A(b)(1)(B) — Sale Of Law Practice",
+        "ruleNumber": "1.17A",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "4.4",
+            "path": [
+              "b",
+              "3"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "4.4"
+        ],
+        "id": "me_attachment",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Friday’s attachment",
+        "from": "Mia Vale",
+        "role": "Litigation associate",
+        "body": "At 4:55 opposing counsel emailed the agreed schedule with an extra PDF. The first line makes clear it is confidential advice to their client, attached by mistake. We stopped reading and notified counsel. Two copies synced to a shared drive. What now?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Promptly isolate the PDF and every copy pending resolution."
+          },
+          {
+            "grade": "wrong",
+            "text": "Isolate the email only and leave the copies available.",
+            "why": "The provision also reaches copies."
+          },
+          {
+            "grade": "wrong",
+            "text": "Let the deal team review it privately while the claim is pending.",
+            "why": "Use and disclosure remain restricted until resolution."
+          }
+        ],
+        "explanation": "Maine calls for prompt return, destruction or sequestration of the information and copies. Sequestration protects the material while the claim is resolved. Do not assume waiver.",
+        "rule": "M.R. Prof. Conduct 4.4(b)(3) — Respect For Rights Of Third Persons; Inadvertent Disclosures",
+        "ruleNumber": "4.4",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.17A",
+            "path": [
+              "b",
+              "2"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.17A"
+        ],
+        "id": "me_returned",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Mail returned twice",
+        "from": "Ellis North",
+        "role": "Retiring partner",
+        "body": "After documented efforts we cannot give one affected client written notice. What approval route does the sale provision identify before transferring that representation?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Seek Board of Overseers of the Bar approval through Bar Counsel."
+          },
+          {
+            "grade": "wrong",
+            "text": "Treat the returned envelope as receipt.",
+            "why": "The client has not received written notice."
+          },
+          {
+            "grade": "wrong",
+            "text": "Let the purchaser certify its own efforts.",
+            "why": "The buyer cannot supply the required independent approval."
+          }
+        ],
+        "explanation": "If the seller and Bar Counsel cannot agree on adequate efforts, the rule also describes a petition to a Single Justice of the Supreme Judicial Court.",
+        "rule": "M.R. Prof. Conduct 1.17A(b)(2) — Sale Of Law Practice",
+        "ruleNumber": "1.17A",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.6",
+            "path": [
+              "b",
+              "6"
+            ]
+          },
+          {
+            "number": "1.6",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.6"
+        ],
+        "id": "me_data_room",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "Open the whole data room?",
+        "from": "Dana Reed",
+        "role": "Transactions associate",
+        "body": "A prospective purchaser wants all client files for a first conflicts review. Even revealing one client’s identity would prejudice that client. There is no separate authority to disclose. Can we rely on the sale exception?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Withhold prejudicial details and limit any disclosure to permitted information after checking notice duties."
+          },
+          {
+            "grade": "wrong",
+            "text": "Upload everything after the bidder signs a confidentiality agreement.",
+            "why": "A private agreement cannot expand the exception."
+          },
+          {
+            "grade": "wrong",
+            "text": "Disclose all names automatically because identity is a listed category.",
+            "why": "The prejudice and privilege limits apply to listed categories too."
+          }
+        ],
+        "explanation": "Maine permits limited disclosures subject to safeguards. Review the notice conditions in paragraph (c). The recipient must protect information even if the transaction falls through.",
+        "rule": "M.R. Prof. Conduct 1.6(b)(6), 1.6(c) — Confidentiality Of Information",
+        "ruleNumber": "1.6",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.17A",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.17A"
+        ],
+        "id": "me_surcharge",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "The acquisition surcharge",
+        "from": "Kit Voss",
+        "role": "Billing partner",
+        "body": "The purchaser plans to add ten percent to every existing bill solely to recover the cost of purchasing the practice. May we describe this as a permissible sale surcharge?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove the increase based on the sale."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep it if it is itemized separately.",
+            "why": "Itemization does not change the reason for the increase."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep it for clients who remain silent during the transfer.",
+            "why": "Presumed file-transfer consent does not authorize this increase."
+          }
+        ],
+        "explanation": "Maine prohibits raising client fees because of the sale. Assess unrelated proposed changes separately under the applicable fee rules.",
+        "rule": "M.R. Prof. Conduct 1.17A(c) — Sale Of Law Practice",
+        "ruleNumber": "1.17A",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.17A",
+            "path": [
+              "b",
+              "3"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.17A"
+        ],
+        "id": "me_publication",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Names in the paper",
+        "from": "Nora Dale",
+        "role": "Office manager",
+        "body": "The public notice gives the anticipated sale date and identifies the buyer. The draft also lists three clients whose matters will transfer. What edit is needed?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove the clients’ identities and keep the required sale details."
+          },
+          {
+            "grade": "wrong",
+            "text": "Publish the names to help former clients recognize the practice.",
+            "why": "The public notice specifically excludes client identities."
+          },
+          {
+            "grade": "wrong",
+            "text": "Remove the purchaser’s name instead.",
+            "why": "The buyer is one of the required identifying details."
+          }
+        ],
+        "explanation": "Check both digital and paper newspaper publication, the counties in which the seller practices and the timing before file transfer. Public notice is separate from individual notice.",
+        "rule": "M.R. Prof. Conduct 1.17A(b)(3) — Sale Of Law Practice",
+        "ruleNumber": "1.17A",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "7.1",
+            "path": []
+          }
+        ],
+        "ruleNumbers": [
+          "7.1"
+        ],
+        "id": "me_claim",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Every case won",
+        "from": "Ari Lane",
+        "role": "Web editor",
+        "body": "The new homepage says the incoming lawyer won every case last year. The lawyer’s own records show several losses. Can the statement run if a disclaimer says outcomes vary?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove or accurately correct the false claim before publication."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep it because the disclaimer deals with future results.",
+            "why": "That leaves a false statement of past fact."
+          },
+          {
+            "grade": "wrong",
+            "text": "Publish it as a headline with no supporting figures.",
+            "why": "Headlines also communicate claims about professional services."
+          }
+        ],
+        "explanation": "Maine bars false or misleading statements about the lawyer or services. A general caveat cannot make a known factual misstatement true.",
+        "rule": "M.R. Prof. Conduct 7.1 — Communications Concerning A Lawyer’s Services",
+        "ruleNumber": "7.1",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.17A",
+            "path": [
+              "b",
+              "1",
+              "C"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.17A"
+        ],
+        "id": "me_silent",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The silent client",
+        "from": "Ellis North",
+        "role": "Retiring partner",
+        "body": "We mailed a complete notice 96 days ago. Delivery was confirmed only 75 days ago. The client has taken no action. Can we already presume consent under the notice provision?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "No. Measure the ninety days from receipt."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. Use the day the notice left our office.",
+            "why": "The mailing date starts no such presumption."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. Use the date the purchase contract was signed.",
+            "why": "The deal date is not receipt by the client."
+          }
+        ],
+        "explanation": "The filing team must track actual receipt, intervening action and objections. The separate public notice timetable does not shorten the client’s period.",
+        "rule": "M.R. Prof. Conduct 1.17A(b)(1)(C) — Sale Of Law Practice",
+        "ruleNumber": "1.17A",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.17A",
+            "path": [
+              "b",
+              "1"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.17A"
+        ],
+        "id": "me_former",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "An old file in the sale",
+        "from": "Nora Dale",
+        "role": "Office manager",
+        "body": "The seller’s draft mailing list includes current clients only. A former client’s stored original documents will be affected by the sale. Who belongs on the required written-notice list?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Affected current and former clients and the Board of Overseers of the Bar."
+          },
+          {
+            "grade": "wrong",
+            "text": "Only clients with a positive trust balance.",
+            "why": "Effects of the sale extend beyond money in trust."
+          },
+          {
+            "grade": "wrong",
+            "text": "Just the buyer and every current client.",
+            "why": "This omits both affected former clients and the Board."
+          }
+        ],
+        "explanation": "Maine uses the effect of the sale to determine which current and former clients need written notice. Review archived obligations as well as active files.",
+        "rule": "M.R. Prof. Conduct 1.17A(b)(1) — Sale Of Law Practice",
+        "ruleNumber": "1.17A",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.16",
+            "path": [
+              "d"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.16"
+        ],
+        "id": "me_move",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The client picks someone else",
+        "from": "June Quill",
+        "role": "Trial partner",
+        "body": "A client declines the purchaser and hires another lawyer. A response deadline falls during the handoff. We are ending the engagement. What should we prioritize?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Flag the deadline and coordinate timely access to the necessary materials."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for the sale to close before mentioning the deadline.",
+            "why": "Avoidable delay could prejudice the client."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send only the final bill and leave discovery of deadlines to successor counsel.",
+            "why": "A bill does not discharge the duty to protect the client."
+          }
+        ],
+        "explanation": "Take reasonably practicable protective steps at termination. Consider notice, time for a new lawyer, refunds and the information and data duties under Rule 1.15(f).",
+        "rule": "M.R. Prof. Conduct 1.16(d) — Declining Or Terminating Representation",
+        "ruleNumber": "1.16",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "5.3",
+            "path": [
+              "b"
+            ]
+          },
+          {
+            "number": "1.6",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "5.3",
+          "1.6"
+        ],
+        "id": "me_assistant",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "A forwarding rule left on",
+        "from": "Dana Reed",
+        "role": "Supervising lawyer",
+        "body": "My assistant plans to forward all incoming mail to the former owner after her departure. That includes protected confidences she is no longer authorized to receive. What should I do before the switch?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Stop the forwarding rule and verify the new routing with the assistant."
+          },
+          {
+            "grade": "wrong",
+            "text": "Leave it enabled because the former owner knows the clients.",
+            "why": "Familiarity does not create continuing authorization."
+          },
+          {
+            "grade": "wrong",
+            "text": "Delegate the decision entirely to the assistant.",
+            "why": "The direct supervisor retains a responsibility to provide oversight."
+          }
+        ],
+        "explanation": "Make reasonable efforts to align the assistant’s conduct with the lawyer’s duties. Verify recipients and preserve confidentiality through the transition.",
+        "rule": "M.R. Prof. Conduct 5.3(b), 1.6(a)",
+        "ruleNumber": "5.3",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "5.4",
+            "path": [
+              "d",
+              "3"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "5.4"
+        ],
+        "id": "me_control",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The lender wants a veto",
+        "from": "Kit Voss",
+        "role": "Finance partner",
+        "body": "The purchasing practice is a for-profit professional corporation. An outside nonlawyer lender demands a contractual right to veto legal strategy. The lender owns no shares. Can we grant that right?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove the right to direct professional judgment."
+          },
+          {
+            "grade": "wrong",
+            "text": "Agree because the lender owns no equity.",
+            "why": "Control over professional judgment is a separate restriction."
+          },
+          {
+            "grade": "wrong",
+            "text": "Agree if the lender promises never to exercise it.",
+            "why": "The contractual right itself creates the problem."
+          }
+        ],
+        "explanation": "Maine addresses a nonlawyer’s right to control professional judgment in this practice structure. Financial oversight and legal strategy are different matters.",
+        "rule": "M.R. Prof. Conduct 5.4(d)(3) — Professional Independence Of A Lawyer",
+        "ruleNumber": "5.4",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.9",
+            "path": [
+              "a"
+            ]
+          },
+          {
+            "number": "1.9",
+            "path": [
+              "d"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.9"
+        ],
+        "id": "me_related",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "The harbor easement again",
+        "from": "June Quill",
+        "role": "Trial partner",
+        "body": "The buyer represented the seller of a harbor easement in the original transaction. A new client wants the same lawyer to attack that very transaction against the former client. Interests are materially adverse and the former client refuses consent. Can the lawyer proceed?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline the adverse engagement on these facts."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed because the first file closed years ago.",
+            "why": "Closure does not erase former-client duties."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed unless the former client identifies a specific secret.",
+            "why": "The same transaction itself establishes the relationship between matters here."
+          }
+        ],
+        "explanation": "Maine’s definition includes the same transaction or legal dispute. The required former-client informed consent confirmed in writing is absent.",
+        "rule": "M.R. Prof. Conduct 1.9(a), 1.9(d) — Duties To Former Clients",
+        "ruleNumber": "1.9",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.15",
+            "path": [
+              "f"
+            ]
+          },
+          {
+            "number": "1.16",
+            "path": [
+              "d"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.15",
+          "1.16"
+        ],
+        "id": "me_originals",
+        "jurisdiction": "Maine",
+        "sourceType": "maine-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "One signed original",
+        "from": "Nora Dale",
+        "role": "Office manager",
+        "body": "The matter ended nine years ago. The client’s original signed instrument still has intrinsic value in that specific form. It was never returned and there is no different agreement or court order. Does a scan alone justify destroying it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Keep safeguarding the valuable original or arrange a proper return."
+          },
+          {
+            "grade": "wrong",
+            "text": "Destroy it because eight years have elapsed.",
+            "why": "The ordinary minimum period does not resolve this exception."
+          },
+          {
+            "grade": "wrong",
+            "text": "Destroy it whenever the scan is legible.",
+            "why": "A scan does not replace the value of this particular original."
+          }
+        ],
+        "explanation": "Maine treats records with intrinsic value in their particular form separately while they remain consequential. Confirm other retention duties and use confidential disposal procedures when appropriate.",
+        "rule": "M.R. Prof. Conduct 1.15(f), 1.16(d)",
+        "ruleNumber": "1.15",
+        "shelfId": "maine",
+        "sourceUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "officialSourceLabel": "Maine Judicial Branch",
+        "localSourceFile": "content/questions/us/me.md",
+        "sourceLabel": "Maine questions and answer key",
+        "sourceNote": "Amendments through September 28, 2023. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "6.5",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "6.5"
+        ],
+        "id": "hi_saturday",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "One Saturday only",
+        "from": "Kai Lake",
+        "role": "Clinic director",
+        "body": "A nonprofit sponsors a one-day legal help desk. A lawyer gives brief advice about a form. Neither the visitor nor the lawyer expects continuing representation in this matter. What places this session within the special clinic rule?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "The qualifying sponsor, short service and shared understanding that it ends here."
+          },
+          {
+            "grade": "wrong",
+            "text": "The fact that the consultation takes place on Saturday.",
+            "why": "The day of the week does not determine coverage."
+          },
+          {
+            "grade": "wrong",
+            "text": "The absence of any written fee agreement by itself.",
+            "why": "That tells us little about sponsorship or the expected duration."
+          }
+        ],
+        "explanation": "Hawaiʻi provides limited conflict rules for defined short-term services under a nonprofit or court program. The arrangement does not waive other ethical obligations.",
+        "rule": "HRPC 6.5(a) — Nonprofit And Court-Annexed Limited Legal Services Programs",
+        "ruleNumber": "6.5",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "4.3",
+            "path": [
+              "b"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "4.3"
+        ],
+        "id": "hi_visitor",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "The visitor across the table",
+        "from": "Iris Bell",
+        "role": "Volunteer lawyer",
+        "body": "I represent a tenant. The unrepresented landlord asks me whether accepting the tenant’s demand would be good for him. Their interests are directly opposed. What advice can I give him?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Suggest that he obtain his own counsel."
+          },
+          {
+            "grade": "wrong",
+            "text": "Recommend acceptance after disclosing that I represent the tenant.",
+            "why": "Identifying the client does not authorize adverse legal advice."
+          },
+          {
+            "grade": "wrong",
+            "text": "Offer to evaluate the demand informally for him.",
+            "why": "An informal evaluation can still be legal advice."
+          }
+        ],
+        "explanation": "Hawaiʻi permits advice to secure counsel in this setting. Correct misunderstandings about the lawyer’s role and avoid advising the adverse visitor about his interests.",
+        "rule": "HRPC 4.3(b) — Dealing With Unrepresented Person",
+        "ruleNumber": "4.3",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "4.4",
+            "path": [
+              "b",
+              "1"
+            ]
+          },
+          {
+            "number": "4.4",
+            "path": [
+              "b",
+              "2"
+            ]
+          },
+          {
+            "number": "4.4",
+            "path": [
+              "b",
+              "3"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "4.4"
+        ],
+        "id": "hi_attachment",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Friday’s attachment",
+        "from": "Mia Vale",
+        "role": "Litigation associate",
+        "body": "At 4:55 opposing counsel emailed the agreed schedule with an extra PDF. The first line makes clear it is confidential advice to their client, attached by mistake. The partner wants a team copy. What now?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Stop reading, restrict circulation, promptly notify sending counsel and seek agreement on disposition."
+          },
+          {
+            "grade": "wrong",
+            "text": "Forward to the entire clinic with a confidentiality label.",
+            "why": "A general internal circulation is outside the narrow consultation exception."
+          },
+          {
+            "grade": "wrong",
+            "text": "Notify counsel and use it immediately if no reply arrives.",
+            "why": "Silence does not resolve disposition."
+          }
+        ],
+        "explanation": "Hawaiʻi limits reading and dissemination. Narrow consultation about compliance is allowed. Without agreement, refrain from use until a court definitively resolves disposition. No privilege ruling is assumed.",
+        "rule": "HRPC 4.4(b)(1), 4.4(b)(2), 4.4(b)(3) — Respect For Rights Of Third Persons",
+        "ruleNumber": "4.4",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "6.5",
+            "path": [
+              "a",
+              "1"
+            ]
+          },
+          {
+            "number": "1.7",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "6.5",
+          "1.7"
+        ],
+        "id": "hi_known",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "A familiar name at intake",
+        "from": "Kai Lake",
+        "role": "Clinic director",
+        "body": "At a qualifying short-term clinic, a volunteer knows that the new advice would directly oppose another current client. Does the brief appointment itself let her ignore that conflict?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Apply the current-client conflict rule before advising."
+          },
+          {
+            "grade": "wrong",
+            "text": "Ignore it because the program is nonprofit.",
+            "why": "Actual knowledge triggers the conflict inquiry."
+          },
+          {
+            "grade": "wrong",
+            "text": "Ignore it because the visitor will not pay.",
+            "why": "Free service does not negate a known conflict."
+          }
+        ],
+        "explanation": "The special clinic rule limits when certain conflict provisions apply. Once the lawyer knows of this conflict, address it under Rule 1.7, including whether any consent route is available.",
+        "rule": "HRPC 6.5(a)(1), 1.7(a)",
+        "ruleNumber": "6.5",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "6.5",
+            "path": [
+              "a"
+            ]
+          },
+          {
+            "number": "1.10",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "6.5",
+          "1.10"
+        ],
+        "id": "hi_followup",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "Can you take this through trial?",
+        "from": "Iris Bell",
+        "role": "Volunteer lawyer",
+        "body": "Both sides originally expected one consultation at a qualifying clinic. A visitor now asks me to act through trial. Can I rely only on the clinic’s limited conflict inquiry before promising ongoing representation?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Run the ordinary conflict review, including firm conflicts, before accepting."
+          },
+          {
+            "grade": "wrong",
+            "text": "Carry the clinic exception into trial because that is where we met.",
+            "why": "Continuing representation changes the premise for the exception."
+          },
+          {
+            "grade": "wrong",
+            "text": "Review only conflicts I remember personally.",
+            "why": "Ordinary firm conflict rules may apply to the ongoing engagement."
+          }
+        ],
+        "explanation": "Reassess the new engagement under the ordinary current-client, former-client and imputation provisions. The brief encounter and the requested trial engagement have different scopes.",
+        "rule": "HRPC 6.5(a), 1.10(a)",
+        "ruleNumber": "6.5",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.2",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.2"
+        ],
+        "id": "hi_form",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "Only the form",
+        "from": "Kai Lake",
+        "role": "Clinic director",
+        "body": "A visitor thinks we will appear at next week’s hearing. We propose to help only with a form. What do we need for that limit?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "A reasonable limit and the client’s consent after consultation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Just a notice taped to the desk.",
+            "why": "The lawyer knows this client misunderstands the offered scope."
+          },
+          {
+            "grade": "wrong",
+            "text": "No discussion because the help is free.",
+            "why": "The rule does not exempt free work."
+          }
+        ],
+        "explanation": "Explain the excluded appearance and practical consequences. Decide whether the scope is reasonable in this visitor’s circumstances.",
+        "rule": "HRPC 1.2(c) — Scope Of Representation And Allocation Of Authority Between Client And Lawyer",
+        "ruleNumber": "1.2",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.4",
+            "path": [
+              "b"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.4"
+        ],
+        "id": "hi_language",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "A nod at reception",
+        "from": "Nia Hale",
+        "role": "Clinic fellow",
+        "body": "The client nods but says she cannot follow either option we described. We can arrange language assistance. What is the objective before asking her to decide?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Explain the options sufficiently for an informed decision."
+          },
+          {
+            "grade": "wrong",
+            "text": "Record the nod as the decision.",
+            "why": "We know she has not understood the choices."
+          },
+          {
+            "grade": "wrong",
+            "text": "Choose the faster option without further discussion.",
+            "why": "Convenience cannot substitute for a meaningful explanation."
+          }
+        ],
+        "explanation": "Tailor the explanation to what the client needs to decide. Appropriate language assistance may help. Protect the client’s information when arranging it.",
+        "rule": "HRPC 1.4(b) — Communication",
+        "ruleNumber": "1.4",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.6",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.6"
+        ],
+        "id": "hi_news",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 1,
+        "gold": 0,
+        "subject": "A photo for the newsletter",
+        "from": "Ari Lane",
+        "role": "Communications coordinator",
+        "body": "A newsletter caption would reveal a clinic client’s confidential housing matter. Publicity serves no representation purpose. The client has not consented and no exception applies. Can we publish?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Hold the identifying caption unless proper authorization is obtained."
+          },
+          {
+            "grade": "wrong",
+            "text": "Publish because the clinic is free.",
+            "why": "Free services still involve client confidences."
+          },
+          {
+            "grade": "wrong",
+            "text": "Publish because the funder likes success stories.",
+            "why": "A funder’s preference supplies no authority to disclose."
+          }
+        ],
+        "explanation": "Keep confidential information protected. Any proposed publicity needs its own analysis, including the possibility of identification from the image alone.",
+        "rule": "HRPC 1.6(a) — Confidentiality Of Information",
+        "ruleNumber": "1.6",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.7",
+            "path": [
+              "c"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.7"
+        ],
+        "id": "hi_roommates",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Two tenants, one lawyer",
+        "from": "Iris Bell",
+        "role": "Volunteer lawyer",
+        "body": "Two roommates want joint advice on a lease. We are considering a common representation. Our explanation covered the possible savings only. What else belongs in the consultation?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Discuss the implications, including disadvantages and risks for both clients."
+          },
+          {
+            "grade": "wrong",
+            "text": "Defer all discussion of risks until they disagree.",
+            "why": "The consultation matters when common representation is under consideration."
+          },
+          {
+            "grade": "wrong",
+            "text": "Ask the roommate who called to consent for both.",
+            "why": "One person’s preference cannot replace analysis for each client."
+          }
+        ],
+        "explanation": "Hawaiʻi expressly calls for an explanation of advantages and risks. Separately decide whether the joint representation is permissible and obtain any required consents.",
+        "rule": "HRPC 1.7(c) — Conflict Of Interest: General Rule",
+        "ruleNumber": "1.7",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.8",
+            "path": [
+              "f"
+            ]
+          },
+          {
+            "number": "1.6",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.8",
+          "1.6"
+        ],
+        "id": "hi_sponsor",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The sponsor’s dashboard",
+        "from": "Kai Lake",
+        "role": "Clinic director",
+        "body": "A sponsor offers to pay for individual matters only if it can direct strategy and receive confidential named updates. Clients have agreed to third-party payment alone. What should we do?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Reject those conditions and protect both independent judgment and confidentiality."
+          },
+          {
+            "grade": "wrong",
+            "text": "Share the dashboard because clients agreed to funding.",
+            "why": "Payment consent does not itself authorize disclosure."
+          },
+          {
+            "grade": "wrong",
+            "text": "Omit names but accept the sponsor’s control.",
+            "why": "Interference with professional judgment is independently a problem."
+          }
+        ],
+        "explanation": "Consider client consent after consultation, independence, the relationship and protection of information before accepting payment from someone else.",
+        "rule": "HRPC 1.8(f), 1.6(a)",
+        "ruleNumber": "1.8",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "6.5",
+            "path": [
+              "a",
+              "2"
+            ]
+          },
+          {
+            "number": "1.10",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "6.5",
+          "1.10"
+        ],
+        "id": "hi_partner",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "A partner on the other side",
+        "from": "Nia Hale",
+        "role": "Clinic fellow",
+        "body": "In a qualifying clinic consultation I know my firm partner is disqualified under Rule 1.9(a) from this very matter. Which firm-level provision needs attention?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Examine imputation under Rule 1.10."
+          },
+          {
+            "grade": "wrong",
+            "text": "Ignore firm conflicts in every short appointment.",
+            "why": "The clinic rule expressly addresses this knowledge."
+          },
+          {
+            "grade": "wrong",
+            "text": "Check only whether the partner came to the clinic.",
+            "why": "Physical attendance is not the condition."
+          }
+        ],
+        "explanation": "A volunteer’s actual knowledge of an associated lawyer’s relevant disqualification brings the imputation rule into play. Check the ordinary rule and any applicable exceptions.",
+        "rule": "HRPC 6.5(a)(2), 1.10(a)",
+        "ruleNumber": "6.5",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "5.3",
+            "path": [
+              "b"
+            ]
+          },
+          {
+            "number": "1.6",
+            "path": [
+              "a"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "5.3",
+          "1.6"
+        ],
+        "id": "hi_translation",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "Interpreter on a group chat",
+        "from": "Iris Bell",
+        "role": "Volunteer lawyer",
+        "body": "A nonlawyer assistant I directly supervise plans to post confidential client messages to a public translation group. No one has authorized that. What should I do?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Stop the post and arrange a suitable confidential process with clear instructions."
+          },
+          {
+            "grade": "wrong",
+            "text": "Approve it if the group promises fast replies.",
+            "why": "Speed supplies no confidentiality protection."
+          },
+          {
+            "grade": "wrong",
+            "text": "Treat all translation choices as outside my responsibility.",
+            "why": "Supervision still applies to the assistant’s work."
+          }
+        ],
+        "explanation": "The supervisor must make reasonable efforts to keep the assistant’s conduct compatible with professional obligations. Check permissions and recipients before sharing any information.",
+        "rule": "HRPC 5.3(b), 1.6(a)",
+        "ruleNumber": "5.3",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.2",
+            "path": [
+              "e"
+            ]
+          },
+          {
+            "number": "1.4",
+            "path": [
+              "a",
+              "5"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.2",
+          "1.4"
+        ],
+        "id": "hi_deadline",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 2,
+        "gold": 0,
+        "subject": "The form is due tomorrow",
+        "from": "Nia Hale",
+        "role": "Clinic fellow",
+        "body": "The visitor expects me to put a false earlier signing date on a declaration. The forum forbids that. I know the visitor is counting on it. What needs to happen now?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Explain that limit promptly and discuss lawful alternatives."
+          },
+          {
+            "grade": "wrong",
+            "text": "Quietly leave the date blank without addressing the expectation.",
+            "why": "The known expectation calls for consultation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait until after the deadline to mention the restriction.",
+            "why": "That delays a needed discussion while the visitor could act."
+          }
+        ],
+        "explanation": "Discuss the relevant limits on assistance when the client expects forbidden conduct. A deadline does not remove that communication duty.",
+        "rule": "HRPC 1.2(e), 1.4(a)(5)",
+        "ruleNumber": "1.2",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.18",
+            "path": [
+              "c"
+            ]
+          },
+          {
+            "number": "1.18",
+            "path": [
+              "d",
+              "2",
+              "ii"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.18"
+        ],
+        "id": "hi_initial_call",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "The other side called first",
+        "from": "Kai Lake",
+        "role": "Clinic director",
+        "body": "Outside the clinic, a firm lawyer learned significantly harmful information from a prospective client. The firm now wants the adverse side in that matter. Intake was properly limited, the lawyer timely screened and excluded from the fee. Without dual consent, what additional screening-route step remains?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Give the prospective client prompt written notice."
+          },
+          {
+            "grade": "wrong",
+            "text": "Notify only the new client.",
+            "why": "The prospective client is the designated recipient."
+          },
+          {
+            "grade": "wrong",
+            "text": "Skip notice because we did not earn a consultation fee.",
+            "why": "The screening route has a notice condition independent of billing."
+          }
+        ],
+        "explanation": "The Hawaiʻi prospective-client rule addresses the information obtained and the subsequent representation. Its screening route includes limits at intake, prompt safeguards, fee separation and written notice.",
+        "rule": "HRPC 1.18(c), 1.18(d)(2)(ii) — Duties to Prospective Clients",
+        "ruleNumber": "1.18",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "studyOnly": true,
+        "citations": [
+          {
+            "number": "1.5",
+            "path": [
+              "f",
+              "1"
+            ]
+          }
+        ],
+        "ruleNumbers": [
+          "1.5"
+        ],
+        "id": "hi_co_counsel",
+        "jurisdiction": "Hawaiʻi",
+        "sourceType": "hawaii-style",
+        "difficulty": 3,
+        "gold": 0,
+        "subject": "Two firms after the clinic",
+        "from": "Iris Bell",
+        "role": "Volunteer lawyer",
+        "body": "In a later fee-paying engagement two separate firms propose a reasonable fee split proportionate to their work. The client knows both firms and does not object, but neither firm will assume joint responsibility. Is proportionality enough?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "No. Check the written agreement with the client and joint responsibility too."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. Proportional work alone supplies an alternative route.",
+            "why": "This Hawaiʻi provision combines the conditions."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. A reasonable total replaces responsibility for the representation.",
+            "why": "Reasonableness is an additional condition."
+          }
+        ],
+        "explanation": "Under the cited edition both proportional services and each lawyer’s joint responsibility by written agreement with the client matter. Also check client awareness, lack of objection and total reasonableness.",
+        "rule": "HRPC 1.5(f)(1) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "hawaii",
+        "sourceUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "officialSourceLabel": "Hawaiʻi State Judiciary",
+        "localSourceFile": "content/questions/us/hi.md",
+        "sourceLabel": "Hawaiʻi questions and answer key",
+        "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      }
+    ];
+    Object.assign(exports, { STUDY_CASES });
   },
   "js/data/collections.js": (exports, require) => {
     // The study indexes point to the questions' existing teaching notes. Keep
@@ -21993,8 +25192,8 @@
       const code = packIdForSourceType(scenario.sourceType);
       const shelf = RULE_LIBRARY.find(s => s.code && s.code === code);
       if (!shelf) return [];
-      const numbers = scenario.ruleNumber ? [scenario.ruleNumber]
-        : [...new Set(scenario.rule.split('Prof. Conduct ').at(-1).match(/\d+(?:\.\d+)+/g))];
+      const numbers = scenario.ruleNumbers || (scenario.ruleNumber ? [scenario.ruleNumber]
+        : [...new Set(scenario.rule.split('Prof. Conduct ').at(-1).match(/\d+(?:\.\d+)+/g))]);
       return numbers.map(n => shelf.rules.find(r => r.number === n))
         .filter(r => r?.text).map(rule => ({ shelf, rule }));
     }
@@ -22003,9 +25202,9 @@
       const prefix = shelf.citation.toLowerCase() + ' ';
       let q = query.toLowerCase().trim().replace(/\s+/g, ' ');
       if (q.startsWith(prefix)) q = q.slice(prefix.length);
-      q = q.replace(/^rule /, '');
+      q = q.replace(/^(?:rule |§\s*)/, '');
       // A subsection lookup should open the full rule, including its exceptions.
-      const cite = q.match(/^(\d+(?:\.\d+)*[a-z]?)((?:\s*\([a-z0-9]+\))*)$/);
+      const cite = q.match(/^((?:\d+-)?\d+(?:\.\d+)*(?:-?[a-z])?)((?:\s*\([a-z0-9]+\))*)$/);
       return shelf.rules.filter(r => {
         if (!q) return true;
         if (cite && !shelf.study) {
@@ -24348,6 +27547,1510 @@
             "title": "Washington Rules of Professional Conduct",
             "description": "Local rule text and amendment markers.",
             "href": "content/references/us/wa.md"
+          },
+          {
+            "title": "Sources and coverage",
+            "description": "Editions, checks and omissions.",
+            "href": "content/references/us/SOURCES.md"
+          }
+        ]
+      },
+      {
+        "id": "idaho",
+        "code": "id",
+        "title": "Idaho Rules of Professional Conduct",
+        "tabLabel": "Idaho",
+        "citation": "I.R.P.C.",
+        "publisher": "Idaho State Bar",
+        "officialUrl": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+        "snapshot": "Bar listing dated March 9, 2026",
+        "note": "Check later Idaho Supreme Court orders and separate Bar Commission rules. The Bar’s commentary and archived opinions are outside this extract.",
+        "rules": [
+          {
+            "number": "1.0",
+            "title": "Terminology",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) \"Belief\" or \"believes\" denotes that the person involved actually supposed the fact in question to be true. A person's belief may be inferred from circumstances.\n\n(b) \"Confirmed in writing,\" when used in reference to the informed consent of a person, denotes informed consent that is given in writing by the person or a writing that a lawyer promptly transmits to the person confirming an oral informed consent. See paragraph (e) for the definition of \"informed consent.\" If it is not feasible to obtain or transmit the writing at the time the person gives informed consent, then the lawyer must obtain or transmit it within a reasonable time thereafter.\n\n(c) \"Firm\" or \"law firm\" denotes a lawyer or lawyers in a law partnership, professional corporation, sole proprietorship or other association authorized to practice law; or lawyers employed in a legal services organization or the legal department of a corporation or other organization.\n\n(d) \"Fraud\" or \"fraudulent\" denotes conduct that is fraudulent under the substantive or procedural law of the applicable jurisdiction and has a purpose to deceive.\n\n(e) \"Informed consent\" denotes the agreement by a person to a proposed course of conduct after the lawyer has communicated adequate information and explanation about the material risks of and reasonably available alternatives to the proposed course of conduct.\n\n(f) \"Knowingly,\" \"known,\" or \"knows\" denotes actual knowledge of the fact in question. A person's knowledge may be inferred from circumstances.\n\n(g) \"Partner\" denotes a member of a partnership, a shareholder in a law firm organized as a professional corporation, or a member of an association authorized to practice law.\n\n(h) \"Reasonable\" or \"reasonably\" when used in relation to conduct by a lawyer denotes the conduct of a reasonably prudent and competent lawyer.\n\n(i) \"Reasonable belief\" or \"reasonably believes\" when used in reference to a lawyer denotes that the lawyer believes the matter in question and that the circumstances are such that the belief is reasonable.\n\n(j) \"Reasonably should know\" when used in reference to a lawyer denotes that a lawyer of reasonable prudence and competence would ascertain the matter in question.\n\n(k) \"Screened\" denotes the isolation of a lawyer from any participation in a matter through the timely imposition of procedures within a firm that are reasonably adequate under the circumstances to protect information that the isolated lawyer is obligated to protect under these Rules or other law.\n\n(l) \"Substantial\" when used in reference to degree or extent denotes a material matter of clear and weighty importance.\n\n(m) \"Tribunal\" denotes a court, an arbitrator in a binding arbitration proceeding or a legislative body, administrative agency or other body acting in an adjudicative capacity. A legislative body, administrative agency or other body acts in an adjudicative capacity when a neutral official, after the presentation of evidence or legal argument by a party or parties, will render a binding legal judgment directly affecting a party's interests in a particular matter.\n\n(n) \"Writing\" or \"written\" denotes a tangible or electronic record of a communication or representation, including handwriting, typewriting, printing, photostating, photography, audio or video recording, and electronic communications. A \"signed\" writing includes an electronic sound, symbol or process attached to or logically associated with a writing and executed or adopted by a person with the intent to sign the writing."
+          },
+          {
+            "number": "1.1",
+            "title": "Competence",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall provide competent representation to a client. Competent representation requires the legal knowledge, skill, thoroughness and preparation reasonably necessary for the representation."
+          },
+          {
+            "number": "1.2",
+            "title": "Scope Of Representation",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) Subject to paragraphs (c) and (d), a lawyer shall abide by a client's decisions concerning the objectives of representation and, as required by Rule 1.4, shall consult with the client as to the means by which they are to be pursued. A lawyer may take such action on behalf of the client as is impliedly authorized to carry out the representation. A lawyer shall abide by a client's decision whether to settle a matter. In a criminal case, the lawyer shall abide by the client's decision, after consultation with the lawyer, as to a plea to be entered, whether to waive jury trial and whether the client will testify.\n\n(b) A lawyer's representation of a client, including representation by appointment, does not constitute an endorsement of the client's political, economic, social or moral views or activities.\n\n(c) A lawyer may limit the scope of the representation if the limitation is reasonable under the circumstances and the client gives informed consent.\n\n(d) A lawyer shall not counsel a client to engage, or assist a client, in conduct that the lawyer knows is criminal or fraudulent, but a lawyer may discuss the legal consequences of any proposed course of conduct with a client and may counsel or assist a client to make a good faith effort to determine the validity, scope, meaning or application of the law."
+          },
+          {
+            "number": "1.3",
+            "title": "Diligence",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall act with reasonable diligence and promptness in representing a client."
+          },
+          {
+            "number": "1.4",
+            "title": "Communication",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall:\n\n(1) promptly inform the client of any decision or circumstance with respect to which the client’s informed consent, as defined in Rule 1.0(e), is required by these Rules;\n\n(2) reasonably consult with the client about the means by which the client’s objectives are to be accomplished;\n\n(3) keep the client reasonably informed about the status of the matter;\n\n(4) promptly comply with reasonable requests for information; including a request for an accounting as required by Rule 1.5(f); and\n\n(5) consult with the client about any relevant limitation on the lawyer’s conduct when the lawyer knows that the client expects assistance not permitted by the Rules of Professional Conduct or other law.\n\n(b) A lawyer shall explain a matter to the extent reasonably necessary to permit the client to make informed decisions regarding the representation."
+          },
+          {
+            "number": "1.5",
+            "title": "Fees",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not make an agreement for, charge, or collect an unreasonable fee or an unreasonable amount for expenses. The factors to be considered in determining the reasonableness of a fee include the following:\n\n(1) the time and labor required, the novelty and difficulty of the questions involved, and the skill requisite to perform the legal service properly;\n\n(2) the likelihood, if apparent to the client, that the acceptance of the particular employment will preclude other employment by the lawyer;\n\n(3) the fee customarily charged in the locality for similar legal services;\n\n(4) the amount involved and the results obtained;\n\n(5) the time limitations imposed by the client or by the circumstances;\n\n(6) the nature and length of the professional relationship with the client;\n\n(7) the experience, reputation, and ability of the lawyer or lawyers performing the services; and\n\n(8) whether the fee is fixed or contingent.\n\n(b) The scope of the representation and the basis or rate of the fee and expenses for which the client will be responsible shall be communicated to the client, preferably in writing, before or within a reasonable time after commencing the representation, except when the lawyer will charge a regularly represented client on the same basis or rate. Any changes in the basis or rate of the fee or expenses shall also be communicated to the client.\n\n(c) A fee may be contingent on the outcome of the matter for which the service is rendered, except in a matter in which a contingent fee is prohibited by paragraph (d) or other law. A contingent fee agreement shall be in a writing signed by the client and shall state the method by which the fee is to be determined, including the percentage or percentages that shall accrue to the lawyer in the event of settlement, trial or appeal, litigation and other expenses to be deducted from the recovery, and whether such expenses are to be deducted before or after the contingent fee is calculated. The agreement must clearly notify the client of any expenses for which the client will be liable whether or not the client is the prevailing party. Upon conclusion of a contingent fee matter, the lawyer shall provide the client with a written statement stating the outcome of the matter and, if there is a recovery, showing the remittance to the client and the method of its determination.\n\n(d) A lawyer shall not enter into an arrangement for, charge, or collect:\n\n(1) any fee in a domestic relation matter, the payment or amount of which is contingent upon the securing of a divorce or upon the amount of alimony or support, or property settlement in lieu thereof; or\n\n(2) a contingent fee for representing a defendant in a criminal case.\n\n(e) A division of a fee between lawyers who are not in the same firm may be made only if:\n\n(1) the division is in proportion to the services performed by each lawyer or each lawyer assumes joint responsibility for the representation;\n\n(2) the client agrees to the arrangement, including the share each lawyer will receive, and the agreement is confirmed in writing; and\n\n(3) the total fee is reasonable.\n\n(f) Upon reasonable request by the client, a lawyer shall provide, without charge, an accounting for fees and costs claimed or previously collected. Such an accounting shall include at least the following information:\n\n(1) Itemization of all hourly charges, costs, interest assessments, and past due balances.\n\n(2) For hourly rate charges, a description of the services performed and a notation of the person who performed those services. The description shall be of sufficient detail to generally apprise the client of the nature of the work performed."
+          },
+          {
+            "number": "1.6",
+            "title": "Confidentiality Of Information",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not reveal information relating to representation of a client unless the client gives informed consent, the disclosure is impliedly authorized in order to carry out the representation or the disclosure is permitted by paragraph (b).\n\n(b) A lawyer may reveal information relating to the representation of a client to the extent the lawyer reasonably believes necessary:\n\n(1) to prevent the client from committing a crime, including disclosure of the intention to commit a crime;\n\n(2) to prevent reasonably certain death or substantial bodily harm;\n\n(3) to prevent, mitigate or rectify substantial injury to the financial interests or property of another that is reasonably certain to result or has resulted from the client's commission of a crime in furtherance of which the client has used the lawyer's services;\n\n(4) to secure legal advice about the lawyer’s compliance with these Rules;\n\n(5) to establish a claim or defense on behalf of the lawyer in a controversy between the lawyer and the client, to establish a defense to a criminal charge or civil claim against the lawyer based upon conduct in which the client was involved, or to respond to allegations in any proceeding concerning the lawyer's representation of a client;\n\n(6) to comply with other law or a court order; or\n\n(7) to detect and resolve conflicts of interest arising from the lawyer’s change of employment or from changes in the composition or ownership of a firm, but only if the revealed information would not compromise the attorney-client privilege or otherwise prejudice the client.\n\n(c) A lawyer shall make reasonable efforts to prevent the inadvertent or unauthorized disclosure of, or unauthorized access to, information relating to the representation of a client."
+          },
+          {
+            "number": "1.7",
+            "title": "Conflict Of Interest: Current Clients",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) Except as provided in paragraph (b), a lawyer shall not represent a client if the representation involves a concurrent conflict of interest. A concurrent conflict of interest exists if:\n\n(1) the representation of one client will be directly adverse to another client; or\n\n(2) there is a significant risk that the representation of one or more clients will be materially limited by the lawyer’s responsibilities to another client, a former client or a third person or by the personal interests of the lawyer, including family and domestic relationships.\n\n(b) Notwithstanding the existence of a concurrent conflict of interest under paragraph (a), a lawyer may represent a client if:\n\n(1) the lawyer reasonably believes that the lawyer will be able to provide competent and diligent representation to each affected client;\n\n(2) the representation is not prohibited by law;\n\n(3) the representation does not involve the assertion of a claim by one client against another client represented by the lawyer in the same litigation or other proceeding before a tribunal; and\n\n(4) each affected client gives informed consent, confirmed in writing."
+          },
+          {
+            "number": "1.8",
+            "title": "Conflict Of Interest: Current Clients: Specific Rules",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not enter into a business transaction with a client or knowingly acquire an ownership, possessory, security or other pecuniary interest adverse to a client unless:\n\n(1) the transaction and terms on which the lawyer acquires the interest are fair and reasonable to the client and are fully disclosed and transmitted in writing in a manner that can be reasonably understood by the client;\n\n(2) the client is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel on the transaction; and\n\n(3) the client gives informed consent, in a writing signed by the client, to the essential terms of the transaction and the lawyer's role in the transaction, including whether the lawyer is representing the client in the transaction.\n\n(b) A lawyer shall not use information relating to representation of a client to the disadvantage of the client unless the client gives informed consent, except as permitted or required by these Rules.\n\n(c) A lawyer shall not solicit any substantial gift from a client, including a testamentary gift, or prepare on behalf of a client an instrument, giving the lawyer or a person with whom the lawyer has a familial, domestic or close relationship any substantial gift unless the lawyer or other recipient of the gift is related to the client. For purposes of this paragraph, related persons include a spouse, child, grandchild, parent, grandparent or other relative or individual with whom the lawyer or the client maintains a close, familial relationship.\n\n(d) Prior to the conclusion of representation of a client, a lawyer shall not make or negotiate an agreement giving the lawyer literary or media rights to a portrayal or account based in substantial part on information relating to the representation.\n\n(e) A lawyer shall not provide financial assistance to a client in connection with pending or contemplated litigation, except that:\n\n(1) a lawyer may advance court costs and expenses of litigation, the repayment of which may be contingent on the outcome of the matter; and\n\n(2) a lawyer representing an indigent client may pay court costs and expenses of litigation on behalf of the client.\n\n(f) A lawyer shall not accept compensation for representing a client from one other than the client unless:\n\n(1) the client gives informed consent;\n\n(2) there is no interference with the lawyer's independence of professional judgment or with the client-lawyer relationship; and\n\n(3) information relating to representation of a client is protected as required by Rule 1.6.\n\n(g) A lawyer who represents two or more clients shall not participate in making an aggregate settlement of the claims of or against the clients, or in a criminal case an aggregated agreement as to guilty or nolo contendere pleas, unless each client gives informed consent, in a writing signed by the client. The lawyer's disclosure shall include the existence and nature of all the claims or pleas involved and of the participation of each person in the settlement.\n\n(h) A lawyer shall not:\n\n(1) make an agreement prospectively limiting the lawyer's liability to a client for malpractice unless the client is independently represented in making the agreement; or\n\n(2) settle a claim or potential claim for such liability with an unrepresented client or former client unless that person is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel in connection therewith.\n\n(i) A lawyer shall not acquire a proprietary interest in the cause of action or subject matter of litigation the lawyer is conducting for a client, except that the lawyer may:\n\n(1) acquire a lien authorized by law to secure the lawyer's fee or expenses; and\n\n(2) contract with a client for a reasonable contingent fee in a civil case.\n\n(j) A lawyer shall not have sexual relations with a client unless a consensual sexual relationship existed between them when the client-lawyer relationship commenced.\n\n(k) While lawyers are associated in a firm, a prohibition in the foregoing paragraphs (a) through (i) that applies to any one of them shall apply to all of them."
+          },
+          {
+            "number": "1.9",
+            "title": "Duties To Former Clients",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer who has formerly represented a client in a matter shall not thereafter represent another person in the same or a substantially related matter in which that person's interests are materially adverse to the interests of the former client unless the former client gives informed consent, confirmed in writing.\n\n(b) A lawyer shall not knowingly represent a person in the same or a substantially related matter in which a firm with which the lawyer formerly was associated had previously represented a client\n\n(1) whose interests are materially adverse to that person; and\n\n(2) about whom the lawyer had acquired information protected by Rules 1.6 and 1.9(c) that is material to the matter;\n\n(3) unless the former client gives informed consent, confirmed in writing.\n\n(c) A lawyer who has formerly represented a client in a matter or whose present or former firm has formerly represented a client in a matter shall not thereafter:\n\n(1) use information relating to the representation to the disadvantage of the former client except as these Rules would permit or require with respect to a client, or when the information has become generally known; or\n\n(2) reveal information relating to the representation except as these Rules would permit or require with respect to a client."
+          },
+          {
+            "number": "1.10",
+            "title": "Imputation Of Conflicts Of Interest: General Rule",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) While lawyers are associated in a firm, none of them shall knowingly represent a client when any one of them practicing alone would be prohibited from doing so by Rules 1.7 or 1.9, unless\n\n(1) the prohibition is based on a personal interest of the disqualified lawyer and does not present a significant risk of materially limiting the representation of the client by the remaining lawyers in the firm; or\n\n(2) the prohibition is based upon Rule 1.9(a) or (b) and arises out of the disqualified lawyer’s association with a prior firm, and\n\n(i) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom;\n\n(ii) written notice is promptly given to any affected former client to enable the former client to ascertain compliance with the provisions of this Rule, which shall include a description of the screening procedures employed; a statement of the firm’s and of the screened lawyer’s compliance with these Rules; a statement that review may be available before a tribunal; and an agreement by the firm to respond promptly to any written inquiries or objections by the former client about the screening procedures; and\n\n(iii) certifications of compliance with these Rules and with the screening procedures are provided to the former client by the screened lawyer and by a partner of the firm, at reasonable intervals upon the former client’s written request and upon termination of the screening procedures.\n\n(b) When a lawyer has terminated an association with a firm, the firm is not prohibited from thereafter representing a person with interests materially adverse to those of a client represented by the formerly associated lawyer and not currently represented by the firm, unless:\n\n(1) the matter is the same or substantially related to that in which the formerly associated lawyer represented the client; and\n\n(2) any lawyer remaining in the firm has information protected by Rules 1.6 and 1.9(c) that is material to the matter.\n\n(c) A disqualification prescribed by this rule may be waived by the affected client under the conditions stated in Rule 1.7.\n\n(d) The disqualification of lawyers associated in a firm with former or current government lawyers is governed by Rule 1.11."
+          },
+          {
+            "number": "1.11",
+            "title": "Special Conflicts Of Interest For Former And Current Government Officers And Employees",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) Except as law may otherwise expressly permit, a lawyer who has formerly served as a public officer or employee of the government:\n\n(1) is subject to Rules 1.9(a) and (b), except that \"matter\" is defined as in paragraph (e) of this Rule;\n\n(2) is subject to Rule 1.9(c); and\n\n(3) shall not otherwise represent a client in connection with a matter in which the lawyer participated personally and substantially as a public officer or employee, unless the appropriate government agency gives its informed consent, confirmed in writing, to the representation.\n\n(b) When a lawyer is disqualified from representation under paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter unless:\n\n(1) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) written notice is promptly given to the appropriate government agency to enable it to ascertain compliance with the provisions of this rule.\n\n(c) Except as law may otherwise expressly permit, a lawyer having information that the lawyer knows is confidential government information about a person acquired when the lawyer was a public officer or employee, may not represent a private client whose interests are adverse to that person in a matter in which the information could be used to the material disadvantage of that person. As used in this Rule, the term \"confidential government information\" means information that has been obtained under governmental authority and which, at the time this Rule is applied, the government is prohibited by law from disclosing to the public or has a legal privilege not to disclose and which is not otherwise available to the public. A firm with which that lawyer is associated may undertake or continue representation in the matter only if the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom.\n\n(d) Except as law may otherwise expressly permit, a lawyer currently serving as a public officer or employee:\n\n(1) is subject to Rules 1.7 and 1.9; and\n\n(2) shall not:\n\n(i) participate in a matter in which the lawyer participated personally and substantially while in private practice or nongovernmental employment, unless the appropriate government agency gives its informed consent, confirmed in writing; or\n\n(ii) negotiate for private employment with any person who is involved as a party or as lawyer for a party in a matter in which the lawyer is participating personally and substantially, except that a lawyer serving as a law clerk to a judge, other adjudicative officer or arbitrator may negotiate for private employment as permitted by Rule 1.12(b) and subject to the conditions stated in Rule 1.12(b).\n\n(e) As used in this Rule, the term \"matter\" includes:\n\n(1) any judicial or other proceeding, application, request for a ruling or other determination, contract, claim, controversy, investigation, charge, accusation, arrest or other particular matter involving a specific party or parties, and\n\n(2) any other matter covered by the conflict of interest rules of the appropriate government agency."
+          },
+          {
+            "number": "1.12",
+            "title": "Former Judge, Arbitrator, Mediator Or Other Third-Party Neutral",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) Except as stated in paragraph (d), a lawyer shall not represent anyone in connection with a matter in which the lawyer participated personally and substantially as a judge or other adjudicative officer or law clerk to such a person or as an arbitrator, mediator or other third-party neutral, unless all parties to the proceeding give informed consent, confirmed in writing.\n\n(b) A lawyer shall not negotiate for employment with any person who is involved as a party or as lawyer for a party in a matter in which the lawyer is participating personally and substantially as a judge or other adjudicative officer or as an arbitrator, mediator or other third-party neutral. A lawyer serving as a law clerk to a judge or other adjudicative officer may negotiate for employment with a party or lawyer involved in a matter in which the clerk is participating personally and substantially, but only after the lawyer has notified the judge or other adjudicative officer.\n\n(c) If a lawyer is disqualified by paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in the matter unless:\n\n(1) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) written notice is promptly given to the parties and any appropriate tribunal to enable them to ascertain compliance with the provisions of this rule.\n\n(d) An arbitrator selected as a partisan of a party in a multimember arbitration panel is not prohibited from subsequently representing that party."
+          },
+          {
+            "number": "1.13",
+            "title": "Organization As Client",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer employed or retained by an organization represents the organization acting through its duly authorized constituents.\n\n(b) If a lawyer for an organization knows that an officer, employee or other person associated with the organization is engaged in action, intends to act or refuses to act in a matter related to the representation that is a violation of a legal obligation to the organization, or a violation of law that reasonably might be imputed to the organization, and that is likely to result in substantial injury to the organization, then the lawyer shall proceed as is reasonably necessary in the best interest of the organization. Unless the lawyer reasonably believes that it is not necessary in the best interest of the organization to do so, the lawyer shall refer the matter to higher authority in the organization, including, if warranted by the circumstances, to the highest authority that can act on behalf of the organization as determined by applicable law.\n\n(c) Except as provided in paragraph (d), if\n\n(1) despite the lawyer's efforts in accordance with paragraph (b) the highest authority that can act on behalf of the organization insists upon or fails to address in a timely and appropriate manner an action or a refusal to act, that is clearly a violation of law, and\n\n(2) the lawyer reasonably believes that the violation is reasonably certain to result in substantial injury to the organization,\n\n(3) then the lawyer may reveal information relating to the representation whether or not Rule 1.6 permits such disclosure, but only if and to the extent the lawyer reasonably believes necessary to prevent substantial injury to the organization.\n\n(d) Paragraph (c) shall not apply with respect to information relating to a lawyer’s representation of an organization to investigate an alleged violation of law, or to defend the organization or an officer, employee or other constituent associated with the organization against a claim arising out of an alleged violation of law.\n\n(e) A lawyer who reasonably believes that he or she has been discharged because of the lawyer’s actions taken pursuant to paragraphs (b) or (c), or who withdraws under circumstances that require or permit the lawyer to take action under either of those paragraphs, shall proceed as the lawyer reasonably believes necessary to assure that the organization’s highest authority is informed of the lawyer’s discharge or withdrawal.\n\n(f) In dealing with an organization's directors, officers, employees, members, shareholders or other constituents, a lawyer shall explain the identity of the client when the lawyer knows or reasonably should know that the organization's interests are adverse to those of the constituents with whom the lawyer is dealing.\n\n(g) A lawyer representing an organization may also represent any of its directors, officers, employees, members, shareholders or other constituents, subject to the provisions of Rule 1.7. If the organization's consent to the dual representation is required by Rule 1.7, the consent shall be given by an appropriate official of the organization other than the individual who is to be represented, or by the shareholders."
+          },
+          {
+            "number": "1.14",
+            "title": "Client With Diminished Capacity",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) When a client's capacity to make adequately considered decisions in connection with a representation is diminished, whether because of minority, mental impairment or for some other reason, the lawyer shall, as far as reasonably possible, maintain a normal client-lawyer relationship with the client.\n\n(b) When the lawyer reasonably believes that the client has diminished capacity, is at risk of substantial physical, financial or other harm unless action is taken and cannot adequately act in the client's own interest, the lawyer may take reasonably necessary protective action, including consulting with individuals or entities that have the ability to take action to protect the client and, in appropriate cases, seeking the appointment of a guardian ad litem, conservator or guardian.\n\n(c) Information relating to the representation of a client with diminished capacity is protected by Rule 1.6. When taking protective action pursuant to paragraph (b), the lawyer is impliedly authorized under Rule 1.6(a) to reveal information about the client, but only to the extent reasonably necessary to protect the client's interests."
+          },
+          {
+            "number": "1.15",
+            "title": "Safekeeping Property",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall hold property of clients or third persons that is in a lawyer's possession in connection with a representation separate from the lawyer's own property. Funds shall be kept in a separate account maintained in the state where the lawyer’s office is situated, or elsewhere with the consent of the client or third person. Other property shall be identified as such and appropriately safeguarded. Complete records of such account funds and other property shall be kept by the lawyer and shall be preserved for a period of five years after termination of the representation.\n\n(b) A lawyer may deposit the lawyer’s own funds in a client trust account for the sole purpose of paying bank service charges on that account, but only in an amount necessary for that purpose.\n\n(c) A lawyer shall deposit into a client trust account legal fees and expenses that have been paid in advance, to be withdrawn by the lawyer only as fees are earned or expenses incurred.\n\n(d) Upon receiving funds or other property in which a client or third person has an interest, a lawyer shall promptly notify the client or third person. Except as stated in this Rule or otherwise permitted by law or by agreement with the client, a lawyer shall promptly deliver to the client or third person any funds or other property that the client or third person is entitled to receive and, upon request by the client or third person, shall promptly render a full accounting regarding such property.\n\n(e) When in the course of representation a lawyer is in possession of property in which two or more persons (one of whom may be the lawyer) claim interests, the property shall be kept separate by the lawyer until the dispute is resolved. The lawyer shall distribute all portions of the property as to which the interests are not in dispute."
+          },
+          {
+            "number": "1.16",
+            "title": "Declining Or Terminating Representation",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) Except as stated in paragraph (c), a lawyer shall not represent a client or, where representation has commenced, shall withdraw from the representation of a client if:\n\n(1) the representation will result in violation of the rules of professional conduct or other law;\n\n(2) the lawyer's physical or mental condition materially impairs the lawyer's ability to represent the client; or\n\n(3) the lawyer is discharged.\n\n(b) Except as stated in paragraph (c), a lawyer may withdraw from representing a client if:\n\n(1) withdrawal can be accomplished without material adverse effect on the interests of the client;\n\n(2) the client persists in a course of action involving the lawyer's services that the lawyer reasonably believes is criminal or fraudulent;\n\n(3) the client has used the lawyer's services to perpetrate a crime or fraud;\n\n(4) the client insists upon taking action that the lawyer considers repugnant or with which the lawyer has a fundamental disagreement;\n\n(5) the client fails substantially to fulfill an obligation to the lawyer regarding the lawyer's services and has been given reasonable warning that the lawyer will withdraw unless the obligation is fulfilled;\n\n(6) the representation will result in an unreasonable financial burden on the lawyer or has been rendered unreasonably difficult by the client; or\n\n(7) other good cause for withdrawal exists.\n\n(c) A lawyer must comply with applicable law requiring notice to or permission of a tribunal when terminating a representation. When ordered to do so by a tribunal, a lawyer shall continue representation notwithstanding good cause for terminating the representation.\n\n(d) Upon termination of representation, a lawyer shall take steps to the extent reasonably practicable to protect a client's interests, such as giving reasonable notice to the client, allowing time for employment of other counsel, surrendering papers and property to which the client is entitled and refunding any advance payment of fee or expense that has not been earned or incurred. The lawyer may retain papers relating to the client to the extent permitted by other law."
+          },
+          {
+            "number": "1.16A",
+            "title": "Client Files",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer must make the client’s file available to the client or former client within a reasonable time after the client’s request for the file.\n\n(b) For purposes of this Rule, the client’s file consists of the following materials, regardless of whether the materials are in physical or electronic form:\n\n(1) all materials provided by the client to the lawyer;\n\n(2) all correspondence relating to the client’s matter;\n\n(3) all pleadings and other legal documents filed with a tribunal or completed but not yet filed with a tribunal or served upon any party relevant to the client’s matter;\n\n(4) all orders and other records of a tribunal;\n\n(5) all investigatory or discovery documents, including but not limited to interrogatories and their answers, deposition transcripts, medical records, photographs, investigative reports, expert reports, witness statements, and exhibits;\n\n(6) legal opinions issued at the client’s request;\n\n(7) third-party assessments, evaluations, or records paid for by the client; and\n\n(8) copies of notes, documents, and tangible materials prepared in the course of the representation of the client by the lawyer or at the lawyer’s direction by the lawyer’s employee, agent, or consultant, and not otherwise described in subsections (1) through (7) above, regardless of whether it is considered “work product” by the lawyer.\n\n(c) Notwithstanding the provisions of subsections (a) and (b) above, a lawyer may withhold the following file documents from the client despite the client’s request for the entire file:\n\n(1) documents or information to which the client is not entitled, such as a legal memorandum from a different case not involving the client, which the lawyer used in preparing a memorandum or related document for the client;\n\n(2) communications showing the lawyer consulted other counsel or the lawyer’s professional malpractice insurer to discuss the lawyer’s potential exposure to professional discipline or malpractice liability;\n\n(3) communications with others in the same law firm relating to administrative matters including but not limited to work assignments, routine conflicts reviews, the client’s creditworthiness, time and expense records, or personnel matters;\n\n(4) electronic documents or information such as metadata that would be unreasonably burdensome or expensive for the lawyer to identify, locate, and produce in a readable or accessible format;\n\n(5) documents for which there is applicable law or a court order prohibiting the delivery of the documents or the information contained in those documents, in whole or in part, to the client;\n\n(6) drafted but unexecuted estate plans, title opinions, contracts, documents regarding the formation, operation, or termination of a business or other association, or any other unexecuted document, unless the lawyer has already received compensation for preparing the document; and\n\n(7) documents which the lawyer has reasonable cause to believe would endanger the health, safety, or welfare of the client or others if the documents or the information contained in those documents, in whole or in part, were provided to the client.\n\n(d) Paragraph (b) requires a lawyer to preserve only those materials that a reasonable lawyer would preserve.\n\n(e) Upon request by a client or former client for the client’s file, a lawyer may require the client to pay:\n\n(1) copying charges for copying the file documents consistent with the lawyer’s actual copying cost, excluding time and labor, unless the client has already paid for but not yet received copies of the respective documents; and\n\n(2) the lawyer’s actual cost for the postage to mail or otherwise deliver the file documents to the client.\n\n(f) A lawyer is not required to turn over to the client or former client documents for which the client is obligated to pay under an enforceable fee agreement but has not paid, provided however, that a lawyer may not refuse to make available materials in the client’s file on the grounds of nonpayment if such retention would result in imminent prejudice to the client. See Rule 1.16(d).\n\n(g) A lawyer shall not destroy a client’s file if the lawyer knows or reasonably should know that:\n\n(1) a lawsuit or other legal claim related to the client’s matter is pending or anticipated;\n\n(2) a criminal or other governmental investigation related to the client’s matter is pending or anticipated; or\n\n(3) a disciplinary investigation or proceeding related to the client’s matter or a Client Assistance Fund claim is pending or anticipated."
+          },
+          {
+            "number": "1.17",
+            "title": "Sale Of Law Practice",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer or a law firm may sell or purchase a law practice, including good will, if the following conditions are satisfied:\n\n(a) The seller ceases to engage in the private practice of law or in the substantive practice area subject of the sale in the geographic area in which the practice has been conducted;\n\n(b) The practice or part thereof is sold to other lawyers or law firms;\n\n(c) Actual written notice is given to each of the seller's clients directly affected by the sale regarding:\n\n(1) the proposed sale;\n\n(2) the fees charged clients shall not be increased by reason of the sale;\n\n(3) the client's right to retain other counsel or to take possession of the file; and\n\n(4) the fact that the client's consent to the sale will be presumed if the client does not take any action or does not otherwise object within ninety (90) days of receipt of the notice. If a client cannot be given notice, the representation of that client may be transferred to the purchaser only upon entry of an order so authorizing by a court having jurisdiction. The seller may disclose to the court in camera information relating to the representation only to the extent necessary to obtain an order authorizing the transfer of a title."
+          },
+          {
+            "number": "1.18",
+            "title": "Duties To Prospective Client",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A person who consults with a lawyer about the possibility of forming a client-lawyer relationship with respect to a matter is a prospective client.\n\n(b) Even when no client-lawyer relationship ensues, a lawyer who has learned information from a prospective client shall not use or reveal that information learned in the consultation, except as Rule 1.9 would permit with respect to information of a former client.\n\n(c) A lawyer subject to paragraph (b) shall not represent a client with interests materially adverse to those of a prospective client in the same or a substantially related matter if the lawyer received information from the prospective client that could be significantly harmful to that person in the matter, except as provided in paragraph (d). If a lawyer is disqualified from representation under this paragraph, no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter, except as provided in paragraph (d).\n\n(d) When the lawyer has received disqualifying information as defined in paragraph (c), representation is permissible if:\n\n(1) both the affected client and the prospective client have given informed consent, confirmed in writing, or:\n\n(2) the lawyer who received the information took reasonable measures to avoid exposure to more disqualifying information than was reasonably necessary to determine whether to represent the prospective client; and\n\n(i) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(ii) written notice is promptly given to the prospective client."
+          },
+          {
+            "number": "2.1",
+            "title": "Advisor",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "In representing a client, a lawyer shall exercise independent professional judgment and render candid advice. In rendering advice, a lawyer may refer not only to law but to other considerations such as moral, economic, social and political factors, that may be relevant to the client's situation."
+          },
+          {
+            "number": "2.2",
+            "title": "Lawyer Serving As Third-Party Neutral",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer serves as a third-party neutral when the lawyer assists two or more persons who are not clients of the lawyer to reach a resolution of a dispute or other matter that has arisen between them. Service as a third-party neutral may include service as an arbitrator, a mediator or in such other capacity as will enable the lawyer to assist the parties to resolve the matter.\n\n(b) A lawyer serving as a third-party neutral shall inform unrepresented parties that the lawyer is not representing them. When the lawyer knows or reasonably should know that a party does not understand the lawyer's role in the matter, the lawyer shall explain the difference between the lawyer's role as a third-party neutral and a lawyer's role as one who represents a client."
+          },
+          {
+            "number": "2.3",
+            "title": "Evaluation For Use By Third Persons",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer may provide an evaluation of a matter affecting a client for the use of someone other than the client if the lawyer reasonably believes that making the evaluation is compatible with other aspects of the lawyer's relationship with the client.\n\n(b) When the lawyer knows or reasonably should know that the evaluation is likely to affect the client's interests materially and adversely, the lawyer shall not provide the evaluation unless the client gives informed consent.\n\n(c) Except as disclosure is authorized in connection with a report of an evaluation, information relating to the evaluation is otherwise protected by Rule 1.6."
+          },
+          {
+            "number": "3.1",
+            "title": "Meritorious Claims And Contentions",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall not bring or defend a proceeding, or assert or controvert an issue therein, unless there is a basis in law and fact for doing so that is not frivolous, which includes a good faith argument for an extension, modification or reversal of existing law. A lawyer for the defendant in a criminal proceeding, or the respondent in a proceeding that could result in incarceration, may nevertheless so defend the proceeding as to require that every element of the case be established."
+          },
+          {
+            "number": "3.2",
+            "title": "Expediting Litigation",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall make reasonable efforts to expedite litigation consistent with the interests of the client."
+          },
+          {
+            "number": "3.3",
+            "title": "Candor Toward The Tribunal",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not knowingly:\n\n(1) make a false statement of fact or law to a tribunal or fail to correct a false statement of material fact or law previously made to the tribunal by the lawyer;\n\n(2) fail to disclose to the tribunal legal authority in the controlling jurisdiction known to the lawyer to be directly adverse to the position of the client and not disclosed by opposing counsel; or\n\n(3) offer evidence that the lawyer knows to be false. If a lawyer, the lawyer’s client, or a witness called by the lawyer, has offered material evidence and the lawyer comes to know of its falsity, the lawyer shall take reasonable remedial measures, including, if necessary, disclosure to the tribunal. A lawyer may refuse to offer evidence, other than the testimony of a defendant in a criminal matter, that the lawyer reasonably believes is false.\n\n(b) A lawyer who represents a client in an adjudicative proceeding and who knows that a person intends to engage, is engaging or has engaged in criminal or fraudulent conduct related to the proceeding shall take reasonable remedial measures, including, if necessary, disclosure to the tribunal.\n\n(c) The duties stated in paragraphs (a) and (b) continue to the conclusion of the proceeding, and apply even if compliance requires disclosure of information otherwise protected by Rule 1.6.\n\n(d) In an ex parte proceeding, a lawyer shall inform the tribunal of all material facts known to the lawyer that will enable the tribunal to make an informed decision, whether or not the facts are adverse."
+          },
+          {
+            "number": "3.4",
+            "title": "Fairness To Opposing Party And Counsel",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall not:\n\n(a) unlawfully obstruct another party's access to evidence or unlawfully alter, destroy or conceal a document or other material having potential evidentiary value. A lawyer shall not counsel or assist another person to do any such act;\n\n(b) falsify evidence, counsel or assist a witness to testify falsely, or offer an inducement to a witness that is prohibited by law;\n\n(c) knowingly disobey an obligation under the rules of a tribunal, except for an open refusal based on an assertion that no valid obligation exists;\n\n(d) in pretrial procedure, make a frivolous discovery request or fail to make reasonably diligent effort to comply with a legally proper discovery request by an opposing party;\n\n(e) in trial, allude to any matter that the lawyer does not reasonably believe is relevant or that will not be supported by admissible evidence, assert personal knowledge of facts in issue except when testifying as a witness, or state a personal opinion as to the justness of a cause, the credibility of a witness, the culpability of a civil litigant or the guilt or innocence of an accused; or\n\n(f) request a person other than a client to refrain from voluntarily giving relevant information to another party unless:\n\n(1) the person is a relative or an employee or other agent of a client; and\n\n(2) the lawyer reasonably believes that the person's interests will not be adversely affected by refraining from giving such information."
+          },
+          {
+            "number": "3.5",
+            "title": "Impartiality And Decorum Of The Tribunal",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall not:\n\n(a) seek to influence a judge, juror, prospective juror or other official by means prohibited by law;\n\n(b) communicate ex parte with such a person during the proceeding unless authorized to do so by law or court order;\n\n(c) communicate with a juror or prospective juror after discharge of the jury if:\n\n(1) the communication is prohibited by law or court order;\n\n(2) the juror has made known to the lawyer a desire not to communicate; or\n\n(3) the communication involves misrepresentation, coercion, duress or harassment; or\n\n(d) engage in conduct intended to disrupt a tribunal."
+          },
+          {
+            "number": "3.6",
+            "title": "Trial Publicity",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer who is participating or has participated in the investigation or litigation of a matter shall not make an extrajudicial statement that the lawyer knows or reasonably should know will be disseminated by means of public communication and will have a substantial likelihood of materially prejudicing an adjudicative proceeding in the matter.\n\n(b) Notwithstanding paragraph (a), a lawyer may state:\n\n(1) the claim, offense or defense involved and, except when prohibited by law, the identity of the persons involved;\n\n(2) information contained in a public record;\n\n(3) that an investigation of a matter is in progress;\n\n(4) the scheduling or result of any step in litigation;\n\n(5) a request for assistance in obtaining evidence and information necessary thereto;\n\n(6) a warning of danger concerning the behavior of a person involved, when there is reason to believe that there exists the likelihood of substantial harm to an individual or to the public interest; and\n\n(7) in a criminal case, in addition to subparagraphs (1) through (6):\n\n(i) the identity, residence, occupation and family status of the accused;\n\n(ii) if the accused has not been apprehended, information necessary to aid in apprehension of that person;\n\n(iii) the fact, time and place of arrest; and\n\n(iv) the identity of investigating and arresting officers or agencies and the length of the investigation.\n\n(c) Notwithstanding paragraph (a), a lawyer may make a statement that a reasonable lawyer would believe is required to protect a client from the substantial undue prejudicial effect of recent publicity not initiated by the lawyer or the lawyer's client. A statement made pursuant to this paragraph shall be limited to such information as is necessary to mitigate the recent adverse publicity.\n\n(d) No lawyer associated in a firm or government agency with a lawyer subject to paragraph (a) shall make a statement prohibited by paragraph (a)."
+          },
+          {
+            "number": "3.7",
+            "title": "Lawyer As Witness",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not act as advocate at a trial in which the lawyer is likely to be a necessary witness unless:\n\n(1) the testimony relates to an uncontested issue;\n\n(2) the testimony relates to the nature and value of legal services rendered in the case; or\n\n(3) disqualification of the lawyer would work substantial hardship on the client.\n\n(b) A lawyer may act as advocate in a trial in which another lawyer in the lawyer's firm is likely to be called as a witness unless precluded from doing so by Rule 1.7 or Rule 1.9."
+          },
+          {
+            "number": "3.8",
+            "title": "Special Responsibilities Of A Prosecutor",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "The prosecutor in a criminal case shall:\n\n(a) refrain from prosecuting a charge that the prosecutor knows is not supported by probable cause;\n\n(b) make reasonable efforts to assure that the accused has been advised of the right to, and the procedure for obtaining, counsel and has been given reasonable opportunity to obtain counsel;\n\n(c) not seek to obtain from an unrepresented accused a waiver of important pretrial rights, such as the right to a preliminary hearing;\n\n(d) make timely disclosure to the defense of all evidence or information known to the prosecutor that tends to negate the guilt of the accused or mitigates the offense, and, in connection with sentencing, disclose to the defense and to the tribunal all unprivileged mitigating information known to the prosecutor, except when the prosecutor is relieved of this responsibility by a protective order of the tribunal;\n\n(e) not subpoena a lawyer in a grand jury or other criminal proceeding to present evidence about a past or present client unless the prosecutor reasonably believes:\n\n(1) the information sought is not protected from disclosure by any applicable privilege;\n\n(2) the evidence sought is essential to the successful completion of an ongoing investigation or prosecution; and\n\n(3) there is no other feasible alternative to obtain the information;\n\n(f) except for statements that are necessary to inform the public of the nature and extent of the prosecutor's action and that serve a legitimate law enforcement purpose, refrain from making extrajudicial comments that have a substantial likelihood of heightening public condemnation of the accused and exercise reasonable care to prevent investigators, law enforcement personnel, employees or other persons assisting or associated with the prosecutor in a criminal case from making an extrajudicial statement that the prosecutor would be prohibited from making under Rule 3.6 or this Rule.\n\n(g) when a prosecutor knows of new, credible material evidence creating a reasonable likelihood that a convicted defendant did not commit an offense of which the defendant was convicted, the prosecutor shall:\n\n(1) promptly disclose that evidence to an appropriate court or authority, and\n\n(2) if the conviction was obtained in the prosecutor’s jurisdiction,\n\n(A) promptly disclose that evidence to the defendant unless a court authorizes delay, and\n\n(B) undertake further investigation, or make reasonable efforts to cause an investigation, to determine whether the defendant was convicted of an offense that the defendant did not commit.\n\n(h) when a prosecutor knows of clear and convincing evidence establishing that a defendant in the prosecutor’s jurisdiction was convicted of an offense that the defendant did not commit, the prosecutor shall seek to remedy the conviction."
+          },
+          {
+            "number": "3.9",
+            "title": "Advocate In Nonadjudicative Proceedings",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer representing a client before a legislative body or administrative agency in a nonadjudicative proceeding shall disclose that the appearance is in a representative capacity and shall conform to the provisions of Rules 3.3(a) through (c), 3.4(a) through (c), and 3.5."
+          },
+          {
+            "number": "4.1",
+            "title": "Truthfulness In Statements To Others",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "In the course of representing a client a lawyer shall not knowingly:\n\n(a) make a false statement of material fact or law to a third person; or\n\n(b) fail to disclose a material fact when disclosure is necessary to avoid assisting a criminal or fraudulent act by a client, unless disclosure is prohibited by Rule 1.6."
+          },
+          {
+            "number": "4.2",
+            "title": "Communication With Person Represented By Counsel",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "In representing a client, a lawyer shall not communicate about the subject of the representation with a person the lawyer knows to be represented by another lawyer in the matter, unless the lawyer has the consent of the other lawyer or is authorized to do so by law or a court order."
+          },
+          {
+            "number": "4.3",
+            "title": "Dealing With Unrepresented Person",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "In dealing on behalf of a client with a person who is not represented by counsel, a lawyer shall not state or imply that the lawyer is disinterested. When the lawyer knows or reasonably should know that the unrepresented person misunderstands the lawyer’s role in the matter, the lawyer shall make reasonable efforts to correct the misunderstanding. The lawyer shall not give legal advice to an unrepresented person, other than the advice to secure counsel, if the lawyer knows or reasonably should know that the interests of such a person are or have a reasonable possibility of being in conflict with the interests of the client."
+          },
+          {
+            "number": "4.4",
+            "title": "Respect For Rights Of Third Persons",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) In representing a client, a lawyer shall not:\n\n(1) use means that have no substantial purpose other than to embarrass, delay, or burden a third person, including conduct intended to appeal to or engender bias against a person on account of that person’s gender, race, religion, national origin, or sexual preference, whether that bias is directed to other counsel, court personnel, witnesses, parties, jurors, judges, judicial officers, or any other participants\n\n(2) use methods of obtaining evidence that violate the legal rights of such a person;\n\n(3) present or participate in presenting criminal charges solely to obtain advantage in a civil matter; or\n\n(4) threaten to present criminal charges in order to obtain advantage in a civil matter\n\n(b) A lawyer who receives a document or electronically stored information relating to the representation of the lawyer’s client and knows or reasonably should know that the document or electronically stored information was inadvertently sent shall promptly notify the sender."
+          },
+          {
+            "number": "5.1",
+            "title": "Responsibilities Of Partners, Managers, And Supervisory Lawyers",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A partner in a law firm, and a lawyer who individually or together with other lawyers possesses comparable managerial authority in a law firm, shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that all lawyers in the firm conform to the Rules of Professional Conduct.\n\n(b) A lawyer having direct supervisory authority over another lawyer shall make reasonable efforts to ensure that the other lawyer conforms to the Rules of Professional Conduct.\n\n(c) A lawyer shall be responsible for another lawyer's violation of the Rules of Professional Conduct if:\n\n(1) the lawyer orders or, with knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the other lawyer practices, or has direct supervisory authority over the other lawyer, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "5.2",
+            "title": "Responsibilities Of A Subordinate Lawyer",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer is bound by the Rules of Professional Conduct notwithstanding that the lawyer acted at the direction of another person.\n\n(b) A subordinate lawyer does not violate the Rules of Professional Conduct if that lawyer acts in accordance with a supervisory lawyer's reasonable resolution of an arguable question of professional duty."
+          },
+          {
+            "number": "5.3",
+            "title": "Responsibilities Regarding Nonlawyer Assistance",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "With respect to a nonlawyer employed or retained by or associated with a lawyer:\n\n(a) a partner, and a lawyer who individually or together with other lawyers possesses comparable managerial authority in a law firm shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that the person's conduct is compatible with the professional obligations of the lawyer;\n\n(b) a lawyer having direct supervisory authority over the nonlawyer shall make reasonable efforts to ensure that the person's conduct is compatible with the professional obligations of the lawyer; and\n\n(c) a lawyer shall be responsible for conduct of such a person that would be a violation of the Rules of Professional Conduct if engaged in by a lawyer if:\n\n(1) the lawyer orders or, with the knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the person is employed, or has direct supervisory authority over the person, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "5.4",
+            "title": "Professional Independence Of A Lawyer",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer or law firm shall not share legal fees with a nonlawyer, except that:\n\n(1) an agreement by a lawyer with the lawyer's firm, partner, or associate may provide for the payment of money, over a reasonable period of time after the lawyer's death, to the lawyer's estate or to one or more specified persons;\n\n(2) a lawyer who purchases the practice of a deceased, disabled, or disappeared lawyer may, pursuant to the provisions of Rule 1.17, pay to the estate or other representative of that lawyer the agreed-upon purchase price;\n\n(3) a lawyer or law firm may include nonlawyer employees in a compensation or retirement plan, even though the plan is based in whole or in part on a profit-sharing arrangement; and\n\n(4) a lawyer may share court-awarded legal fees with a nonprofit organization that employed, retained or recommended employment of the lawyer in the matter.\n\n(b) A lawyer shall not form a partnership with a nonlawyer if any of the activities of the partnership consist of the practice of law.\n\n(c) A lawyer shall not permit a person who recommends, employs, or pays the lawyer to render legal services for another to direct or regulate the lawyer's professional judgment in rendering such legal services.\n\n(d) A lawyer shall not practice with or in the form of a professional corporation or association authorized to practice law for a profit, if:\n\n(1) a nonlawyer owns any interest therein, except that a fiduciary representative of the estate of a lawyer may hold the stock or interest of the lawyer for a reasonable time during administration;\n\n(2) a nonlawyer is a corporate director or officer thereof or occupies the position of similar responsibility in any form of association other than a corporation, except as provided by the Idaho Code; or\n\n(3) a nonlawyer has the right to direct or control the professional judgment of a lawyer."
+          },
+          {
+            "number": "5.5",
+            "title": "Unauthorized Practice Of Law",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not practice law in a jurisdiction where doing so violates the regulation of the legal profession in that jurisdiction.\n\n(b) A lawyer admitted to practice in another jurisdiction, but not in this jurisdiction, does not engage in the unauthorized practice of law in this jurisdiction when:\n\n(1) the lawyer is authorized by law or order, including pro hac vice admission pursuant to Idaho Bar Commission Rule 227, to appear before a tribunal or administrative agency in this jurisdiction or is preparing for a potential proceeding or hearing in which the lawyer reasonably expects to be so authorized; or\n\n(2) other than engaging in conduct governed by paragraph\n\n(1):\n\n(i) a lawyer who is an employee of a client acts on the client’s behalf or, in connection with the client’s matters, on behalf of the client’s commonly owned organizational affiliates;\n\n(ii) the lawyer acts with respect to a matter that arises out of or is otherwise reasonably related to the lawyer’s representation of a client in a jurisdiction in which the lawyer is admitted to practice; or\n\n(iii) the lawyer is associated in the matter with a lawyer admitted to practice in this jurisdiction who actively participates in the representation.\n\n(c) A lawyer shall not assist another person in the unauthorized practice of law."
+          },
+          {
+            "number": "5.6",
+            "title": "Restrictions On Right To Practice",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall not participate in offering or making:\n\n(a) an agreement that restricts the rights of a lawyer to practice law after termination of a practice relationship, except agreements concerning benefits upon retirement; and except in situations involving sale of a law practice, or part thereof, as described in Rule 1.17, or\n\n(b) an agreement in which a restriction on the lawyer's right to practice is part of the settlement of a controversy between private parties."
+          },
+          {
+            "number": "5.7",
+            "title": "Responsibilities Regarding Law-Related Services",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall be subject to the Rules of Professional Conduct with respect to the provision of law-related services, as defined in paragraph (b), if the law-related services are provided:\n\n(1) by the lawyer in circumstances that are not distinct from the lawyer's provision of legal services to clients; or\n\n(2) by a separate entity controlled by the lawyer individually or with others if the lawyer fails to take reasonable measures to assure that a person obtaining the law-related services knows that the services of the separate entity are not legal services and that the protections of the client-lawyer relationship do not exist.\n\n(b) The term \"law-related services\" denotes services that might reasonably be performed in conjunction with and in substance are related to the provision of legal services, and that are not prohibited as unauthorized practice of law when provided by a nonlawyer."
+          },
+          {
+            "number": "6.1",
+            "title": "Voluntary Pro Bono Publico Service",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "Every lawyer has a professional responsibility to provide legal services to those unable to pay. A lawyer should aspire to render at least (50) hours of pro bono publico legal services per year. In fulfilling this responsibility, the lawyer should:\n\n(a) provide a substantial majority of the (50) hours of legal services without fee or expectation of fee to:\n\n(1) persons of limited means or\n\n(2) charitable, religious, civic, community, governmental and educational organizations in matters that are designed primarily to address the needs of persons of limited means; and\n\n(b) provide any additional services through:\n\n(1) delivery of legal services at no fee or substantially reduced fee to individuals, groups or organizations seeking to secure or protect civil rights, civil liberties or public rights, or charitable, religious, civic, community, governmental and educational organizations in matters in furtherance of their organizational purposes;\n\n(2) delivery of legal services at a substantially reduced fee to persons of limited means; or\n\n(3) participation in activities for improving the law, the legal system or the legal profession. In addition, a lawyer should voluntarily contribute financial support to organizations that provide legal services to persons of limited means."
+          },
+          {
+            "number": "6.2",
+            "title": "Accepting Appointments",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall not seek to avoid appointment by a tribunal to represent a person except for good cause, such as:\n\n(a) representing the client is likely to result in violation of the Rules of Professional Conduct or other law;\n\n(b) representing the client is likely to result in an unreasonable financial burden on the lawyer; or\n\n(c) the client or the cause is so repugnant to the lawyer as to be likely to impair the client-lawyer relationship or the lawyer's ability to represent the client."
+          },
+          {
+            "number": "6.3",
+            "title": "Membership In Legal Services Organization",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer may serve as a director, officer or member of a legal services organization, apart from the law firm in which the lawyer practices, notwithstanding that the organization serves persons having interests adverse to a client of the lawyer. The lawyer shall not knowingly participate in a decision or action of the organization:\n\n(a) if participating in the decision or action would be incompatible with the lawyer's obligations to a client under Rule 1.7; or\n\n(b) where the decision or action could have a material adverse effect on the representation of a client of the organization whose interests are adverse to a client of the lawyer."
+          },
+          {
+            "number": "6.4",
+            "title": "Law Reform Activities Affecting Client Interests",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer may serve as a director, officer or member of an organization involved in reform of the law or its administration notwithstanding that the reform may affect the interests of a client of the lawyer. When the lawyer knows that the interests of a client may be materially benefited by a decision in which the lawyer participates, the lawyer shall disclose that fact but need not identify the client."
+          },
+          {
+            "number": "6.5",
+            "title": "Nonprofit And Court-Annexed Limited Legal Services Programs",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer who, under the auspices of a program sponsored by a nonprofit organization or court, provides short-term limited legal services to a client without expectation by either the lawyer or the client that the lawyer will provide continuing representation in the matter:\n\n(1) is subject to Rules 1.7 and 1.9(a) only if the lawyer knows that the representation of the client involves a conflict of interest; and\n\n(2) is subject to Rule 1.10 only if the lawyer knows that another lawyer associated with the lawyer in a law firm is disqualified by Rule 1.7 or 1.9(a) with respect to the matter.\n\n(b) Except as provided in paragraph (a)(2), Rule 1.10 is inapplicable to a representation governed by this Rule."
+          },
+          {
+            "number": "7.1",
+            "title": "Communications Concerning A Lawyer’s Services",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer shall not make a false or misleading communication about the lawyer or the lawyer's services. A communication is false or misleading if it:\n\n(a) contains a material misrepresentation of fact or law, or omits a fact necessary to make the statement considered as a whole not materially misleading;\n\n(b) is likely to create an unjustified expectation about results the lawyer can achieve, or states or implies that the lawyer can achieve results by means that violate the rules of professional conduct or other law; or\n\n(c) compares the lawyer's services with other lawyer's services, unless the comparison can be factually substantiated."
+          },
+          {
+            "number": "7.2",
+            "title": "Advertising",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) Subject to the requirements of Rules 7.1 and 7.3, a lawyer may advertise services through written, recorded or electronic communication, including public media.\n\n(b) A copy or recording of an advertisement or communication shall be kept for two years after its last dissemination along with a record of when and where it was used.\n\n(c) A lawyer shall not give anything of value to a person for recommending the lawyer's services except that a lawyer may\n\n(1) pay the reasonable costs of advertisements or communications permitted by this Rule;\n\n(2) pay the usual charges of a legal service plan or a not-for-profit or qualified lawyer referral service. A qualified lawyer referral service is a lawyer referral service that has been approved by an appropriate regulatory authority;\n\n(3) pay for a law practice in accordance with Rule 1.17; and\n\n(4) refer clients to another lawyer or a nonlawyer professional pursuant to an agreement not otherwise prohibited under these Rules that provides for the other person to refer clients or customers to the lawyer, if\n\n(i) the reciprocal referral agreement is not exclusive, and\n\n(ii) the client is informed of the existence and nature of the agreement.\n\n(d) Any communication made pursuant to this rule shall include the name and office address of at least one lawyer or law firm responsible for its content."
+          },
+          {
+            "number": "7.3",
+            "title": "Solicitation Of Clients",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not by in-person, live telephone or real-time electronic contact, solicit professional employment when a significant motive for the lawyer's doing so is the lawyer's pecuniary gain, unless the person contacted:\n\n(1) is a lawyer; or\n\n(2) has a family, close personal, or prior professional relationship with the lawyer.\n\n(b) A lawyer shall not solicit professional employment by written, recorded or electronic communication or by in-person, telephone or real-time electronic contact even when not otherwise prohibited by paragraph (a), if:\n\n(1) the target of the solicitation has made known to the lawyer a desire not to be solicited by the lawyer; or\n\n(2) the solicitation involves coercion, duress or harassment.\n\n(c) Every written, recorded or electronic communication from a lawyer soliciting professional employment from anyone known to be in need of legal services in a particular matter shall include the words \"Advertising Material\" on the outside envelope, if any, and at the beginning and ending of any recorded or electronic communication, unless the recipient of the communication is a person specified in paragraphs (a)(1) or (a)(2).\n\n(d) Notwithstanding the prohibitions in paragraph (a), a lawyer may participate with a prepaid or group legal service plan operated by an organization not owned or directed by the lawyer that uses in-person or telephone contact to solicit memberships or subscriptions for the plan from persons who are not known to need legal services in a particular matter covered by the plan."
+          },
+          {
+            "number": "7.4",
+            "title": "Communication Of Fields Of Practice And Specialization",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer may communicate the fact that the lawyer does or does not practice in particular fields of law.\n\n(b) A lawyer admitted to engage in patent practice before the United States Patent and Trademark Office may use the designation \"Patent Attorney\" or a substantially similar designation.\n\n(c) A lawyer engaged in Admiralty practice may use the designation \"Admiralty,\" \"Proctor in Admiralty\" or a substantially similar designation.\n\n(d) A lawyer shall not state or imply that a lawyer is certified as a specialist in a particular field of law, unless:\n\n(1) the lawyer has been certified as a specialist by an organization that has been approved by the Idaho State Bar; and\n\n(2) the name of the certifying organization is clearly identified in the communication."
+          },
+          {
+            "number": "7.5",
+            "title": "Firm Names And Letterhead",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not use a firm name, letterhead or other professional designation that violates Rule 7.1. A trade name may be used by a lawyer in private practice if it does not imply a connection with a government agency or with a public or charitable legal services organization and is not otherwise in violation of Rule 7.1.\n\n(b) A law firm with offices in more than one jurisdiction may use the same name or other professional designation in each jurisdiction, but identification of the lawyers in an office of the firm shall indicate the jurisdictional limitations on those not licensed to practice in the jurisdiction where the office is located.\n\n(c) The name of a lawyer holding a public office shall not be used in the name of a law firm, or in communications on its behalf, during any substantial period in which the lawyer is not actively and regularly practicing with the firm.\n\n(d) Lawyers may state or imply that they practice in a partnership or other organization only when that is the fact."
+          },
+          {
+            "number": "7.6",
+            "title": "Political Contributions To Obtain Government Legal Engagements Or Appointments By Judges",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "A lawyer or law firm shall not accept a government legal engagement or an appointment by a judge if the lawyer or law firm makes a political contribution or solicits political contributions for the purpose of obtaining or being considered for that type of legal engagement or appointment."
+          },
+          {
+            "number": "8.1",
+            "title": "Bar Admission And Disciplinary Matters",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "An applicant for admission to the bar, or a lawyer in connection with a bar admission application or in connection with a disciplinary matter, shall not:\n\n(a) knowingly make a false statement of material fact; or\n\n(b) fail to disclose a fact necessary to correct a misapprehension known by the person to have arisen in the matter, or knowingly fail to respond to a lawful demand for information from an admissions or disciplinary authority, except that this rule does not require disclosure of information otherwise protected by Rule 1.6."
+          },
+          {
+            "number": "8.2",
+            "title": "Judicial And Legal Officials",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer shall not make a statement that the lawyer knows to be false or with reckless disregard as to its truth or falsity concerning the qualifications or integrity of a judge, adjudicatory officer or public legal officer, or of a candidate for election or appointment to judicial or legal office.\n\n(b) A lawyer who is a candidate for judicial office shall comply with the applicable provisions of the Code of Judicial Conduct."
+          },
+          {
+            "number": "8.3",
+            "title": "Reporting Professional Misconduct",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) A lawyer who knows that another lawyer has committed a violation of the Rules of Professional Conduct that raises a substantial question as to that lawyer's honesty, trustworthiness or fitness as a lawyer in other respects, shall inform the appropriate professional authority.\n\n(b) A lawyer who knows that a judge has committed a violation of applicable rules of judicial conduct that raises a substantial question as to the judge's fitness for office shall inform the appropriate authority.\n\n(c) This Rule does not require disclosure of information otherwise protected by Rule 1.6 or information gained by a lawyer or judge while participating in an approved lawyers assistance program."
+          },
+          {
+            "number": "8.4",
+            "title": "Misconduct",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "It is professional misconduct for a lawyer to:\n\n(a) violate or attempt to violate the Rules of Professional Conduct, knowingly assist or induce another to do so, or do so through the acts of another;\n\n(b) commit a criminal act that reflects adversely on the lawyer's honesty, trustworthiness or fitness as a lawyer in other respects;\n\n(c) engage in conduct involving dishonesty, fraud, deceit or misrepresentation;\n\n(d) engage in conduct that is prejudicial to the administration of justice;\n\n(e) state or imply an ability to influence improperly a government agency or official or to achieve results by means that violate the Rules of Professional Conduct or other law; or\n\n(f) knowingly assist a judge or judicial officer in conduct that is a violation of applicable rules of judicial conduct or other law."
+          },
+          {
+            "number": "8.5",
+            "title": "Disciplinary Authority; Choice Of Law",
+            "url": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+            "text": "(a) Disciplinary Authority. A lawyer admitted to practice in this jurisdiction is subject to the disciplinary authority of this jurisdiction, regardless of where the lawyer's conduct occurs. A lawyer not admitted in this jurisdiction is also subject to the disciplinary authority of this jurisdiction if the lawyer renders or offers to render any legal services in this jurisdiction. A lawyer may be subject to the disciplinary authority of both this jurisdiction and another jurisdiction for the same conduct.\n\n(b) Choice of Law. In any exercise of the disciplinary authority of this jurisdiction, the rules of professional conduct to be applied shall be as follows:\n\n(1) for conduct in connection with a matter pending before a tribunal, the rules of the jurisdiction in which the tribunal sits, unless the rules of the tribunal provide otherwise; and\n\n(2) for any other conduct, the rules of the jurisdiction in which the lawyer’s conduct occurred, or, if the predominant effect of the conduct is in a different jurisdiction, the rules of that jurisdiction shall be applied to the conduct. A lawyer is not subject to discipline if the lawyer’s conduct conforms to the rules of a jurisdiction in which the lawyer reasonably believes the predominant effect of the lawyer’s conduct will occur."
+          }
+        ],
+        "resources": [
+          {
+            "title": "Idaho Rules of Professional Conduct",
+            "description": "Local rule text and amendment markers.",
+            "href": "content/references/us/id.md"
+          },
+          {
+            "title": "Sources and coverage",
+            "description": "Editions, checks and omissions.",
+            "href": "content/references/us/SOURCES.md"
+          }
+        ]
+      },
+      {
+        "id": "nebraska",
+        "code": "ne",
+        "title": "Nebraska Rules of Professional Conduct",
+        "tabLabel": "Nebraska",
+        "citation": "Neb. Ct. R. §",
+        "publisher": "Nebraska Judicial Branch",
+        "officialUrl": "https://nebraskajudicial.gov/book/export/html/8800",
+        "snapshot": "Chapter 3, Article 5 collected December 9, 2026",
+        "note": "The court lists amendments by section. Check later orders, local procedure and the separate Article 9 trust rules.",
+        "rules": [
+          {
+            "number": "3-501.0",
+            "title": "Terminology",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) \"Belief\" or \"believes\" denotes that the person involved actually supposed the fact in question to be true. A person's belief may be inferred from circumstances.\n\n(b) \"Confirmed in writing,\" when used in reference to the informed consent of a person, denotes informed consent that is given in writing by the person or a writing that a lawyer promptly transmits to the person confirming an oral informed consent. See paragraph (e) for the definition of \"informed consent.\" If it is not feasible to obtain or transmit the writing at the time the person gives informed consent, then the lawyer must obtain or transmit it within a reasonable time thereafter.\n\n(c) \"Firm\" or \"law firm\" denotes a lawyer or lawyers in a law partnership, professional corporation, sole proprietorship or other association authorized to practice law; or lawyers employed in a legal services organization or the legal department of a corporation or other organization.\n\n(d) \"Fraud\" or \"fraudulent\" denotes conduct that is fraudulent under the substantive or procedural law of the applicable jurisdiction and has a purpose to deceive.\n\n(e) \"Informed consent\" denotes the agreement by a person to a proposed course of conduct after the lawyer has communicated adequate information and explanation about the material risks of and reasonably available alternatives to the proposed course of conduct.\n\n(f) \"Knowingly,\" \"known\" or \"knows\" denotes actual knowledge of the fact in question. A person's knowledge may be inferred from circumstances.\n\n(g) \"Partner\" denotes a member of a partnership, a shareholder in a law firm organized as a professional corporation or a member of an association authorized to practice law.\n\n(h) \"Reasonable\" or \"reasonably\" when used in relation to conduct by a lawyer denotes the conduct of a reasonably prudent and competent lawyer.\n\n(i) \"Reasonable belief\" or \"reasonably believes\" when used in reference to a lawyer denotes that the lawyer believes the matter in question and that the circumstances are such that the belief is reasonable.\n\n(j) \"Reasonably should know\" when used in reference to a lawyer denotes that a lawyer of reasonable prudence and competence would ascertain the matter in question.\n\n(k) \"Screened\" denotes the isolation of a lawyer or support person from any participation in a matter through the timely imposition of procedures within a firm that are reasonably adequate under the circumstances to protect information that the isolated lawyer or support person is obligated to protect under these Rules or other law.\n\n(l) \"Substantial\" when used in reference to degree or extent denotes a material matter of clear and weighty importance.\n\n(m) \"Tribunal\" denotes a court, an arbitrator in a binding arbitration proceeding or a legislative body, administrative agency or other body acting in an adjudicative capacity. A legislative body, administrative agency or other body acts in an adjudicative capacity when a neutral official, after the presentation of evidence or legal argument by a party or parties, will render a binding legal judgment directly affecting a party's interests in a particular matter.\n\n(n) \"Writing\" or \"written\" denotes a tangible or electronic record of a communication or representation, including handwriting, typewriting, printing, photostating, photography, audio or videorecording and e-mail. A \"signed\" writing includes an electronic sound, symbol or process attached to or logically associated with a writing and executed or adopted by a person with the intent to sign the writing."
+          },
+          {
+            "number": "3-501.1",
+            "title": "Competence",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer shall provide competent representation to a client. Competent representation requires the legal knowledge, skill, thoroughness, preparation and judgment reasonably necessary for the representation."
+          },
+          {
+            "number": "3-501.2",
+            "title": "Scope of representation and allocation of authority between client and lawyer",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) Subject to paragraphs (b), (c), (d), (e), and (f), a lawyer shall abide by a client's decisions concerning the objectives of representation and, as required by Rule 1.4, shall consult with the client as to the means by which they are to be pursued. A lawyer may take such action on behalf of the client as is impliedly authorized to carry out the representation. A lawyer shall abide by a client's decision whether to settle a matter. In a criminal case, the lawyer shall abide by the client's decision, after consultation with the lawyer, as to a plea to be entered, whether to waive jury trial and whether the client will testify.\n\n(b) A lawyer may limit the scope of his or her representation of a client if the limitation is reasonable in the lawyer's judgment under the circumstances and the client gives informed consent to such limited representation.\n\n(c) A lawyer may prepare pleadings, briefs, and other documents to be filed with the court so long as such filings clearly indicate thereon that said filings are \"Prepared By\" and the name, business address, and bar number of the lawyer preparing the same. Such actions by the lawyer shall not be deemed an appearance by the lawyer in the case. Any filing prepared under this rule shall be signed by the litigant designated as \"pro se,\" but shall not be signed by the lawyer preparing the filing.\n\n(d) If, after consultation, the client consents in writing, a lawyer may enter a \"Limited Appearance\" on behalf of an otherwise unrepresented party involved in a court proceeding, and such appearance shall clearly define the scope of the lawyer's limited representation.\n\n(e) Upon completion of the \"Limited Representation,\" the lawyer shall within 10 days file a \"Certificate of Completion of Limited Representation\" with the court. Copies shall be provided to the client and opposing counsel or opposing party if unrepresented. After such filing, the lawyer shall not have any continuing obligation to represent the client. The filing of such certificate shall be deemed to be the lawyer's withdrawal of appearance which shall not require court approval.\n\n(f) A lawyer shall not counsel a client to engage, or assist a client, in conduct that the lawyer knows is criminal or fraudulent, but a lawyer may discuss the legal consequences of any proposed course of conduct with a client and may counsel or assist a client to make a good faith effort to determine the validity, scope, meaning or application of the law.\n\n§ 3-501.2(a) through (f) amended August 28, 2008; § 3-501.2(c) amended October 21, 2008."
+          },
+          {
+            "number": "3-501.3",
+            "title": "Diligence",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer shall act with reasonable diligence and promptness in representing a client."
+          },
+          {
+            "number": "3-501.4",
+            "title": "Communications",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall:\n\n(1) promptly inform the client of any decision or circumstance with respect to which the client's informed consent, as defined in Rule 1.0(e), is required by these Rules;\n\n(2) reasonably consult with the client about the means by which the client's objectives are to be accomplished;\n\n(3) keep the client reasonably informed about the status of the matter;\n\n(4) promptly comply with reasonable requests for information; and\n\n(5) consult with the client about any relevant limitation on the lawyer's conduct when the lawyer knows that the client expects assistance not permitted by the Rules of Professional Conduct or other law.\n\n(b) A lawyer shall explain a matter to the extent reasonably necessary to permit the client to make informed decisions regarding the representation."
+          },
+          {
+            "number": "3-501.5",
+            "title": "Fees",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not make an agreement for, charge, or collect an unreasonable fee or an unreasonable amount for expenses. The factors to be considered in determining the reasonableness of a fee include the following:\n\n(1) the time and labor required, the novelty and difficulty of the questions involved, and the skill requisite to perform the legal service properly;\n\n(2) the likelihood, if apparent to the client, that the acceptance of the particular employment will preclude other employment by the lawyer;\n\n(3) the fee customarily charged in the locality for similar legal services;\n\n(4) the amount involved and the results obtained;\n\n(5) the time limitations imposed by the client or by the circumstances;\n\n(6) the nature and length of the professional relationship with the client;\n\n(7) the experience, reputation, and ability of the lawyer or lawyers performing the services; and\n\n(8) whether the fee is fixed or contingent.\n\n(b) The scope of the representation and the basis or rate of the fee and expenses for which the client will be responsible shall be communicated to the client, preferably in writing, before or within a reasonable time after commencing the representation, except when the lawyer will charge a regularly represented client on the same basis or rate. Any changes in the basis or rate of the fee or expenses shall also be communicated to the client.\n\n(c) A fee may be contingent on the outcome of the matter for which the service is rendered, except in a matter in which a contingent fee is prohibited by paragraph (d) or other law. A contingent fee agreement shall be in a writing signed by the client and shall state the method by which the fee is to be determined, including the percentage or percentages that shall accrue to the lawyer in the event of settlement, trial or appeal; litigation and other expenses to be deducted from the recovery; and whether such expenses are to be deducted before or after the contingent fee is calculated. The agreement must clearly notify the client of any expenses for which the client will be liable whether or not the client is the prevailing party. Upon conclusion of a contingent fee matter, the lawyer shall provide the client with a written statement stating the outcome of the matter and, if there is a recovery, showing the remittance to the client and the method of its determination.\n\n(d) A lawyer shall not enter into an arrangement for, charge, or collect:\n\n(1) any fee in a domestic relations matter, the payment or amount of which is contingent upon the securing of a divorce or upon the amount of alimony or support, or property settlement in lieu thereof; or\n\n(2) a contingent fee for representing a defendant in a criminal case.\n\n(e) A division of a fee between lawyers who are not in the same firm may be made only if:\n\n(1) the division is in proportion to the services performed by each lawyer or each lawyer assumes joint responsibility for the representation;\n\n(2) the client agrees to the arrangement, including the share each lawyer will receive, and the agreement is confirmed in writing; and\n\n(3) the total fee is reasonable.\n\n(f) Upon reasonable and timely request by the client, a lawyer shall provide, without charge, an accounting for fees and costs claimed or previously collected. Such an accounting shall include at least the following information:\n\n(1) Itemization of all hourly charges, costs, interest assessments, and past due balances.\n\n(2) For hourly rate charges, a description of the services performed and a notation of the person who performed those services. The description shall be of sufficient detail to generally apprise the client of the nature of the work performed."
+          },
+          {
+            "number": "3-501.6",
+            "title": "Confidentiality of information",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not reveal information relating to the representation of a client unless the client gives informed consent, the disclosure is impliedly authorized in order to carry out the representation or the disclosure is permitted by paragraph (b).\n\n(b) A lawyer may reveal information relating to the representation of a client to the extent the lawyer reasonably believes necessary:\n\n(1) to prevent the client from committing a crime or to prevent reasonably certain death or substantial bodily harm;\n\n(2) to secure legal advice about the lawyer's compliance with these Rules;\n\n(3) to establish a claim or defense on behalf of the lawyer in a controversy between the lawyer and the client, to establish a defense to a criminal charge or civil claim against the lawyer based upon conduct in which the client was involved or to respond to allegations in any proceeding concerning the lawyer's representation of the client; or\n\n(4) to comply with other law or a court order.\n\n(c) The relationship between a member of the Nebraska State Bar Association Committee on the Nebraska Lawyers Assistance Program or an employee of the Nebraska Lawyers Assistance Program and a lawyer, judge, law student, or prospective lawyer who seeks or receives assistance through that committee or that program shall be the same as that of lawyer and client for the purposes of the application of Rule 1.6."
+          },
+          {
+            "number": "3-501.7",
+            "title": "Conflict of interest; current clients",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) Except as provided in paragraphs (b) and (c), a lawyer shall not represent a client if the representation involves a concurrent conflict of interest. A concurrent conflict of interest exists if:\n\n(1) the representation of one client will be directly adverse to another client; or\n\n(2) there is a significant risk that the representation of one or more clients will be materially limited by the lawyer's responsibilities to another client, a former client or a third person or by a personal interest of the lawyer.\n\n(b) Notwithstanding the existence of a concurrent conflict of interest under paragraph (a), a lawyer may represent a client if:\n\n(1) the lawyer reasonably believes that the lawyer will be able to provide competent and diligent representation to each affected client;\n\n(2) the representation is not prohibited by law;\n\n(3) the representation does not involve the assertion of a claim by one client against another client represented by the lawyer in the same litigation or other proceeding before a tribunal; and\n\n(4) each affected client gives informed consent, confirmed in writing.\n\n(c) Notwithstanding the existence of a concurrent conflict of interest under paragraph (a), a lawyer associated in a firm with another lawyer who is serving as a county attorney in a county where the county attorney is not required to devote his or her full time to the legal work of the county may represent a client with adverse interests to the State of Nebraska in a matter or other proceeding before a tribunal in a separate county if:\n\n(1) the lawyer reasonably believes that the lawyer will be able to provide competent and diligent representation to each affected client;\n\n(2) the representation is not prohibited by law;\n\n(3) the representation does not involve the assertion of a claim by one client against another client represented by the lawyer in the same matter or other proceeding before a tribunal;\n\n(4) the affected client, or if the affected client is a minor, his or her parent or guardian, gives informed consent, confirmed in writing, subject to the following restrictions:\n\n(i) for appointment of a guardian ad litem pursuant to Neb. Rev. Stat. § 43-272(2), the juvenile court, on behalf of the juvenile, shall provide provisional informed consent upon the guardian ad litem’s appointment, and, at the time of the first appearance, the juvenile court shall determine whether the provisional informed consent is appropriate, upon consultation with the parties. For appointment of counsel under § 43-272(1)(a), the parent or guardian of the juvenile shall provide written informed consent; and\n\n(ii) the State of Nebraska shall not be required to provide informed consent; and\n\n(5) the member of the lawyer’s firm who serves as county attorney:\n\n(i) is timely screened from any participation in the matter;\n\n(ii) is apportioned no part of the fee therefrom; and\n\n(6) the lawyer representing the affected client provides prompt written notice to the tribunal before which the matter is pending."
+          },
+          {
+            "number": "3-501.8",
+            "title": "Conflict of interest; current clients; specific rules",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not enter into a business transaction with a client or knowingly acquire an ownership, possessory, security or other pecuniary interest adverse to a client unless:\n\n(1) the transaction and terms on which the lawyer acquires the interest are fair and reasonable to the client and are fully disclosed and transmitted in writing in a manner that can be reasonably understood by the client;\n\n(2) the client is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel on the transaction; and\n\n(3) the client gives informed consent, in a writing signed by the client, to the essential terms of the transaction and the lawyer's role in the transaction, including whether the lawyer is representing the client in the transaction.\n\n(b) A lawyer shall not use information relating to representation of a client to the disadvantage of the client unless the client gives informed consent, except as permitted or required by these Rules.\n\n(c) A lawyer shall not solicit any substantial gift from a client, including a testamentary gift, or prepare on behalf of a client an instrument giving the lawyer or a person related to the lawyer any substantial gift unless the lawyer or other recipient of the gift is related to the client. For purposes of this paragraph, related persons include a spouse, child, grandchild, parent, grandparent or other relative or individual with whom the lawyer or the client maintains a close, familial relationship.\n\n(d) Prior to the conclusion of representation of a client, a lawyer shall not make or negotiate an agreement giving the lawyer literary or media rights to a portrayal or account based in substantial part on information relating to the representation.\n\n(e) A lawyer shall not provide financial assistance to a client in connection with pending or contemplated litigation, except that:\n\n(1) a lawyer may advance court costs and expenses of litigation, the repayment of which may be contingent on the outcome of the matter; and\n\n(2) a lawyer representing an indigent client may pay court costs and expenses of litigation on behalf of the client.\n\n(f) A lawyer shall not accept compensation for representing a client from one other than the client unless:\n\n(1) the client gives informed consent;\n\n(2) there is no interference with the lawyer's independence of professional judgment or with the client-lawyer relationship; and\n\n(3) information relating to representation of a client is protected as required by Rule 1.6.\n\n(g) A lawyer who represents two or more clients shall not participate in making an aggregate settlement of the claims of or against the clients, or in a criminal case an aggregated agreement as to guilty or nolo contendere pleas, unless each client gives informed consent, in a writing signed by the client. The lawyer's disclosure shall include the existence and nature of all the claims or pleas involved and of the participation of each person in the settlement.\n\n(h) A lawyer shall not:\n\n(1) make an agreement prospectively limiting the lawyer's liability to a client for malpractice unless the client is independently represented in making the agreement; or\n\n(2) settle a claim or potential claim for such liability with an unrepresented client or former client unless that person is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel in connection therewith.\n\n(i) A lawyer shall not acquire a proprietary interest in the cause of action or subject matter of litigation the lawyer is conducting for a client, except that the lawyer may:\n\n(1) acquire a lien authorized by law to secure the lawyer's fee or expenses; and\n\n(2) contract with a client for a reasonable contingent fee in a civil case.\n\n(j) A lawyer shall not have sexual relations with a client unless a consensual sexual relationship existed between them when the client-lawyer relationship commenced.\n\n(k) While lawyers are associated in a firm, a prohibition in the foregoing paragraphs (a) through (i) that applies to any one of them shall apply to all of them."
+          },
+          {
+            "number": "3-501.9",
+            "title": "Duties to former clients",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer who has formerly represented a client in a matter shall not thereafter represent another person in the same or a substantially related matter in which that person's interests are materially adverse to the interests of the former client unless the former client gives informed consent, confirmed in writing.\n\n(b) A lawyer shall not knowingly represent a person in the same or a substantially related matter in which a firm with which the lawyer formerly was associated had previously represented a client\n\n(1) whose interests are materially adverse to that person; and\n\n(2) about whom the lawyer had acquired information protected by Rules 1.6 and 1.9(c) that is material to the matter; unless the former client gives informed consent, confirmed in writing.\n\n(c) A lawyer who has formerly represented a client in a matter or whose present or former firm has formerly represented a client in a matter shall not thereafter:\n\n(1) use information relating to the representation to the disadvantage of the former client except as these Rules would permit or require with respect to a client, or when the information has become generally known; or\n\n(2) reveal information relating to the representation except as these Rules would permit or require with respect to a client.\n\n(d) A lawyer shall not knowingly allow a support person to participate or assist in the representation of a current client in the same or a substantially related matter in which another lawyer or firm with which the support person formerly was associated had previously represented a client:\n\n(1) whose interests are materially adverse to the current client; and\n\n(2) about whom the support person has acquired confidential information that is material to the matter, unless the former client gives informed consent, confirmed in writing.\n\n(e) If a support person, who has worked on a matter, is personally prohibited from working on a particular matter under Rule 1.9(d), the lawyer or firm with which that person is presently associated will not be prohibited from representing the current client in that matter if:\n\n(1) the former client gives informed consent, confirmed in writing, or\n\n(2) the support person is screened from any personal participation in the matter to avoid communication to others in the firm of confidential information that both the support person and the firm have a legal duty to protect.\n\n(f) For purposes of Rules 1.9(d) and (e), a support person shall mean any person, other than a lawyer, who is associated with a lawyer or a law firm and shall include but is not necessarily limited to the following: law clerks, paralegals, legal assistants, secretaries, messengers and other support personnel employed by the law firm. Whether one is a support person is to be determined by the status of the person at the time of the participation in the representation of the client."
+          },
+          {
+            "number": "3-501.10",
+            "title": "Imputation of conflicts of interest; general rule",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) While lawyers are associated in a firm, none of them shall knowingly represent a client when any one of them practicing alone would be prohibited from doing so by Rules 1.7 or 1.9, unless the prohibition is based on a personal interest of the prohibited lawyer and does not present a significant risk of materially limiting the representation of the client by the remaining lawyers in the firm.\n\n(b) When a lawyer has terminated an association with a firm, the firm is not prohibited from thereafter representing a person with interests materially adverse to those of a client represented by the formerly associated lawyer and not currently represented by the firm, unless:\n\n(1) the matter is the same or substantially related to that in which the formerly associated lawyer represented the client; and\n\n(2) any lawyer remaining in the firm has information protected by Rules 1.6 and 1.9(c) that is material to the matter.\n\n(c) A disqualification prescribed by this rule may be waived by the affected client under the conditions stated in Rule 1.7.\n\n(d) The disqualification of lawyers associated in a firm with former or current government lawyers is governed by Rule 1.11."
+          },
+          {
+            "number": "3-501.11",
+            "title": "Special conflicts of interest for former and current government officers and employees",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) Except as law may otherwise expressly permit, a lawyer who has formerly served as a public officer or employee of the government:\n\n(1) is subject to Rule 1.9(c); and\n\n(2) shall not otherwise represent a client in connection with a matter in which the lawyer participated personally and substantially as a public officer or employee, unless the appropriate government agency gives its informed consent, confirmed in writing, to the representation.\n\n(b) When a lawyer is disqualified from representation under paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter unless:\n\n(1) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) written notice is promptly given to the appropriate government agency to enable it to ascertain compliance with the provisions of this rule.\n\n(c) Except as law may otherwise expressly permit, a lawyer having information that the lawyer knows is confidential government information about a person acquired when the lawyer was a public officer or employee, may not represent a private client whose interests are adverse to that person in a matter in which the information could be used to the material disadvantage of that person. As used in this Rule, the term \"confidential government information\" means information that has been obtained under governmental authority and which, at the time this Rule is applied, the government is prohibited by law from disclosing to the public or has a legal privilege not to disclose and which is not otherwise available to the public. A firm with which that lawyer is associated may undertake or continue representation in the matter only if the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom.\n\n(d) Except as law may otherwise expressly permit, a lawyer currently serving as a public officer or employee:\n\n(1) is subject to Rules 1.7 and 1.9; and\n\n(2) shall not:\n\n(i) participate in a matter in which the lawyer participated personally and substantially while in private practice or nongovernmental employment, unless the appropriate government agency gives its informed consent, confirmed in writing; or\n\n(ii) negotiate for private employment with any person who is involved as a party or as lawyer for a party in a matter in which the lawyer is participating personally and substantially, except that a lawyer serving as a law clerk to a judge, other adjudicative officer or arbitrator may negotiate for private employment as permitted by Rule 1.12(b) and subject to the conditions stated in Rule 1.12(b).\n\n(e) As used in this Rule, the term \"matter\" includes:\n\n(1) any judicial or other proceeding, application, request for a ruling or other determination, contract, claim, controversy, investigation, charge, accusation, arrest or other particular matter involving a specific party or parties, and\n\n(2) any other matter covered by the conflict of interest rules of the appropriate government agency."
+          },
+          {
+            "number": "3-501.12",
+            "title": "Former judge, arbitrator, mediator, or other third-party neutral",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) Except as stated in paragraph (d), a lawyer shall not represent anyone in connection with a matter in which the lawyer participated personally and substantially as a judge or other adjudicative officer or law clerk to such a person or as an arbitrator, mediator or other third-party neutral, unless all parties to the proceeding give informed consent, confirmed in writing.\n\n(b) A lawyer shall not negotiate for employment with any person who is involved as a party or as lawyer for a party in a matter in which the lawyer is participating personally and substantially as a judge or other adjudicative officer or as an arbitrator, mediator or other third-party neutral. A lawyer serving as a law clerk to a judge or other adjudicative officer may negotiate for employment with a party or lawyer involved in a matter in which the clerk is participating personally and substantially, but only after the lawyer has notified the judge or other adjudicative officer.\n\n(c) If a lawyer is disqualified by paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in the matter unless:\n\n(1) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) written notice is promptly given to the parties and any appropriate tribunal to enable them to ascertain compliance with the provisions of this rule.\n\n(d) An arbitrator selected as a partisan of a party in a multimember arbitration panel is not prohibited from subsequently representing that party."
+          },
+          {
+            "number": "3-501.13",
+            "title": "Organization as client",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer employed or retained by an organization represents the organization acting through its duly authorized constituents.\n\n(b) If a lawyer for an organization knows that an officer, employee or other person associated with the organization is engaged in action, intends to act or refuses to act in a matter related to the representation that is a violation of a legal obligation to the organization, or a violation of law that reasonably might be imputed to the organization, and that is likely to result in substantial injury to the organization, then the lawyer shall proceed as is reasonably necessary in the best interest of the organization. Unless the lawyer reasonably believes that it is not necessary in the best interest of the organization to do so, the lawyer shall refer the matter to higher authority in the organization, including, if warranted by the circumstances to the highest authority that can act on behalf of the organization as determined by applicable law.\n\n(c) Except as provided in paragraph (d), if\n\n(1) despite the lawyer's efforts in accordance with paragraph (b) the highest authority that can act on behalf of the organization insists upon or fails to address in a timely and appropriate manner an action, or a refusal to act, that is clearly a violation of law, and\n\n(2) the lawyer reasonably believes that the violation is reasonably certain to result in substantial injury to the organization, then the lawyer may reveal information relating to the representation whether or not Rule 1.6 permits such disclosure, but only if and to the extent the lawyer reasonably believes necessary to prevent substantial injury to the organization.\n\n(d) Paragraph (c) shall not apply with respect to information relating to a lawyer's representation of an organization to investigate an alleged violation of law, or to defend the organization or an officer, employee or other constituent associated with the organization against a claim arising out of an alleged violation of law.\n\n(e) A lawyer who reasonably believes that he or she has been discharged because of the lawyer's actions taken pursuant to paragraphs (b) or (c), or who withdraws under circumstances that require or permit the lawyer to take action under either of those paragraphs, shall proceed as the lawyer reasonably believes necessary to assure that the organization's highest authority is informed of the lawyer's discharge or withdrawal.\n\n(f) In dealing with an organization's directors, officers, employees, members, shareholders or other constituents, a lawyer shall explain the identity of the client when the lawyer knows or reasonably should know that the organization's interests are adverse to those of the constituents with whom the lawyer is dealing.\n\n(g) A lawyer representing an organization may also represent any of its directors, officers, employees, members, shareholders or other constituents, subject to the provisions of Rule 1.7. If the organization's consent to the dual representation is required by Rule 1.7, the consent shall be given by an appropriate official of the organization other than the individual who is to be represented, or by the shareholders."
+          },
+          {
+            "number": "3-501.14",
+            "title": "Client with diminished capacity",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) When a client's capacity to make adequately considered decisions in connection with a representation is diminished, whether because of minority, mental impairment or for some other reason, the lawyer shall, as far as reasonably possible, maintain a normal client-lawyer relationship with the client.\n\n(b) When the lawyer reasonably believes that the client has diminished capacity, is at risk of substantial physical, financial or other harm unless action is taken and cannot adequately act in the client's own interest, the lawyer may take reasonably necessary protective action, including consulting with individuals or entities that have the ability to take action to protect the client and, in appropriate cases, seeking the appointment of a guardian ad litem, conservator or guardian.\n\n(c) Information relating to the representation of a client with diminished capacity is protected by Rule 1.6. When taking protective action pursuant to paragraph (b), the lawyer is impliedly authorized under Rule 1.6(a) to reveal information about the client, but only to the extent reasonably necessary to protect the client's interests."
+          },
+          {
+            "number": "3-501.15",
+            "title": "Safekeeping property",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall hold property of clients or third persons that is in a lawyer's possession in connection with a representation separate from the lawyer's own property. Funds shall be kept in a separate account maintained in the state where the lawyer's office is situated. Other property shall be identified as such and appropriately safeguarded. Complete records of such account funds and other property shall be kept by the lawyer and shall be preserved for a period of 5 years after termination of the representation.\n\n(b) A lawyer may deposit the lawyer's own funds in a client trust account for the sole purpose of paying bank service charges on that account, but only in an amount necessary for that purpose.\n\n(c) A lawyer shall deposit into a client trust account legal fees and expenses that have been paid in advance, to be withdrawn by the lawyer only as fees are earned or expenses incurred.\n\n(d) Upon receiving funds or other property in which a client or third person has an interest, a lawyer shall promptly notify the client or third person. Except as stated in this rule or otherwise permitted by law or by agreement with the client, a lawyer shall promptly deliver to the client or third person any funds or other property that the client or third person is entitled to receive and, upon request by the client or third person, shall promptly render a full accounting regarding such property.\n\n(e) When in the course of representation a lawyer is in possession of property in which two or more persons (one of whom may be the lawyer) claim interests, the property shall be kept separate by the lawyer until the dispute is resolved. The lawyer shall promptly distribute all portions of the property as to which the interests are not in dispute."
+          },
+          {
+            "number": "3-501.16",
+            "title": "Declining or terminating representation",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) Except as stated in paragraph (c), a lawyer shall not represent a client or, where representation has commenced, shall withdraw from the representation of a client if:\n\n(1) the representation will result in violation of the Rules of Professional Conduct or other law;\n\n(2) the lawyer's physical or mental condition materially impairs the lawyer's ability to represent the client; or\n\n(3) the lawyer is discharged.\n\n(b) Except as stated in paragraph (c), a lawyer may withdraw from representing a client if:\n\n(1) withdrawal can be accomplished without material adverse effect on the interests of the client;\n\n(2) the client persists in a course of action involving the lawyer's services that the lawyer reasonably believes is criminal or fraudulent;\n\n(3) the client has used the lawyer's services to perpetrate a crime or fraud;\n\n(4) the client insists upon taking action that the lawyer considers repugnant or with which the lawyer has a fundamental disagreement;\n\n(5) the client fails substantially to fulfill an obligation to the lawyer regarding the lawyer's services and has been given reasonable warning that the lawyer will withdraw unless the obligation is fulfilled;\n\n(6) the representation will result in an unreasonable financial burden on the lawyer or has been rendered unreasonably difficult by the client; or\n\n(7) other good cause for withdrawal exists.\n\n(c) A lawyer must comply with applicable law requiring notice to or permission of a tribunal when terminating a representation. When ordered to do so by a tribunal, a lawyer shall continue representation notwithstanding good cause for terminating the representation.\n\n(d) Upon termination of representation, a lawyer shall take steps to the extent reasonably practicable to protect a client's interests, such as giving reasonable notice to the client, allowing time for employment of other counsel, surrendering papers and property to which the client is entitled and refunding any advance payment of fee or expense that has not been earned or incurred. The lawyer may retain papers relating to the client to the extent permitted by other law."
+          },
+          {
+            "number": "3-501.17",
+            "title": "Sale of law practice",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer or a law firm may sell or purchase a law practice, or an area of law practice, including good will, if the following conditions are satisfied:\n\n(a) The entire practice, or the entire area of practice, is sold to one or more lawyers or law firms;\n\n(b) The seller gives written notice to each of the seller's clients regarding:\n\n(1) the proposed sale;\n\n(2) the client's right to retain other counsel or to take possession of the file; and\n\n(3) the fact that the client's consent to the transfer of the client's files will be presumed if the client does not take any action or does not otherwise object within ninety (90) days of receipt of the notice. If a client cannot be given notice, that matter shall not be included in the sale and the sale otherwise shall be unaffected and the seller shall comply with the requirements of Rule 1.16 for withdrawal from representation.\n\n(c) The fees charged clients shall not be increased by reason of the sale."
+          },
+          {
+            "number": "3-501.18",
+            "title": "Duties to prospective client",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A person who discusses with a lawyer the possibility of forming a client-lawyer relationship with respect to a matter is a prospective client.\n\n(b) Even when no client-lawyer relationship ensues, a lawyer who has had discussions with a prospective client shall not use or reveal information learned in the consultation, except as Rule 1.9 would permit with respect to information of a former client.\n\n(c) A lawyer subject to paragraph (b) shall not represent a client with interests materially adverse to those of a prospective client in the same or a substantially related matter if the lawyer received information from the prospective client that could be significantly harmful to that person in the matter, except as provided in paragraph (d). If a lawyer is disqualified from representation under this paragraph, no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter, except as provided in paragraph (d).\n\n(d) When the lawyer has received disqualifying information as defined in paragraph (c), representation is permissible if:\n\n(1) both the affected client and the prospective client have given informed consent, confirmed in writing, or:\n\n(2) the lawyer who received the information took reasonable measures to avoid exposure to more disqualifying information than was reasonably necessary to determine whether to represent the prospective client; and\n\n(i) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee there from; and\n\n(ii) written notice is promptly given to the prospective client."
+          },
+          {
+            "number": "3-502.1",
+            "title": "Advisor",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "In representing a client, a lawyer shall exercise independent professional judgment and render candid advice. In rendering advice, a lawyer may refer not only to law but to other considerations such as moral, economic, social and political factors, that may be relevant to the client's situation."
+          },
+          {
+            "number": "3-502.2",
+            "title": "Evaluation for use by third persons",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer may provide an evaluation of a matter affecting a client for the use of someone other than the client if the lawyer reasonably believes that making the evaluation is compatible with other aspects of the lawyer's relationship with the client.\n\n(b) When the lawyer knows or reasonably should know that the evaluation is likely to affect the client's interests materially and adversely, the lawyer shall not provide the evaluation unless the client gives informed consent.\n\n(c) Except as disclosure is authorized in connection with a report of an evaluation, information relating to the evaluation is otherwise protected by Rule 1.6."
+          },
+          {
+            "number": "3-502.3",
+            "title": "Lawyer serving as third-party neutral",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer serves as a third-party neutral when the lawyer assists two or more persons who are not clients of the lawyer to reach a resolution of a dispute or other matter that has arisen between them. Service as a third-party neutral may include service as an arbitrator, a mediator or in such other capacity as will enable the lawyer to assist the parties to resolve the matter.\n\n(b) A lawyer serving as a third-party neutral shall inform unrepresented parties that the lawyer is not representing them. When the lawyer knows or reasonably should know that a party does not understand the lawyer's role in the matter, the lawyer shall explain the difference between the lawyer's role as a third-party neutral and a lawyer's role as one who represents a client."
+          },
+          {
+            "number": "3-503.1",
+            "title": "Meritorious claims and contentions",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer shall not bring or defend a proceeding, or assert or controvert an issue therein, unless there is a basis in law and fact for doing so that is not frivolous, which includes a good faith argument for an extension, modification or reversal of existing law. A lawyer for the defendant in a criminal proceeding, or the respondent in a proceeding that could result in incarceration, may nevertheless so defend the proceeding as to require that every element of the case be established."
+          },
+          {
+            "number": "3-503.2",
+            "title": "Expediting litigation",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "In the lawyer's representation of a client, a lawyer shall not file a suit, assert a position, conduct a defense, delay litigation or take other action on behalf of the client when the lawyer knows or when it is obvious that such action would serve merely to harass or maliciously injure another."
+          },
+          {
+            "number": "3-503.3",
+            "title": "Candor toward the tribunal",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not knowingly:\n\n(1) make a false statement of fact or law to a tribunal or fail to correct a false statement of material fact or law previously made to the tribunal by the lawyer;\n\n(2) fail to disclose to the tribunal legal authority in the controlling jurisdiction known to the lawyer to be directly adverse to the position of the client and not disclosed by opposing counsel; or\n\n(3) offer evidence that the lawyer knows to be false. If a lawyer, the lawyer's client, or a witness called by the lawyer, has offered material evidence and the lawyer comes to know of its falsity, the lawyer shall take reasonable remedial measures, including, if necessary, disclosure to the tribunal. A lawyer may refuse to offer evidence, other than the testimony of a defendant in a criminal matter, that the lawyer reasonably believes is false.\n\n(b) A lawyer who represents a client in an adjudicative proceeding and who knows that a person intends to engage, is engaging or has engaged in criminal or fraudulent conduct related to the proceeding shall take reasonable remedial measures, including, if necessary, disclosure to the tribunal.\n\n(c) The duties stated in paragraphs (a) and (b) continue to the conclusion of the proceeding, and apply even if compliance requires disclosure of information otherwise protected by Rule 1.6.\n\n(d) In an ex parte proceeding, a lawyer shall inform the tribunal of all material facts known to the lawyer that will enable the tribunal to make an informed decision, whether or not the facts are adverse."
+          },
+          {
+            "number": "3-503.4",
+            "title": "Fairness to opposing party and counsel",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer shall not:\n\n(a) unlawfully obstruct another party's access to evidence or unlawfully alter, destroy or conceal a document or other material having potential evidentiary value. A lawyer shall not counsel or assist another person to do any such act;\n\n(b) falsify evidence, counsel or assist a witness to testify falsely, or offer an inducement to a witness that is prohibited by law;\n\n(c) knowingly disobey an obligation under the rules of a tribunal except for an open refusal based on an assertion that no valid obligation exists;\n\n(d) in pretrial procedure, make a frivolous discovery request or fail to make reasonably diligent effort to comply with a legally proper discovery request by an opposing party;\n\n(e) in trial, allude to any matter that the lawyer does not reasonably believe is relevant or that will not be supported by admissible evidence, assert personal knowledge of facts in issue except when testifying as a witness, or state a personal opinion as to the justness of a cause, the credibility of a witness, the culpability of a civil litigant or the guilt or innocence of an accused; or\n\n(f) request a person other than a client to refrain from voluntarily giving relevant information to another party unless:\n\n(1) the person is a relative or an employee or other agent of a client; and\n\n(2) the lawyer reasonably believes that the person's interests will not be adversely affected by refraining from giving such information."
+          },
+          {
+            "number": "3-503.5",
+            "title": "Impartiality and decorum of the tribunal",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not:\n\n(1) seek to influence a judge, juror, prospective juror or other official by means prohibited by law;\n\n(2) communicate ex parte with such a person during the proceeding unless authorized to do so by law or court order;\n\n(3) communicate with a juror or prospective juror after discharge of the jury if:\n\n(i) the communication is prohibited by law or court order;\n\n(ii) the juror has made known to the lawyer a desire not to communicate; or\n\n(iii) the communication involves misrepresentation, coercion, duress or harassment; or\n\n(4) engage in conduct intended to disrupt a tribunal.\n\n(b) A lawyer shall reveal promptly to the court improper conduct by a venireperson or a juror, or by another toward a venireperson or a juror or a member of his or her family, of which the lawyer has knowledge."
+          },
+          {
+            "number": "3-503.6",
+            "title": "Trial publicity",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer who is participating or has participated in the investigation or litigation of a matter shall not make an extrajudicial statement that the lawyer knows or reasonably should know willbe disseminated by means of public communication and will have a substantial likelihood of materially prejudicing an adjudicative proceeding in the matter.\n\n(b) Notwithstanding paragraph (a), a lawyer may state:\n\n(1) the claim, offense or defense involved and, except when prohibited by law, the identity of the persons involved;\n\n(2) information contained in a public record;\n\n(3) that an investigation of a matter is in progress;\n\n(4) the scheduling or result of any step in litigation;\n\n(5) a request for assistance in obtaining evidence and information necessary thereto;\n\n(6) a warning of danger concerning the behavior of a person involved, when there is reason to believe that there exists the likelihood of substantial harm to an individual or to the public interest; and\n\n(7) in a criminal case, in addition to subparagraphs (1) through (6):\n\n(i) the identity, residence, occupation and family status of the accused;\n\n(ii) if the accused has not been apprehended, information necessary to aid in apprehension of that person;\n\n(iii) the fact, time and place of arrest; and\n\n(iv) the identity of investigating and arresting officers or agencies and the length of the investigation.\n\n(c) Notwithstanding paragraph (a), a lawyer may make a statement that a reasonable lawyer would believe is required to protect a client from the substantial undue prejudicial effect of recent publicity not initiated by the lawyer or the lawyer's client. A statement made pursuant to this paragraph shall be limited to such information as is necessary to mitigate the recent adverse publicity.\n\n(d) No lawyer associated in a firm or government agency with a lawyer subject to paragraph (a) shall make a statement prohibited by paragraph (a)."
+          },
+          {
+            "number": "3-503.7",
+            "title": "Lawyer as witness",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not act as advocate at a trial in which the lawyer is likely to be a necessary witness unless:\n\n(1) the testimony relates to an uncontested issue;\n\n(2) the testimony relates to the nature and value of legal services rendered in the case; or\n\n(3) disqualification of the lawyer would work substantial hardship on the client.\n\n(b) A lawyer may act as advocate in a trial in which another lawyer in the lawyer's firm is likely to be called as a witness unless precluded from doing so by Rule 1.7 or Rule 1.9."
+          },
+          {
+            "number": "3-503.8",
+            "title": "Special responsibilities of a prosecutor",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "The prosecutor in a criminal case shall:\n\n(a) refrain from prosecuting a charge that the prosecutor knows is not supported by probable cause;\n\n(b) make reasonable efforts to assure that the accused has been advised of the right to, and the procedure for obtaining, counsel and has been given reasonable opportunity to obtain counsel;\n\n(c) not seek to obtain from an unrepresented accused a waiver of important pretrial rights, such as the right to a preliminary hearing;\n\n(d) make timely disclosure to the defense of all evidence or information known to the prosecutor that tends to negate the guilt of the accused or mitigates the offense, and, in connection with sentencing, disclose to the defense and to the tribunal all unprivileged mitigating information known to the prosecutor, except when the prosecutor is relieved of this responsibility by a protective order of the tribunal;\n\n(e) not subpoena a lawyer in a grand jury or other criminal proceeding to present evidence about a past or present client unless the prosecutor reasonably believes:\n\n(1) the information sought is not protected from disclosure by any applicable privilege;\n\n(2) the evidence sought is essential to the successful completion of an ongoing investigation or prosecution; and\n\n(3) there is no other feasible alternative to obtain the information;\n\n(f) except for statements that are necessary to inform the public of the nature and extent of the prosecutor's action and that serve a legitimate law enforcement purpose, refrain from making extrajudicial comments that have a substantial likelihood of heightening public condemnation of the accused and exercise reasonable care to prevent investigators, law enforcement personnel, employees or other persons assisting or associated with the prosecutor in a criminal case from making an extrajudicial statement that the prosecutor would be prohibited from making under Rule 3.6 or this Rule."
+          },
+          {
+            "number": "3-503.9",
+            "title": "Advocate in nonadjudicative proceedings",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer representing a client before a legislative body or administrative agency in a nonadjudicative proceeding shall disclose that the appearance is in a representative capacity and shall conform to the provisions of Rules 3.3(a) through (c), 3.4(a) through (c), and 3.5."
+          },
+          {
+            "number": "3-504.1",
+            "title": "Truthfulness in statements to others",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "In the course of representing a client a lawyer shall not knowingly:\n\n(a) make a false statement of material fact or law to a third person; or\n\n(b) fail to disclose a material fact to a third person when disclosure is necessary to avoid assisting a criminal or fraudulent act by a client, unless disclosure is prohibited by Rule 1.6."
+          },
+          {
+            "number": "3-504.2",
+            "title": "Communication with person represented by counsel",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "In representing a client, a lawyer shall not communicate about the subject of the representation with a person the lawyer knows to be represented by another lawyer in the matter, unless the lawyer has the consent of the other lawyer or is authorized to do so by law or a court order."
+          },
+          {
+            "number": "3-504.3",
+            "title": "Dealing with unrepresented person",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "In dealing on behalf of a client with a person who is not represented by counsel, a lawyer shall not state or imply that the lawyer is disinterested. When the lawyer knows or reasonably should know that the unrepresented person misunderstands the lawyer's role in the matter, the lawyer shall make reasonable efforts to correct the misunderstanding. The lawyer shall not give legal advice to an unrepresented person, other than the advice to secure counsel, if the lawyer knows or reasonably should know that the interests of such a person are or have a reasonable possibility of being in conflict with the interests of the client."
+          },
+          {
+            "number": "3-504.4",
+            "title": "Respect for rights of third persons",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) In representing a client, a lawyer shall not use means that have no substantial purpose other than to embarrass, delay, or burden a third person, or use methods of obtaining evidence that violate the legal rights of such a person.\n\n(b) A lawyer who receives a document relating to the representation of the lawyer's client and knows or reasonably should know that the document was inadvertently sent shall promptly notify the sender."
+          },
+          {
+            "number": "3-505.1",
+            "title": "Responsibilities of a partner or supervisory lawyer",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A partner in a law firm, and a lawyer who individually or together with other lawyers possesses comparable managerial authority in a law firm, shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that all lawyers in the firm conform to the Rules of Professional Conduct.\n\n(b) A lawyer having direct supervisory authority over another lawyer shall make reasonable efforts to ensure that the other lawyer conforms to the Rules of Professional Conduct.\n\n(c) A lawyer shall be responsible for another lawyer's violation of the Rules of Professional Conduct if:\n\n(1) the lawyer orders or, with knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the other lawyer practices, or has direct supervisory authority over the other lawyer, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "3-505.2",
+            "title": "Responsibilities of a subordinate lawyer",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer is bound by the Rules of Professional Conduct notwithstanding that the lawyer acted at the direction of another person.\n\n(b) A subordinate lawyer does not violate the Rules of Professional Conduct if that lawyer acts in accordance with a supervisory lawyer's reasonable resolution of an arguable question of professional duty."
+          },
+          {
+            "number": "3-505.3",
+            "title": "Responsibilities regarding nonlawyer assistants",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "With respect to a nonlawyer employed or retained by or associated with a lawyer:\n\n(a) a partner, and a lawyer who individually or together with other lawyers possesses comparable managerial authority in a law firm shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that the person's conduct is compatible with the professional obligations of the lawyer;\n\n(b) a lawyer having direct supervisory authority over the nonlawyer shall make reasonable efforts to ensure that the person's conduct is compatible with the professional obligations of the lawyer; and\n\n(c) a lawyer shall be responsible for conduct of such a person that would be a violation of the Rules of Professional Conduct if engaged in by a lawyer if:\n\n(1) the lawyer orders or, with the knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the person is employed, or has direct supervisory authority over the person, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "3-505.4",
+            "title": "Professional independence of a lawyer",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer or law firm shall not share legal fees with a nonlawyer, except that:\n\n(1) an agreement by a lawyer with the lawyer's firm, partner or associate may provide for the payment of money, over a reasonable period of time after the lawyer's death, to the lawyer's estate or to one or more specified persons;\n\n(2) a lawyer who purchases the practice of a deceased, disabled or disappeared lawyer may, pursuant to the provisions of Rule 1.17, pay to the estate or other representative of that lawyer the agreed-upon purchase price;\n\n(3) a lawyer or law firm may include nonlawyer employees in a compensation or retirement plan, even though the plan is based in whole or in part on a profit-sharing arrangement; and\n\n(4) a lawyer may share court-awarded legal fees with a nonprofit organization that employed, retained or recommended employment of the lawyer in the matter.\n\n(b) A lawyer shall not form a partnership with a nonlawyer if any of the activities of the partnership consist of the practice of law.\n\n(c) A lawyer shall not permit a person who recommends, employs or pays the lawyer to render legal services for another to direct or regulate the lawyer's professional judgment in rendering such legal services.\n\n(d) A lawyer shall not practice with or in the form of a professional corporation or association authorized to practice law for a profit, if:\n\n(1) a nonlawyer owns any interest therein, except that a fiduciary representative of the estate of a lawyer may hold the stock or interest of the lawyer for a reasonable time during administration;\n\n(2) a nonlawyer is a corporate director or officer thereof or occupies the position of similar responsibility in any form of association other than a corporation; or\n\n(3) a nonlawyer has the right to direct or control the professional judgment of a lawyer."
+          },
+          {
+            "number": "3-505.5",
+            "title": "Unauthorized practice of law; multijurisdictional practice of law",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not practice law in a jurisdiction in violation of the regulation of the legal profession in that jurisdiction, or assist another in doing so.\n\n(b) A lawyer who is not admitted to practice in this jurisdiction shall not:\n\n(1) except as authorized by these Rules or other law, establish an office or other systematic and continuous presence in this jurisdiction for the practice of law; or\n\n(2) hold out to the public or otherwise represent that the lawyer is admitted to practice law in this jurisdiction.\n\n(c) A lawyer admitted in another United States jurisdiction, and not disbarred or suspended from practice in any jurisdiction, may provide legal services on a temporary basis in this jurisdiction that:\n\n(1) are undertaken in association with a lawyer who is admitted to practice in this jurisdiction and who actively participates in the matter;\n\n(2) are in or reasonably related to a pending or potential proceeding before a tribunal in this or another jurisdiction, if the lawyer, or a person the lawyer is assisting, is authorized by law or order to appear in such proceeding or reasonably expects to be so authorized;\n\n(3) are in or reasonably related to a pending or potential arbitration, mediation, or other alternative dispute resolution proceeding in this or another jurisdiction, if the services arise out of or are reasonably related to the lawyer's practice in a jurisdiction in which the lawyer is admitted to practice and are not services for which the forum requires pro hac vice admission; or\n\n(4) are not within paragraphs (c)(2) or (c)(3) and arise out of or are reasonably related to the lawyer's practice in a jurisdiction in which the lawyer is admitted to practice.\n\n(d) A lawyer admitted in another United States jurisdiction, and not disbarred or suspended from practice in any jurisdiction, may provide legal services in this jurisdiction that:\n\n(1) are provided to the lawyer's employer or its organizational affiliates and are not services for which the forum requires pro hac vice admission and the lawyer is registered under Neb. Ct. R. §§ 3-1201 to 3-1204, Registration of In-House Counsel.\n\n(2) are services that the lawyer is authorized to provide by federal law or other law of this jurisdiction."
+          },
+          {
+            "number": "3-505.6",
+            "title": "Restrictions on right to practice",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer shall not participate in offering or making:\n\n(a) a partnership, shareholders, operating, employment or other similar type of agreement that restricts the right of a lawyer to practice after termination of the relationship, except an agreement concerning benefits upon retirement; or\n\n(b) an agreement in which a restriction on the lawyer's right to practice is part of the settlement of a client controversy."
+          },
+          {
+            "number": "3-505.7",
+            "title": "Responsibilities regarding law-related services",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall be subject to the Rules of Professional Conduct with respect to the provision of law-related services, as defined in paragraph (b), if the law-related services are provided:\n\n(1) by the lawyer in circumstances that are not distinct from the lawyer's provision of legal services to clients; or\n\n(2) in other circumstances by an entity controlled by the lawyer individually or with others if the lawyer fails to take reasonable measures to assure that a person obtaining the law-related services knows that the services are not legal services and that the protections of the client-lawyer relationship do not exist.\n\n(b) The term \"law-related services\" denotes services that might reasonably be performed in conjunction with and in substance are related to the provision of legal services and that are not prohibited as unauthorized practice of law when provided by a nonlawyer."
+          },
+          {
+            "number": "3-506.1",
+            "title": "Voluntary pro bono service",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer should aspire to render pro bono legal services. In fulfilling this responsibility, the lawyer should:\n\n(a) provide a substantial majority of the legal services without fee or expectation of fee to:\n\n(1) persons of limited means or\n\n(2) charitable, religious, civic, community, governmental and educational organizations in matters that are designed primarily to address the needs of persons of limited means; and\n\n(b) provide any additional services through:\n\n(1) delivery of legal services at no fee or substantially reduced fee to individuals, groups or organizations seeking to secure or protect civil rights, civil liberties or public rights, or charitable, religious, civic, community, governmental and educational organizations in matters in furtherance of their organizational purposes, where the payment of standard legal fees would significantly deplete the organization's economic resources or would be otherwise inappropriate;\n\n(2) delivery of legal services at a substantially reduced fee to persons of limited means; or\n\n(3) participation in activities for improving the law, the legal system or the legal profession. In addition, a lawyer should voluntarily contribute financial support to organizations that provide legal services to persons of limited means."
+          },
+          {
+            "number": "3-506.2",
+            "title": "Accepting appointments",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer shall not seek to avoid appointment by a tribunal to represent a person except for good cause, such as:\n\n(a) representing the client is likely to result in violation of the Rules of Professional Conduct or other law;\n\n(b) representing the client is likely to result in an unreasonable financial burden on the lawyer; or\n\n(c) the client or the cause is so repugnant to the lawyer as to be likely to impair the client-lawyer relationship or the lawyer's ability to represent the client."
+          },
+          {
+            "number": "3-506.3",
+            "title": "Membership in legal services organization",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer may serve as a director, officer or member of a legal services organization, apart from the law firm in which the lawyer practices, notwithstanding that the organization serves persons having interests adverse to a client of the lawyer. The lawyer shall not knowingly participate in a decision or action of the organization:\n\n(a) if participating in the decision or action would be incompatible with the lawyer's obligations to a client under Rule 1.7; or\n\n(b) where the decision or action could have a material adverse effect on the representation of a client of the organization whose interests are adverse to a client of the lawyer."
+          },
+          {
+            "number": "3-506.4",
+            "title": "Law reform activities affecting client interests",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer may serve as a director, officer or member of an organization involved in reform of the law or its administration notwithstanding that the reform may affect the interests of a client of the lawyer. When the lawyer knows that the interests of a client may be materially benefited by a decision in which the lawyer participates, the lawyer shall disclose that fact but need not identify the client."
+          },
+          {
+            "number": "3-506.5",
+            "title": "Nonprofit and court-annexed limited legal services programs",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer who, under the auspices of a program sponsored by a nonprofit organization or court, provides short-term limited legal services to a client without expectation by either the lawyer or the client that the lawyer will provide continuing representation in the matter:\n\n(1) is subject to Rules 1.7 and 1.9(a) only if the lawyer knows that the representation of the client involves a conflict of interest; and\n\n(2) is subject to Rule 1.10 only if the lawyer knows that another lawyer associated with the lawyer in a law firm is disqualified by Rule 1.7 or 1.9(a) with respect to the matter.\n\n(b) Except as provided in paragraph (a)(2), Rule 1.10 is inapplicable to a representation governed by this Rule."
+          },
+          {
+            "number": "3-507.1",
+            "title": "Communications concerning a lawyer's services",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "A lawyer shall not make a false or misleading communication about the lawyer or the lawyer's services. A communication is false or misleading if it contains a material misrepresentation of fact or law, or omits a fact necessary to make the statement considered as a whole not materially misleading."
+          },
+          {
+            "number": "3-507.2",
+            "title": "Advertising",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) Subject to the requirements of Rules 7.1 and 7.3, a lawyer may advertise services through written, recorded or electronic communication, including public media.\n\n(b) A lawyer shall not give anything of value to a person for recommending the lawyer's services except that a lawyer may\n\n(1) pay the reasonable costs of advertisements or communications permitted by this Rule;\n\n(2) pay the usual charges of a legal service plan or a not-for-profit or qualified lawyer referral service. A qualified lawyer referral service is a lawyer referral service that has been approved by an appropriate regulatory authority;\n\n(3) pay for a law practice in accordance with Rule 1.17; and\n\n(4) refer clients to another lawyer or a nonlawyer professional pursuant to an agreement not otherwise prohibited under these Rules that provides for the other person to refer clients or customers to the lawyer, if\n\n(i) the reciprocal referral agreement is not exclusive, and\n\n(ii) the client is informed of the existence and nature of the agreement.\n\n(c) Any communication made pursuant to this rule shall include the name and office address of at least one lawyer or law firm responsible for its content."
+          },
+          {
+            "number": "3-507.3",
+            "title": "Direct contact with prospective clients",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not by in-person, live telephone or real-time electronic contact solicit professional employment from a prospective client when a significant motive for the lawyer's doing so is the lawyer's pecuniary gain, unless the person contacted:\n\n(1) is a lawyer; or\n\n(2) has a family, close personal or prior professional relationship with the lawyer.\n\n(b) A lawyer shall not solicit professional employment from a prospective client by written, recorded or electronic communication or by in-person, telephone or real-time electronic contact even when not otherwise prohibited by paragraph (a), if:\n\n(1) the prospective client has made known to the lawyer a desire not to be solicited by the lawyer; or\n\n(2) the solicitation involves coercion, duress or harassment.\n\n(c) Every written, recorded or electronic communication from a lawyer soliciting professional employment from a prospective client shall include the words \"This is an advertisement\" on the outside envelope, if any, and at the beginning and ending of any recorded or electronic communication, and in the subject line of an email, unless the recipient of the communication is a person specified in paragraphs (a)(1) or (a)(2). \"This is an advertisement\" shall appear in type size at least as large as the print of the address and shall be located in a conspicuous place on the envelope or postcard.\n\n(d) Notwithstanding the prohibitions in paragraph (a), a lawyer may participate with a prepaid or group legal service plan operated by an organization not owned or directed by the lawyer that uses in-person or telephone contact to solicit memberships or subscriptions for the plan from persons who are not known to need legal services in a particular matter covered by the plan."
+          },
+          {
+            "number": "3-507.4",
+            "title": "Communication of fields of practice",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer may communicate the fact that the lawyer does or does not practice in particular fields of law.\n\n(b) A lawyer admitted to engage in patent practice before the United States Patent and Trademark Office may use the designation \"Patent Attorney\" or a substantially similar designation.\n\n(c) A lawyer engaged in Admiralty practice may use the designation \"Admiralty,\" \"Proctor in Admiralty\" or a substantially similar designation.\n\n(d) A lawyer shall not state or imply that a lawyer is certified as a specialist in a particular field of law, unless:\n\n(1) the lawyer has been certified as a specialist by an organization that has been approved by an appropriate state authority or that has been accredited by the American Bar Association; and\n\n(2) the name of the certifying organization is clearly identified in the communication."
+          },
+          {
+            "number": "3-507.5",
+            "title": "[Reserved.]",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": ""
+          },
+          {
+            "number": "3-508.1",
+            "title": "Bar admission and disciplinary matters",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "An applicant for admission to the bar, or a lawyer in connection with a bar admission application or in connection with a disciplinary matter, shall not:\n\n(a) knowingly make a false statement of material fact; or\n\n(b) fail to disclose a fact necessary to correct a misapprehension known by the person to have arisen in the matter, or knowingly fail to respond to a lawful demand for information from an admissions or disciplinary authority, except that this rule does not require disclosure of information otherwise protected by Rule 1.6."
+          },
+          {
+            "number": "3-508.2",
+            "title": "Judicial and legal officials",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer shall not make a statement that the lawyer knows to be false or with reckless disregard as to its truth or falsity concerning the qualifications or integrity of a judge, adjudicatory officer or public legal officer, or of a candidate for election or appointment to judicial or legal office.\n\n(b) A lawyer who is a candidate for judicial office shall comply with the applicable provisions of the Nebraska Revised Code of Judicial Conduct."
+          },
+          {
+            "number": "3-508.3",
+            "title": "Reporting professional misconduct",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) A lawyer who knows that another lawyer has committed a violation of the Rules of Professional Conduct that raises a substantial question as to that lawyer's honesty, trustworthiness or fitness as a lawyer in other respects, shall inform the appropriate professional authority.\n\n(b) A lawyer who knows that a judge has committed a violation of applicable rules of judicial conduct that raises a substantial question as to the judge's fitness for office shall inform the appropriate authority.\n\n(c) This Rule does not require disclosure of information otherwise protected by Rule 1.6 or information gained by a lawyer or judge while participating in an approved lawyers assistance program."
+          },
+          {
+            "number": "3-508.4",
+            "title": "Misconduct",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "It is professional misconduct for a lawyer to:\n\n(a) violate or attempt to violate the Rules of Professional Conduct knowingly assist or induce another to do so or do so through the acts of another;\n\n(b) commit a criminal act that reflects adversely on the lawyer's honesty, trustworthiness or fitness as a lawyer in other respects;\n\n(c) engage in conduct involving dishonesty, fraud, deceit or misrepresentation;\n\n(d) engage in conduct that is prejudicial to the administration of justice. Once a lawyer is employed in a professional capacity, the lawyer shall not, in the course of such employment, engage in adverse discriminatory treatment of litigants, witnesses, lawyers, judges, judicial officers or court personnel on the basis of the person's race, national origin, gender, religion, disability, age, sexual orientation or socio-economic status. This subsection does not preclude legitimate advocacy when these factors are issues in a proceeding.\n\n(e) state or imply an ability to influence improperly a government agency or official or to achieve results by means that violate the Rules of Professional Conduct or other law;\n\n(f) knowingly assist a judge or judicial officer in conduct that is a violation of applicable rules of judicial conduct or other law or\n\n(g) willfully refuse, as determined by a court of competent jurisdiction, to timely pay a support order, as such order is defined by Nebraska law."
+          },
+          {
+            "number": "3-508.5",
+            "title": "Disciplinary authority; choice of law",
+            "url": "https://nebraskajudicial.gov/book/export/html/8800",
+            "text": "(a) Disciplinary Authority. A lawyer admitted to practice in this jurisdiction is subject to the disciplinary authority of this jurisdiction, regardless of where the lawyer's conduct occurs. A lawyer not admitted in this jurisdiction is also subject to the disciplinary authority of this jurisdiction if the lawyer provides or offers to provide any legal services in this jurisdiction. A lawyer may be subject to the disciplinary authority of both this jurisdiction and another jurisdiction for the same conduct.\n\n(b) Choice of Law. In any exercise of the disciplinary authority of this jurisdiction, the Rules of Professional Conduct to be applied shall be as follows:\n\n(1) for conduct in connection with a matter pending before a tribunal, the rules of the jurisdiction in which the tribunal sits, unless the rules of the tribunal provide otherwise; and\n\n(2) for any other conduct, the rules of the jurisdiction in which the lawyer's conduct occurred, or, if the predominant effect of the conduct is in a different jurisdiction, the rules of that jurisdiction shall be applied to the conduct. A lawyer shall not be subject to discipline if the lawyer's conduct conforms to the rules of a jurisdiction in which the lawyer reasonably believes the predominant effect of the lawyer's conduct will occur."
+          }
+        ],
+        "resources": [
+          {
+            "title": "Nebraska Rules of Professional Conduct",
+            "description": "Local rule text and amendment markers.",
+            "href": "content/references/us/ne.md"
+          },
+          {
+            "title": "Sources and coverage",
+            "description": "Editions, checks and omissions.",
+            "href": "content/references/us/SOURCES.md"
+          }
+        ]
+      },
+      {
+        "id": "maine",
+        "code": "me",
+        "title": "Maine Rules of Professional Conduct",
+        "tabLabel": "Maine",
+        "citation": "M.R. Prof. Conduct",
+        "publisher": "Maine Judicial Branch",
+        "officialUrl": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+        "snapshot": "Amendments through September 28, 2023",
+        "note": "Check later court orders. Rule 1.17A replaces 1.17. The advertising goals in 7.2-A are aspirational. Separate notes and opinions are excluded.",
+        "rules": [
+          {
+            "number": "1.0",
+            "title": "Definitions And Terminology",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "As used in these Rules, the following terms shall have the following meanings:\n\n(a) “Belief” or “believes” means the person involved actually supposed the fact in question to be true. A person’s belief may be inferred from circumstances.\n\n(b) “Confirmed in writing,” referring to the informed consent of a person means informed consent given in writing by the person or a writing a lawyer promptly transmits to the person confirming an oral informed consent. See paragraph (e) for the definition of “informed consent.” If it is not feasible to obtain or transmit the writing at the time the person gives informed consent, then the lawyer must obtain or transmit it within a reasonable time thereafter.\n\n(c) “Firm” or “law firm” means a lawyer or lawyers in a law partnership, professional corporation, sole proprietorship or other association authorized to practice law; lawyers employed by the government to represent the government or a governmental entity; or lawyers in a legal services organization or the legal department of a corporation or other organization.\n\n(d) “Fraud” or “fraudulent” means conduct fraudulent under the substantive or procedural law of the applicable jurisdiction and for the purpose to deceive.\n\n(e) “Informed consent” means a person’s agreement to a proposed course of conduct after the lawyer has communicated adequate information and explanation about the material risks of and reasonably available alternatives to the proposed course of conduct. Whether a client has given informed consent to representation shall be determined in light of the mental capacity of the client to give consent, the explanation of the advantages and risks involved provided by the lawyer seeking consent, the circumstances under which the explanation was provided and the consent obtained, the experience of the client in legal matters generally, and any other circumstances bearing on whether the client has made a reasoned and deliberate choice.\n\n(f) “Knowingly,” “known,” or “knows” means actual knowledge of the fact in question. A person’s knowledge may be inferred from circumstances.\n\n(g) “Partner” means a member of a partnership, a shareholder in a law firm organized as a professional corporation, or a member of an association authorized to practice law.\n\n(h) “Reasonable” or “reasonably” when referring to a lawyer’s conduct means the conduct of a reasonably prudent and competent lawyer.\n\n(i) “Reasonable belief” or “reasonably believes” when referring to a lawyer means the lawyer believes the matter in question and the circumstances are such that the belief is reasonable.\n\n(j) “Reasonably should know” when referring to a lawyer means a lawyer of reasonable prudence and competence would ascertain the matter in question.\n\n(k) “Screened” means the isolation of a lawyer from any participation in a matter through the timely imposition of procedures within a firm reasonably adequate under the circumstances to protect information the isolated lawyer is obligated to protect under these Rules or other law.\n\n(l) “Substantial” when referring to degree or extent means a material matter of clear and weighty importance.\n\n(m) “Tribunal” means a court, an arbitrator in a binding arbitration proceeding or a legislative body, administrative agency or other body acting in an adjudicative capacity. A legislative body, administrative agency or other body acts in an adjudicative capacity when a neutral official, after the presentation of evidence or legal argument by a party or parties, will render a binding legal judgment directly affecting a party’s interests in a particular matter.\n\n(n) “Writing” or “written” means a tangible or electronic record of a communication or representation, including, but not limited to, handwriting, typewriting, printing, Photostatting, photography, audio or video recording and e-mail. A “signed” writing includes an electronic sound, symbol or process attached to or logically associated with a writing and executed or adopted by a person with the intent to sign the writing.\n\n(o) “Advance,” “advance payment of fees,” or “retainer” means a payment by a client in anticipation of the future rendition of services that is not earned until such services are rendered and that is to be credited toward the fees earned when such future services are rendered.\n\n(p) “Nonrefundable fee” means a fee paid to an attorney and earned by the attorney before professional services are rendered. Such a nonrefundable fee may be in exchange for retaining the attorney’s availability alone or may be in exchange also for the right to receive specified services in the future for no additional fee, or for a stated fee."
+          },
+          {
+            "number": "1.1",
+            "title": "Competence",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall provide competent representation to a client. Competent representation requires the legal knowledge, skill, thoroughness and preparation reasonably necessary for the representation."
+          },
+          {
+            "number": "1.2",
+            "title": "Scope Of Representation And Allocation Of Authority Between Client And Lawyer",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) Subject to paragraphs (c) and (d), a lawyer shall abide by a client’s decisions concerning the objectives of representation and, as required by Rule 1.4, shall consult with the client as to the means by which they are to be pursued. A lawyer may take such action on behalf of the client as is impliedly authorized to carry out the representation. Subject to the Rules with respect to Declining or Terminating Representation (Rule 1.16), a lawyer shall abide by a client’s decision whether to settle a matter. In a criminal case, the lawyer shall abide by the client’s decision, after consultation with the lawyer, as to a plea to be entered, whether to waive jury trial and whether the client will testify.\n\n(b) A lawyer’s representation of a client, including representation by appointment, does not constitute an endorsement of the client’s political, economic, social or moral views or activities.\n\n(c) A lawyer may limit the scope of representation if the limitation is reasonable under the circumstances and the client provides informed consent after consultation. If, after consultation, the client consents, an attorney may enter a limited appearance on behalf of an otherwise unrepresented party involved in a court proceeding. A lawyer who signs a complaint, counterclaim, cross-claim or any amendment thereto that is filed with the court, may not thereafter limit representation as provided in this rule, without leave of court.\n\n(d) A lawyer, who under the auspices of a non-profit organization or a court-annexed program provides limited representation to a client without expectation of either the lawyer or the client that the lawyer will provide continuing representation in the matter, is subject to the requirements of Rules 1.7, 1.9, 1.10 and 1.11 only if the lawyer is aware that the representation of the client involves a conflict-of-interest.\n\n(e) A lawyer shall not counsel a client to engage, or assist a client, in conduct that the lawyer knows is criminal or fraudulent, but a lawyer may discuss the legal consequences of any proposed course of conduct with a client and may counsel or assist a client to make a good faith effort to determine the validity, scope, meaning or application of the law."
+          },
+          {
+            "number": "1.3",
+            "title": "Diligence",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall act with reasonable diligence and promptness in representing a client."
+          },
+          {
+            "number": "1.4",
+            "title": "Communication",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall:\n\n(1) promptly inform the client of any decision or circumstance with respect to which the client’s informed consent, as defined in Rule 1.0(e), is required by these Rules;\n\n(2) reasonably consult with the client about the means by which the client’s objectives are to be accomplished;\n\n(3) keep the client reasonably informed about the status of the matter;\n\n(4) promptly comply with reasonable requests for information; and\n\n(5) consult with the client about any relevant limitations set forth in the Maine Rules of Professional Conduct, or other law with respect to lawyers’ conduct, when the lawyer knows that the client expects assistance not permitted by the Maine Rules of Professional Conduct or other law.\n\n(b) A lawyer shall explain a matter to the extent reasonably necessary to permit the client to make informed decisions regarding the representation."
+          },
+          {
+            "number": "1.5",
+            "title": "Fees",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not make an agreement for, charge, or collect an unreasonable fee or an unreasonable amount for expenses. A fee or charge for expenses is unreasonable when, after a review of the facts, a lawyer of ordinary prudence would be left with a definite and firm conviction that the fee or expense is in excess of a reasonable fee or expense. The factors to be considered in determining the reasonableness of a fee include the following:\n\n(1) the time and labor required, the novelty and difficulty of the questions involved, and the skill requisite to perform the legal service properly;\n\n(2) the likelihood that the acceptance of the particular employment will preclude other employment by the lawyer;\n\n(3) the range of fees customarily charged in the locality for similar legal services;\n\n(4) the responsibility assumed, the amount involved and the results obtained;\n\n(5) the time limitations imposed by the client or by the circumstances;\n\n(6) the nature and length of the professional relationship with the client;\n\n(7) the experience, reputation, and ability of the lawyer or lawyers performing the services;\n\n(8) whether the fee is fixed or contingent;\n\n(9) whether the client has given informed consent as to the fee arrangement;\n\n(10) whether the fee agreement is in writing; and\n\n(11) any other risks allocated by the fee agreement or potential benefits of the fee agreement, judged as of the time the fee agreement was made.\n\n(b) The scope of the representation and the basis or rate of the fee and expenses for which the client will be responsible shall be communicated to the client, preferably in writing, before or within a reasonable time after commencing the representation, except when the lawyer will charge a regularly represented client on the same basis or rate. Any changes in the basis or rate of the fee or expenses shall also be communicated to the client.\n\n(c) A fee may be contingent on the outcome of the matter for which the service is rendered, except in a matter in which a contingent fee is prohibited by paragraph (d) or other law. A contingent fee agreement shall be in a writing signed by the client and shall state the method by which the fee is to be determined, including the percentage or percentages that shall accrue to the lawyer in the event of settlement, trial or appeal; litigation and other expenses to be deducted from the recovery; and whether such expenses are to be deducted before or after the contingent fee is calculated. The agreement must clearly notify the client of any expenses for which the client will be liable whether or not the client is the prevailing party. Upon conclusion of a contingent fee matter, the lawyer shall provide the client with a written statement stating the outcome of the matter and, if there is a recovery, showing the remittance to the client and the method of its determination. A general form of Contingent Fee Agreement is attached to the comments to this rule.\n\n(d) A lawyer shall not enter into an arrangement for, charge, or collect:\n\n(1) a contingent fee in any initial action for divorce, annulment, judicial separation, paternity or parentage, parental rights and responsibilities, emancipation, grandparent visitation, guardianship, or child support, or in any post-judgment proceeding to modify, alter, or amend an order arising from these actions; or\n\n(2) a contingent fee for representing a defendant in a criminal case; or\n\n(3) any fee to administer an estate in probate, the amount of which is based on a percentage of the value of the estate.\n\n(e) A lawyer shall not divide a fee for legal services with another lawyer who is not a partner in or associate of the lawyer’s law firm or office unless:\n\n(1) after full disclosure, the client consents to the employment of the other lawyer and to the terms for the division of the fees, confirmed in writing; and\n\n(2) the total fee of the lawyers does not exceed reasonable compensation for all legal services they rendered to the client.\n\n(f) A lawyer may accept payment by credit card for legal services previously rendered, or for an advance payment of fees or nonrefundable fee otherwise permitted by these rules.\n\n(g) A lawyer practicing in this State shall submit, upon the request of the client, the resolution of any fee dispute in accordance with the Supreme Judicial Court’s rules governing fee arbitration.\n\n(h) A lawyer may enter into an agreement for a client to pay a nonrefundable fee that is earned before any legal services are rendered. The amount of such an earned fee must be reasonable, like any fee, in light of all relevant circumstances. A lawyer cannot accept a nonrefundable fee, or characterize a fee as nonrefundable, unless the lawyer complies with the following conditions:\n\n(1) The lawyer confirms to the client in writing before or within a reasonable time after commencing representation (a) that the funds will not be refundable and (b) the scope of availability and/or services the client is entitled to receive in exchange for the nonrefundable fee;\n\n(2) A lawyer shall not solicit or make any agreement with a client that prospectively waives the client’s right to challenge the reasonableness of a nonrefundable fee, except that a lawyer can enter into an agreement with a client that resolves an existing dispute over the reasonableness of a nonrefundable fee, if the client is separately represented or if the lawyer advises the client in writing of the desirability of seeking independent counsel and the client is given a reasonable opportunity to seek such independent counsel.\n\n(3) Where it accurately reflects the terms of the parties’ agreement, and where such an arrangement is reasonable under all of the relevant circumstances and otherwise complies with this Rule, a fee agreement may describe a fee as “nonrefundable,” “earned on receipt,” a “guaranteed minimum,” or other similar description indicating that the funds will be deemed earned regardless whether the client terminates the representation.\n\n(i) A nonrefundable fee that complies with the requirements of\n\n(h)(1)-(2) above constitutes property of the lawyer that should not be commingled with client funds in the lawyer’s trust account. Any funds received in advance of rendering services that do not meet the requirements of (h)(1)-(3) constitute an advance that must be deposited in the lawyer’s trust account in accordance with Rule 1.15(b)(1) until such funds are earned by rendering services.\n\n(j) For definitions of “advance,” “retainer,” and “nonrefundable fee” as used in this Rule, see the definitions in Rule 1.0."
+          },
+          {
+            "number": "1.6",
+            "title": "Confidentiality Of Information",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not reveal a confidence or secret of a client unless,\n\n(i) the client gives informed consent; (ii) the lawyer reasonably believes that disclosure is authorized in order to carry out the representation; or (iii) the disclosure is permitted by paragraph (b).\n\n(b) A lawyer may reveal a confidence or secret of a client to the extent the lawyer reasonably believes necessary:\n\n(1) to prevent reasonably certain substantial bodily harm or death;\n\n(2) to prevent the client from committing a crime or fraud that is reasonably certain to result in substantial injury to the financial interests or property of another and in furtherance of which the client has used or is using the lawyer’s services;\n\n(3) to prevent, mitigate or rectify substantial injury to the financial interests or property of another that is reasonably certain to result or has resulted from the client’s commission of a crime or fraud in furtherance of which the client has used the lawyer’s services;\n\n(4) to secure legal advice about the lawyer’s professional obligations;\n\n(5) to establish a claim or defense on behalf of the lawyer in a controversy between the lawyer and the client, to establish a defense to a criminal charge or civil claim against the lawyer based upon conduct in which the client was involved, or to respond to allegations in any proceeding concerning the lawyer’s representation of the client;\n\n(6) in connection with the sale of a law practice under Rule 1.17A or to detect and resolve conflicts of interest arising from the lawyer’s change of employment or from changes in the composition or ownership of a firm. In those circumstances, a lawyer may disclose with respect to each affected client the client’s identity, the identities of any adverse parties, the nature and extent of the legal services involved, and fee and payment information, but only if the information revealed would not compromise the attorney-client privilege or otherwise prejudice any of the clients. The lawyer or lawyers receiving the information shall have the same responsibilities as the disclosing lawyer to preserve the information regardless of the outcome of the contemplated transaction; or\n\n(7) to comply with other law or a court order.\n\n(c) Before revealing information under paragraph (b) (1), (2), or (3), the lawyer must, if feasible, make a good-faith effort to counsel the client to prevent the harm and advise the client of the lawyer’s ability to reveal information and the consequences thereof. Before revealing information under paragraph (b)(5) or (6), in controversies in which the client is not a complainant or a party, the lawyer must, if feasible, make a good faith effort to provide the client with reasonable notice of the intended disclosure.\n\n(d) As used in Rule 1.6, “confidence” refers to information protected by the attorney-client privilege under applicable law, and “secret” refers to other information relating to the representation if there is a reasonable prospect that revealing the information will adversely affect a material interest of the client or if the client has instructed the lawyer not to reveal such information."
+          },
+          {
+            "number": "1.7",
+            "title": "Conflict-Of-Interest: Current Clients",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) Except as provided in paragraph (b), a lawyer shall not represent a client if the representation involves a concurrent conflict-of-interest. A concurrent conflict-of-interest exists if:\n\n(1) the representation of one client would be directly adverse to another client, even if representation would not occur in the same matter or in substantially related matters; or\n\n(2) there is a significant risk that the representation of one or more clients would be materially limited by the lawyer’s responsibilities to another client, a former client or a third person or by a personal interest of the lawyer.\n\n(b) Notwithstanding the existence of a concurrent conflict-of-interest under paragraph (a), a lawyer may represent a client if:\n\n(1) the lawyer reasonably believes that the lawyer would be able to provide competent and diligent representation to each affected client; and\n\n(2) each affected client gives informed consent, confirmed in writing.\n\n(c) Under no circumstances may a lawyer represent a client if:\n\n(1) the representation is prohibited by law;\n\n(2) the representation involves the assertion of a claim by one client against another client represented by the lawyer in the same litigation or other proceeding before a tribunal."
+          },
+          {
+            "number": "1.8",
+            "title": "Conflict-Of-Interest: Current Clients: Specific Rules",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not enter into a business transaction with a client or knowingly acquire an ownership, possessory, security or other pecuniary interest adverse to a client unless:\n\n(1) the transaction and terms on which the lawyer acquires the interest are fair and reasonable to the client and are fully disclosed and transmitted in writing in a manner that can be reasonably understood by the client;\n\n(2) the client is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel on the transaction; and\n\n(3) the client gives informed consent, in a writing signed by the client, to the essential terms of the transaction and the lawyer’s role in the transaction, including whether the lawyer is representing the client in the transaction.\n\n(b) A lawyer shall not use confidences or secrets of a client to the disadvantage of the client unless the client gives informed consent, except as permitted or required by these Rules.\n\n(c) A lawyer shall not solicit any substantial gift from a client, including a testamentary gift, or prepare on behalf of a client an instrument giving the lawyer or a person related to the lawyer any substantial gift unless the lawyer or other recipient of the gift is related to the client. For purposes of this paragraph, related persons include a spouse, child, grandchild, parent, grandparent or other relative or individual with whom the lawyer or the client maintains a close, familial relationship.\n\n(d) Prior to the conclusion of representation of a client, a lawyer shall not make or negotiate an agreement giving the lawyer literary or media rights to a portrayal or account based in substantial part on confidences or secrets of the client.\n\n(e) A lawyer shall not provide financial assistance to a client in connection with pending or contemplated litigation, except that:\n\n(1) a lawyer may advance court costs and expenses of litigation, the repayment of which may be contingent on the outcome of the matter; and\n\n(2) a lawyer representing an indigent client may pay court costs and expenses of litigation on behalf of the client.\n\n(f) A lawyer shall not accept compensation for representing a client from one other than the client unless:\n\n(1) the client gives informed consent;\n\n(2) there is no interference with the lawyer’s independence of professional judgment or with the client-lawyer relationship; and\n\n(3) the confidences and secrets of a client are protected as required by Rule 1.6.\n\n(g) A lawyer who represents two or more clients shall not participate in making an aggregate settlement of the claims of or against the clients, or in a criminal case an aggregated agreement as to guilty or nolo contendere pleas, unless each client gives informed consent, in a writing signed by the client. The lawyer’s disclosure shall include the existence and nature of all the claims or pleas involved and of the participation of each person in the settlement.\n\n(h) A lawyer shall not:\n\n(1) make an agreement prospectively limiting the lawyer’s liability to a client for malpractice; or\n\n(2) settle a claim or potential claim for such liability with an unrepresented client or former client unless that person is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel in connection therewith.\n\n(i) A lawyer shall not acquire a proprietary interest in the cause of action or subject matter of litigation the lawyer is conducting for a client, except that the lawyer may:\n\n(1) acquire a lien authorized by law against the proceeds of such action or litigation to secure the lawyer’s fee or expenses; and\n\n(2) contract with a client for a reasonable contingent fee in a civil case, subject to the limitations in Rule 1.5(c) and (d).\n\n(j) A lawyer shall not have sexual relations with a client unless a consensual sexual relationship existed between them when the client-lawyer relationship commenced.\n\n(k) While lawyers are associated in a firm, a prohibition in the foregoing paragraphs (a) through (i) that applies to any one of them shall apply to all of them.\n\n(l) A lawyer related to another lawyer (as parent, child, sibling, domestic associate or spouse), ordinarily may not represent a client in a matter where the related lawyer is representing another party who is or shall be adverse to the lawyer’s client, unless each client gives informed consent, confirmed in writing."
+          },
+          {
+            "number": "1.9",
+            "title": "Duties To Former Clients",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer who has formerly represented a client in a matter shall not thereafter represent another person in the same or a substantially related matter in which that person’s interests are materially adverse to the interests of the former client unless the former client gives informed consent, confirmed in writing.\n\n(b) A lawyer shall not knowingly represent a person in the same or a substantially related matter in which a firm with which the lawyer formerly was associated had previously represented a client\n\n(1) whose interests are materially adverse to that person; and\n\n(2) about whom the lawyer had acquired information protected by Rules 1.6 and 1.9(c) that is material to the matter unless the former client gives informed consent, confirmed in writing.\n\n(c) A lawyer who has formerly represented a client in a matter or whose present or former firm has formerly represented a client in a matter shall not thereafter:\n\n(1) use confidences or secrets of a former client to the disadvantage of the former client except as these Rules would permit or require with respect to a client, or when the information has become generally known; or\n\n(2) reveal confidences or secrets of a former client except as these Rules would permit or require with respect to a client.\n\n(d) Matters are “substantially related” for purposes of this Rule if they involve the same transaction or legal dispute or if there otherwise is a substantial risk that confidential factual information as would normally have been obtained in the prior representation would materially advance the client’s position in the subsequent matter."
+          },
+          {
+            "number": "1.10",
+            "title": "Imputation Of Conflicts-Of-Interest: General Rule",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) While lawyers are associated in a firm, none of them shall knowingly represent a client when any one of them practicing alone would be prohibited from doing so by Rules 1.7 or 1.9, unless\n\n(1) the prohibition is based on a personal interest of the prohibited lawyer and does not present a significant risk of materially limiting the representation of the client by the remaining lawyers in the firm; or\n\n(2) the prohibition is based on Rule 1.9(a) or (b) and arises out the disqualified lawyer’s association with a prior firm, and\n\n(i) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom;\n\n(ii) written notice is promptly given to any affected former client to enable the former client to ascertain compliance with the provisions of this Rule, which shall include a description of the screening procedures employed; a statement of the firm’s and of the screened lawyer’s compliance with these Rules; a statement that review may be available before a tribunal; and an agreement by the firm to respond promptly to any written inquiries or objections by the former client about the screening procedures; and\n\n(iii) certifications of compliance with these Rules and with the screening procedures are provided to the former client by the screened lawyer and by a partner of the firm, at reasonable intervals upon the former client’s written request and upon termination of the screening procedures.\n\n(b) When a lawyer has terminated an association with a firm, the firm is not prohibited from thereafter representing a person with interests materially adverse to those of a client represented by the formerly associated lawyer and not currently represented by the firm, unless:\n\n(1) the matter is the same or substantially related to that in which the formerly associated lawyer represented the client; and\n\n(2) any lawyer remaining in the firm has information protected by Rules 1.6 and 1.9(c) that is material to the matter.\n\n(c) A disqualification prescribed by this rule may be waived by the affected client under the conditions stated in Rule 1.7.\n\n(d) For purposes of Rule 1.10 only, “firm” does not include government agencies. The disqualification of lawyers associated in a firm with former or current government lawyers is governed by Rule 1.11.\n\n(e) If a lawyer or law student affiliated both with a law school legal clinic and with one or more lawyers outside the clinic is required to decline representation of any client solely by virtue of this Rule 1.10, this rule imposes no disqualification on any other lawyer or law student who would otherwise be disqualified solely by reason of an affiliation with that individual, provided that the originally disqualified individual is screened from all participation in the matter at and outside the clinic."
+          },
+          {
+            "number": "1.11",
+            "title": "Special Conflicts-Of-Interest Of Former And Current Government Officers And Employees",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) Except as law may otherwise expressly permit, a lawyer who has formerly served as a public officer or employee of the government:\n\n(1) is subject to Rule 1.9(c); and\n\n(2) shall not otherwise represent a client in connection with a matter in which the lawyer participated personally and substantially as a public officer or employee, unless the appropriate governmental officer or agency gives its informed consent, confirmed in writing, to the representation.\n\n(b) When a lawyer is disqualified from representation under paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter unless:\n\n(1) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) the appropriate governmental officer or agency gives its informed consent, confirmed in writing, to the representation.\n\n(c) Except as law may otherwise expressly permit, a lawyer having information that the lawyer knows is confidential government information about a person acquired when the lawyer was a public officer or employee, may not represent a private client whose interests are adverse to that person in a matter in which the information could be used to the material disadvantage of that person. As used in this Rule, the term “confidential government information” means information that has been obtained under governmental authority and which, at the time this Rule is applied, the government is prohibited by law from disclosing to the public or has a legal privilege not to disclose and which is not otherwise available to the public. A firm with which that lawyer is associated may undertake or continue representation in the matter only if the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom.\n\n(d) Except as law may otherwise expressly permit, a lawyer currently serving as a public officer or employee:\n\n(1) is subject to Rules 1.7 and 1.9; and\n\n(2) shall not:\n\n(i) participate in a matter in which the lawyer participated personally and substantially while in private practice or nongovernmental employment, unless:\n\n(A) the appropriate governmental officer or agency gives its informed consent, confirmed in writing, to the representation; or\n\n(B) under applicable law, no one is or by lawful delegation may be authorized to act in the lawyer’s stead in the matter.\n\n(ii) negotiate for private employment with any person who is involved as a party or as lawyer for a party in a matter in which the lawyer is participating personally and substantially, except that a lawyer serving as a law clerk to a judge, other adjudicative officer or arbitrator may negotiate for private employment as permitted by Rule 1.12(b) and subject to the conditions stated in Rule 1.12(b).\n\n(e) As used in this Rule, the term “matter” includes:\n\n(1) any judicial or other proceeding, application, request for a ruling or other determination, contract, claim, controversy, investigation, charge, accusation, arrest or other particular matter involving a specific party or parties, and\n\n(2) any other matter covered by the conflict-of-interest rules of the appropriate government agency."
+          },
+          {
+            "number": "1.12",
+            "title": "Former Judge, Arbitrator, Mediator Or Other Third-Party Neutral",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) Except as stated in paragraph (d), a lawyer shall not represent anyone in connection with a matter in which the lawyer participated personally and substantially as a judge or other adjudicative officer or law clerk to such a person or as an arbitrator, mediator, or other third-party neutral.\n\n(b) A lawyer shall not negotiate for employment with any person who is involved as a party or as lawyer for a party in a matter in which the lawyer is participating personally and substantially as a judge or other adjudicative officer or as an arbitrator, mediator, or other third-party neutral. A lawyer serving as a law clerk to a judge or other adjudicative officer may negotiate for employment with a party or lawyer involved in a matter in which the clerk is participating personally and substantially, but only after the lawyer has notified the judge or other adjudicative officer.\n\n(c) If a lawyer is disqualified by paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in the matter unless:\n\n(1) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) written notice is promptly given to the parties and any appropriate tribunal to enable them to confirm compliance with the provisions of this Rule.\n\n(d) An arbitrator selected as a partisan of a party in a multimember arbitration panel is not prohibited from subsequently representing that party."
+          },
+          {
+            "number": "1.13",
+            "title": "Organization As Client",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer employed or retained by an organization represents the organization acting through its duly authorized constituents.\n\n(b) If a lawyer for an organization knows that an officer, employee or other person associated with the organization is engaged in action, intends to act or refuses to act in a matter related to the representation that is a violation of a legal obligation to the organization, or a violation of law that reasonably might be imputed to the organization, and is likely to result in substantial injury to the organization, the lawyer shall proceed as is reasonably necessary in the best interest of the organization. In determining how to proceed, the lawyer shall give due consideration to the seriousness of the violation and its consequences, the scope and nature of the lawyer’s representation, the responsibility in the organization and the apparent motivation of the person involved, the policies of the organization concerning such matters, and any other relevant considerations. Any measures taken shall be designed to minimize disruption of the organization and the risk of revealing confidences and secrets to persons outside the organization. Such measures may include among others:\n\n(1) asking reconsideration of the matter;\n\n(2) advising that a separate legal opinion on the matter be sought for presentation to appropriate authority in the organization; and\n\n(3) referring the matter to higher authority in the organization, including, if warranted by the seriousness of the matter, referral to the highest authority that can act in behalf of the organization as determined by applicable law.\n\n(c) Except as provided in paragraph (d), if\n\n(1) despite the lawyer’s efforts in accordance with paragraph (b) the highest authority that can act on behalf of the organization insists upon action, or a refusal to act, that is clearly a violation of law, and\n\n(2) likely to result in substantial injury to the organization, the lawyer may resign in accordance with Rule 1.16 and make such disclosures as are consistent with Rule 1.6, Rule 3.3, Rule 4.1 and Rule 8.3, but only to the extent the lawyer reasonably believes necessary to prevent substantial injury to the organization.\n\n(d) Paragraph (c) shall not apply with respect to information relating to a lawyer’s representation of an organization to investigate an alleged violation of law, or to defend the organization or an officer, employee or other constituent associated with the organization against a claim arising out of an alleged violation of law.\n\n(e) In dealing with an organization’s directors, officers, employees, members, shareholders or other constituents, a lawyer shall explain the identity of the client as the organization when the lawyer knows or reasonably should know that the organization’s interests may be adverse to those of the constituents with whom the lawyer is dealing.\n\n(f) A lawyer representing an organization may also represent any of its directors, officers, employees, members, shareholders or other constituents, subject to the provisions of Rule 1.7. If the organization’s consent to the dual representation is required by Rule 1.7, the consent shall be given by an appropriate official of the organization other than the individual who is to be represented, or by the shareholders.\n\n(g) A lawyer who acts contrary to this Rule but in conformity with promulgated federal law shall not be subject to discipline under this Rule, regardless whether such federal law is validly promulgated."
+          },
+          {
+            "number": "1.14",
+            "title": "Client With Diminished Capacity",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) When a client’s capacity to make adequately considered decisions in connection with a representation is diminished, whether because of minority, mental impairment or for some other reason, the lawyer shall, as far as reasonably possible, maintain a normal client-lawyer relationship with the client.\n\n(b) When the lawyer reasonably believes that the client has diminished capacity, is at risk of substantial physical, financial or other harm unless action is taken and cannot adequately act in the client’s own interest, the lawyer may take reasonably necessary protective action, including consulting with individuals or entities that have the ability to take action to protect the client and, in appropriate cases, seeking the appointment of a guardian ad litem, conservator or guardian.\n\n(c) Information relating to the representation of a client with diminished capacity is protected by Rule 1.6. When taking protective action pursuant to paragraph (b), the lawyer is impliedly authorized under Rule 1.6(a) to reveal information about the client, but only to the extent reasonably necessary to protect the client’s interests."
+          },
+          {
+            "number": "1.15",
+            "title": "Safekeeping Property, Client Trust Accounts, Interest On Trust Accounts",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall hold property of clients or third persons that is in a lawyer’s possession in connection with a representation separate from the lawyer’s own property.\n\n(b) (1) A lawyer shall deposit into a client trust account any advance payment of fees or retainer and any expenses that have been paid in advance, to be withdrawn by the lawyer only as fees are earned or expenses incurred, except that an advance or retainer may be placed temporarily in a non-trust account, where necessary to effectuate payment by the client’s chosen means (e.g., by credit card), so long as such funds are transferred promptly, and no later than two business days following receipt, into a client trust account. A lawyer shall not accept any advance payment or retainer into a non-trust account if the lawyer has any reason to suspect that the funds will not be successfully transferred into the client trust account within two business days of receipt. All such funds shall be deposited in one or more identifiable accounts maintained pursuant to Maine Bar Rule 6. No funds belonging to the lawyer or law firm shall be deposited therein except as follows:\n\n(i) Funds reasonably sufficient to pay institutional service charges may be deposited therein; and\n\n(ii) Funds belonging in part to a client and in part presently or potentially to a lawyer or law firm must be deposited therein, but the portion belonging to the lawyer or law firm may be withdrawn when due unless the right of the lawyer or law firm to receive the funds is disputed by the client; in that event the disputed portion shall not be withdrawn until the dispute is finally resolved.\n\n(2) A lawyer shall:\n\n(i) Promptly notify a client of the receipt of the client’s funds, securities, or other properties;\n\n(ii) Identify and label securities and properties of a client promptly upon receipt and place them in a safe-deposit box or other place of safekeeping as soon as practicable;\n\n(iii) Maintain complete records of all funds, securities and other properties of a client coming into possession of the lawyer and render prompt and appropriate accounts to the client regarding them, which records shall be kept by the lawyer and shall be preserved for a period of eight years after termination of the representation; and\n\n(iv) Promptly pay or deliver to the client, as requested by the client, the funds, securities, or other properties in the possession of the lawyer which the client is entitled to receive.\n\n(3) Unless the client directs otherwise, when a lawyer or law firm reasonably expects that client funds will earn interest or dividends for the client in excess of the costs incurred to secure such income, such funds shall be deposited in a client trust account that may be either\n\n(i) separate trust account for the particular client or client’s matter, on which the earnings net of any transaction costs or other account-related charges will be paid or credited to the client; or\n\n(ii) A pooled trust account with subaccounting which will provide for computation of earnings accrued on each client’s funds and the payment thereon, net of any transaction costs or other account-related charges to the client.\n\n(4) All funds of any client held by the lawyer or law firm that are small in amount or held for a short period of time so that they cannot earn interest or dividends for the client in excess of the costs incurred to secure such income shall be deposited in an Interest on Lawyer’s Trust Account (IOLTA) account. The account shall be established and maintained pursuant to Maine Bar Rule 6.\n\n(5) [Reserved – abrogated by July 2015 amendment.]\n\n(6) [Reserved – abrogated by July 2015 amendment.]\n\n(7) For purposes of this rule, the following definitions apply:\n\n(i) “Interest or dividends in excess of costs” means the net of interest or dividends earned on a particular amount of one client’s funds over the administrative costs allocable to that amount. In estimating the gross amount of interest or dividends to be earned, the lawyer or law firm shall consider the principal amount involved; available interest or dividend rates; and the time the funds are likely to be held, taking into account the likelihood of delay in any relevant proceeding or transaction.\n\n(ii) “Administrative costs” means that portion of the following costs properly allocable to a particular amount of one client’s funds paid to a lawyer or law firm:\n\n(A) Financial institutional service charges for opening, maintaining, or closing an account, or accounting for the deposit and withdrawal of funds and payment of interest or dividends.\n\n(B) Reasonable charges of the lawyer or law firm for opening, maintaining or closing an account; accounting for the deposit and withdrawal of funds and payment of interest or dividends; and obtaining information and preparing or forwarding any returns or reports that may be required by a revenue taxing agency as to the interest or dividends earned on a client’s funds.\n\n(c) [Reserved – included in (b), above.]\n\n(d) Upon receiving funds or other property in which a client or third person has an interest, a lawyer shall promptly notify the client or third person. Except as stated in this rule or otherwise permitted by law or by agreement with the client, a lawyer shall promptly deliver to the client or third person any funds or other property that the client or third person is entitled to receive and, upon request by the client or third person, shall promptly render a full accounting regarding such property.\n\n(e) When in the course of representation, a lawyer is in possession of property in which two or more persons (one of whom may be the lawyer) claim interests, the property shall be kept separate by the lawyer until the dispute is resolved. The lawyer shall promptly distribute all portions of the property as to which the interests are not in dispute.\n\n(f) Upon termination of representation, a lawyer shall return to the client or retain and safeguard in a retrievable format all information and data in the lawyer’s possession to which the client is entitled. Unless information and data are returned to the client or as otherwise ordered by a court, the lawyer shall retain and safeguard such information and data for a minimum of eight (8) years, except for client records in the lawyer’s possession that have intrinsic value in the particular version, such as original signed documents, which must be retained and safeguarded until such time as they are out of date and no longer of consequence. A lawyer may enter into a voluntary written agreement with the client for a different period. In retaining and disposing of files, a lawyer shall employ means consistent with all other duties under these rules, including the duty to preserve confidential client information."
+          },
+          {
+            "number": "1.16",
+            "title": "Declining Or Terminating Representation",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) Except as stated in paragraph (c), a lawyer shall not represent a client or, where representation has commenced, shall withdraw from the representation of a client if:\n\n(1) the representation will result in violation of the rules of professional conduct or other law;\n\n(2) the lawyer’s physical or mental condition materially impairs the lawyer’s ability to represent the client; or\n\n(3) the lawyer is discharged.\n\n(b) Except as stated in paragraph (c), a lawyer may withdraw from representing a client if:\n\n(1) withdrawal can be accomplished without material adverse effect on the interests of the client;\n\n(2) the client persists in a course of action involving the lawyer’s services that the lawyer reasonably believes is criminal or fraudulent;\n\n(3) the client has used the lawyer’s services to perpetrate a crime or fraud;\n\n(4) the client insists upon taking action that the lawyer considers repugnant or with which the lawyer has a fundamental disagreement;\n\n(5) the client fails substantially to fulfill an obligation to the lawyer regarding the lawyer’s services and has been given reasonable warning that the lawyer will withdraw unless the obligation is fulfilled;\n\n(6) the representation will result in an unreasonable financial burden on the lawyer or has been rendered unreasonably difficult by the client; or\n\n(7) other good cause for withdrawal exists.\n\n(c) A lawyer must comply with applicable law and rules requiring notice to or permission of a tribunal when terminating a representation. When ordered to do so by a tribunal, a lawyer shall continue representation notwithstanding good cause for terminating the representation. This subsection (c) does not apply to the automatic withdrawal of a lawyer upon completion of a limited representation made pursuant to Rule 1.2.\n\n(d) Upon termination of representation, a lawyer shall take steps to the extent reasonably practicable to protect a client’s interests, including giving reasonable notice to the client, allowing time for employment of other counsel, refunding any advance payment of fees or expenses that has not been earned or incurred, and complying with Rule 1.15(f) concerning the information and data to which the client is entitled."
+          },
+          {
+            "number": "1.17",
+            "title": "[Abrogated, replaced by 1.17A]",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": ""
+          },
+          {
+            "number": "1.17A",
+            "title": "Sale Of Law Practice",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer or a law firm may sell or purchase a law practice, or an area of law practice, including good will, if all of the following conditions are satisfied:\n\n(a) The purchaser, who must be authorized to represent clients in the State of Maine and in matters to be transferred, assumes the obligations of an attorney to the clients whose files are transferred.\n\n(b) The seller gives the following notices:\n\n(1) written notice to each of the seller's current or former clients affected by the sale and to the Board of Overseers of the Bar regarding:\n\n(A) the proposed sale including the name of the purchasing attorney or the names of the attorneys who practice within the purchasing firm;\n\n(B) the client's right to retain other counsel or to take possession of the file;\n\n(C) the fact that the client's consent to the transfer of the client's files will be presumed if the client does not take any action or does not otherwise object within ninety (90) days of receipt of the notice; and\n\n(D) the terms of any proposed change in the fee arrangement authorized by paragraph (c).\n\n(2) If a client cannot be given written notice, the representation of that client may be transferred to the purchaser only with the approval of the Board of Overseers of the Bar through its Bar Counsel. If Bar Counsel and the seller cannot agree on the steps adequate to attempt to give written notice, either party may petition the Supreme Judicial Court for an order from a Single Justice approving the transfer or ordering preconditions to transfer.\n\n(3) Further notice shall be given by publication in digital and paper versions of a newspaper of general circulation in each county in which the seller is engaging in the practice of law, at least thirty days before the anticipated transfer of files. Such notice shall include the anticipated date of sale and identification of the purchasing lawyer or firm, but not the identities of the clients being transferred.\n\n(c) The fees charged clients shall not be increased by reason of the sale."
+          },
+          {
+            "number": "1.18",
+            "title": "Duties To Prospective Client",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A person who discusses with a lawyer the possibility of forming a client-lawyer relationship with respect to a matter is a prospective client.\n\n(b) Even when no client-lawyer relationship ensues, a lawyer who has had discussions with a prospective client shall not use or reveal information learned in the consultation, except as Rule 1.9 would permit with respect to information of a former client.\n\n(c) A lawyer subject to paragraph (b) shall not represent a client with interests materially adverse to those of a prospective client in the same or a substantially related matter if the lawyer received information from the prospective client that could be significantly harmful to that person in the matter, except as provided in paragraph (d). If a lawyer is disqualified from representation under this paragraph, no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter, except as provided in paragraph (d).\n\n(d) When the lawyer has received disqualifying information as defined in paragraph (c), representation is permissible if:\n\n(1) both the affected client and the prospective client have given informed consent, confirmed in writing, or:\n\n(2) the lawyer who received the information took reasonable measures to avoid exposure to more disqualifying information than was reasonably necessary to determine whether to represent the prospective client; and\n\n(i) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(ii) written notice is promptly given to the prospective client."
+          },
+          {
+            "number": "2.1",
+            "title": "Advisor",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "In representing a client, a lawyer shall exercise independent professional judgment and render candid advice. In rendering advice, a lawyer may refer not only to law but to other considerations such as moral, economic, social, emotional and political factors, that may be relevant to the client’s situation."
+          },
+          {
+            "number": "2.2",
+            "title": "[Reserved In The Model Rules]",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": ""
+          },
+          {
+            "number": "2.3",
+            "title": "Evaluation For Use By Third Persons",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer may provide an evaluation of a matter affecting a client for the use of someone other than the client if the lawyer reasonably believes that making the evaluation is compatible with other aspects of the lawyer’s relationship with the client.\n\n(b) When the lawyer knows or reasonably should know that the evaluation is likely to affect the client’s interests materially and adversely, the lawyer shall not provide the evaluation unless the client gives informed consent.\n\n(c) Except as disclosure is authorized in connection with a report of an evaluation, confidences and secrets are otherwise protected by Rule 1.6."
+          },
+          {
+            "number": "2.4",
+            "title": "Lawyer Serving As Third-Party Neutral",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer serves as a third-party neutral when the lawyer assists two or more persons who are not clients of the lawyer to reach a resolution of a dispute or other matter that has arisen between them. Service as a third-party neutral may include service as an arbitrator, a mediator or in such other capacity as will enable the lawyer to assist the parties to resolve the matter.\n\n(b) A lawyer serving as a third-party neutral shall inform unrepresented parties that the lawyer is not representing them. When the lawyer knows or reasonably should know that a party does not understand the lawyer’s role in the matter, the lawyer shall explain the difference between the lawyer’s role as a third-party neutral and a lawyer’s role as one who represents a client.\n\n(c) The role of third party neutral does not create a lawyer-client relationship with any of the parties and does not constitute representation of any of them. The lawyer shall not attempt to advance the interest of any of the parties at the expense of any other party.\n\n(d) The lawyer shall not use any conduct, discussions or statements made by any party in the course of any alternative dispute resolution process to the disadvantage of any party to the process, or, without the informed consent of the parties, to the advantage of the lawyer or a third person.\n\n(e) When acting as a mediator, the lawyer shall undertake such role subject to the following additional conditions:\n\n(1) The lawyer must clearly inform the parties of the nature and limits of the lawyer’s role as mediator and should disclose any interest or relationship likely to affect the lawyer’s impartiality or that might create an appearance of partiality or bias. The parties must consent to the arrangement unless they are in mediation pursuant to a legal mandate.\n\n(2) The lawyer may draft a settlement agreement or instrument reflecting the parties’ resolution of the matter but must advise and encourage any party represented by independent counsel to consult with that counsel, and any unrepresented party to seek independent legal advice, before executing it.\n\n(3) The lawyer shall withdraw as mediator if any of the parties so requests, or if any of the conditions stated in this subdivision\n\n(e) is no longer satisfied. Upon withdrawal, or upon conclusion of the mediation, the lawyer shall not represent any of the parties in the matter that was the subject of the mediation, or in any related matter."
+          },
+          {
+            "number": "3.1",
+            "title": "Meritorious Claims And Contentions",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not bring or defend a proceeding, or assert or controvert an issue therein, unless there is a non-frivolous basis in law and fact for doing so, which includes a good faith argument for an extension, modification or reversal of existing law. A lawyer for the defendant in a criminal proceeding, or the respondent in a proceeding that could result in incarceration, may nevertheless so defend the proceeding as to require that every element of the case be established.\n\n(b) A lawyer shall not report or threaten to report misconduct to a criminal, administrative or disciplinary authority solely to obtain an advantage in a civil matter."
+          },
+          {
+            "number": "3.2",
+            "title": "Expediting Litigation",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall make reasonable efforts to expedite litigation consistent with the interests of the client."
+          },
+          {
+            "number": "3.3",
+            "title": "Candor Toward The Tribunal",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not knowingly:\n\n(1) make a false statement of fact or law to a tribunal or fail to correct a false statement of material fact or law previously made to the tribunal by the lawyer;\n\n(2) misquote to a tribunal the language of a book, statute, ordinance, rule or decision or, with knowledge of its invalidity and without disclosing such knowledge, cite as authority, a decision that has been overruled or a statute, ordinance or rule that has been repealed or declared unconstitutional;\n\n(3) offer evidence that is false. If a lawyer, the lawyer’s client, or a witness called by the lawyer, has offered material evidence and the lawyer comes to know of its falsity, the lawyer shall take reasonable remedial measures, including, if necessary, disclosure to the tribunal. A lawyer may refuse to offer evidence that the lawyer reasonably believes is false, except a lawyer in a criminal matter may not refuse to offer the testimony of a defendant, unless the lawyer knows from the defendant that such testimony is false.\n\n(b) A lawyer who represents a client in an adjudicative proceeding and who knows that a person intends to engage, is engaging or has engaged in criminal or fraudulent conduct related to the proceeding shall take reasonable remedial measures, including, if necessary, disclosure to the tribunal.\n\n(c) The duties stated in paragraphs (a) and (b) continue to the conclusion of the proceeding, and apply even if compliance requires disclosure of information otherwise protected by Rule 1.6.\n\n(d) In an ex parte proceeding, a lawyer shall inform the tribunal of all material facts known to the lawyer that will enable the tribunal to make an informed decision, whether or not the facts are adverse."
+          },
+          {
+            "number": "3.4",
+            "title": "Fairness To Opposing Party And Counsel",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall not:\n\n(a) unlawfully obstruct another party’s access to evidence or unlawfully alter, destroy or conceal a document or other material having potential evidentiary value. A lawyer shall not counsel or assist another person to do any such act;\n\n(b) falsify evidence, counsel or assist a witness to testify falsely, or offer an inducement to a witness that is prohibited by law;\n\n(c) knowingly disobey an obligation under the rules of a tribunal except for an open refusal based on an assertion that no valid obligation exists;\n\n(d) [Reserved]\n\n(e) in trial, allude to any matter that the lawyer does not reasonably believe is relevant or that will not be supported by admissible evidence, assert personal knowledge of facts in issue except when testifying as a witness, or state a personal opinion as to the justness of a cause, the credibility of a witness, the culpability of a civil litigant or the guilt or innocence of an accused; or\n\n(f) request a person other than a client to refrain from voluntarily giving relevant information to another party unless:\n\n(1) the person is a relative or an employee or other agent of a client; and\n\n(2) the lawyer reasonably believes that the person’s interests will not be adversely affected by refraining from giving such information."
+          },
+          {
+            "number": "3.5",
+            "title": "Impartiality And Decorum Of The Tribunal",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall not:\n\n(a) seek to influence a judge, juror, prospective juror or other tribunal official by means prohibited by law; nor shall a lawyer, directly or indirectly give or lend anything of value to a judge, tribunal official, or employee of a tribunal unless the personal or family relationship between the lawyer and the judge, tribunal official, or employee is such that gifts are customarily given and exchanged;\n\n(b) communicate ex parte with such a person, directly or indirectly, during the proceeding, concerning such proceeding, unless authorized to do so by law or court order;\n\n(c) communicate with a juror or prospective juror after discharge of the jury if:\n\n(1) the communication is prohibited by law or court order;3\n\n(2) the juror has made known to the lawyer a desire not to communicate; or\n\n(3) the communication involves misrepresentation, coercion, duress or harassment; or\n\n(d) engage in conduct intended to disrupt a tribunal; or\n\n(e) fail to reveal promptly to the court knowledge of improper conduct by a juror, prospective juror, or member of the jury pool, or by another toward a juror or member of the jury pool or a member of a juror’s or jury pool member’s family. 3 There is a distinction with respect to communication with a juror or prospective juror, after discharge of the jury panel, under state and federal law in Maine. Paragraph 3.5(a) does not preclude contributions to election campaigns of public officers."
+          },
+          {
+            "number": "3.6",
+            "title": "Trial Publicity",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer involved in the prosecution or defense of a criminal matter or in representing a party to a civil cause shall not make or participate in making any extra-judicial statement which poses a substantial danger of interference with the administration of justice."
+          },
+          {
+            "number": "3.7",
+            "title": "Lawyer As Witness",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not act as advocate at a tribunal in which the lawyer is likely to be a necessary witness unless:\n\n(1) the testimony relates to an uncontested issue;\n\n(2) the testimony relates to the nature and value of legal services rendered in the case; or\n\n(3) disqualification of the lawyer would work substantial hardship on the client.\n\n(b) A lawyer may act as advocate in a tribunal in which another lawyer in the lawyer’s firm is likely to be called as a witness unless precluded from doing so by Rule 1.7 or Rule 1.9."
+          },
+          {
+            "number": "3.8",
+            "title": "Special Responsibilities Of A Prosecutor",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "The prosecutor shall:\n\n(a) refrain from prosecuting a criminal or juvenile charge that the prosecutor knows is not supported by probable cause;\n\n(b) make timely disclosure in a criminal or juvenile case to counsel for the defendant, or to a defendant without counsel, of the existence of evidence or information known to the prosecutor after diligent inquiry and within the prosecutor’s possession or control, that tends to negate the guilt of the accused, mitigate the degree of the offense, or reduce the punishment;\n\n(c) refrain from conducting a civil, juvenile, or criminal case against any person whom the prosecutor knows that the prosecutor represents or has represented as a client;\n\n(d) refrain from conducting a civil, juvenile, or criminal case against any person relative to a matter in which the prosecutor knows that the prosecutor represents or has represented a complaining witness."
+          },
+          {
+            "number": "3.9",
+            "title": "Advocate In Nonadjudicative Proceedings",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer representing a client before a legislative body or administrative agency in a nonadjudicative proceeding shall disclose that the appearance is in a representative capacity and shall conform to the provisions of Rules 3.3(a) through (c), 3.4(a) through (c), and 3.5, and Rules 4.1 through 4.4. This Rule only applies when a lawyer represents a client in connection with an official hearing or meeting of a governmental agency or a legislative body to which the lawyer or the lawyer’s client is presenting evidence or argument. It does not apply to representation of a client in a negotiation or other bilateral transaction with a governmental agency or in connection with an application for a license or other privilege or the client’s compliance with generally applicable reporting requirements, such as the filing of income-tax returns. Nor does it apply to the representation of a client in connection with an investigation or examination of the client’s affairs conducted by government investigators or examiners."
+          },
+          {
+            "number": "4.1",
+            "title": "Truthfulness In Statements To Others",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "In the course of representing a client a lawyer shall not knowingly:\n\n(a) make a false statement of material fact or law to a third person; or\n\n(b) fail to disclose a material fact to a third person when disclosure is necessary to avoid assisting a criminal or fraudulent act by a client, unless disclosure is prohibited by Rule 1.6."
+          },
+          {
+            "number": "4.2",
+            "title": "Communication With Person Represented By Counsel And Limited Representations",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) In representing a client, a lawyer shall not communicate about the subject of the representation with a person the lawyer knows to be represented by another lawyer in the matter, unless the lawyer has the consent of the other lawyer or is authorized to do so by law or a court order. Specific limitations on communications by a prosecutor are contained in (c).\n\n(b) An otherwise unrepresented party to whom limited representation is being provided or has been provided in accordance with Rule 1.2(c) is considered to be unrepresented for purposes of this Rule, except to the extent the limited representation attorney provides other counsel written notice of a time period within which other counsel shall communicate only with the limited representation attorney.\n\n(c) If a prosecutor knows a person is represented with respect to the matter under investigation:\n\n(1) the prosecutor shall not communicate directly with that person absent consent of the other lawyer or a court order; and\n\n(2) The prosecutor shall not extend, through any third person an offer to meet with the prosecutor or an offer to enter into plea negotiations with the prosecutor, or an offer of a plea agreement absent consent of the other lawyer or a court order. Communications by the prosecutor in the form of advice or instruction to law enforcement agents about a person a prosecutor knows is represented with respect to a matter under investigation are authorized by this Rule and are governed by the substantive law."
+          },
+          {
+            "number": "4.3",
+            "title": "Dealing With Unrepresented Person",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "In dealing on behalf of a client with a person who is not represented by counsel, a lawyer shall not state or imply that the lawyer is disinterested. When the lawyer knows or reasonably should know that the unrepresented person misunderstands the lawyer’s role in the matter, the lawyer shall make reasonable efforts to correct the misunderstanding. The lawyer shall not give legal advice to an unrepresented person, but may provide legal information to and may negotiate with the unrepresented person. The lawyer may recommend that such unrepresented client secure counsel, if the lawyer knows or reasonably should know that the interests of such a person are or have a reasonable possibility of being in conflict with the interests of the client."
+          },
+          {
+            "number": "4.4",
+            "title": "Respect For Rights Of Third Persons; Inadvertent Disclosures",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) In representing a client, a lawyer shall not use means that have no substantial purpose other than to embarrass, delay, or burden a third person, or use methods of obtaining evidence that violate the legal rights of such a person.\n\n(b) A lawyer who receives a writing and has reasonable cause to believe the writing may have been inadvertently disclosed and contain confidential information or be subject to a claim of privilege or of protection as trial preparation material:\n\n(1) shall not read the writing or, if he or she has begun to do so, shall stop reading the writing;\n\n(2) shall notify the sender of the receipt of the writing; and\n\n(3) shall promptly return, destroy or sequester the specified information and any copies. The recipient may not use or disclose the information in the writing until the claim is resolved, formally or informally. The sending or receiving lawyer may promptly present the writing to a tribunal under seal for a determination of the claim."
+          },
+          {
+            "number": "5.1",
+            "title": "Responsibilities Of Partners, Managers, And Supervisors",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A partner in a law firm, and a lawyer who individually or together with other lawyers possesses comparable managerial authority in a law firm, shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that all lawyers in the firm conform to the Rules of Professional Conduct.\n\n(b) A lawyer having direct supervisory authority over another lawyer shall make reasonable efforts to ensure that the other lawyer conforms to the Rules of Professional Conduct.\n\n(c) A lawyer shall be responsible for another lawyer’s violation of the Rules of Professional Conduct if:\n\n(1) the lawyer orders or, with knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the other lawyer practices, or has direct supervisory authority over the other lawyer, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "5.2",
+            "title": "Responsibilities Of A Subordinate Lawyer",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer is bound by the Rules of Professional Conduct notwithstanding that the lawyer acted at the direction of another person.\n\n(b) A subordinate lawyer does not violate the Rules of Professional Conduct if that lawyer acts in accordance with a supervisory lawyer’s reasonable resolution of an arguable question of professional duty."
+          },
+          {
+            "number": "5.3",
+            "title": "Responsibilities Regarding Nonlawyer Assistants",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "With respect to a nonlawyer employed or retained by or associated with a lawyer:\n\n(a) a partner, and a lawyer who individually or together with other lawyers possesses comparable managerial authority in a law firm shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that the person’s conduct is compatible with the professional obligations of the lawyer;\n\n(b) a lawyer having direct supervisory authority over the nonlawyer shall make reasonable efforts to ensure that the person’s conduct is compatible with the professional obligations of the lawyer; and\n\n(c) a lawyer shall be responsible for the conduct of such a person that would be a violation of the Rules of Professional Conduct if engaged in by a lawyer if:\n\n(1) the lawyer orders or, with the knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the person is employed, or has direct supervisory authority over the person, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "5.4",
+            "title": "Professional Independence Of A Lawyer",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer or law firm shall not share legal fees with a nonlawyer, except that:\n\n(1) an agreement by a lawyer with the lawyer’s firm, partner, or associate may provide for the payment of money, over a reasonable period of time after the lawyer’s death, to the lawyer’s estate or to one or more specified persons;\n\n(2) a lawyer who undertakes to complete unfinished legal business of a deceased lawyer may pay to the estate of the deceased lawyer that proportion of the total compensation which fairly represents the services rendered by the deceased lawyer;\n\n(3) a lawyer or law firm may include nonlawyer employees in a compensation or retirement plan, even though the plan is based in whole or in part on a profit-sharing arrangement; provided that the amounts paid to nonlawyer employees in addition to fixed salary,\n\n(i) are not based upon business brought to the law firm by such employees;\n\n(ii) are not based upon services performed by such employees in a particular case; and\n\n(iii) do not constitute the greater part of the total remuneration of such employees;\n\n(4) a lawyer may share court-awarded legal fees with a nonprofit organization that employed, retained or recommended employment of the lawyer in the matter.\n\n(b) A lawyer shall not form a partnership with a nonlawyer if any of the activities of the partnership consist of the practice of law.\n\n(c) A lawyer shall not permit a person who recommends, employs, or pays the lawyer to render legal services for another to direct or regulate the lawyer’s professional judgment in rendering such legal services.\n\n(d) A lawyer shall not practice with or in the form of a professional corporation or association authorized to practice law for a profit, if:\n\n(1) a nonlawyer owns any interest therein, except that a fiduciary representative of the estate of a lawyer may hold the stock or interest of the lawyer for a reasonable time during administration;\n\n(2) a nonlawyer is a corporate director or officer thereof or occupies the position of similar responsibility in any form of association other than a corporation; or\n\n(3) a nonlawyer has the right to direct or control the professional judgment of a lawyer."
+          },
+          {
+            "number": "5.5",
+            "title": "Unauthorized Practice Of Law; Multijurisdictional Practice Of Law",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not practice law in a jurisdiction in violation of the regulation of the legal profession in that jurisdiction, or assist another in doing so.\n\n(b) A lawyer who is not admitted to practice in this jurisdiction shall not:\n\n(1) except as authorized by these Rules or other law, establish an office or other systematic and continuous presence in this jurisdiction for the practice of law; or\n\n(2) hold out to the public or otherwise represent that the lawyer is admitted to practice law in this jurisdiction.\n\n(c) A lawyer admitted in another United States jurisdiction, and not disbarred or suspended from practice in any jurisdiction, may provide legal services that arise out of or are reasonably related to the representation of an existing client on a temporary basis in this jurisdiction that:\n\n(1) are undertaken in association with a lawyer who is admitted to practice in this jurisdiction and who actively participates in the matter;\n\n(2) are in or reasonably related to a pending or potential proceeding before a tribunal in this or another jurisdiction, if the lawyer, or a person the lawyer is assisting, is authorized by law or order to appear in such proceeding or reasonably expects to be so authorized;\n\n(3) are in or reasonably related to a pending or potential arbitration, mediation, or other alternative dispute resolution proceeding in this or another jurisdiction, if the services arise out of or are reasonably related to the lawyer’s practice in a jurisdiction in which the lawyer is admitted to practice and are not services for which the forum requires pro hac vice admission; or\n\n(4) are not within paragraphs (c)(2) or (c)(3) and arise out of or are reasonably related to the lawyer’s practice in a jurisdiction in which the lawyer is admitted to practice.\n\n(d) A lawyer admitted in another United States jurisdiction, and not disbarred or suspended from practice in any jurisdiction, may provide legal services in this jurisdiction that:\n\n(1) are provided to the lawyer’s employer or its organizational affiliates and are not services for which the forum requires pro hac vice admission; or\n\n(2) are services that the lawyer is authorized to provide by federal law or other law of this jurisdiction."
+          },
+          {
+            "number": "5.6",
+            "title": "Restrictions On The Right To Practice",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall not participate in offering or making:\n\n(a) a partnership, shareholders, operating, employment, or other similar type of agreement that restricts the right of a lawyer to practice after termination of the relationship, except an agreement concerning benefits upon retirement; or\n\n(b) an agreement in which a restriction on the lawyer’s right to practice is part of the settlement of a client controversy."
+          },
+          {
+            "number": "5.7",
+            "title": "Responsibilities Regarding Law-Related Services",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall be subject to the Rules of Professional Conduct with respect to the provision of law-related services, as defined in paragraph (b), if the law-related services are provided:\n\n(1) by the lawyer in circumstances that are not distinct from the lawyer’s provision of legal services to clients; or\n\n(2) in other circumstances by an entity controlled by the lawyer individually or with others if the lawyer fails to take reasonable measures to assure that a person obtaining the law-related services knows that the services are not legal services and that the protections of the client-lawyer relationship do not exist.\n\n(b) The term “law-related services” denotes services that might reasonably be performed in conjunction with and in substance are related to the provision of legal services, and that are not prohibited as unauthorized practice of law when provided by a nonlawyer."
+          },
+          {
+            "number": "6.1",
+            "title": "Voluntary Pro Bono Publico Service",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "Every lawyer has a professional responsibility to provide legal services to those unable to pay. Aspirational Goals In fulfilling this responsibility, the lawyer should provide legal services without fee or expectation of fee to:\n\n(1) persons of limited means; or\n\n(2) charitable, religious, civic, community, governmental and educational organizations in matters that are designed primarily to address the needs of persons of limited means; and\n\n(3) individuals, groups or organizations seeking to secure or protect civil rights, civil liberties or public rights, or charitable, religious, civic, community, governmental and educational organizations in matters in furtherance of their organizational purposes, where the payment of standard legal fees would significantly deplete the organization’s economic resources or would be otherwise inappropriate; or\n\n(4) activities for improving the law, the legal system or the legal profession. In addition, a lawyer voluntarily should contribute financial support to organizations that provide legal services to persons of limited means."
+          },
+          {
+            "number": "6.2",
+            "title": "Accepting Appointments",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall not seek to avoid appointment by a tribunal to represent a person except for good cause, such as:\n\n(a) representing the client is likely to result in violation of the Rules of Professional Conduct or other law;\n\n(b) representing the client is likely to result in an unreasonable financial burden on the lawyer; or\n\n(c) the client or the cause is so repugnant to the lawyer as to be likely to impair the client-lawyer relationship or the lawyer’s ability to represent the client."
+          },
+          {
+            "number": "6.3",
+            "title": "Membership In Legal Services Organization",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer may serve as a director, officer or member of a legal services organization, apart from the law firm in which the lawyer practices, notwithstanding that the organization serves persons having interests adverse to a client of the lawyer. The lawyer shall not knowingly participate in a decision or action of the organization:\n\n(a) if participating in the decision or action would be incompatible with the lawyer’s obligations to a client under Rule 1.7; or\n\n(b) where the decision or action could have a material adverse effect on the representation of a client of the organization whose interests are adverse to a client of the lawyer."
+          },
+          {
+            "number": "6.4",
+            "title": "Law Reform Activities Affecting Client Interest",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer may serve as a director, officer or member of an organization involved in reform of the law or its administration notwithstanding that the reform may affect the interests of a client of the lawyer. When the lawyer knows that the interests of a client may be materially affected by a decision in which the lawyer participates, the lawyer shall disclose that fact to the organization, but need not identify the client."
+          },
+          {
+            "number": "6.5",
+            "title": "Nonprofit And Court-Annexed Limited Legal Services And Programs",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer who, under the auspices of a program sponsored by a nonprofit organization or court, provides short-term limited legal services to a client without expectation by either the lawyer or the client that the lawyer will provide continuing representation in the matter:\n\n(1) is subject to Rules 1.7 and 1.9(a) only if the lawyer is aware that the representation of the client involves a conflict-of-interest; and\n\n(2) is subject to Rule 1.10 only if the lawyer is aware that another lawyer associated with the lawyer in a law firm is disqualified by Rule 1.7 or 1.9(a) with respect to the matter.\n\n(b) Except as provided in paragraph (a)(2), Rule 1.10 is inapplicable to a representation governed by this Rule."
+          },
+          {
+            "number": "7.1",
+            "title": "Communications Concerning A Lawyer’s Services",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer shall not make a false or misleading communication about the lawyer or the lawyer’s services. A communication is false or misleading if it contains a material misrepresentation of fact or law, or omits a fact necessary to make the statement considered as a whole not materially misleading."
+          },
+          {
+            "number": "7.2",
+            "title": "Advertising",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) Subject to the requirements of Rules 7.1 and 7.3, a lawyer may advertise services through written, recorded or electronic communication, including public media.\n\n(b) A lawyer shall not give anything of value to a person for recommending the lawyer’s services except that a lawyer may\n\n(1) pay the reasonable costs of advertisements or communications permitted by this Rule;\n\n(2) pay the usual charges of a legal service plan or a not-for-profit or qualified lawyer referral service. A qualified lawyer referral service is a lawyer referral service operated, sponsored or approved by a bar association or bar regulatory organization;\n\n(3) pay for a law practice in accordance with Rule 1.17; and\n\n(4) refer clients to another lawyer or a nonlawyer professional pursuant to an agreement not otherwise prohibited under these Rules that provides for the other person to refer clients or customers to the lawyer, if\n\n(i) the reciprocal referral agreement is not exclusive, and\n\n(ii) the client is informed of the existence and nature of the agreement.\n\n(c) Any communication made pursuant to this rule shall include the name and office address of at least one lawyer or law firm responsible for its content."
+          },
+          {
+            "number": "7.2-A",
+            "title": "Aspirational Goals For Lawyer Advertising",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "These aspirational goals are intended to provide suggested objectives that all lawyers who engage in advertising their services should be encouraged to achieve in order that lawyer advertising may be more effective and reflect the professionalism of the legal community.\n\n(a) A lawyer should ensure that any advertising that the lawyer communicates or causes to be communicated by publication, broadcast, or other media is informative to potential clients, is presented in an understandable and dignified fashion, and accurately portrays the serious purpose of legal services and our judicial system. When advertising, though not false or misleading, degenerates into undignified and unprofessional presentations, the public is not served, the reputation of the lawyer who advertises may suffer, and the public’s confidence in the legal profession and the judicial system may be harmed. Lawyers who advertise should recognize their obligation to advance the public’s confidence in the legal profession and our system of justice. In furtherance of these goals, lawyers who advertise should:\n\n(1) avoid statements, claims, or comparisons that cannot be objectively substantiated;\n\n(2) avoid representations that demean opposing parties, opposing lawyers, the judiciary, or others involved in the legal process;\n\n(3) avoid crass representations or dramatizations, hawkish spokespersons, slapstick routines, outlandish settings, unduly dramatic music, sensational sound effects, and unseemly slogans that undermine the serious purpose of legal services and the judicial system;\n\n(4) avoid representations to potential clients that suggest promises of results or will create unjustified expectations such as “guaranteed results” or “we get top dollar awards”;\n\n(5) clearly identify the use of professional actors or other spokespersons who may not be providing the legal services advertised unless it is readily apparent from the context of the advertisement that the actor or spokesperson does not provide the advertised legal services (e.g., a radio advertisement in which the speaker does not purport to be the lawyer or a member of the firm);\n\n(6) avoid the use of simulated scenes, actors who portray lawyers, clients or participants in the judicial system, and dramatizations unless they are clearly identified as such;\n\n(7) avoid representations that suggest that the ingenuity or prior record of a lawyer, rather than the merits of the claim, are the principal factors likely to determine the outcome of the representation; and\n\n(8) avoid representations designed to appeal to greed, exploit the fears of potential clients, or promote a suggestion of violence.\n\n(b) The responsibilities set forth in this Rule are aspirational and not to be enforced through disciplinary process."
+          },
+          {
+            "number": "7.3",
+            "title": "Direct Contact With Prospective Clients",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer, in person, by live telephone, or by real-time electronic contact, shall not solicit professional employment from a non-commercial client if such solicitation involves or has substantial potential of harassing conduct, coercion, duress, compulsion, intimidation or unwarranted promises of benefits. The prospective client’s sophistication regarding legal matters; the physical, emotional state of the prospective non-commercial client; and the circumstances in which the solicitation is made are factors to be considered when evaluating the solicitation.\n\n(b) A lawyer shall not solicit professional employment from a prospective client by written, recorded or electronic communication or by in-person, telephone or real-time electronic contact even when not otherwise prohibited by paragraph (a), if the prospective client has made known to the lawyer a desire not to be solicited by the lawyer. 4 SEPARATE STATEMENT OF CHIEF JUSTICE SAUFLEY, REGARDING THE COURT’S ADOPTION OF ASPIRATIONAL GOALS FOR LAWYER PROFESSIONALISM, WITH WHOM JUSTICES CLIFFORD, RUDMAN, DANA AND LEVY JOIN, January 12, 2005. 5 Letter from Michael A. Nelson, Chair of the Advisory Committee on the Rules of Professional Responsibility, to Chief Justice Saufley, September 25, 2002.\n\n(c) [Reserved]\n\n(d) Subject to the prohibitions in paragraphs (a) and (b), a lawyer may participate with a prepaid or group legal service plan operated by an organization not owned or directed by the lawyer that uses in-person or telephone contact to solicit memberships or subscriptions for the plan from persons who are not known to need legal services in a particular matter covered by the plan.\n\n(e) Subject to the prohibitions in paragraphs (a) and (b), a lawyer may participate in, and announce the availability of, an approved courthouse legal assistance program that offers free representation to unrepresented clients."
+          },
+          {
+            "number": "7.4",
+            "title": "Communication Of Field Of Practice And Specialization",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer may communicate the fact that the lawyer does or does not practice, concentrate or specialize in particular fields of law.\n\n(b) A lawyer admitted to engage in patent practice before the United States Patent and Trademark Office may use the designation “Patent Attorney” or a substantially similar designation.\n\n(c) A lawyer engaged in Admiralty practice may use the designation “Admiralty Attorney,” “Proctor in Admiralty,” or a substantially similar designation.\n\n(d) A lawyer shall not state or imply that a lawyer is certified as a specialist in a particular field of law, unless:\n\n(1) the lawyer has been certified as a specialist by an organization that has been approved by an appropriate state authority or that has been accredited by the Maine Board of Overseers of the Bar; and\n\n(2) the name of the certifying organization is clearly identified in the communication."
+          },
+          {
+            "number": "7.5",
+            "title": "Firm Names And Letterheads",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not use a firm name, letterhead or other professional designation that violates Rule 7.1. A trade name may be used by a lawyer in private practice if it does not imply a connection with a government agency or with a public or charitable legal services organization and is not otherwise in violation of Rule 7.1.\n\n(b) A law firm with offices in more than one jurisdiction may use the same name or other professional designation in each jurisdiction, but identification of the lawyers in an office of the firm shall indicate the jurisdictional limitations on those not licensed to practice in the jurisdiction where the office is located.\n\n(c) The name of a lawyer holding a public office shall not be used in the name of a law firm, or in communications on its behalf, during any substantial period in which the lawyer is not actively and regularly practicing with the firm.\n\n(d) Lawyers may state or imply that they practice in a partnership or other organization only when that is the fact."
+          },
+          {
+            "number": "7.6",
+            "title": "Political Contributions To Obtain Legal Engagements Or Appointments By Judges",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "A lawyer or law firm shall not accept a government legal engagement or an appointment by a judge if the lawyer or law firm makes a political contribution or solicits political contributions for the purpose of obtaining or being considered for that type of legal engagement or appointment."
+          },
+          {
+            "number": "8.1",
+            "title": "Bar Admission And Disciplinary Matters",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "An applicant for admission to the bar, or a lawyer in connection with a bar admission application or in connection with a disciplinary matter, shall not:\n\n(a) knowingly make a false statement of material fact; or\n\n(b) fail to disclose a fact necessary to correct a misapprehension known by the person to have arisen in the matter, or knowingly fail to respond to a lawful demand for information from an admissions or disciplinary authority, except that this rule does not require disclosure of information otherwise protected by Rule 1.6."
+          },
+          {
+            "number": "8.2",
+            "title": "Judicial And Legal Officials",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer shall not make a statement that the lawyer knows to be false or with reckless disregard as to its truth or falsity concerning the qualifications or integrity of a judge, adjudicatory officer or public legal officer, or of a candidate for election or appointment to judicial or legal office.\n\n(b) A lawyer who is a candidate for judicial office shall comply with the applicable provisions of the Code of Judicial Conduct."
+          },
+          {
+            "number": "8.3",
+            "title": "Reporting Professional Misconduct",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) A lawyer who knows that another lawyer has committed a violation of the Maine Rules of Professional Conduct that raises a substantial question as to that lawyer’s honesty, trustworthiness or fitness as a lawyer in other respects, shall inform the appropriate professional authority.7 7 In Maine, the appropriate professional authority will be the Maine Board of Overseers of the Bar, or in certain circumstances, as described in the Maine Rules for Maine Assistance Program for Lawyers and Judges, the Maine Assistance Program for Lawyers and Judges.\n\n(b) A lawyer who knows that a judge has committed a violation of applicable rules of judicial conduct that raises a substantial question as to the judge’s fitness for office shall inform the appropriate professional authority.8\n\n(c) This Rule does not require disclosure of information otherwise protected by Rule 1.6 or information obtained in the course of a lawyer’s or judge’s participation in the Maine Assistance Program for Lawyers and Judges, or an equivalent peer assistance program approved by a state’s highest court."
+          },
+          {
+            "number": "8.4",
+            "title": "Misconduct",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "It is professional misconduct for a lawyer to:\n\n(a) violate or attempt to violate any provision of either the Maine Rules of Professional Conduct or the Maine Bar Rules, or knowingly assist or induce another to do so, or do so through the acts of another;\n\n(b) commit a criminal or unlawful act that reflects adversely on the lawyer’s honesty, trustworthiness or fitness as a lawyer in other respects;\n\n(c) engage in conduct involving dishonesty, fraud, deceit or misrepresentation;\n\n(d) engage in conduct that is prejudicial to the administration of justice;\n\n(e) state or imply an ability to influence improperly a government agency or official or to achieve results by means that violate the Maine Rules of Professional Conduct, the Maine Bar Rules or law;\n\n(f) knowingly assist a judge or judicial officer in conduct that is a violation of applicable rules of judicial conduct or law; or\n\n(g) engage in conduct or communication related to the practice of law that the lawyer knows or reasonably should know is harassment or discrimination on the basis of race, sex, religion, national origin, ethnicity, disability, age, sexual orientation, or gender identity.\n\n(1) “Discrimination” on the basis of race, sex, religion, national origin, ethnicity, disability, age, sexual orientation, or gender identity as used in this section means conduct or communication that a lawyer knows or reasonably should know manifests an intention: to treat a person as inferior based on one or more of the characteristics listed in this paragraph; to disregard relevant considerations of individual characteristics or merit because of one or more of the listed characteristics; or to cause or attempt to cause interference with the fair administration of justice based on one or more of the listed characteristics.\n\n(2) “Harassment” on the basis of race, sex, religion, national origin, ethnicity, disability, age, sexual orientation, or gender identity as used in this section means derogatory or demeaning conduct or communication and includes, but is not limited to, unwelcome sexual advances, or other conduct or communication unwelcome due to its implicit or explicit sexual content.\n\n(3) “Related to the practice of law” as used in the section means occurring in the course of representing clients; interacting with witnesses, coworkers, court personnel, lawyers, and others while engaged in the practice of law; or operating or managing a law firm or law practice.\n\n(4) Declining representation, limiting one’s practice to particular clients or types of clients, and advocacy of policy positions or changes in the law are not regulated by Rule 8.4(g)."
+          },
+          {
+            "number": "8.5",
+            "title": "Disciplinary Authority; Choice Of Law",
+            "url": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_only_2023-09-28.pdf",
+            "text": "(a) Disciplinary Authority. A lawyer admitted to practice in this jurisdiction is subject to the disciplinary authority of this jurisdiction, regardless of where the lawyer’s conduct occurs. A lawyer not admitted in this jurisdiction is also subject to the disciplinary authority of this jurisdiction if the lawyer provides or offers to provide any legal services in this jurisdiction. A lawyer may be subject to the disciplinary authority of both this jurisdiction and another jurisdiction for the same conduct.\n\n(b) Choice of Law. In any exercise of the disciplinary authority of this jurisdiction, the rules of professional conduct to be applied shall be as follows:\n\n(1) for conduct in connection with a matter pending before a tribunal, the rules of the jurisdiction in which the tribunal sits, unless the rules of the tribunal provide otherwise; and\n\n(2) for any other conduct, the rules of the jurisdiction in which the lawyer’s conduct occurred, or, if the predominant effect of the conduct is in a different jurisdiction, the rules of that jurisdiction shall be applied to the conduct. A lawyer shall not be subject to discipline if the lawyer’s conduct conforms to the rules of a jurisdiction in which the lawyer reasonably believes the predominant effect of the lawyer’s conduct will occur."
+          }
+        ],
+        "resources": [
+          {
+            "title": "Maine Rules of Professional Conduct",
+            "description": "Local rule text and amendment markers.",
+            "href": "content/references/us/me.md"
+          },
+          {
+            "title": "Sources and coverage",
+            "description": "Editions, checks and omissions.",
+            "href": "content/references/us/SOURCES.md"
+          }
+        ]
+      },
+      {
+        "id": "hawaii",
+        "code": "hi",
+        "title": "Hawaiʻi Rules of Professional Conduct",
+        "tabLabel": "Hawaiʻi",
+        "citation": "HRPC",
+        "publisher": "Hawaiʻi State Judiciary",
+        "officialUrl": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+        "snapshot": "Exhibit A with amendment notes through January 1, 2026",
+        "note": "Check later orders and separate trust accounting rules. Committee comments and Board opinions are outside this collection.",
+        "rules": [
+          {
+            "number": "1.0",
+            "title": "Terminology",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) “Belief” or “believes” denotes that the person involved actually supposed the fact in question to be true. A person's belief may be inferred from circumstances.\n\n(b) “Confirmed in writing,” when used in reference to consent after consultation, denotes consent that is given in writing or a writing that a lawyer promptly transmits, confirming an oral consent obtained after consultation. See Rule 1.0(c) for the definition of “consultation.” If it is not feasible to obtain or transmit the writing at the time consent is given, then the lawyer must obtain or transmit it within a reasonable time thereafter.\n\n(c) “Consult” or “consultation” denotes communication of information reasonably sufficient to permit the client to appreciate the significance of the matter in question.\n\n(d) “Firm” or “law firm” denotes a lawyer or lawyers in a professional business organization, see Rule 6 of the Rules of the Supreme Court of the State of Hawaiʻi, or lawyers employed in a legal services organization or the legal department of a corporation or other organization. See Comment [1], Rule 1.10.\n\n(e) “Fraud” or “fraudulent” denotes conduct having a purpose to deceive and not merely negligent misrepresentation or failure to apprise another of relevant information.\n\n(f) “Knowingly,” “known,” or “knows” denotes actual knowledge of the fact in question. A client’s, an attorney’s, or a third-party’s knowledge may be inferred from circumstances.\n\n(g) “Partner” denotes a member of a partnership, a shareholder in a law firm organized as a professional corporation, or person with an owner interest in a lawyer’s professional business organization of any kind. See Rule 6 of the Rules of the Supreme Court of the State of Hawaiʻi.\n\n(h) “Qualified legal assistance organization” means a legal aid, public defender, or military assistance office, or a bona fide organization that recommends, furnishes, or pays for legal services to its members or beneficiaries, provided the office, service, or organization receives no profit from the rendition of legal services, is not designed to procure financial benefit or legal work for a lawyer as a private practitioner, does not infringe the individual member's freedom as a client to challenge the approved counsel or to select outside counsel at the client's expense, and is not in violation of any applicable law.\n\n(i) “Reasonable” or “reasonably,” when used in relation to conduct by a lawyer, denotes the conduct of a reasonably prudent and competent lawyer.\n\n(j) “Reasonable belief” or “reasonably believes,” when used in reference to a lawyer, denotes that the lawyer believes the matter in question and that the circumstances are such that the belief is reasonable.\n\n(k) “Reasonably should know,” when used in reference to a lawyer, denotes that a lawyer of reasonable prudence and competence would ascertain the matter in question.\n\n(l) “Screened” denotes the isolation of a lawyer from any participation in a matter through the timely imposition of procedures within a firm that are reasonably adequate under the circumstances to protect the information that the isolated lawyer is obligated to protect under these Rules or other law.\n\n(m) “Substantial,” when used in reference to degree or extent, denotes a material matter of clear and weighty importance.\n\n(n) “Tribunal” denotes a court, an arbitrator in a binding arbitration proceeding, or a legislative body, administrative agency, or other body acting in an adjudicative capacity. A legislative body, administrative agency or other body acts in an adjudicative capacity when a neutral official, after the presentation of evidence or legal argument by a party or parties, will render a binding order directly affecting a party's interests in a particular matter.\n\n(o) “Writing” or “written” denotes a tangible or electronic record of a communication or representation, including handwriting, typewriting, printing, photostating, photography, audio or video recording, and e-mail. A \"signed\" writing includes an electronic sound, symbol, or process attached to or logically associated with a writing and executed or adopted by a person with the intent to sign the writing."
+          },
+          {
+            "number": "1.1",
+            "title": "Competence",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall provide competent representation to a client. Competent representation requires the legal knowledge, skill, thoroughness, and preparation reasonably necessary for the representation."
+          },
+          {
+            "number": "1.2",
+            "title": "Scope Of Representation And Allocation Of Authority Between Client And Lawyer",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Subject to paragraphs (c) and (d) of this Rule, a lawyer shall abide by a client's decisions concerning the objectives of representation, and, as required by Rule 1.4 of these Rules, shall consult with the client as to the means by which the objectives are to be pursued. A lawyer may take such action on behalf of the client as is impliedly authorized to carry out the representation. A lawyer shall abide by a client's decision whether to settle a matter. In a criminal case, the lawyer shall abide by the client's decision, after consultation with the lawyer, as to a plea to be entered, whether to waive jury trial, and whether the client will testify.\n\n(b) A lawyer's representation of a client, including representation by appointment, does not constitute an endorsement of the client's political, economic, social, or moral views or activities.\n\n(c) A lawyer may limit the scope of the representation if the limitation is reasonable under the circumstances and the client gives consent after consultation.\n\n(d) A lawyer shall not counsel a client to engage, or assist a client, in conduct that the lawyer knows is criminal or fraudulent, but a lawyer may discuss the legal consequences of any proposed course of conduct with a client and may counsel or assist a client to make a good faith effort to determine the validity, scope, meaning, or application of the law, and may counsel or assist a client regarding conduct expressly permitted by Hawaiʻi law, provided that the lawyer counsels the client about the legal consequences, under other applicable law, of the client’s proposed course of conduct.\n\n(e) When a lawyer knows or reasonably should know that a client expects assistance not permitted by the Rules of Professional Conduct or other law, the lawyer shall consult with the client regarding the relevant limitations on the lawyer’s conduct. See Rule 1.4(a)(5) of these Rules."
+          },
+          {
+            "number": "1.3",
+            "title": "Diligence",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall act with reasonable diligence and promptness in representing a client."
+          },
+          {
+            "number": "1.4",
+            "title": "Communication",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall:\n\n(1) promptly inform the client of any decision or circumstance with respect to which the client's consent after consultation, as defined in Rule 1.0(c), is required by these Rules;\n\n(2) reasonably consult with the client about the means by which the client's objectives are to be accomplished;\n\n(3) keep the client reasonably informed about the status of the matter;\n\n(4) promptly comply with reasonable requests for information;\n\n(5) consult with the client about any relevant limitation on the lawyer's conduct when the lawyer knows that the client expects assistance not permitted by the Rules of Professional Conduct or other law; and\n\n(6) promptly inform the client of a written offer of settlement in a civil controversy or a proffered plea bargain in a criminal case which the lawyer receives.\n\n(b) A lawyer shall explain a matter to the extent reasonably necessary to permit the client to make informed decisions regarding the representation."
+          },
+          {
+            "number": "1.5",
+            "title": "Fees",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Reasonableness of Fee. A lawyer shall not make an agreement for, charge, or collect an unreasonable fee or an unreasonable amount for expenses. The factors to be considered in determining the reasonableness of a fee include the following:\n\n(1) the time and labor required, the novelty and difficulty of the questions involved, and the skill requisite to perform the legal service properly;\n\n(2) the likelihood, if apparent to the client, that the acceptance of the particular employment will preclude other employment by the lawyer;\n\n(3) the fee customarily charged in the locality for similar legal services;\n\n(4) the amount involved and the results obtained;\n\n(5) the time limitations imposed by the client or by the circumstances;\n\n(6) the nature and length of the professional relationship with the client;\n\n(7) the experience, reputation, and ability of the lawyer or lawyers performing the services; and\n\n(8) whether the fee is fixed or contingent, and in contingency fee cases the risk of no recovery and the conscionability of the fee in light of the net recovery to the client.\n\n(b) Manner In Which Fees are Earned. The scope of the representation and the basis or rate of the fee and expenses for which the client will be responsible shall be communicated to the client in writing before or within a reasonable time after commencing the representation, except when the lawyer will charge a regularly represented client on the same basis or rate, or if it is reasonably foreseeable that the total cost of representation to the client, including attorney’s fees, will be $250.00 or less. Any changes in the basis or the rates of the fee or expenses shall also be communicated to the client in writing. Fee payments received by a lawyer before legal services have been rendered are presumed to be unearned and shall be held in a trust account pursuant to Rule 1.15 of these Rules. Fee agreements may not describe any fee as non-refundable or earned upon receipt.\n\n(c) Special Duties Regarding Flat Fees. A lawyer may charge a flat fee for specified legal services, which constitutes complete payment for such services. If a lawyer charges a flat fee that, in total, exceeds $1,500.00 for the entire representation, the lawyer shall create a written fee agreement, signed by the client (or the person paying the lawyer to render services for another), that provides notice of the following:\n\n(1) the nature and scope of the services to be provided;\n\n(2) the total amount of the fee and the terms of payment;\n\n(3) the basis or rate at which the flat fee may be incrementally earned before completion of the representation, either by reference to milestones in the contemplated representation or expressed as a specific hourly rate;\n\n(4) that the fee will be held in a trust account until earned;\n\n(5) the client is entitled, upon request, to an accounting of the tasks performed by the lawyer during the course of the representation; and\n\n(6) if the engagement is terminated before completion of the representation, the client will be entitled to a refund of the unearned portion of the flat fee, if any, in accordance with the terms of the written fee agreement. In accordance with the written fee agreement, upon attainment of a discrete milestone of the representation or when a certain portion of the flat fee has been earned on an hourly basis, the lawyer shall withdraw the earned amount, make reasonable effort to notify the client of the disbursement, and, if requested by the client, provide an accounting.\n\n(d) Contingency Fees; Requirements. A fee may be contingent on the outcome of the matter for which the service is rendered, except in a matter in which a contingent fee is prohibited by paragraph (e) of this Rule or other law. A contingent fee agreement shall be in writing signed by the client and shall state the method by which the fee is to be determined, including the percentage or percentages that shall accrue to the lawyer in the event of settlement, trial, or appeal; litigation and other expenses to be deducted from the recovery; and whether such expenses are to be deducted before or after the contingent fee is calculated. The agreement must clearly notify the client of any expenses for which the client will be liable whether or not the client is the prevailing party. Upon conclusion of a contingent fee matter, the lawyer shall provide the client with a written statement stating the outcome of the matter and, if there is a recovery, showing the remittance to the client and the method of its determination.\n\n(e) When Contingency Fees are Prohibited. A lawyer shall not enter into an arrangement for, charge, or collect:\n\n(1) any fee in a domestic relations matter, the payment or amount of which is contingent upon the securing of a divorce or upon the amount of alimony or support, or property settlement in lieu thereof; or\n\n(2) a contingent fee for representing a defendant in a criminal case.\n\n(f) Division of Fees Amongst Lawyers. A division of fees between lawyers who are not in the same firm may be made only if:\n\n(1) the division is in proportion to the services performed by each lawyer and, by written agreement with the client, each lawyer assumes joint responsibility for the representation;\n\n(2) the client is advised of and does not object to the participation of all the lawyers involved; and\n\n(3) the total fee is reasonable.\n\n(g) Termination and Accounting. Whenever a client-lawyer relationship is terminated before a fee is fully earned, the lawyer shall provide the client an accounting, upon request, and shall refund to the client the unearned portion of the fee. If a client disputes the amount of the fee that has been earned, the lawyer shall take reasonable and prompt action to resolve the dispute.\n\n(h) Inapplicability of This Rule. This Rule does not prohibit payment to a former partner or associate pursuant to a separation or retirement agreement."
+          },
+          {
+            "number": "1.6",
+            "title": "Confidentiality Of Information",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not reveal confidential information relating to the representation of a client unless the client consents after consultation, the disclosure is impliedly authorized in order to carry out the representation, or as stated in paragraph (b) or\n\n(c).\n\n(b) A lawyer may reveal information relating to the representation of a client to the extent the lawyer reasonably believes necessary:\n\n(1) to prevent the client from committing a criminal or fraudulent act that the lawyer reasonably believes is likely to result in death or substantial bodily harm, or in substantial injury to the financial interests or property of another;\n\n(2) to rectify the consequences of a client’s act which the lawyer reasonably believes to have been criminal or fraudulent and in the furtherance of which the lawyer’s services had been used;\n\n(3) to secure legal advice about the lawyer’s compliance with these Rules;\n\n(4) to establish a claim or defense on behalf of the lawyer in a controversy between the lawyer and the client, to establish a defense to a criminal charge or civil claim against the lawyer based upon conduct in which the client was involved, or to respond to allegations in any proceeding concerning the lawyer's representation of the client;\n\n(5) to prevent a public official or public agency from committing a criminal or illegal act that a government lawyer reasonably believes is likely to result in harm to the public good;\n\n(6) to rectify the consequences of a public official’s or a public agency’s act which the government lawyer reasonably believes to have been criminal or illegal and harmful to the public good; or\n\n(7) to the extent strictly necessary to comply with other law, fiduciary obligations, or court orders.\n\n(c) A lawyer shall reveal information that clearly establishes a criminal or fraudulent act of the client in the furtherance of which the lawyer’s services had been used, to the extent reasonably necessary to rectify the consequences of such act, where the act has resulted in substantial injury to the financial interests or property of another."
+          },
+          {
+            "number": "1.7",
+            "title": "Conflict Of Interest: General Rule",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Except as provided in paragraph (b), a lawyer shall not represent a client if the representation involves a concurrent conflict of interest. A concurrent conflict of interest exists if:\n\n(1) the representation of one client will be directly adverse to another client; or\n\n(2) there is a significant risk that the representation of one or more clients will be materially limited by the lawyer’s responsibilities to another client, a former client, or a third person, or by a personal interest of the lawyer.\n\n(b) Notwithstanding the existence of a concurrent conflict of interest under paragraph (a), a lawyer may represent a client if:\n\n(1) the lawyer reasonably believes that the lawyer will be able to provide competent and diligent representation to each affected client;\n\n(2) the representation is not prohibited by law;\n\n(3) the representation does not involve the assertion of a claim by one client against another client represented by the lawyer in the same litigation or other proceeding before a tribunal; and\n\n(4) each affected client gives consent after consultation, confirmed in writing.\n\n(c) When representation of multiple clients in a single matter is contemplated, the consultation shall include explanation of the implications of the common representations, including both the advantages and the risks involved."
+          },
+          {
+            "number": "1.8",
+            "title": "Conflict Of Interest: Prohibited Transactions",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not enter into a business transaction with a client or knowingly acquire an ownership, possessory, security or other pecuniary interest adverse to a client unless:\n\n(1) the transaction and terms on which the lawyer acquires the interest are fair and reasonable to the client and are fully disclosed and transmitted in writing in a manner which can be reasonably understood by the client;\n\n(2) the client is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel in the transaction; and\n\n(3) the client consents in writing to the essential terms of the transaction and the lawyer’s role in the transaction, including whether the lawyer is representing the client in the transaction.\n\n(b) A lawyer shall not use information relating to representation of a client to the disadvantage of the client unless the client consents after consultation, except as permitted or required by these Rules.\n\n(c) A lawyer shall not solicit any substantial gift from a client, including a testamentary gift, or prepare on behalf of a client an instrument giving the lawyer or a person related to the lawyer any substantial gift unless the lawyer or other recipient of the gift is related to the client. For purposes of this paragraph, related persons include a spouse, child, grandchild, parent, grandparent, or other relative or individual with whom the lawyer or the client maintains a close, familial relationship.\n\n(d) Prior to the conclusion of representation of a client, a lawyer shall not make or negotiate an agreement giving the lawyer literary or media rights to a portrayal or account based in substantial part on information relating to the representation.\n\n(e) A lawyer shall not provide financial assistance to a client in connection with pending or contemplated litigation, except that:\n\n(1) a lawyer may advance court costs and expenses of litigation, the repayment of which may be contingent on the outcome of the matter; and\n\n(2) a lawyer representing an indigent client may pay court costs and expenses of litigation on behalf of the client.\n\n(f) A lawyer shall not accept compensation for representing a client from one other than the client unless:\n\n(1) the client consents after consultation;\n\n(2) there is no interference with the lawyer's independence of professional judgment or with the client-lawyer relationship; and\n\n(3) information relating to representation of a client is protected as required by Rule 1.6.\n\n(g) A lawyer who represents two or more clients shall not participate in making an aggregate settlement of the claims of or against the clients, or in a criminal case an aggregated agreement as to guilty or nolo contendere pleas, unless each client consents in a writing signed by the client after consultation. The lawyer’s disclosure shall include the existence and nature of all the claims or pleas involved and of the participation of each person in the settlement.\n\n(h) A lawyer shall not:\n\n(1) make an agreement prospectively limiting the lawyer's liability to a client for malpractice; or\n\n(2) settle a claim or potential claim for such liability with an unrepresented client or former client unless that person is advised in writing of the desirability of seeking and is given a reasonable opportunity to seek the advice of independent legal counsel in connection therewith.\n\n(i) A lawyer shall not acquire a proprietary interest in the cause of action or subject matter of litigation the lawyer is conducting for a client, except that the lawyer may:\n\n(1) acquire a lien authorized by law to secure the lawyer's fee or expenses; and\n\n(2) contract with a client for a reasonable contingent fee in a civil case.\n\n(j) A lawyer shall not have sexual relations with a client unless a consensual sexual relationship existed between them when the client-lawyer relationship commenced.\n\n(k) A lawyer related to another lawyer as parent, child, sibling, domestic partner or spouse shall not represent a client in a representation directly adverse to a person who the lawyer knows is represented by the other lawyer except upon consent by the client after consultation regarding the relationship.\n\n(l) While lawyers are associated in a firm, a prohibition in the foregoing paragraphs (a) through\n\n(i) that applies to any one of them shall apply to all of them."
+          },
+          {
+            "number": "1.9",
+            "title": "Conflict Of Interest: Former Client",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer who has formerly represented a client in a matter shall not thereafter represent another person in the same or a substantially related matter in which that person's interests are materially adverse to the interests of the former client unless the former client consents after consultation, and confirms in writing.\n\n(b) A lawyer shall not knowingly represent a person in the same or a substantially related matter in which a firm with which the lawyer formerly was associated had previously represented a client\n\n(1) whose interests are materially adverse to that person; and\n\n(2) about whom the lawyer had acquired information protected by Rules 1.6 and 1.9(c) that is material to the matter; unless the former client consents after consultation, and confirms in writing.\n\n(c) A lawyer who has formerly represented a client in a matter or whose present or former firm has formerly represented a client in a matter shall not thereafter:\n\n(1) use information relating to the representation to the disadvantage of the former client except as these Rules would permit or require with respect to a client, or when the information has become generally known; or\n\n(2) reveal information relating to the representation except as these Rules would permit or require with respect to a client."
+          },
+          {
+            "number": "1.10",
+            "title": "Imputation Of Conflicts Of Interest: General Rule",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) While lawyers are associated in a firm, none of them shall knowingly represent a client when any one of them practicing alone would be prohibited from doing so by Rules 1.7, 1.9, or 2.2 of these Rules, unless the prohibition is based on a personal interest of the prohibited lawyer and does not present a significant risk of materially limiting the representation of the client by the remaining lawyers in the firm.\n\n(b) When a lawyer has terminated an association with a firm, the former firm is not prohibited from thereafter representing a new client with interests materially adverse to those of a client represented by the departed lawyer, unless:\n\n(1) the matter is the same or substantially related to that in which the departed lawyer represented the original client; and\n\n(2) any lawyer remaining in the firm has information protected by Rules 1.6 and 1.9(c) of these Rules that is material to the matter.\n\n(c) When a lawyer becomes associated with a firm, and the lawyer is prohibited from representing a client because the lawyer’s former firm has represented a person whose interests are materially adverse to that client in the same or a substantially related matter, other lawyers in the firm may not thereafter represent the client unless:\n\n(1) the disqualified lawyer did not participate in the matter and has no confidential information regarding the matter;\n\n(2) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(3) written notice is promptly given to any affected former client to enable it to ascertain compliance with the provisions of this Rule.\n\n(d) A disqualification of an individual attorney prescribed by this Rule may be waived by the affected client under the conditions stated in Rule 1.7 of these Rules.\n\n(e) The disqualifications of lawyers associated in a firm with former or current government lawyers is governed by Rule 1.11 of these Rules."
+          },
+          {
+            "number": "1.11",
+            "title": "Special Conflicts of Interest for Former and Current Government Officers and Employees",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Except as law may otherwise expressly permit, a lawyer who has formerly served as a public officer or employee of the government:\n\n(1) is subject to Rule 1.9(c); and\n\n(2) shall not otherwise represent a client in connection with a matter in which the lawyer participated personally and substantially as a public officer or employee, unless the appropriate government agency gives its consent to the representation, confirmed in writing after consultation.\n\n(b) When a lawyer is disqualified from representation under paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter unless:\n\n(1) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) written notice is promptly given to the appropriate government agency to enable it to ascertain compliance with the provisions of this Rule.\n\n(c) Except as law may otherwise expressly permit, a lawyer having information that the lawyer knows is confidential government information about a person acquired when the lawyer was a public officer or employee may not represent a private client whose interests are adverse to that person in a matter in which the information could be used to the material disadvantage of that person. As used in this Rule, the term “confidential government information” means information that has been obtained under governmental authority and which, at the time this Rule is applied, the government is prohibited by law from disclosing to the public or has a legal privilege not to disclose and which is not otherwise available to the public. A firm with which that lawyer is associated may undertake or continue representation in the matter only if the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom.\n\n(d) Except as law may otherwise expressly permit, a lawyer currently serving as a public officer or employee:\n\n(1) is subject to Rules 1.7 and 1.9; and\n\n(2) shall not:\n\n(A) participate in a matter in which the lawyer participated personally and substantially while in private practice or non-governmental employment, unless under applicable law no one is, or by lawful delegation may be, authorized to act in the lawyer’s stead in the matter, though should another lawyer be authorized to so act, the conflict shall not be imputed to other public lawyers in the organization, provided the conflicted lawyer is screened and written notice of the disqualification and screening is provided to the former client whom the disqualified lawyer represented in private practice in the matter; or\n\n(B) negotiate for private employment with any person who is involved as a party or as lawyer for a party in a matter in which the lawyer is participating personally and substantially, except that a lawyer serving as a law clerk to a judge, other adjudicative officer, or arbitrator may negotiate for private employment as permitted by Rule 1.12(b) and subject to the conditions stated in Rule 1.12(b).\n\n(e) As used in this Rule, the term \"matter\" includes:\n\n(1) any judicial or other proceeding, application, request for a ruling or other determination, contract, claim, controversy, investigation, charge, accusation, arrest or other particular matter involving a specific party or parties; and\n\n(2) any other matter covered by the conflict of interest rules of the appropriate government agency."
+          },
+          {
+            "number": "1.12",
+            "title": "Former Judge, Arbitrator, Mediator, Or Other Third-Party Neutral",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not represent anyone in the same or substantially related matter in which the lawyer participated personally and substantially as a judge or other adjudicative officer or law clerk to such a person or as an arbitrator, mediator, or other third-party neutral, unless all parties to the proceeding consent after disclosure, confirmed in writing.\n\n(b) A lawyer shall not negotiate for employment with any person who is involved as a party or as a lawyer for a party in a matter in which the lawyer is participating personally and substantially as a judge or other adjudicative officer, or arbitrator, mediator, or other third-party neutral. A lawyer serving as a law clerk to a judge or other adjudicative officer may negotiate for employment with a party or lawyer involved in a matter in which the clerk is participating personally and substantially, but only after the lawyer has notified the judge or other adjudicative officer.\n\n(c) If a lawyer is disqualified by paragraph (a), no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in the matter unless:\n\n(1) the disqualified lawyer is screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(2) written notice is promptly given to the parties and any appropriate tribunal to enable them to ascertain compliance with the provisions of this Rule."
+          },
+          {
+            "number": "1.13",
+            "title": "Organization As Client",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer employed or retained by an organization represents the organization acting through its duly authorized constituents.\n\n(b) If a lawyer for an organization knows that an officer, employee or other person associated with the organization is engaged in action, intends to act, or refuses to act in a matter related to the representation that is a violation of a legal obligation to the organization, or a violation of law that reasonably might be imputed to the organization, and that is likely to result in substantial injury to the organization, then the lawyer shall proceed as is reasonably necessary in the best interest of the organization. Unless the lawyer reasonably believes that it is not necessary in the best interest of the organization to do so, the lawyer shall refer the matter to higher authority in the organization, including, if warranted by the circumstances, to the highest authority that can act in behalf of the organization as determined by applicable law.\n\n(c) Except as provided in paragraph (d), if\n\n(1) despite the lawyer's efforts in accordance with paragraph (b), the highest authority that can act on behalf of the organization (i) insists upon an action that is clearly a violation of law, (ii) or insists upon a refusal to act that is clearly a violation of law, or (iii) fails to address such a violation in a timely and appropriate manner, and\n\n(2) the lawyer reasonably believes that the violation is reasonably certain to result in substantial injury to the organization, then the lawyer may reveal information relating to the representation whether or not Rule 1.6 permits such disclosure, but only if and to the extent the lawyer reasonably believes necessary to prevent substantial injury to the organization.\n\n(d) Paragraph (c) shall not apply with respect to information relating to a lawyer’s representation of an organization to investigate an alleged violation of law, or to defend the organization or an officer, employee, or other constituent associated with the organization against a claim arising out of an alleged violation of law.\n\n(e) A lawyer who reasonably believes that the lawyer has been discharged because of the lawyer’s actions taken pursuant to paragraphs (b) or (c) of this Rule, or who withdraws under circumstances that require or permit the lawyer to take action under either of those paragraphs, shall proceed as the lawyer reasonably believes necessary to assure that the organization’s highest authority is informed of the lawyer’s discharge or withdrawal.\n\n(f) In dealing with an organization's directors, officers, employees, members, shareholders, or other constituents, a lawyer shall explain the identity of the client when the lawyer knows or reasonably should know that the organization's interests are adverse to those of the constituents with whom the lawyer is dealing.\n\n(g) A lawyer representing an organization may also represent any of its directors, officers, employees, members, shareholders or other constituents, subject to the provisions of Rule 1.7 of these Rules. If the organization's consent to the dual representation is required by Rule 1.7, the consent shall be given by an appropriate official of the organization other than the individual who is to be represented, or by the shareholders.\n\n(h) If a government lawyer knows that an officer, employee or other person associated with the government is engaged in action, intends to act or refuses to act in a matter related to the lawyer's representation that is a violation of a legal obligation to the government or the public, or a violation of law which reasonably might be imputed to the government, the lawyer shall proceed as is reasonably necessary in the best interest of the government or the public. In determining how to proceed, the lawyer shall give due consideration to the seriousness of the violation and its consequences, the scope and nature of the lawyer's representation, governmental policies concerning such matters, governmental chain of command, and any other relevant consideration. Any measures taken shall be designed to minimize disruption of the governmental functions. Such measures may include among others:\n\n(1) asking for reconsideration of the matter;\n\n(2) referring the matter to a higher authority in the government, including if warranted by the seriousness of the matter, referral to the highest government official that can act on behalf of the government on the particular matter as determined by applicable law even if the highest authority is not within the agency or department the lawyer represents;\n\n(3) advising that a separate legal opinion on the matter be sought and considered; and\n\n(4) divulging of information to persons outside the government pursuant to the limitations provided in Rule 1.6 of these Rules."
+          },
+          {
+            "number": "1.14",
+            "title": "Client Under A Disability",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) When a client's ability to make adequately considered decisions in connection with a representation is diminished, whether because of minority, mental impairment, or for some other reason, the lawyer shall, as far as reasonably possible, maintain a normal client-lawyer relationship with the client.\n\n(b) When the lawyer reasonably believes that the client has diminished capacity, is at risk of substantial physical, financial or other harm unless action is taken, and cannot adequately act in the client’s own interest, the lawyer may take reasonably necessary protective action, including consulting with individuals or entities that have the ability to take action to protect the client and, in appropriate cases, seeking the appointment of a guardian ad litem, conservator, or guardian.\n\n(c) Information relating to the representation of a client with diminished capacity is protected by Rule 1.6 of these Rules. When taking protective action pursuant to paragraph (b), the lawyer is impliedly authorized under Rule 1.6 to reveal information about the client, but only to the extent reasonably necessary to protect the client’s interests."
+          },
+          {
+            "number": "1.15",
+            "title": "Preserving Identity of Funds and Property of a Client or Third Person",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall hold property of clients or third persons that is in a lawyer’s possession in connection with a representation separate from the lawyer’s own property, as a fiduciary. Except as authorized by subsection (b) of this Rule, a lawyer shall not commingle such funds or property with the lawyer’s own or misappropriate such funds or property to the lawyer’s own use or benefit. Funds shall be kept in a separate account in Hawaiʻi in accordance with Rule 11 of the Rules of the Supreme Court of the State of Hawaiʻi, and Rule 4 of the Hawaiʻi Rules Governing Trust Accounting. Other tangible property owned by a client or third person shall be identified as such, appropriately safeguarded , and a record kept of the item’s receipt and disbursement. Complete records of such account funds and other property shall be kept by the lawyer and shall be preserved for a period of 6 years after the termination of the representation.\n\n(b) A lawyer may deposit into a trust account the lawyer’s own funds reasonably sufficient to either pay bank charges or avoid paying bank charges on the account, or to cover unanticipated overages.\n\n(c) A lawyer shall deposit into a client trust account legal fees and expenses that have been paid in advance, to be withdrawn by the lawyer only as fees are earned or expenses incurred.\n\n(d) Upon receiving or disbursing funds or other property in which a client or third person has an interest, a lawyer shall promptly notify the client or third person. Except as stated in this Rule or otherwise permitted by law or by agreement with the client, a lawyer shall promptly deliver to the client or third person any funds or other property that the client or third person is entitled to receive and, upon request by the client or third person, shall promptly render a full accounting regarding such property.\n\n(e) When in the course of representation a lawyer is in possession of property in which two or more persons (one of whom may be the lawyer) claims interests, the property shall be kept separate by the lawyer until the dispute is resolved. Disputed client funds shall be kept in a client trust account until the dispute is resolved. The lawyer shall promptly distribute all portions of the property as to which the interests are not in dispute."
+          },
+          {
+            "number": "1.16",
+            "title": "Declining Or Terminating Representation",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Except as stated in paragraph (c), a lawyer shall not represent a client or, where representation has commenced, shall withdraw from the representation of a client if:\n\n(1) the representation will result in violation of the Rules of Professional Conduct or other law;\n\n(2) the lawyer's physical or mental condition materially impairs the lawyer's ability to represent the client; or\n\n(3) the lawyer is discharged.\n\n(b) Except as stated in paragraph (c), a lawyer may withdraw from representing a client if:\n\n(1) withdrawal can be accomplished without material adverse effect on the interests of the client;\n\n(2) the client persists in a course of action involving the lawyer's services that the lawyer reasonably believes is criminal or fraudulent;\n\n(3) the lawyer reasonably believes that the client has used the lawyer's services to perpetrate a crime or fraud;\n\n(4) a client insists upon taking action that the lawyer considers repugnant or with which the lawyer has a fundamental disagreement;\n\n(5) the client fails substantially to fulfill an obligation to the lawyer regarding the lawyer's services and has been given reasonable warning that the lawyer will withdraw unless the obligation is fulfilled;\n\n(6) the representation will result in an unreasonable financial burden on the lawyer or has been rendered unreasonably difficult by the client; or\n\n(7) other good cause for withdrawal exists.\n\n(c) A lawyer must comply with applicable law requiring notice to or permission of a tribunal when terminating a representation. When ordered to do so by a tribunal, a lawyer shall continue representation notwithstanding good cause for terminating the representation.\n\n(d) Upon termination of representation, a lawyer shall take steps to the extent reasonably practicable to protect a client's interests, such as giving reasonable notice to the client, allowing time for employment of other counsel, surrendering papers and property to which the client is entitled, refunding any advance payment of fee or expense that has not been earned or incurred, and, upon request, providing an accounting of such funds."
+          },
+          {
+            "number": "1.17",
+            "title": "Sale Of Law Practice",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer or a law firm may sell or purchase a law practice, or an area of a law practice, including good will, if the following conditions are satisfied:\n\n(a) The seller ceases to engage in the private practice of law, or in the area of practice that has been sold, in the State of Hawaiʻi;\n\n(b) The entire practice, or the entire area of practice, is sold to one or more lawyers or law firms;\n\n(c) The seller gives written notice to each of the seller's clients regarding:\n\n(1) the proposed sale;\n\n(2) the client's right to retain other counsel or to take possession of the file; and\n\n(3) the fact that the client's consent to the transfer of the client’s files will be presumed if the client does not take any action or does not otherwise object within 90 days of receipt of the notice. If a client cannot be given notice, the representation of that client may be transferred to the purchaser only upon entry of an order so authorizing by a court having jurisdiction. The seller may disclose to the court in camera information relating to the representation only to the extent necessary to obtain an order authorizing the transfer of a file.\n\n(d) The fees charged clients shall not be increased by reason of the sale. Existing agreements between the seller and the client as to fees and the scope of the work must be honored by the purchaser, unless the client consents in writing after consultation."
+          },
+          {
+            "number": "1.18",
+            "title": "Duties to Prospective Clients",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Definition of a prospective client. A person who discusses with a lawyer the possibility of forming a client-lawyer relationship with respect to a matter is a prospective client.\n\n(b) Duty of confidentiality to prospective clients. Even when no client-lawyer relationship ensues, a lawyer who has had discussions with a prospective client shall not use or reveal information learned in the consultation, except as Rule 1.9 of these Rules would permit with respect to information of a former client.\n\n(c) General conflict of interest duties apply. A lawyer subject to paragraph (b) shall not represent a client with interests materially adverse to those of a prospective client in the same or a substantially related matter if the lawyer received information from the prospective client that could be significantly harmful to that person in the matter, except as provided in paragraph (d). If a lawyer is disqualified from representation under this paragraph, no lawyer in a firm with which that lawyer is associated may knowingly undertake or continue representation in such a matter, except as provided in paragraph (d).\n\n(d) Representation is allowed with consent or screening. When the lawyer has received disqualifying information as defined in paragraph (c), representation is permissible if:\n\n(1) both the affected client and the prospective client have given consent after consultation, confirmed in writing, or\n\n(2) the lawyer who received the information did not obtain more disqualifying information than was reasonably necessary to determine whether to represent the prospective client; and\n\n(i) the disqualified lawyer is timely screened from any participation in the matter and is apportioned no part of the fee therefrom; and\n\n(ii) written notice is promptly given to the prospective client."
+          },
+          {
+            "number": "2.1",
+            "title": "Advisor",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "In representing a client, a lawyer shall exercise independent professional judgment and render candid advice. In rendering advice, a lawyer may refer not only to law but to other considerations such as moral, economic, social and political factors, that may be relevant to the client's situation."
+          },
+          {
+            "number": "2.2",
+            "title": "Intermediary",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer may act as intermediary between clients if:\n\n(1) the lawyer consults with each client concerning the implications of the common representation, including the advantages and risks involved, and the effect on the attorney-client privileges, and obtains each client's consent to the common representation;\n\n(2) the lawyer reasonably believes that the matter can be resolved on terms compatible with the clients' best interests, that each client will be able to make adequately informed decisions in the matter and that there is little risk of material prejudice to the interest of any of the clients if the contemplated resolution is unsuccessful; and\n\n(3) the lawyer reasonably believes that the common representation can be undertaken impartially and without improper effect on other responsibilities the lawyer has to any of the clients.\n\n(b) While acting as intermediary, the lawyer shall consult with each client concerning the decisions to be made and the considerations relevant in making them, so that each client can make adequately informed decisions.\n\n(c) A lawyer shall withdraw as intermediary if any of the clients so request, or if any of the conditions stated in paragraph (a) is no longer satisfied. Upon withdrawal, the lawyer shall not continue to represent any of the clients in the matter that was the subject of the intermediation."
+          },
+          {
+            "number": "2.3",
+            "title": "Evaluation For Use By Third Persons",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer may provide an evaluation of a matter affecting a client for the use of someone other than the client if the lawyer reasonably believes that making the evaluation is compatible with other aspects of the lawyer's relationship with the client.\n\n(b) When the lawyer knows or reasonably should know that the evaluation is likely to affect the client’s interests materially and adversely, the lawyer shall not provide an evaluation unless the client consents after consultation.\n\n(c) Except as disclosure is authorized in connection with a report of an evaluation, information relating to the evaluation is otherwise protected by Rule 1.6 of these Rules."
+          },
+          {
+            "number": "2.4",
+            "title": "Lawyer Serving As Third-Party Neutral",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer serves as a third-party neutral when the lawyer assists two or more persons who are not clients of the lawyer to reach a resolution of a dispute or other matter that has arisen between them. Service as a third-party neutral may include service as an arbitrator, a mediator, or in such other capacity as will enable the lawyer to assist the parties to resolve the matter.\n\n(b) A lawyer serving as a third-party neutral shall inform unrepresented parties that the lawyer is not representing them. When the lawyer knows or reasonably should know that an unrepresented party does not understand the lawyer’s role in the matter, the lawyer shall explain the difference between the lawyer’s role as a third-party neutral and a lawyer’s role as one who represents a client."
+          },
+          {
+            "number": "3.1",
+            "title": "Meritorious Claims and Contentions",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall not bring or defend a proceeding, or assert or controvert an issue therein, unless there is a basis for doing so that is not frivolous, which includes a good faith argument for an extension, modification, or reversal of existing law. A lawyer for the defendant in a criminal proceeding, or the respondent in a proceeding that could result in incarceration, may nevertheless so defend the proceeding as to require that every element of the case be established."
+          },
+          {
+            "number": "3.2",
+            "title": "Expediting Litigation",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall make reasonable efforts to expedite litigation consistent with the legitimate interests of the client."
+          },
+          {
+            "number": "3.3",
+            "title": "Candor Toward The Tribunal",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not knowingly:\n\n(1) make a false statement of material fact or law to a tribunal;\n\n(2) fail to disclose a material fact to a tribunal when disclosure is necessary to avoid assisting a criminal or fraudulent act by the client;\n\n(3) fail to disclose to the tribunal legal authority in the controlling jurisdiction known to the lawyer to be directly adverse to the position of the client and not disclosed by opposing counsel; or\n\n(4) offer evidence that the lawyer knows to be false. If a lawyer has offered material evidence and comes to know of its falsity, the lawyer shall take remedial measures to the extent reasonably necessary to rectify the consequences.\n\n(b) The duties stated in paragraphs (a) and (d) continue to the conclusion of the proceeding, and apply even if compliance requires disclosure of information otherwise protected by Rule 1.6(a) of these Rules.\n\n(c) A lawyer may refuse to offer evidence that the lawyer reasonably believes is false.\n\n(d) In an ex parte proceeding, except grand jury proceedings and applications for search warrants, a lawyer shall inform the tribunal of all material facts known to the lawyer which will enable the tribunal to make an informed decision, whether or not the facts are adverse, disclosure of which is not otherwise prohibited by law."
+          },
+          {
+            "number": "3.4",
+            "title": "Fairness To Opposing Party And Counsel",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall not:\n\n(a) unlawfully obstruct another party's access to evidence or unlawfully alter, destroy or conceal a document or other material having potential evidentiary value. A lawyer shall not counsel or assist another person to do any such act;\n\n(b) falsify evidence or counsel or assist a witness to testify falsely;\n\n(c) offer an inducement that is prohibited by law or pay, offer to pay, or acquiesce in the payment of compensation to a witness contingent upon the content of the witness' testimony or the outcome of the case. But a lawyer may advance, guarantee, or acquiesce in the payment of:\n\n(1) expenses reasonably incurred by a witness in attending or testifying;\n\n(2) reasonable compensation to a witness for the witness' loss of time in attending or testifying; or\n\n(3) a reasonable fee for the professional services of an expert witness;\n\n(d) advise or cause a person to secrete themself or to leave the jurisdiction of a tribunal for the purpose of making the person unavailable as a witness therein;\n\n(e) knowingly disobey an obligation under the rules of a tribunal except for an open refusal based on an assertion that no valid obligation exists;\n\n(f) in pretrial procedure, make a frivolous discovery request or fail to make reasonably diligent effort to comply with a legally proper discovery request by an opposing party;\n\n(g) in trial, allude to any matter that the lawyer does not reasonably believe is relevant or that will not be supported by admissible evidence, assert personal knowledge of facts in issue except when testifying as a witness, or state a personal opinion as to the justness of a cause, the credibility of a witness, the culpability of a civil litigant or the guilt or innocence of an accused;\n\n(h) request a person other than a client to refrain from voluntarily giving relevant information to another party unless:\n\n(1) the person is a relative or an employee or other agent of a client; and\n\n(2) the lawyer reasonably believes that the person's interests will not be adversely affected by refraining from giving such information; or\n\n(i) present, participate in presenting, or threaten to present criminal charges solely to obtain an advantage in a civil matter."
+          },
+          {
+            "number": "3.5",
+            "title": "Impartiality And Decorum Of The Tribunal",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Influencing Decision Maker. A lawyer shall not seek to influence a judge, juror, prospective juror, discharged juror, or other decision maker by means prohibited by law.\n\n(b) Harassing or Embarrassing Decision Maker. A lawyer shall not harass a judge, juror, prospective juror, discharged juror, or other decision maker or embarrass such person in such capacity.\n\n(c) Disruption of Tribunal. A lawyer shall not engage in conduct intended or reasonably likely to disrupt a tribunal.\n\n(d) Communication with a Judge or Official. In an adversary proceeding, a lawyer shall not communicate as to the merits of the cause with a judge or an official before whom the proceeding is pending except:\n\n(1) in the course of the official proceeding in the cause;\n\n(2) in writing if the lawyer promptly delivers a copy of the writing to the opposing counsel or to the adverse party if not represented by a lawyer; or\n\n(3) orally upon notice to opposing counsel or to the adverse party if not represented by a lawyer.\n\n(e) Communication with Jurors. A lawyer shall not:\n\n(1) before the trial of a case with which the lawyer is connected, communicate with anyone the lawyer knows to be a member of the venire from which the jury will be selected, with respect to the case or with the intent or reasonable likelihood of influencing the member with respect to the case;\n\n(2) during the trial of a case with which the lawyer is connected, communicate with a juror except in the course of the proceedings, with the judge and opposing counsel present;\n\n(3) during the trial of a case with which the lawyer is not connected, communicate with a juror concerning the case;\n\n(4) after dismissal of the jury in a case with which the lawyer is connected, communicate with a juror regarding the trial except that:\n\n(i) upon leave of the court, which leave shall be freely granted, a lawyer may ask questions of, or respond to questions from, jurors about the trial, provided that the lawyer does so in a manner that is not calculated to harass or embarrass any juror and does not seek to influence the juror's actions in future jury service in any particular case; and\n\n(ii) upon leave of the court for good cause shown, a lawyer who believes there are grounds for legal challenge to a verdict may conduct an in-court examination of jurors or former jurors to determine whether the verdict is subject to challenge. A motion for in-court examination of discharged jurors under this subsection (e)(4)(ii) shall be served no later than 10 days after the judgment has been entered unless good cause is shown for the failure to serve the motion within that time. If the examination is permitted, the court shall prescribe the time, manner, place, and scope of the examination."
+          },
+          {
+            "number": "3.6",
+            "title": "Trial Publicity",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer who is participating or has participated in the investigation or litigation of a matter shall not make an extrajudicial statement that the lawyer knows or reasonably should know will be disseminated by means of public communication and will have a substantial likelihood of materially prejudicing an adjudicative proceeding in the matter.\n\n(b) Notwithstanding paragraph (a), a lawyer may state:\n\n(1) the claim, offense or defense involved and, except when prohibited by law, the identity of the persons involved;\n\n(2) information contained in a public record;\n\n(3) that an investigation of a matter is in progress;\n\n(4) the scheduling or result of any step in litigation;\n\n(5) a request for assistance in obtaining evidence and information necessary thereto;\n\n(6) a warning of danger concerning the behavior of a person involved, when there is reason to believe that there exists the likelihood of substantial harm to an individual or to the public interest; and\n\n(7) in a criminal case, in addition to subparagraphs (1) through (6):\n\n(i) the identity, residence, occupation and family status of the accused;\n\n(ii) if the accused has not been apprehended, information necessary to aid in the apprehension of that person;\n\n(iii) the fact, time and place of arrest; and\n\n(iv) the identity of investigating and arresting officers or agencies and the length of the investigation.\n\n(c) Notwithstanding paragraph (a), a lawyer may make a statement that a reasonable lawyer would believe is required to protect a client from the substantial undue prejudicial effect of recent publicity not initiated by the lawyer or the lawyer's client. A statement made pursuant to this paragraph shall be limited to such information as is necessary to mitigate the recent adverse publicity.\n\n(d) No lawyer associated in a firm or government agency with a lawyer subject to paragraph (a) shall make a statement prohibited by paragraph (a)."
+          },
+          {
+            "number": "3.7",
+            "title": "Lawyer As Witness",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not act as advocate at a trial in which the lawyer is likely to be a necessary witness unless:\n\n(1) the testimony relates to an uncontested issue;\n\n(2) the testimony relates to the nature and value of legal services rendered in the case; or\n\n(3) disqualification of the lawyer would work substantial hardship on the client.\n\n(b) A lawyer may act as advocate in a trial in which another lawyer in the lawyer's firm is likely to be called as a witness unless precluded from doing so by Rule 1.7 or Rule 1.9 of these Rules."
+          },
+          {
+            "number": "3.8",
+            "title": "Performing The Duty Of Public Prosecutor Or Other Government Lawyer",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A public prosecutor or other government lawyer shall:\n\n(a) not institute or cause to be instituted criminal charges when the prosecutor or government lawyer knows or it is obvious that the charges are not supported by probable cause; and\n\n(b) make timely disclosure to the defense of all evidence or information known to the prosecutor that tends to negate the guilt of the accused or mitigates the offense, and, in connection with sentencing, disclose to the defense all unprivileged mitigating information known to the prosecutor, except when the prosecutor is relieved of this responsibility by a protective order of the tribunal.\n\n(c) When a prosecutor knows of new, credible, and material evidence creating a reasonable likelihood that a convicted defendant did not commit an offense of which the defendant was convicted, the prosecutor shall\n\n(1) promptly disclose that evidence to an appropriate court or authority; and\n\n(2) if the conviction was obtained in the State of Hawaiʻi, promptly disclose that evidence to the defendant and the office of the public defender, unless a court orders otherwise.\n\n(d) A prosecutor’s independent judgment, made in good faith, that the new evidence is not of such nature as to trigger the obligations of section (c), though subsequently determined to have been erroneous, does not constitute a violation of this Rule."
+          },
+          {
+            "number": "3.9",
+            "title": "Advocate In Non-Adjudicative Proceedings",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer representing a client before a legislative or administrative body in a nonadjudicative proceeding shall disclose that the appearance is in a representative capacity and shall conform to the provisions of Rules 3.3(a) through (c), 3.4(a) through\n\n(e), and 3.5 of these Rules."
+          },
+          {
+            "number": "4.1",
+            "title": "Truthfulness In Statements To Others",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "In the course of representing a client a lawyer shall not knowingly:\n\n(a) make a false statement of material fact or law to a third person; or\n\n(b) fail to disclose a material fact to a third person when disclosure is necessary to avoid assisting a criminal or fraudulent act by a client."
+          },
+          {
+            "number": "4.2",
+            "title": "Communication With Person Represented By Counsel",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "In representing a client, a lawyer shall not communicate about the subject of the representation with a person the lawyer knows to be represented by another lawyer in the matter, unless the lawyer has the consent of the other lawyer or is authorized to do so by law or a court order."
+          },
+          {
+            "number": "4.3",
+            "title": "Dealing With Unrepresented Person",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) In dealing on behalf of a client with a person who is not represented by counsel, a lawyer shall not state or imply that the lawyer is disinterested. When the lawyer knows or reasonably should know that the unrepresented person misunderstands the lawyer's role in the matter, the lawyer shall make reasonable efforts to correct the misunderstanding.\n\n(b) The lawyer shall not give legal advice to an unrepresented person, other than the advice to secure counsel, if the lawyer knows or reasonably should know that the interests of such a person are or have a reasonable possibility of being in conflict with the interests of the lawyer's client."
+          },
+          {
+            "number": "4.4",
+            "title": "Respect For Rights Of Third Persons",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) In representing a client, a lawyer shall not use means that have no substantial purpose other than to embarrass, delay, or burden a third person, or use methods of obtaining evidence that violate the legal rights of such a person.\n\n(b) A lawyer who receives a document and knows or reasonably should know that the document was inadvertently sent shall:\n\n(1) not read the document further than reasonably necessary to determine its privileged or confidential nature within the meaning of Rule 1.6 of these Rules, and shall not disseminate the document or information about its contents to anyone other than a supervisory lawyer and/or disinterested lawyer consulted to secure legal advice about the receiving lawyer’s compliance with this Rule;\n\n(2) promptly notify the sending lawyer; and\n\n(3) either reach agreement with the sending lawyer with respect to the disposition of the material or refrain from using the materials until a definitive resolution of the proper disposition of the materials is obtained from a court."
+          },
+          {
+            "number": "5.1",
+            "title": "Responsibilities Of Partners, Managers, And Supervisory Lawyers",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A partner in a law firm, and a lawyer who individually or together with other lawyers possesses comparable managerial authority in a law firm, shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that all lawyers in the firm conform to the Rules of Professional Conduct.\n\n(b) A lawyer having direct supervisory authority over another lawyer, including law-student interns licensed under Rule 7 of the Rules of the Supreme Court of the State of Hawaiʻi, shall make reasonable efforts to ensure that the other lawyer conforms to the Rules of Professional Conduct.\n\n(c) A lawyer shall be responsible for another lawyer's violation of the Rules of Professional Conduct if:\n\n(1) the lawyer orders or, with knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the other lawyer practices, or has direct supervisory authority over the other lawyer, including law-student interns licensed under Rule 7 of the Rules of the Supreme Court of the State of Hawaiʻi, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "5.2",
+            "title": "Responsibilities Of A Subordinate Lawyer",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer is bound by the Rules of Professional Conduct notwithstanding that the lawyer acted at the direction of another person.\n\n(b) A subordinate lawyer does not violate the Rules of Professional Conduct if that lawyer acts in accordance with a supervisory lawyer's reasonable resolution of an arguable question of professional duty."
+          },
+          {
+            "number": "5.3",
+            "title": "Responsibilities Regarding Nonlawyer Assistants",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "With respect to a nonlawyer employed or retained by or associated with a lawyer:\n\n(a) a partner in a firm who individually or together with other lawyers possesses comparable managerial authority in a firm, shall make reasonable efforts to ensure that the firm has in effect measures giving reasonable assurance that the person's conduct is compatible with the professional obligations of the lawyer;\n\n(b) a lawyer having direct supervisory authority over the nonlawyer shall make reasonable efforts to ensure that the person's conduct is compatible with the professional obligations of the lawyer; and\n\n(c) a lawyer shall be responsible for conduct of such a person that would be a violation of the Rules of Professional Conduct if engaged in by a lawyer if:\n\n(1) the lawyer orders or, with the knowledge of the specific conduct, ratifies the conduct involved; or\n\n(2) the lawyer is a partner or has comparable managerial authority in the law firm in which the person is employed, or has direct supervisory authority over the person, and knows of the conduct at a time when its consequences can be avoided or mitigated but fails to take reasonable remedial action."
+          },
+          {
+            "number": "5.4",
+            "title": "Professional Independence Of A Lawyer",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer or law firm shall not share legal fees with a nonlawyer, except that:\n\n(1) an agreement by a lawyer with the lawyer's firm, partner, or associate may provide for the payment of money, over a reasonable period of time after the lawyer's death, to the lawyer's estate or to one or more specified persons;\n\n(2) a lawyer who purchases the practice of a deceased, disabled, or disappeared lawyer may, pursuant to the provisions of Rule 1.17 of these Rules, pay to the estate or other representative of that lawyer the agreed-upon purchase price;\n\n(3) a lawyer or law firm may include nonlawyer employees in a compensation or retirement plan, even though the plan is based in whole or in part on a profit-sharing arrangement;\n\n(4) a lawyer may share court-awarded legal fees with a non-profit organization that employed, retained, or recommended employment of the lawyer in the matter; and\n\n(5) a lawyer who undertakes to complete unfinished legal business of a deceased lawyer may pay to the estate of the deceased lawyer that proportion of the total compensation that fairly represents the services rendered by the deceased lawyer.\n\n(b) A lawyer shall not form a partnership with a nonlawyer if any of the activities of the partnership consist of the practice of law.\n\n(c) A lawyer shall not permit a person who recommends, employs, or pays the lawyer to render legal services for another to direct or regulate the lawyer's professional judgment in rendering the legal services.\n\n(d) A lawyer shall not practice with, or in the form of, a professional corporation or association authorized to practice law for a profit, if:\n\n(1) a nonlawyer owns any interest therein, except that a fiduciary representative of the estate of a lawyer may hold the stock or interest of the lawyer for a reasonable time during administration;\n\n(2) a nonlawyer is a corporate director or officer thereof or occupies the position of similar responsibility in any form of association other than a corporation; or\n\n(3) a nonlawyer has the right to direct or control the professional judgment of a lawyer."
+          },
+          {
+            "number": "5.5",
+            "title": "Unauthorized Practice Of Law",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall not:\n\n(a) practice law in a jurisdiction where doing so violates the regulation of the legal profession in that jurisdiction; or\n\n(b) assist a person who is not a member of the bar in the performance of activity that constitutes the unauthorized practice of law; or\n\n(c) allow any person who has been suspended or disbarred and who maintains a presence in an office where the practice of law is conducted by the lawyer to have any contact with the clients of the lawyer either in person, by telephone, or in writing or to have any contact with persons who have legal dealings with the office either in person, by telephone, or in writing."
+          },
+          {
+            "number": "5.6",
+            "title": "Restrictions On Right To Practice",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall not participate in offering or making:\n\n(a) a partnership, shareholders, operating, employment, or other similar type of agreement that restricts the right of a lawyer to practice after termination of the relationship, except an agreement concerning benefits upon retirement or as permitted by Rule 1.17 of these Rules; or\n\n(b) an agreement in which a restriction on the lawyer's right to practice is part of the settlement of a client controversy."
+          },
+          {
+            "number": "6.1",
+            "title": "Pro Bono Service",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer should aspire to provide at least 50 hours of pro bono services per year. In fulfilling this responsibility, the lawyer should:\n\n(a) provide at least 25 hours of legal services without fee or expectation of fee to:\n\n(1) persons of limited means; or\n\n(2) charitable, religious, civic, community, governmental and educational organizations in matters that are designed primarily to address the needs of persons of limited means; and\n\n(b) provide any additional services through:\n\n(1) delivery of legal services at no fee or substantially reduced fee to individuals, groups or organizations seeking to secure or protect civil rights, civil liberties or public rights, or charitable, religious, civic, community, governmental and educational organizations in matters in furtherance of their organizational purposes, where the payment of standard legal fees would significantly deplete the organization's economic resources or would be otherwise inappropriate;\n\n(2) delivery of legal services at a substantially reduced fee to persons of limited means; or\n\n(3) participation in activities for improving the law, the legal system or the legal profession.\n\n(c) In lieu of providing 50 hours of pro bono service, a lawyer may exercise the lawyer’s desire to provide pro bono services by contributing at least $500 each year to the Hawaiʻi Justice Foundation, or an entity that provides legal services at no fee, or at a significantly reduced fee, to persons of limited means.\n\n(d) In addition to performing pro bono services or contributing under subsection (c) each year, a lawyer should voluntarily contribute financial support to organizations that provide legal services to persons of limited means."
+          },
+          {
+            "number": "6.2",
+            "title": "Accepting Appointments",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall not seek to avoid appointment by a tribunal to represent a person except for good cause, such as:\n\n(a) representing the client is likely to result in violation of the Rules of Professional Conduct or other law;\n\n(b) representing the client is likely to result in an unreasonable financial burden on the lawyer; or\n\n(c) the client or the cause is so repugnant to the lawyer as to be likely to impair the client-lawyer relationship or the lawyer's ability to represent the client."
+          },
+          {
+            "number": "6.3",
+            "title": "Membership In Legal Services Organization",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer may serve as a director, officer or member of a legal services organization, apart from the law firm in which the lawyer practices, notwithstanding that the organization serves persons having interests adverse to a client of the lawyer. The lawyer shall not knowingly participate in a decision or action of the organization:\n\n(a) if participating in the decision or action would be incompatible with the lawyer's obligations to a client under Rule 1.7 of these Rules; or\n\n(b) where the decision or action could have a material adverse effect on the representation of a client of the organization whose interests are adverse to a client of the lawyer."
+          },
+          {
+            "number": "6.4",
+            "title": "Law Reform Activities Affecting Client Interests",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer may serve as a director, officer, or member of an organization involved in reform of the law or its administration notwithstanding that the reform may affect the interests of a client of the lawyer. When the lawyer knows that the interests of a client may be materially benefitted by a decision in which the lawyer participates, the lawyer shall disclose that fact to the organization but need not identify the client."
+          },
+          {
+            "number": "6.5",
+            "title": "Nonprofit And Court-Annexed Limited Legal Services Programs",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer who, under the auspices of a program sponsored by a nonprofit organization or court, provides short-term limited legal services to a client without expectation by either the lawyer or the client that the lawyer will provide continuing representation in the matter:\n\n(1) is subject to Rule 1.7 and 1.9(a) of these Rules only if the lawyer knows that the representation of the client involves a conflict of interest; and\n\n(2) is subject to Rule 1.10 only if the lawyer knows that another lawyer associated with the lawyer in the law firm is disqualified by Rule 1.7 or 1.9(a) with respect to the matter.\n\n(b) Except as provided in paragraph (a)(2), Rule 1.10 is inapplicable to a representation governed by this Rule."
+          },
+          {
+            "number": "7.1",
+            "title": "Communications Concerning a Lawyer’s Services",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "A lawyer shall not make a false or misleading communication about the lawyer or the lawyer's services. A communication is false or misleading if it:\n\n(a) contains a material misrepresentation of fact or law, or omits a fact necessary to make the statement considered as a whole not materially misleading;\n\n(b) is likely to create an unjustified expectation about results the lawyer can achieve, or states or implies that the lawyer can achieve results by means that violate the Rules of Professional Conduct or other law; or\n\n(c) compares the lawyer's services with other lawyer's services, unless the comparison can be factually substantiated."
+          },
+          {
+            "number": "7.2",
+            "title": "Advertising",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Subject to the requirements of Rules 7.1 and 7.3 of these Rules, a lawyer may advertise services through written, recorded, or electronic communication, including public media.\n\n(b) A lawyer shall not give anything of value to a person for recommending the lawyer's services except that a lawyer may:\n\n(1) pay the reasonable costs of advertisements or communications permitted by this Rule;\n\n(2) pay the usual charges of a not-for-profit lawyer referral service or qualified legal assistance organization, which charges, in addition to any referral fee, may include a fee calculated as a percentage of legal fees earned by the lawyer to whom the service or organization has referred a matter, provided that any such percentage fee shall be used only to pay the reasonable operating expenses of the service or organization and to fund public service activities of the service or organization, including the delivery of pro bono legal services; and\n\n(3) pay for the purchase of a law practice in accordance with Rule 1.17 of these Rules.\n\n(c) Any communication made pursuant to this Rule shall include the name of at least one lawyer responsible for its content."
+          },
+          {
+            "number": "7.3",
+            "title": "Direct Contact With Prospective Clients",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not by in-person, live telephone or real-time electronic contact solicit professional employment when a significant motive for the lawyer’s doing so is the lawyer’s pecuniary gain, unless the person contacted has a family, close personal, or prior professional relationship with the lawyer.\n\n(b) A lawyer shall not solicit professional employment by written, recorded or electronic communication or by in-person, telephone or real-time electronic contact even when not otherwise prohibited by paragraph (a), if:\n\n(1) the target of the solicitation has made known to the lawyer a desire not to be solicited by the lawyer; or\n\n(2) the solicitation involves coercion, duress or harassment.\n\n(c) Every written, recorded or electronic communication from a lawyer soliciting professional employment from anyone known to be in need of legal services in a particular matter shall include the words “Advertising Material” on the outside envelope, if any, and at the beginning and ending of any recorded or electronic communication, unless the recipient of the communication is a person specified in paragraph (a).\n\n(d) Notwithstanding the prohibitions in paragraph (a), a lawyer may participate with a prepaid or group legal service plan operated by an organization not owned or directed by the lawyer that uses in-person or telephone contact to solicit memberships or subscriptions for the plan from persons who are not known to need legal services in a particular matter covered by the plan.\n\n(e) A lawyer shall not solicit professional employment from a prospective client on the lawyer's behalf or on behalf of anyone associated with the lawyer if:\n\n(1) the communication concerns an action for personal injury or wrongful death involving the person to whom the communication is addressed or a relative of that person, unless the personal injury or wrongful death occurred more than 30 days prior to the sending of the communication; or\n\n(2) the lawyer knows or should know that the physical, emotional, or mental state of the person makes it unlikely that the person would exercise reasonable judgment in employing a lawyer."
+          },
+          {
+            "number": "7.4",
+            "title": "Communication Of Fields Of Practice And Certification",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer may communicate the fact that the lawyer does or does not practice in particular fields of law.\n\n(b) A lawyer admitted to engage in patent practice before the United States Patent and Trademark Office may use the designation “Patent Attorney” or a substantially similar designation.\n\n(c) A lawyer engaged in Admiralty practice may use the designation \"Admiralty,\" \"Proctor in Admiralty,\" or a substantially similar designation.\n\n(d) A lawyer may communicate the fact that the lawyer is certified as a specialist in a field of law by a named organization, provided that the communication\n\n(1) is not false or misleading within the meaning of Rule 7.1 of these Rules,\n\n(2) clearly states the name of the certifying organization, and;\n\n(3) is accompanied by a statement that “The Supreme Court of Hawai‘i grants Hawai‘i certification only to lawyers in good standing who have successfully completed a specialty program accredited by the American Bar Association.”"
+          },
+          {
+            "number": "7.5",
+            "title": "Firm Names And Letterheads",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not use a firm name, letterhead or other professional designation that violates Rule 7.1. A trade name may be used by a lawyer in private practice if it does not imply a connection with a government agency or with a public or charitable legal services organization and is not otherwise in violation of Rule 7.1 of these Rules.\n\n(b) A law firm may use as, or continue to include in, its name the name or names of one or more deceased or retired partners of the firm in a continuing line of succession; provided that where none of the names comprising a firm name is the name of a current partner who is on the list of active attorneys maintained by the Hawai‘i State Bar, there shall be at least one supervisor, manager, partner, or shareholder of the firm who is on the list of active attorneys maintained by the bar.\n\n(c) A law firm with offices in more than one jurisdiction may use the same name or other professional designation in each jurisdiction, but identification of the lawyers in an office of the firm shall indicate the jurisdictional limitations on those not licensed to practice in the jurisdiction where the office is located.\n\n(d) The name of the lawyer holding a public office shall not be used in the name of a law firm, or in communications on its behalf, during any substantial period in which the lawyer is not actively and regularly practicing with the firm.\n\n(e) Lawyers may state or imply that they practice in a partnership or other organization only when that is the fact."
+          },
+          {
+            "number": "8.1",
+            "title": "Bar Admission And Disciplinary Matters",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "An applicant for admission to the bar, or a lawyer in connection with a bar admission application or in connection with a disciplinary matter, shall not:\n\n(a) knowingly make a false statement of material fact; or\n\n(b) fail to disclose a fact necessary to correct a misapprehension known by the person to have arisen in the matter, or knowingly fail to respond to a lawful demand for information from an admissions or disciplinary authority, except that this Rule does not require disclosure of information otherwise protected by Rule 1.6 of these Rules."
+          },
+          {
+            "number": "8.2",
+            "title": "Judicial And Legal Officials",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer shall not make a statement that the lawyer knows to be false or with reckless disregard as to its truth or falsity concerning the qualifications or integrity of a judge, adjudicatory officer, or public legal officer, or of a candidate for election or appointment to judicial or legal office.\n\n(b) A lawyer who is a candidate for judicial office shall comply with the applicable provisions of the Code of Judicial Conduct."
+          },
+          {
+            "number": "8.3",
+            "title": "Reporting Professional Misconduct",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) A lawyer who knows that another lawyer has committed a violation of the Rules of Professional Conduct that raises a substantial question as to that lawyer's honesty, trustworthiness, or fitness as a lawyer in other respects, shall inform the appropriate professional authority.\n\n(b) A lawyer having knowledge that a judge has committed a violation of applicable Rules of judicial conduct that raises a substantial question as to the judge's fitness for office shall inform the appropriate authority.\n\n(c) This Rule does not require disclosure of information otherwise protected by Rule 1.6 of these Rules or information gained by a lawyer or judge while participating in the Attorneys and Judges Assistance Program.\n\n(d) A lawyer shall not:\n\n(1) negotiate, attempt to settle, or settle any legal matter by threatening to file or refrain from filing a disciplinary complaint against a lawyer; or\n\n(2) offer, agree to, attempt, negotiate, enter into, or acquiesce in the formation of any agreement limiting the ability of the lawyer or any other person to:\n\n(i) file a disciplinary complaint against any lawyer; or\n\n(ii) cooperate with a disciplinary proceeding or investigation."
+          },
+          {
+            "number": "8.4",
+            "title": "Misconduct",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "It is professional misconduct for a lawyer to:\n\n(a) attempt to violate the Rules of Professional Conduct, knowingly assist or induce another to do so, or do so through the acts of another;\n\n(b) commit a criminal act that reflects adversely on the lawyer's honesty, trustworthiness, or fitness as a lawyer in other respects;\n\n(c) engage in conduct involving dishonesty, fraud, deceit or misrepresentation;\n\n(d) Reserved;\n\n(e) state or imply an ability to influence improperly a government agency or official; or\n\n(f) knowingly assist a judge or judicial officer in conduct that is a violation of applicable rules of judicial conduct or other law; or\n\n(g) fail to cooperate during the course of an ethics investigation or disciplinary proceeding.\n\n(h) In a professional capacity, a lawyer shall not engage in sexual harassment. “Professional capacity” under this Rule means acts, including communications, occurring in\n\n(1) the course of a client representation;\n\n(2) interactions with coworkers, court personnel, jurors, and witnesses;\n\n(3) the operation or management of a law firm, law practice, or organization with which the lawyer is employed, including acts at events sponsored by the law firm, law practice, or organization; and/or\n\n(4) bar association, bar organization, legal education conferences or events. “Sexual harassment” under this Rule means unwelcome sexual advances, requests for sexual favors, and/or other verbal or physical harassment of a sexual nature which a reasonable lawyer would know are offensive."
+          },
+          {
+            "number": "8.5",
+            "title": "Disciplinary Authority; Choice Of Law",
+            "url": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+            "text": "(a) Disciplinary Authority. A lawyer admitted, specially admitted, or granted limited admission to practice in the State of Hawaiʻi is subject to the disciplinary authority of the Hawaiʻi Supreme Court and the Disciplinary Board of the Hawaiʻi Supreme Court (“the Board”), regardless of where the conduct occurs. A lawyer not admitted, specially admitted, or granted limited admission to practice law in the State of Hawaiʻi is also subject to the disciplinary authority of the Hawaiʻi Supreme Court and the Board if the lawyer provides or offers to provide any legal services in the State of Hawaiʻi. A lawyer may be subject to the disciplinary authority of both the State of Hawaiʻi and another jurisdiction for the same conduct."
+          }
+        ],
+        "resources": [
+          {
+            "title": "Hawaiʻi Rules of Professional Conduct",
+            "description": "Local rule text and amendment markers.",
+            "href": "content/references/us/hi.md"
           },
           {
             "title": "Sources and coverage",
@@ -27203,7 +31906,7 @@
   "js/data/ethics-atlas.js": (exports, require) => {
     // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
     const ETHICS_ATLAS = {
-      "sha": "ef8fad0468770588c89f1f0e60f0db4c9bbf1aa6",
+      "sha": "04325aad6f991c786090f092d60a85e322c7882d",
       "places": [
         {
           "name": "Alabama",
@@ -27276,11 +31979,11 @@
           "publisher": "https://www.gabar.org/handbook/"
         },
         {
-          "name": "Hawaii",
+          "name": "Hawaiʻi",
           "code": "hi",
-          "status": "Stub",
-          "path": "ethics-check-hi/STATUS.md",
-          "publisher": "https://www.courts.state.hi.us/legal_references/rules/rulesOfCourt"
+          "status": "Complete",
+          "path": "ethics-check-hi/references/rpc.md",
+          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf"
         },
         {
           "name": "Idaho",
@@ -27590,9 +32293,9 @@
         {
           "name": "Northern Mariana Islands",
           "code": "mp",
-          "status": "Stub",
-          "path": "ethics-check-mp/STATUS.md",
-          "publisher": "https://www.cnmilaw.org/"
+          "status": "Partial",
+          "path": "ethics-check-mp/references/rpc.md",
+          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6"
         },
         {
           "name": "American Samoa",
@@ -27600,6 +32303,304 @@
           "status": "Partial",
           "path": "ethics-check-as/references/rpc.md",
           "publisher": "https://asbar.org/court-rule/high-court-rules/"
+        }
+      ],
+      "guides": [
+        {
+          "code": "gbr-ew",
+          "name": "England and Wales (United Kingdom)",
+          "roles": [
+            "SRA solicitors and firms",
+            "BSB barristers"
+          ]
+        },
+        {
+          "code": "gbr-sct",
+          "name": "Scotland (United Kingdom)",
+          "roles": [
+            "Scottish solicitors",
+            "Faculty of Advocates members"
+          ]
+        },
+        {
+          "code": "gbr-nir",
+          "name": "Northern Ireland (United Kingdom)",
+          "roles": [
+            "Northern Ireland solicitors",
+            "Northern Ireland barristers"
+          ]
+        },
+        {
+          "code": "deu",
+          "name": "Germany",
+          "roles": [
+            "Rechtsanwältinnen und Rechtsanwälte"
+          ]
+        },
+        {
+          "code": "fra",
+          "name": "France",
+          "roles": [
+            "avocats inscrits à un barreau français"
+          ]
+        },
+        {
+          "code": "chn",
+          "name": "Mainland China",
+          "roles": [
+            "mainland 律师 and 律师事务所"
+          ]
+        },
+        {
+          "code": "sgp",
+          "name": "Singapore",
+          "roles": [
+            "Singapore legal practitioners and law practices"
+          ]
+        },
+        {
+          "code": "jpn",
+          "name": "Japan",
+          "roles": [
+            "弁護士 admitted in Japan"
+          ]
+        },
+        {
+          "code": "are-onshore",
+          "name": "United Arab Emirates (onshore)",
+          "roles": [
+            "advocates (المحامون)",
+            "legal consultants (المستشارون القانونيون)"
+          ]
+        },
+        {
+          "code": "are-difc",
+          "name": "Dubai International Financial Centre (United Arab Emirates)",
+          "roles": [
+            "DIFC Courts legal practitioners"
+          ]
+        },
+        {
+          "code": "are-adgm",
+          "name": "Abu Dhabi Global Market (United Arab Emirates)",
+          "roles": [
+            "lawyers in ADGM Courts",
+            "ADGM legal service providers"
+          ]
+        },
+        {
+          "code": "cym",
+          "name": "Cayman Islands",
+          "roles": [
+            "Cayman attorneys-at-law and recognised law entities"
+          ]
+        },
+        {
+          "code": "vgb",
+          "name": "British Virgin Islands",
+          "roles": [
+            "BVI legal practitioners"
+          ]
+        },
+        {
+          "code": "lux",
+          "name": "Luxembourg",
+          "roles": [
+            "avocats du Barreau de Luxembourg",
+            "avocats du Barreau de Diekirch"
+          ]
+        },
+        {
+          "code": "nld",
+          "name": "Netherlands",
+          "roles": [
+            "Nederlandse advocaten"
+          ]
+        },
+        {
+          "code": "bel",
+          "name": "Belgium",
+          "roles": [
+            "avocats under the OBFG (AVOCATS.BE)",
+            "advocaten under the Orde van Vlaamse Balies"
+          ]
+        },
+        {
+          "code": "che",
+          "name": "Switzerland",
+          "roles": [
+            "lawyers under the BGFA / LLCA"
+          ]
+        },
+        {
+          "code": "hkg",
+          "name": "Hong Kong (SAR of China)",
+          "roles": [
+            "Hong Kong solicitors",
+            "Hong Kong barristers"
+          ]
+        },
+        {
+          "code": "aus-act",
+          "name": "Australian Capital Territory (Australia)",
+          "roles": [
+            "Australian Capital Territory solicitors",
+            "Australian Capital Territory barristers"
+          ]
+        },
+        {
+          "code": "aus-nsw",
+          "name": "New South Wales (Australia)",
+          "roles": [
+            "New South Wales solicitors",
+            "New South Wales barristers"
+          ]
+        },
+        {
+          "code": "aus-nt",
+          "name": "Northern Territory (Australia)",
+          "roles": [
+            "Northern Territory solicitors",
+            "Northern Territory barristers"
+          ]
+        },
+        {
+          "code": "aus-qld",
+          "name": "Queensland (Australia)",
+          "roles": [
+            "Queensland solicitors",
+            "Queensland barristers"
+          ]
+        },
+        {
+          "code": "aus-sa",
+          "name": "South Australia (Australia)",
+          "roles": [
+            "South Australia solicitors",
+            "South Australia barristers"
+          ]
+        },
+        {
+          "code": "aus-tas",
+          "name": "Tasmania (Australia)",
+          "roles": [
+            "Tasmania solicitors",
+            "Tasmania barristers"
+          ]
+        },
+        {
+          "code": "aus-vic",
+          "name": "Victoria (Australia)",
+          "roles": [
+            "Victoria solicitors",
+            "Victoria barristers"
+          ]
+        },
+        {
+          "code": "aus-wa",
+          "name": "Western Australia (Australia)",
+          "roles": [
+            "Western Australia solicitors",
+            "Western Australia barristers"
+          ]
+        },
+        {
+          "code": "can-ab",
+          "name": "Alberta (Canada)",
+          "roles": [
+            "Alberta lawyers"
+          ]
+        },
+        {
+          "code": "can-bc",
+          "name": "British Columbia (Canada)",
+          "roles": [
+            "British Columbia lawyers"
+          ]
+        },
+        {
+          "code": "can-mb",
+          "name": "Manitoba (Canada)",
+          "roles": [
+            "Manitoba lawyers"
+          ]
+        },
+        {
+          "code": "can-nb",
+          "name": "New Brunswick (Canada)",
+          "roles": [
+            "New Brunswick lawyers"
+          ]
+        },
+        {
+          "code": "can-nl",
+          "name": "Newfoundland and Labrador (Canada)",
+          "roles": [
+            "Newfoundland and Labrador lawyers"
+          ]
+        },
+        {
+          "code": "can-ns",
+          "name": "Nova Scotia (Canada)",
+          "roles": [
+            "Nova Scotia lawyers"
+          ]
+        },
+        {
+          "code": "can-nt",
+          "name": "Northwest Territories (Canada)",
+          "roles": [
+            "Northwest Territories lawyers"
+          ]
+        },
+        {
+          "code": "can-nu",
+          "name": "Nunavut (Canada)",
+          "roles": [
+            "Nunavut lawyers"
+          ]
+        },
+        {
+          "code": "can-on",
+          "name": "Ontario (Canada)",
+          "roles": [
+            "Ontario lawyers"
+          ]
+        },
+        {
+          "code": "can-pe",
+          "name": "Prince Edward Island (Canada)",
+          "roles": [
+            "Prince Edward Island lawyers"
+          ]
+        },
+        {
+          "code": "can-qc",
+          "name": "Québec (Canada)",
+          "roles": [
+            "avocats du Québec"
+          ]
+        },
+        {
+          "code": "can-sk",
+          "name": "Saskatchewan (Canada)",
+          "roles": [
+            "Saskatchewan lawyers"
+          ]
+        },
+        {
+          "code": "can-yt",
+          "name": "Yukon (Canada)",
+          "roles": [
+            "Yukon lawyers"
+          ]
+        },
+        {
+          "code": "bra",
+          "name": "Brazil",
+          "roles": [
+            "advocacia and OAB disciplinary matters"
+          ]
         }
       ]
     };

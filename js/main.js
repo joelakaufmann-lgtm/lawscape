@@ -59,7 +59,8 @@ import { SHANNONS_PLAQUE } from './data/sidebar.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES } from './data/upgrades.js';
 import { RULE_LIBRARY } from './data/rules.js';
 import { caseRules } from './data/collections.js';
-import { PRACTICE_PACKS, practicePack } from './data/practice-packs.js';
+import { STUDY_CASES } from './data/study-cases.js';
+import { PRACTICE_PACKS, practicePack, packIdForSourceType } from './data/practice-packs.js';
 import { CANADA_PACK } from './data/canada.js';
 import { canadaProgress } from './canada.js';
 import { renderCanadaEmail } from './ui/canada.js';
@@ -975,17 +976,17 @@ function openAssignments(def) {
   $('panel-inner').classList.add('campus-panel');
   const current = inMpreIntro(state) ? 'Mixed MPRE → Mixed practice' : practicePack(state.practicePack).label;
   const sections = [
-    ['Practice', PRACTICE_PACKS.filter(p => !p.state && !['canada','sqe'].includes(p.id))],
+    ['Practice', PRACTICE_PACKS.filter(p => !p.state && !p.international)],
     ['U.S. states', PRACTICE_PACKS.filter(p => p.state)],
-    ['Other jurisdictions', PRACTICE_PACKS.filter(p => ['canada','sqe'].includes(p.id))],
+    ['Other jurisdictions', PRACTICE_PACKS.filter(p => p.international)],
   ];
   body.innerHTML = `<div class="study-ui" data-mode="assignments">
     <p class="micro">Linda Firestone · Partner</p>
     <h3>Currently assigned to ${escapeHtml(current)}</h3>
-    <p>Choose one pack for all your BarMail ethics cases. Choose Mixed practice to rotate between packs. Your answers, gold and writing assignments stay on file.</p>
+    <p>Choose one pack for all your BarMail ethics cases. Mixed practice rotates through scored packs. Ungraded replies have no effect on your record. Your answers, gold and writing assignments stay on file.</p>
     ${sections.map(([label, packs]) => `<h3>${label}</h3><div class="assignment-grid">${packs.map(p =>
       `<button data-assign="${p.id}" aria-pressed="${!inMpreIntro(state) && p.id === state.practicePack}"><strong>${escapeHtml(p.label)}</strong>
-        <span>${p.count} questions${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
+        <span>${p.count} questions${p.studyOnly ? ' · Ungraded' : ''}${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
     <p class="note">Canada covers Ontario, BC and Saskatchewan. LawScape originals mix Arizona and Nevada labels.</p></div>`;
   const buttons = [...body.querySelectorAll('[data-assign]')];
   for (const button of buttons) button.onclick = async () => {
@@ -1047,6 +1048,7 @@ let currentScenario = null;
 let hintPurchasedForCurrent = false;
 
 function billableStudyActive() {
+  if (currentScenario?.studyOnly) return false;
   return billableMessageOpen({ inGame, visible: document.visibilityState === 'visible', mailOpen: !$('email').classList.contains('hidden'), messageOpen: !!currentScenario || (mailMode === 'writing' && !!writingTaskId) });
 }
 
@@ -1058,7 +1060,7 @@ function trackBillableStudy(dt) {
 const introOption = new Option('Mixed MPRE', 'intro');
 introOption.disabled = true;
 $('email-pack').add(introOption);
-for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label, pack.id));
+for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label + (pack.studyOnly ? ' · Ungraded' : ''), pack.id));
 function syncMailPack() {
   const intro = inMpreIntro(state);
   introOption.hidden = !intro;
@@ -1101,13 +1103,28 @@ function openEmail(folder = lastMailFolder, taskId = null) {
 
 // Copy for an emptied tier: what a new round does and what unlocks the next level.
 function exhaustedTierCopy(pool) {
+  if (pool.studyOnly) return 'You’ve tried all the cases in this pack. Review them again for free.';
   const next = state.casesDone < 5 ? 5 : state.casesDone < 12 ? 12 : null;
   const unlock = next ? ` Answer ${next - state.casesDone} more question${next - state.casesDone === 1 ? '' : 's'} in any pack to reach Level ${pool.difficulty + 1}.` : ' You are at the top level for this pack.';
   return `You have answered every ${pool.levelLabel} question in this pack. A new study round shows the same questions again so you can retry them.${unlock}`;
 }
 
+// Save the assignment only. Study attempts never enter the player ledger.
+const studySeen = new Set();
+let studyRun;
+function mailQuestions() {
+  const pack = practicePack(state.practicePack);
+  if (!pack.studyOnly) return practiceInbox(state, ALL_MAIL_SCENARIOS);
+  if (studyRun !== state.runId) {
+    studySeen.clear();
+    studyRun = state.runId;
+  }
+  const eligible = STUDY_CASES.filter(s => s.sourceType === pack.sourceType);
+  return { eligible, unread: eligible.filter(s => !studySeen.has(s.id)), levelLabel: 'Ungraded · all levels', studyOnly: true };
+}
+
 function renderInbox() {
-  const pool = practiceInbox(state,ALL_MAIL_SCENARIOS);
+  const pool = mailQuestions();
   const activePack = practicePack(state.practicePack);
   const isCanada = state.practicePack === 'canada';
   const writingTasks = isCanada ? CANADA_PACK.emails.map(task => ({...task, partner: task.fromName, skill: task.jurisdiction})) : [...WRITING_TASKS,CAPSTONE];
@@ -1116,9 +1133,9 @@ function renderInbox() {
   $('email-inbox').innerHTML = `<header class="mail-inbox-heading"><div><span class="mail-eyebrow">HARDSELL &amp; FIRESTONE · INTERNAL MAIL</span><h2>${showPractice && showWriting ? 'Your inbox' : showWriting ? 'Writing assignments' : 'Ethics practice inbox'}</h2><p>Open a subject line to read and reply. All senders and correspondence are synthetic.</p></div><span class="mail-device">${hasUpgrade('work_phone') ? 'Work phone connected' : 'Office terminal'}</span></header>`
     + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda sent three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
     + (showPractice && activePack.id === 'mixed' ? '<p class="mail-notice">Prefer one jurisdiction? Use Travel → Linda’s Office and ask Linda Firestone to change your case assignments.</p>' : '')
-    + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} Independent practitioner review pending.</p>` : '')
+    + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} ${pool.studyOnly ? 'Replies last for this session only. No gold, Ethics changes or billable time.' : 'Independent practitioner review pending.'}</p>` : '')
     + (pendingAttempt(state) ? '<p class="mail-notice">A partner reply is pending. You can read your mail; another graded submission waits for that reply.</p>' : '')
-    + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like every pack; practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
+    + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like other scored packs. Practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
     + (state.practicePack === 'juris' ? '<p class="mail-notice">LawScape original dilemmas use mixed Arizona/Nevada rule labels for a fictional firm. They are not jurisdiction-specific practice; some cited rules (for example ER 3.10) exist in one state and not the other.</p>' : '')
     + (online && (state.holmesMail || []).length ? `<h3 class="mail-group-title">Chambers of Justice Holmes · ${state.holmesMail.filter((mail) => !mail.read).length} unread</h3><div class="mail-list">${state.holmesMail.map((mail) => `<button type="button" class="mail-row" data-chambers="${e(mail.id)}"><span class="mail-sender">Justice Holmes<small>The Court</small></span><span class="mail-subject">${mail.kind === 'answer' ? 'In re your question to the Court' : mail.kind === 'refused' ? 'The Court declines' : 'Notice from chambers'}<small>${e(mail.q.slice(0, 95))}${mail.q.length > 95 ? '…' : ''}</small></span><span class="mail-status">${mail.read ? 'Read' : mailWork() ? 'New ruling' : 'New · opens at a desk'}</span></button>`).join('')}</div>` : '')
     + (showWriting ? `<h3 class="mail-group-title">Partner correspondence · ${isCanada ? '5 Canadian email assignments' : 'Writing'}</h3><div class="mail-list">${writingTasks.map((task) => {
@@ -1133,6 +1150,10 @@ function renderInbox() {
   $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
   if ($('skip-intro')) $('skip-intro').onclick = () => changeMailPack('mixed');
   if ($('mail-new-round')) $('mail-new-round').onclick = () => {
+    if (pool.studyOnly) {
+      for (const q of pool.eligible) studySeen.delete(q.id);
+      return renderInbox();
+    }
     act({ type: 'reset_seen' }).then(() => renderInbox()).catch(() => {});
   };
 }
@@ -1140,7 +1161,7 @@ function renderInbox() {
 function openScenario(id) {
   if (!mailAccess()) return;
   if (!mailWork()) { toast(DESK_ONLY); return; }
-  const scenario = practiceInbox(state,ALL_MAIL_SCENARIOS).unread.find((item) => item.id === id);
+  const scenario = mailQuestions().unread.find((item) => item.id === id);
   if (!scenario) return;
   desk.releaseWriting();
   currentScenario = scenario; mailMode = 'practice'; writingTaskId = null; questionAnswered = false;
@@ -1178,14 +1199,18 @@ function openScenario(id) {
   ruleEl.classList.add('hidden');
 
   const hintEl = $('email-hint');
-  const canAskRiley = rileyHintEligible(state.upgrades);
+  const canAskRiley = !s.studyOnly && rileyHintEligible(state.upgrades);
   hintEl.textContent = `Ask Riley for Hint · ${RILEY_HINT_COST} gold`;
   hintEl.disabled = state.gold < RILEY_HINT_COST;
   hintEl.title = hintEl.disabled
     ? `You need ${RILEY_HINT_COST} gold for Riley to research this rule.`
     : 'Pay Riley to research the relevant rule before you answer.';
   hintEl.classList.toggle('hidden', !canAskRiley);
-  if (s.shelfId) sourceEl.textContent = s.jurisdiction + ' · review pending';
+  if (s.shelfId) {
+    const pack = practicePack(packIdForSourceType(s.sourceType));
+    sourceEl.textContent = s.jurisdiction + (s.studyOnly ? ' · Ungraded' : '')
+      + (pack.review === 'pending' ? ' · Review pending' : '');
+  }
   if (s.sourceType === 'canada-style') sourceEl.textContent = `${s.jurisdiction} · CANADA · practitioner review pending`;
 
   const wrap = $('email-choices');
@@ -1211,7 +1236,7 @@ function openScenario(id) {
 }
 
 function buyEthicsHint() {
-  if (!currentScenario || hintPurchasedForCurrent) return;
+  if (!currentScenario || currentScenario.studyOnly || hintPurchasedForCurrent) return;
   const scenario = currentScenario;
   act({ type: 'buy_hint', scenarioId: scenario.id }).then(({ result }) => {
     if (currentScenario !== scenario) return;
@@ -1231,6 +1256,10 @@ function answerEmail(choiceIndex) {
   const choice = s.choices[choiceIndex];
   if (!choice) return;
   questionAnswered = true;
+  if (s.studyOnly) {
+    studySeen.add(s.id);
+    return renderScenarioResult(s, choice, { correct: choice.grade === 'correct' });
+  }
   act({ type: 'answer_scenario', scenarioId: s.id, choiceIndex })
     .then(({ result }) => { if (currentScenario === s) renderScenarioResult(s, choice, result); })
     .catch(() => { if (currentScenario === s) questionAnswered = false; });
@@ -1242,7 +1271,13 @@ function renderScenarioResult(s, choice, result) {
   const explainEl = $('email-explain');
   const deltaEl = $('email-delta');
   $('email-hint').classList.add('hidden');
-  if (result.correct) {
+  if (s.studyOnly) {
+    verdictEl.textContent = result.correct ? 'Preferred reply' : 'Compare your reply';
+    verdictEl.className = result.correct ? 'good' : '';
+    const why = result.correct ? '' : choice.why + ' Preferred reply — ' + s.choices.find(c => c.grade === 'correct').text + ' ';
+    explainEl.textContent = why + s.rule + '. ' + s.explanation;
+    deltaEl.textContent = 'Ungraded · Independent review pending · No change to gold, Ethics or progress';
+  } else if (result.correct) {
     verdictEl.textContent = '✔ Sound professional judgment.';
     verdictEl.className = 'good';
     explainEl.textContent = `${s.rule}. ${s.explanation || s.choices.find((c) => c.grade === 'correct')?.why || ''}`.trim();
@@ -1269,7 +1304,7 @@ function renderScenarioResult(s, choice, result) {
       + `<span class="muted">wrong-answer streak x${result.wrongStreak}${rileyNote}</span>`
       + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
   }
-  if (!result.correct && s.shelfId) {
+  if (!s.studyOnly && !result.correct && s.shelfId) {
     explainEl.append(document.createElement('br'), s.rule + '. ' + s.explanation);
   }
   if (s.sourceUrl) appendScenarioSource(explainEl, s);
@@ -2390,10 +2425,10 @@ function openHelp() {
   const body = openPanel('How to play');
   body.innerHTML = `
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between packs. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or compare a misdirected memo in two jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
@@ -2643,7 +2678,7 @@ document.addEventListener('keydown', (event) => {
 // The title screen states the real question total and the packs behind it.
 function renderTitleFacts() {
   const packs = PRACTICE_PACKS.filter((pack) => pack.sourceType);
-  const total = PRACTICE_PACKS.find((pack) => !pack.sourceType)?.count || 0;
+  const total = packs.reduce((n, pack) => n + pack.count, 0);
   $('title-count').textContent = total >= 200 ? `${total} questions and growing` : 'Nearly 200 questions and growing';
   const names = { juris: 'LawScape originals', sqe: 'England & Wales' };
   const states = packs.filter(p => p.state);

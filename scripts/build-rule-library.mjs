@@ -191,7 +191,7 @@ async function readUsShelves() {
   return Promise.all(Object.values(sources).map(async ({ count, sourceDigest, retrieved, ...shelf }) => {
     const file = shelf.code + '.md';
     const source = await readFile(path.join(dir, file), 'utf8');
-    const rules = sectionsOf(source, /^## (\d+\.\d+[A-Z]?) — (.+)\n\n(https:\/\/\S+)$/gm)
+    const rules = sectionsOf(source, /^## ((?:\d+-)?\d+\.\d+(?:-?[A-Z])?) — (.+)\n\n(https:\/\/\S+)$/gm)
       .map(({ match, text }) => ({ number: match[1], title: match[2], url: match[3], text }));
     if (rules.length !== count || new Set(rules.map(rule => rule.number)).size !== count)
       throw new Error('Check missing or duplicate rules in ' + file);

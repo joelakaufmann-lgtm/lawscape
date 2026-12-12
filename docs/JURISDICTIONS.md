@@ -2,16 +2,21 @@
 
 [Play LawScape](https://joelakaufmann-lgtm.github.io/lawscape/) · [Player guide](PLAYING.md)
 
-## Playable now — 286 questions
+## Playable now — 346 questions
 
 New attorneys start with three **Mixed MPRE** cases from the existing U.S.
 exam-style pack. After those replies, **Mixed practice** rotates between the
-packs available at your level. To stay with one jurisdiction, use **Travel →
+scored packs available at your level. To stay with one jurisdiction, use **Travel →
 Linda’s Office**, speak to **Linda Firestone** and choose **Change case
 assignments**. You can switch at any time, including before the first question.
 BarMail and **Journal → Firm jurisdictions** share that selection.
 
-The table counts distinct questions across all levels. The six linked state
+**286 scored questions and 60 ungraded cases.** Choose one of the four
+ungraded packs in BarMail or open **Law Library → State packs**. Try all
+levels freely. The assignment persists across sessions. Ungraded replies
+leave your gold, Ethics, billable time and progress unchanged.
+
+The table counts distinct questions across all levels. The ten linked state
 packs each have five foundation, seven practice and three advanced cases.
 Follow a state link for the questions, answers and explanations.
 
@@ -19,8 +24,12 @@ Follow a state link for the questions, answers and explanations.
 | --- | ---: | --- |
 | US MPRE-style | 69 | Original model-rule and exam-style practice |
 | California | 20 | California professional responsibility |
+| [Hawaiʻi](../content/questions/us/hi.md) | 15 | Ungraded · Short-term service, conflicts and follow-up at a clinic |
+| [Idaho](../content/questions/us/id.md) | 15 | Ungraded · File requests, copying charges and secure transfers |
 | [Illinois](../content/questions/us/il.md) | 15 | Retainers, account records and reporting misconduct |
+| [Maine](../content/questions/us/me.md) | 15 | Ungraded · Practice sale, client notice and safeguarding files |
 | [Minnesota](../content/questions/us/mn.md) | 15 | Client files, trial conduct and financial assistance |
+| [Nebraska](../content/questions/us/ne.md) | 15 | Ungraded · Limited appearances, county attorneys and conflicts |
 | [Nevada](../content/questions/us/nv.md) | 15 | Default procedure, advertising and fee division |
 | New York | 33 | 28 four-choice emails and five short scenarios |
 | [Ohio](../content/questions/us/oh.md) | 15 | Insurance notices, trust accounting and solicitation |
@@ -30,7 +39,7 @@ Follow a state link for the questions, answers and explanations.
 | Canada | 25 | Ontario, BC and Saskatchewan practice |
 | LawScape original dilemmas | 21 | Fictional dilemmas with mixed Arizona/Nevada source labels |
 
-**Review status.** These are unofficial educational exercises. The six new
+**Review status.** These are unofficial educational exercises. The ten linked
 state packs use [dated rule extracts](../content/references/us/SOURCES.md).
 Independent practitioner review is pending for those packs and Canada.
 California and New York received a source check on September 27, 2026 and
@@ -42,12 +51,12 @@ without a new legal review.
 
 The fictional **State of Juris** apprenticeship offers six writing assignments,
 two synthetic files and one capstone. It uses supplied office policies and
-authored checklist feedback. These activities are not included in the 286-question
+authored checklist feedback. These activities are not included in the 346-question
 total and do not imply a reviewed real-jurisdiction firm curriculum.
 
 Full jurisdiction-specific firm curricula remain future work. The **Canada**
-pack's 25 questions covering Ontario, BC and Saskatchewan play like every other
-pack (gold by difficulty, Ethics damage, streaks, difficulty tiers, Mixed
+pack's 25 questions covering Ontario, BC and Saskatchewan play like other scored
+packs (gold by difficulty, Ethics damage, streaks, difficulty tiers, Mixed
 practice). Its answer key has not yet received Canadian practitioner review;
 the inbox, the question badge and the catalog say so. The pack's five email
 assignments are an ungraded writing exercise. See the
@@ -59,9 +68,10 @@ the catalog for other jurisdiction proposals.
 - [California questions and answers](../content/questions/california/QUESTIONS.md) and [source review](../content/questions/california/SOURCES.md).
 - [New York emails and answers](../content/questions/new-york/NY_Ethics_Email_Scenarios.md), [short questions](../content/questions/new-york/SHORT-QUESTIONS.md) and [source review](../content/questions/new-york/SOURCES.md).
 - [MPRE authoring sources](../content/README.md) and [England & Wales questions](../content/questions/england-wales/SQE_Ethics_Email_Scenarios_UK.md).
-- The Law Library has 11 searchable collections covering nine states, the [FLSC Model Code](../content/references/canada/flsc-model-code.md) and the [SRA Standards](../content/references/england-wales/sra-standards.md). The [U.S. source inventory](../content/references/us/SOURCES.md) complements the [California](../content/references/california/rpc.md) and [New York](../content/references/new-york/rpc.md) extracts. Arizona has an index with selected text.
+- The Law Library has 15 searchable collections covering 13 states, the [FLSC Model Code](../content/references/canada/flsc-model-code.md) and the [SRA Standards](../content/references/england-wales/sra-standards.md). The [U.S. source inventory](../content/references/us/SOURCES.md) complements the [California](../content/references/california/rpc.md) and [New York](../content/references/new-york/rpc.md) extracts. Arizona has an index with selected text.
 - Two additional study indexes collect explanations from MPRE questions and provincial Canadian exercises. See [NCBE preparation guidance](https://www.ncbex.org/exams/mpre/preparing-mpre) for exam scope.
 - **U.S. sources** lists all 50 states, D.C. and five territories. Filter by **Playable states** or **Local shelves**. A publisher link alone does not establish local coverage or legal review.
+- **World** includes 40 [research guides](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator/blob/04325aad6f991c786090f092d60a85e322c7882d/example-skills/INTERNATIONAL.md) across 17 markets. Filter by place, forum or profession. Publication links lead to the guide’s access notes and source list.
 
 ## Community-informed expansion targets
 

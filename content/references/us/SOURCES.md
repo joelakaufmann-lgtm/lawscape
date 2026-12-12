@@ -13,7 +13,29 @@ for the retrieval dates and file digests recorded for each collection.
 | [Ohio](oh.md) | [Supreme Court of Ohio](https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf) | Amended effective January 1, 2026 | 60 | Comparison notes are available in the court publication. |
 | [Washington](wa.md) | [Washington Courts](https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC) | Collected September 27, 2026 with amendment notes through September 1, 2025 | 64 | Check later court orders. The publisher also provides the Rule 3.6 appendix. |
 
-## How the extracts were prepared
+## Expansion editions · December 12, 2026
+
+| Collection | Publisher | Edition | Entries | Coverage notes |
+| --- | --- | --- | ---: | --- |
+| [Idaho](id.md) | [Idaho State Bar](https://isb.idaho.gov/bar-counsel/irpc/) | March 9, 2026 listing | 59 | Check current court orders and separate Bar Commission rules. |
+| [Nebraska](ne.md) | [Nebraska Judicial Branch](https://nebraskajudicial.gov/book/export/html/8800) | Article 5 captured December 9, 2026 | 57 | Check [amendments](https://nebraskajudicial.gov/rules/rule-amendments) and separate Article 9 trust rules. The appointment case concerns the consent provision in § 3-501.7(c)(4)(i). See also [§ 43-272](https://nebraskalegislature.gov/laws/statutes.php?statute=43-272). |
+| [Maine](me.md) | [Maine Judicial Branch](https://www.courts.maine.gov/rules/index.html) | September 28, 2023 compilation | 61 | Rule 1.17A replaced 1.17. Rule 7.2-A states aspirational goals. Check later orders. |
+| [Hawaiʻi](hi.md) | [Hawaiʻi State Judiciary](https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf) | Exhibit A with notes through January 1, 2026 | 57 | Separate trust rules, Board materials and later orders require additional checking. |
+
+The four books use the public conduct provisions in the [December 12 creator
+snapshot](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator/tree/04325aad6f991c786090f092d60a85e322c7882d/example-skills).
+For each state the SHA-256 digest identifies the input
+`ethics-check-xx/references/rpc.md`. Headings, spacing and line breaks
+were normalized. Separate commentary and opinions were omitted. The Maine
+extract uses the compilation with comments and links to the rules-only
+edition. Hawaiʻi’s input came from a manual capture. Cross-check the
+publisher’s layout before relying on an extract. The 234 headings include
+three reserved or abrogated numbers. The review covered source identification,
+editions, selected provisions and citation paths. A full comparison and
+independent practitioner review of the 60 original cases remain pending.
+All four sets are ungraded.
+
+## Original six collections · 0.15.0
 
 The source review on December 11–12, 2026 covered publisher identification,
 edition labels, rule numbering and selected provisions. Each rule in the six

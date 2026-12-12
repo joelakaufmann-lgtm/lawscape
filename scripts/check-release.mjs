@@ -11,6 +11,7 @@ import { SCENARIOS } from '../js/data/ethics.js';
 import { CANADA_SCENARIOS, CANADA_PACK } from '../js/data/canada.js';
 import { HAIR_STYLES, HAIR_COLORS, FACIAL_HAIR } from '../js/data/appearance.js';
 import { WRITING_TASKS, DOCUMENT_PACKS } from '../js/data/apprenticeship.js';
+import { STUDY_CASES } from '../js/data/study-cases.js';
 import { RULE_LIBRARY } from '../js/data/rules.js';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -68,7 +69,7 @@ for (const sheet of ['css/style.css','css/launch.css','css/mars.css']) {
 for (const set of RULE_LIBRARY) {
   for (const resource of set.resources || []) await checkLink(resource.href, 'index.html', dist);
 }
-for (const scenario of [...SCENARIOS, ...CANADA_SCENARIOS]) {
+for (const scenario of [...SCENARIOS, ...CANADA_SCENARIOS, ...STUDY_CASES]) {
   if (scenario.localSourceFile) await checkLink(scenario.localSourceFile, 'index.html', dist);
 }
 for (const file of ['README.md', 'CONTRIBUTING.md', 'ROADMAP.md', 'docs/README.md', 'docs/BUILD.md', 'docs/DEPLOYMENT.md', 'docs/PLAYING.md', 'docs/JURISDICTIONS.md', 'content/README.md',
@@ -79,11 +80,11 @@ for (const file of ['docs/PLAYING.html', 'docs/JURISDICTIONS.html']) {
   for (const match of (await read(file)).matchAll(/(?:src|href)="([^"]+)"/g)) await checkLink(match[1], file, dist);
 }
 const bundle = await read('js/lawscape.bundle.js');
-for (const module of ['js/launch.js', 'js/data/campus.js', 'js/engine/habitat.js', 'js/engine/mars-dome.js', 'js/ui/campus.js', 'js/data/ethics-atlas.js', 'js/entities/actor.js', 'js/entities/robots.js', 'js/ui/appearance.js', 'js/world/zones.js', 'js/apprenticeship.js', 'js/lounge.js', 'js/economy.js', 'js/actions.js', 'js/progress.js', 'js/clock.js']) {
+for (const module of ['js/launch.js', 'js/data/campus.js', 'js/data/study-cases.js', 'js/engine/habitat.js', 'js/engine/mars-dome.js', 'js/ui/campus.js', 'js/data/ethics-atlas.js', 'js/entities/actor.js', 'js/entities/robots.js', 'js/ui/appearance.js', 'js/world/zones.js', 'js/apprenticeship.js', 'js/lounge.js', 'js/economy.js', 'js/actions.js', 'js/progress.js', 'js/clock.js']) {
   assert.ok(bundle.includes(`"${module}": (exports, require)`), `Missing game module: ${module}`);
 }
 console.log(JSON.stringify({ version, commit: manifest.commit, files: manifest.files.length + 1,
-  zones: Object.keys(ZONES), scenarios: SCENARIOS.length,
+  zones: Object.keys(ZONES), scenarios: SCENARIOS.length, ungraded: STUDY_CASES.length,
   avatars: { hairStyles: HAIR_STYLES.length, hairColors: HAIR_COLORS.length, facialHair: FACIAL_HAIR.length },
   writingAssignments: WRITING_TASKS.length, syntheticFiles: DOCUMENT_PACKS.length,
   documents: DOCUMENT_PACKS.reduce((n, pack) => n + pack.documents.length, 0),

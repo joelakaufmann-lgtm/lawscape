@@ -1,0 +1,52 @@
+{
+  "nv": {
+    "stage": "scored",
+    "review": "pending",
+    "sourceDigest": "a33a6fc4bc47d36250b2132ada0b1152bfeae0720d8885ed54278a9612803749"
+  },
+  "tx": {
+    "stage": "scored",
+    "review": "pending",
+    "sourceDigest": "5d29a74efd629bafe22a1db92de26e1da4112dfa8dea572c35ae3ddac9f581aa"
+  },
+  "il": {
+    "stage": "scored",
+    "review": "pending",
+    "sourceDigest": "3d90bcf889fdae7e37f61b070db98bf296faa3f4d68b3289e8cd11675d6a9ea5"
+  },
+  "mn": {
+    "stage": "scored",
+    "review": "pending",
+    "sourceDigest": "44c4ce0d18fc3d6b4341b2d11931057fd5bbfce2163348a3041e847850f94e2d"
+  },
+  "oh": {
+    "stage": "scored",
+    "review": "pending",
+    "sourceDigest": "5a3d04cc48717a452a88ea7d13627c48082831a7607d5767fb72ee55a78f5e69"
+  },
+  "wa": {
+    "stage": "scored",
+    "review": "pending",
+    "sourceDigest": "ef61cf0d2cfbf871c4d41557c1c4fa71329bfa1478846f9a498a56234140205b"
+  },
+  "id": {
+    "stage": "study",
+    "review": "pending",
+    "sourceDigest": "abda7722c960749e7ca28b87e609d7cd165c7e40b00f829aaf5ccbdc907b275e"
+  },
+  "ne": {
+    "stage": "study",
+    "review": "pending",
+    "sourceDigest": "cf2c0b94e7336f1cc72092593d0a5ff9b410a132f865f0883e6df2e6159d25c5"
+  },
+  "me": {
+    "stage": "study",
+    "review": "pending",
+    "sourceDigest": "e8cd073b933288efc76a38b601549a1521daa91fcb4b4aff2acd99c7158551a3"
+  },
+  "hi": {
+    "stage": "study",
+    "review": "pending",
+    "sourceDigest": "748f02e6ca9f35f8e99bb47c3f95a538653bceb032d73cec56bd6dd59a61ca19"
+  }
+}

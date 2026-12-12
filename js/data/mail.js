@@ -2,7 +2,7 @@ import { practicePack } from './practice-packs.js';
 import { SCENARIOS } from './ethics.js';
 import { CANADA_SCENARIOS } from './canada.js';
 
-// Every scenario BarMail can serve, across all practice packs.
+// Every graded scenario BarMail can serve, across all practice packs.
 export const ALL_MAIL_SCENARIOS = [...SCENARIOS, ...CANADA_SCENARIOS];
 
 // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
@@ -22,7 +22,7 @@ export function canWorkBarMail(player, seatedAtDesk = false, online = false) {
 }
 export function scenarioMatchesPack(scenario, pack) {
   const { sourceType } = practicePack(pack);
-  return !sourceType || scenario.sourceType === sourceType;
+  return !scenario.studyOnly && (!sourceType || scenario.sourceType === sourceType);
 }
 
 // These released MPRE emails cover different subjects. The ordinary MPRE
@@ -41,7 +41,7 @@ export function practiceInbox(player, scenarios) {
     if (unread.length) return { eligible, unread, difficulty, intro: true, levelLabel: 'Mixed MPRE' };
   }
   const pack = practicePack(player.practicePack);
-  const pool = scenarios.filter(s => !pack.sourceType || s.sourceType === pack.sourceType);
+  const pool = scenarios.filter(s => !s.studyOnly && (!pack.sourceType || s.sourceType === pack.sourceType));
   const tier = pool.filter(s => s.difficulty === difficulty);
   // Progress is global. Offer earlier unseen mail before a repeat round,
   // including when an attorney switches jurisdictions at the top level.

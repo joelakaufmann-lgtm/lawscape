@@ -1,6 +1,6 @@
 // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
 export const ETHICS_ATLAS = {
-  "sha": "ef8fad0468770588c89f1f0e60f0db4c9bbf1aa6",
+  "sha": "04325aad6f991c786090f092d60a85e322c7882d",
   "places": [
     {
       "name": "Alabama",
@@ -73,11 +73,11 @@ export const ETHICS_ATLAS = {
       "publisher": "https://www.gabar.org/handbook/"
     },
     {
-      "name": "Hawaii",
+      "name": "Hawaiʻi",
       "code": "hi",
-      "status": "Stub",
-      "path": "ethics-check-hi/STATUS.md",
-      "publisher": "https://www.courts.state.hi.us/legal_references/rules/rulesOfCourt"
+      "status": "Complete",
+      "path": "ethics-check-hi/references/rpc.md",
+      "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf"
     },
     {
       "name": "Idaho",
@@ -387,9 +387,9 @@ export const ETHICS_ATLAS = {
     {
       "name": "Northern Mariana Islands",
       "code": "mp",
-      "status": "Stub",
-      "path": "ethics-check-mp/STATUS.md",
-      "publisher": "https://www.cnmilaw.org/"
+      "status": "Partial",
+      "path": "ethics-check-mp/references/rpc.md",
+      "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6"
     },
     {
       "name": "American Samoa",
@@ -397,6 +397,304 @@ export const ETHICS_ATLAS = {
       "status": "Partial",
       "path": "ethics-check-as/references/rpc.md",
       "publisher": "https://asbar.org/court-rule/high-court-rules/"
+    }
+  ],
+  "guides": [
+    {
+      "code": "gbr-ew",
+      "name": "England and Wales (United Kingdom)",
+      "roles": [
+        "SRA solicitors and firms",
+        "BSB barristers"
+      ]
+    },
+    {
+      "code": "gbr-sct",
+      "name": "Scotland (United Kingdom)",
+      "roles": [
+        "Scottish solicitors",
+        "Faculty of Advocates members"
+      ]
+    },
+    {
+      "code": "gbr-nir",
+      "name": "Northern Ireland (United Kingdom)",
+      "roles": [
+        "Northern Ireland solicitors",
+        "Northern Ireland barristers"
+      ]
+    },
+    {
+      "code": "deu",
+      "name": "Germany",
+      "roles": [
+        "Rechtsanwältinnen und Rechtsanwälte"
+      ]
+    },
+    {
+      "code": "fra",
+      "name": "France",
+      "roles": [
+        "avocats inscrits à un barreau français"
+      ]
+    },
+    {
+      "code": "chn",
+      "name": "Mainland China",
+      "roles": [
+        "mainland 律师 and 律师事务所"
+      ]
+    },
+    {
+      "code": "sgp",
+      "name": "Singapore",
+      "roles": [
+        "Singapore legal practitioners and law practices"
+      ]
+    },
+    {
+      "code": "jpn",
+      "name": "Japan",
+      "roles": [
+        "弁護士 admitted in Japan"
+      ]
+    },
+    {
+      "code": "are-onshore",
+      "name": "United Arab Emirates (onshore)",
+      "roles": [
+        "advocates (المحامون)",
+        "legal consultants (المستشارون القانونيون)"
+      ]
+    },
+    {
+      "code": "are-difc",
+      "name": "Dubai International Financial Centre (United Arab Emirates)",
+      "roles": [
+        "DIFC Courts legal practitioners"
+      ]
+    },
+    {
+      "code": "are-adgm",
+      "name": "Abu Dhabi Global Market (United Arab Emirates)",
+      "roles": [
+        "lawyers in ADGM Courts",
+        "ADGM legal service providers"
+      ]
+    },
+    {
+      "code": "cym",
+      "name": "Cayman Islands",
+      "roles": [
+        "Cayman attorneys-at-law and recognised law entities"
+      ]
+    },
+    {
+      "code": "vgb",
+      "name": "British Virgin Islands",
+      "roles": [
+        "BVI legal practitioners"
+      ]
+    },
+    {
+      "code": "lux",
+      "name": "Luxembourg",
+      "roles": [
+        "avocats du Barreau de Luxembourg",
+        "avocats du Barreau de Diekirch"
+      ]
+    },
+    {
+      "code": "nld",
+      "name": "Netherlands",
+      "roles": [
+        "Nederlandse advocaten"
+      ]
+    },
+    {
+      "code": "bel",
+      "name": "Belgium",
+      "roles": [
+        "avocats under the OBFG (AVOCATS.BE)",
+        "advocaten under the Orde van Vlaamse Balies"
+      ]
+    },
+    {
+      "code": "che",
+      "name": "Switzerland",
+      "roles": [
+        "lawyers under the BGFA / LLCA"
+      ]
+    },
+    {
+      "code": "hkg",
+      "name": "Hong Kong (SAR of China)",
+      "roles": [
+        "Hong Kong solicitors",
+        "Hong Kong barristers"
+      ]
+    },
+    {
+      "code": "aus-act",
+      "name": "Australian Capital Territory (Australia)",
+      "roles": [
+        "Australian Capital Territory solicitors",
+        "Australian Capital Territory barristers"
+      ]
+    },
+    {
+      "code": "aus-nsw",
+      "name": "New South Wales (Australia)",
+      "roles": [
+        "New South Wales solicitors",
+        "New South Wales barristers"
+      ]
+    },
+    {
+      "code": "aus-nt",
+      "name": "Northern Territory (Australia)",
+      "roles": [
+        "Northern Territory solicitors",
+        "Northern Territory barristers"
+      ]
+    },
+    {
+      "code": "aus-qld",
+      "name": "Queensland (Australia)",
+      "roles": [
+        "Queensland solicitors",
+        "Queensland barristers"
+      ]
+    },
+    {
+      "code": "aus-sa",
+      "name": "South Australia (Australia)",
+      "roles": [
+        "South Australia solicitors",
+        "South Australia barristers"
+      ]
+    },
+    {
+      "code": "aus-tas",
+      "name": "Tasmania (Australia)",
+      "roles": [
+        "Tasmania solicitors",
+        "Tasmania barristers"
+      ]
+    },
+    {
+      "code": "aus-vic",
+      "name": "Victoria (Australia)",
+      "roles": [
+        "Victoria solicitors",
+        "Victoria barristers"
+      ]
+    },
+    {
+      "code": "aus-wa",
+      "name": "Western Australia (Australia)",
+      "roles": [
+        "Western Australia solicitors",
+        "Western Australia barristers"
+      ]
+    },
+    {
+      "code": "can-ab",
+      "name": "Alberta (Canada)",
+      "roles": [
+        "Alberta lawyers"
+      ]
+    },
+    {
+      "code": "can-bc",
+      "name": "British Columbia (Canada)",
+      "roles": [
+        "British Columbia lawyers"
+      ]
+    },
+    {
+      "code": "can-mb",
+      "name": "Manitoba (Canada)",
+      "roles": [
+        "Manitoba lawyers"
+      ]
+    },
+    {
+      "code": "can-nb",
+      "name": "New Brunswick (Canada)",
+      "roles": [
+        "New Brunswick lawyers"
+      ]
+    },
+    {
+      "code": "can-nl",
+      "name": "Newfoundland and Labrador (Canada)",
+      "roles": [
+        "Newfoundland and Labrador lawyers"
+      ]
+    },
+    {
+      "code": "can-ns",
+      "name": "Nova Scotia (Canada)",
+      "roles": [
+        "Nova Scotia lawyers"
+      ]
+    },
+    {
+      "code": "can-nt",
+      "name": "Northwest Territories (Canada)",
+      "roles": [
+        "Northwest Territories lawyers"
+      ]
+    },
+    {
+      "code": "can-nu",
+      "name": "Nunavut (Canada)",
+      "roles": [
+        "Nunavut lawyers"
+      ]
+    },
+    {
+      "code": "can-on",
+      "name": "Ontario (Canada)",
+      "roles": [
+        "Ontario lawyers"
+      ]
+    },
+    {
+      "code": "can-pe",
+      "name": "Prince Edward Island (Canada)",
+      "roles": [
+        "Prince Edward Island lawyers"
+      ]
+    },
+    {
+      "code": "can-qc",
+      "name": "Québec (Canada)",
+      "roles": [
+        "avocats du Québec"
+      ]
+    },
+    {
+      "code": "can-sk",
+      "name": "Saskatchewan (Canada)",
+      "roles": [
+        "Saskatchewan lawyers"
+      ]
+    },
+    {
+      "code": "can-yt",
+      "name": "Yukon (Canada)",
+      "roles": [
+        "Yukon lawyers"
+      ]
+    },
+    {
+      "code": "bra",
+      "name": "Brazil",
+      "roles": [
+        "advocacia and OAB disciplinary matters"
+      ]
     }
   ]
 };

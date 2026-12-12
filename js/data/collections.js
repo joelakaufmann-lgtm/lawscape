@@ -45,8 +45,8 @@ export function caseRules(scenario) {
   const code = packIdForSourceType(scenario.sourceType);
   const shelf = RULE_LIBRARY.find(s => s.code && s.code === code);
   if (!shelf) return [];
-  const numbers = scenario.ruleNumber ? [scenario.ruleNumber]
-    : [...new Set(scenario.rule.split('Prof. Conduct ').at(-1).match(/\d+(?:\.\d+)+/g))];
+  const numbers = scenario.ruleNumbers || (scenario.ruleNumber ? [scenario.ruleNumber]
+    : [...new Set(scenario.rule.split('Prof. Conduct ').at(-1).match(/\d+(?:\.\d+)+/g))]);
   return numbers.map(n => shelf.rules.find(r => r.number === n))
     .filter(r => r?.text).map(rule => ({ shelf, rule }));
 }
@@ -55,9 +55,9 @@ export function searchShelf(shelf, query) {
   const prefix = shelf.citation.toLowerCase() + ' ';
   let q = query.toLowerCase().trim().replace(/\s+/g, ' ');
   if (q.startsWith(prefix)) q = q.slice(prefix.length);
-  q = q.replace(/^rule /, '');
+  q = q.replace(/^(?:rule |§\s*)/, '');
   // A subsection lookup should open the full rule, including its exceptions.
-  const cite = q.match(/^(\d+(?:\.\d+)*[a-z]?)((?:\s*\([a-z0-9]+\))*)$/);
+  const cite = q.match(/^((?:\d+-)?\d+(?:\.\d+)*(?:-?[a-z])?)((?:\s*\([a-z0-9]+\))*)$/);
   return shelf.rules.filter(r => {
     if (!q) return true;
     if (cite && !shelf.study) {

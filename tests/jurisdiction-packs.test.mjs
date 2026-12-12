@@ -25,7 +25,7 @@ test('all 118 released questions retain their content and identifiers after relo
 
 test('California and New York remain isolated at every tier, with readable sources and explanations', async () => {
   assert.deepEqual(PRACTICE_PACKS.map(pack => [pack.id, pack.count]),
-    [['mixed', 286], ['mpre', 69], ['ca', 20], ['il', 15], ['mn', 15], ['nv', 15], ['ny', 33],
+    [['mixed', 286], ['mpre', 69], ['ca', 20], ['hi', 15], ['id', 15], ['il', 15], ['me', 15], ['mn', 15], ['ne', 15], ['nv', 15], ['ny', 33],
       ['oh', 15], ['tx', 15], ['wa', 15], ['canada', 25], ['sqe', 28], ['juris', 21]]);
   for (const s of [...CALIFORNIA_SCENARIOS, ...NEW_YORK_SCENARIOS]) {
     assert.equal(s.gold, s.difficulty === 1 ? 35 : s.difficulty === 2 ? 45 : 60, `${s.id} pays by difficulty, not by option count`);
@@ -59,7 +59,7 @@ test('new pack selection and answer history survive existing save migration and 
   const entries = new Map();
   globalThis.localStorage = { getItem: key => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, value), removeItem: key => entries.delete(key) };
   try {
-    for (const pack of ['ca', 'ny', 'il', 'mn', 'nv', 'oh', 'tx', 'wa']) {
+    for (const pack of PRACTICE_PACKS.filter(p => p.state).map(p => p.id)) {
       entries.set('lawscape_save_v2', JSON.stringify({ ...freshState(), schemaVersion: 4,
         practicePack: pack, seen: ['trust_advance', 'ca_01_sunset_settlement', 'ny_short_bodega_settlement_offer'], gold: 432, ethics: 65 }));
       assert.equal(load(), true);
@@ -100,14 +100,15 @@ test('three Mixed MPRE emails, including mistakes and a reload, then mixed with 
 test('opening the top mixed email rotates packs and reaches every case before a repeat', () => {
   const player = freshState();
   const sources = new Set();
+  const scored = PRACTICE_PACKS.filter(p => p.sourceType && !p.studyOnly);
   for (let i = 0; i < ALL_MAIL_SCENARIOS.length; i++) {
     const { unread } = inbox(player);
     const next = unread[0];
     assert.ok(next && !player.seen.includes(next.id));
-    if (i >= 3 && i < 15) sources.add(next.sourceType);
+    if (i >= 3 && i < 3 + scored.length) sources.add(next.sourceType);
     answer(player, next);
   }
-  assert.equal(sources.size, PRACTICE_PACKS.length - 1);
+  assert.equal(sources.size, scored.length);
   assert.equal(player.seen.length, 286);
   assert.equal(inbox(player).unread.length, 0);
 });
@@ -161,7 +162,7 @@ test('all new packs play through all levels with local citations, source records
   }
 });
 
-test('all eight states link answers to their own rules and support subsection searches', () => {
+test('all eight scored states link answers to their own rules and support subsection searches', () => {
   for (const q of [...CALIFORNIA_SCENARIOS, ...NEW_YORK_SCENARIOS, ...US_SCENARIOS]) {
     const refs = caseRules(q);
     assert.ok(refs.length, q.id);

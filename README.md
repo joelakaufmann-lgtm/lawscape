@@ -10,11 +10,11 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 21 destinations. Choose **Launch to Mars** to play. Version 0.15.0
+game art for all 21 destinations. Choose **Launch to Mars** to play. Version 0.16.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
-Visit the public **Law Library** for searchable rule collections, a comparative
-practice case and a U.S. source directory linked to
+Visit the public **Law Library** for searchable rule collections, comparison exercises,
+40 international guides and a U.S. source directory linked to
 [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
 At **LQ HQ**, Ask LQ-AI answers common questions locally. The live globe opens
 only when selected. See the [curriculum roadmap](ROADMAP.md).
@@ -36,7 +36,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.15.0** includes lighting, zoom, an
+Version **0.16.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine sleeping judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -45,7 +45,7 @@ exhibits, a robot court reporter, a 20-second objection clock and an exportable
 learning ledger, paying gold under federal or California rules, two arcade cabinets at Shannon's, a zen garden in Linda's office, and, in the online firm, a chat bar,
 named desks, a shared billable-hours board and a personal apartment for every
 attorney. The library and study list support practice across
-eight U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look first?
+twelve U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look first?
 [Watch the pre-Mars 30-second demo](media/lawscape-demo-30s.mp4).
 
 ## Three ways to play
@@ -126,7 +126,7 @@ npm start                     # http://127.0.0.1:8000
 3. Open a subject line, read the facts, choose your response and read the
    explanation. In writing assignments, review the supplied file before replying.
 4. New attorneys get three **Mixed MPRE** cases, then **Mixed practice** rotates
-   between packs. To stick with one jurisdiction, use **Travel → Linda’s Office**
+   between scored packs. To stick with one jurisdiction, use **Travel → Linda’s Office**
    and ask Linda Firestone to **Change case assignments**. You can also choose
    in BarMail or **Journal → Firm jurisdictions**. Your choice is saved.
 5. Walk out into The Judicial Dome to reach the Supreme Court of Mars, Shannon’s and your
@@ -135,7 +135,7 @@ npm start                     # http://127.0.0.1:8000
    formal wear, upgrades and a pet.
 
 Click or tap to walk and interact. WASD and arrow keys also move your attorney.
-The Work Phone upgrade lets you use BarMail outside the office. Wrong answers
+The Work Phone upgrade lets you use BarMail outside the office. Wrong answers on scored cases
 collect on your study list, which you can export from **Record**.
 
 ## Jurisdictions and practice
@@ -143,6 +143,7 @@ collect on your study list, which you can export from **Record**.
 | Question pack | Questions | What you practice |
 | --- | ---: | --- |
 | California | 20 | California professional responsibility |
+| Hawaiʻi, Idaho, Maine and Nebraska | 60 | 15 ungraded cases per state. Compare Friday’s attachment in the Library. Independent review pending. |
 | Illinois, Minnesota, Nevada, Ohio, Texas and Washington | 90 | 15 per state with cited rule text and feedback. Independent review pending. |
 | New York | 33 | 28 workplace emails and five short dilemmas |
 | US MPRE-style | 69 | Model-rule and exam-style study |
@@ -150,10 +151,13 @@ collect on your study list, which you can export from **Record**.
 | Canada | 25 | Ontario, BC and Saskatchewan practice; practitioner review pending |
 | LawScape original dilemmas | 21 | Fictional office dilemmas with mixed Arizona/Nevada rule labels |
 
-**286 questions total.** The inbox shows the cases available at your level.
+**346 questions total.** Mixed practice draws on 286 scored questions. For the
+60 ungraded cases, choose a new state in BarMail or visit **Law Library →
+State packs**. Your assignment is saved. Ungraded replies last for the
+session and have no effect on gold, Ethics, streaks or billable time.
 Every question includes an explanation. The public Law Library and the
-**Ethics Treatise Shelf** office upgrade offer 11 rule collections covering
-nine states, the FLSC Model Code and the SRA Standards. The library also
+**Ethics Treatise Shelf** office upgrade offer 15 rule collections covering
+13 states, the FLSC Model Code and the SRA Standards. The library also
 indexes MPRE study notes and Canadian practice summaries. Check the edition
 and publisher before relying on any rule.
 

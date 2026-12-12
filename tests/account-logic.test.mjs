@@ -264,3 +264,17 @@ test('online assignment rejects other jurisdictions and keeps the selected state
   assert.equal(saved.packCorrect.nv, 1);
   assert.equal(saved.mpreIntro, false);
 });
+
+test('firm saves all study assignments but rejects scoring and hint charges', () => {
+  const { doc, create, act } = account();
+  create();
+  for (const id of ['id', 'me', 'ne', 'hi']) {
+    assert.equal(act({ type: 'set_practice_pack', id }).body.state.practicePack, id);
+    for (const type of ['answer_scenario', 'buy_hint']) {
+      assert.equal(act({ type, scenarioId: id + '_attachment', choiceIndex: 1 }).body.ok, false);
+    }
+    const saved = loadDoc(JSON.parse(JSON.stringify(doc)), doc.email, T0).character;
+    assert.equal(saved.practicePack, id);
+    assert.deepEqual([saved.ethics, saved.gold, saved.seen.length, saved.casesDone], [100,0,0,0]);
+  }
+});
