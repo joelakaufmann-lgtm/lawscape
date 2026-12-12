@@ -3,7 +3,7 @@ import path from 'node:path';
 
 // Only these public resources may enter the GitHub Pages artifact.
 export const SITE_FILES = [
-  'index.html', 'game.html', 'assets/start-page', 'LICENSE', '.nojekyll',
+  'index.html', 'game.html', 'assets/start-page', 'assets/mars', 'css/mars.css', 'css/launch.css', 'LICENSE', '.nojekyll',
   'docs/PLAYING.md', 'docs/JURISDICTIONS.md',
   'docs/PLAYING.html', 'docs/JURISDICTIONS.html',
   'content/questions/mpre/MPRE_Associate_Email_Scenarios.md',
@@ -20,6 +20,9 @@ export const SITE_FILES = [
   'content/references/california/opinions-full.md',
   'content/references/california/opinions-index.md',
   'content/references/california/rpc.md',
+  'content/references/us/nv.md', 'content/references/us/tx.md', 'content/references/us/il.md',
+  'content/references/us/mn.md', 'content/references/us/oh.md', 'content/references/us/wa.md',
+  'content/references/us/SOURCES.md', 'content/references/us/sources.json',
   'content/references/new-york/rpc.md',
   'content/references/canada/flsc-model-code.md',
   'content/references/england-wales/sra-standards.md',

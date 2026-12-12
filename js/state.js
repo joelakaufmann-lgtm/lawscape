@@ -72,7 +72,7 @@ export function freshState() {
     moneybagsStolen: false,    // client gold taken from Jim Hardsell's safe
     moneybagsPurchases: 0,     // upgrade purchases made after taking the gold
     seen: [],              // scenario ids already served this cycle
-    practicePack: 'juris', // 'juris' | 'mixed' | 'sqe' | 'mpre' | 'ca' | 'ny' | 'canada'; new attorneys start on the originals
+    practicePack: 'mixed', // Keep an existing attorney’s explicit selection on resume.
     packCorrect: {},       // correct answers per practice pack id, e.g. { sqe: 5 } (wardrobe unlocks)
     arcadeCredits: 0,      // arcade rounds already paid for (both cabinets)
     arcadeRound: null,     // null | { game, seed, at }: a credit spent on a round not yet reported

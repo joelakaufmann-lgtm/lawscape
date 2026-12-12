@@ -2,7 +2,7 @@
 // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
 import { PAL, shade } from '../engine/palette.js';
-import { drawRobotButler, drawRobotGuard, drawRobotTech, drawRobotReporter, drawRobotBarber, drawRobotConcierge, drawPet } from './robots.js';
+import { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
 
 // A seated figure is drawn from behind when the renderer asks for the back
 // view (a seat that faces into the scene). Robots and pets ignore it.
@@ -64,13 +64,12 @@ export class Actor {
   // Adult proportions: a small head, visible neck, tapered torso and long legs.
   draw(ctx, sx, sy, t, isPlayer = false) {
     const look = this.look;
+    if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
     if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
-    if (look.robotGuard) { drawRobotGuard(ctx,sx,sy,t); return; }
     if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
     if (look.robotReporter) { drawRobotReporter(ctx,sx,sy,t); return; }
     if (look.robotBarber) { drawRobotBarber(ctx,sx,sy,t); return; }
-    if (look.robotConcierge) { drawRobotConcierge(ctx,sx,sy,t); return; }
     if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
     const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
     const back = facesAway(this.activity, this.backView);

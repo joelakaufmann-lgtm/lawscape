@@ -323,3 +323,33 @@ test('the ledger keeps every call, groups them into runs, names the weakest grou
   const big = normalizeSave({ depositionLedger: Array(250).fill(p.depositionLedger[0]) });
   assert.equal(big.depositionLedger.length, 200);
 });
+
+test('the conference screen follows the selected case, then shows only marked exhibits in each live file', () => {
+  for (const { id } of depositionFiles()) {
+    const [first, second] = DEPOSITIONS[id].exhibits;
+    let session = null;
+    const prop = { session: () => session, file: () => id };
+    const labels = [];
+    const ctx = new Proxy({
+      fillText: text => labels.push(text),
+      measureText: text => ({ width: text.length * 4 }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+    }, { get: (obj, key) => obj[key] ?? (() => {}) });
+    function draw() {
+      labels.length = 0;
+      PROPS.exhibits.draw(ctx, 0, 0, prop);
+    }
+    draw();
+    assert.ok(labels.includes(first.name), id);
+    session = startDeposition(id, 'take');
+    draw();
+    assert.ok(!labels.includes(first.name));
+    session.exhibits.push(second.id);
+    draw();
+    assert.ok(labels.includes(second.name));
+    session.exhibits.push(first.id);
+    draw();
+    assert.ok(labels.includes(first.name), 'show the latest mark even when marked out of order');
+    assert.deepEqual(session.exhibits, [second.id, first.id]);
+  }
+});

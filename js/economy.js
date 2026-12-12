@@ -7,10 +7,10 @@
 // and randomness in `ctx.rng`, so the same code can run inside a server.
 
 import { freshState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, MISSED_LIMIT } from './state.js';
-import { normalizeAppearance, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } from './data/appearance.js';
+import { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } from './data/appearance.js';
 import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
-import { bonuses, findUpgrade } from './data/upgrades.js';
+import { bonuses, findUpgrade, APARTMENT_UPGRADES } from './data/upgrades.js';
 import { PRACTICE_PACKS, packIdForSourceType } from './data/practice-packs.js';
 import { CANADA_PACK } from './data/canada.js';
 import { COSMETICS } from './data/apprenticeship.js';
@@ -139,6 +139,7 @@ export function buyUpgrade(player, id) {
   if (playerHasUpgrade(player, u.id)) throw new Error(`You already own ${u.name}.`);
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
+  if (APARTMENT_UPGRADES.includes(u) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
   const previousMax = playerMaxEthics(player);
   player.gold -= u.cost;
   player.upgrades.push(u.id);
@@ -403,10 +404,10 @@ export function depositionQuit(player) {
   return { cleared };
 }
 
-// One pet per character, chosen and named from the apartment's furniture catalog.
+// One pet per character, chosen and named at the Shipping Depot.
 export function adoptPet(player, { kind, name } = {}) {
   activeRun(player);
-  if (player.zone !== 'apartment') throw new Error('Adoptions are arranged from your apartment.');
+  if (player.zone !== 'depot') throw new Error('Visit the Shipping Depot to adopt a pet for your apartment.');
   if (player.pet) throw new Error(`${player.pet.name} is already waiting for you at home.`);
   if (!petKind(kind)) throw new Error('Choose a cat or a dog.');
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
@@ -419,7 +420,7 @@ export function adoptPet(player, { kind, name } = {}) {
 export function drinkCoffee(player) {
   activeRun(player);
   if (player.zone !== 'apartment') throw new Error('The coffee machine is in your apartment.');
-  if (!playerHasUpgrade(player, 'coffee')) throw new Error('The counter is empty. Buy the Coffee Machine from the furniture catalog first.');
+  if (!playerHasUpgrade(player, 'coffee')) throw new Error('The counter is empty. Buy the Coffee Machine at the Shipping Depot first.');
   if (player.ethics >= playerMaxEthics(player)) throw new Error('Your Ethics is already full. Save the coffee for a harder day.');
   const before = player.ethics;
   healPlayer(player, COFFEE_ETHICS_RESTORE);
@@ -514,21 +515,33 @@ export function setZone(player, zone, ctx) {
 }
 
 export function setAppearance(player, key, value) {
-  if (key === 'hairStyle' || key === 'hair') throw new Error('Visit the barber shop on Juris Avenue to change your hair.');
+  if (key === 'hairStyle' || key === 'hair') throw new Error('Visit the barber shop inside The Judicial Dome to change your hair.');
+  if (CLOTHING.includes(key)) throw new Error('Visit Robo Tailor to change your outfit.');
   const keys = Object.keys(normalizeAppearance());
   if (!keys.includes(key)) throw new Error('Unknown appearance option.');
   Object.assign(player, normalizeAppearance({ ...player, [key]: value }));
-  if (key === 'tieColor') {
-    // Picking a tie color puts away any wardrobe tie; it stays owned.
-    const ties = new Set(COSMETICS.filter((item) => item.look?.tie).map((item) => item.id));
-    player.apprenticeship.equipped = player.apprenticeship.equipped.filter((id) => !ties.has(id));
-  }
   return { key, value: player[key] };
+}
+
+export function buyOutfit(player, draft) {
+  activeRun(player);
+  if (player.zone !== 'tailor') throw new Error('Visit Robo Tailor inside The Judicial Dome.');
+  const valid = normalizeAppearance(draft || {});
+  if (!draft || CLOTHING.some(key => draft[key] !== valid[key])) throw new Error('Choose an outfit from the tailor’s catalog.');
+  if (CLOTHING.every(key => player[key] === valid[key])) return { cost: 0 };
+  if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
+  if (player.gold < TAILOR_PRICE) throw new Error(`You need ${TAILOR_PRICE-player.gold} more gold.`);
+  player.gold -= TAILOR_PRICE;
+  for (const key of CLOTHING) player[key] = valid[key];
+  // Reveal the suit in the mirror. The player still owns any formal wear or tie.
+  const hidden = COSMETICS.filter(item => item.look?.formal || item.look?.tie).map(item => item.id);
+  player.apprenticeship.equipped = player.apprenticeship.equipped.filter(id => !hidden.includes(id));
+  return { cost: TAILOR_PRICE };
 }
 
 export function buyHaircut(player, hairStyle, hair) {
   activeRun(player);
-  if (player.zone !== 'barbershop') throw new Error('Visit the barber shop on Juris Avenue.');
+  if (player.zone !== 'barbershop') throw new Error('Visit the barber shop inside The Judicial Dome.');
   if (!Number.isInteger(hairStyle) || hairStyle < 0 || hairStyle >= HAIR_STYLES.length
     || !Number.isInteger(hair) || hair < 0 || hair >= HAIR_COLORS.length) {
     throw new Error('Choose a style and color from the barber’s catalog.');

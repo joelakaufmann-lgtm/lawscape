@@ -1,5 +1,18 @@
 # LawScape changelog
 
+## 0.14.0 — December 12, 2026
+
+- Launch to Mars and explore 21 destinations. Zoom out from either end
+  of The Judicial Dome to see the garden, distant habitats and spaceport.
+- Search 11 collections in the Law Library, compare a California and New York
+  dilemma and explore the U.S. directory. New attorneys start in Mixed practice.
+- Visit Ask LQ-AI at headquarters, tour Widget, Inc., furnish an apartment
+  at the Shipping Depot and change outfits at Robo Tailor.
+- Review exhibits in the conference room, rake the zen garden, try the vegan
+  menu at Mothership Cafe and play darts at Shannon’s.
+- Solo progress stays in the same browser on each site. The invited firm
+  continues to use separate Cloudflare accounts.
+
 ## 0.13.1 — December 11, 2026
 
 - **The Supreme Court is half as tall.** The 0.13.0 facade overshot: its wall

@@ -5,9 +5,9 @@
 ## Playable now — 196 questions
 
 Open **Journal → Firm jurisdictions → Play** or use the **BarMail practice-pack
-selector**. New attorneys start on the LawScape original dilemmas; Mixed
-practice draws from all six packs. Each inbox shows the current difficulty tier;
-these are whole-pack totals.
+selector**. New attorneys start in **Mixed practice**, which draws from all six
+packs. Each inbox shows the current difficulty tier. The table gives totals for
+the entire pack.
 
 | Pack | Questions | Coverage and status |
 | --- | ---: | --- |
@@ -47,8 +47,7 @@ the catalog for other jurisdiction proposals.
 - [MPRE authoring sources](../content/README.md) and [England & Wales questions](../content/questions/england-wales/SQE_Ethics_Email_Scenarios_UK.md).
 - Treatise shelf extracts (verbatim, with source and retrieval notes in each file): [New York Rules of Professional Conduct](../content/references/new-york/rpc.md), [FLSC Model Code of Professional Conduct](../content/references/canada/flsc-model-code.md) and [SRA Standards and Regulations](../content/references/england-wales/sra-standards.md), alongside the Nevada, Arizona and [California](../content/references/california/rpc.md) snapshots.
 
-The in-game Ethics Treatise Shelf still contains Nevada, Arizona and California
-reference snapshots. The California files live under `content/references/california/`.
+The Law Library has 11 searchable collections. The [U.S. source inventory](../content/references/us/SOURCES.md) lists editions and coverage notes for Nevada, Texas, Illinois, Minnesota, Ohio and Washington.
 A reference collection is not a question pack or a current-law certification.
 
 ## Community-informed expansion targets

@@ -30,7 +30,7 @@ export const DISTRICT_COURT = {
     { type: 'flag', x: 20, y: 1 },
     { type: 'districtbench', x: 10, y: 1, interact: { label: 'Inspect Judge GPT', action: 'district_judge', standAt: { x: 10, y: 3 } } },
     ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
-    fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'),
+    { ...fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'), screen: 'n' },
     fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
     ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
       ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
@@ -53,5 +53,5 @@ export const DISTRICT_COURT = {
     ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
     look: person.robot ? { robotReporter: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
   })),
-  portals: [{ x: 12, y: 21, label: 'Leave District Court — Juris Avenue', to: 'street', dest: { x: 68, y: 6 } }],
+  portals: [{ x: 12, y: 21, label: 'Leave District Court — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } }],
 };

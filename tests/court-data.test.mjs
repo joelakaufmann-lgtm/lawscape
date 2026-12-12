@@ -20,9 +20,10 @@ test('every seating section A–H and the extras explain themselves', () => {
     assert.ok(section, letter); assert.equal(section.letter, letter);
     assert.ok(section.title && section.text.length && section.text.every((para) => para.length > 20));
   }
-  for (const key of ['witness', 'columns', 'drapes']) assert.ok(COURT_SECTIONS[key]?.text.length, key);
-  assert.match(COURT_SECTIONS.witness.text.join(' '), /simulation|does not hear witnesses|no witness/i);
-  for (const key of ['contemplation', 'authority', 'doors', 'building', 'plaza', 'lines']) assert.ok(COURT_PLAQUES[key].title && COURT_PLAQUES[key].text.length, key);
+  for (const key of ['columns', 'drapes']) assert.ok(COURT_SECTIONS[key]?.text.length, key);
+  assert.ok(!COURT_SECTIONS.witness && !COURT_PLAQUES.doors);
+  assert.match(COURT_PLAQUES.building.text[0], /2026.*Supreme Court of Mars.*United States/);
+  for (const key of ['contemplation', 'authority', 'building', 'lines']) assert.ok(COURT_PLAQUES[key].title && COURT_PLAQUES[key].text.length, key);
   assert.equal(COURT_SEATING.length, 8);
   assert.ok(COURT_SEATING.every((line, i) => line.startsWith(`${'ABCDEFGH'[i]}.`)));
 });

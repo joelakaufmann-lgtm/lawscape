@@ -1,4 +1,4 @@
-// Juris Avenue's buildings. Each one is drawn in code on two planes — the
+// The Judicial Dome's buildings. Each one is drawn in code on two planes — the
 // street front and the side wall running back from it — plus roof shapes in
 // screen space. The still parts are painted once into an offscreen sprite; the
 // moving parts (neon, the tower's crown, beacons) are drawn live on top.
@@ -6,6 +6,8 @@
 // A building's anchor (ox, oy) is the screen centre of its leftmost tile. The
 // front wall stands on the line between the building row and the pavement.
 
+import { paintFacade } from './facades.js';
+import { texture } from '../engine/habitat.js';
 import { shade } from '../engine/palette.js';
 
 const HW = 32, HH = 16;
@@ -519,7 +521,7 @@ function paintTudor(ctx, ox, oy) {
 // The Supreme Court: Cass Gilbert's marble temple front. Two wings of
 // pilasters flank a portico of sixteen Corinthian columns in two rows, under
 // the architrave EQUAL JUSTICE UNDER LAW and a sculpted pediment. Forty-four
-// steps climb from Juris Avenue to the bronze doors. The flags and Fraser's
+// steps climb from The Judicial Dome to the bronze doors. The flags and Fraser's
 // seated statues are street props so they animate and can be read.
 // ---------------------------------------------------------------------------
 const COURT = { w: 11, depth: 3, height: 250, wall: 160 };
@@ -635,7 +637,7 @@ function paintCourt(ctx, ox, oy, { stepsTo = 0.94 } = {}) {
 // Juris Barber Shop: a teal clapboard front under a framed sign and a
 // red-and-cream check band, with the striped pole beside a glazed door.
 // ---------------------------------------------------------------------------
-const BARBER = { w: 4, depth: 2, height: 165, wall: 150 };
+const BARBER = { w: 3, depth: 2, height: 165, wall: 150 };
 function paintBarber(ctx, ox, oy) {
   const { w, depth: d, wall: h } = BARBER, width = w * HW;
   side(ctx, ox, oy, w - .5, .5, () => {
@@ -678,7 +680,7 @@ function paintBarber(ctx, ox, oy) {
 }
 
 // ---------------------------------------------------------------------------
-// The Copper Grill: a dark-panelled steakhouse front in a brick shell.
+// The cafe's fallback storefront while the greenhouse loads.
 // ---------------------------------------------------------------------------
 const TAVERN = { w: 5, depth: 2, height: 300, wall: 220 };
 const STEAKHOUSE = { w: 4, depth: 2, height: 170, wall: 150 };
@@ -692,7 +694,7 @@ function paintSteakhouse(ctx, ox, oy) {
     ctx.fillStyle = 'rgba(0,0,0,0.15)'; for (let y = -120; y < 0; y += 8) ctx.fillRect(0, y, W, 0.6);
     ctx.fillStyle = '#c29351'; ctx.fillRect(-1,-125,W+2,3); ctx.fillRect(0,-106,W,2);
     ctx.fillStyle = '#d8b974'; ctx.textAlign = 'center'; ctx.font = 'bold 11px Georgia';
-    ctx.fillText('THE COPPER GRILL',W/2,-111);
+    ctx.fillText('MOTHERSHIP CAFE',W/2,-111,W-8);
     ctx.fillStyle='#692e2e'; ctx.fillRect(0,-104,W,6);
     for (const [x,w] of [[6,46],[108,16]]) {
       ctx.fillStyle = vgrad(ctx,-100,-34,[[0,'#4a4741'],[.55,'#a77748'],[1,'#6a4936']]);
@@ -701,7 +703,7 @@ function paintSteakhouse(ctx, ox, oy) {
       if (w > 30) {
         ctx.fillStyle='rgba(30,15,10,0.55)'; for (const px of [x+12, x+34]) { ctx.beginPath(); ctx.arc(px,-62,4,0,Math.PI*2); ctx.fill(); ctx.fillRect(px-5,-58,10,14); }
         ctx.fillStyle='rgba(255,200,120,0.9)'; ctx.fillRect(x+21,-70,5,3);
-        ctx.fillStyle='#dfbd7d'; ctx.font='italic 7px Georgia'; ctx.fillText('Steak House',x+w/2,-82);
+        ctx.fillStyle='#dfbd7d'; ctx.font='italic 7px Georgia'; ctx.fillText('Vegan Kitchen',x+w/2,-82);
       } else { ctx.fillStyle='#dfbd7d'; ctx.font='italic 5px Georgia'; ctx.fillText('Bar',x+w/2,-82); }
       ctx.fillStyle='#b69865'; ctx.fillRect(x-1,-32,w+2,2);
     }
@@ -1018,6 +1020,7 @@ function liveNeighbour(ctx, ox, oy, spec, t, seed) {
 const landmark = (spec, key, paint, live) => ({
   w: spec.w, h: 1, solid: true, noShadow: true, backdrop: true,
   draw(ctx, ox, oy, _prop, t = 0) {
+    if (paintFacade(ctx,key,ox,oy,spec.w)) return;
     sprite(ctx, key, spec.w, spec.depth, spec.height, ox, oy, paint);
     if (live) live(ctx, ox, oy, t);
   },
@@ -1189,7 +1192,86 @@ function liveLQHQ(ctx, ox, oy, t) {
   });
 }
 
+// Brass entrance beneath a luminous reading room behind two storeys of glass.
+function paintLibrary(ctx, ox, oy) {
+  const H = 227;
+  poly(ctx, [[-.5,.5],[3.5,.5],[3.5,-1.5],[-.5,-1.5]].map(([u,v])=>P(ox,oy,u,v,H)), '#c2ae93');
+  side(ctx,ox,oy,3.5,.5,()=>{
+    ctx.fillStyle = '#182c36'; ctx.fillRect(0,-H,64,H);
+    for (let i=0;i<H;i+=8) {
+      ctx.fillStyle=i%32?'#646967':'#a4855f'; ctx.fillRect(0,-H+i,64,2);
+    }
+    for (let i=0;i<64;i+=16) {
+      ctx.fillStyle='#141d25';ctx.fillRect(i,-H,2,H);
+    }
+  });
+  front(ctx,ox,oy,-.5,.5,()=>{
+    ctx.fillStyle=vgrad(ctx,-H,0,[[0,'#355261'],[.43,'#976948'],[1,'#261914']]);
+    ctx.fillRect(0,-H,128,H);
+    const pearl=ctx.createRadialGradient(47,-176,1,64,-159,52);
+    pearl.addColorStop(0,'#fffefa');pearl.addColorStop(.62,'#ffe2ae');pearl.addColorStop(1,'#ce7b3b');
+    ctx.fillStyle=pearl;ctx.shadowColor='#ffd490';ctx.shadowBlur=19;
+    ctx.beginPath();ctx.arc(64,-160,51,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+    for(let i=0;i<128;i+=8){
+      ctx.fillStyle=i%32?'#1d283350':'#1f2b32';ctx.fillRect(i,-H,1.5,H);
+    }
+    for(let i=0;i<H;i+=7){
+      ctx.fillStyle='#ffe9ce77';ctx.fillRect(0,-H+i,128,1.4);
+    }
+    for(const i of [-H,-H+5,-98,-118]){
+      ctx.fillStyle='#dfb885';ctx.fillRect(0,i,128,3);
+    }
+    ctx.fillStyle='#201d20';ctx.fillRect(0,-115,128,17);ctx.fillRect(49,-DOOR_H,62,DOOR_H);
+    ctx.fillStyle='#ffdb99';ctx.font='bold 12px Georgia';ctx.textAlign='center';ctx.fillText('LAW LIBRARY',64,-102);
+    for(const x of [55,81]) {
+      ctx.fillStyle='#563b2d';ctx.fillRect(x,-91,24,91);
+      ctx.fillStyle='#ffe1aa';ctx.fillRect(x+2,-89,20,58);ctx.fillRect(x+10,-47,2,18);
+    }
+    for(const x of [3,41,116]) {
+      ctx.fillStyle='#e1c5a4';ctx.fillRect(x,-95,7,95);
+    }
+  });
+}
+
+function shopFront(key,w,height) {
+  return landmark({w,depth:2,height},key,(ctx,x,y)=>{
+    front(ctx,x,y,-.5,.5,()=>{
+      ctx.fillStyle='#38323a';ctx.fillRect(0,-height,w*32,height);
+      ctx.fillStyle='#ddae7c';ctx.fillRect(w*16-18,-84,36,84);
+    });
+  });
+}
 export const BUILDINGS = {
+  bldg_tailor: shopFront('tailor',2,120),
+  bldg_depot: shopFront('depot',3,138),
+  bldg_widget: {
+    w:7, h:3, solid:true, noShadow:true, backdrop:true,
+    draw(ctx,ox,oy) {
+      const tower=texture('widget');
+      const {x,y}=P(ox,oy,0,2);
+      ctx.save();
+      ctx.fillStyle='#281d1c66';
+      ctx.beginPath();ctx.ellipse(x+126,y+33,108,30,.08,0,Math.PI*2);ctx.fill();
+      ctx.restore();
+      if (tower) {
+        // Put the glazed lobby immediately behind the door tile at (76,5).
+        ctx.drawImage(tower,x-27,y-380,300,450);
+      } else {
+        front(ctx,x,y,0,.5,()=>{
+          ctx.fillStyle='#223537'; ctx.fillRect(0,-350,204,350);
+          windows(ctx,8,-336,10,15,16,14,3,6);
+        });
+      }
+      // The entry canopy follows the shallower angle of the curved lobby.
+      ctx.save();ctx.transform(1,.12,0,1,x+35,y+5);
+      ctx.fillStyle='#172629';ctx.fillRect(-2,-18,102,22);
+      ctx.strokeStyle='#d8ba83';ctx.lineWidth=1;ctx.strokeRect(-1,-17,100,20);
+      ctx.font='bold 12px Georgia';ctx.textAlign='center';
+      ctx.fillStyle='#ffe2ac';ctx.fillText('WIDGET, INC.',49,-3);
+      ctx.restore();
+    },
+  },
+  bldg_library: landmark({w:4,depth:2,height:238}, 'library', paintLibrary),
   bldg_district_court: landmark(DISTRICT, 'district_court', paintDistrictCourt),
   bldg_steakhouse: landmark(STEAKHOUSE, 'steakhouse', paintSteakhouse, null),
   bldg_tower: landmark(TOWER, 'tower', paintTower, liveTower),

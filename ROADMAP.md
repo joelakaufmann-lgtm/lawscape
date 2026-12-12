@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 11, 2026 · Release 0.13.1 (a human-scale Juris Avenue, LQ HQ with the live LegalQuants globe, world fixes) · Direction: Astra Plan v1.4
+Updated December 12, 2026 · Release 0.14.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -8,40 +8,75 @@ an original classic RPG: inspect the record, make a judgment, send a useful
 reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
-grading is the next major work. The local release stays single-player.
+grading is the next major work. The GitHub Pages game stays single-player.
+
+## LawScape on Mars · 0.14.0
+
+Start with a single trip from Earth to a legal decision. Land inside
+The Judicial Dome, visit LegalQuants, then take a seat in the Law
+Library. A privileged memo has arrived in the wrong inbox. Play the California
+and New York versions, read the two rules, and see what changed.
+
+[See the illustrated plan and acceptance tests](planning/mars/plan.md) ·
+[Explore the five concepts](planning/mars/art/README.md)
+
+The [launch page](index.html) now shows a rocket leaving Earth. **All zones**
+renders each of the 21 destinations in the game engine. Choose a room and
+visit it after creating or resuming a solo attorney. Use Travel in the game
+to go elsewhere. See the [production art notes](planning/mars/art/world-prompts.md).
+
+- **The Judicial Dome** has a triangular glass dome, a Martian horizon, clickable
+  building signs and a view of the launch pad and distant habitats.
+- **Shipping Depot** delivers apartment purchases. **Robo Tailor** fits a new
+  outfit for 100 gold. **Mothership Cafe** offers three vegan dishes.
+- The **conference room** projects marked exhibits on the wall display.
+  In Linda’s office, rake patterns into the sand or brush away a single track.
+- **LQ HQ** has four terminals, a projection globe and **Ask LQ-AI**.
+  Its local answers point players to [LegalQuants](https://www.legalquants.com/)
+  and its [open-source projects](https://github.com/LegalQuants).
+- **Law Library** sits between Mothership Cafe and the Data Center. Its four
+  stations offer free rule search, a two-state practice case, 56 U.S. source
+  records and international collections. The office shelf remains an upgrade.
+
+- **Shannon’s** has two leather sofas and free three-throw darts. Drinks that
+  slow walking also affect aim until the same timer expires.
+- **Dome Garden** has a koi pond, redwood, maple, palm, orange trees, wisteria
+  and vegetable rows. Every interior has custom architectural artwork.
+- The **Associates’ Floor** displays billable hours across the left wall. All nine
+  judges at the **Supreme Court of Mars** are asleep while court is in recess.
+- **Widget, Inc.** stands just beyond District Court. Read the **For rent** sign
+  in its lobby. A future in-house counsel path will start here, with
+  colleagues, bots and assignments specific to the company. Entering the office
+  today keeps your law firm career intact.
+
+The [original tour](planning/mars/index.html) records the design proposal.
+The [public game](https://joelakaufmann-lgtm.github.io/lawscape/) and the
+[invite-only firm](https://lawscape.joelakaufmann.workers.dev/) share the Mars campus.
+Expanding reviewed question packs remains separate work.
 
 ## Available now — local firm apprenticeship
 
 - **0.10.0:** gradient lighting and zoom, an original synthesized score, a
-  rebuilt Juris Avenue with landmark buildings, driverless traffic and a park,
+  rebuilt campus with landmark buildings, driverless traffic and a park,
   Linda's zen garden and treadmill, Jim's conflicted file cabinet, The Tudor's
   lobby and hallways.
-- **Unreleased:** the courthouse becomes the **Supreme Court of the United
-  States**: a marble west front, a Great Hall of Chief Justice busts and a
+- **Unreleased:** the **Supreme Court of Mars** has a marble west front, a Great Hall of Chief Justice busts and a
   courtroom laid out section by section like the real one (nine-seat bench,
   Clerk, Marshal, lectern, press, justices' guests, bar, brass rail, public
-  gallery), every plaque readable, and an open **plaza** cut into Juris Avenue
+  gallery), every plaque readable, and an open **plaza** cut into The Judicial Dome
   in front of it. **Deposition practice** at the conference table with the
   witness and opposing counsel seated and voiced, gold for correct objections
   and clean questions, Ethics lost for baseless objections and objectionable
   questions, every note citing Fed. R. Civ. P. 30 and 32 or, under a toggle,
-  Cal. Code Civ. Proc. § 2025.460, watchable online. A bigger **Juris Avenue** with a deeper park and Holmes Lake. The
+  Cal. Code Civ. Proc. § 2025.460, watchable online. The Judicial Dome includes a deeper park and Holmes Lake. The
   **Juris Data Center**, a walkable, labelled server hall with the hum of fans
   and an operations console that streams LawScape's own code. The Sidebar is
-  now **Shannon's**, without its tables or notes, with a brass plaque for its
-  namesake and a second arcade cabinet, **Paper Stack**; The Tudor's lobby has a robot security guard.
-- Thirteen isometric locations: the main office, Jim and Linda's offices, the
-  Associates' Floor, Juris Avenue with the Supreme Court's plaza, the conference
-  room, apartment, the Court's Great Hall and courtroom, the Juris Data Center, and
-  **Shannon’s** lounge.
-- **Derek Balam, Bailiff**: a uniformed courtroom NPC with a badge and
-  conversation. In solo play the Honorable A.I. sleeps in a high-backed judicial
-  chair behind the raised bench, and the court-closed notice makes clear that
-  this is a scripted preview. In the online firm the judge wakes as **Justice
-  Holmes** when the operator has set an Anthropic key: a question-and-answer
-  bench with per-player and firm-wide daily caps, no grading and no rewards.
-  Live hearings are still roadmap work. The bench has nine seats and brass
-  nameplates ready for them.
+  now **Shannon's**, with a brass plaque for its namesake and a second arcade
+  cabinet, **Paper Stack**. The Tudor's lobby has a lift and mailboxes.
+- **Derek Balam, Bailiff** guides visitors through the courtroom. In a connected
+  online firm, **Justice Holmes** answers from chambers when the operator sets
+  an Anthropic key. Questions have per-player and firm-wide daily caps. Live
+  hearings are still planned.
 - Detailed desks and computer equipment, bound treatise shelves, drawer
   cabinets, upholstered chairs and sofa, conference/counsel tables and seating.
 - **Unified BarMail:** open subject lines for practice questions or partner
@@ -74,14 +109,14 @@ grading is the next major work. The local release stays single-player.
   presence, or network transport exists. Drafts will never auto-send later.
 - 196 ethics questions: 20 California, 33 New York, 25 Canada, 69 US MPRE-style,
   28 England & Wales SQE-style and all 21 original dilemmas. New attorneys start
-  on the originals; question packs open directly from Firm jurisdictions.
+  in Mixed practice. Choose a specific pack from Firm jurisdictions.
   Source-review limits are recorded in the [catalog](docs/JURISDICTIONS.md);
   references remain available on the shelf.
-- Six treatise shelves with verbatim rule text: Nevada, Arizona, California,
-  New York, the FLSC Model Code and the SRA Standards; a per-question authored
+- Searchable rule shelves for nine U.S. states, the FLSC Model Code and
+  the SRA Standards with coverage notes for each collection, a per-question authored
   rationale on every pack; a missed-question study list with Markdown export;
   score-conditioned partner feedback (0.9.0).
-- **Juris Avenue:** a walkable street joining the law office, the apartments,
+- **The Judicial Dome:** a walkable street joining the law office, the apartments,
   the courthouse and Shannon’s, shared online. Travel stays as a shortcut.
 - Wardrobe jewelry and accessories, formal wear behind the Wardrobe Rack, an
   earned barrister's wig, an office espresso machine, adoptable apartment pets,
@@ -94,10 +129,25 @@ grading is the next major work. The local release stays single-player.
   run. No reinstatement bypass is planned. The answer key and local save are
   editable study material, not trustworthy online scores or wallets.
 
-## Global curriculum — every LegalQuant jurisdiction
+## Global curriculum — all 50 states and international practice
 
-The goal is ethical questions from **every jurisdiction where there is a
-LegalQuant**. The supplied July 1, 2026 community snapshot provides 27 geographic
+Aim for questions from every U.S. state and every jurisdiction where a
+LegalQuant practices. Track **rule access**, **playable questions** and **local legal review**
+separately. The current 196 questions include dedicated state packs for
+California and New York. MPRE practice and mixed fictional dilemmas do not
+count toward state coverage.
+
+| Milestone | Deliverable |
+| --- | --- |
+| Catalogue | Connect the [Ethics Check examples](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator/tree/ef8fad0468770588c89f1f0e60f0db4c9bbf1aa6/example-skills) to the reading room. Show source dates, gaps, permitted text and publisher links. |
+| First three states | Recheck the 20 California and 33 New York questions. Pilot a dedicated Nevada pack with a local reviewer. |
+| Ten states | Add Washington, Texas, Ohio, Minnesota, Nebraska, Idaho and Maine as each passes source and answer review. |
+| Fifty states | Complete 35 more states with partial source examples and five with stubs. Start source collection for the stubs immediately. Give D.C. and the five territories their own track. |
+| International | Deepen England & Wales and provincial Canada. Pilot Singapore, Hong Kong and Ireland with local contributors, then expand through the community list. |
+
+The [state-by-state plan](planning/mars/plan.md#all-50-states) includes
+proposed batches, review criteria and a process for amended rules. The
+supplied July 1, 2026 community snapshot provides 27 geographic
 starting points, listed in [JURISDICTIONS.md](docs/JURISDICTIONS.md) and visible in
 **Journal → Firm jurisdictions**. Only aggregate place names are published;
 member identifiers, profile details and private introductions are excluded.
@@ -258,9 +308,9 @@ procedure. Public deployment follows the reviewed private pilot.
   the Worker on the same pattern as the Holmes bench (identified model, caps,
   no instruction channel); online depositions with a human on each side.
 
-- **Global Law Firm:** reviewed packs for California, Nevada and Arizona first,
-  followed by contributor-supported jurisdictions, including the planned
-  [Canada pilot](#planned--canada-professional-responsibility-and-practice-skills).
+- **Global Law Firm.** Use the [Law Library sequence](planning/mars/plan.md#all-50-states)
+  for state packs and the [Canada pilot](#in-progress--canada-professional-responsibility-and-practice-skills)
+  for provincial work.
   Each task carries its own
   legal system and version; England & Wales stays distinct from Scotland and
   Northern Ireland. Publish a reviewed-pack catalog and moderated request queue.
@@ -275,10 +325,11 @@ procedure. Public deployment follows the reviewed private pilot.
   Provider selection, cost limits and live court tests remain future work.
   A disputed or uncertain ruling cannot irreversibly end a run. Court access
   must never restore an ended character's inventory or gold.
-- **Art direction:** keep original classic RPG styling. Compare this improved
-  2D canvas office with the planned bounded WebGL office prototype on desktop
-  and mobile before choosing a final renderer. More garments, professional
-  accessories, room upgrades, sound and animation follow the comparison.
+- **Art direction.** Give the isometric world the materials, lighting and
+  landmarks in the [Mars concepts](planning/mars/plan.md). Compare a single
+  library bay in canvas and WebGL on desktop and mobile before choosing
+  whether to change the renderer. Keep garments, professional accessories,
+  room upgrades, sound and animation on the longer-term plan.
 - **Assessed mode:** serve tasks without answer keys and validate submissions
   and results server-side. JavaScript obfuscation is not a security boundary.
   Preserve transparent explanations in study mode.

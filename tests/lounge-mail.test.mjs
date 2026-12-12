@@ -83,6 +83,7 @@ test('detailed furniture and robot characters render valid geometry with and wit
       if(key==='save')depth++;if(key==='restore'){depth--;assert.ok(depth>=0);}
       for(const number of args.flat())if(typeof number==='number')assert.ok(Number.isFinite(number),`${key}: invalid geometry`);
       draws++;
+      if(key==='measureText') return {width:String(args[0]).length*4};
       // Lit surfaces paint with gradients; every stop must still be a real color.
       if(String(key).startsWith('create')&&String(key).endsWith('Gradient'))return {gradient:true,addColorStop:(at,color)=>{assert.ok(at>=0&&at<=1);assert.equal(typeof color,'string');}};
     },

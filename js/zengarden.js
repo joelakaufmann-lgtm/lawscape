@@ -64,6 +64,16 @@ export function directionFromDrag(dx, dy) {
   return [ACROSS, FALLING, DOWN, RISING][turn];
 }
 
+// The flat brush lifts ridges locally without disturbing neighboring strokes.
+export function brush(garden, x, y) {
+  if (!inTray(garden, x, y) || isStone(garden,x,y)) return false;
+  const index=y*garden.cols+x;
+  if (garden.cells[index]===SMOOTH) return false;
+  garden.cells[index]=SMOOTH;
+  garden.strokes++;
+  return true;
+}
+
 // Comb one cell. Returns true when the sand changed.
 export function rake(garden, x, y, direction) {
   if (!inTray(garden, x, y) || isStone(garden, x, y)) return false;

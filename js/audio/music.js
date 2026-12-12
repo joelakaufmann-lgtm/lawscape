@@ -37,7 +37,7 @@ const THEMES = {
     chords: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]],
     lead: [76, 0, 72, 0, 0, 69, 0, 0, 72, 0, 0, 0, 69, 0, 67, 0, 71, 0, 67, 0, 0, 64, 0, 0, 67, 0, 0, 0, 62, 0, 0, 0],
   },
-  // Juris Avenue: old brass town meets neon — brisk, in a minor key.
+  // The Judicial Dome: old brass town meets neon — brisk, in a minor key.
   street: {
     bpm: 104, swing: 0, pad: 'sawtooth', leadWave: 'square', drums: 'drive',
     chords: [[50, 53, 57, 60], [50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 58]],
@@ -67,7 +67,7 @@ const THEMES = {
 THEMES.datacenter = { ambient: 'hum' };
 
 const ZONE_THEMES = {
-  district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
+  tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
   office: 'office', conference_room: 'office',
   corner_office: 'partner', linda_office: 'partner',
   associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',

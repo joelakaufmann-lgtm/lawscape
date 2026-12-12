@@ -33,7 +33,23 @@ export function practiceInbox(player, scenarios) {
   const pool = scenarios.filter((scenario) => scenarioMatchesPack(scenario, player.practicePack));
   const tier = pool.filter((scenario) => scenario.difficulty === difficulty);
   const eligible = tier.length ? tier : pool;
-  return { eligible, unread: eligible.filter((scenario) => !player.seen.includes(scenario.id)), difficulty, levelLabel: tier.length ? `Level ${difficulty}` : 'All levels' };
+  const unread = eligible.filter((scenario) => !player.seen.includes(scenario.id));
+  // Alternate available sources after filtering out read and off-level mail.
+  if (player.practicePack === 'mixed') {
+    const groups = new Map();
+    for (const item of unread) {
+      if (!groups.has(item.sourceType)) groups.set(item.sourceType, []);
+      groups.get(item.sourceType).push(item);
+    }
+    unread.length = 0;
+    for (let i = 0; groups.size; i++) {
+      for (const [type, group] of groups) {
+        unread.push(group[i]);
+        if (i + 1 === group.length) groups.delete(type);
+      }
+    }
+  }
+  return { eligible, unread, difficulty, levelLabel: tier.length ? `Level ${difficulty}` : 'All levels' };
 }
 export function billableMessageOpen({ inGame, visible, mailOpen, messageOpen }) {
   return inGame && visible && mailOpen && messageOpen;

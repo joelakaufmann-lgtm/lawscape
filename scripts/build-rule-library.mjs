@@ -4,10 +4,6 @@ import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const projectRoot = path.resolve(import.meta.dirname, '..');
-const nevadaPath = path.join(
-  projectRoot,
-  'Ethics Agents/ethics-check-nv/ethics-check-nv-repo/references/nrpc.md',
-);
 const arizonaPath = path.join(
   projectRoot,
   'Ethics Agents/ethics-check-az/references/rpc.md',
@@ -105,35 +101,6 @@ function normalizeRuleText(text) {
     .trim();
 }
 
-function parseNevada(source) {
-  const pattern = /^Rule[\u2000-\u200b ]+(\d+\.\d+[A-Z]?)\.[\u2000-\u200b ]+(.+)$/gm;
-  const matches = [...source.matchAll(pattern)];
-
-  return matches.map((match, index) => {
-    const header = match[2].trim();
-    const separator = header.search(/\.[\u2000-\u200b ]{2,}/);
-    const title = (separator >= 0 ? header.slice(0, separator) : header)
-      .replace(/\.$/, '')
-      .trim();
-    const inlineText = separator >= 0
-      ? header.slice(separator).replace(/^\.[\u2000-\u200b ]+/, '').trim()
-      : '';
-    const bodyStart = match.index + match[0].length;
-    const bodyEnd = matches[index + 1]?.index ?? source.length;
-    const remainingBody = source.slice(bodyStart, bodyEnd);
-    const text = normalizeRuleText(
-      `${inlineText ? `${inlineText}\n` : ''}${remainingBody}`,
-    );
-
-    return {
-      number: match[1],
-      title,
-      text,
-      url: `https://www.leg.state.nv.us/Division/Legal/LawLibrary/CourtRules/RPC.html#RPC${match[1].replace('.', '')}`,
-    };
-  });
-}
-
 function parseArizona(source) {
   const fullText = new Map();
   const fullPattern = /^### ER (\d+\.\d+[A-Z]?)\. ([^\n]+)$/gm;
@@ -218,8 +185,25 @@ async function fileExists(filePath) {
   }
 }
 
+async function readUsShelves() {
+  const dir = path.join(projectRoot, 'content/references/us');
+  const sources = JSON.parse(await readFile(path.join(dir, 'sources.json'), 'utf8'));
+  return Promise.all(Object.values(sources).map(async ({ count, sourceDigest, retrieved, ...shelf }) => {
+    const file = shelf.code + '.md';
+    const source = await readFile(path.join(dir, file), 'utf8');
+    const rules = sectionsOf(source, /^## (\d+\.\d+[A-Z]?) — (.+)\n\n(https:\/\/\S+)$/gm)
+      .map(({ match, text }) => ({ number: match[1], title: match[2], url: match[3], text }));
+    if (rules.length !== count || new Set(rules.map(rule => rule.number)).size !== count)
+      throw new Error('Check missing or duplicate rules in ' + file);
+    return { ...shelf, rules, resources: [
+      { title: shelf.title, description: 'Local rule text and amendment markers.', href: 'content/references/us/' + file },
+      { title: 'Sources and coverage', description: 'Editions, checks and omissions.', href: 'content/references/us/SOURCES.md' },
+    ] };
+  }));
+}
+
 async function buildRuleLibrary() {
-  const sourcePaths = [nevadaPath, arizonaPath, californiaPath, newYorkPath, flscPath, sraPath];
+  const sourcePaths = [arizonaPath, californiaPath, newYorkPath, flscPath, sraPath];
   const sourceAvailability = await Promise.all(sourcePaths.map(fileExists));
   const missingSources = sourcePaths.filter((_, index) => !sourceAvailability[index]);
 
@@ -237,22 +221,14 @@ async function buildRuleLibrary() {
     return;
   }
 
-  const [nevadaSource, arizonaSource, californiaSource, newYorkSource, flscSource, sraSource] = await Promise.all(
+  const [arizonaSource, californiaSource, newYorkSource, flscSource, sraSource] = await Promise.all(
     sourcePaths.map((filePath) => readFile(filePath, 'utf8')),
   );
 
   const library = [
+  ...await readUsShelves(),
   {
-    id: 'nevada',
-    title: 'Nevada Rules of Professional Conduct',
-    citation: 'NRPC',
-    snapshot: 'Local source includes amendments through January 12, 2024',
-    officialUrl: 'https://www.leg.state.nv.us/Division/Legal/LawLibrary/CourtRules/RPC.html',
-    note: 'Bundled text is an authoring snapshot. Use the official link to confirm the current rule before relying on it.',
-    rules: parseNevada(nevadaSource),
-  },
-  {
-    id: 'arizona',
+    id: 'arizona', code: 'az',
     title: 'Arizona Ethical Rules',
     citation: 'ER',
     snapshot: 'Rule 42 index plus locally harvested text',
@@ -261,7 +237,7 @@ async function buildRuleLibrary() {
     rules: parseArizona(arizonaSource),
   },
   {
-    id: 'california',
+    id: 'california', code: 'ca',
     tabLabel: 'California CRPC',
     title: 'California Legal Ethics References',
     citation: 'CRPC',
@@ -298,7 +274,7 @@ async function buildRuleLibrary() {
     ],
   },
   {
-    id: 'newyork',
+    id: 'newyork', code: 'ny',
     tabLabel: 'New York RPC',
     title: 'New York Rules of Professional Conduct',
     citation: 'N.Y. R. Prof. Conduct',

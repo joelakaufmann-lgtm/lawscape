@@ -10,6 +10,7 @@ import { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, MONEYBAGS_SAFE_GOLD, RILEY_HINT
 import { encodeStackLog, replayPaperStack } from '../js/paperstack.js';
 import { DEPOSITIONS } from '../js/data/deposition.js';
 import { botLog } from './helpers/paperstack-bot.mjs';
+import { PAL } from '../js/engine/palette.js';
 import { STUDY_TICK_MAX_MS } from '../js/economy.js';
 
 const ctx = (now, rng = () => 0) => ({ now, rng });
@@ -91,7 +92,7 @@ test('Canada questions apply the full economy, count toward their pack and accep
   run(p, { type: 'answer_scenario', scenarioId: wrong.s.id, choiceIndex: wrong.i });
   assert.equal(p.ethics, 70); assert.equal(p.streak, 0);
   assert.equal(run(p, { type: 'set_practice_pack', id: 'canada-test' }).result.id, 'canada');
-  assert.equal(freshState().practicePack, 'juris', 'new attorneys start on the LawScape originals');
+  assert.equal(freshState().practicePack, 'mixed', 'new attorneys start with mixed questions');
 });
 
 test('consecutive correct answers multiply gold up to x1.5 and a wrong answer resets the bonus', () => {
@@ -312,17 +313,17 @@ test('a baseless objection on the last point of Ethics ends the run and clears t
   assert.equal(normalizeSave({ deposition: { id: 'demo', mode: 'defend', turn: 0, jurisdiction: 'mars' } }).deposition.jurisdiction, 'federal');
 });
 
-test('pet adoption happens once, from the apartment, with a sanitised name', () => {
+test('pet adoption happens once, from the Shipping Depot, with a sanitised name', () => {
   const p = freshState(); p.zone = 'office'; p.gold = 5000;
   assert.throws(() => run(p, { type: 'adopt_pet', kind: 'dog', name: 'Rex' }), /apartment/);
-  p.zone = 'apartment';
+  p.zone = 'depot';
   assert.throws(() => run(p, { type: 'adopt_pet', kind: 'dragon', name: 'Rex' }), /cat or a dog/);
   p.gold = 100; assert.throws(() => run(p, { type: 'adopt_pet', kind: 'dog', name: 'Rex' }), /2000 gold/);
   p.gold = 5000;
   const out = run(p, { type: 'adopt_pet', kind: 'dog', name: `  ${'A'.repeat(30)}  ` });
   assert.equal(out.result.name, 'A'.repeat(24)); assert.equal(out.result.cost, 2000); assert.equal(p.gold, 3000); assert.equal(p.pet.kind, 'dog');
   assert.throws(() => run(p, { type: 'adopt_pet', kind: 'cat', name: 'Two' }), /already/);
-  const q = freshState(); q.zone = 'apartment'; q.gold = 2000;
+  const q = freshState(); q.zone = 'depot'; q.gold = 2000;
   assert.equal(run(q, { type: 'adopt_pet', kind: 'cat', name: '   ' }).result.name, 'Counsel');
   assert.equal(normalizeSave({ pet: { kind: 'dragon', name: 'x' } }).pet, null);
   assert.deepEqual(normalizeSave({ pet: { kind: 'cat', name: '  Tabby  Cat ', adoptedAt: 'x' } }).pet, { kind: 'cat', name: 'Tabby Cat', adoptedAt: 0 });
@@ -333,6 +334,8 @@ test('upgrades deduct gold, add Ethics capacity and refuse duplicates, and a fai
   const snapshot = JSON.stringify(p);
   assert.throws(() => run(p, { type: 'buy_upgrade', id: 'paralegal' }), /need 2000 gold/);
   assert.equal(JSON.stringify(p), snapshot);
+  assert.throws(() => run(p,{type:'buy_upgrade',id:'mattress'}),/Shipping Depot/);
+  p.zone='depot';
   run(p, { type: 'buy_upgrade', id: 'mattress' });
   assert.equal(p.gold, 20); assert.equal(p.ethics, 120); assert.deepEqual(p.upgrades, ['mattress']);
   assert.throws(() => run(p, { type: 'buy_upgrade', id: 'mattress' }), /already own/);
@@ -344,6 +347,7 @@ test('the Moneybags theft caps Ethics at 50 and the third purchase afterwards tr
   const out = run(p, { type: 'take_moneybags' });
   assert.equal(out.result.disbarred, false); assert.equal(p.gold, MONEYBAGS_SAFE_GOLD); assert.equal(p.ethics, 1);
   assert.throws(() => run(p, { type: 'take_moneybags' }), /empty/);
+  p.zone='depot';
   const results = ['monitor', 'mattress', 'coffee'].map((id) => run(p, { type: 'buy_upgrade', id }));
   assert.deepEqual(results.map((r) => r.result.escaped), [1, 2, 2]);
   assert.equal(results[2].result.audit, true); assert.equal(results[2].ended, true); assert.equal(p.ethics, 0);
@@ -363,7 +367,7 @@ test('rest, coffee and meals respect cooldowns, upgrades, zones and full Ethics'
   p.upgrades.push('kitchen');
   assert.throws(() => run(p, { type: 'eat', item: 'ramen' }), /Cook a meal/);
   assert.equal(run(p, { type: 'eat', item: 'meal' }).result.healed, 30);
-  p.gold = 200; p.ethics = 200; run(p, { type: 'buy_upgrade', id: 'mattress' });
+  p.gold = 200; p.ethics = 200; p.zone='depot'; run(p, { type: 'buy_upgrade', id: 'mattress' }); p.zone='apartment';
   p.ethics = 130;
   assert.throws(() => run(p, { type: 'eat', item: 'meal' }), /already full/);
   assert.throws(() => run(p, { type: 'coffee' }), /already full/);
@@ -495,4 +499,35 @@ test('rule modules never read the browser clock or storage at import time', asyn
       if (line.includes('localStorage')) assert.match(line, /^\s/, `${file} touches localStorage at module scope`);
     }
   }
+});
+
+test('Robo Tailor charges once for a complete fitting, never for previews or invalid choices', () => {
+  const p = office(99);
+  const outfit = { outfit:'skirt', suitColor:PAL.suits[2], shirtColor:PAL.shirts[1], tieColor:PAL.ties[3] };
+  const suit = { type:'buy_outfit', outfit };
+  assert.throws(() => run(p, suit), /Robo Tailor/);
+  run(p, { type:'set_zone', zone:'tailor' });
+  const before = structuredClone(p);
+  assert.throws(() => run(p, suit), /1 more gold/);
+  assert.throws(() => run(p, { ...suit, outfit:{...outfit, suitColor:'anything'} }), /catalog/);
+  for (const key of Object.keys(outfit)) {
+    assert.throws(() => run(p, { type:'set_appearance', key, value:outfit[key] }), /Robo Tailor/);
+  }
+  assert.deepEqual(p, before);
+  p.gold = 200;
+  assert.equal(run(p, suit).result.cost, 100);
+  for (const [key,value] of Object.entries(outfit)) assert.equal(p[key], value);
+  assert.equal(run(p, suit).result.cost, 0);
+  assert.equal(p.gold, 100);
+});
+
+test('new attorneys see different question sources even after part of a level is read', () => {
+  const p = freshState();
+  const initial = practiceInbox(p, ALL_MAIL_SCENARIOS);
+  assert.equal(p.practicePack, 'mixed');
+  p.seen.push(initial.unread[0].id, initial.unread[1].id, initial.unread[4].id);
+  const { unread, eligible } = practiceInbox(p, ALL_MAIL_SCENARIOS);
+  const sources = rows => new Set(rows.map(row => row.sourceType));
+  assert.deepEqual(sources(unread.slice(0, sources(unread).size)), sources(unread));
+  assert.equal(new Set(unread.map(row => row.id)).size, eligible.length - 3);
 });

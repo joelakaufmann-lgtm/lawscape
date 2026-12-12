@@ -62,7 +62,9 @@ for (const file of ['index.html', 'game.html']) {
 }
 assert.ok(html.includes('href="game.html"'), 'Landing page must link to the game');
 assert.ok(html.includes('BY JOEL KAUFMANN'), 'Landing page authorship is missing');
-for (const match of (await read('css/style.css')).matchAll(/url\(['"]?([^)'"\s]+)['"]?\)/g)) await checkLink(match[1], 'css/style.css', dist);
+for (const sheet of ['css/style.css','css/launch.css','css/mars.css']) {
+  for (const match of (await read(sheet)).matchAll(/url\(['"]?([^)'"]+)['"]?\)/g)) await checkLink(match[1], sheet, dist);
+}
 for (const set of RULE_LIBRARY) {
   for (const resource of set.resources || []) await checkLink(resource.href, 'index.html', dist);
 }
@@ -77,7 +79,7 @@ for (const file of ['docs/PLAYING.html', 'docs/JURISDICTIONS.html']) {
   for (const match of (await read(file)).matchAll(/(?:src|href)="([^"]+)"/g)) await checkLink(match[1], file, dist);
 }
 const bundle = await read('js/lawscape.bundle.js');
-for (const module of ['js/entities/actor.js', 'js/entities/robots.js', 'js/ui/appearance.js', 'js/world/zones.js', 'js/apprenticeship.js', 'js/lounge.js', 'js/economy.js', 'js/actions.js', 'js/progress.js', 'js/clock.js']) {
+for (const module of ['js/launch.js', 'js/data/campus.js', 'js/engine/habitat.js', 'js/engine/mars-dome.js', 'js/ui/campus.js', 'js/data/ethics-atlas.js', 'js/entities/actor.js', 'js/entities/robots.js', 'js/ui/appearance.js', 'js/world/zones.js', 'js/apprenticeship.js', 'js/lounge.js', 'js/economy.js', 'js/actions.js', 'js/progress.js', 'js/clock.js']) {
   assert.ok(bundle.includes(`"${module}": (exports, require)`), `Missing game module: ${module}`);
 }
 console.log(JSON.stringify({ version, commit: manifest.commit, files: manifest.files.length + 1,

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>LawScape • Astra | Mars campus preview</title>
+<link rel="stylesheet" href="tour.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C10 4 5 4 2 4v15c3 0 8 0 10 2 2-2 7-2 10-2V4c-3 0-8 0-10 2v15"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  <symbol id="map" viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zm7-3v17m6-14v17"/></symbol>
+  <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+</svg>
+<div class="tour" data-scene="launch">
+  <header>
+    <a class="brand" href="#launch" aria-label="LawScape launch">
+      <svg class="seal" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="17"/><ellipse cx="24" cy="24" rx="25" ry="6" transform="rotate(-35 24 24)"/>
+        <path fill="currentColor" stroke="none" d="m23 9 3.3 12.6L38 23l-12 3-2.5 13-2.4-12.5L11 25l10-3.5z"/>
+      </svg>
+      <span>LawScape</span>
+    </a>
+    <span class="tag">Astra <i></i> Concept tour</span>
+    <button class="map" data-panel="roadmap"><svg><use href="#map"/></svg>Roadmap</button>
+    <button class="circle" id="art" aria-label="View full artwork" title="View full artwork"><svg><use href="#expand"/></svg></button>
+  </header>
+  <main>
+    <section id="launch" aria-labelledby="launchTitle">
+      <img class="scene" src="art/launch.png" alt="A white spacecraft climbs above the sunlit limb of Earth, bound for Mars.">
+      <div class="copy">
+        <div class="eyebrow"><span class="signal"></span>Earth <span class="course"></span> Mars</div>
+        <h1 id="launchTitle">Law<em>Scape</em></h1>
+        <p>Practice legal ethics on Mars. Your first case at Hardsell &amp; Firestone is waiting under the dome.</p>
+        <div class="actions"><a class="primary" href="#avenue">Launch to Mars <svg><use href="#arrow"/></svg></a>
+        <a class="plain" href="https://joelakaufmann-lgtm.github.io/lawscape/game.html" target="_blank" rel="noopener noreferrer">Play current game <svg><use href="#external"/></svg></a></div>
+      </div>
+    </section>
+    <section id="avenue" aria-labelledby="avenueTitle" hidden>
+      <img class="scene" src="art/avenue.png" alt="Twin glass habitats in red sand. A courthouse, towers and trees surround Holmes Lake.">
+      <a class="pin tower" href="#hq">LQ HQ</a>
+      <a class="pin eye" href="#library">Law Library</a>
+      <div class="copy">
+        <div class="eyebrow">Mars &nbsp; / &nbsp; Habitat 01</div>
+        <h1 id="avenueTitle">Juris Avenue</h1>
+        <p>Walk past the courthouse and Holmes Lake. Follow the green light to headquarters or the reading lamps to the library.</p>
+        <div class="actions"><a class="primary" href="#hq">Enter LQ HQ <svg><use href="#arrow"/></svg></a>
+        <a class="plain" href="#library">Visit Law Library <svg><use href="#arrow"/></svg></a></div>
+      </div>
+    </section>
+    <section id="hq" aria-labelledby="hqTitle" hidden>
+      <img class="scene" src="art/hq.png" alt="A green globe of light suspended above the black glass reception desk at LegalQuants.">
+      <div class="copy">
+        <div class="eyebrow">Juris Avenue &nbsp; / &nbsp; LegalQuants</div>
+        <h1 id="hqTitle">LQ HQ</h1>
+        <p>Meet the lawyers building their own AI tools. Ask about the community or find a city on the globe.</p>
+        <div class="actions"><button class="primary" data-panel="ask">Ask LQ-AI <svg><use href="#arrow"/></svg></button>
+        <a class="plain" href="https://joelakaufmann-lgtm.github.io/LQ-globe-game/?arcade=1" target="_blank" rel="noopener noreferrer">Open globe <svg><use href="#external"/></svg></a></div>
+      </div>
+    </section>
+    <section id="library" aria-labelledby="libraryTitle" hidden>
+      <img class="scene" src="art/library.png" alt="Carved oak stacks and marble busts face luminous curved shelves and a pearl reading room under glass.">
+      <div class="copy">
+        <div class="eyebrow">Juris Avenue &nbsp; / &nbsp; Reading hall</div>
+        <h1 id="libraryTitle">Law Library</h1>
+        <p>A privileged memo just landed in the wrong inbox. Would you handle it differently in Albany and San Luis Obispo?</p>
+        <div class="actions"><a class="primary" href="#room">Explore the room <svg><use href="#arrow"/></svg></a>
+        <button class="plain" data-panel="shelves">Search rules <svg><use href="#book"/></svg></button></div>
+      </div>
+    </section>
+    <section id="room" aria-label="Interactive library floor plan" hidden>
+      <div class="room-heading"><div class="eyebrow">Law Library</div><h1>Reading stations</h1></div>
+      <div class="model">
+        <img class="scene" src="art/room.png" alt="Isometric concept. Oak stacks on the left, a long study table in the middle, catalogue and pearl reading room to the right.">
+        <button class="pin stacks" data-panel="shelves"><b>1</b><span>Search rules</span></button>
+        <button class="pin desk" data-panel="practice"><b>2</b><span>Try the case</span></button>
+        <button class="pin globe" data-panel="atlas"><b>3</b><span>U.S. sources</span></button>
+        <button class="pin pearl" data-panel="world"><b>4</b><span>World collections</span></button>
+      </div>
+      <div class="key">
+        <div class="eyebrow">Choose a station</div>
+        <button data-panel="shelves">01 &nbsp; Search rules</button><button data-panel="practice">02 &nbsp; Try the case</button>
+        <button data-panel="atlas">03 &nbsp; U.S. sources</button><button data-panel="world">04 &nbsp; World collections</button>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <nav aria-label="Tour stops">
+      <a href="#launch" aria-current="step"><small>01</small> Launch</a>
+      <a href="#avenue"><small>02</small> Mars</a>
+      <a href="#hq"><small>03</small> LQ HQ</a>
+      <a href="#library"><small>04</small> Library</a>
+      <a href="#room"><small>05</small> Floor plan</a>
+    </nav>
+    <div class="arrows">
+      <button class="circle" id="prev" aria-label="Previous scene"><svg><use href="#arrow"/></svg></button>
+      <button class="circle" id="next" aria-label="Next scene"><svg><use href="#arrow"/></svg></button>
+    </div>
+  </footer>
+</div>
+<dialog id="panel" aria-labelledby="panelTitle">
+  <div class="bar"><span class="eyebrow" id="context"></span><button class="circle close" aria-label="Close panel"><svg><use href="#cross"/></svg></button></div>
+  <div id="content"></div>
+</dialog>
+<dialog id="lightbox" aria-label="Full concept artwork">
+  <img alt=""><button class="circle close" aria-label="Close artwork"><svg><use href="#cross"/></svg></button>
+</dialog>
+<script src="tour.js"></script>
+</body>
+</html>

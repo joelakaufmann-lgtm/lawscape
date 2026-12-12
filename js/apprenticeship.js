@@ -106,7 +106,7 @@ export function submitReview(player, packId, selected, notes, now) {
 export function cosmeticLock(player, item) {
   if (item.requires && !player.upgrades.includes(item.requires)) {
     const upgrade = findUpgrade(item.requires);
-    return `Needs the ${upgrade?.name || item.requires} (Furniture Catalog, ${upgrade?.cost || '?'} gold).`;
+    return `Needs the ${upgrade?.name || item.requires} (Shipping Depot, ${upgrade?.cost || '?'} gold).`;
   }
   if (item.unlock) {
     const have = player.packCorrect?.[item.unlock.pack] || 0;

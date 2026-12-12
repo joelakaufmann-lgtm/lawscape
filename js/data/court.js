@@ -30,7 +30,7 @@ export const CHIEF_JUSTICES = [
 export const COURT_SECTIONS = {
   A: { letter: 'A', title: 'The Justices’ Bench', text: [
     'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. In LawScape, Justice Holmes holds the centre seat and the other eight chairs are reserved for future AI justices.',
+    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At the Supreme Court of Mars, all nine robot judges are asleep during recess. Online attorneys can still send questions to Justice Holmes when chambers are available.',
   ] },
   B: { letter: 'B', title: 'Clerk of the Court', text: [
     'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
@@ -55,9 +55,6 @@ export const COURT_SECTIONS = {
     'Behind the brass rail are benches for everyone else: about 50 seats for the public line, more reserved for school groups and guests of the arguing lawyers, and at the very back the “three-minute line”, about 25 seats where visitors rotate through for a few minutes each.',
     'On an average argument day the room seats about 439 people.',
   ] },
-  witness: { letter: '', title: 'Witness Stand (a LawScape addition)', text: [
-    'The Supreme Court is an appellate court: it hears argument about the law on a record made below, so the real courtroom has no witness stand and no jury box. LawScape keeps a stand here so hearings with witnesses can be simulated.',
-  ] },
   columns: { letter: '', title: 'The Twenty-Four Columns', text: [
     'Twenty-four columns of Old Convent Quarry Siena marble from Liguria, Italy, ring the courtroom. The walls and friezes above them are ivory vein marble from Alicante, Spain, and the floor borders are Italian and African marble.',
     'The friezes carry eighteen lawgivers, from Hammurabi and Moses to Napoleon and John Marshall.',
@@ -67,7 +64,7 @@ export const COURT_SECTIONS = {
   ] },
 };
 
-// Plaques outside the courtroom: the statues, the doors and the information desk.
+// Plaques outside the courtroom: the statues and the information desk.
 export const COURT_PLAQUES = {
   contemplation: { title: 'Contemplation of Justice', text: [
     'James Earle Fraser, 1935. The seated female figure on the north side of the steps holds a small figure of blindfolded Justice in her right hand and a book of laws in her left.',
@@ -75,18 +72,9 @@ export const COURT_PLAQUES = {
   authority: { title: 'Authority of Law', text: [
     'James Earle Fraser, 1935. The seated male figure on the south side of the steps holds a tablet of laws inscribed LEX, backed by a sheathed sword.',
   ] },
-  doors: { title: 'The Bronze Doors', text: [
-    'Each of the two bronze doors at the west entrance weighs about six and a half tons. Their eight panels, designed by John Donnelly Jr., follow the development of law: the Shield of Achilles, the Praetor’s Edict, Julian and the Scholar, the Justinian Code, Magna Carta, the Westminster Statute, Coke barring King James from the courts, and Marshall with Story.',
-    'Since 2010 visitors enter at ground level; the doors at the top of the steps open only as an exit.',
-  ] },
-  building: { title: 'The Supreme Court Building', text: [
-    'Architect Cass Gilbert, built 1932–1935 of Vermont marble on First Street NE, across from the Capitol, where the Court had sat since 1801. Chief Justice Taft campaigned for a building of the Court’s own; he died before it opened.',
+  building: { title: 'Supreme Court of Mars — West Front', text: [
+    'In 2026, humans decided to model the Supreme Court of Mars on the United States Supreme Court in Washington, D.C. They wanted the first lawyers on Mars to recognize its marble steps and the promise carved above them.',
     'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
-  ] },
-  plaza: { title: 'The Plaza and the West Front', text: [
-    'An oval plaza of marble paving lies between First Street and the forty-four steps. Two fountains flank the approach, and two flagpoles stand on bronze bases by John Donnelly Jr., carved with the scales and sword, the book, the mask and torch, and the pen and mace.',
-    'James Earle Fraser’s seated figures, Contemplation of Justice and Authority of Law, sit on the cheek blocks either side of the steps. Above the sixteen columns the architrave reads EQUAL JUSTICE UNDER LAW.',
-    'Since 2010 the bronze doors at the top of the steps open only as an exit; visitors enter at plaza level either side of the stairs. In LawScape the steps still take you in.',
   ] },
   lines: { title: 'Visiting the Court — the Lines', text: [
     'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',

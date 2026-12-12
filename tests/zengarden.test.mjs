@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ZEN, ZEN_PATTERNS, ACROSS, DOWN, FALLING, RISING, SMOOTH, newGarden, rake, isStone, directionFromDrag, targetAt, zenScore, zenSettled } from '../js/zengarden.js';
+import { ZEN, ZEN_PATTERNS, ACROSS, DOWN, FALLING, RISING, SMOOTH, newGarden, rake, brush, isStone, directionFromDrag, targetAt, zenScore, zenSettled } from '../js/zengarden.js';
 import { applyAction } from '../js/actions.js';
 import { freshState } from '../js/state.js';
 import { ZEN_COOLDOWN_MS, ZEN_ETHICS_RESTORE } from '../js/data/work.js';
@@ -80,5 +80,20 @@ test('room changes: fridge by the filing cabinets, Linda’s treadmill routine, 
   const treadmill = linda.props.find((prop) => prop.type === 'treadmill');
   assert.ok(routine.spot.x === treadmill.x && routine.spot.y >= treadmill.y && routine.spot.y <= treadmill.y + 1, 'she walks on the treadmill itself');
   assert.ok(routine.forMs > 0 && routine.everyMs > routine.forMs);
-  assert.ok(ZONES.associates.props.some((prop) => prop.type === 'scoreboard' && prop.interact?.action === 'high_scores'));
+  const board=ZONES.associates.props.find(p=>p.interact?.action==='high_scores');
+  assert.equal(board.type,'hourswall');
+  assert.equal(board.x,0);
+  assert.deepEqual(board.interact.standAt,{x:1,y:6});
+});
+
+test('the brush smooths one patch while leaving stones and adjacent grooves intact', () => {
+  const garden = newGarden();
+  for (let x = 0; x < 3; x++) rake(garden, x, 0, ACROSS);
+  const score = zenScore(garden);
+  assert.ok(brush(garden, 1, 0));
+  assert.deepEqual(garden.cells.slice(0, 3), [ACROSS, SMOOTH, ACROSS]);
+  assert.ok(zenScore(garden) < score);
+  const stone = garden.stones[0];
+  for (const [x,y] of [[1,0],[-1,0],[stone.x,stone.y]]) assert.equal(brush(garden, x, y), false);
+  assert.equal(garden.strokes, 4);
 });

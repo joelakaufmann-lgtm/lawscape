@@ -11,7 +11,7 @@ import {
   answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop,
   rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
   arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet,
-  depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut,
+  depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit,
 } from './economy.js';
 
 const HANDLERS = {
@@ -50,6 +50,7 @@ const HANDLERS = {
   set_practice_pack: (p, a) => setPracticePack(p, a.id),
   set_zone: (p, a, ctx) => setZone(p, a.zone, ctx),
   set_appearance: (p, a) => setAppearance(p, a.key, a.value),
+  buy_outfit: (p, a) => buyOutfit(p, a.outfit),
   buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
   apprenticeship_introduced: (p) => { p.apprenticeship.introduced = true; return { introduced: true }; },
   apprenticeship_save_draft: (p, a) => ({ saved: saveDraft(p, a.taskId, a.draft || {}) }),

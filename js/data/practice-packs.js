@@ -2,10 +2,10 @@ import { SCENARIOS } from './ethics.js';
 import { CANADA_SCENARIOS } from './canada.js';
 
 // Keep the desk, BarMail and question totals aligned with the actual pool.
-// New attorneys start on the LawScape originals; the list order is the menu order.
+// New attorneys start in Mixed practice; the list order is the menu order.
 const ALL = [...SCENARIOS, ...CANADA_SCENARIOS];
 export const PRACTICE_PACKS = [
-  { id: 'juris', label: 'LawScape original dilemmas', sourceType: 'lawscape', note: 'Fictional office dilemmas with their original mixed Arizona/Nevada rule labels. Where every new attorney starts.' },
+  { id: 'juris', label: 'LawScape original dilemmas', sourceType: 'lawscape', note: 'Fictional office dilemmas with their original mixed Arizona/Nevada rule labels.' },
   { id: 'mixed', label: 'Mixed practice', sourceType: null, note: 'All six question packs; read the jurisdiction on each email.' },
   { id: 'ca', label: 'California', sourceType: 'california-style', note: 'Original California professional-responsibility questions.' },
   { id: 'ny', label: 'New York', sourceType: 'new-york-style', note: '28 workplace emails and five short New York dilemmas.' },

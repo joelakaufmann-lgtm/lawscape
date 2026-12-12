@@ -1,4 +1,4 @@
-// The Juris Data Center tour and the park signs on Juris Avenue. Each label is
+// The Juris Data Center tour and the park signs inside The Judicial Dome. Each label is
 // `{ short, title, text: [paragraphs] }`; zones.js maps them into readable
 // props. Simplified notes for a game, not an engineering manual.
 

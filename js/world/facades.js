@@ -1,0 +1,42 @@
+import { texture } from '../engine/habitat.js';
+
+// Sprite crops and the two bottom corners of each street-facing wall,
+// in 480-unit atlas coordinates. Height is measured in world pixels.
+const fronts = {
+  tower:          ['civic',    4,  1,231,244,  10,198,201,241,357],
+  tudor:          ['civic',  241,  4,479,243, 247,200,438,241,248],
+  court_plaza:    ['civic',    0,248,237,479,   2,442,192,475,199],
+  district_court: ['civic',  240,250,479,478, 245,432,443,472,208],
+  tavern:         ['market',   3,  0,231,243,  10,201,185,241,212],
+  steakhouse:     ['market', 247,  6,479,244, 254,202,412,240,170],
+  library:        ['market',   3,244,235,479,   8,439,187,474,215],
+  barber:         ['market', 246,245,477,479, 253,440,426,479,161],
+  lqhq:           ['orbital',  4, 17,232,238,   7,192,189,230,272],
+  datacenter:     ['orbital',242, 25,476,238, 246,196,421,234,222],
+  tailor:         ['orbital',  1,270,230,459,   9,421,180,457,108],
+  depot:          ['orbital',239,265,478,454, 243,413,431,449,126],
+};
+
+export function paintFacade(ctx, key, x, y, tiles) {
+  const spec=fronts[key];
+  if (!spec) return false;
+  const [file,left,top,right,bottom,x1,y1,x2,y2,height]=spec;
+  const sheet=texture(file);
+  if (!sheet) return false;
+  // Use the open lot west of the law office for its entrance wing.
+  const extension = key==='tower' ? 1.4*32 : 0;
+  const w=tiles*32+extension, sx=w/(x2-x1), sy=height/(y1-top);
+  // Keep columns vertical as we line up the threshold with the sidewalk.
+  const slope=(w/2-(y2-y1)*sy)/(x2-x1);
+  ctx.save();
+  ctx.translate(x-32-extension,y-extension/2);
+  ctx.fillStyle='#21141d50';ctx.beginPath();
+  ctx.moveTo(0,0);ctx.lineTo(w,w/2);ctx.lineTo(w+47,w/2-24);
+  ctx.lineTo(w+67,w/2-16);ctx.lineTo(w+8,w/2+9);ctx.lineTo(-4,5);ctx.fill();
+  ctx.transform(sx,slope,0,sy,0,0);
+  const r=sheet.width/480, s=sheet.height/480;
+  ctx.drawImage(sheet,left*r,top*s,(right-left)*r,(bottom-top)*s,
+    left-x1,top-y1,right-left,bottom-top);
+  ctx.restore();
+  return true;
+}

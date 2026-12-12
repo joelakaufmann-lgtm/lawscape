@@ -47,7 +47,7 @@ export const MODULE_NOTES = {
   'js/engine/pathfind.js': 'A* over the tiles',
   'js/world/zones.js': 'every room and street, tile by tile',
   'js/world/props.js': 'the furniture, drawn with nothing but canvas calls',
-  'js/world/buildings.js': 'the facades along Juris Avenue',
+  'js/world/buildings.js': 'the facades along The Judicial Dome',
   'js/entities/actor.js': 'the figures: suits, hair, walking',
   'js/entities/vehicles.js': 'the driverless traffic',
   'js/audio/music.js': 'the synthesized score and the hum of this room',

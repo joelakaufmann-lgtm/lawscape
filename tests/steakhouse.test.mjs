@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DINING_TABLES, KITCHEN_PASS, diningAction, diningStage, waiterAt } from '../js/steakhouse.js';
+import { CAFE_MENU, DINING_TABLES, KITCHEN_PASS, diningAction, diningStage, waiterAt } from '../js/steakhouse.js';
 import { createRoom, onConnect, onMessage, onLeave, snapshotFor } from '../server/room-logic.mjs';
 import { walkable } from '../server/movement.mjs';
 import { applyRoomMessage, newRoom } from '../js/online/room.js';
@@ -48,7 +48,9 @@ test('room service reserves a booth atomically, queues two diners, and releases 
   assert.equal(client.players.bob.activity, 'sitting');
   const [alice, bob] = fx.broadcast[0].msg.visits;
   assert.ok(bob.greeting > alice.greeting);
-  dine('alice', 1, 'order', 2900);
+  send('alice', 'dining', {table:1, action:'order', meal:'tart'}, 2900);
+  applyRoomMessage(client, snapshotFor(room, 'alice', 3000));
+  assert.equal(client.dining.find(d => d.pid === 'alice').meal, 'tart');
   dine('bob', 2, 'order', bob.greeting + 1600);
   const a = room.conns.get('alice').dinner, b = room.conns.get('bob').dinner;
   assert.ok(b.delivery >= a.delivery + 3800);
@@ -75,4 +77,15 @@ test('four booths seat four diners at once and every service tile is beside its 
   }
   assert.equal(visits.length, 4);
   assert.throws(() => diningAction(visits, 'pid5', 3, 'sit', 0), /occupied/);
+});
+
+test('Mothership Cafe serves each selected dish and refuses unknown orders', () => {
+  assert.deepEqual(CAFE_MENU.map(item => item.id), ['bowl', 'tacos', 'tart']);
+  const seat = diningAction([], 'solo', 1, 'sit', 0);
+  assert.throws(() => diningAction([seat],'solo',1,'order',2000,'unknown'), /menu/);
+  for (const dish of CAFE_MENU) {
+    const order = diningAction([seat], 'solo', 1, 'order', 2000, dish.id);
+    assert.equal(order.meal, dish.id);
+    assert.equal(diningAction([order],'solo',1,'eat',order.delivery+1600).finished, true);
+  }
 });

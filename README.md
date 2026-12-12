@@ -7,21 +7,46 @@ the printer needs attention, and HR has been temporarily unstaffed since 1987.
 Create an attorney, answer workplace dilemmas, inspect case files, earn gold
 and improve your office while protecting your Ethics.
 
-![An attorney exploring the LawScape office](media/demo-30s/captures/office-full.png)
+## Astra on Mars
+
+Open [the launch page](index.html) and choose **All zones** to see the live
+game art for all 21 destinations. Choose **Launch to Mars** to play. Version 0.14.0
+keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
+
+Visit the public **Law Library** for searchable rule collections, a comparative
+practice case and a U.S. source directory linked to
+[Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
+At **LQ HQ**, Ask LQ-AI answers common questions locally. The live globe opens
+only when selected. See the [curriculum roadmap](ROADMAP.md).
+
+Check the wall of billable hours on the Associates’ Floor. At **Shannon’s**,
+take a leather sofa or play a free round of darts. Alcohol affects aim for
+40 seconds. Choose **Walk to garden** in The Judicial Dome for the paths
+between the redwood, palm, citrus trees, koi pond and vegetable beds.
+Zoom out to see the spaceport and the neighboring domes. Beyond District Court,
+read the **For rent** sign in **Widget, Inc.** for a hint about a future career.
+
+**Robo Tailor** fits a complete outfit for 100 gold. Visit the **Shipping Depot**
+to furnish your apartment or adopt a pet, then stop at **Mothership Cafe** for
+a free vegan meal. In the conference room, select **Exhibits** to preview a
+case file or review marked documents during a deposition.
+
+![The Judicial Dome on Mars](assets/mars/avenue.webp)
+
+## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-The current release is **0.13.1**: a redrawn world with real lighting, zoom, an
-original synthesized score, a human-scale Juris Avenue (a glass tower for the firm,
-the Supreme Court of the United States with its Great Hall and nine-seat
-courtroom, an 1887 Tudor apartment block, driverless traffic and a park), a
-Supreme Court plaza on a bigger avenue, a deeper park, the Juris Data Center
-with a live operations console, LQ HQ with the live LegalQuants globe, voiced deposition practice across five files with
+Version **0.14.0** includes lighting, zoom, an
+original synthesized score, The Judicial Dome with its glass law firm tower,
+the Supreme Court of Mars with its Great Hall and nine sleeping judges,
+an 1887 Tudor apartment block, driverless traffic and a park,
+the Juris Data Center with a live operations console, LQ HQ with the live LegalQuants globe, voiced deposition practice across five files with
 exhibits, a robot court reporter, a 20-second objection clock and an exportable
 learning ledger, paying gold under federal or California rules, two arcade cabinets at Shannon's, a zen garden in Linda's office, and, in the online firm, a chat bar,
 named desks, a shared billable-hours board and a personal apartment for every
-attorney. It keeps the six rule shelves, the study-list export and California,
+attorney. It keeps the rule shelves, the study-list export and California,
 New York and Canada practice. Prefer a quick look first?
-[Watch the 30-second demo](media/lawscape-demo-30s.mp4).
+[Watch the pre-Mars 30-second demo](media/lawscape-demo-30s.mp4).
 
 ## Three ways to play
 
@@ -101,9 +126,9 @@ npm start                     # http://127.0.0.1:8000
 3. Open a subject line, read the facts, choose your response and read the
    explanation. In writing assignments, review the supplied file before replying.
 4. Use **Journal → Firm jurisdictions** to choose a question pack. New attorneys
-   start on the original dilemmas; each pack opens directly in BarMail and
-   **Mixed practice** draws from all six.
-5. Walk out onto Juris Avenue to reach the Supreme Court, Shannon’s and your
+   start in **Mixed practice**, which cycles between sources at their level.
+   BarMail remembers the pack you choose.
+5. Walk out into The Judicial Dome to reach the Supreme Court of Mars, Shannon’s and your
    apartment (or use **Travel** as a shortcut), talk to the partners, and use
    **Journal → Wardrobe** to change your look. Gold buys accessories, jewelry,
    formal wear, upgrades and a pet.
@@ -125,8 +150,8 @@ collect on your study list, which you can export from **Record**.
 
 **196 questions total.** The inbox shows your current difficulty tier, so you
 will not see every question at once. Every question carries an authored
-rationale for the preferred answer. The **Ethics Treatise Shelf** upgrade opens a
-searchable library of the Nevada, Arizona, California and New York rules, the
+rationale for the preferred answer. The public library and the **Ethics Treatise Shelf** office upgrade both offer
+searchable collections of the Nevada, Arizona, California and New York rules, the
 FLSC Model Code (Canada) and the SRA Standards (England & Wales), bundled
 verbatim with source and retrieval notes.
 
@@ -143,7 +168,7 @@ Full continuing-matter curricula remain planned.
 Wrong ethics answers damage Ethics; reaching zero ends the character run and
 resets its gold, upgrades and drafts. Correct streaks, rest, coffee, the office
 espresso machine and the snack fridge restore Ethics. Arriving at the firm or
-the Supreme Court impaired costs Ethics too.
+the Supreme Court of Mars impaired costs Ethics too.
 
 The fictional apprenticeship awards study gold without Ethics damage. Its
 checklist choices receive authored feedback keyed to your score; your written

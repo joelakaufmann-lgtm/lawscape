@@ -1,4 +1,4 @@
-// Shannon's: the lounge on Juris Avenue. Its topic tables and private lounge
+// Shannon's: the lounge inside The Judicial Dome. Its topic tables and private lounge
 // notes are gone (the room chat replaced them). What remains is the brass
 // plaque above the taps, which explains the name.
 

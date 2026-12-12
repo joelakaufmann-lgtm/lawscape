@@ -1,0 +1,265 @@
+/* Astra / Mars. Keep in-world documents in their own stationery. */
+:root {
+  --sun:#ffb679; --aqua:#8be5bc; --glass:#0b1019ed; --line:#ffffff38;
+  --dim:#bfc6ce; --font:"Helvetica Neue",Arial,sans-serif;
+  --mono:"SFMono-Regular",Menlo,Consolas,monospace;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+}
+#title-screen,#creator {
+  background:linear-gradient(90deg,#04080dfc,#04080de0 31%,transparent 79%),
+    linear-gradient(0deg,#04080ddd,transparent 38%),url(../assets/mars/avenue.webp) 61% center/cover;
+  color:#faf5ee;align-items:flex-start;
+}
+#title-screen {justify-content:flex-start;padding:4vh 6.4vw}
+#title-screen .title-card {width:min(470px,100%);margin:auto 0;text-align:left;background:none;padding:0;border:0;box-shadow:none}
+#title-screen h1 {font:400 clamp(64px,8.4vw,112px)/1.05 var(--serif);letter-spacing:-.063em;color:#fff9f3;margin-bottom:9px}
+#title-screen h1 em {color:#ffdfbc;font-weight:400}
+#title-screen .brand-eyebrow {font:12px var(--mono);letter-spacing:.13em;color:var(--sun)}
+#title-screen .title-mission {font:400 clamp(23px,2vw,32px)/1.25 var(--serif);color:#f6f0e9;margin-bottom:3vh}
+#title-screen .title-count {color:white;font:15px var(--font)}
+#title-screen .title-jurisdictions {justify-content:flex-start;margin:11px 0}
+#title-screen .title-jurisdictions li {font:13px var(--font);color:#ffdfbc;border:1px solid var(--line);background:#0d1521aa;padding:6px 11px}
+#title-screen .title-also,#title-screen .online-note {color:#ccd5da}
+#title-screen .title-card button,#creator #btn-start {
+  background:#0c121cdc;color:white;border:1px solid var(--line);border-radius:6px;
+  font:600 16px/1.25 var(--font);padding:13px;box-shadow:none;transition:background .15s;
+}
+#title-screen .title-card .primary,#creator #btn-start {background:var(--sun);color:#17110e;border-color:transparent}
+#title-screen .title-card button:hover,#creator #btn-start:hover {background:#ffe3bf;color:#18140f}
+#title-screen .title-card .danger-link {border:none;font-size:12px;padding:6px 12px;margin:4px 0;color:#ffad9b;background:none}
+#title-screen a,#title-screen .how-to summary {color:#ffcc97;text-align:left}
+#title-screen .how-to {font:14px var(--font);color:white;border-color:var(--line);padding-block:12px}
+#title-screen .hr-note,#title-screen .disclaimer {color:#c0c8ce;font:12px/1.5 var(--font);margin:10px 0 0}
+#creator {color:var(--ink);background-color:#090f13}
+#creator .title-card {margin:auto;border:1px solid #d89e62;border-radius:14px;background:#f3ead9f7;box-shadow:0 28px 90px #000c}
+#creator .brand-eyebrow {font:12px var(--mono);letter-spacing:.12em;color:#93482d}
+#creator h2 {font:400 36px var(--serif);letter-spacing:-.04em}
+#creator #btn-start {margin:14px 0 0}
+#hud {font:14px var(--font);align-items:flex-start}
+#hud :is(#hud-stats,#hud-zone,#control-hint,#quest-status,button), #minimap,#dialogue,#toast {
+  color:#fff7ec;background:var(--glass);border:1px solid #ffe1be48;
+  box-shadow:0 4px 14px #05070b4a;border-radius:6px;
+}
+#hud #hud-zone {color:#ffdbb4;font:italic 18px/1.12 var(--serif)}
+#hud #stat-gold b,#hud #stat-streak b {color:#ffca8e}
+#hud #ethics-num,#hud #stat-billable b {color:#eee7de}
+#hud #ethics-fill.ok {background:#75d797}
+#hud #ethics-bar {height:8px}
+#hud #control-hint {pointer-events:none;color:#d5d9df;font:12px var(--font);background:#080f19ca}
+#hud #quest-status {font:500 12px var(--font);color:#ffdaac}
+#hud button {font-family:var(--font);text-shadow:none}
+#hud button span:first-child {color:var(--sun)}
+#hud :is(button:hover,button:focus-visible):enabled,#hud #btn-travel,#dialogue-choices button:hover {color:#160f0a;background:var(--sun)}
+#hud :is(button:hover,button:focus-visible):enabled span:first-child,#hud #btn-travel span:first-child {color:inherit}
+#hud button:disabled {opacity:.69;cursor:default}
+#station-tools {position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:6px;width:max-content;max-width:96vw}
+#station-tools:empty {display:none}
+#hud #station-tools button {border-color:#e6b180c9;color:#ffdbb5;padding:12px 16px;font:600 14px var(--font)}
+#hud #station-tools[data-zone=lq_hq] button {border-color:#81e6b9;color:#a4f7d5}
+#hud #station-tools button:hover {background:#374151;color:white}
+#dialogue,#toast {font-family:var(--font)}
+#dialogue-name {color:var(--sun);background:none;padding:0;font:italic 22px var(--serif)}
+#dialogue-choices button {background:#1d2933;color:#ffddba;border:1px solid var(--line);box-shadow:none;font:500 14px var(--font);padding:10px 15px}
+#panel-inner:is(.travel-panel,.campus-panel,.darts-panel) {
+  width:min(1030px,96vw);max-height:92dvh;background:#0c1119;color:#faf6ef;
+  border:1px solid var(--line);border-radius:13px;box-shadow:0 16px 80px #000a;
+  font:16px/1.5 var(--font);color-scheme:dark;
+}
+#panel-inner.campus-panel {width:min(800px,96vw)}
+:is(.travel-panel,.campus-panel,.darts-panel) #panel-header {background:#101822;padding:12px 3%;border-bottom:1px solid var(--line)}
+:is(.travel-panel,.campus-panel,.darts-panel) #panel-title {font:400 clamp(26px,3vw,36px)/1.2 var(--serif);letter-spacing:-.035em;outline:none}
+:is(.travel-panel,.campus-panel,.darts-panel) #panel-close {background:none;color:#eee;border:1px solid var(--line);box-shadow:none;padding:8px 12px;font:14px var(--font)}
+:is(.travel-panel,.campus-panel,.darts-panel) #panel-close:hover {border-color:var(--sun);color:var(--sun)}
+:is(.travel-panel,.campus-panel,.darts-panel) #panel-body {scrollbar-color:#586378 transparent;overscroll-behavior:contain;padding:0 3% 24px}
+.travel-panel h3,.station-hero {font:600 12px var(--mono);letter-spacing:.12em;color:var(--sun);text-transform:uppercase;margin:24px 0 12px}
+.destinations {display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.destinations button {display:flex;flex-direction:column;justify-content:flex-end;min-height:138px;align-items:flex-start;text-align:left;gap:3px;padding:14px;box-shadow:none;border:1px solid var(--line);border-radius:7px;text-shadow:0 2px 4px #000;color:white;background-color:#1c2530}
+.destinations button b {font:400 23px/1 var(--serif);letter-spacing:-.025em}
+@media(min-width:1020px) {
+  .destinations {grid-template-columns:repeat(3,1fr)}
+  .destinations:has(> :nth-child(5)) {grid-template-columns:repeat(5,minmax(0,1fr))}
+  .destinations:has(> :nth-child(5)) button {padding:11px}
+  .destinations:has(> :nth-child(5)) b {font-size:21px}
+}
+.destinations small {font:13px/1.3 var(--font);color:#e7e5df}
+.destinations button:is(:hover,[aria-current],:focus-visible) {border-color:var(--sun);box-shadow:0 0 0 1px var(--sun)}
+.destinations button[aria-current] small {color:var(--sun)}
+.study-ui {--accent:var(--sun);user-select:text;overflow-wrap:anywhere}
+.study-ui[data-mode=ask] {--accent:var(--aqua)}
+.study-ui .station-hero {
+  display:flex;align-items:flex-end;min-height:128px;padding:18px 3%;color:var(--accent);margin:0 -3.2% 8px;
+  background:linear-gradient(0deg,#090e16ef,transparent),url(../assets/mars/library.webp) center 58%/cover;
+}
+.study-ui[data-mode=ask] .station-hero {background-image:linear-gradient(0deg,#081318f0,transparent),url(../assets/mars/hq.webp)}
+.study-ui :is(button,a,input,select) {color:inherit;font:inherit;box-shadow:none;text-shadow:none}
+.study-ui button {background:none;border:none;padding:0;cursor:pointer}
+.study-ui button:disabled {opacity:1;cursor:default}
+.study-ui :is(input,select,option) {color-scheme:dark;color:#fef8ef}
+.study-ui :is(.switch,.links,.row) {display:flex;align-items:center}
+.study-ui .switch {flex-wrap:wrap}
+.study-ui #askForm .primary {background:var(--accent);border-radius:6px;color:#081411;padding-inline:20px;font-weight:bold}
+.study-ui h3 {font:500 25px/1.18 var(--serif);margin:22px 0 6px;letter-spacing:-.025em}
+.study-ui p {margin:12px 0;color:#d7dddf;text-wrap:pretty}
+.study-ui .note {color:#bec5c6;font-size:14px}
+.study-ui .micro {font-size:11px;letter-spacing:.08em;line-height:1.6;color:var(--accent);margin:18px 0 10px}
+.study-ui .switch {border-bottom:1px solid var(--line);gap:20px;margin-bottom:20px}
+.study-ui .switch button {padding:8px 0 12px;color:#c7cdd0;border-bottom:2px solid transparent;font-weight:500}
+.study-ui .switch button[aria-current] {color:var(--accent);border-bottom-color:currentColor}
+.study-ui .links, .study-ui .questions {gap:8px 18px;flex-wrap:wrap}
+.study-ui .links {margin:10px 0}
+.study-ui a, .study-ui .links button, .study-ui .plan button, .study-ui .textlink {color:var(--accent);font:500 14px/1.45 var(--font);padding:6px 0}
+.study-ui a:hover, .study-ui .links button:hover, .study-ui .plan button:hover, .study-ui .textlink:hover {text-decoration:underline;text-underline-offset:3px}
+.study-ui .questions {display:flex;gap:9px;margin:22px 0 16px}
+.study-ui .questions button, .study-ui .choices button, .study-ui select, .study-ui input {border:1px solid var(--line);background:#0a1016;border-radius:6px;padding:11px 13px;text-align:left}
+.study-ui .questions button {font-size:14px}
+.study-ui .questions button[aria-pressed=true], .study-ui .questions button:hover, .study-ui .choices button:hover:enabled {color:var(--accent);border-color:var(--accent)}
+.study-ui .row {gap:10px;margin:20px 0}
+.study-ui input, .study-ui select {min-width:0;min-height:48px}
+.study-ui input {width:100%;flex:1}
+.study-ui select {max-width:55%;cursor:pointer}
+.study-ui input::placeholder {color:#a2acb3}
+.study-ui #askForm button {height:48px}
+.study-ui #answer, .study-ui #feedback:not(:empty) {border-left:2px solid var(--accent);background:#ffffff06;padding:8px 18px;margin:18px 0}
+.study-ui #answer .links:empty {display:none}
+.study-ui .place, .study-ui .choices button {display:flex;justify-content:space-between;align-items:center;gap:10px}
+.study-ui .place {padding:12px 0;border-top:1px solid var(--line)}
+.study-ui .place strong {display:block;font-weight:500}
+.study-ui .place span {color:var(--dim);font-size:14px}
+.study-ui .place .links {margin:0;justify-content:flex-end}
+.study-ui summary {font-size:16px;font-weight:500;cursor:pointer;min-height:48px;padding:14px 4px}
+.study-ui summary::marker {color:var(--sun)}
+.study-ui details {border-top:1px solid var(--line)}
+.study-ui details[open] summary {color:var(--sun)}
+.study-ui .rule {background:#f2eada;color:#201c13;line-height:1.65;white-space:pre-line;font:18px/1.6 Georgia,serif;padding:clamp(18px,4vw,32px);border-radius:4px;overflow-wrap:anywhere;margin:12px 0 24px}
+.study-ui .choices {display:grid;gap:10px;margin:22px 0}
+.study-ui .choices button {justify-content:flex-start;gap:18px;padding:13px 16px}
+.study-ui .choices b {font:13px var(--mono);color:var(--sun)}
+.study-ui .choices .correct {border-color:var(--aqua);color:var(--aqua)}
+.study-ui .choices .miss {border-color:#ff9781;color:#ffb6a4}
+.study-ui .choices button:disabled:not(.miss,.correct) {color:#adb7bc}
+.study-ui #feedback h3:first-child {margin-top:8px}
+@media(max-width:1270px){
+  #minimap {display:none}
+  #hud #hud-zone {font-size:15px}
+}
+@media(max-width:1080px){
+  #hud {display:grid;grid-template-columns:1fr auto;gap:6px}
+  #hud-stats,#hud-zone {grid-column:1;width:fit-content}
+  #hud-zone {grid-row:2}
+  #hud-buttons {grid-column:2;grid-row:1/span 2;display:grid;grid-template-columns:repeat(3,1fr)}
+  #hud #control-hint {display:none}
+  #quest-status {top:88px}
+  #room-tools {top:124px}
+}
+@media(max-width:840px) {
+  .destinations {grid-template-columns:repeat(3,1fr)}
+  #title-screen {background:linear-gradient(0deg,#04070bfd 8%,#04080deb 50%,#04080d20 100%),url(../assets/mars/avenue.webp) 63% center/cover}
+  #title-screen .title-card {margin:auto auto 0}
+  #title-screen h1 {font-size:clamp(53px,15vw,86px)}
+  #title-screen .brand-eyebrow {font-size:10px}
+  #title-screen .title-mission {margin-bottom:18px}
+  #station-tools {bottom:104px}
+}
+@media(max-width:730px){
+  #hud {padding:7px;grid-template-columns:1fr}
+  #hud #hud-stats {width:100%;justify-content:space-between;gap:4px;padding:6px}
+  #hud #hud-zone {padding:5px 8px;max-width:100%}
+  #hud-buttons {grid-column:1;grid-row:3;width:100%;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}
+  #hud-buttons .hud-action {flex-direction:column;gap:1px;font-size:11px;min-width:0;padding:4px 1px;min-height:42px}
+  #hud #quest-status {top:auto;bottom:11px;left:8px;max-width:calc(100vw - 16px)}
+  #room-tools {top:128px}
+  #zoom-tools {left:auto;bottom:52px;right:8px}
+  #hud #station-tools button {font-size:12px;padding:12px 9px}
+  .destinations {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .destinations button {min-height:113px;padding:10px}
+  .destinations button b {font-size:19px}
+  .destinations small {font-size:11px}
+  .study-ui .switch {gap:8px 13px;font-size:14px}
+  .study-ui .row:not(#askForm) {flex-direction:column;align-items:stretch}
+  .study-ui .row select {max-width:100%}
+  .study-ui .place {display:block}
+  .study-ui .place .links {justify-content:flex-start;gap:2px 14px}
+  .study-ui .station-hero {min-height:96px;font-size:11px}
+}
+@media(max-height:550px) {
+  #hud #control-hint,#hud #quest-status,#minimap {display:none}
+  #hud #station-tools {bottom:7px;left:auto;right:8px;transform:none}
+  #zoom-tools {bottom:7px;left:8px;right:auto}
+  .study-ui .station-hero {min-height:62px}
+}
+
+#hud #avenue-doors {position:absolute;top:0;left:0;pointer-events:none}
+#hud #avenue-doors button {
+  position:absolute;top:0;left:0;white-space:nowrap;pointer-events:auto;
+  padding:7px 11px;border:1px solid #f9d9a88a;font:500 12px var(--font);
+}
+#avenue-doors button[hidden] {display:none}
+#avenue-doors button::after {content:"";position:absolute;top:100%;left:50%;height:var(--stem,20px);width:1px;background:#ffcf88;box-shadow:0 -1px 6px #593317}
+#avenue-doors button::before {content:"";position:absolute;top:calc(100% + var(--stem,20px) - 2px);left:calc(50% - 2px);height:5px;width:5px;background:#ffcf88;border-radius:50%;box-shadow:0 0 0 4px #ffb25340}
+#hud #avenue-doors button:is(:hover,:focus-visible) {background:var(--sun);color:#17110e}
+
+/* Keep local room controls reachable beside a narrow online chat log. */
+@media(max-width:840px) {
+  #game:has(#chat:not(.hidden)) #station-tools:not(:empty) {bottom:10px;left:50%;right:auto;transform:translateX(-50%)}
+  #game:has(#chat:not(.hidden)) #hud:has(#station-tools:not(:empty)) #quest-status {display:none}
+  #game:has(#chat:not(.hidden)) #chat-log {max-height:72px}
+  #game:has(#chat:not(.hidden)) #online-status {top:47px;left:auto;right:7px;transform:none;max-width:40vw}
+}
+@media(max-height:550px) {
+  #game:has(#chat:not(.hidden)) #zoom-tools {bottom:56px}
+  #game:has(#chat:not(.hidden)) #chat {bottom:90px}
+}
+@media (max-width:385px) {
+  #hud-buttons .hud-action {font-size:10px}
+  #hud #station-tools button {padding:12px 6px;font-size:11px}
+}
+
+
+/* Shannon's three-throw scorecard */
+#panel-inner.darts-panel {width:min(790px,96vw);background:radial-gradient(ellipse at 34% 50%,#224940,#0a191d 74%);border-color:#988057}
+.darts-panel #panel-header {background:#0c1c1f}
+.darts {display:grid;grid-template-columns:minmax(0,1fr) 220px;align-items:center;gap:5%;padding-top:20px}
+#dartboard {width:min(100%,63dvh);aspect-ratio:1;place-self:center;touch-action:none;cursor:none;filter:drop-shadow(0 10px 12px #0008);border-radius:50%}
+#dartboard:focus-visible {outline:2px solid #8edfc6;outline-offset:2px}
+.dart-card {color:#f4e6c6}
+.dart-kicker {font:600 13px var(--mono);text-transform:uppercase;color:#8cd5bd;letter-spacing:.09em}
+.dart-total {font:42px var(--serif);margin:3px 0 12px}
+.throws {list-style:none;margin:0;padding:0}
+.throws li {display:flex;align-items:center;gap:12px;border-top:1px solid #e1cd9a40;padding:8px 0}
+.throws span {font:13px var(--mono);color:#a1b7ac}
+.throws b {margin-left:auto;color:#ffd394}
+#dart-effect {font:600 13px var(--mono);color:#ffcc83;margin:8px 0 0}
+#dart-help {font-size:14px;color:#d3e4d9;line-height:1.45;margin:14px 0}
+.dart-replay {font:600 15px var(--font);padding:10px 20px;background:#f1c787;color:#11211c;border:none;border-radius:6px}
+.dart-replay[hidden] {display:none}
+@media(max-width:650px) {
+  .darts {display:flex;flex-direction:column;gap:12px;padding-top:10px}
+  #dartboard {width:min(86vw,45dvh)}
+  .dart-card {width:100%}
+  .dart-total {float:right;margin:0;font-size:24px}
+  .throws {display:flex;clear:both;gap:6px;padding-top:8px}
+  .throws li {flex:1;font-size:13px;gap:4px}
+  .throws span {display:none}
+  #dart-help {margin:6px 0}
+}
+
+.exhibit-reader {margin:auto; width:min(660px,92vw); max-height:90dvh; overflow:auto; padding:clamp(16px,4vw,36px); color:#fae7be; background:linear-gradient(140deg,#1d3946,#0a131e); border:2px solid #baa674; border-radius:14px; box-shadow:0 30px 80px #000a}
+.exhibit-reader::backdrop {background:#04080dc4}
+.exhibit-reader form {float:right}
+.exhibit-reader small {font:600 12px monospace; color:#91e1cf}
+.exhibit-reader h2 {font:normal 26px Georgia; margin:16px 0}
+.exhibit-reader nav {display:flex; flex-wrap:wrap; gap:8px}
+.exhibit-reader button {color:#eef7fb; border:1px solid #6b8f9f; background:#13202b; padding:9px 13px; border-radius:5px}
+.exhibit-reader button[aria-pressed=true]{background:#acdaca;color:#0b2421}
+.exhibit-reader article {margin-top:18px; background:#f1e8d6; color:#291e19; padding:24px; font:18px/1.5 Georgia}
+.exhibit-reader h3,.exhibit-reader p {margin:4px 0 12px}
+
+
+#zen-canvas.ready{cursor:none}
+.zen-select,.zen-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.zen-select{margin:12px 0;font:13px Arial;color:#334c36}
+.zen-select label,#zen-done{margin-left:auto}
+.zen-select button,.zen-tools button{background:#e8ddc4;color:#352d24;border:1px solid #b7a580;border-radius:6px;padding:8px 14px;font:600 13px Arial}
+.zen-select button[aria-pressed=true],#zen-done{background:#22493d;color:#fff2cc;border-color:#183c34}
+.zen-head h4{font:600 24px Georgia}
+.zen-panel .zen-head h4,.zen-panel .zen-head p,.zen-panel .zen-score,.zen-panel .zen-note{color:#234439}

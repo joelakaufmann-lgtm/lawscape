@@ -5,7 +5,9 @@ import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.j
 import { PAL, shade, litGradient } from './palette.js';
 import { PROPS, shadow } from '../world/props.js';
 import { seatFacingAt } from '../world/zones.js';
-import { lunarDome, drawDomeBase, drawDomeGlass, drawMoonscape } from './lunar-dome.js';
+import { STREET_ASPECT, marsDome, frameDome, drawMarsSurface, drawDomeBase, drawDomeGlass } from './mars-dome.js';
+import { INTERIORS, paintInterior } from './interiors.js';
+import { texture, landscape, elevation, flooring, frameInterior } from './habitat.js';
 
 const TILE_COLORS = {
   '.': PAL.grass,
@@ -70,7 +72,11 @@ export class WorldRenderer {
     this.ctx = canvas.getContext('2d');
     this.cam = { x: 0, y: 0 };
     this.zoom = 1;
-    this.viewScale = 1;   // actual fitted scale in the street overview
+    this.streetZoom = 1;
+    this.zoomMotion = null;
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    this.viewScale = 1;
+    this.aspect = 1;
     this.focus = null;      // smoothed world point the camera looks at
     this.focusZone = null;
     this.lastT = 0;
@@ -80,37 +86,52 @@ export class WorldRenderer {
 
   resize() {
     const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = this.canvas.clientWidth * dpr;
-    this.canvas.height = this.canvas.clientHeight * dpr;
+    this.canvas.width = Math.round(this.canvas.clientWidth * dpr);
+    this.canvas.height = Math.round(this.canvas.clientHeight * dpr);
     this.dpr = dpr;
   }
 
   setZoom(value) {
-    this.zoom = Math.max(0.6, Math.min(2, Math.round(value * 100) / 100));
+    const target = Math.max(0.6, Math.min(2, Math.round(value * 100) / 100));
+    if (target === this.zoom) return target;
+    // Start from the visible frame even if a wheel or pinch is still moving.
+    if (this.focusZone === 'street' && !this.directory && !this.reducedMotion?.matches) {
+      this.zoomMotion = {
+        from: this.streetZoom, start: performance.now()/1000,
+        duration: .09 + Math.min(.25, Math.abs(this.streetZoom-target)*.62),
+      };
+    }
+    this.zoom = target;
     return this.zoom;
   }
 
   // World space -> device pixels: screen = (world + cam) * zoom.
   applyWorldTransform(ctx = this.ctx) {
     const k = this.dpr * this.viewScale;
-    ctx.setTransform(k, 0, 0, k, this.cam.x * k, this.cam.y * k);
+    ctx.setTransform(k*this.aspect, 0, 0, k, this.cam.x*k*this.aspect, this.cam.y*k);
   }
 
   // Mouse (CSS px) -> fractional grid coords, using the current camera.
   screenToWorld(mx, my) {
-    return screenToGrid(mx / this.viewScale - this.cam.x, my / this.viewScale - this.cam.y);
+    return screenToGrid(mx / (this.viewScale*this.aspect) - this.cam.x, my / this.viewScale - this.cam.y);
   }
 
   // Grid coords -> CSS px on the canvas (for DOM overlays such as speech bubbles).
   worldToScreen(gx, gy) {
     const s = gridToScreen(gx, gy);
-    return { x: (s.x + this.cam.x) * this.viewScale, y: (s.y + this.cam.y) * this.viewScale };
+    return { x: (s.x + this.cam.x) * this.viewScale * this.aspect, y: (s.y + this.cam.y) * this.viewScale };
+  }
+
+  spritePoint({ x, y }) {
+    const s=gridToScreen(x,y);
+    s.x *= this.aspect;
+    return s;
   }
 
   render(zone, player, npcs, hover, t, remotes = [], extras = []) {
     const { ctx } = this;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    if (this.canvas.width !== Math.round(w * (window.devicePixelRatio || 1))) this.resize();
+    if (this.canvas.width !== Math.round(w * (window.devicePixelRatio || 1)) || this.canvas.height !== Math.round(h*this.dpr)) this.resize();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
     // The camera eases toward the player and snaps on a zone change.
@@ -125,47 +146,88 @@ export class WorldRenderer {
       this.focus.x += (pp.x - this.focus.x) * k;
       this.focus.y += (pp.y - this.focus.y) * k;
     }
-    const dome = zone.traffic ? lunarDome(zone) : null;
-    const overview = !!dome && this.zoom === 0.6;
-    this.viewScale = this.zoom;
-    this.cam.x = w / (2 * this.zoom) - this.focus.x;
-    this.cam.y = h / (2 * this.zoom) - this.focus.y + 40;
-    if (overview) {
-      const { left, top, right, bottom } = dome.bounds;
-      const topInset = Math.min(112, h * 0.17), bottomInset = Math.min(90, h * 0.16);
-      this.viewScale = Math.min(w * 0.94 / (right-left), (h-topInset-bottomInset)/(bottom-top));
-      this.cam.x = w/(2*this.viewScale) - (right+left)/2;
-      this.cam.y = (h+topInset-bottomInset)/(2*this.viewScale) - (bottom+top)/2;
+    const dome = zone.traffic ? marsDome(zone) : null;
+    if (!dome || this.directory || this.reducedMotion?.matches) this.zoomMotion = null;
+    this.streetZoom = this.zoom;
+    if (this.zoomMotion) {
+      const {from,start,duration} = this.zoomMotion;
+      const p = Math.max(0, (t-start)/duration);
+      if (p >= 1) this.zoomMotion = null;
+      else this.streetZoom = from + (this.zoom-from)*p*p*(3-2*p);
     }
-    // Seat the complete foundation on the lunar plain when the camera pulls back.
-    const horizon = overview ? (dome.baseTop + this.cam.y)*this.viewScale - h*0.05 : h*0.45;
-    this.drawBackdrop(zone, w, h, horizon);
+    const street = dome && frameDome(dome.bounds,this.focus,this.streetZoom,w,h,this.directory);
+    this.aspect = street ? STREET_ASPECT : 1;
+    this.viewScale = street ? street.scale : this.zoom;
+    this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
+    this.cam.y = street ? street.y : h/(2*this.zoom)-this.focus.y+40;
+    const interior = INTERIORS[zone.id];
+    const backdrop = interior && texture(interior.file);
+    if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
+    if (street) {
+      drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
+    } else if (backdrop) {
+      ctx.fillStyle='#030304';
+      ctx.fillRect(0,0,w,h);
+    } else this.drawBackdrop(zone,w,h);
     this.applyWorldTransform();
-
-    if (dome) drawDomeBase(ctx, dome);
-
-    const left = -this.cam.x, right = left + w/this.viewScale;
-    const top = -this.cam.y, bottom = top + h/this.viewScale;
-    // Skip tile detail outside the canvas at walking zoom.
-    for (let y = 0; y < zone.h; y++) {
-      for (let x = 0; x < zone.w; x++) {
-        const ch = zone.tile(x, y);
-        if (ch === 'x') continue;
-        const s = gridToScreen(x, y);
-        if (s.x < left-32 || s.x > right+32 || s.y < top-16 || s.y > bottom+16) continue;
-        const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
-        const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
-        diamondPath(ctx, s.x, s.y);
-        // tiny per-tile variation keeps large floors from looking flat
-        ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
-        ctx.fill();
-        if (!roadTile) this.drawFloorDetail(zone, ch, x, y, s, c, t);
+    if (street) {
+      drawDomeBase(ctx,dome,street.pull);
+      // The paved district starts at grid row five. Let its raised edge cast
+      // a short shadow in the same direction as the pressure ring.
+      ctx.save();
+      ctx.transform(TILE_W/2,TILE_H/2,-TILE_W/2,TILE_H/2,0,0);
+      for (const spread of [.62,.38,.16]) {
+        ctx.fillStyle = '#210b072e';
+        ctx.fillRect(.05-spread,4.7-spread,zone.w+2*spread,zone.h-5+2*spread);
       }
+      ctx.restore();
     }
 
-    if (zone.traffic) this.drawRoad(zone);
-    this.drawFloorEdge(zone);
-    this.drawRoomLight(zone, t);
+    const left = -this.cam.x, right = left + w/(this.viewScale*this.aspect);
+    const top = -this.cam.y, bottom = top + h/this.viewScale;
+    let furnished = !!backdrop;
+    if (backdrop) {
+      paintInterior(ctx,backdrop,interior);
+    } else {
+      // Skip tile detail outside the canvas at walking zoom.
+      for (let y = 0; y < zone.h; y++) {
+        for (let x = 0; x < zone.w; x++) {
+          const ch = zone.tile(x, y);
+          if (ch === 'x') continue;
+          const s = gridToScreen(x, y);
+          if (s.x < left-32 || s.x > right+32 || s.y < top-16 || s.y > bottom+16) continue;
+          const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
+          const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
+          diamondPath(ctx, s.x, s.y);
+          // tiny per-tile variation keeps large floors from looking flat
+          ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
+          ctx.fill();
+          if (!roadTile) this.drawFloorDetail(zone, ch, x, y, s, c, t);
+        }
+      }
+
+      if (zone.traffic) {
+        this.drawRoad(zone);
+        // Late-afternoon light along the avenue, with long shadows cast across the park.
+        ctx.save();
+        for (const prop of zone.props) {
+          if (!['tree','lamppost','planter'].includes(prop.type)) continue;
+          const at = gridToScreen(prop.x,prop.y);
+          const r = prop.type==='tree' ? 46 : prop.type==='lamppost'?31:12;
+          ctx.fillStyle='#23140e4a';
+          ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
+          if (prop.type==='tree') {
+            ctx.fillStyle='#28180e47';
+            ctx.beginPath();ctx.ellipse(at.x+r*1.26,at.y+r*.34,37,16,.27,0,2*Math.PI);ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+      this.drawFloorEdge(zone);
+      if (zone.walls) flooring(ctx,zone);
+      this.drawRoomLight(zone, t);
+      furnished = zone.walls && elevation(ctx,zone);
+    }
 
     // ---- hover highlight (under the target) ----
     if (hover && hover.tiles) {
@@ -181,7 +243,7 @@ export class WorldRenderer {
     // ---- depth-sorted drawables ----
     const drawables = [];
 
-    if (zone.walls) {
+    if (zone.walls && !furnished) {
       const wallColor = WALL_COLORS[zone.walls] || PAL.stone;
       for (let x = 0; x < zone.w; x++) {
         drawables.push({ depth: x - 0.6, kind: 'wall', x, y: 0, color: wallColor });
@@ -196,6 +258,7 @@ export class WorldRenderer {
     drawables.push({ depth: -50, kind: 'portals' });
 
     for (const prop of zone.props) {
+      if ((backdrop && interior.fixtures.has(prop.type)) || (furnished && prop.type === 'wallwindow')) continue;
       if (prop.visible && !prop.visible()) continue;
       const def = PROPS[prop.type];
       if (!def) continue;
@@ -219,36 +282,59 @@ export class WorldRenderer {
     drawables.sort((a, b) => a.depth - b.depth);
 
     for (const d of drawables) {
+      // Keep people and freestanding props upright and at their original
+      // proportions. Only the footprint and architecture use the wider lens.
+      const sprite = street && (d.kind==='player' || d.kind==='npc' || d.kind==='remote' ||
+        (d.kind==='prop' && !d.def.backdrop));
+      if (sprite) { ctx.save(); ctx.scale(1/this.aspect,1); }
       if (d.kind === 'wall') {
         this.drawWall(d, zone);
       } else if (d.kind === 'portals') {
         this.drawPortals(zone, t);
       } else if (d.kind === 'prop') {
         const s = gridToScreen(d.prop.x, d.prop.y);
-        if (!d.def.noShadow) shadow(ctx, s.x, s.y, d.def.w, d.def.h);
+        if (sprite) s.x *= this.aspect;
+        if (!d.def.noShadow) {
+          if (backdrop && d.def.solid) {
+            ctx.save();
+            ctx.globalAlpha=.54;
+            shadow(ctx,s.x+6,s.y+5,d.def.w,d.def.h);
+            ctx.restore();
+          }
+          shadow(ctx, s.x, s.y, d.def.w, d.def.h);
+        }
         d.def.draw(ctx, s.x, s.y, d.prop, t);
       } else if (d.kind === 'npc') {
-        const s = gridToScreen(d.npc.actor.x, d.npc.actor.y);
+        const s = this.spritePoint(d.npc.actor);
         d.npc.actor.backView = facesAway(zone, d.npc.actor);
         d.npc.actor.draw(ctx, s.x, s.y, t, false);
         this.drawIndicator(d.npc.def, s, t);
       } else if (d.kind === 'extra') {
         d.extra.draw(ctx, t);
       } else if (d.kind === 'remote') {
-        const s = gridToScreen(d.remote.actor.x, d.remote.actor.y);
+        const s = this.spritePoint(d.remote.actor);
         d.remote.actor.backView = facesAway(zone, d.remote.actor);
         d.remote.actor.draw(ctx, s.x, s.y, t, false);
       } else {
-        const s = gridToScreen(player.x, player.y);
+        const s = this.spritePoint(player);
         player.backView = facesAway(zone, player);
+        if (backdrop && player.activity!=='sitting') {
+          ctx.save();
+          ctx.shadowBlur=9; ctx.shadowColor='#65ffc8';
+          ctx.strokeStyle='#9bffd9'; ctx.lineWidth=1.8;
+          ctx.beginPath(); ctx.ellipse(s.x,s.y,21+Math.sin(t*3),10,0,0,Math.PI*2); ctx.stroke();
+          ctx.restore();
+        }
         player.draw(ctx, s.x, s.y, t, true);
       }
+      if (sprite) ctx.restore();
     }
 
-    if (dome) drawDomeGlass(ctx, dome, overview);
+    if (street) drawDomeGlass(ctx, dome, street.pull);
+    ctx.scale(1/this.aspect,1);
 
     // Name tags last, so another attorney's name is never hidden behind furniture.
-    for (const remote of remotes) this.drawNameTag(remote, gridToScreen(remote.actor.x, remote.actor.y));
+    for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor));
     for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
     // Screen-space finish: a soft vignette pulls the eye to the room.
@@ -284,14 +370,11 @@ export class WorldRenderer {
     }
   }
 
-  // The lunar horizon outdoors, a dim studio falloff indoors.
+  // Fall back to the studio light while textures load.
   // `zone.light.backdrop` tints the indoor falloff (the data center is blue-black).
-  drawBackdrop(zone, w, h, horizon) {
+  drawBackdrop(zone, w, h) {
     const { ctx } = this;
-    if (zone.outdoor) {
-      drawMoonscape(ctx, w, h, horizon);
-      return;
-    }
+    if (landscape(ctx,w,h)) return;
     const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
     g.addColorStop(0, zone.light?.backdrop?.[0] ?? '#2a2533');
     g.addColorStop(1, zone.light?.backdrop?.[1] ?? '#0f0d14');
@@ -303,14 +386,14 @@ export class WorldRenderer {
   // side, which makes each room read as a built set instead of a flat decal.
   drawFloorEdge(zone) {
     const { ctx } = this;
-    const depth = zone.outdoor ? 10 : 16;
+    const depth = zone.outdoor ? 10 : 19;
     const filled = (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x';
     for (let y = 0; y < zone.h; y++) {
       for (let x = 0; x < zone.w; x++) {
         if (!filled(x, y)) continue;
         const s = gridToScreen(x, y);
         const S = { x: s.x, y: s.y + TILE_H / 2 }, E = { x: s.x + TILE_W / 2, y: s.y }, W = { x: s.x - TILE_W / 2, y: s.y };
-        const base = TILE_COLORS[zone.tile(x, y)] || PAL.stone;
+        const base = zone.outdoor ? '#875337' : '#8d6241';
         if (!filled(x, y + 1)) {
           ctx.fillStyle = litGradient(ctx, 0, W.y, 0, S.y + depth, base, -0.2, -0.42);
           ctx.beginPath(); ctx.moveTo(W.x, W.y); ctx.lineTo(S.x, S.y); ctx.lineTo(S.x, S.y + depth); ctx.lineTo(W.x, W.y + depth); ctx.closePath(); ctx.fill();
@@ -375,7 +458,7 @@ export class WorldRenderer {
   // Speech bubble over whoever just spoke in chat: { x, y, text, lift }.
   drawBubble(bubble, t) {
     const { ctx } = this;
-    const at = gridToScreen(bubble.x, bubble.y), k = 1 / this.zoom;
+    const at = this.spritePoint(bubble), k = 1 / this.viewScale;
     const words = String(bubble.text).split(' '), rows = [];
     ctx.font = '11px Verdana, sans-serif';
     let row = '';
@@ -403,7 +486,7 @@ export class WorldRenderer {
   drawNameTag(remote, at) {
     const { ctx } = this;
     // Tags keep one size on screen at every zoom level.
-    const k = 1 / this.zoom;
+    const k = 1 / this.viewScale;
     ctx.save();
     ctx.translate(at.x, at.y - 92);
     ctx.scale(k, k);
@@ -463,6 +546,17 @@ export class WorldRenderer {
     const { ctx } = this;
     ctx.save();
     ctx.transform(1, 0.5, -1, 0.5, s.x, s.y - TILE_H / 2);
+    if (zone.outdoor) {
+      const garden = texture('garden');
+      const patch = ch==='.'||ch===',' ? 0 : ch==='p'||ch==='P' ? 1 : ch==='o'?2:ch==='d'?3:null;
+      if (garden && patch!==null) {
+        const w=garden.width/2,h=garden.height/2,n=patch===2?5:8;
+        ctx.globalAlpha=[.69,.51,.85,.68][patch];
+        ctx.drawImage(garden,(patch%2)*w+5+(x%n)*(w-10)/n,Math.floor(patch/2)*h+5+(y%n)*(h-10)/n,
+          (w-10)/n,(h-10)/n,0,0,32.4,32.4);
+        ctx.globalAlpha=1;
+      }
+    }
     if (ch === 'p') {
       // Paving slabs with seams, and a kerb edge where the pavement meets the road.
       ctx.fillStyle = 'rgba(0,0,0,0.12)';
@@ -566,7 +660,7 @@ export class WorldRenderer {
       ctx.beginPath(); ctx.moveTo(0.5, 31.5); ctx.lineTo(0.5, 0.5); ctx.lineTo(31.5, 0.5); ctx.stroke();
     }
     ctx.restore();
-    if (ch !== 'w' && ch !== 'r') {
+    if (!['w','r','o','.',',','d'].includes(ch)) {
       diamondPath(ctx, s.x, s.y);
       ctx.strokeStyle = 'rgba(20,20,30,0.08)';
       ctx.lineWidth = 1;

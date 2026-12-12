@@ -41,6 +41,8 @@ export function createDepositionScene({ act, showDialogue, hideDialogue, say, cl
   // When it runs out the reporter notes that no objection was made and the
   // witness answers, which the reducer scores as "no objection".
   function startClock(onExpire) {
+    // A player may open the viewer during the reporter's introduction.
+    document.querySelector('.exhibit-reader[open]')?.close();
     stopClock();
     const deadline = now() + DEPOSITION_OBJECTION_MS;
     const name = document.getElementById('dialogue-name');
@@ -238,5 +240,5 @@ export function createDepositionScene({ act, showDialogue, hideDialogue, say, cl
     });
   }
 
-  return { open, resume: prompt, cancel, quit, transcript: () => readBack(() => {}), get log() { return log; }, active: live, WHO };
+  return { open, resume: prompt, cancel, quit, transcript: () => readBack(() => {}), get log() { return log; }, active: live, timed: () => clock !== null, WHO };
 }

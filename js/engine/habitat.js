@@ -1,0 +1,158 @@
+import { CAMPUS } from '../data/campus.js';
+
+// Load on demand so the landing page and the shared server never initialize
+// scenery. Callers keep the procedural terrain and walls while decoding.
+const art = new Map();
+export function texture(name) {
+  if (typeof Image === 'undefined') return null;
+  if (!art.has(name)) {
+    const img = new Image();
+    img.src = 'assets/mars/' + name + '.webp';
+    art.set(name, img);
+  }
+  const image = art.get(name);
+  return image.complete && image.naturalWidth ? image : null;
+}
+
+export function landscape(ctx, w, h) {
+  const img = texture('ground');
+  if (!img) return false;
+  const scale = Math.max(w / img.width, h / img.height);
+  const sw = img.width * scale, sh = img.height * scale;
+  ctx.drawImage(img,(w-sw)*.5, Math.min(0,Math.max(h-sh, h*.45-sh*.4)), sw, sh);
+  const vignette = ctx.createRadialGradient(w*.5,h*.48,0,w*.5,h*.48,Math.max(w,h)*.62);
+  vignette.addColorStop(0,'#3b150342'); vignette.addColorStop(.64,'#120b0caa'); vignette.addColorStop(1,'#07080dfc');
+  ctx.fillStyle = vignette; ctx.fillRect(0,0,w,h);
+  return true;
+}
+
+// US and international collections occupy opposite walls of the library.
+// Mapping the plates onto upright surfaces preserves the ground projection.
+function panel(ctx, name, width, height, mirror) {
+  const sheet = texture(name.slice(0,-1));
+  if (!sheet) return;
+  const x = Number(name.at(-1))%2, y = Number(name.at(-1))>>1;
+  const sw = sheet.width/2, sh = name.startsWith('widgetoffice') ? sheet.height : sheet.height/2;
+  const bays = Math.max(1,Math.round(width/height/1.85));
+  for (let i=0;i<bays;i++) {
+    ctx.save();
+    const reverse = mirror !== !!(i%2);
+    ctx.translate((i + Number(reverse))*width/bays,0);
+    if (reverse) ctx.scale(-1,1);
+    ctx.drawImage(sheet,x*sw+8,y*sh+15,sw-16,sh-30,0,-height,width/bays+.3,height);
+    ctx.restore();
+  }
+}
+function rail(ctx, width, y, accent) {
+  const rim = ctx.createLinearGradient(0,y,0,y+10);
+  for(const [k,c] of [[0,'#1e1614'],[.25,'#a16d42'],[.42,accent],[.6,'#533521'],[1,'#150f0e']]) rim.addColorStop(k,c);
+  ctx.fillStyle=rim;ctx.fillRect(0,y,width,10);
+}
+export function elevation(ctx,zone) {
+  const info = CAMPUS[zone.id];
+  if (!info?.[3]) return false;
+  const [, , ,left,right,H] = info;
+  const l = texture(left.slice(0,-1)), r = texture(right.slice(0,-1));
+  if (!l || !r) return false;
+  const accent = zone.id==='lq_hq' ? '#94ffd1' : zone.id==='datacenter' ? '#91d6ff' : '#ffd69c';
+  for (const side of [-1,1]) {
+    const length = ((side===1 ? zone.w : zone.h)-1)*32;
+    ctx.save(); ctx.transform(side,.5,0,1,0,16);
+    panel(ctx,side===1 ? right : left,length,H,side<0);
+    const fade=ctx.createLinearGradient(0,0,0,-H);
+    fade.addColorStop(0,'#100a09c9');fade.addColorStop(.43,'#140b091e');fade.addColorStop(.82,'#0000');fade.addColorStop(1,'#0c080754');
+    ctx.fillStyle=fade;ctx.fillRect(0,-H,length,H);
+    // Deep reveals, structural ties and downlights along the cut edge.
+    rail(ctx,length,-H-4,accent); rail(ctx,length,-9,accent);
+    for(const x of [0,length-9]){
+      const g=ctx.createLinearGradient(x,0,x+10,0);
+      g.addColorStop(0,'#201713');g.addColorStop(.34,'#986442');g.addColorStop(.42,accent);
+      g.addColorStop(.51,'#825431');g.addColorStop(1,'#180e0c');
+      ctx.fillStyle=g; ctx.fillRect(x,-H,10,H+1);
+    }
+    ctx.fillStyle='#161717'; ctx.fillRect(length,-H-5,5,H+7);
+    ctx.fillStyle=accent;ctx.fillRect(length+1,-H+11,1.2,H-20);
+    ctx.save();ctx.transform(1,0,-1,1,0,-H-3);
+    ctx.fillStyle='#302324';ctx.fillRect(0,-7,length,7);
+    ctx.fillStyle='#b48354';ctx.fillRect(0,-7,length,1.5);
+    ctx.restore();
+    const count = Math.ceil(length/94);
+    for(let k=0;k<count;k++){
+      const x=(k+.5)*length/count;
+      ctx.fillStyle=accent;ctx.fillRect(x-6,-H+6,12,2);
+      const wash=ctx.createRadialGradient(x,-H+6,0,x,-H+6,42);
+      wash.addColorStop(0,accent+'59');wash.addColorStop(1,accent+'00');
+      ctx.fillStyle=wash;ctx.fillRect(x-38,-H+7,76,45);
+    }
+    ctx.restore();
+  }
+  return true;
+}
+
+// The same 64 x 32 coordinate system as collision, input and the room server.
+export function flooring(ctx,zone) {
+  const sheet=texture('floors');
+  if(!sheet) return;
+  const sw=sheet.width/2, sh=sheet.height/2;
+  const w=(zone.w-1)*32,h=(zone.h-1)*32;
+  ctx.save();ctx.transform(1,.5,-1,.5,0,16);
+  const dark=zone.id==='lq_hq'||zone.id==='sidebar';
+  for(let y=1;y<zone.h;y++){
+    for(let x=1;x<zone.w;x++){
+      const ch=zone.tile(x,y);
+      if (ch==='x'||ch==='t') continue;
+      const material=ch==='r'?3:dark||ch==='f'||ch==='M'?2:ch==='m'||ch==='#'?1:0;
+      const s=material===3?7:11;
+      const u=(x-1)*32,v=(y-1)*32;
+      ctx.globalAlpha=material===3?.77:ch==='f'&&!dark?.34:.95;
+      ctx.drawImage(sheet,(material%2)*sw+6+((x-1)%s)*(sw-12)/s,(material>>1)*sh+6+((y-1)%s)*(sh-12)/s,
+        (sw-12)/s,(sh-12)/s,u,v,32.65,32.65);
+      if (material===1||material===2){
+        ctx.fillStyle='#00000022';ctx.fillRect(u,v,32,.65);ctx.fillRect(u,v,.65,32);
+      }
+      if(material===3) {
+        ctx.fillStyle='#d3ac68';
+        if (x===1 || zone.tile(x-1,y)!=='r') ctx.fillRect(u+2,v,1.5,32);
+        if (y===1 || zone.tile(x,y-1)!=='r') ctx.fillRect(u,v+2,32,1.5);
+        if (x===zone.w-1 || zone.tile(x+1,y)!=='r') ctx.fillRect(u+29,v,1.5,32);
+        if (y===zone.h-1 || zone.tile(x,y+1)!=='r') ctx.fillRect(u,v+29,32,1.5);
+      }
+    }
+  }
+  ctx.globalAlpha=1;
+  ctx.strokeStyle=zone.id==='lq_hq'?'#86efb9':'#cf9359';ctx.lineWidth=1.5;ctx.strokeRect(5,5,w-10,h-10);
+  ctx.strokeStyle='#2418109e';ctx.strokeRect(8,8,w-16,h-16);
+  // Raking sunlight interrupted by mullions. Confine it to the floor.
+  ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
+  const light=ctx.createLinearGradient(0,0,0,h);
+  light.addColorStop(0, dark ? '#71ffda37':'#ffdb994c');light.addColorStop(1,'#ffb55b00');
+  ctx.transform(1,0,-.35,1,w*.24,0);
+  ctx.fillStyle=light;
+  for(let x=0;x<w;x+=w*.18) ctx.fillRect(x,0,w*.16,h);
+  ctx.restore();
+}
+
+// At normal zoom, frame the architecture whenever there is enough room.
+// Otherwise follow the attorney, keeping the near aisle in view.
+export function frameInterior(renderer, zone, w, h, room) {
+  const height=CAMPUS[zone.id]?.[5];
+  if (!height) return;
+  const hall = zone.id==='law_library';
+  const art = room?.bounds;
+  const trim = art && !hall ? art.h*.021 : 0;
+  const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
+  const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
+  const inset = renderer.directory ? 0 : Math.min(h*.22,w<740?130:76);
+  const stations = ['law_library','lq_hq','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+  const bottom = renderer.directory ? 0 : w<740 ? (stations ? 122:84) : stations ? 48:10;
+  const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
+  const normal=art ? Math.max(.76,Math.min(1.88,fit)) : Math.max(.85,Math.min(1.44,fit*.95));
+  const overview=Math.min(normal,fit,1);
+  const scale=renderer.directory ? fit
+    : renderer.zoom<1 ? overview+(normal-overview)*(renderer.zoom-.6)/.4 : renderer.zoom*normal;
+  renderer.viewScale=scale;
+  const center=(start,end,size,focus)=>size/2-Math.max(Math.min(focus,end-size/2),start+size/2);
+  const vw=w/scale,vh=(h-inset-bottom)/scale;
+  renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,renderer.focus.x);
+  renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,renderer.focus.y-74));
+}

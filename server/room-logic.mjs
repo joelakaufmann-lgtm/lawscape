@@ -329,14 +329,14 @@ function move(room, fx, conn, msg, now) {
 }
 
 function dine(room, fx, conn, msg, now) {
-  if (conn.zone !== 'steakhouse') { error(fx, conn.cid, 'dining', 'Visit the steakhouse to dine.'); return fx; }
+  if (conn.zone !== 'steakhouse') { error(fx, conn.cid, 'dining', 'Visit Mothership Cafe to dine.'); return fx; }
   if (msg.action === 'leave') { leaveDinner(room, fx, conn); return fx; }
   const booth = DINING_TABLES.find((entry) => entry.id === msg.table);
   if (msg.action === 'sit' && !near(expectedPosition(conn, now), booth.seat, 2)) {
     error(fx, conn.cid, 'dining', 'Walk up to the booth to sit down.'); return fx;
   }
   try {
-    conn.dinner = diningAction(diningVisits(room), conn.pid, msg.table, msg.action, now);
+    conn.dinner = diningAction(diningVisits(room), conn.pid, msg.table, msg.action, now, msg.meal);
   } catch (err) { error(fx, conn.cid, 'dining', err.message); return fx; }
   if (msg.action === 'sit') {
     place(conn, 'steakhouse', booth.seat.x, booth.seat.y, now);

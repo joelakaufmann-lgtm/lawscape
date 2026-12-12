@@ -118,7 +118,9 @@ test('the treatise library includes Nevada, Arizona, and the California referenc
   const arizona = RULE_LIBRARY.find((set) => set.id === 'arizona');
   const california = RULE_LIBRARY.find((set) => set.id === 'california');
   assert.equal(nevada.rules.length, 66);
-  assert.equal(nevada.rules.every((rule) => rule.text.length > 0), true);
+  // The extract retains reserved numbers as headings without operative text.
+  assert.deepEqual(nevada.rules.filter(rule => !rule.text).map(rule => [rule.number,rule.title]),
+    [['5.7','Reserved'], ['7.6','Reserved']]);
   assert.equal(arizona.rules.length, 59);
   assert.equal(arizona.rules.filter((rule) => rule.text.length > 0).length, 3);
   assert.equal(california.rules.length, 79);
@@ -233,7 +235,7 @@ test('reset keeps a stable state reference and restores a new attorney', () => {
   assert.equal(state.hintsPurchased, 0);
   assert.equal(state.wrongStreak, 0);
   assert.equal(state.whiskeyDrinks, 0);
-  assert.equal(state.practicePack, 'juris');
+  assert.equal(state.practicePack, 'mixed');
   assert.equal(state.hrEmailsSent, 0);
   assert.equal(state.moneybagsStolen, false);
   assert.equal(state.moneybagsPurchases, 0);

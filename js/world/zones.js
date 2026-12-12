@@ -1,5 +1,5 @@
 // Zone definitions: floor tiles, props, portals, NPCs, and interaction nodes.
-// The world is an office suite, apartment, the Supreme Court, Shannon’s lounge and
+// The world is an office suite, apartment, the Supreme Court of Mars, Shannon’s lounge and
 // the street that joins the buildings. Office portals lead to the partners'
 // offices and conference room; every building door opens onto the street.
 //
@@ -14,6 +14,7 @@
 
 import { hasUpgrade, state, persistenceMode, homeHas, homePet } from '../state.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js';
+import { hallTile } from './reading-hall.js';
 import { DISTRICT_COURT } from './district-court.js';
 import { DC_LABELS, DC_FOOTER } from '../data/datacenter.js';
 import { AVENUE_ROAD } from './avenue-road.js';
@@ -37,7 +38,7 @@ const rack = (x, y, kind, id) => ({ type: 'serverrack', x, y, kind, label: id, t
 export function tileBlocked(ch) { return ch === 'x' || ch === 'a' || ch === 'o'; }
 
 // Courtroom plaques: a museum plaque (or a column or rail that carries one)
-// explaining a lettered section of the Supreme Court's seating chart.
+// explaining a lettered section of the Supreme Court of Mars's seating chart.
 const courtPlaque = (x, y, key, type = 'plaque') => {
   const s = COURT_SECTIONS[key];
   return { type, x, y, section: s.letter, short: s.title, title: `${s.letter ? `${s.letter}. ` : ''}${s.title}`, text: s.text,
@@ -47,6 +48,26 @@ const courtPlaque = (x, y, key, type = 'plaque') => {
 const courtDesk = (x, y, key) => ({ ...courtPlaque(x, y, key, 'clerkcounter'), screen: 'n' });
 
 export const ZONES = {
+  tailor: {
+    id:'tailor', name:'Robo Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
+    tile(){return 'w';},
+    props:[
+      {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
+      {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
+    ],
+    npcs:[{id:'tailor',name:'Hem, Robo Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
+    portals:[{x:4,y:8,label:'Leave Robo Tailor',to:'street',dest:{x:9,y:6}}],
+  },
+  depot: {
+    id:'depot', name:'Shipping Depot', w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
+    tile(){return 'f';},
+    props:[
+      {type:'dispatchcounter',x:3,y:2,interact:{label:'Order apartment furnishings',action:'shop_apartment',standAt:{x:4,y:3}}},
+      {type:'freight',x:1,y:2}, {type:'freight',x:7,y:2}, {type:'freight',x:7,y:3},
+    ],
+    npcs:[],
+    portals:[{x:4,y:6,label:'Leave Shipping Depot',to:'street',dest:{x:54,y:6}}],
+  },
   barbershop: {
     id: 'barbershop', name: 'Juris Barber Shop',
     w: 9, h: 9, walls: 'wood', spawn: { x: 4, y: 7 },
@@ -56,7 +77,7 @@ export const ZONES = {
       { type: 'barberchair', x: 4, y: 3, interact: { label: 'Barber chair — preview a haircut · 100 gold', action: 'haircut' } },
       { type: 'benchv', x: 1, y: 4, facing: 'e' }, { type: 'plant', x: 7, y: 6 },
     ],
-    portals: [{ x: 4, y: 8, label: 'Leave the barber shop — to Juris Avenue', to: 'street', dest: { x: 51, y: 6 } }],
+    portals: [{ x: 4, y: 8, label: 'Leave the barber shop — to The Judicial Dome', to: 'street', dest: { x: 51, y: 6 } }],
     npcs: [{ id: 'juris_barber', name: 'Flo, Robot Barber', x: 5, y: 3, facing: -1, icon: 'dot', talk: 'barber',
       look: { robotBarber: true } }],
   },
@@ -203,7 +224,8 @@ export const ZONES = {
       return 'w';
     },
     props: [
-      { type: 'tv', x: 4, y: 1 },
+      { type:'exhibits',x:2,y:1,session:()=>state.deposition,
+        interact:{label:'Conference display · Exhibits',action:'exhibit_tv',standAt:{x:4,y:2}} },
       { type: 'scoreboard', x: 7, y: 1, board: 'depo', title: 'DEPOSITIONS',
         interact: { label: 'Deposition Board — Objections Caught', action: 'high_scores' } },
       { type: 'conftable', x: 4, y: 4,
@@ -237,23 +259,22 @@ export const ZONES = {
   },
 
   // ------------------------------------------------------------- COURT PLAZA
-  // The forecourt of the Supreme Court: the whole west front with its
+  // The forecourt of the Supreme Court of Mars: the whole west front with its
   // forty-four steps, the two seated statues, flagpoles, fountains and the
   // lawns either side. The avenue door opens here; the steps lead inside.
   // -------------------------------------------------------------- GREAT HALL
-  // The Supreme Court's entrance hall: a double row of marble columns, busts
+  // The Supreme Court of Mars's entrance hall: a double row of marble columns, busts
   // of the former Chief Justices along the walls, and the bronze doors into
   // the courtroom. Every bust and plaque reads aloud.
   great_hall: {
     id: 'great_hall',
-    name: 'Supreme Court — Great Hall',
+    name: 'Supreme Court of Mars — Great Hall',
     w: 9, h: 19,
     walls: 'marble',
     spawn: { x: 4, y: 17 },
     tile(x) { return x >= 3 && x <= 5 ? 'm' : 'M'; },
     props: [
-      { type: 'bronzedoors', x: 3, y: 0, title: COURT_PLAQUES.doors.title, text: COURT_PLAQUES.doors.text, panel: true,
-        interact: { label: COURT_PLAQUES.doors.title, action: 'court_plaque' } },
+      { type: 'bronzedoors', x: 3, y: 0 },
       { type: 'sconce', x: 1, y: 0 },
       { type: 'sconce', x: 7, y: 0 },
       ...CHIEF_JUSTICES.map((chief, i) => ({
@@ -268,21 +289,21 @@ export const ZONES = {
         interact: { label: 'Information Desk — Visiting the Court', action: 'court_plaque' } },
     ],
     portals: [
-      { x: 4, y: 1, label: 'The Bronze Doors — into the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
-      { x: 4, y: 18, label: 'Leave the Court — down the steps to Juris Avenue', to: 'street', dest: { x: 21, y: 2 } },
+      { x: 4, y: 1, label: 'Enter the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
+      { x: 4, y: 18, label: 'Leave the Court — down the steps to The Judicial Dome', to: 'street', dest: { x: 21, y: 2 } },
     ],
     npcs: [],
   },
 
   // --------------------------------------------------------------- COURTROOM
-  // Laid out like the Supreme Court's courtroom (SCOTUSblog's seating chart,
+  // Laid out like the Supreme Court of Mars's courtroom (SCOTUSblog's seating chart,
   // sections A–H): the nine-seat bench under red drapes, the Clerk and the
   // Marshal at either end, counsel tables and the lectern, press to the left,
   // the justices' guests to the right, the bar section, then the brass rail
-  // and the public gallery. The witness stand is a simulation addition.
+  // and the public gallery.
   courtroom: {
     id: 'courtroom',
-    name: 'Supreme Court — Courtroom',
+    name: 'Supreme Court of Mars — Courtroom',
     w: 24, h: 21,
     walls: 'marble',
     spawn: { x: 12, y: 19 },
@@ -292,14 +313,12 @@ export const ZONES = {
     },
     props: [
       ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
-      { type: 'scotusbench', x: 8, y: 1, interact: { label: (prop) => prop.awake ? 'Approach the bench — Justice Holmes' : 'The Justices’ Bench — Court Not in Session', action: 'judge' } },
+      { type: 'scotusbench', x: 8, y: 1, interact: { label: (prop) => prop.awake ? 'Approach the bench — Justice Holmes' : 'Nine sleeping judges — Court in recess', action: 'judge' } },
       { type: 'flag', x: 7, y: 1 },
       { type: 'flag', x: 17, y: 1 },
       courtDesk(4, 2, 'B'),
       courtDesk(18, 2, 'C'),
       ...[3, 8, 13, 18].flatMap((y) => (y === 13 ? [] : [{ type: 'marblecolumn', x: 1, y }]).concat({ type: 'marblecolumn', x: 23, y })),
-      { type: 'witnessstand', x: 6, y: 4, title: COURT_SECTIONS.witness.title, text: COURT_SECTIONS.witness.text,
-        interact: { label: 'Witness Stand (simulation only)', action: 'court_plaque' } },
       { type: 'lectern', x: 12, y: 5, section: 'D', title: COURT_SECTIONS.D.title, text: COURT_SECTIONS.D.text,
         interact: { label: 'The Lectern — D', action: 'court_plaque' } },
       { type: 'counseltable', x: 9, y: 6 },
@@ -333,7 +352,7 @@ export const ZONES = {
 
   // --------------------------------------------------------------- THE SIDEBAR
   steakhouse: {
-    id: 'steakhouse', name: 'The Copper Grill — Steakhouse',
+    id: 'steakhouse', name: 'Mothership Cafe',
     w: 13, h: 11, walls: 'wood', spawn: { x: 6, y: 9 },
     light: { pool: '255,194,108', poolAlpha: 0.16, dark: 0.27, backdrop: ['#352626', '#120f12'] },
     tile(x, y) {
@@ -354,7 +373,7 @@ export const ZONES = {
         ];
       }),
     ],
-    portals: [{ x: 6, y: 10, label: 'Leave the Copper Grill — to Juris Avenue', to: 'street', dest: { x: 38, y: 6 } }],
+    portals: [{ x: 6, y: 10, label: 'Leave Mothership Cafe — to The Judicial Dome', to: 'street', dest: { x: 38, y: 6 } }],
     npcs: [{ id: 'grill_waiter', name: 'Copper, the Robot Waiter', ...KITCHEN_PASS, look: { robotWaiter: true }, icon: 'dot', talk: 'grill_waiter' }],
   },
 
@@ -380,7 +399,13 @@ export const ZONES = {
       { type: 'plant', x: 1, y: 6 },
       { type: 'plant', x: 12, y: 2 },
       { type: 'floorlamp', x: 1, y: 10 },
-      // Two cabinets share one pocket of credits; the rugs stay open floor for the room chat.
+      { type:'lamptable',x:8,y:5 },
+      { type:'chesterfield',x:9,y:5,seat:{x:10,y:5},
+        interact:{label:'Sit on the leather sofa',action:'sidebar_sit',standAt:{x:10,y:6}} },
+      { type:'chesterfield_side',x:8,y:6,seat:{x:8,y:7},
+        interact:{label:'Sit on the leather sofa',action:'sidebar_sit',standAt:{x:9,y:7}} },
+      { type:'dartboard',x:1,y:8,interact:{label:'Play darts — three throws',action:'darts',standAt:{x:2,y:8}} },
+      // The two cabinets share one pocket of credits.
       { type: 'arcade', game: 'dash', x: 8, y: 1,
         interact: { label: 'Briefcase Dash — Arcade Cabinet', action: 'arcade' } },
       { type: 'arcade', game: 'stack', x: 7, y: 1,
@@ -412,8 +437,8 @@ export const ZONES = {
         })),
       // One chair per desk, on the seat tile behind it.
       ...[[2, 2], [6, 2], [10, 2], [14, 2], [2, 7], [6, 7], [10, 7], [14, 7]].map(([x, y]) => ({ type: 'officechair', x, y })),
-      { type: 'scoreboard', x: 12, y: 1, title: 'FIRM BOARD',
-        interact: { label: 'Billable Hours — Firm High Scores', action: 'high_scores' } },
+      { type:'hourswall', x:0, y:2, current:()=>state.billableStudyMs,
+        interact:{label:'Billable Hours — Firm High Scores',action:'high_scores',standAt:{x:1,y:6}} },
       { type: 'bookshelf', x: 16, y: 1, full: () => true, label: 'FIRM LIBRARY',
         interact: { label: 'Firm Library — Rule Library', action: 'rules' } },
       { type: 'noticeboard', x: 4, y: 0 },
@@ -431,21 +456,22 @@ export const ZONES = {
   },
 
   // ------------------------------------------------------------------ STREET
-  // Juris Avenue: buildings along the back row, a wide pavement, a two-lane
+  // The Judicial Dome: buildings along the back row, a wide pavement, a two-lane
   // road for the driverless traffic, and a park on the far side reached by
-  // the crosswalks. The Supreme Court is set back from the building line
+  // the crosswalks. The Supreme Court of Mars is set back from the building line
   // behind its own plaza: rows 0–4 hold the whole west front, its forty-four
-  // steps, fountains, flags and plaques, and open straight onto the pavement.
+  // steps, fountains, flags and statues, and open straight onto the pavement.
   street: {
     id: 'street',
-    name: 'Juris Avenue',
+    name: 'The Judicial Dome',
     w: 80, h: 20,
     outdoor: true,
     spawn: { x: 4, y: 6 },
     crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }],
     traffic: { road: AVENUE_ROAD, count: 8, speed: 3.4 },
     tile(x, y) {
-      if (y <= 4) {                                                   // the Court's plaza; nothing behind the other buildings
+      if (y <= 4) {                                                   // the Court's plaza; Widget has a landscaped forecourt
+        if (x >= 73 && y >= 2) return 'p'; // stone plinth beneath the terraces
         if (x < 16 || x > 28) return 'x';
         const grass = (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
         if (x > 26) return grass;                                     // the Court's east lawn keeps Shannon's clear of the fountain
@@ -459,8 +485,13 @@ export const ZONES = {
       if (y <= 10 || x <= 1 || x >= 77) return 'p';
       if (inRect(x, y, 7, 12, 11, 13)) return 'o';                   // the pond
       if (inRect(x, y, 45, 15, 50, 18)) return 'o';                  // Holmes Lake
-      if (y === 14 && x >= 2 && x <= 76) return 'd';                 // connects the old park to the food beds
-      if (x >= 55 && (y === 18 || x === 76 || x === 55)) return 'd';
+      if (x>=55 && x<=76 && y>=11) {
+        // Branches of the gravel walk reunite beside the koi pond.
+        const bend = x>=61 && x<=65 ? 15 : x>=68 && x<=73 ? 13 : 14;
+        const crossPath = [56,61,67,73,76].includes(x) && y<=18;
+        if (y===bend || crossPath || (x===65 && y===14) || y===18) return 'd';
+      }
+      if (y === 14 && x >= 2 && x < 55) return 'd';
       if (y === 17 && x >= 4 && x <= 41) return 'd';                 // the south path
       if (y === 19 && x >= 40 && x <= 52) return 'd';                // lakeside promenade
       if ((x === 21 || x === 22) && y >= 11) return 'd';             // central walk
@@ -472,9 +503,9 @@ export const ZONES = {
     },
     props: [
       { type: 'bldg_tower', x: 2, y: 4 },
-      { type: 'bldg_brick2', x: 8, y: 4 },
+      { type: 'bldg_tailor', x: 8, y: 4 },
       { type: 'bldg_tudor', x: 10, y: 4 },
-      // The Supreme Court, set back behind its plaza.
+      // The Supreme Court of Mars, set back behind its plaza.
       { type: 'bldg_court_plaza', x: 16, y: 0 },
       { type: 'statue', x: 18, y: 1, variant: 'contemplation', title: COURT_PLAQUES.contemplation.title, text: COURT_PLAQUES.contemplation.text,
         interact: { label: COURT_PLAQUES.contemplation.title, action: 'court_plaque' } },
@@ -486,20 +517,16 @@ export const ZONES = {
       { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
       { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
       { type: 'bench', x: 18, y: 4, facing: 'n' }, { type: 'bench', x: 23, y: 4, facing: 'n' }, { type: 'bench', x: 27, y: 4, facing: 'n' },
-      { type: 'plaque', x: 17, y: 4, short: 'THE PLAZA', title: COURT_PLAQUES.plaza.title, text: COURT_PLAQUES.plaza.text, panel: true,
-        interact: { label: COURT_PLAQUES.plaza.title, action: 'court_plaque' } },
-      { type: 'plaque', x: 25, y: 4, short: 'THE LINES', title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
-        interact: { label: 'Where the Public Line Forms', action: 'court_plaque' } },
       { type: 'bldg_tavern', x: 29, y: 4 },
       { type: 'tree', x: 34, y: 5 }, { type: 'planter', x: 35, y: 5 },
       { type: 'bldg_steakhouse', x: 36, y: 4 },
-      { type: 'bldg_deco4', x: 40, y: 4 },
+      { type: 'bldg_library', x: 40, y: 4 },
       { type: 'tree', x: 0, y: 6 },
       { type: 'lamppost', x: 8, y: 7 },
       { type: 'lamppost', x: 15, y: 7 },
       { type: 'lamppost', x: 27, y: 7 },
       { type: 'lamppost', x: 35, y: 7 },
-      { type: 'lamppost', x: 43, y: 7 },
+      { type: 'lamppost', x: 44, y: 7 },
       { type: 'planter', x: 7, y: 5 },
       { type: 'planter', x: 15, y: 5 },
       { type: 'planter', x: 33, y: 5 },
@@ -517,27 +544,31 @@ export const ZONES = {
       // stretch of sidewalk leads to the District Court just before the bend.
       { type: 'bldg_datacenter', x: 44, y: 4 },
       { type: 'bldg_barber', x: 50, y: 4 },
+      { type: 'bldg_depot', x: 53, y: 4 },
       { type: 'bldg_lqhq', x: 56, y: 4 },
       { type: 'bldg_district_court', x: 64, y: 4 },
+      { type: 'bldg_widget', x: 73, y: 2 },
+      { type: 'planter', x: 78, y: 5 }, { type: 'planter', x: 73, y: 5 },
       { type: 'lamppost', x: 65, y: 5 },
       { type: 'tree', x: 63, y: 6 }, { type: 'tree', x: 62, y: 5 },
       { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
-      { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 54, y: 5 },
+      { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 53, y: 5 },
       { type: 'tree', x: 55, y: 6 },
       { type: 'lamppost', x: 52, y: 7 },
-      // Raised food beds along the perimeter path, with space to walk between rows.
-      ...[57, 62, 67, 72].flatMap(x => [12, 16].map(y => {
-        const beans = y === 12;
-        return { type: 'foodbed', x, y, crop: beans ? 'beans' : 'greens', title: beans ? 'Climbing beans' : 'Leafy greens',
-          text: beans ? 'Bean vines climb the trellises toward the dome light. Pods hang above the soil where they can be picked by hand.' : 'Rows of butter lettuce and dark kale grow in raised soil beds along the lake path.',
-          interact: { label: beans ? 'Inspect the bean trellis' : 'Inspect the leafy greens', action: 'read_plaque' } };
-      })),
+      // Botanical garden at the east end. The plants are scenery.
+      ...[[57,11,0],[62,11,2],[68,14,1],[70,11,4],[74,15,6],[58,15,5],[64,16,3]].map(([x,y,variant])=>({type:'gardenisland',x,y,variant})),
+      ...[[57,13],[59,12],[62,13],[62,19],[65,12],[68,11],[74,12],[74,17],[59,19],[65,19],[72,19]]
+        .map(([x,y])=>({type:'perennials',x,y})),
+      ...[[57,17],[60,13],[66,16],[72,12],[75,13]].map(([x,y])=>({type:'gardenlight',x,y})),
+      ...[[62,17],[58,17],[68,16],[71,17]].map(([x,y])=>({type:'vegetables',x,y})),
+      {type:'bench',x:71,y:15,facing:'n',
+        interact:{label:'Sit in the garden',action:'garden_seat',standAt:{x:71,y:14}}},
       // Holmes Lake.
-      { type: 'bench', x: 44, y: 13 }, { type: 'bench', x: 47, y: 13 },
+      { type: 'bench', x: 47, y: 13 },
       { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
       // The south lawn.
-      { type: 'bench', x: 9, y: 15, facing: 'n' }, { type: 'bench', x: 24, y: 15, facing: 'n' },
-      { type: 'bench', x: 10, y: 18, facing: 'n' }, { type: 'bench', x: 30, y: 18, facing: 'n' },
+      { type: 'bench', x: 24, y: 15, facing: 'n' },
+      ...[[10,18],[30,18],[40,16]].map(([x,y])=>({type:'gardenisland',x,y,variant:6})),
       { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
       ...[[3, 15], [5, 15], [16, 15], [18, 15], [25, 15], [27, 15], [36, 15], [38, 15], [24, 18], [26, 18]].map(([x, y]) => ({ type: 'flowerbed', x, y })),
       { type: 'newsstand', x: 13, y: 15 },
@@ -545,47 +576,63 @@ export const ZONES = {
     ],
     portals: [
       { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
+      { x: 9, y: 5, label: 'Enter Robo Tailor', to: 'tailor', dest: { x:4,y:7 } },
       { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
-      { x: 21, y: 1, label: 'Supreme Court of the United States — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
+      { x: 21, y: 1, label: 'Supreme Court of Mars — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
       { x: 31, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
-      { x: 38, y: 5, label: 'Enter the steakhouse', to: 'steakhouse', dest: { x: 6, y: 9 } },
+      { x: 38, y: 5, label: 'Enter Mothership Cafe', to: 'steakhouse', dest: { x: 6, y: 9 } },
+      { x: 42, y: 5, label: 'Law Library — public reading room', to: 'law_library', dest: { x: 13, y: 13 } },
       { x: 46, y: 5, label: 'Juris Data Center', to: 'datacenter', dest: { x: 9, y: 13 } },
       { x: 51, y: 5, label: 'Enter the barber shop', to: 'barbershop', dest: { x: 4, y: 7 } },
+      { x: 54, y: 5, label: 'Enter Shipping Depot', to:'depot',dest:{x:4,y:5} },
       { x: 59, y: 5, label: 'LQ HQ — LegalQuants', to: 'lq_hq', dest: { x: 6, y: 9 } },
       { x: 68, y: 5, label: 'Enter District Court', to: 'district_court', dest: { x: 12, y: 20 } },
+      { x: 76, y: 5, label: 'Enter Widget, Inc.', to: 'widget', dest: { x: 8, y: 11 } },
     ],
     npcs: [],
   },
 
-  // LQ HQ: the LegalQuants startup office. The big screen frames the live LQ
-  // Globe page; every workstation opens the same terminal.
+  // The paths to each station remain clear on all four sides of the table.
+  law_library: {
+    id: 'law_library', name: 'Law Library',
+    w: 15, h: 15, walls: 'wood', spawn: { x: 13, y: 13 },
+    light: { pool: '255,207,137', poolAlpha: 0.22, dark: 0.32 },
+    tile: hallTile,
+    props: [
+      { type: 'archive', x: 2, y: 5, interact: { label: 'Oak stacks — search rules', action: 'rules', standAt: { x: 3, y: 10 } } },
+      { type: 'study', x: 6, y: 4, interact: { label: 'One memo, two offices — try the case', action: 'compare', standAt: { x: 10, y: 9 } } },
+      { type: 'catalogue', x: 12, y: 5, interact: { label: 'U.S. sources — 56 jurisdictions', action: 'us_atlas', standAt: { x: 11, y: 6 } } },
+      { type: 'pearl', x: 11, y: 0, interact: { label: 'Pearl reading room — world collections', action: 'world_atlas', standAt: { x: 11, y: 3 } } },
+    ],
+    portals: [{ x: 14, y: 14, label: 'Leave the Law Library', to: 'street', dest: { x: 42, y: 6 } }],
+    npcs: [],
+  },
+
   lq_hq: {
     id: 'lq_hq', name: 'LQ HQ — LegalQuants',
     w: 14, h: 11, walls: 'graphite', spawn: { x: 6, y: 9 },
-    light: { pool: '0,255,65', poolAlpha: 0.08, dark: 0.38, backdrop: ['#0b1a12', '#04080a'] },
-    tile(x, y) { return inRect(x, y, 10, 7, 13, 9) ? 'r' : 'w'; },
+    light: { pool: '49,245,165', poolAlpha: 0.16, dark: 0.38 },
+    tile() { return 'f'; },
     props: [
-      { type: 'megascreen', x: 4, y: 0, interact: { label: 'The big screen — LQ Globe, live', action: 'lq_globe' } },
-      ...[2, 5, 8].flatMap((x) => [3, 6].map((y) => ({ type: 'desk', x, y, screen: 'n', monitors: () => 1,
-        interact: { label: 'Workstation — find the LegalQuants', action: 'lq_terminal' } }))),
-      ...[2, 3, 5, 6, 8, 9].flatMap((x) => [2, 5].map((y) => ({ type: 'clientchair', x, y }))),
-      { type: 'coffeemachine', x: 11, y: 1, owned: () => true, interact: { label: 'Cold brew on tap', action: 'flavor_coffee' } },
-      { type: 'fridge', x: 12, y: 1 },
-      { type: 'plant', x: 1, y: 1 }, { type: 'plant', x: 13, y: 4 }, { type: 'plant', x: 1, y: 6 },
-      { type: 'pingpong', x: 1, y: 8 },
-      { type: 'sofa', x: 10, y: 8 },
-      { type: 'beanbag', x: 12, y: 7, color: '#2a7a4a' }, { type: 'beanbag', x: 13, y: 9, color: '#4a2a6a' },
+      { type: 'hologram', x: 5, y: 2, interact: { label: 'Open the live LQ Globe', action: 'lq_globe', standAt: { x: 6, y: 5 } } },
+      { type: 'lq_console', x: 5, y: 6, interact: { label: 'Ask LQ-AI', action: 'ask_lq', standAt: { x: 6, y: 7 } } },
+      ...[1, 10].flatMap(x => [2,5].map(y=>({ type:'discovery', x, y,
+        interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal', standAt:{x:x+1,y:y+1}} }))),
+      { type:'plant',x:1,y:1 }, { type:'plant',x:12,y:1 }, { type:'plant',x:12,y:9 },
+      { type:'coffeemachine',x:1,y:8,owned:()=>true,interact:{label:'Cold brew on tap',action:'flavor_coffee'} },
     ],
-    portals: [{ x: 6, y: 10, label: 'Leave LQ HQ — to Juris Avenue', to: 'street', dest: { x: 59, y: 6 } }],
-    npcs: [
-      { id: 'lq_concierge', name: 'Q.U.B.I.T., Robot Concierge', x: 11, y: 4, facing: -1, icon: 'dot', talk: 'lq_concierge', look: { robotConcierge: true } },
-      { id: 'lq_engineer_a', name: 'Priya, Data Engineer', x: 3, y: 2, seated: true, facing: 1, icon: 'dot', talk: 'staff_note',
-        note: 'Every dot on the big screen is a LegalQuants member or a meetup. The terminal only shows the ones you have found: press D in the globe and type find lq in a city.',
-        look: { suit: '#2b3a4a', shirt: '#dfe9e2', tie: '#2b3a4a', skin: 3, hair: 1, hairStyle: 6 } },
-      { id: 'lq_engineer_b', name: 'Theo, Globe Developer', x: 9, y: 5, seated: true, facing: -1, icon: 'dot', talk: 'staff_note',
-        note: 'The globe is three.js in one HTML file, open source under Apache-2.0. In here it runs in arcade mode, so it makes no outside calls from your browser.',
-        look: { suit: '#1f2a2a', shirt: '#f1efe6', tie: '#3f6f5a', skin: 2, hair: 2, hairStyle: 3, glasses: true } },
-    ],
+    portals: [{ x: 6, y: 10, label: 'Leave LQ HQ — to The Judicial Dome', to: 'street', dest: { x: 59, y: 6 } }],
+    npcs: [],
+  },
+
+  // Shell for the future in-house career. No firm desks, staff or assignments.
+  widget: {
+    id:'widget', name:'Widget, Inc.', w:17, h:13, walls:'graphite',
+    spawn:{x:8,y:11},
+    light:{pool:'173,224,239',poolAlpha:.14,dark:.38},
+    tile(){return 'm';},
+    props:[{type:'rentboard',x:6,y:9,interact:{label:'For rent',action:'for_rent',standAt:{x:7,y:10}}}], npcs:[],
+    portals:[{x:8,y:12,label:'Leave Widget, Inc. — The Judicial Dome',to:'street',dest:{x:76,y:6}}],
   },
 
   // ------------------------------------------------------------- DATA CENTER
@@ -625,7 +672,7 @@ export const ZONES = {
       { type: 'consoledesk', x: 12, y: 13, title: DC_LABELS.console.title, text: DC_LABELS.console.text, footer: DC_FOOTER, panel: true, console: true,
         interact: { label: 'Operations Console — the code that runs LawScape', action: 'ops_console' } },
     ],
-    portals: [{ x: 9, y: 14, label: 'Leave the Data Center — to Juris Avenue', to: 'street', dest: { x: 46, y: 6 } }],
+    portals: [{ x: 9, y: 14, label: 'Leave the Data Center — to The Judicial Dome', to: 'street', dest: { x: 46, y: 6 } }],
     npcs: [
       { id: 'dc_tech', name: 'W.A.T.T., Robot Facilities Technician', x: 11, y: 13, look: { robotTech: true }, icon: 'dot', talk: 'dc_tech', wander: true, speed: 2 },
     ],
@@ -655,11 +702,7 @@ export const ZONES = {
     portals: [
       { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 6 } },
     ],
-    npcs: [
-      // The building's robot security guard keeps the lobby and wishes you well.
-      { id: 'tudor_guard', name: 'S.A.F.E., Robot Security Guard', x: 6, y: 3,
-        look: { robotGuard: true }, icon: 'dot', talk: 'tudor_guard' },
-    ],
+    npcs: [],
   },
 
   // ----------------------------------------------------------------- HALLWAY
@@ -700,7 +743,7 @@ export const ZONES = {
       return 'w';
     },
     props: [
-      // The Better Mattress swaps the single bed for a 2×2 queen (kitchenette/stove pattern).
+      // Both mattresses run three tiles from headboard to footboard.
       { type: 'bed', x: 1, y: 1, visible: () => !homeHas('mattress'),
         interact: { label: 'Bed — Rest (restore Ethics)', action: 'rest' } },
       { type: 'bigbed', x: 1, y: 1, visible: () => homeHas('mattress'),
@@ -713,8 +756,6 @@ export const ZONES = {
       { type: 'coffeemachine', x: 8, y: 1, owned: () => homeHas('coffee'),
         interact: { label: 'Coffee Machine', action: 'flavor_coffee' } },
       { type: 'wardrobe', x: 1, y: 5, expanded: () => homeHas('wardrobe_rack'), interact: { label: 'Wardrobe', action: 'wardrobe' } },
-      { type: 'cabinet', x: 1, y: 4,
-        interact: { label: 'Furniture Catalog', action: 'shop_apartment' } },
       { type: 'wallclock', x: 6, y: 0, visible: () => homeHas('homedesk') },
       { type: 'wallwindow', x: 3, y: 0, visible: () => homeHas('cityview') },
       { type: 'sofa', x: 4, y: 5, facing: 'n', visible: () => homeHas('cityview'),

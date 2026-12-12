@@ -1,5 +1,11 @@
 // Both the local room and the online room schedule the same waiter. Each visit
 // owns two round trips from the kitchen, one for the menu and one for the plate.
+// The internal room ID stays stable for existing saves and firm connections.
+export const CAFE_MENU = [
+  {id:'bowl', name:'Martian harvest bowl', description:'Roasted sweet potato, quinoa, kale and tahini.'},
+  {id:'tacos', name:'Red mesa tacos', description:'Black beans, avocado and tomato salsa on corn tortillas.'},
+  {id:'tart', name:'Sunrise citrus tart', description:'Dome-grown oranges on an almond crust with coconut cream.'},
+];
 export const DINING_TABLES = [
   { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
   { id: 2, seat: { x: 9, y: 6 }, table: { x: 9, y: 5 }, service: { x: 8, y: 5 } },
@@ -21,7 +27,7 @@ function nextTrip(visits, now) {
   return Math.max(now, ...visits.map((v) => (v.delivery ?? v.greeting) + TRIP_MS));
 }
 
-export function diningAction(visits, pid, tableId, action, now) {
+export function diningAction(visits, pid, tableId, action, now, meal = CAFE_MENU[0].id) {
   const visit = visits.find((entry) => entry.pid === pid);
   if (action === 'leave') return null;
   if (action === 'sit') {
@@ -33,7 +39,10 @@ export function diningAction(visits, pid, tableId, action, now) {
   }
   if (!visit || visit.table !== tableId) throw new Error('Sit down at this booth first.');
   const stage = diningStage(visit, now);
-  if (action === 'order' && stage === 'menu') return { ...visit, delivery: nextTrip(visits, now) };
+  if (action === 'order' && stage === 'menu') {
+    if (!CAFE_MENU.some(item => item.id === meal)) throw new Error('Choose a dish from the cafe menu.');
+    return { ...visit, meal, delivery: nextTrip(visits, now) };
+  }
   if (action === 'eat' && stage === 'served') return { ...visit, finished: true };
   throw new Error('The waiter is still serving this table.');
 }

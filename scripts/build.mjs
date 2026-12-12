@@ -6,6 +6,7 @@ import process from 'node:process';
 
 const projectRoot = path.resolve(import.meta.dirname, '..');
 const entryId = 'js/main.js';
+const launchId = 'js/launch.js';
 const outputPath = path.join(projectRoot, 'js/lawscape.bundle.js');
 const checkOnly = process.argv.includes('--check');
 const modules = new Map();
@@ -89,12 +90,13 @@ function renderBundle() {
     return exports;
   }
 
-  require(${JSON.stringify(entryId)});
+  require(document.getElementById('campus-view') ? ${JSON.stringify(launchId)} : ${JSON.stringify(entryId)});
 }());
 `;
 }
 
 await collectModule(entryId);
+await collectModule(launchId);
 const bundle = renderBundle();
 
 if (checkOnly) {

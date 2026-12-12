@@ -1,4 +1,4 @@
-# LawScape 0.6.0 package verification
+# LawScape package verification
 
 Run from a checkout with Node.js 22 or later; no npm dependencies are required:
 
@@ -8,11 +8,11 @@ npm test
 npm run release:check
 ```
 
-The game tests cover avatar rendering and migration, seven zones and their
-interactions, 171 scenarios, mail and study time, six writing assignments, two
+The game tests cover avatar rendering and migration, 21 zones and their
+interactions, 196 graded questions, mail and study time, six writing assignments, two
 six-document synthetic matters, the capstone, persistence, rewards and resets.
 The static check verifies the `game.html` browser entry point and generated bundle.
-The public `index.html` is the landing page and links to the game.
+The public `index.html` shares the browser bundle for its live destination previews. Only `game.html` starts the game.
 
 The release check validates the public file allowlist, file sizes and SHA-256
 checksums, source/package equality, local documentation and game asset links,
@@ -22,23 +22,23 @@ commit. It excludes itself from the checksum list. For local builds the commit
 identifies the checkout's HEAD; uncommitted changes are reflected in file hashes.
 GitHub Actions builds from a committed checkout.
 
-The playable package includes all seven locations, the expanded attorney
+The playable package includes all 21 destinations, the expanded attorney
 creator, Shannon’s and courtroom characters, BarMail, the apprenticeship and
-document-review activities, the reference shelf, and the existing demo video.
-Avatars and scenery are drawn by the bundled JavaScript, so no external sprite
-downloads or model service are needed.
+document-review activities, the public Law Library and the pre-Mars demo video.
+The browser renders the game using local WebP textures in `assets/mars` and
+canvas geometry. Only opening linked sites or the live globe needs network
+access in solo play.
 
 The private `Ethics Agents/` authoring archive is unnecessary for a clean
 checkout: the build uses the committed rule snapshot when those sources are
 absent. This verifies software and package integrity, not the currentness of
-the educational legal content. Multiplayer, live AI grading and hearings remain
-planned; the current release saves progress in each player's browser.
+the educational legal content. Solo saves use browser storage. The invited online firm has separate server-owned accounts.
 
 New pack tests also cover filtering, saved selections, generated answer keys and stable legacy content.
 
 Before publication, also exercise the packaged build in a fresh browser:
-create an attorney, visit all seven zones, answer BarMail, open the journal
-and evidence files, interact with Shannon’s/courtroom controls, then reload and
+create an attorney, visit all 21 zones, answer BarMail, open the journal
+and evidence files, check the four library stations, Ask LQ-AI and the globe, try the tailor, depot, cafe, garden, exhibits, darts and court doors, then reload and
 continue. Repeat the main flow at a mobile viewport. After publication, compare
 the live manifest and asset hashes with the deployment artifact and repeat the
 browser smoke test. See [Deployment](DEPLOYMENT.md).

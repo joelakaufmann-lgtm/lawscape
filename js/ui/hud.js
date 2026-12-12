@@ -1,5 +1,5 @@
 // HUD: gold counter, Ethics health bar, streak pips, zone name, toasts,
-// OSRS-style yellow hover text, and the minimap (parchment floor plan).
+// OSRS-style yellow hover text, and the minimap (illuminated floor plan).
 
 import { state, maxEthics } from '../state.js';
 import { formatBillableTime } from '../data/work.js';
@@ -57,7 +57,7 @@ export function hoverLabel(text, x, y) {
 export function drawMinimap(zone, player, walkable, remotes = []) {
   const canvas = $('minimap');
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#f3e9d2';
+  ctx.fillStyle = '#0a121dee';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const pad = 8;
   const sx = (canvas.width - pad * 2) / zone.w;
@@ -69,29 +69,29 @@ export function drawMinimap(zone, player, walkable, remotes = []) {
   for (let y = 0; y < zone.h; y++) {
     for (let x = 0; x < zone.w; x++) {
       if (!walkable(x, y)) {
-        ctx.fillStyle = 'rgba(43,43,51,0.75)';
+        ctx.fillStyle = '#344655';
         ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
       }
     }
   }
-  ctx.fillStyle = '#b8912f';
+  ctx.fillStyle = '#ffaf63';
   for (const portal of zone.portals) {
     ctx.beginPath();
     ctx.arc(ox + (portal.x + 0.5) * s, oy + (portal.y + 0.5) * s, Math.max(2.5, s * 0.6), 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = '#3f5d4b';
+  ctx.fillStyle = '#8be5bc';
   for (const remote of remotes) {
     ctx.beginPath();
     ctx.arc(ox + (remote.actor.x + 0.5) * s, oy + (remote.actor.y + 0.5) * s, Math.max(2.5, s * 0.55), 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = '#6e2436';
+  ctx.fillStyle = '#fff';
   ctx.beginPath();
   ctx.arc(ox + (player.x + 0.5) * s, oy + (player.y + 0.5) * s, Math.max(3, s * 0.7), 0, Math.PI * 2);
   ctx.fill();
   // frame like a plan drawing
-  ctx.strokeStyle = '#2b2b33';
+  ctx.strokeStyle = '#8d9caa';
   ctx.lineWidth = 1;
   ctx.strokeRect(ox, oy, s * zone.w, s * zone.h);
 }
