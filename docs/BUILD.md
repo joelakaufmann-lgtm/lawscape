@@ -9,7 +9,7 @@ npm run release:check
 ```
 
 The game tests cover avatar rendering and migration, 21 zones and their
-interactions, 196 graded questions, mail and study time, six writing assignments, two
+interactions, 286 graded questions, mail and study time, six writing assignments, two
 six-document synthetic matters, the capstone, persistence, rewards and resets.
 The static check verifies the `game.html` browser entry point and generated bundle.
 The public `index.html` shares the browser bundle for its live destination previews. Only `game.html` starts the game.
@@ -29,12 +29,13 @@ The browser renders the game using local WebP textures in `assets/mars` and
 canvas geometry. Only opening linked sites or the live globe needs network
 access in solo play.
 
-The private `Ethics Agents/` authoring archive is unnecessary for a clean
-checkout: the build uses the committed rule snapshot when those sources are
-absent. This verifies software and package integrity, not the currentness of
-the educational legal content. Solo saves use browser storage. The invited online firm has separate server-owned accounts.
+Clean checkouts reuse Arizona entries from the committed rule library when
+the private `Ethics Agents/` archive is absent. Every other collection rebuilds
+from public authoring files. These checks cover software and package integrity.
+They cannot certify current law or substitute for review of the answer keys.
+Solo saves use browser storage. The invited online firm has separate server-owned accounts.
 
-New pack tests also cover filtering, saved selections, generated answer keys and stable legacy content.
+Pack tests cover the opening sequence, saved selections, grading across all levels, local rule links, server enforcement and stable legacy content.
 
 Before publication, also exercise the packaged build in a fresh browser:
 create an attorney, visit all 21 zones, answer BarMail, open the journal

@@ -45,7 +45,7 @@
     const { pendingAttempt, taskAttempts, capstoneReady } = require("js/apprenticeship.js");
     const { WRITING_TASKS, CAPSTONE, COSMETICS } = require("js/data/apprenticeship.js");
     const { PET_COST, PET_KINDS, DEFAULT_PET_NAME } = require("js/data/pets.js");
-    const { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, billableMessageOpen } = require("js/data/mail.js");
+    const { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, inMpreIntro, billableMessageOpen } = require("js/data/mail.js");
     const { missedScenarios, buildStudyList } = require("js/study-list.js");
     const { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard, readStackBoard, recordStackBoard } = require("js/lounge.js");
     const { appearanceLook, normalizeAppearance, randomAppearance, randomGender } = require("js/data/appearance.js");
@@ -67,7 +67,8 @@
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
-    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
+    const { caseRules } = require("js/data/collections.js");
+    const { PRACTICE_PACKS, practicePack } = require("js/data/practice-packs.js");
     const { CANADA_PACK } = require("js/data/canada.js");
     const { canadaProgress } = require("js/canada.js");
     const { renderCanadaEmail } = require("js/ui/canada.js");
@@ -729,7 +730,7 @@
     // ---------------------------------------------------------------------------
     function runAction(action, prop = null) {
       if (action === 'darts' && zone.id === 'sidebar') return openDarts(openPanel, () => Math.max(0,(state.slowUntil || 0) - now()));
-      if (['law_library','lq_hq'].includes(zone.id) && stationNames[zone.id][action] && action !== 'lq_globe') return openCampus(action, openPanel);
+      if (['law_library','lq_hq'].includes(zone.id) && stationNames[zone.id][action] && action !== 'lq_globe') return openCampus(action, openPanel, state.practicePack);
       switch (action) {
         case 'email': openEmail(); break;
         case 'doc_review': desk.open('files'); break;
@@ -940,48 +941,55 @@
     }
 
     function talkToLinda(def) {
-      if (state.moneybagsStolen) {
-        showDialogue({
-          name: def.name,
-          text: 'Linda lowers her voice. “Mr. Moneybags called about his gold coins. '
-            + 'Jim told me not to worry about it, which made me worry about it.”',
-        });
-        return;
-      }
-      const aside = lindaAside();
-      if (!hasUpgrade('paralegal')) {
-        showDialogue({
-          name: def.name,
-          text: `Linda says, “${aside}” She barely looks up. `
-            + '“My advice? Hire Riley Readsalot. Then come back if you still need an ethics tip.”',
-        });
-        return;
-      }
-      if (state.gold < LINDA_TIP_COST) {
-        showDialogue({
-          name: def.name,
-          text: `Linda says, “${aside}” She keeps typing. “I am extremely busy. `
-            + `Come back with ${LINDA_TIP_COST} gold if you want an ethics tip.”`,
-        });
-        return;
-      }
-      showDialogue({
-        name: def.name,
-        text: `Linda says, “${aside}” She glances at the clock. “I do not have time to chat. `
-          + `${LINDA_TIP_COST} gold buys one concise ethics tip.”`,
-        choices: [
-          {
-            label: `Pay ${LINDA_TIP_COST} gold for a tip`,
-            fn: () => {
-              act({ type: 'buy_tip' }).then(({ result }) => {
-                const tip = tipPool(state)[result.tipIndex];
-                showDialogue({ name: result.source === 'canada' ? 'Linda — Canada rule briefing · review pending' : 'Linda Firestone — US-source Ethics Tip', text: tip });
-              }).catch(() => {});
-            },
-          },
-          { label: 'Let her work' },
-        ],
+      const canBuy = !state.moneybagsStolen && hasUpgrade('paralegal') && state.gold >= LINDA_TIP_COST;
+      const aside = state.moneybagsStolen ? 'Mr. Moneybags called about his gold coins. Jim told me not to worry, which made me worry about it.'
+        : !hasUpgrade('paralegal') ? 'Hire Riley Readsalot before you ask me for an ethics tip.'
+        : !canBuy ? `Come back with ${LINDA_TIP_COST} gold for an ethics tip.` : lindaAside();
+      const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
+      const choices = [{ label: 'Change case assignments', fn: () => openAssignments(def) }];
+      if (canBuy) choices.push({
+        label: `Pay ${LINDA_TIP_COST} gold for a tip`,
+        fn: () => act({ type: 'buy_tip' }).then(({ result }) => {
+          const tip = tipPool(state)[result.tipIndex];
+          showDialogue({ name: result.source === 'canada' ? 'Linda — Canada rule briefing · review pending' : 'Linda Firestone — US-source Ethics Tip', text: tip });
+        }).catch(() => {}),
       });
+      choices.push({ label: 'Let her work' });
+      showDialogue({ name: def.name, text: `“I have you down for ${assignment}. Want cases from just one jurisdiction? I can change your assignments for free. ${aside}”`, choices });
+    }
+
+    function openAssignments(def) {
+      const body = openPanel('Case assignments');
+      $('panel-inner').classList.add('campus-panel');
+      const current = inMpreIntro(state) ? 'Mixed MPRE → Mixed practice' : practicePack(state.practicePack).label;
+      const sections = [
+        ['Practice', PRACTICE_PACKS.filter(p => !p.state && !['canada','sqe'].includes(p.id))],
+        ['U.S. states', PRACTICE_PACKS.filter(p => p.state)],
+        ['Other jurisdictions', PRACTICE_PACKS.filter(p => ['canada','sqe'].includes(p.id))],
+      ];
+      body.innerHTML = `<div class="study-ui" data-mode="assignments">
+        <p class="micro">Linda Firestone · Partner</p>
+        <h3>Currently assigned to ${escapeHtml(current)}</h3>
+        <p>Choose one pack for all your BarMail ethics cases. Choose Mixed practice to rotate between packs. Your answers, gold and writing assignments stay on file.</p>
+        ${sections.map(([label, packs]) => `<h3>${label}</h3><div class="assignment-grid">${packs.map(p =>
+          `<button data-assign="${p.id}" aria-pressed="${!inMpreIntro(state) && p.id === state.practicePack}"><strong>${escapeHtml(p.label)}</strong>
+            <span>${p.count} questions${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
+        <p class="note">Canada covers Ontario, BC and Saskatchewan. LawScape originals mix Arizona and Nevada labels.</p></div>`;
+      const buttons = [...body.querySelectorAll('[data-assign]')];
+      for (const button of buttons) button.onclick = async () => {
+        buttons.forEach(b => b.disabled = true);
+        try {
+          const { result } = await act({ type: 'set_practice_pack', id: button.dataset.assign });
+          lastMailFolder = 'practice';
+          if (!body.contains(button) || $('panel').classList.contains('hidden')) return;
+          $('panel-close').click();
+          const pack = practicePack(result.id);
+          const message = pack.id === 'mixed' ? 'I’ll rotate your cases across the packs again.' : `I’ll assign you only ${pack.label} cases.`;
+          showDialogue({ name: def.name, text: `“${message} Check your BarMail ethics inbox when you get back to your desk.”` });
+        } catch { buttons.forEach(b => b.disabled = false); } // act already showed the error.
+      };
+      body.scrollTop = 0;
+      buttons[0].focus({ preventScroll: true });
     }
 
     // ---------------------------------------------------------------------------
@@ -1035,13 +1043,15 @@
       recordStudy(dt * 1000);
     }
 
-    function currentDifficulty() {
-      if (state.casesDone < 5) return 1;
-      if (state.casesDone < 12) return 2;
-      return 3;
+    const introOption = new Option('Mixed MPRE', 'intro');
+    introOption.disabled = true;
+    $('email-pack').add(introOption);
+    for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label, pack.id));
+    function syncMailPack() {
+      const intro = inMpreIntro(state);
+      introOption.hidden = !intro;
+      $('email-pack').value = intro ? introOption.value : practicePack(state.practicePack).id;
     }
-
-    const VALID_PACKS = new Set(PRACTICE_PACKS.map(pack => pack.id));
 
     let mailMode = 'inbox', mailFolder = 'all', writingTaskId = null, questionAnswered = false;
     // The folder last shown in the inbox list, so reopening BarMail (B key, toolbar)
@@ -1066,7 +1076,7 @@
       mailMode = taskId ? 'writing' : 'inbox';
       writingTaskId = taskId;
       currentScenario = null;
-      $('email-pack').value = VALID_PACKS.has(state.practicePack) ? state.practicePack : 'mixed';
+      syncMailPack();
       for (const id of ['email-difficulty','email-source','email-hint','email-rule','email-body','email-writing-body']) $(id).classList.add('hidden');
       $('email-inbox').classList.toggle('hidden', !!taskId);
       if (taskId) {
@@ -1086,11 +1096,15 @@
 
     function renderInbox() {
       const pool = practiceInbox(state,ALL_MAIL_SCENARIOS);
+      const activePack = practicePack(state.practicePack);
       const isCanada = state.practicePack === 'canada';
       const writingTasks = isCanada ? CANADA_PACK.emails.map(task => ({...task, partner: task.fromName, skill: task.jurisdiction})) : [...WRITING_TASKS,CAPSTONE];
       const showPractice = mailFolder !== 'writing', showWriting = mailFolder !== 'practice';
       const e = escapeHtml;
       $('email-inbox').innerHTML = `<header class="mail-inbox-heading"><div><span class="mail-eyebrow">HARDSELL &amp; FIRESTONE · INTERNAL MAIL</span><h2>${showPractice && showWriting ? 'Your inbox' : showWriting ? 'Writing assignments' : 'Ethics practice inbox'}</h2><p>Open a subject line to read and reply. All senders and correspondence are synthetic.</p></div><span class="mail-device">${hasUpgrade('work_phone') ? 'Work phone connected' : 'Office terminal'}</span></header>`
+        + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda sent three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
+        + (showPractice && activePack.id === 'mixed' ? '<p class="mail-notice">Prefer one jurisdiction? Use Travel → Linda’s Office and ask Linda Firestone to change your case assignments.</p>' : '')
+        + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} Independent practitioner review pending.</p>` : '')
         + (pendingAttempt(state) ? '<p class="mail-notice">A partner reply is pending. You can read your mail; another graded submission waits for that reply.</p>' : '')
         + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like every pack; practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
         + (state.practicePack === 'juris' ? '<p class="mail-notice">LawScape original dilemmas use mixed Arizona/Nevada rule labels for a fictional firm. They are not jurisdiction-specific practice; some cited rules (for example ER 3.10) exist in one state and not the other.</p>' : '')
@@ -1105,6 +1119,7 @@
       $('email-inbox').querySelectorAll('[data-chambers]').forEach((row) => row.onclick = () => openChambersMail(row.dataset.chambers));
       $('email-inbox').querySelectorAll('[data-writing]').forEach((row) => row.onclick = () => openEmail('writing',row.dataset.writing));
       $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
+      if ($('skip-intro')) $('skip-intro').onclick = () => changeMailPack('mixed');
       if ($('mail-new-round')) $('mail-new-round').onclick = () => {
         act({ type: 'reset_seen' }).then(() => renderInbox()).catch(() => {});
       };
@@ -1128,12 +1143,12 @@
       const jurisdiction = s.jurisdiction ? `${s.jurisdiction} · unofficial ethics practice` : s.sourceType === 'sqe-style' ? 'England & Wales · SQE-style study' : s.sourceType === 'mpre-style' ? 'US MPRE-style · model-rule study' : 'LawScape original · mixed Arizona/Nevada sources';
       $('email-from').textContent = `From: ${s.from} — ${s.role} · ${jurisdiction}`;
       $('email-text').textContent = s.body;
-      $('email-pack').value = VALID_PACKS.has(state.practicePack) ? state.practicePack : 'mixed';
+      syncMailPack();
       const advancedLabel = s.sourceType === 'sqe-style'
         ? 'SQE+'
         : s.sourceType === 'mpre-style' ? 'MPRE+' : 'EXPERT';
       const levelNames = { 1: 'FOUNDATION', 2: 'PRACTICE', 3: advancedLabel };
-      $('email-difficulty').textContent = `LEVEL ${s.difficulty} · ${levelNames[s.difficulty]}`;
+      $('email-difficulty').textContent = inMpreIntro(state) ? 'MIXED MPRE' : `LEVEL ${s.difficulty} · ${levelNames[s.difficulty]}`;
 
       const sourceEl = $('email-source');
       if (s.sourceUrl) {
@@ -1158,11 +1173,17 @@
         ? `You need ${RILEY_HINT_COST} gold for Riley to research this rule.`
         : 'Pay Riley to research the relevant rule before you answer.';
       hintEl.classList.toggle('hidden', !canAskRiley);
+      if (s.shelfId) sourceEl.textContent = s.jurisdiction + ' · review pending';
       if (s.sourceType === 'canada-style') sourceEl.textContent = `${s.jurisdiction} · CANADA · practitioner review pending`;
 
       const wrap = $('email-choices');
       wrap.innerHTML = '';
-      const shuffled = [...s.choices].sort(() => Math.random() - 0.5);
+      // Shuffle the display only. The grader expects the original choice index.
+      const shuffled = [...s.choices];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
       for (const choice of shuffled) {
         const btn = document.createElement('button');
         btn.className = 'email-choice';
@@ -1236,7 +1257,18 @@
           + `<span class="muted">wrong-answer streak x${result.wrongStreak}${rileyNote}</span>`
           + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
       }
+      if (!result.correct && s.shelfId) {
+        explainEl.append(document.createElement('br'), s.rule + '. ' + s.explanation);
+      }
       if (s.sourceUrl) appendScenarioSource(explainEl, s);
+      for (const { shelf, rule } of caseRules(s)) {
+        const card = document.createElement('details');
+        card.className = 'mail-authority';
+        const heading = document.createElement('summary');
+        heading.textContent = `Read ${shelf.citation} ${rule.number} · ${rule.title}`;
+        card.append(heading, shelf.snapshot, document.createElement('br'), rule.text);
+        explainEl.append(card);
+      }
       updateHUD();
 
       $('email-replies').classList.add('hidden');
@@ -1287,10 +1319,12 @@
       if (inGame) save();
     }
     $('email-close').addEventListener('click', closeEmail);
-    $('email-pack').addEventListener('change', (event) => {
-      act({ type: 'set_practice_pack', id: event.target.value })
-        .then(() => openEmail(state.practicePack === 'canada' ? 'all' : 'practice')).catch(() => {});
-    });
+    function changeMailPack(id) {
+      act({ type: 'set_practice_pack', id })
+        .then(() => openEmail(state.practicePack === 'canada' ? 'all' : 'practice'))
+        .catch(syncMailPack);
+    }
+    $('email-pack').addEventListener('change', event => changeMailPack(event.target.value));
     $('email-inbox-open').addEventListener('click', () => openEmail('all'));
     $('email-back').addEventListener('click', () => openEmail(mailFolder));
 
@@ -1679,123 +1713,7 @@
         return;
       }
 
-      const body = openPanel('Ethics Treatise Rule Library');
-      const tabs = $('panel-tabs');
-
-      function selectSet(set) {
-        for (const button of tabs.querySelectorAll('button')) {
-          button.classList.toggle('active', button.dataset.set === set.id);
-        }
-        body.innerHTML = '';
-
-        const tools = document.createElement('div');
-        tools.className = 'rule-tools';
-        const search = document.createElement('input');
-        search.type = 'search';
-        search.placeholder = `Search ${set.citation} rules`;
-        search.setAttribute('aria-label', `Search ${set.title}`);
-        const official = document.createElement('a');
-        official.href = set.officialUrl;
-        official.target = '_blank';
-        official.rel = 'noopener';
-        official.textContent = 'Current official source ↗';
-        tools.append(search, official);
-        body.appendChild(tools);
-
-        const note = document.createElement('div');
-        note.className = 'rule-library-note';
-        note.textContent = `${set.snapshot}. ${set.note}`;
-        body.appendChild(note);
-
-        if (set.resources?.length) {
-          const heading = document.createElement('h3');
-          heading.className = 'rule-resource-heading';
-          heading.textContent = `${set.tabLabel || set.title} reference files`;
-          body.appendChild(heading);
-
-          const resources = document.createElement('div');
-          resources.className = 'rule-resources';
-          for (const resource of set.resources) {
-            const link = document.createElement('a');
-            link.className = 'rule-resource-link';
-            link.href = resource.href;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            const title = document.createElement('strong');
-            title.textContent = resource.title;
-            const description = document.createElement('span');
-            description.textContent = resource.description;
-            link.append(title, description);
-            resources.appendChild(link);
-          }
-          body.appendChild(resources);
-        }
-
-        const results = document.createElement('div');
-        body.appendChild(results);
-
-        function renderRules() {
-          const query = search.value.trim().toLowerCase();
-          const matching = set.rules.filter((rule) => {
-            if (!query) return true;
-            return `${rule.number} ${rule.title} ${rule.text}`.toLowerCase().includes(query);
-          });
-          results.innerHTML = '';
-
-          if (!matching.length) {
-            const empty = document.createElement('div');
-            empty.className = 'rule-empty';
-            empty.textContent = 'No rules match that search.';
-            results.appendChild(empty);
-            return;
-          }
-
-          for (const rule of matching) {
-            const card = document.createElement('details');
-            card.className = 'rule-card';
-            const summary = document.createElement('summary');
-            summary.textContent = `${set.citation} ${rule.number} — ${rule.title}`;
-            card.appendChild(summary);
-
-            if (rule.text) {
-              const text = document.createElement('div');
-              text.className = 'rule-text';
-              text.textContent = rule.text;
-              card.appendChild(text);
-            } else {
-              const indexOnly = document.createElement('div');
-              indexOnly.className = 'rule-index-only';
-              indexOnly.textContent = rule.title === '[Reserved]'
-                ? 'This rule is reserved.'
-                : 'This local authoring file contains the rule index but not this rule’s full text. ';
-              card.appendChild(indexOnly);
-            }
-
-            const link = document.createElement('a');
-            link.className = 'rule-source-link';
-            link.href = rule.url || set.officialUrl;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            link.textContent = 'Open current official rule ↗';
-            (card.lastElementChild || card).appendChild(link);
-            results.appendChild(card);
-          }
-        }
-
-        search.addEventListener('input', renderRules);
-        renderRules();
-        search.focus();
-      }
-
-      for (const set of RULE_LIBRARY) {
-        const button = document.createElement('button');
-        button.dataset.set = set.id;
-        button.textContent = set.tabLabel
-          || (set.id === 'nevada' ? 'Nevada NRPC' : set.id === 'arizona' ? 'Arizona ER' : set.title);
-        button.onclick = () => selectSet(set);
-        tabs.appendChild(button);
-      }
-      selectSet(RULE_LIBRARY[0]);
+      openCampus('rules', openPanel, state.practicePack);
     }
 
     function startDocumentReview() {
@@ -2460,12 +2378,12 @@
       const body = openPanel('How to play');
       body.innerHTML = `
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>Use <b>Journal → Firm jurisdictions</b> or BarMail’s practice selector: LawScape original dilemmas, California, New York, US MPRE-style, England &amp; Wales SQE-style, or Canada. New attorneys start in Mixed practice, which draws from all six. The inbox shows your current difficulty tier.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between packs. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or compare a misdirected memo in two jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Robo Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
     }
 
@@ -2711,9 +2629,9 @@
       const total = PRACTICE_PACKS.find((pack) => !pack.sourceType)?.count || 0;
       $('title-count').textContent = total >= 200 ? `${total} questions and growing` : 'Nearly 200 questions and growing';
       const names = { juris: 'LawScape originals', sqe: 'England & Wales' };
-      const order = ['ca', 'ny', 'canada', 'mpre', 'sqe', 'juris'];
-      $('title-jurisdictions').innerHTML = order.map((id) => packs.find((pack) => pack.id === id)).filter(Boolean)
-        .map((pack) => `<li title="${pack.count} questions">${escapeHtml(names[pack.id] || pack.label)}</li>`).join('');
+      const states = packs.filter(p => p.state);
+      $('title-jurisdictions').innerHTML = `<li title="${states.map(p => p.label).join(', ')}">${states.length} U.S. states</li>`
+        + packs.filter(p => !p.state).map(pack => `<li title="${pack.count} questions">${escapeHtml(names[pack.id] || pack.label)}</li>`).join('');
     }
     renderTitleFacts();
 
@@ -2858,9 +2776,13 @@
       if (!state.apprenticeship.introduced) {
         showDialogue({
           name: 'Liz Loza, Secretary',
-          text: `Welcome to Hardsell & Firestone, ${state.name}. Two files are on your desk. `
-            + 'Linda wants a useful reply. Jim wants it yesterday. Open your journal to inspect the record and begin your first firm day.',
-          choices: [{ label: 'Open my apprenticeship journal', fn: () => desk.open() }, { label: 'Let me look around first.' }],
+          text: `Welcome to Hardsell & Firestone, ${state.name}. `
+            + (inMpreIntro(state) ? 'Linda sent three Mixed MPRE cases to BarMail. After those, you’ll get mixed assignments. Visit her office to request one jurisdiction. ' : '')
+            + (online ? 'Claim a desk on the Associates’ Floor to open your mail.' : 'Your writing files are in the journal.'),
+          choices: [
+            ...(inMpreIntro(state) && mailWork() ? [{ label: 'Start Mixed MPRE', fn: () => openEmail('practice') }] : []),
+            { label: 'Open my apprenticeship journal', fn: () => desk.open() }, { label: 'Let me look around first.' },
+          ],
         });
       }
     }
@@ -3278,7 +3200,7 @@
       get zone() { return zone; },
       targetAt, isWalkable, renderer, enterZone, runAction,
       get npcs() { return npcs; },
-      currentDifficulty,
+      currentDifficulty: () => practiceInbox(state, ALL_MAIL_SCENARIOS).difficulty,
       billableStudyActive,
       formatBillableTime,
       openMoneybagsSafe,
@@ -3311,6 +3233,7 @@
     // damage it, two correct answers in a row heal it, and at 0 you are disbarred
     // and the save is wiped.
 
+    const { practicePack } = require("js/data/practice-packs.js");
     const { freshApprenticeship } = require("js/apprenticeship.js");
     const { normalizeAppearance } = require("js/data/appearance.js");
     const { freshCanadaProgress, normalizeCanadaProgress } = require("js/canada.js");
@@ -3379,6 +3302,7 @@
         moneybagsPurchases: 0,     // upgrade purchases made after taking the gold
         seen: [],              // scenario ids already served this cycle
         practicePack: 'mixed', // Keep an existing attorney’s explicit selection on resume.
+        mpreIntro: true,       // Only a fresh attorney gets Linda’s opening mail.
         packCorrect: {},       // correct answers per practice pack id, e.g. { sqe: 5 } (wardrobe unlocks)
         arcadeCredits: 0,      // arcade rounds already paid for (both cabinets)
         arcadeRound: null,     // null | { game, seed, at }: a credit spent on a round not yet reported
@@ -3529,7 +3453,8 @@
       next.pet = next.pet && typeof next.pet === 'object' && petKind(next.pet.kind)
         ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
         : null;
-      if (next.practicePack === 'canada-test') next.practicePack = 'canada';
+      next.practicePack = practicePack(next.practicePack === 'canada-test' ? 'canada' : next.practicePack).id;
+      next.mpreIntro = data.mpreIntro === true && next.practicePack === 'mixed';
       if (typeof next.hintScenarioId !== 'string') next.hintScenarioId = null;
       if (!Array.isArray(next.seen)) next.seen = [];
       next.missed = Array.isArray(next.missed)
@@ -3580,471 +3505,3322 @@
     }
     Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, visitingHome, homeHas, homePet, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
   },
-  "js/apprenticeship.js": (exports, require) => {
-    const { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } = require("js/data/apprenticeship.js");
-    const { findUpgrade } = require("js/data/upgrades.js");
-    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
-
-    const PARTNER_DELAY_MS = 5_000;
-    function freshApprenticeship() {
-      return { version: 1, office: 'juris', introduced: false, drafts: {}, attempts: [], reviews: {}, reviewDrafts: {}, requests: [], cosmetics: [], equipped: [] };
-    }
-
-    function taskById(id) { return [...WRITING_TASKS, CAPSTONE].find((task) => task.id === id); }
-    // The partner's authored reply, chosen by how many of the three checklist
-    // picks were right, so a 3/3 answer is not greeted with the rebuke written for 0/3.
-    function partnerReply(task, correct = 0) {
-      const replies = task.replies || {};
-      return replies[correct] || replies[Math.max(...Object.keys(replies).map(Number).filter((n) => n <= correct), 0)] || task.reply || '';
-    }
-    function activeRun(player) { return player.ethics > 0 && player.runStatus !== 'ended'; }
-    function pendingAttempt(player) { return player.apprenticeship.attempts.find((a) => a.status === 'pending' && a.runId === player.runId); }
-    function taskAttempts(player, id) { return player.apprenticeship.attempts.filter((a) => a.taskId === id && a.runId === player.runId); }
-    function returnedTasks(player) { return WRITING_TASKS.filter((task) => taskAttempts(player, task.id).some((a) => a.status === 'returned')); }
-    function capstoneReady(player) {
-      return returnedTasks(player).length === WRITING_TASKS.length && DOCUMENT_PACKS.every((pack) => player.apprenticeship.reviews[pack.id]);
-    }
-
-    function saveDraft(player, taskId, draft) {
-      if (!activeRun(player) || !taskById(taskId)) return false;
-      player.apprenticeship.drafts[taskId] = {
-        text: String(draft.text || '').slice(0, 6000),
-        issue: draft.issue, action: draft.action, evidence: String(draft.evidence || '').slice(0, 12),
-      };
-      return true;
-    }
-
-    function commitWriting(player, taskId, now) {
-      const task = taskById(taskId), draft = player.apprenticeship.drafts[taskId];
-      if (!activeRun(player)) throw new Error('This character run has ended.');
-      if (!task || !draft) throw new Error('Write a draft first.');
-      if (pendingAttempt(player)) throw new Error('Wait for the pending partner reply before committing another task.');
-      if (taskId === 'capstone' && !capstoneReady(player)) throw new Error('Finish both document files and receive all six partner replies first.');
-      if (!draft.text.trim() || !Number.isInteger(draft.issue) || !task.issues[draft.issue]
-          || !Number.isInteger(draft.action) || !task.actions[draft.action] || !task.sources.includes(draft.evidence)) {
-        throw new Error('Add your reply, issue, next step and supporting passage before committing.');
-      }
-      const previous = taskAttempts(player, taskId);
-      if (previous.length >= 2 || previous.some((a) => a.result?.correct === 3)) throw new Error('This assignment is complete. You can reread its correspondence.');
-      if (previous.length && previous[0].submission.text === draft.text.trim()) throw new Error('Revise your written reply before sending a new attempt.');
-      const attempt = {
-        id: `${player.runId}:${taskId}:${previous.length + 1}`, runId: player.runId, taskId,
-        version: CURRICULUM_VERSION, jurisdiction: TRAINING_JURISDICTION, rubric: 'structured-choices-1',
-        status: 'pending', committedAt: now, replyAt: now + PARTNER_DELAY_MS,
-        revisionOf: previous[0]?.id || null,
-        submission: { text: draft.text.trim(), issue: draft.issue, action: draft.action, evidence: draft.evidence },
-        rewardApplied: false,
-      };
-      player.apprenticeship.attempts.push(attempt);
-      delete player.apprenticeship.drafts[taskId];
-      return attempt;
-    }
-
-    // Authored checklist assessment only. Free text is preserved for self-comparison,
-    // never keyword graded. Rewards are local study gold, not an online credential.
-    function settleReplies(player, now) {
-      if (!activeRun(player)) return [];
-      const delivered = [];
-      for (const attempt of player.apprenticeship.attempts) {
-        if (attempt.status !== 'pending' || attempt.runId !== player.runId || attempt.replyAt > now || attempt.rewardApplied) continue;
-        const task = taskById(attempt.taskId);
-        if (!task || attempt.version !== CURRICULUM_VERSION) continue;
-        const checks = [attempt.submission.issue === task.issue, attempt.submission.action === task.action, attempt.submission.evidence === task.evidence];
-        const correct = checks.filter(Boolean).length;
-        const base = task.id === 'capstone' ? 175 : 40;
-        const original = player.apprenticeship.attempts.find((a) => a.id === attempt.revisionOf);
-        const gold = original
-          ? Math.round(base * 0.2 * Math.max(0, correct - (original.result?.correct || 0)) / 3)
-          : Math.round(base * (0.25 + 0.75 * correct / 3));
-        attempt.result = { correct, checks, gold, proseAssessed: false };
-        attempt.status = 'returned';
-        attempt.rewardApplied = true;
-        attempt.returnedAt = now;
-        player.gold += gold;
-        delivered.push(attempt);
-      }
-      return delivered;
-    }
-
-    function submitReview(player, packId, selected, notes, now) {
-      if (!activeRun(player)) throw new Error('This character run has ended.');
-      if (pendingAttempt(player)) throw new Error('Wait for your partner’s reply before committing another reward.');
-      const pack = DOCUMENT_PACKS.find((item) => item.id === packId);
-      if (!pack) throw new Error('Unknown document file.');
-      if (player.apprenticeship.reviews[packId]) throw new Error('This file already has a review receipt.');
-      const anchors = [...new Set(selected)].filter((anchor) => evidenceAt(anchor)?.pack.id === packId);
-      if (!anchors.length || !String(notes).trim()) throw new Error('Flag at least one passage and explain your findings.');
-      const expected = pack.findings.map((finding) => finding.anchor);
-      const hits = anchors.filter((anchor) => expected.includes(anchor));
-      const falsePositives = anchors.filter((anchor) => !expected.includes(anchor));
-      const gold = Math.round(15 + 60 * Math.max(0, hits.length - falsePositives.length) / expected.length);
-      const receipt = { runId: player.runId, version: CURRICULUM_VERSION, selected: anchors, notes: String(notes).slice(0, 6000), hits, falsePositives, gold, at: now };
-      player.apprenticeship.reviews[packId] = receipt;
-      delete player.apprenticeship.reviewDrafts[packId];
-      player.gold += gold;
-      return receipt;
-    }
-
-    // Why a wardrobe item cannot be bought yet, or null when it is available.
-    function cosmeticLock(player, item) {
-      if (item.requires && !player.upgrades.includes(item.requires)) {
-        const upgrade = findUpgrade(item.requires);
-        return `Needs the ${upgrade?.name || item.requires} (Shipping Depot, ${upgrade?.cost || '?'} gold).`;
-      }
-      if (item.unlock) {
-        const have = player.packCorrect?.[item.unlock.pack] || 0;
-        if (have < item.unlock.correct) {
-          const pack = PRACTICE_PACKS.find((entry) => entry.id === item.unlock.pack);
-          return `Answer ${item.unlock.correct} ${pack?.label || item.unlock.pack} questions correctly (${have}/${item.unlock.correct}).`;
-        }
-      }
-      return null;
-    }
-
-    // Earned items join the wardrobe (owned, not worn) as soon as their
-    // threshold is met. Returns the ids granted by this call.
-    function grantUnlocks(player) {
-      const granted = [];
-      for (const item of COSMETICS) {
-        if (!item.unlock || player.apprenticeship.cosmetics.includes(item.id) || cosmeticLock(player, item)) continue;
-        player.apprenticeship.cosmetics.push(item.id);
-        granted.push(item.id);
-      }
-      return granted;
-    }
-
-    // Wear or put away an owned item. Items that share a `slot` (formal wear)
-    // are mutually exclusive.
-    function equipCosmetic(player, id, worn) {
-      const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
-      if (!item || !player.apprenticeship.cosmetics.includes(id)) throw new Error('You do not own that item.');
-      const others = new Set(item.slot ? COSMETICS.filter((entry) => entry.slot === item.slot).map((entry) => entry.id) : [id]);
-      const kept = player.apprenticeship.equipped.filter((worn) => worn !== id && !(worn && others.has(worn)));
-      player.apprenticeship.equipped = worn ? [...kept, id] : kept;
-      return { id, worn: !!worn };
-    }
-
-    function buyCosmetic(player, id) {
-      if (!activeRun(player) || pendingAttempt(player)) throw new Error('Finish the pending partner reply before making a purchase.');
-      const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
-      if (!item) throw new Error('Unknown wardrobe item.');
-      if (player.apprenticeship.cosmetics.includes(id)) throw new Error('You already own this item.');
-      const lock = cosmeticLock(player, item);
-      if (lock) throw new Error(lock);
-      if (player.gold < item.price) throw new Error(`You need ${item.price} gold.`);
-      player.gold -= item.price;
-      player.apprenticeship.cosmetics.push(id);
-      equipCosmetic(player, id, true);
-      return item;
-    }
-
-    function requestJurisdiction(player, label, topic, help) {
-      const clean = String(label).trim().replace(/\s+/g, ' ').slice(0, 80);
-      const cleanTopic = String(topic).trim().slice(0, 500);
-      if (!clean || !cleanTopic) throw new Error('Name the legal jurisdiction and the work you would like to practice.');
-      const key = clean.toLocaleLowerCase('en-US');
-      const aliases = { nevada: 'us-nv', 'us-nv': 'us-nv', california: 'us-ca', arizona: 'us-az', 'england and wales': 'gb-ew', 'england & wales': 'gb-ew' };
-      const id = aliases[key] || key;
-      const existing = player.apprenticeship.requests.find((request) => request.id === id);
-      if (existing) return existing;
-      const request = { id, label: clean, topic: cleanTopic, help: String(help || '').trim().slice(0, 500), status: 'Saved locally · not submitted' };
-      player.apprenticeship.requests.push(request);
-      return request;
-    }
-
-    function requestIssueUrl(request) {
-      const body = `Jurisdiction: ${request.label}\n\nPractice interests: ${request.topic}\n\nReviewer offer / public sources: ${request.help || 'None supplied.'}\n\nProduct suggestion only. No real matter information. Saved locally in LawScape; submit this issue to send it to the maintainers.`;
-      return `https://github.com/joelakaufmann-lgtm/lawscape/issues/new?title=${encodeURIComponent(`[Jurisdiction request] ${request.label}`)}&body=${encodeURIComponent(body)}`;
-    }
-    Object.assign(exports, { PARTNER_DELAY_MS, freshApprenticeship, taskById, partnerReply, activeRun, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, saveDraft, commitWriting, settleReplies, submitReview, cosmeticLock, grantUnlocks, equipCosmetic, buyCosmetic, requestJurisdiction, requestIssueUrl });
-  },
-  "js/data/apprenticeship.js": (exports, require) => {
-    // Original, fictional training records. These are not statements of real law.
-    // Transparent authored rubrics are intentional for this offline study build.
-    const CURRICULUM_VERSION = 'firm-1.0';
-    const TRAINING_JURISDICTION = 'State of Juris · fictional firm policy';
-    const FIRM_PACKS = [
-      { id: 'juris', label: 'State of Juris', status: 'Local practice', note: 'Two synthetic matters. Practice evidence handling and communication under supplied fictional office policies.' },
-      { id: 'us-nv', label: 'Nevada', status: 'Needs source review', note: 'Existing reference material; a reviewed firm curriculum is not yet available.' },
-      { id: 'gb-ew', label: 'England & Wales', status: 'Needs source review', note: 'SQE-style questions are available in BarMail. A reviewed firm curriculum is not yet available.' },
-      { id: 'us-ca', label: 'California', status: 'Not yet available', note: '20 California questions are available in BarMail; a full firm curriculum is still planned.' },
-      { id: 'us-az', label: 'Arizona', status: 'Not yet available', note: 'Source coverage and authored tasks still need review.' },
-    ];
-
-    const DOCUMENT_PACKS = [
-      {
-        id: 'lantern', title: 'The Lantern File', subtitle: 'A missing approval. A very confident summary.',
-        client: 'Lantern Studio', date: '14 September 2026',
-        brief: 'Jim wants a launch update before lunch. Find three passages that require follow-up: uncertain release authority, a timing conflict, and an unsupported AI assertion. Do not flag routine background just because it sounds official.',
-        documents: [
-          { id: 'L1', title: '01 · Matter instruction', date: '10 September', paragraphs: [
-            'Lantern Studio retained the fictional Hardsell & Firestone team to organize the record for a proposed exhibition launch. No proceeding has been filed.',
-            'The project is called the Lantern Launch. The studio uses a blue lantern on its letterhead.',
-          ] },
-          { id: 'L2', title: '02 · Release email', date: '11 September', paragraphs: [
-            'From Mara Vale, studio coordinator: Please send the prototype drawings to Sol at Kite Fabrication. Our director is traveling. I do not know whether Sol has approval to receive this version.',
-            'Mara asks for a reply by noon on 14 September. Her email signature lists the studio reception number.',
-          ] },
-          { id: 'L3', title: '03 · Signed schedule', date: '9 September', paragraphs: [
-            'The signed project schedule records delivery on 20 September. Any change must be confirmed in writing by both project leads under this fictional project arrangement.',
-            'The schedule names Mara Vale and Sol Reed as project contacts. A contact listing does not itself authorize release of every document.',
-          ] },
-          { id: 'L4', title: '04 · Call note', date: '12 September', paragraphs: [
-            'Mara reported: Sol thinks the delivery date moved to 18 September. I have not found a written confirmation from both project leads.',
-            'The call lasted eight minutes. The note was entered by Liz Loza that afternoon.',
-          ] },
-          { id: 'L5', title: '05 · AI draft — unchecked', date: '14 September', paragraphs: [
-            'The AI draft states: The director approved release to Kite, the parties agreed to 18 September, and the exhibition is guaranteed to open on time. It supplies no supporting record citations.',
-            'This is a deliberately flawed, prewritten training draft. No live AI service generated it during play.',
-          ] },
-          { id: 'L6', title: '06 · Fictional office policy', date: 'Current for this exercise', paragraphs: [
-            'Before releasing a prototype, verify the recipient, version and recorded approval with the supervising partner. If approval is unclear, hold the release and identify the missing confirmation.',
-            'For this file, distinguish signed dates, reports and unresolved changes. Every factual assertion in the partner update must cite a record passage; a draft summary is not independent evidence.',
-          ] },
-        ],
-        findings: [
-          { anchor: 'L2.1', label: 'Uncertain release approval', why: 'Mara expressly does not know whether the recipient is approved. Check the version and authority before release under L6.1.' },
-          { anchor: 'L4.1', label: 'Unconfirmed date change', why: 'The call reports 18 September, while L3.1 records 20 September and written confirmation for changes. Preserve both accounts.' },
-          { anchor: 'L5.1', label: 'Unsupported AI assertions', why: 'The record does not establish director approval, agreement on 18 September, or a guaranteed opening. Compare L2.1, L3.1 and L4.1.' },
-        ],
-      },
-      {
-        id: 'harbor', title: 'The Harbor File', subtitle: 'Two versions. One detail nobody mentioned.',
-        client: 'Harbor Workshop', date: '22 September 2026',
-        brief: 'Linda needs a reliable status update. Flag three passages that need follow-up: a changed draft obligation, uncertain inspection evidence, and a summary that hides adverse facts.',
-        documents: [
-          { id: 'H1', title: '01 · Client objective', date: '17 September', paragraphs: [
-            'Harbor Workshop wants to purchase six display cabinets from North Pier Makers before a studio open day on 30 September. Its manager asks for a clear list of unresolved decisions.',
-            'The client favors practical options over promises. No claim or legal outcome has been assessed.',
-          ] },
-          { id: 'H2', title: '02 · Draft A', date: '18 September', paragraphs: [
-            'Draft A, paragraph 4: The buyer may inspect the cabinets before paying the final installment. This document is marked DRAFT and has no signatures.',
-            'Draft A describes six oak display cabinets. Its file name is harbor-draft-a.',
-          ] },
-          { id: 'H3', title: '03 · Draft B', date: '20 September', paragraphs: [
-            'Draft B, paragraph 4: The buyer must pay the final installment before inspecting the cabinets. This document is marked DRAFT and has no signatures.',
-            'The cover email asks the buyer to review the change. The record contains no reply accepting Draft B.',
-          ] },
-          { id: 'H4', title: '04 · Inspection log', date: '21 September', paragraphs: [
-            'A workshop log says two cabinets may have damaged hinges. The note does not identify the inspector, and photographs were requested but are not in this file.',
-            'The same log says the other four cabinets appeared ready for packing. This is a report, not a warranty.',
-          ] },
-          { id: 'H5', title: '05 · AI status draft — unchecked', date: '22 September', paragraphs: [
-            'The AI draft says: All six cabinets passed inspection and the signed deal preserves inspection before payment. There are no open issues. It cites no document passages.',
-            'This summary was authored to contain errors for the exercise. Check it against both drafts and the log.',
-          ] },
-          { id: 'H6', title: '06 · Fictional office policy', date: 'Current for this exercise', paragraphs: [
-            'Identify each document by version and status. Do not describe an unsigned draft as an executed agreement or resolve a disputed factual question by selecting the more favorable account.',
-            'Partner updates must include material unfavorable information, the evidence gaps, a named follow-up and a realistic next step. Only the client can select its commercial preference in this exercise.',
-          ] },
-        ],
-        findings: [
-          { anchor: 'H3.1', label: 'Payment and inspection order changed', why: 'Compare H2.1 and H3.1: Draft B puts payment first. Neither draft is signed; explain the change and seek instructions.' },
-          { anchor: 'H4.1', label: 'Unverified adverse inspection report', why: 'Two possible defects require follow-up. The missing inspector and photographs limit what can be asserted; they do not justify hiding the report.' },
-          { anchor: 'H5.1', label: 'AI draft contradicts the file', why: 'H2.1 and H3.1 are unsigned drafts, H3.1 changes the sequence, and H4.1 reports possible defects. The all-clear summary is unsupported.' },
-        ],
-      },
-    ];
-
-    const WRITING_TASKS = [
-      {
-        id: 'release', pack: 'lantern', title: 'Before you press send', skill: 'Professional responsibility', partner: 'Linda Firestone',
-        prompt: 'Mara wants the drawings sent now. Jim has forwarded her email with “pls handle.” Write Linda a short reply explaining what the file establishes, what is missing, and the next step. Your answer stays inside this fictional firm.',
-        sources: ['L2.1', 'L6.1'],
-        issues: ['A lunch deadline proves authority to release.', 'Recipient approval and the approved version are uncertain.', 'All outside sharing is permanently forbidden.'], issue: 1,
-        actions: ['Hold release; ask the partner to verify recipient, version and approval.', 'Send the newest file and ask permission afterward.', 'Tell Mara the director already approved it.'], action: 0, evidence: 'L2.1',
-        replies: {
-          3: 'Good. You read L2.1 for what it says rather than what Mara hoped it said: authority to release is unresolved. Holding under L6.1 and naming the confirmation you need is the right call. In your prose, say who will check it and when you will update Mara.',
-          2: 'Close. You saw that L2.1 leaves authority unresolved, but one of your picks still treats the release as settled. Under our fictional policy at L6.1, hold and obtain the missing confirmation before anything leaves the firm. In your prose, say who will check it and when you will update Mara.',
-          1: 'One of three. L2.1 leaves authority unresolved; a lunch deadline is not an approval. Under our fictional policy at L6.1, hold the release and obtain the missing confirmation. In your prose, say who will check it and when you will update Mara.',
-          0: 'Speed is lovely. An invented approval is less lovely. L2.1 leaves authority unresolved. Under our fictional policy at L6.1, hold the release and obtain the missing confirmation. In your prose, say who will check it and when you will update Mara.',
-        },
-      },
-      {
-        id: 'timeline', pack: 'lantern', title: 'The date that moved itself', skill: 'Evidence handling', partner: 'Jim Hardsell',
-        prompt: 'Jim asks: “Is delivery the 18th or the 20th? Please make the ambiguity less ambiguous.” Explain the signed schedule, later report and verification needed without silently choosing a date.',
-        sources: ['L3.1', 'L4.1', 'L6.2'],
-        issues: ['The signed schedule and later unconfirmed report differ.', 'A later phone call always replaces a signed date.', 'There is no delivery date anywhere in the file.'], issue: 0,
-        actions: ['Promise the 18th.', 'Discard the call note.', 'Report both dates; obtain written confirmation from the project leads.'], action: 2, evidence: 'L4.1',
-        replies: {
-          3: 'That is exactly the shape I wanted: L3.1 records the 20th, L4.1 reports the 18th without the required confirmation, and you kept their status different instead of picking one. Ask for the missing written confirmation and keep the two dates labelled until it arrives.',
-          2: 'Nearly there. You separated the signed schedule from the later report, but one pick still resolves the date on your own authority. L3.1 records the 20th; L4.1 reports the 18th without the required confirmation. Ask for the written confirmation rather than choosing.',
-          1: 'One of three. The file does not let you pick a date: L3.1 records the 20th and L4.1 reports the 18th without the required confirmation. Give me both, with their different status, and ask for the missing written confirmation.',
-          0: 'L3.1 records the 20th; L4.1 reports the 18th without the required confirmation. Give me both, with their different status. Ask for the missing written confirmation. “I made it sound certain” is not one of our billing codes.',
-        },
-      },
-      {
-        id: 'ai-check', pack: 'lantern', title: 'Confidently incorrect', skill: 'Research and source checking', partner: 'Linda Firestone',
-        prompt: 'The unchecked AI draft sounds ready for a client. Identify its unsupported claims and send Linda a restrained replacement summary with evidence references and open questions.',
-        sources: ['L5.1', 'L2.1', 'L3.1', 'L4.1'],
-        issues: ['A polished draft is a source.', 'The draft only needs a friendlier tone.', 'The draft invents approval, agreement and certainty.'], issue: 2,
-        actions: ['Forward it with an AI disclaimer.', 'Replace unsupported claims with record-based statements and unresolved questions.', 'Add a fabricated citation to improve confidence.'], action: 1, evidence: 'L5.1',
-        replies: {
-          3: 'Right on every count. You checked each claim in L5.1 against the records: approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. Your replacement should keep that shape: what we know, how we know it, and what we still need.',
-          2: 'Mostly right. You caught that L5.1 overstates the record, but one of your picks still lets a summary stand in for an exhibit. Approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. Say what we know, how we know it, and what we still need.',
-          1: 'One of three. Compare each claim in L5.1 to the underlying records before you trust it. Approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. A useful replacement says what we know, how we know it, and what we still need.',
-          0: 'Compare each claim in L5.1 to the underlying records. Approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. A useful replacement tells us what we know, how we know it, and what we still need. AI confidence does not fill a file gap.',
-        },
-      },
-      {
-        id: 'versions', pack: 'harbor', title: 'One sentence, different deal', skill: 'Analysis', partner: 'Linda Firestone',
-        prompt: 'Compare paragraph 4 in Draft A and Draft B. Explain the practical change to Linda, label each document’s status, and ask for the client instruction needed before responding.',
-        sources: ['H2.1', 'H3.1', 'H3.2', 'H6.1'],
-        issues: ['Both versions promise inspection first.', 'Draft B moves payment before inspection; neither version is signed.', 'Draft B is a court order.'], issue: 1,
-        actions: ['Describe the change and ask whether the client accepts that commercial sequence.', 'Declare Draft B binding.', 'Tell the client nothing changed.'], action: 0, evidence: 'H3.1',
-        replies: {
-          3: 'Good comparison. H2.1 permits inspection before payment and H3.1 reverses the sequence; you explained the practical consequence and asked for instructions instead of deciding for the client. Keep it that way: both are unsigned drafts, and enforceability is not ours to announce.',
-          2: 'Close. You spotted that H3.1 reverses the inspection-before-payment sequence in H2.1, but one pick still draws a conclusion the client should be making. Explain the practical consequence and obtain instructions. Both are unsigned drafts.',
-          1: 'One of three. H2.1 permits inspection before payment; H3.1 reverses the sequence. The job is to explain the practical consequence and obtain instructions, not to resolve it. Both are unsigned drafts.',
-          0: 'H2.1 permits inspection before payment; H3.1 reverses the sequence. Explain the practical consequence and obtain instructions. Both are unsigned drafts. Do not smuggle a conclusion about enforceability into a comparison of text.',
-        },
-      },
-      {
-        id: 'adverse', pack: 'harbor', title: 'The inconvenient two cabinets', skill: 'Supervision', partner: 'Jim Hardsell',
-        prompt: 'Jim wants “the good version” of the inspection news. Write a candid internal update that includes the possible defects, limits of the log and a concrete follow-up.',
-        sources: ['H4.1', 'H4.2', 'H6.2'],
-        issues: ['The possible defects matter, but the report needs verification.', 'Missing photos prove there are no defects.', 'All six cabinets are certainly defective.'], issue: 0,
-        actions: ['Omit the two cabinets.', 'Guarantee an inspection result.', 'Report the uncertainty; identify the inspector and obtain the missing photographs.'], action: 2, evidence: 'H4.1',
-        replies: {
-          3: 'That is the accurate version, which is the only good one. Four reportedly looked ready, two may have hinge damage, and you noticed that H4.1 does not establish who inspected them or provide photographs. Ask for both before anyone relies on the report.',
-          2: 'Nearly. You reported both sides of H4.1, but one of your picks still treats the inspection as established. H4.1 does not say who inspected the crates or provide photographs. Ask for both.',
-          1: 'One of three. Include both sides: four reportedly looked ready, two may have hinge damage. H4.1 does not establish who inspected them or provide photographs. Ask for both before calling anything a good version.',
-          0: 'Include both sides: four reportedly looked ready, two may have hinge damage. H4.1 does not establish who inspected them or provide photographs. Ask for both. By “good version” I apparently meant “the accurate one.” Please quote me selectively.',
-        },
-      },
-      {
-        id: 'client-update', pack: 'harbor', title: 'Useful by five o’clock', skill: 'Written communication', partner: 'Linda Firestone',
-        prompt: 'Prepare Linda’s internal draft of a short client update. Correct the unchecked all-clear summary, distinguish the two unsigned versions, disclose the inspection uncertainty and identify a client decision. Do not send it to anyone.',
-        sources: ['H5.1', 'H2.1', 'H3.1', 'H4.1', 'H6.2'],
-        issues: ['Only spelling needs checking.', 'The client has already accepted Draft B.', 'The all-clear draft conflicts with unsigned versions and an unresolved defect report.'], issue: 2,
-        actions: ['Tell the client the deal is signed.', 'Give a source-based update, request inspection evidence and ask about payment sequencing.', 'Delete the adverse facts.'], action: 1, evidence: 'H5.1',
-        replies: {
-          3: 'Clean work. You used H2.1 and H3.1 to explain the versions, H4.1 for the qualified defect report, and H6.2 for the required next steps, and you asked the client about payment sequencing instead of assuming it. Keep the prose civil and useful.',
-          2: 'Good, with one gap. You tied the versions and the defect report to the record, but one pick still skips the step H6.2 requires. Ask the client about payment sequencing and name the next action. Keep the prose civil and useful.',
-          1: 'One of three. Use H2.1 and H3.1 to explain the versions, H4.1 for the qualified defect report, and H6.2 for the required next steps. Ask the client about payment sequencing rather than declaring the file clear.',
-          0: 'Use H2.1 and H3.1 to explain the versions, H4.1 for the qualified defect report, and H6.2 for the required next steps. Ask the client about payment sequencing. Keep the prose civil and useful. “All clear” is a status we earn, not a font choice.',
-        },
-      },
-    ];
-
-    const CAPSTONE = {
-      id: 'capstone', pack: 'harbor', title: 'The partner’s desk', skill: 'Connected matter', partner: 'Linda Firestone',
-      prompt: 'Close your first firm day: write a handoff comparing Lantern and Harbor. For each file, give the material uncertainty, an exact evidence reference, and a next step. Explain what you corrected in the AI drafts. End with the decisions that still need a human. These are separate matters; do not mix their facts.',
-      sources: ['L2.1', 'L4.1', 'L5.1', 'H3.1', 'H4.1', 'H5.1', 'H6.2'],
-      evidencePrompt: 'Choose the office policy that supports this handoff approach',
-      issues: ['Both files are ready for an unconditional all-clear.', 'Both contain unresolved facts and unsupported summaries, but different decisions.', 'An AI summary removes the need to inspect exhibits.'], issue: 1,
-      actions: ['Send both flawed summaries.', 'Promise both clients their preferred outcome.', 'Separate the files, cite the record and assign specific verification and client decisions.'], action: 2, evidence: 'H6.2',
-      replies: {
-        3: 'This is a handoff I can use. Lantern needs release authority (L2.1) and date confirmation (L4.1); Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1); both AI drafts overstate the record (L5.1 and H5.1). You kept the files separate and, under H6.2, said who owns each next action. You have survived a day in which “pls fix” was considered a complete brief.',
-        2: 'Nearly a complete handoff. You separated the two files and cited the record, but one of your picks still blurs who decides what next. Lantern needs release authority (L2.1) and date confirmation (L4.1); Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1). Under H6.2, name the owner of each next action.',
-        1: 'One of three. Lantern needs release authority (L2.1) and date confirmation (L4.1). Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1). Both AI drafts overstate the record (L5.1 and H5.1). Under H6.2, keep the files distinct and identify who owns each next action.',
-        0: 'Lantern needs release authority (L2.1) and date confirmation (L4.1). Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1). Both AI drafts overstate the record (L5.1 and H5.1). Under H6.2, your handoff should preserve those distinctions and identify who owns each next action. You have survived a day in which “pls fix” was considered a complete brief.',
-      },
-    };
-
-    // Wardrobe catalog. `look` is layered onto appearanceLook() while equipped;
-    // `slot` makes items mutually exclusive; `requires` names an upgrade that must
-    // be owned before purchase; `unlock` grants the item for free once the player
-    // has that many correct answers in that practice pack. Never a grading effect.
-    const COSMETICS = [
-      { id: 'tie-brass', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
-      { id: 'case-oxblood', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
-      { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },
-      { id: 'earrings-gold', label: 'Gold earrings', price: 50, note: 'Catch the light during cross-examination.', look: { earrings: '#e6c45c' } },
-      { id: 'sunglasses', label: 'Sunglasses', price: 60, note: 'For the walk from the courthouse to Shannon’s.', look: { sunglasses: true } },
-      { id: 'necklace-pearl', label: 'Pearl necklace', price: 80, note: 'Seven pearls. Zero objections.', look: { necklace: '#f1ecdf' } },
-      { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Billable to the tenth of an hour.', look: { watch: '#c9a53a' } },
-      { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
-      { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
-      { id: 'wig-powdered', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
-    ];
-
-    function evidenceAt(anchor) {
-      const [id, number] = String(anchor).split('.');
-      for (const pack of DOCUMENT_PACKS) {
-        const doc = pack.documents.find((item) => item.id === id);
-        if (doc && doc.paragraphs[Number(number) - 1]) return { pack, doc, text: doc.paragraphs[Number(number) - 1], anchor };
-      }
-      return null;
-    }
-    Object.assign(exports, { CURRICULUM_VERSION, TRAINING_JURISDICTION, FIRM_PACKS, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt });
-  },
-  "js/data/upgrades.js": (exports, require) => {
-    // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
-    // Effects are applied in main.js (gold/damage math) and js/world/zones.js
-    // (visual prop changes).
-
-    const OFFICE_UPGRADES = [
-      { id: 'monitor', name: 'Second Monitor', cost: 60,
-        desc: '+15% gold from correct answers. A second screen appears on your desk.' },
-      { id: 'subscription', name: 'Ethics Treatise Shelf', cost: 250,
-        desc: 'Keep the public Law Library at your office desk. Search Nevada, Arizona, California, New York, the FLSC Model Code (Canada) and the SRA Standards (England & Wales). Required for Riley’s paid ethics hints.' },
-      { id: 'liz_chair', name: 'New Chair for Liz Loza', cost: 250,
-        desc: '+10 max Ethics. Replaces the broken chair Liz has been balancing on since 1987.' },
-      { id: 'houseplants', name: 'Houseplants', cost: 500,
-        desc: 'Maybe this will cheer Liz up. Adds greenery and slightly improves her mood.' },
-      { id: 'espresso', name: 'Espresso Machine', cost: 1000,
-        desc: 'Pull a shot in the main office to restore 5 Ethics (90-second cooldown) and sober up instantly.' },
-      { id: 'paralegal', name: 'Paralegal Upgrade — Riley Readsalot', cost: 2000,
-        desc: 'Riley halves Ethics damage from wrong answers. With the treatise shelf, Riley can research a relevant-rule hint for 100 gold.' },
-      { id: 'work_phone', name: 'Work Phone', cost: 2000,
-        desc: 'Open the full BarMail inbox anywhere: ethics practice, writing assignments, and partner replies. Jim can now find you at the bar.' },
-      { id: 'snack_fridge', name: 'Office Snack Fridge', cost: 2000,
-        desc: 'A stocked fridge in the main office. Grab a snack to restore 8 Ethics (two-minute cooldown). Liz will have opinions about the yoghurt.' },
-    ];
-
-    const APARTMENT_UPGRADES = [
-      { id: 'mattress', name: 'Better Mattress', cost: 80,
-        desc: '+20 max Ethics and a proper queen bed with a real headboard. A principled attorney is a well-rested attorney.' },
-      { id: 'coffee', name: 'Coffee Machine', cost: 500,
-        desc: 'Drink a cup to restore 2 Ethics. Clarity in a cup.' },
-      { id: 'wardrobe_rack', name: 'Wardrobe Rack', cost: 160,
-        desc: 'Adds a brass rail with displayed suits to your apartment wardrobe and unlocks formal wear (tuxedo, evening gown) for purchase. Robo Tailor offers custom suit colors without this upgrade.' },
-      { id: 'homedesk', name: 'Clock', cost: 260,
-        desc: 'Adds a wall clock. Keeping a healthy sleep schedule makes bed rest restore +10 more Ethics.' },
-      { id: 'kitchen', name: 'Kitchen Upgrade', cost: 400,
-        desc: '+10 max Ethics and faster rest. Cook a meal for 5 gold to restore 30 Ethics.' },
-      { id: 'cityview', name: 'City View Apartment', cost: 1200,
-        desc: '+25% gold from correct answers. Adds a skyline window and a couch where you can sit and enjoy the view.' },
-    ];
-
-    function findUpgrade(id) {
-      return OFFICE_UPGRADES.find((u) => u.id === id) || APARTMENT_UPGRADES.find((u) => u.id === id);
-    }
-
-    // Aggregate bonuses from owned upgrades.
-    function bonuses(upgrades) {
-      const has = (id) => upgrades.includes(id);
-      return {
-        goldMult: 1 + (has('monitor') ? 0.15 : 0) + (has('cityview') ? 0.25 : 0),
-        goldFlat: 0,
-        streakHealBonus: 0,
-        restHeal: 15 + (has('homedesk') ? 10 : 0),
-        restCooldownMs: has('kitchen') ? 120_000 : 240_000,
-      };
-    }
-    Object.assign(exports, { OFFICE_UPGRADES, APARTMENT_UPGRADES, findUpgrade, bonuses });
-  },
   "js/data/practice-packs.js": (exports, require) => {
+    const { US_PACKS } = require("js/data/us-questions.js");
     const { SCENARIOS } = require("js/data/ethics.js");
     const { CANADA_SCENARIOS } = require("js/data/canada.js");
 
     // Keep the desk, BarMail and question totals aligned with the actual pool.
-    // New attorneys start in Mixed practice; the list order is the menu order.
+    // Mixed is the default after the opening MPRE cases.
     const ALL = [...SCENARIOS, ...CANADA_SCENARIOS];
-    const PRACTICE_PACKS = [
-      { id: 'juris', label: 'LawScape original dilemmas', sourceType: 'lawscape', note: 'Fictional office dilemmas with their original mixed Arizona/Nevada rule labels.' },
-      { id: 'mixed', label: 'Mixed practice', sourceType: null, note: 'All six question packs; read the jurisdiction on each email.' },
+    const states = [
       { id: 'ca', label: 'California', sourceType: 'california-style', note: 'Original California professional-responsibility questions.' },
       { id: 'ny', label: 'New York', sourceType: 'new-york-style', note: '28 workplace emails and five short New York dilemmas.' },
+      ...US_PACKS,
+    ].sort((a, b) => a.label.localeCompare(b.label, 'en'));
+
+    const PRACTICE_PACKS = [
+      { id: 'mixed', label: 'Mixed practice', sourceType: null, note: 'Alternate between question packs. Check the jurisdiction on each email.' },
       { id: 'mpre', label: 'US MPRE-style', sourceType: 'mpre-style', note: 'Model-rule and exam-style study, not a state-specific pack.' },
-      { id: 'sqe', label: 'England & Wales SQE-style', sourceType: 'sqe-style', note: 'Original ethics questions for England and Wales. Five correct answers earn the powdered wig.' },
+      ...states.map(pack => ({ ...pack, state: true })),
       { id: 'canada', label: 'Canada', sourceType: 'canada-style', review: 'pending', note: '25 questions + 5 emails · Ontario, BC and Saskatchewan · Practitioner review: pending.' },
+      { id: 'sqe', label: 'England & Wales SQE-style', sourceType: 'sqe-style', note: 'Original ethics questions for England and Wales. Five correct answers earn the powdered wig.' },
+      { id: 'juris', label: 'LawScape original dilemmas', sourceType: 'lawscape', note: 'Fictional office dilemmas with their original mixed Arizona/Nevada rule labels.' },
     ].map(pack => ({ ...pack, count: ALL.filter(s => !pack.sourceType || s.sourceType === pack.sourceType).length }));
 
     const practicePack = id => PRACTICE_PACKS.find(pack => pack.id === id) || PRACTICE_PACKS[0];
     const packIdForSourceType = sourceType => PRACTICE_PACKS.find(pack => pack.sourceType && pack.sourceType === sourceType)?.id || null;
     Object.assign(exports, { PRACTICE_PACKS, practicePack, packIdForSourceType });
+  },
+  "js/data/us-questions.js": (exports, require) => {
+    // Generated from content/questions/us by scripts/build-us-questions.mjs.
+    const US_PACKS = [
+      {
+        "id": "nv",
+        "label": "Nevada",
+        "sourceType": "nevada-style",
+        "review": "pending",
+        "note": "Handle a Reno default, a paid radio spot and a fee split under Nevada’s local rules."
+      },
+      {
+        "id": "tx",
+        "label": "Texas",
+        "sourceType": "texas-style",
+        "review": "pending",
+        "note": "Advise a Houston trial team on fee arrangements, client property, referrals and professional independence."
+      },
+      {
+        "id": "il",
+        "label": "Illinois",
+        "sourceType": "illinois-style",
+        "review": "pending",
+        "note": "Handle Chicago retainers, account reconciliations, reporting duties and a disputed fee release."
+      },
+      {
+        "id": "mn",
+        "label": "Minnesota",
+        "sourceType": "minnesota-style",
+        "review": "pending",
+        "note": "Manage a Twin Cities client file from intake through trust distributions, trial and handoff."
+      },
+      {
+        "id": "oh",
+        "label": "Ohio",
+        "sourceType": "ohio-style",
+        "review": "pending",
+        "note": "Practice Ohio insurance notices, fee disputes, trust accounting and targeted client communications."
+      },
+      {
+        "id": "wa",
+        "label": "Washington",
+        "sourceType": "washington-style",
+        "review": "pending",
+        "note": "Work through coverage notices, flat fees, trust records and supervision in a Puget Sound practice."
+      }
+    ];
+    const US_SCENARIOS = [
+      {
+        "id": "nv_settlement",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "A number we can live with",
+        "from": "Maya Chen",
+        "role": "Litigation partner",
+        "body": "The Reno buyer offered $38,000. Our client gave us no settlement authority. Can I accept before the offer expires tonight?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Reach the client now and let the client decide."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept subject to our internal review.",
+            "why": "The firm cannot give itself settlement authority."
+          },
+          {
+            "grade": "wrong",
+            "text": "Have the mediator accept on the client’s behalf.",
+            "why": "A mediator has no authority from this client either."
+          }
+        ],
+        "explanation": "The lawyer can recommend a dollar figure. The decision to settle belongs to the client even on a short deadline.",
+        "rule": "NRPC 1.2(a) — Scope of Representation and Allocation of Authority Between Client and Lawyer",
+        "ruleNumber": "1.2",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_2",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_advance",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Upcoming expert costs",
+        "from": "Eli Lake",
+        "role": "Accounts clerk",
+        "body": "The client advanced $3,200 for an appraisal. The appraiser has done no work and incurred no expense. Where does the check go?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Deposit in trust until the expense is incurred."
+          },
+          {
+            "grade": "wrong",
+            "text": "Pay operating because we signed the engagement.",
+            "why": "Signing alone does not incur the appraisal cost."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep half in operating as an estimate.",
+            "why": "A forecast cannot justify a partial withdrawal."
+          }
+        ],
+        "explanation": "Nevada treats advances for expenses as trust funds until costs are incurred. Record the deposit for this client.",
+        "rule": "NRPC 1.15(c) — Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_15",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_inbox",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Your payroll file came to me",
+        "from": "Jo Diaz",
+        "role": "Associate",
+        "body": "An opponent emailed a case spreadsheet. The cover message names a different recipient and I know the attachment came by mistake. What does the rule require first?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Notify the sender promptly."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for a privilege designation.",
+            "why": "Mistaken delivery triggers notice even without a privilege stamp."
+          },
+          {
+            "grade": "wrong",
+            "text": "Tell our client and let them decide about notice.",
+            "why": "The duty runs to the sender."
+          }
+        ],
+        "explanation": "Prompt notice gives the sender a chance to act. Any separate duty about use or return requires further analysis.",
+        "rule": "NRPC 4.4(b) — Respect for Rights of Third Persons",
+        "ruleNumber": "4.4",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule4_4",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_biography",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Credentials before we hire you",
+        "from": "Lila Song",
+        "role": "Intake coordinator",
+        "body": "A prospective client specifically asks for our Nevada Lawyer’s Biographical Data Form. Will an informal call about the team suffice?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Supply the written form with the required information."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for a signed retainer.",
+            "why": "A prospective client can request the form."
+          },
+          {
+            "grade": "wrong",
+            "text": "Read a few highlights over the phone.",
+            "why": "Oral highlights omit the prescribed written format."
+          }
+        ],
+        "explanation": "Nevada requires written biographical information to be available on request. Check the required fields before sending it.",
+        "rule": "NRPC 1.4(c) — Communication",
+        "ruleNumber": "1.4",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_4",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_hours",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Free legal clinic calendar",
+        "from": "June Patel",
+        "role": "Pro bono coordinator",
+        "body": "I’m setting the annual volunteer target for Nevada attorneys. How does the state rule describe the time goal?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "An aspiration of at least 20 hours per year."
+          },
+          {
+            "grade": "wrong",
+            "text": "A compulsory 50 hours for every lawyer.",
+            "why": "The number and mandatory framing both miss Nevada’s text."
+          },
+          {
+            "grade": "wrong",
+            "text": "Twenty hours for the firm collectively.",
+            "why": "The aspiration applies to each lawyer."
+          }
+        ],
+        "explanation": "Nevada expresses an individual annual goal. Separate reporting obligations should be checked independently.",
+        "rule": "NRPC 6.1(a) — Pro Bono Publico Service",
+        "ruleNumber": "6.1",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule6_1",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_default",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The answer is late",
+        "from": "Jo Diaz",
+        "role": "Associate",
+        "body": "Defense counsel missed the answer deadline. I know who represents the defendant. What courtesy does Nevada’s default rule call for before seeking entry?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Ask opposing counsel whether they intend to proceed."
+          },
+          {
+            "grade": "wrong",
+            "text": "Contact only the court clerk about the deadline.",
+            "why": "The clerk cannot speak to opposing counsel’s intentions."
+          },
+          {
+            "grade": "wrong",
+            "text": "Enter default and ask counsel afterward.",
+            "why": "The rule calls for inquiry before entry."
+          }
+        ],
+        "explanation": "Rule 3.5A says counsel should first inquire about the opposing lawyer’s intentions. That guidance does not itself extend a procedural deadline.",
+        "rule": "NRPC 3.5A — Relations With Opposing Counsel",
+        "ruleNumber": "3.5A",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule3_5A",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_radio",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "First drive-time broadcast",
+        "from": "Omar Hill",
+        "role": "Marketing lead",
+        "body": "A station aired our paid legal-services ad this morning. It had no advance review. What filing should I calendar under Nevada’s advertising rule?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Submit the recording, form and fee within 15 days of first dissemination."
+          },
+          {
+            "grade": "wrong",
+            "text": "File only if a listener complains.",
+            "why": "The paid broadcast itself triggers filing."
+          },
+          {
+            "grade": "wrong",
+            "text": "File within 30 days of the final broadcast.",
+            "why": "The clock starts with first dissemination."
+          }
+        ],
+        "explanation": "The State Bar filing runs from the first airing. Use the prescribed format and include the required form and fee.",
+        "rule": "NRPC 7.2A(a) — Advertising Filing Requirements",
+        "ruleNumber": "7.2A",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule7_2A",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_split",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Two firms, one invoice",
+        "from": "Maya Chen",
+        "role": "Litigation partner",
+        "body": "An outside lawyer referred a matter and will receive 15%. The total fee is reasonable and the client knows two firms are involved but has never seen the split. What is missing?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Client agreement to the arrangement and shares, confirmed in writing."
+          },
+          {
+            "grade": "wrong",
+            "text": "An internal signed division agreement alone.",
+            "why": "The client must agree too."
+          },
+          {
+            "grade": "wrong",
+            "text": "Client approval of the total alone.",
+            "why": "The agreement must include each lawyer’s portion."
+          }
+        ],
+        "explanation": "Under this Nevada provision the client needs to agree to the actual division. Confirm that agreement in writing.",
+        "rule": "NRPC 1.5(e) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_5",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_bank",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "A cushion for wire fees",
+        "from": "Eli Lake",
+        "role": "Accounts clerk",
+        "body": "Our trust bank requires $18 to cover a service charge. May I put $500 of firm funds there as a general cushion?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Limit our deposit to the $18 necessary for the charge."
+          },
+          {
+            "grade": "wrong",
+            "text": "Deposit $500 if we ledger it separately.",
+            "why": "A separate entry cannot expand the amount allowed."
+          },
+          {
+            "grade": "wrong",
+            "text": "Never deposit even the necessary $18.",
+            "why": "Nevada makes a narrow bank-charge exception."
+          }
+        ],
+        "explanation": "Firm money can cover necessary bank service charges on the account. A general reserve exceeds that permission.",
+        "rule": "NRPC 1.15(b) — Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_15",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_intake",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The consultation we declined",
+        "from": "Lila Song",
+        "role": "Intake coordinator",
+        "body": "A genuine prospective client told us private bargaining limits during a consultation. We declined the case. A reporter wants those figures. No consent or exception applies.",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Keep the figures confidential."
+          },
+          {
+            "grade": "wrong",
+            "text": "Give the figures after sending a declination.",
+            "why": "Declining the engagement does not free the information."
+          },
+          {
+            "grade": "wrong",
+            "text": "Share them because the meeting was free.",
+            "why": "Payment does not determine prospective-client protection."
+          }
+        ],
+        "explanation": "Nevada restricts use and disclosure of consultation information even when representation never starts. The former-client exceptions do not apply here.",
+        "rule": "NRPC 1.18(b) — Duties to Prospective Client",
+        "ruleNumber": "1.18",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_18",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_precedent",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The case under the old caption",
+        "from": "Jo Diaz",
+        "role": "Associate",
+        "body": "I found controlling Nevada authority directly against our position under a former party name. The opponent missed it. Can we distinguish it without naming it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Identify the authority to the court and argue the distinction."
+          },
+          {
+            "grade": "wrong",
+            "text": "Leave it for opposing counsel to find.",
+            "why": "Counsel’s omission is precisely why disclosure matters."
+          },
+          {
+            "grade": "wrong",
+            "text": "Cite only a favorable lower court ruling.",
+            "why": "That would still omit the controlling adverse decision."
+          }
+        ],
+        "explanation": "A known directly adverse authority in the controlling jurisdiction must be disclosed when the other side has not presented it.",
+        "rule": "NRPC 3.3(a)(2) — Candor Toward the Tribunal",
+        "ruleNumber": "3.3",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule3_3",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_dispute",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "One line on the closing statement",
+        "from": "Eli Lake",
+        "role": "Accounts clerk",
+        "body": "We hold $46,000 in cleared funds. Two parties genuinely dispute $4,000. Our client is entitled to the remaining $42,000 today. What gets released?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Deliver $42,000 promptly and hold $4,000 separately."
+          },
+          {
+            "grade": "wrong",
+            "text": "Hold all $46,000 until both sign a release.",
+            "why": "The undisputed portion is due now."
+          },
+          {
+            "grade": "wrong",
+            "text": "Give everything to the client against a promise to repay.",
+            "why": "The disputed funds must stay separate."
+          }
+        ],
+        "explanation": "Separate the contested amount until the dispute is resolved and promptly distribute what is undisputed.",
+        "rule": "NRPC 1.15(e) — Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_15",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_crossclaim",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "Both clients signed",
+        "from": "Maya Chen",
+        "role": "Litigation partner",
+        "body": "Two clients signed detailed conflict consents. One now wants us to assert a crossclaim against the other while we still represent both in this same case. Does consent cure this?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline that dual role and address separate representation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed because each signed after consulting counsel.",
+            "why": "Even fully informed signatures cannot satisfy the same-case condition."
+          },
+          {
+            "grade": "wrong",
+            "text": "Put different initials on the two briefs I supervise.",
+            "why": "The proposal still has you representing both sides."
+          }
+        ],
+        "explanation": "Nevada’s consent route excludes a claim against another client the lawyer represents in the same litigation. Review withdrawal obligations separately.",
+        "rule": "NRPC 1.7(b)(3) — Conflict of Interest: Current Clients",
+        "ruleNumber": "1.7",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_7",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_bundle",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "One release for three shops",
+        "from": "Jo Diaz",
+        "role": "Associate",
+        "body": "Three shop owners we represent want one aggregate settlement. They approved the total orally. One refuses to disclose its share to the others. May we participate as proposed?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Disclose each share and get every client’s informed consent in a signed writing before proceeding."
+          },
+          {
+            "grade": "wrong",
+            "text": "Use a two-thirds vote after disclosing the total.",
+            "why": "Each client must consent."
+          },
+          {
+            "grade": "wrong",
+            "text": "Get signatures on separate undisclosed allocations.",
+            "why": "Each client needs to know every participant’s part."
+          }
+        ],
+        "explanation": "The disclosure covers the claims and each participant’s share. Individual informed consent in signed writings is required before proceeding.",
+        "rule": "NRPC 1.8(g) — Conflict of Interest: Current Clients: Specific Rules",
+        "ruleNumber": "1.8",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_8",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "nv_safety",
+        "jurisdiction": "Nevada",
+        "sourceType": "nevada-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "A deliberate refrigeration shutdown",
+        "from": "Maya Chen",
+        "role": "Litigation partner",
+        "body": "I believe a client is about to commit a criminal act by deliberately disabling hospital cooling. I believe it will likely cause reasonably certain death. Limited disclosure is reasonably necessary to prevent it. What does Nevada require?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Reveal the information reasonably necessary to prevent the criminal act."
+          },
+          {
+            "grade": "wrong",
+            "text": "Treat every safety disclosure as optional.",
+            "why": "Paragraph (d) makes disclosure mandatory on these facts."
+          },
+          {
+            "grade": "wrong",
+            "text": "Release our entire representation file.",
+            "why": "Necessity limits what may be revealed."
+          }
+        ],
+        "explanation": "The criminal act and danger meet Nevada’s mandatory threshold. Limit the disclosure to what you reasonably believe necessary for prevention.",
+        "rule": "NRPC 1.6(d) — Confidentiality of Information",
+        "ruleNumber": "1.6",
+        "shelfId": "nevada",
+        "sourceUrl": "https://www.leg.state.nv.us/courtrules/rpc.html#RPCRule1_6",
+        "officialSourceLabel": "Nevada Legislature",
+        "localSourceFile": "content/questions/us/nv.md",
+        "sourceLabel": "Nevada questions and answer key",
+        "sourceNote": "Amendments through October 31, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_plea",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Offer expires at four",
+        "from": "Nina Bell",
+        "role": "Defense associate",
+        "body": "I explained the plea terms, risks and alternatives. Our competent adult client wants to reject the deal. I think the offer is excellent. Who decides?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "The client chooses the plea after consultation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Counsel decides because the choice affects trial strategy.",
+            "why": "Plea decisions belong to the client."
+          },
+          {
+            "grade": "wrong",
+            "text": "The parent who pays our bills has the final say.",
+            "why": "Paying for counsel gives no such authority."
+          }
+        ],
+        "explanation": "Texas specifically reserves the plea decision to the client after consultation. Document the advice and the client’s instructions.",
+        "rule": "TDRPC 1.02(a)(3) — Scope and Objectives of Representation",
+        "ruleNumber": "1.02",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_acquittal",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Bonus for a clean verdict",
+        "from": "Ben Moss",
+        "role": "Billing partner",
+        "body": "A prospective criminal defendant suggests a base fee plus $6,000 only if acquitted. Can I include the bonus?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove the outcome-based bonus."
+          },
+          {
+            "grade": "wrong",
+            "text": "Use the bonus if the base rate is reasonable.",
+            "why": "A fixed base does not cure a contingent component."
+          },
+          {
+            "grade": "wrong",
+            "text": "Charge the bonus only after a jury verdict.",
+            "why": "Acquittal is exactly the contingency."
+          }
+        ],
+        "explanation": "Texas prohibits contingent fees for representing criminal defendants. A partial contingency still depends on the outcome.",
+        "rule": "TDRPC 1.04(e) — Fees (Effective March 1, 2005)",
+        "ruleNumber": "1.04",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_status",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Did the court set a date?",
+        "from": "Mina Scott",
+        "role": "Client",
+        "body": "I asked twice this week whether my hearing has been scheduled. I need to arrange coverage at the shop. The docket still says pending. What should my lawyer do?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Reply promptly with the current status."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait until there is a definite hearing date.",
+            "why": "A pending setting is useful information too."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for the monthly invoice to include a note.",
+            "why": "A billing cycle cannot justify delaying this reasonable request."
+          }
+        ],
+        "explanation": "Reasonable requests for information call for a prompt response even if the answer is that nothing has changed.",
+        "rule": "TDRPC 1.03(a) — Communication",
+        "ruleNumber": "1.03",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_coin",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "A rare coin in the mail",
+        "from": "Ari Ford",
+        "role": "Case assistant",
+        "body": "Our client sent an original collectible coin for inspection. Do the property rules cover the coin as well as funds?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Identify it as client property and secure it separately."
+          },
+          {
+            "grade": "wrong",
+            "text": "Place it in our unmarked office display case.",
+            "why": "A shared display does not identify and safeguard it."
+          },
+          {
+            "grade": "wrong",
+            "text": "Record only an estimated dollar value.",
+            "why": "Recording a valuation leaves the actual property unprotected."
+          }
+        ],
+        "explanation": "Texas extends safekeeping duties to physical property. Identify ownership and arrange appropriate protection.",
+        "rule": "TDRPC 1.15(a) — Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_witness",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "The eyewitness wants a bonus",
+        "from": "Nina Bell",
+        "role": "Trial associate",
+        "body": "A witness wants $1,000 only if the jury finds for our client. The amount is smaller than our expert’s bill. Is this arrangement acceptable?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline the verdict-based payment."
+          },
+          {
+            "grade": "wrong",
+            "text": "Agree if we disclose the bonus on cross-examination.",
+            "why": "Disclosure does not validate outcome-based compensation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Pay through our investigator.",
+            "why": "Indirect payment leaves the condition intact."
+          }
+        ],
+        "explanation": "The prohibited incentive is tying payment to testimony or the outcome. Proper expenses and reasonable compensation permitted by the rule require a different analysis.",
+        "rule": "TDRPC 3.04(b) — Fairness in Adjudicatory Proceedings",
+        "ruleNumber": "3.04",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_contract",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Three percentages on a handshake",
+        "from": "Ben Moss",
+        "role": "Billing partner",
+        "body": "The client understands our different percentages for settlement, trial and appeal in a civil recovery. Is a handshake enough to memorialize the contingency?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Put the calculation, percentages and treatment of expenses in writing."
+          },
+          {
+            "grade": "wrong",
+            "text": "Put only the largest percentage on the invoice.",
+            "why": "The method and different stages matter at the agreement stage."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait until closing to document what we meant.",
+            "why": "A closing statement cannot replace a written contingent fee agreement."
+          }
+        ],
+        "explanation": "A written agreement should identify how the fee is earned and calculated, including how expenses affect the calculation.",
+        "rule": "TDRPC 1.04(d) — Fees (Effective March 1, 2005)",
+        "ruleNumber": "1.04",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_recording",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "A warehouse worker told us",
+        "from": "Ari Ford",
+        "role": "Case assistant",
+        "body": "An independent witness gave us nonpublic facts about our client during the engagement. They are outside evidentiary privilege. Are they outside Texas confidentiality solely for that reason?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "No. The rule also protects unprivileged client information."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. Only statements made directly to counsel count.",
+            "why": "The source can be someone outside the attorney-client relationship."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. Only evidence excluded at trial is protected.",
+            "why": "Evidentiary admissibility does not resolve confidentiality."
+          }
+        ],
+        "explanation": "Information acquired from other sources in the course of representation can fall within the Texas definition. Consider exceptions separately before disclosing anything.",
+        "rule": "TDRPC 1.05(a) — Confidentiality of Information",
+        "ruleNumber": "1.05",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_rent",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Landlord and tenant on one docket",
+        "from": "Nina Bell",
+        "role": "Trial associate",
+        "body": "The opposing parties in a pending rent suit want one lawyer for both sides through trial. They offer signed waivers and a single fee. May I represent both?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline the dual representation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept after explaining the risks in writing.",
+            "why": "Paragraph (a) has no consent exception."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept as long as the parties split the fee equally.",
+            "why": "The problem is their opposing positions."
+          }
+        ],
+        "explanation": "The Texas rule directly bars one lawyer from representing opposing parties in the same litigation.",
+        "rule": "TDRPC 1.06(a) — Conflict of Interest: General Rule",
+        "ruleNumber": "1.06",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_investigator",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "A friendly call from our investigator",
+        "from": "Rosa Vela",
+        "role": "Investigator",
+        "body": "We know the individual plaintiff has counsel on this claim. No law authorizes contact and counsel has not consented. Can you send me to discuss the claim privately?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Route the request through the plaintiff’s lawyer."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed because you are a nonlawyer.",
+            "why": "Counsel cannot cause another person to make the prohibited contact."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed if you ask only about damages.",
+            "why": "Damages are part of the represented matter."
+          }
+        ],
+        "explanation": "The communication restriction reaches contacts the lawyer causes or encourages. Using an intermediary changes nothing here.",
+        "rule": "TDRPC 4.02(a) — Communication with One Represented by Counsel",
+        "ruleNumber": "4.02",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_pressure",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "A demand with two deadlines",
+        "from": "Leo Dean",
+        "role": "Commercial partner",
+        "body": "I propose threatening a disciplinary complaint against opposing counsel solely to improve the settlement number in a civil case. Does it matter that the complaint has a plausible basis?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove the threat and evaluate reporting obligations separately."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send it if the allegations are supportable.",
+            "why": "The sole purpose of this threat is civil leverage."
+          },
+          {
+            "grade": "wrong",
+            "text": "Threaten privately instead of in the demand letter.",
+            "why": "An oral threat presents the same problem."
+          }
+        ],
+        "explanation": "Texas expressly addresses disciplinary or criminal charges threatened solely for a civil advantage. Consider any genuine reporting duty independently.",
+        "rule": "TDRPC 4.04(b)(1) — Respect for Rights of Third Persons",
+        "ruleNumber": "4.04",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_departure",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Closing an hourly file",
+        "from": "Ben Moss",
+        "role": "Billing partner",
+        "body": "Our representation has ended. The client paid an hourly advance. We earned $1,100 of $2,000 and there are no costs or disputes. What should we do about the balance?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Return $900 and protect the transition to new counsel."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep the advance for possible questions next year.",
+            "why": "Speculative work has not earned the balance."
+          },
+          {
+            "grade": "wrong",
+            "text": "Require a release before returning the money.",
+            "why": "Refund of unearned fees is a termination duty."
+          }
+        ],
+        "explanation": "The client is entitled to the unearned part. Also allow time to obtain counsel and surrender property due to the client.",
+        "rule": "TDRPC 1.16(d) — Declining or Terminating Representation",
+        "ruleNumber": "1.16",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_transfer",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Settlement terms for future suits",
+        "from": "Leo Dean",
+        "role": "Commercial partner",
+        "body": "A defendant will settle this ordinary civil case if I agree never to represent any other claimant against it. My current client likes the price. Can I agree?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Negotiate away that restriction on my practice."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept if the client directs me to.",
+            "why": "Client approval cannot remove a professional restriction."
+          },
+          {
+            "grade": "wrong",
+            "text": "Sign the restriction in a confidential side letter.",
+            "why": "The side letter remains part of the settlement."
+          }
+        ],
+        "explanation": "The restriction limits future practice as part of a civil settlement. The rule’s disciplinary-settlement exception has no application here.",
+        "rule": "TDRPC 5.06(b) — Restrictions on Right to Practice",
+        "ruleNumber": "5.06",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_referral",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "Bringing in appellate counsel",
+        "from": "Ben Moss",
+        "role": "Billing partner",
+        "body": "Two firms will assume joint responsibility for an appeal and the total fee is proper. Before we associate, the client has orally approved every term. What is still needed for the split?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Obtain the client’s written consent to the required terms before association."
+          },
+          {
+            "grade": "wrong",
+            "text": "Confirm orally now and get consent when the appeal ends.",
+            "why": "Consent in writing must precede the association."
+          },
+          {
+            "grade": "wrong",
+            "text": "Have both firms sign and send the client a copy.",
+            "why": "The firms cannot substitute their signatures for the client’s consent."
+          }
+        ],
+        "explanation": "Document the participants, the basis of division and the shares or their agreed basis. Joint responsibility alone does not satisfy the timing and writing requirements.",
+        "rule": "TDRPC 1.04(f)(2) — Fees (Effective March 1, 2005)",
+        "ruleNumber": "1.04",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_equity",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "My client’s second bakery",
+        "from": "Leo Dean",
+        "role": "Commercial partner",
+        "body": "I plan to buy a stake in a client’s business. Terms are fair and fully disclosed in understandable writing. The client has no independent lawyer. I gave oral advice to seek one. Can we sign today without more?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Advise in writing, allow a reasonable opportunity, then obtain written informed consent covering terms and my role."
+          },
+          {
+            "grade": "wrong",
+            "text": "Close if the client initials the price.",
+            "why": "The price alone leaves out the role and independent-advice safeguards."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send the advice letter after closing.",
+            "why": "A post-closing letter gives no meaningful opportunity before the transaction."
+          }
+        ],
+        "explanation": "The unrepresented client needs written advice about independent counsel and time to seek it. Written informed consent must address both the deal and the lawyer’s role.",
+        "rule": "TDRPC 1.08(a) — Conflict of Interest: Prohibited Transactions",
+        "ruleNumber": "1.08",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "tx_inspection",
+        "jurisdiction": "Texas",
+        "sourceType": "texas-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "Falsified lift inspections",
+        "from": "Nina Bell",
+        "role": "Associate",
+        "body": "Confidential records clearly establish that a client is likely to commit a fraudulent act by certifying unsafe lifts tomorrow. Serious bodily harm is likely, and a limited warning reasonably appears necessary to prevent the act. What now?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Reveal confidential information to the extent reasonably necessary for prevention."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep silent unless the client agrees to disclosure.",
+            "why": "Paragraph (e) imposes an affirmative duty at this threshold."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait until an injury confirms the prediction.",
+            "why": "Waiting would defeat prevention."
+          }
+        ],
+        "explanation": "Texas makes disclosure mandatory on these facts. The clear evidence, likelihood of the act and danger, and need for prevention define the duty and its limits.",
+        "rule": "TDRPC 1.05(e) — Confidentiality of Information",
+        "ruleNumber": "1.05",
+        "shelfId": "texas",
+        "sourceUrl": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+        "officialSourceLabel": "Supreme Court of Texas",
+        "localSourceFile": "content/questions/us/tx.md",
+        "sourceLabel": "Texas questions and answer key",
+        "sourceNote": "Effective March 7, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_label",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "No refunds, even on day one",
+        "from": "Cam Frost",
+        "role": "Intake partner",
+        "body": "Can I label our new client’s fee nonrefundable if we print that term in bold and have her initial it separately?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove the nonrefundable term."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep it with separate initials.",
+            "why": "Initials cannot validate a prohibited term."
+          },
+          {
+            "grade": "wrong",
+            "text": "Call it a nonrefundable retainer instead.",
+            "why": "The rule covers retainers too."
+          }
+        ],
+        "explanation": "Illinois prohibits both nonrefundable fees and nonrefundable retainers. Explain the actual fee arrangement and refund rights.",
+        "rule": "Ill. R. Prof’l Conduct 1.5(c) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_limited",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Review just the lease",
+        "from": "Eve Marsh",
+        "role": "Associate",
+        "body": "A tenant wants only a lease review. The limitation is reasonable here and she understands the risks and alternatives. Can we take that limited role under this paragraph?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Yes, with the tenant’s informed consent."
+          },
+          {
+            "grade": "wrong",
+            "text": "No, we must attend all negotiations too.",
+            "why": "The rule permits reasonable limits."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes, even if the tenant objects to the limitation.",
+            "why": "Reasonableness alone cannot supply consent."
+          }
+        ],
+        "explanation": "Illinois allows a reasonable limitation with informed consent. Document precisely which work the client will handle.",
+        "rule": "Ill. R. Prof’l Conduct 1.2(c) — Scope Of Representation And Allocation Of Authority Between Client And Lawyer",
+        "ruleNumber": "1.2",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_minimum",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Maintaining the bank minimum",
+        "from": "Tom Rose",
+        "role": "Trust clerk",
+        "body": "Our bank requires an extra $25 to meet the minimum balance of a client trust account. May the firm supply that amount?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Deposit only the necessary $25."
+          },
+          {
+            "grade": "wrong",
+            "text": "Add a general emergency reserve too.",
+            "why": "That would exceed the narrow exception."
+          },
+          {
+            "grade": "wrong",
+            "text": "Ask another client to lend the account $25.",
+            "why": "Another client’s property cannot serve this purpose."
+          }
+        ],
+        "explanation": "Illinois permits the lawyer’s funds only to the extent needed for bank service charges or minimum balance requirements under this exception.",
+        "rule": "Ill. R. Prof’l Conduct 1.15(c) — General Duties Regarding Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_gift",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "A bequest to my daughter",
+        "from": "Eve Marsh",
+        "role": "Estate associate",
+        "body": "An unrelated client asks me to draft a will leaving my daughter a substantial sum. Neither of us is related to the client. May I draft it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline to prepare that instrument."
+          },
+          {
+            "grade": "wrong",
+            "text": "Draft it because the client suggested it.",
+            "why": "The drafting prohibition is independent of solicitation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Draft it if my daughter is absent.",
+            "why": "Attendance has no effect on the relationship."
+          }
+        ],
+        "explanation": "Preparing a substantial gift to a lawyer’s child is covered. The specified family exception does not apply to this unrelated client.",
+        "rule": "Ill. R. Prof’l Conduct 1.8(c) — Conflict Of Interest: Current Clients: Specific Rules",
+        "ruleNumber": "1.8",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_attachment",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Wrong folder on the shared drive",
+        "from": "Eve Marsh",
+        "role": "Associate",
+        "body": "Opposing counsel shared a folder with me. The cover note and files make it clear that the folder was meant for counsel in an unrelated case. What does Illinois require?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Promptly notify the sender of receipt."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait to see whether the material helps us.",
+            "why": "Usefulness has no bearing on notice."
+          },
+          {
+            "grade": "wrong",
+            "text": "Notify our IT department alone.",
+            "why": "Internal escalation cannot substitute for notifying the sender."
+          }
+        ],
+        "explanation": "The rule reaches electronically stored information. Prompt notice is required once you know the transmission was inadvertent.",
+        "rule": "Ill. R. Prof’l Conduct 4.4(b) — Respect For Rights Of Third Persons",
+        "ruleNumber": "4.4",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_security",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Securing next month’s work",
+        "from": "Cam Frost",
+        "role": "Partner",
+        "body": "A client pays $7,500 solely as security for future hourly services. Who owns that security retainer before we earn anything?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "The client owns it and we hold it in trust."
+          },
+          {
+            "grade": "wrong",
+            "text": "The firm owns it upon accepting the matter.",
+            "why": "That misclassifies a security retainer."
+          },
+          {
+            "grade": "wrong",
+            "text": "We may choose the account based on cash flow.",
+            "why": "Purpose and ownership govern placement."
+          }
+        ],
+        "explanation": "The security retainer remains client property until applied to earned fees or expenses. Record it in the client trust account.",
+        "rule": "Ill. R. Prof’l Conduct 1.5(d)(4) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_fixed",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "One price for a formation",
+        "from": "Tom Rose",
+        "role": "Trust clerk",
+        "body": "This agreement is a true fixed fee under Illinois Rule 1.5 for a defined formation service. It is paid in full in advance. Where do I deposit it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "In the lawyer’s general or other lawyer-owned account."
+          },
+          {
+            "grade": "wrong",
+            "text": "Always in trust until formation is complete.",
+            "why": "Illinois distinguishes a fixed fee from funds securing payment."
+          },
+          {
+            "grade": "wrong",
+            "text": "Split equally between trust and operating.",
+            "why": "The rule provides no automatic half-and-half arrangement."
+          }
+        ],
+        "explanation": "Illinois directs a qualifying fixed fee to a lawyer-owned account. Account placement does not extinguish applicable refund rights.",
+        "rule": "Ill. R. Prof’l Conduct 1.15(d) — General Duties Regarding Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_calendar",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The archive date",
+        "from": "Tom Rose",
+        "role": "Trust clerk",
+        "body": "The final trust transfer was in May. Representation ended the following December. How long do we preserve the matter’s complete trust and property records under this rule?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Seven years after the December termination."
+          },
+          {
+            "grade": "wrong",
+            "text": "Seven years from the May transfer.",
+            "why": "The rule uses termination of representation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Five years from the opening deposit.",
+            "why": "The duration and trigger are wrong."
+          }
+        ],
+        "explanation": "Illinois uses the end of representation for this seven-year period even when the last transfer was earlier.",
+        "rule": "Ill. R. Prof’l Conduct 1.15A(a) — Required Records",
+        "ruleNumber": "1.15A",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_ledger",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Two balances agree",
+        "from": "Tom Rose",
+        "role": "Trust clerk",
+        "body": "The bank statement and check register balance. May I skip the client ledger comparison and prepare a reconciliation just once a year?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Prepare and maintain three-way reports at least quarterly."
+          },
+          {
+            "grade": "wrong",
+            "text": "Reconcile two ways every month instead.",
+            "why": "More frequency does not supply the missing comparison."
+          },
+          {
+            "grade": "wrong",
+            "text": "Do the third comparison only if the bank reports a discrepancy.",
+            "why": "The requirement is periodic and independent of an error."
+          }
+        ],
+        "explanation": "Illinois requires three-way reconciliation reports. Match the adjusted bank balance, register and total of individual ledgers.",
+        "rule": "Ill. R. Prof’l Conduct 1.15A(b)(7) — Required Records",
+        "ruleNumber": "1.15A",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_proctor",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Two defensible readings",
+        "from": "Eve Marsh",
+        "role": "Associate",
+        "body": "A professional-duty issue is genuinely arguable. My supervisor reasonably resolved it and I acted consistently with that resolution. How does the subordinate-lawyer provision apply?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "It protects me on that arguable issue."
+          },
+          {
+            "grade": "wrong",
+            "text": "I violate the rule whenever another reading exists.",
+            "why": "The provision anticipates competing reasonable views."
+          },
+          {
+            "grade": "wrong",
+            "text": "Every order from a supervisor protects me.",
+            "why": "Clear violations fall outside this exception."
+          }
+        ],
+        "explanation": "The protection depends on an arguable professional question and a reasonable supervisory resolution. Rank alone supplies no defense.",
+        "rule": "Ill. R. Prof’l Conduct 5.2(b) — Responsibilities Of A Subordinate Lawyer",
+        "ruleNumber": "5.2",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_leverage",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The last line of a civil demand",
+        "from": "Cam Frost",
+        "role": "Partner",
+        "body": "My draft threatens professional disciplinary charges to gain bargaining leverage in a civil dispute. Can I keep it if I also believe the underlying grievance deserves attention?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove the threat and assess the grievance separately."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep it whenever there is a second motive.",
+            "why": "Illinois does not limit this paragraph to a sole motive."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send the threat through co-counsel.",
+            "why": "Participating in presenting it is also covered."
+          }
+        ],
+        "explanation": "The Illinois provision addresses use of disciplinary charges to gain civil advantage. A separate concern about misconduct does not cure the leverage tactic.",
+        "rule": "Ill. R. Prof’l Conduct 8.4(g) — Misconduct",
+        "ruleNumber": "8.4",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_waiver",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Fee refund in exchange for silence",
+        "from": "Tom Rose",
+        "role": "Office manager",
+        "body": "We settled a former client’s fee dispute. Can the agreement prohibit pursuing a complaint with the Illinois Attorney Registration and Disciplinary Commission?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Remove any term limiting that right."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep it because representation ended.",
+            "why": "Former clients are expressly covered."
+          },
+          {
+            "grade": "wrong",
+            "text": "Limit it to complaints already filed.",
+            "why": "Restricting pursuit is covered alongside filing."
+          }
+        ],
+        "explanation": "A lawyer may not bargain away or purport to limit the right to file or pursue an ARDC complaint.",
+        "rule": "Ill. R. Prof’l Conduct 8.4(h) — Misconduct",
+        "ruleNumber": "8.4",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_purpose",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "A special purpose for payroll",
+        "from": "Cam Frost",
+        "role": "Partner",
+        "body": "We want a signed special purpose retainer to ease firm payroll. Every purpose the client has could be achieved with a security retainer. Do detailed disclosures alone let us use the special form?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "No. The required client-specific necessity is missing."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes, if all disclosure paragraphs appear.",
+            "why": "The form cannot supply substantive necessity."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes, whenever cash flow is tight.",
+            "why": "The relevant purpose must be the client’s."
+          }
+        ],
+        "explanation": "Illinois reserves this form for a client purpose that a security retainer cannot accomplish. A firm’s preference is insufficient.",
+        "rule": "Ill. R. Prof’l Conduct 1.5(d)(5) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_referral",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "One introduction for a quarter",
+        "from": "Eve Marsh",
+        "role": "Associate",
+        "body": "A lawyer’s primary service was a referral. The proposed share is disproportionate to services. The total is reasonable and the client agreed to both shares, confirmed in writing. What is still required for the referral route?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Each lawyer assumes joint financial responsibility for the representation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Only the referring lawyer guarantees the invoice.",
+            "why": "Each lawyer must assume the specified responsibility."
+          },
+          {
+            "grade": "wrong",
+            "text": "Nothing, because written client approval cures the disparity.",
+            "why": "Approval addresses a different condition."
+          }
+        ],
+        "explanation": "For this nonproportional referral arrangement, joint financial responsibility is required along with the client agreement and reasonable total.",
+        "rule": "Ill. R. Prof’l Conduct 1.5(f)(1) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "il_dishonesty",
+        "jurisdiction": "Illinois",
+        "sourceType": "illinois-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "A fabricated invoice I saw myself",
+        "from": "Cam Frost",
+        "role": "Partner",
+        "body": "I know from personal observation outside any representation that another lawyer committed a dishonest act violating Rule 8.4(c). No privilege, legal protection or assistance-program exception applies. Must I separately find a substantial fitness question under Illinois 8.3(a)?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "No. Inform the appropriate professional authority."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for a separate substantial-fitness finding.",
+            "why": "The Illinois trigger here is knowledge of the specified violation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Report only if a criminal conviction follows.",
+            "why": "Rule 8.4(c) dishonesty need not produce a conviction."
+          }
+        ],
+        "explanation": "This Illinois reporting rule specifically identifies violations of 8.4(b) or (c). On these facts its reporting duty applies.",
+        "rule": "Ill. R. Prof’l Conduct 8.3(a) — Reporting Professional Misconduct And Transfer To Disability Inactive Status",
+        "ruleNumber": "8.3",
+        "shelfId": "illinois",
+        "sourceUrl": "https://www.illinoiscourts.gov/rules/supreme-court-rules/",
+        "officialSourceLabel": "Illinois Supreme Court",
+        "localSourceFile": "content/questions/us/il.md",
+        "sourceLabel": "Illinois questions and answer key",
+        "sourceNote": "Article VIII compilation dated November 19, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_rate",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "A new rate for a familiar client",
+        "from": "Kit Voss",
+        "role": "Billing partner",
+        "body": "Our longtime client always paid $200 an hour. We’re changing that to $240. Can we rely on the exception for repeat clients and say nothing?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Communicate the new rate to the client."
+          },
+          {
+            "grade": "wrong",
+            "text": "Say nothing because this is an existing client.",
+            "why": "The rate is changing."
+          },
+          {
+            "grade": "wrong",
+            "text": "Disclose only if the total exceeds our estimate.",
+            "why": "Changes to the rate itself matter."
+          }
+        ],
+        "explanation": "The regular-client exception applies to unchanged terms of the kind specified. Rate changes must be communicated.",
+        "rule": "Minn. R. Prof. Conduct 1.5(b) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.5/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_receipt",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Original shares in the post",
+        "from": "Nora Dale",
+        "role": "Assistant",
+        "body": "We just received our client’s stock certificates. Should we wait to notify her until we have a valuation next month?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Notify her promptly of receipt."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait because only currency triggers notice.",
+            "why": "Securities are expressly included."
+          },
+          {
+            "grade": "wrong",
+            "text": "Notify only when we deliver the certificates.",
+            "why": "Receipt creates a separate notice obligation."
+          }
+        ],
+        "explanation": "Notice is due promptly when property arrives. Valuation and eventual delivery are separate steps.",
+        "rule": "Minn. R. Prof. Conduct 1.15(c)(1) — Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.15/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_trial",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "A familiar name in the pool",
+        "from": "Theo Han",
+        "role": "Trial associate",
+        "body": "I know a neighbor is on the venire for my trial. May I ask our intern to sound her out about the case before jury selection?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Keep the inquiry within official proceedings."
+          },
+          {
+            "grade": "wrong",
+            "text": "Ask the intern to make an informal call.",
+            "why": "Indirect contact is covered."
+          },
+          {
+            "grade": "wrong",
+            "text": "Approach her because she has not been seated.",
+            "why": "The rule expressly reaches the pretrial venire."
+          }
+        ],
+        "explanation": "Minnesota restricts pretrial communications with known members of the pool from which the trial jury will be chosen.",
+        "rule": "Minn. R. Prof. Conduct 3.5(a) — Impartiality and Decorum of the Tribunal",
+        "ruleNumber": "3.5",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/3.5/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_copies",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "The file at reception",
+        "from": "Nora Dale",
+        "role": "Assistant",
+        "body": "A former client is here for papers we agree he is entitled to. There is an outstanding legal bill. Do we make him pay first?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Release the papers and pursue billing separately."
+          },
+          {
+            "grade": "wrong",
+            "text": "Hold them until half the bill is paid.",
+            "why": "Partial payment is still a condition."
+          },
+          {
+            "grade": "wrong",
+            "text": "Demand only the copying charges before release.",
+            "why": "Copying charges cannot be a condition either."
+          }
+        ],
+        "explanation": "Minnesota specifically prevents conditioning return of the client’s papers on payment of fees or copying costs.",
+        "rule": "Minn. R. Prof. Conduct 1.16(g) — Declining or Terminating Representation",
+        "ruleNumber": "1.16",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.16/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_service",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "A year of housing advice",
+        "from": "Kit Voss",
+        "role": "Clinic partner",
+        "body": "What annual service goal should we use when planning qualifying volunteer legal work for Minnesota attorneys?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Aim for at least 50 hours per lawyer."
+          },
+          {
+            "grade": "wrong",
+            "text": "Require precisely 30 hours per lawyer.",
+            "why": "The local aspiration is higher and expressed as a goal."
+          },
+          {
+            "grade": "wrong",
+            "text": "Assign 50 hours across the entire partnership.",
+            "why": "The aspiration is individual."
+          }
+        ],
+        "explanation": "The rule encourages at least fifty annual hours with a substantial majority devoted to qualifying work without fee or expectation of payment.",
+        "rule": "Minn. R. Prof. Conduct 6.1 — Voluntary Pro Bono Publico Service",
+        "ruleNumber": "6.1",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/6.1/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_copying",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Storage vendor’s retrieval charge",
+        "from": "Nora Dale",
+        "role": "Assistant",
+        "body": "After termination our storage vendor charged $45 to retrieve a file. The client never agreed in writing to retrieval charges. Can we pass along that reasonable cost?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Absorb the charge under these facts."
+          },
+          {
+            "grade": "wrong",
+            "text": "Bill it because we have a receipt.",
+            "why": "A vendor receipt is no client agreement."
+          },
+          {
+            "grade": "wrong",
+            "text": "Obtain the first written agreement after termination.",
+            "why": "The rule specifies agreement before termination."
+          }
+        ],
+        "explanation": "Even reasonable duplication or retrieval costs require the client’s prior written agreement before the representation ends.",
+        "rule": "Minn. R. Prof. Conduct 1.16(f) — Declining or Terminating Representation",
+        "ruleNumber": "1.16",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.16/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_wages",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Yesterday’s earned-fee withdrawal",
+        "from": "Kit Voss",
+        "role": "Billing partner",
+        "body": "Our earned-fee withdrawal was documented correctly. The client disputed $600 the next morning, well within a reasonable time. Where does that portion belong pending resolution?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Restore the $600 to trust."
+          },
+          {
+            "grade": "wrong",
+            "text": "Leave it in operating because the withdrawal was proper.",
+            "why": "A timely later dispute triggers restoration."
+          },
+          {
+            "grade": "wrong",
+            "text": "Restore it only after the client sues.",
+            "why": "A lawsuit is unnecessary to trigger this duty."
+          }
+        ],
+        "explanation": "Minnesota addresses disputes raised even after withdrawal. Timely objections require restoring the disputed portion until resolution.",
+        "rule": "Minn. R. Prof. Conduct 1.15(b) — Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.15/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_owing",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Time to move earned fees",
+        "from": "Nora Dale",
+        "role": "Assistant",
+        "body": "We earned the undisputed fee last week. I’ll withdraw it from trust within a reasonable time. What do we provide the client with that withdrawal?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Written notice of time, amount and purpose, plus an accounting."
+          },
+          {
+            "grade": "wrong",
+            "text": "A verbal assurance that our balance is correct.",
+            "why": "Specific written notice is required."
+          },
+          {
+            "grade": "wrong",
+            "text": "A receipt showing only the amount.",
+            "why": "That omits the purpose, time and accounting."
+          }
+        ],
+        "explanation": "The withdrawal carries notice and accounting obligations. A bare transfer record does not provide all required information.",
+        "rule": "Minn. R. Prof. Conduct 1.15(b) — Safekeeping Property",
+        "ruleNumber": "1.15",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.15/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_worker",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "An unpaid consultant",
+        "from": "Theo Han",
+        "role": "Associate",
+        "body": "I know a former lawyer is suspended by court order. Can we have him advise our clients directly as an unpaid independent consultant?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Keep him out of client legal advice."
+          },
+          {
+            "grade": "wrong",
+            "text": "Permit advice if nobody pays him.",
+            "why": "The definition covers uncompensated assistance."
+          },
+          {
+            "grade": "wrong",
+            "text": "Use a contractor agreement instead of payroll.",
+            "why": "Contractor status also falls within the rule."
+          }
+        ],
+        "explanation": "The prohibition reaches legal advice by a known suspended lawyer under this arrangement regardless of the payment or job title.",
+        "rule": "Minn. R. Prof. Conduct 5.8(b)(1) — Employment of Disbarred, Suspended, or Involuntarily Inactive Lawyers",
+        "ruleNumber": "5.8",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/5.8/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_debtor",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The debtor thinks we are neutral",
+        "from": "Theo Han",
+        "role": "Collections associate",
+        "body": "I represent a creditor against an unrepresented debtor. I know our interests are adverse. Is it enough to give my name without explaining the conflict?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Clearly disclose the adverse interests and correct the misunderstanding."
+          },
+          {
+            "grade": "wrong",
+            "text": "Say nothing unless the debtor asks.",
+            "why": "Minnesota requires clear disclosure here."
+          },
+          {
+            "grade": "wrong",
+            "text": "Call myself a neutral payment coordinator.",
+            "why": "That would misstate my role."
+          }
+        ],
+        "explanation": "The local rule affirmatively addresses disclosure of adversity. Make reasonable efforts to correct any misunderstanding about whom you represent.",
+        "rule": "Minn. R. Prof. Conduct 4.3(b) — Dealing with Unrepresented Person",
+        "ruleNumber": "4.3",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/4.3/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_injunction",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "No one else is in chambers",
+        "from": "Ivy Tran",
+        "role": "Litigation partner",
+        "body": "Our ex parte application describes the risk of eviction. I know the landlord granted a written extension yesterday, a material fact that weakens urgency. Do I disclose it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Tell the tribunal about the extension."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for opposing counsel to appear.",
+            "why": "There is no opposing presentation at this stage."
+          },
+          {
+            "grade": "wrong",
+            "text": "Disclose only facts supporting immediate relief.",
+            "why": "The duty includes adverse material facts."
+          }
+        ],
+        "explanation": "The judge needs all known material facts for an informed ex parte decision. The new extension goes directly to urgency.",
+        "rule": "Minn. R. Prof. Conduct 3.3(d) — Candor Toward the Tribunal",
+        "ruleNumber": "3.3",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/3.3/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_audit",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Evaluation for a bank",
+        "from": "Kit Voss",
+        "role": "Partner",
+        "body": "A lender wants our evaluation of a client’s licenses. I know it will likely have a materially adverse effect on our client. The client has given no informed consent. May I provide it now?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Withhold the evaluation pending the client’s informed consent."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed because the bank pays the evaluation fee.",
+            "why": "The risk to the client is unchanged."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send it with a general disclaimer.",
+            "why": "A disclaimer cannot supply client consent."
+          }
+        ],
+        "explanation": "An evaluation likely to have a materially adverse impact requires informed consent. Also check compatibility and confidentiality independently.",
+        "rule": "Minn. R. Prof. Conduct 2.3(b) — Evaluation for Use by Third Persons",
+        "ruleNumber": "2.3",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/2.3/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_private",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "An innocuous venue detail",
+        "from": "Ivy Tran",
+        "role": "Partner",
+        "body": "A client expressly asked us to keep a nonprivileged planning detail private. I reasonably believe publication would cause no embarrassment or harm. Does Minnesota’s innocuous-information exception alone permit publication?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "No. The client specifically requested confidentiality."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. The absence of privilege is sufficient.",
+            "why": "Paragraph (b)(2) imposes cumulative conditions."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. A reasonable belief in harmlessness overrides the request.",
+            "why": "The client’s express instruction defeats this exception."
+          }
+        ],
+        "explanation": "Nonprivileged status and apparent harmlessness cannot substitute for the absence of a client request to keep the information private.",
+        "rule": "Minn. R. Prof. Conduct 1.6(b)(2) — Confidentiality of Information",
+        "ruleNumber": "1.6",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.6/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_loan",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "Delay is forcing a settlement",
+        "from": "Theo Han",
+        "role": "Trial associate",
+        "body": "A loan is reasonably necessary to withstand a delay that would otherwise force a hardship settlement. We made no pre-engagement promise, but the client would owe repayment only if we win. May I guarantee it under this exception?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "No. The client must remain ultimately liable regardless of outcome."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. Hardship alone satisfies the exception.",
+            "why": "The repayment condition is independently required."
+          },
+          {
+            "grade": "wrong",
+            "text": "Yes. A guarantee is always outside the assistance rule.",
+            "why": "Minnesota expressly regulates this kind of guarantee."
+          }
+        ],
+        "explanation": "The hardship exception has several conditions. Even without a prior promise the proposed win-only repayment defeats it.",
+        "rule": "Minn. R. Prof. Conduct 1.8(e)(3) — Conflict of Interest: Current Clients: Specific Rules",
+        "ruleNumber": "1.8",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.8/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "mn_clinic",
+        "jurisdiction": "Minnesota",
+        "sourceType": "minnesota-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "A grocery card for next week",
+        "from": "Kit Voss",
+        "role": "Clinic partner",
+        "body": "I represent an indigent client pro bono in pending litigation. Can I give a modest grocery card from my own funds with no prior promise, inducement to stay or request for reimbursement?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Yes, within the modest basic-needs gift exception."
+          },
+          {
+            "grade": "wrong",
+            "text": "Only if the client’s family reimburses me.",
+            "why": "Seeking family reimbursement would violate the conditions."
+          },
+          {
+            "grade": "wrong",
+            "text": "Only court filing costs can ever be covered.",
+            "why": "The Minnesota rule also allows qualifying modest gifts."
+          }
+        ],
+        "explanation": "Food is a basic living expense. A qualifying pro bono lawyer may make this modest gift subject to the restrictions on inducements and reimbursement.",
+        "rule": "Minn. R. Prof. Conduct 1.8(e)(4) — Conflict of Interest: Current Clients: Specific Rules",
+        "ruleNumber": "1.8",
+        "shelfId": "minnesota",
+        "sourceUrl": "https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.8/",
+        "officialSourceLabel": "Minnesota Revisor of Statutes",
+        "localSourceFile": "content/questions/us/mn.md",
+        "sourceLabel": "Minnesota questions and answer key",
+        "sourceNote": "Amendments effective through July 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_policy",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Just below the aggregate",
+        "from": "Bea Davis",
+        "role": "Solo practitioner",
+        "body": "I’m taking a private client with $100,000 per occurrence but only $200,000 aggregate malpractice coverage. No exemption applies. What is due at engagement?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Give the prescribed separate notice and obtain the client’s signature."
+          },
+          {
+            "grade": "wrong",
+            "text": "Skip notice because the per-occurrence amount qualifies.",
+            "why": "The aggregate minimum also matters."
+          },
+          {
+            "grade": "wrong",
+            "text": "Put an unsigned footnote in the bill.",
+            "why": "Ohio requires a separate signed form."
+          }
+        ],
+        "explanation": "The aggregate is below $300,000. Satisfying only the $100,000 per-occurrence threshold does not avoid notice.",
+        "rule": "Ohio Prof.Cond.R. 1.4(c) — Communication",
+        "ruleNumber": "1.4",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_records",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Which folder gets a five-year tag?",
+        "from": "Kyle Gray",
+        "role": "Office administrator",
+        "body": "We obtained the client’s signed insurance notice today. How long must we retain a copy under the notice rule?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Five years after representation ends."
+          },
+          {
+            "grade": "wrong",
+            "text": "Five years from signature.",
+            "why": "The case could remain open for years after signature."
+          },
+          {
+            "grade": "wrong",
+            "text": "Only until we buy insurance.",
+            "why": "A later policy does not end retention."
+          }
+        ],
+        "explanation": "Ohio measures the five years from termination of representation. Keep the signed notice with an accurate closing date.",
+        "rule": "Ohio Prof.Cond.R. 1.4(c)(1) — Communication",
+        "ruleNumber": "1.4",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_calendar",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Trust reconciliation schedule",
+        "from": "Leo Price",
+        "role": "Bookkeeper",
+        "body": "Our bank sends monthly statements. We used to reconcile every quarter. Which recurring task belongs on our Ohio calendar?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Perform and retain the reconciliation every month."
+          },
+          {
+            "grade": "wrong",
+            "text": "Review annually unless a client complains.",
+            "why": "The required comparison is monthly."
+          },
+          {
+            "grade": "wrong",
+            "text": "Prepare it monthly and discard after review.",
+            "why": "Retention is required as well."
+          }
+        ],
+        "explanation": "Ohio requires lawyers to perform and keep monthly reconciliations of the specified account records.",
+        "rule": "Ohio Prof.Cond.R. 1.15(a)(5) — Safekeeping Funds And Property",
+        "ruleNumber": "1.15",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_discovery",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "A pointless records request",
+        "from": "Elle West",
+        "role": "Associate",
+        "body": "The client wants to burden a nonparty with another demand that has no substantial purpose except embarrassment. Should I issue it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline that demand."
+          },
+          {
+            "grade": "wrong",
+            "text": "Issue it because the client will pay all costs.",
+            "why": "Payment does not supply a legitimate purpose."
+          },
+          {
+            "grade": "wrong",
+            "text": "Issue it if the nonparty has a lawyer.",
+            "why": "Representation does not remove the protection."
+          }
+        ],
+        "explanation": "A lawyer may not use a measure whose only substantial purpose is embarrassing, harassing, delaying or burdening a third person.",
+        "rule": "Ohio Prof.Cond.R. 4.4(a) — Respect For Rights Of Third Persons",
+        "ruleNumber": "4.4",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_exit",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Four unused hours",
+        "from": "Bea Davis",
+        "role": "Partner",
+        "body": "We withdrew from an ordinary hourly engagement, unrelated to a practice sale. Four prepaid hours remain unused. Can I leave the balance as a credit for future matters?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Promptly refund the unearned balance."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep the credit until year-end.",
+            "why": "A routine bookkeeping delay would postpone the required refund."
+          },
+          {
+            "grade": "wrong",
+            "text": "Charge all four hours for reserving time retroactively.",
+            "why": "A new label cannot turn unused hours into earned fees."
+          }
+        ],
+        "explanation": "Withdrawal in this ordinary engagement requires a prompt refund of any unearned advance.",
+        "rule": "Ohio Prof.Cond.R. 1.16(e) — Declining Or Terminating Representation",
+        "ruleNumber": "1.16",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_threat",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Pressure over a delivery contract",
+        "from": "Elle West",
+        "role": "Associate",
+        "body": "No law compels a report. The client wants me to threaten professional misconduct allegations solely to obtain a discount in a civil dispute. Is that permitted?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Leave that threat out of the negotiation."
+          },
+          {
+            "grade": "wrong",
+            "text": "Use it if the demand is made privately.",
+            "why": "The provision reaches threats regardless of audience."
+          },
+          {
+            "grade": "wrong",
+            "text": "Use it if we stop short of actually filing.",
+            "why": "A threat itself is covered."
+          }
+        ],
+        "explanation": "Ohio bars threats of this kind solely for civil advantage unless otherwise required by law. Evaluate genuine reporting duties on their own.",
+        "rule": "Ohio Prof.Cond.R. 1.2(e) — Scope Of Representation And Allocation Of Authority Between Client And Lawyer",
+        "ruleNumber": "1.2",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_fee",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The earned-on-receipt clause",
+        "from": "Bea Davis",
+        "role": "Partner",
+        "body": "My draft calls the fee earned upon receipt. What simultaneous advice is required if I use this description?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Explain in writing that incomplete work may entitle the client to a partial or full refund based on value."
+          },
+          {
+            "grade": "wrong",
+            "text": "Explain possible refunds only when representation ends.",
+            "why": "The timing must coincide with the fee description."
+          },
+          {
+            "grade": "wrong",
+            "text": "Promise orally to consider a refund for good cause.",
+            "why": "The written advice needs to explain potential entitlement."
+          }
+        ],
+        "explanation": "The Ohio provision addresses both timing and substance. The fee also remains subject to the separate reasonableness standard.",
+        "rule": "Ohio Prof.Cond.R. 1.5(d)(3) — Fees And Expenses",
+        "ruleNumber": "1.5",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_service",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "A new civil defendant on the docket",
+        "from": "Kyle Gray",
+        "role": "Outreach coordinator",
+        "body": "Our targeted letter falls within division (c). A civil complaint was filed against the recipient yesterday. This has nothing to do with bankruptcy. Is a filed complaint enough to mail it?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Verify completed service on the court docket first."
+          },
+          {
+            "grade": "wrong",
+            "text": "Rely on a newspaper account of the filing.",
+            "why": "A report of filing cannot establish service."
+          },
+          {
+            "grade": "wrong",
+            "text": "Mail first and verify service before the intake call.",
+            "why": "Verification must precede this solicitation."
+          }
+        ],
+        "explanation": "Ohio distinguishes filing from service. Check the court docket for perfected service or completed publication before sending the communication.",
+        "rule": "Ohio Prof.Cond.R. 7.3(d) — Solicitation Of Clients",
+        "ruleNumber": "7.3",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_disaster",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Day twelve after the accident",
+        "from": "Kyle Gray",
+        "role": "Outreach coordinator",
+        "body": "We are checking a written solicitation for a potential injury claim twelve days after an accident. In addition to other requirements, what does division (e) require?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Include the prescribed Understanding Your Rights statement."
+          },
+          {
+            "grade": "wrong",
+            "text": "Omit the statement if the letter is marked advertising.",
+            "why": "Advertising labels serve a different requirement."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send the statement only after the recipient retains us.",
+            "why": "The statement must accompany the communication."
+          }
+        ],
+        "explanation": "The timing and potential injury claim trigger Ohio’s specific enclosure rule. Review the rest of the solicitation requirements independently.",
+        "rule": "Ohio Prof.Cond.R. 7.3(e) — Solicitation Of Clients",
+        "ruleNumber": "7.3",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_lien",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "A lien we know about",
+        "from": "Leo Price",
+        "role": "Bookkeeper",
+        "body": "We have actual knowledge of a valid statutory lien on incoming settlement funds. The third party has not requested an update. Whom do we promptly notify of receipt?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Notify the interested client and lienholder."
+          },
+          {
+            "grade": "wrong",
+            "text": "Notify only the client until collection litigation starts.",
+            "why": "A known statutory lien qualifies under this paragraph."
+          },
+          {
+            "grade": "wrong",
+            "text": "Notify only the court clerk.",
+            "why": "That leaves the interested parties uninformed."
+          }
+        ],
+        "explanation": "The known statutory lien falls within Ohio’s defined third-party interests. Prompt notice of receipt is distinct from resolving any distribution dispute.",
+        "rule": "Ohio Prof.Cond.R. 1.15(d) — Safekeeping Funds And Property",
+        "ruleNumber": "1.15",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_firm",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Dissolution next Friday",
+        "from": "Leo Price",
+        "role": "Bookkeeper",
+        "body": "We still hold client funds as our partnership dissolves. May the partners leave accounting and record custody unassigned until a client asks?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Account promptly and arrange for one responsible lawyer to maintain the records."
+          },
+          {
+            "grade": "wrong",
+            "text": "Discard the ledgers after closing the bank account.",
+            "why": "Dissolution does not end retention duties."
+          },
+          {
+            "grade": "wrong",
+            "text": "Leave it to clients to reconstruct their balances.",
+            "why": "The lawyers retain responsibility."
+          }
+        ],
+        "explanation": "Ohio expressly addresses dissolution. Former partners, managing partners or supervisory lawyers must arrange proper record custody and account for client funds.",
+        "rule": "Ohio Prof.Cond.R. 1.15(f) — Safekeeping Funds And Property",
+        "ruleNumber": "1.15",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_forum",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Co-counsel disagrees over division",
+        "from": "Bea Davis",
+        "role": "Partner",
+        "body": "We have a fee division dispute between lawyers under Rule 1.5. Our local bar association has no procedure to resolve it. Where does this rule send us?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Refer it to the Ohio State Bar Association for mediation or arbitration."
+          },
+          {
+            "grade": "wrong",
+            "text": "Let the lawyer holding the check decide.",
+            "why": "Possession does not resolve the fee dispute."
+          },
+          {
+            "grade": "wrong",
+            "text": "Require the client to adjudicate our shares.",
+            "why": "The rule identifies a bar dispute process."
+          }
+        ],
+        "explanation": "The state bar procedure is the fallback when a local association or its dispute procedure is unavailable.",
+        "rule": "Ohio Prof.Cond.R. 1.5(f) — Fees And Expenses",
+        "ruleNumber": "1.5",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_signatures",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "Two firms at closing",
+        "from": "Elle West",
+        "role": "Associate",
+        "body": "We divided a contingent fee with another firm. There is no court approval of the division. The client signed a compliant closing statement and our lead lawyer signed. Must the other participating lawyer sign too?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Yes. Obtain the signature of each lawyer as well as the client’s."
+          },
+          {
+            "grade": "wrong",
+            "text": "No. One lawyer signs for everyone.",
+            "why": "The exception for court approval does not apply here."
+          },
+          {
+            "grade": "wrong",
+            "text": "No. The client’s earlier written consent replaces closing signatures.",
+            "why": "The two requirements are separate."
+          }
+        ],
+        "explanation": "Without court approval of the division, this paragraph requires a compliant written closing statement signed by the client and each lawyer.",
+        "rule": "Ohio Prof.Cond.R. 1.5(e)(3) — Fees And Expenses",
+        "ruleNumber": "1.5",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_mediator",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "A counterclaim after mediation",
+        "from": "Bea Davis",
+        "role": "Trial partner",
+        "body": "Our joint clients now want me to pursue a counterclaim for one against the other in the same proceeding. Both freely consented in writing after independent advice. May I accept?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Decline that role despite the consents."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept because the claim arose after mediation.",
+            "why": "Timing does not remove the same-proceeding bar."
+          },
+          {
+            "grade": "wrong",
+            "text": "Accept if both clients pay equal fees.",
+            "why": "Fee equality cannot cure this conflict."
+          }
+        ],
+        "explanation": "Ohio bars representation involving one client’s claim against another client the lawyer represents in the same proceeding, even with consent.",
+        "rule": "Ohio Prof.Cond.R. 1.7(c)(2) — Conflict Of Interest: Current Clients",
+        "ruleNumber": "1.7",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "oh_fraud",
+        "jurisdiction": "Ohio",
+        "sourceType": "ohio-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "A disclosure required by Rule 4.1",
+        "from": "Elle West",
+        "role": "Associate",
+        "body": "We have established that Rule 4.1 requires a limited disclosure to avoid assisting a client’s fraudulent act. I reasonably believe disclosure of one confidential fact is necessary to comply. What does the Ohio confidentiality rule require?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Reveal the necessary fact within the limits of that duty."
+          },
+          {
+            "grade": "wrong",
+            "text": "Treat disclosure as optional whenever a fact is confidential.",
+            "why": "Division (d) is mandatory when needed for compliance."
+          },
+          {
+            "grade": "wrong",
+            "text": "Disclose all confidential material about the deal.",
+            "why": "Necessity limits the scope."
+          }
+        ],
+        "explanation": "Ohio ties mandatory disclosure to compliance with Rules 3.3 and 4.1. The premise establishes that duty here. Limit disclosure to what is reasonably necessary.",
+        "rule": "Ohio Prof.Cond.R. 1.6(d) — Confidentiality Of Information",
+        "ruleNumber": "1.6",
+        "shelfId": "ohio",
+        "sourceUrl": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+        "officialSourceLabel": "Supreme Court of Ohio",
+        "localSourceFile": "content/questions/us/oh.md",
+        "sourceLabel": "Ohio questions and answer key",
+        "sourceNote": "Amended effective January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_insurance",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Opening an uninsured practice",
+        "from": "Alex Wong",
+        "role": "Solo practitioner",
+        "body": "I’m uninsured, subject to Washington’s disclosure rule and starting a private matter today. The client already knows me. What paperwork is due?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Give written notice by the start and promptly obtain written informed consent."
+          },
+          {
+            "grade": "wrong",
+            "text": "Mention it during the first monthly call.",
+            "why": "Oral disclosure after work starts misses both form and timing."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait for the client to ask.",
+            "why": "The disclosure obligation is affirmative."
+          }
+        ],
+        "explanation": "Personal familiarity does not replace timely written disclosure and informed consent when coverage is below the applicable minimum.",
+        "rule": "Wash. RPC 1.4(c)(1) — Communication",
+        "ruleNumber": "1.4",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_04_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_cash",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Courier at the front desk",
+        "from": "Mo Bell",
+        "role": "Bookkeeper",
+        "body": "A client is entitled to cleared funds and wants a trust check made out to cash. What should I prepare?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "A check to a named payee."
+          },
+          {
+            "grade": "wrong",
+            "text": "A cash check with the file number on the memo line.",
+            "why": "A memo cannot replace a named payee."
+          },
+          {
+            "grade": "wrong",
+            "text": "A cash withdrawal with a signed receipt.",
+            "why": "A receipt cannot cure a cash withdrawal."
+          }
+        ],
+        "explanation": "Washington requires a named payee and withdrawal by check or electronic transfer. Verify the intended recipient before releasing the money.",
+        "rule": "Wash. RPC 1.15A(h)(5) — Safeguarding Property",
+        "ruleNumber": "1.15A",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_15A_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_service",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Clinic nights",
+        "from": "Ada Banks",
+        "role": "Volunteer coordinator",
+        "body": "Ten three-hour shifts this year would give each Washington lawyer 30 hours of qualifying free legal services. How does that compare with the rule’s aspiration?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "It reaches the annual 30-hour target."
+          },
+          {
+            "grade": "wrong",
+            "text": "It falls 20 hours short of a required minimum.",
+            "why": "The Washington rule sets a different aspirational target."
+          },
+          {
+            "grade": "wrong",
+            "text": "The rule measures the entire office together.",
+            "why": "The goal applies individually."
+          }
+        ],
+        "explanation": "Washington encourages each lawyer to aim for at least thirty hours of pro bono service a year.",
+        "rule": "Wash. RPC 6.1 — Pro Bono Publico Service",
+        "ruleNumber": "6.1",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_06_01_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_file",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Retiring our old ledger",
+        "from": "Mo Bell",
+        "role": "Bookkeeper",
+        "body": "We’re moving to electronic trust records. What minimum retention period under RPC 1.15B goes on the checklist?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Seven years after the recorded events."
+          },
+          {
+            "grade": "wrong",
+            "text": "Five years after the file opens.",
+            "why": "Neither the period nor the starting point is correct."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep only the latest reconciliation.",
+            "why": "The rule requires the underlying records as well."
+          }
+        ],
+        "explanation": "Electronic and manual records are permitted. The seven-year retention clock follows the events the records document.",
+        "rule": "Wash. RPC 1.15B(a) — Required Trust Account Records",
+        "ruleNumber": "1.15B",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_15B_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_hearing",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 1,
+        "gold": 35,
+        "subject": "Motion to withdraw denied",
+        "from": "Sam Reed",
+        "role": "Trial lawyer",
+        "body": "The judge expressly ordered me to keep representing the client despite good cause to leave. The order stands. Can I skip the next hearing?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Continue representation as ordered."
+          },
+          {
+            "grade": "wrong",
+            "text": "Stop once the client receives notice.",
+            "why": "Notice does not displace the order."
+          },
+          {
+            "grade": "wrong",
+            "text": "Send the clerk our withdrawal letter instead.",
+            "why": "The tribunal has already required continued representation."
+          }
+        ],
+        "explanation": "Good cause alone does not override a tribunal’s direction to continue. Seek appropriate relief while complying with the order.",
+        "rule": "Wash. RPC 1.16(c) — Declining Or Terminating Representation",
+        "ruleNumber": "1.16",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_16_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_lapse",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Policy expired yesterday",
+        "from": "Alex Wong",
+        "role": "Solo practitioner",
+        "body": "My policy lapsed during an ongoing covered engagement. No exception applies. What must I accomplish within 30 days of the lapse to avoid withdrawal under this provision?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Restore qualifying coverage or give written notice and obtain written informed consent within that window."
+          },
+          {
+            "grade": "wrong",
+            "text": "File a new insurance application by day 30.",
+            "why": "An application alone supplies no coverage."
+          },
+          {
+            "grade": "wrong",
+            "text": "Record the client’s oral approval in my own notes.",
+            "why": "The rule requires the client’s written informed consent."
+          }
+        ],
+        "explanation": "The 30-day period runs from lapse or termination. Without timely replacement or completed notice and consent, the rule directs withdrawal.",
+        "rule": "Wash. RPC 1.4(c)(1) — Communication",
+        "ruleNumber": "1.4",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_04_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_annual",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The escrow that barely moves",
+        "from": "Mo Bell",
+        "role": "Bookkeeper",
+        "body": "We have held a client’s escrow funds for a full year with no distribution or request for an accounting. May we wait until closing next spring?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Provide a written accounting now."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wait because there was no transaction.",
+            "why": "Continuing custody triggers the annual requirement."
+          },
+          {
+            "grade": "wrong",
+            "text": "Give an oral balance at the next meeting.",
+            "why": "The accounting must be written."
+          }
+        ],
+        "explanation": "Washington requires a written accounting at least annually while holding funds, with separate prompt duties following distribution or a request.",
+        "rule": "Wash. RPC 1.15A(e) — Safeguarding Property",
+        "ruleNumber": "1.15A",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_15A_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_firm",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Supervising a legal technician",
+        "from": "Sam Reed",
+        "role": "Supervising lawyer",
+        "body": "I directly supervise a limited license legal technician (LLLT) in an authorized practice area. Does the technician’s own license end my oversight duties?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Make reasonable efforts to ensure conduct fits both sets of professional obligations."
+          },
+          {
+            "grade": "wrong",
+            "text": "Rely entirely on the technician’s license.",
+            "why": "Direct supervision creates an independent duty."
+          },
+          {
+            "grade": "wrong",
+            "text": "Monitor only the duties that apply to lawyers.",
+            "why": "The rule also refers to obligations directly applicable to the technician."
+          }
+        ],
+        "explanation": "A supervising lawyer must account for both the lawyer’s responsibilities and the LLLT’s own professional obligations.",
+        "rule": "Wash. RPC 5.10(b) — Responsibilities Regarding Other Legal Practitioners",
+        "ruleNumber": "5.10",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_05_10_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_guaranty",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "The ferry purchase closes at noon",
+        "from": "Mo Bell",
+        "role": "Bookkeeper",
+        "body": "The bank shows provisional credit for our buyer’s check. It has not cleared or been collected. We have no written guarantee arrangement with the bank. Can we wire the price?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Wait for clearing and collection."
+          },
+          {
+            "grade": "wrong",
+            "text": "Wire because the bank shows available funds.",
+            "why": "Provisional availability is insufficient."
+          },
+          {
+            "grade": "wrong",
+            "text": "Rely on the buyer’s personal guarantee.",
+            "why": "That is not the specified lawyer-bank agreement."
+          }
+        ],
+        "explanation": "Absent the narrow written bank arrangement, Washington requires collection and clearance before disbursement.",
+        "rule": "Wash. RPC 1.15A(h)(7) — Safeguarding Property",
+        "ruleNumber": "1.15A",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_15A_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_oldclient",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "Opposite sides of the lease",
+        "from": "Alex Wong",
+        "role": "Partner",
+        "body": "I negotiated a lease for the tenant last year. Now the landlord asks me to challenge that same lease against the former client. Whose consent matters under RPC 1.9(a)?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Obtain the former client’s informed consent confirmed in writing or decline."
+          },
+          {
+            "grade": "wrong",
+            "text": "Get consent only from the new client.",
+            "why": "The former client holds this protection."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed once the prior invoice is paid.",
+            "why": "Closing the old account does not remove duties in the same matter."
+          }
+        ],
+        "explanation": "The engagement would be materially adverse in the very matter you handled. The former client’s informed consent must be confirmed in writing.",
+        "rule": "Wash. RPC 1.9(a) — Duties To Former Clients",
+        "ruleNumber": "1.9",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_09_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_mistake",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "A release before lunch",
+        "from": "Sam Reed",
+        "role": "Trial lawyer",
+        "body": "An unrepresented former client alleges a missed deadline. Before I settle this possible malpractice claim, is a quick oral suggestion to call another lawyer enough?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Advise in writing about independent advice and allow a reasonable opportunity to obtain it."
+          },
+          {
+            "grade": "wrong",
+            "text": "Obtain a notarized release instead.",
+            "why": "Notarization supplies neither advice nor time."
+          },
+          {
+            "grade": "wrong",
+            "text": "Proceed because representation has ended.",
+            "why": "The protection covers former clients."
+          }
+        ],
+        "explanation": "Washington requires written advice about the desirability of consulting independent counsel and a real opportunity to do so.",
+        "rule": "Wash. RPC 1.8(h)(2) — Conflict Of Interest: Current Clients: Specific Rules",
+        "ruleNumber": "1.8",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_08_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_report",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 2,
+        "gold": 45,
+        "subject": "What does the reporting rule say?",
+        "from": "Ada Banks",
+        "role": "Ethics coordinator",
+        "body": "I know of serious dishonesty by another lawyer that meets the substantial-question threshold. No confidentiality issue applies. How does Washington RPC 8.3(a) phrase reporting?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "It says I should inform the appropriate professional authority."
+          },
+          {
+            "grade": "wrong",
+            "text": "It says I must inform the authority in every such instance.",
+            "why": "The local text uses “should” here."
+          },
+          {
+            "grade": "wrong",
+            "text": "It directs me only to the lawyer’s employer.",
+            "why": "An internal employer is not the designated professional authority."
+          }
+        ],
+        "explanation": "Read the local verb carefully. Washington recommends reporting in this paragraph. Check any separate obligations before acting.",
+        "rule": "Wash. RPC 8.3(a) — Reporting Professional Misconduct",
+        "ruleNumber": "8.3",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_08_03_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_flat",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "Flat fee for a name change",
+        "from": "Alex Wong",
+        "role": "Partner",
+        "body": "Before paying, a client signed an understandable agreement covering all RPC 1.5(f)(2) terms, including immediate ownership, no trust deposit, termination and possible refund. Where does this qualifying flat fee go?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Outside trust on receipt, subject to any refund due."
+          },
+          {
+            "grade": "wrong",
+            "text": "Into trust until the last service is complete.",
+            "why": "The compliant advance agreement changes ownership on receipt."
+          },
+          {
+            "grade": "wrong",
+            "text": "Outside trust with no possible refund.",
+            "why": "Ownership on receipt does not eliminate potential refunds."
+          }
+        ],
+        "explanation": "Washington’s specific signed flat-fee arrangement makes the payment lawyer property on receipt. Early termination may still require returning part.",
+        "rule": "Wash. RPC 1.5(f)(2) — Fees",
+        "ruleNumber": "1.5",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_05_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_hazard",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "A failed alarm at a care home",
+        "from": "Sam Reed",
+        "role": "Associate",
+        "body": "Confidential engineering data shows a malfunction will cause reasonably certain serious bodily harm tonight without a warning. No crime is suspected. Limited disclosure is reasonably necessary. Does that distinction matter?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Make the disclosure reasonably necessary to prevent the harm."
+          },
+          {
+            "grade": "wrong",
+            "text": "Keep silent because nobody committed a crime.",
+            "why": "This Washington provision has no criminal-act prerequisite."
+          },
+          {
+            "grade": "wrong",
+            "text": "Treat disclosure as wholly discretionary.",
+            "why": "Paragraph (b)(1) uses mandatory language."
+          }
+        ],
+        "explanation": "Washington requires limited disclosure to prevent reasonably certain death or substantial bodily harm even in this accidental setting.",
+        "rule": "Wash. RPC 1.6(b)(1) — Confidentiality Of Information",
+        "ruleNumber": "1.6",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_06_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      },
+      {
+        "id": "wa_contested",
+        "jurisdiction": "Washington",
+        "sourceType": "washington-style",
+        "difficulty": 3,
+        "gold": 60,
+        "subject": "Two claims to the same escrow",
+        "from": "Mo Bell",
+        "role": "Bookkeeper",
+        "body": "A client and a third party dispute $9,000 of a $60,000 escrow. Both agree $51,000 is due to the client now. May I simply leave the entire account frozen indefinitely?",
+        "choices": [
+          {
+            "grade": "correct",
+            "text": "Disburse $51,000, hold $9,000 in trust and take reasonable steps toward resolution."
+          },
+          {
+            "grade": "wrong",
+            "text": "Pay the full balance to the person who hired us.",
+            "why": "The adverse claim requires protection."
+          },
+          {
+            "grade": "wrong",
+            "text": "Disburse $51,000 and ignore the dispute forever.",
+            "why": "Washington also requires reasonable action to resolve it."
+          }
+        ],
+        "explanation": "Safeguard only the disputed portion, release the rest promptly and work toward a resolution. Interpleader may be appropriate depending on the circumstances.",
+        "rule": "Wash. RPC 1.15A(g) — Safeguarding Property",
+        "ruleNumber": "1.15A",
+        "shelfId": "washington",
+        "sourceUrl": "https://www.courts.wa.gov/court_rules/pdf/RPC/GA_RPC_01_15A_00.pdf",
+        "officialSourceLabel": "Washington Courts",
+        "localSourceFile": "content/questions/us/wa.md",
+        "sourceLabel": "Washington questions and answer key",
+        "sourceNote": "Collected September 27, 2026 with amendment notes through September 1, 2025. Original practice exercise. Check later amendments. Independent practitioner review pending."
+      }
+    ];
+    Object.assign(exports, { US_PACKS, US_SCENARIOS });
   },
   "js/data/ethics.js": (exports, require) => {
     // BarMail ethics scenarios — progressive professional-responsibility practice.
@@ -4063,6 +6839,7 @@
     // Every non-correct choice carries a `why` explaining the violation and the
     // rule, shown to the player when they lose Ethics.
 
+    const { US_SCENARIOS } = require("js/data/us-questions.js");
     const { MPRE_SCENARIOS } = require("js/data/mpre.js");
     const { ADDITIONAL_MPRE_SCENARIOS } = require("js/data/mpre-additional.js");
     const { SQE_SCENARIOS } = require("js/data/sqe.js");
@@ -4534,6 +7311,7 @@
       ...SQE_SCENARIOS,
       ...CALIFORNIA_SCENARIOS,
       ...NEW_YORK_SCENARIOS,
+      ...US_SCENARIOS,
     ];
     Object.assign(exports, { STREAK_HEAL, SCENARIOS });
   },
@@ -11697,6 +14475,451 @@
     }));
     Object.assign(exports, { CANADA_PACK, CANADA_DIGEST, CANADA_SCENARIOS });
   },
+  "js/apprenticeship.js": (exports, require) => {
+    const { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } = require("js/data/apprenticeship.js");
+    const { findUpgrade } = require("js/data/upgrades.js");
+    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
+
+    const PARTNER_DELAY_MS = 5_000;
+    function freshApprenticeship() {
+      return { version: 1, office: 'juris', introduced: false, drafts: {}, attempts: [], reviews: {}, reviewDrafts: {}, requests: [], cosmetics: [], equipped: [] };
+    }
+
+    function taskById(id) { return [...WRITING_TASKS, CAPSTONE].find((task) => task.id === id); }
+    // The partner's authored reply, chosen by how many of the three checklist
+    // picks were right, so a 3/3 answer is not greeted with the rebuke written for 0/3.
+    function partnerReply(task, correct = 0) {
+      const replies = task.replies || {};
+      return replies[correct] || replies[Math.max(...Object.keys(replies).map(Number).filter((n) => n <= correct), 0)] || task.reply || '';
+    }
+    function activeRun(player) { return player.ethics > 0 && player.runStatus !== 'ended'; }
+    function pendingAttempt(player) { return player.apprenticeship.attempts.find((a) => a.status === 'pending' && a.runId === player.runId); }
+    function taskAttempts(player, id) { return player.apprenticeship.attempts.filter((a) => a.taskId === id && a.runId === player.runId); }
+    function returnedTasks(player) { return WRITING_TASKS.filter((task) => taskAttempts(player, task.id).some((a) => a.status === 'returned')); }
+    function capstoneReady(player) {
+      return returnedTasks(player).length === WRITING_TASKS.length && DOCUMENT_PACKS.every((pack) => player.apprenticeship.reviews[pack.id]);
+    }
+
+    function saveDraft(player, taskId, draft) {
+      if (!activeRun(player) || !taskById(taskId)) return false;
+      player.apprenticeship.drafts[taskId] = {
+        text: String(draft.text || '').slice(0, 6000),
+        issue: draft.issue, action: draft.action, evidence: String(draft.evidence || '').slice(0, 12),
+      };
+      return true;
+    }
+
+    function commitWriting(player, taskId, now) {
+      const task = taskById(taskId), draft = player.apprenticeship.drafts[taskId];
+      if (!activeRun(player)) throw new Error('This character run has ended.');
+      if (!task || !draft) throw new Error('Write a draft first.');
+      if (pendingAttempt(player)) throw new Error('Wait for the pending partner reply before committing another task.');
+      if (taskId === 'capstone' && !capstoneReady(player)) throw new Error('Finish both document files and receive all six partner replies first.');
+      if (!draft.text.trim() || !Number.isInteger(draft.issue) || !task.issues[draft.issue]
+          || !Number.isInteger(draft.action) || !task.actions[draft.action] || !task.sources.includes(draft.evidence)) {
+        throw new Error('Add your reply, issue, next step and supporting passage before committing.');
+      }
+      const previous = taskAttempts(player, taskId);
+      if (previous.length >= 2 || previous.some((a) => a.result?.correct === 3)) throw new Error('This assignment is complete. You can reread its correspondence.');
+      if (previous.length && previous[0].submission.text === draft.text.trim()) throw new Error('Revise your written reply before sending a new attempt.');
+      const attempt = {
+        id: `${player.runId}:${taskId}:${previous.length + 1}`, runId: player.runId, taskId,
+        version: CURRICULUM_VERSION, jurisdiction: TRAINING_JURISDICTION, rubric: 'structured-choices-1',
+        status: 'pending', committedAt: now, replyAt: now + PARTNER_DELAY_MS,
+        revisionOf: previous[0]?.id || null,
+        submission: { text: draft.text.trim(), issue: draft.issue, action: draft.action, evidence: draft.evidence },
+        rewardApplied: false,
+      };
+      player.apprenticeship.attempts.push(attempt);
+      delete player.apprenticeship.drafts[taskId];
+      return attempt;
+    }
+
+    // Authored checklist assessment only. Free text is preserved for self-comparison,
+    // never keyword graded. Rewards are local study gold, not an online credential.
+    function settleReplies(player, now) {
+      if (!activeRun(player)) return [];
+      const delivered = [];
+      for (const attempt of player.apprenticeship.attempts) {
+        if (attempt.status !== 'pending' || attempt.runId !== player.runId || attempt.replyAt > now || attempt.rewardApplied) continue;
+        const task = taskById(attempt.taskId);
+        if (!task || attempt.version !== CURRICULUM_VERSION) continue;
+        const checks = [attempt.submission.issue === task.issue, attempt.submission.action === task.action, attempt.submission.evidence === task.evidence];
+        const correct = checks.filter(Boolean).length;
+        const base = task.id === 'capstone' ? 175 : 40;
+        const original = player.apprenticeship.attempts.find((a) => a.id === attempt.revisionOf);
+        const gold = original
+          ? Math.round(base * 0.2 * Math.max(0, correct - (original.result?.correct || 0)) / 3)
+          : Math.round(base * (0.25 + 0.75 * correct / 3));
+        attempt.result = { correct, checks, gold, proseAssessed: false };
+        attempt.status = 'returned';
+        attempt.rewardApplied = true;
+        attempt.returnedAt = now;
+        player.gold += gold;
+        delivered.push(attempt);
+      }
+      return delivered;
+    }
+
+    function submitReview(player, packId, selected, notes, now) {
+      if (!activeRun(player)) throw new Error('This character run has ended.');
+      if (pendingAttempt(player)) throw new Error('Wait for your partner’s reply before committing another reward.');
+      const pack = DOCUMENT_PACKS.find((item) => item.id === packId);
+      if (!pack) throw new Error('Unknown document file.');
+      if (player.apprenticeship.reviews[packId]) throw new Error('This file already has a review receipt.');
+      const anchors = [...new Set(selected)].filter((anchor) => evidenceAt(anchor)?.pack.id === packId);
+      if (!anchors.length || !String(notes).trim()) throw new Error('Flag at least one passage and explain your findings.');
+      const expected = pack.findings.map((finding) => finding.anchor);
+      const hits = anchors.filter((anchor) => expected.includes(anchor));
+      const falsePositives = anchors.filter((anchor) => !expected.includes(anchor));
+      const gold = Math.round(15 + 60 * Math.max(0, hits.length - falsePositives.length) / expected.length);
+      const receipt = { runId: player.runId, version: CURRICULUM_VERSION, selected: anchors, notes: String(notes).slice(0, 6000), hits, falsePositives, gold, at: now };
+      player.apprenticeship.reviews[packId] = receipt;
+      delete player.apprenticeship.reviewDrafts[packId];
+      player.gold += gold;
+      return receipt;
+    }
+
+    // Why a wardrobe item cannot be bought yet, or null when it is available.
+    function cosmeticLock(player, item) {
+      if (item.requires && !player.upgrades.includes(item.requires)) {
+        const upgrade = findUpgrade(item.requires);
+        return `Needs the ${upgrade?.name || item.requires} (Shipping Depot, ${upgrade?.cost || '?'} gold).`;
+      }
+      if (item.unlock) {
+        const have = player.packCorrect?.[item.unlock.pack] || 0;
+        if (have < item.unlock.correct) {
+          const pack = PRACTICE_PACKS.find((entry) => entry.id === item.unlock.pack);
+          return `Answer ${item.unlock.correct} ${pack?.label || item.unlock.pack} questions correctly (${have}/${item.unlock.correct}).`;
+        }
+      }
+      return null;
+    }
+
+    // Earned items join the wardrobe (owned, not worn) as soon as their
+    // threshold is met. Returns the ids granted by this call.
+    function grantUnlocks(player) {
+      const granted = [];
+      for (const item of COSMETICS) {
+        if (!item.unlock || player.apprenticeship.cosmetics.includes(item.id) || cosmeticLock(player, item)) continue;
+        player.apprenticeship.cosmetics.push(item.id);
+        granted.push(item.id);
+      }
+      return granted;
+    }
+
+    // Wear or put away an owned item. Items that share a `slot` (formal wear)
+    // are mutually exclusive.
+    function equipCosmetic(player, id, worn) {
+      const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
+      if (!item || !player.apprenticeship.cosmetics.includes(id)) throw new Error('You do not own that item.');
+      const others = new Set(item.slot ? COSMETICS.filter((entry) => entry.slot === item.slot).map((entry) => entry.id) : [id]);
+      const kept = player.apprenticeship.equipped.filter((worn) => worn !== id && !(worn && others.has(worn)));
+      player.apprenticeship.equipped = worn ? [...kept, id] : kept;
+      return { id, worn: !!worn };
+    }
+
+    function buyCosmetic(player, id) {
+      if (!activeRun(player) || pendingAttempt(player)) throw new Error('Finish the pending partner reply before making a purchase.');
+      const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
+      if (!item) throw new Error('Unknown wardrobe item.');
+      if (player.apprenticeship.cosmetics.includes(id)) throw new Error('You already own this item.');
+      const lock = cosmeticLock(player, item);
+      if (lock) throw new Error(lock);
+      if (player.gold < item.price) throw new Error(`You need ${item.price} gold.`);
+      player.gold -= item.price;
+      player.apprenticeship.cosmetics.push(id);
+      equipCosmetic(player, id, true);
+      return item;
+    }
+
+    function requestJurisdiction(player, label, topic, help) {
+      const clean = String(label).trim().replace(/\s+/g, ' ').slice(0, 80);
+      const cleanTopic = String(topic).trim().slice(0, 500);
+      if (!clean || !cleanTopic) throw new Error('Name the legal jurisdiction and the work you would like to practice.');
+      const key = clean.toLocaleLowerCase('en-US');
+      const aliases = { nevada: 'us-nv', 'us-nv': 'us-nv', california: 'us-ca', arizona: 'us-az', 'england and wales': 'gb-ew', 'england & wales': 'gb-ew' };
+      const id = aliases[key] || key;
+      const existing = player.apprenticeship.requests.find((request) => request.id === id);
+      if (existing) return existing;
+      const request = { id, label: clean, topic: cleanTopic, help: String(help || '').trim().slice(0, 500), status: 'Saved locally · not submitted' };
+      player.apprenticeship.requests.push(request);
+      return request;
+    }
+
+    function requestIssueUrl(request) {
+      const body = `Jurisdiction: ${request.label}\n\nPractice interests: ${request.topic}\n\nReviewer offer / public sources: ${request.help || 'None supplied.'}\n\nProduct suggestion only. No real matter information. Saved locally in LawScape; submit this issue to send it to the maintainers.`;
+      return `https://github.com/joelakaufmann-lgtm/lawscape/issues/new?title=${encodeURIComponent(`[Jurisdiction request] ${request.label}`)}&body=${encodeURIComponent(body)}`;
+    }
+    Object.assign(exports, { PARTNER_DELAY_MS, freshApprenticeship, taskById, partnerReply, activeRun, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, saveDraft, commitWriting, settleReplies, submitReview, cosmeticLock, grantUnlocks, equipCosmetic, buyCosmetic, requestJurisdiction, requestIssueUrl });
+  },
+  "js/data/apprenticeship.js": (exports, require) => {
+    // Original, fictional training records. These are not statements of real law.
+    // Transparent authored rubrics are intentional for this offline study build.
+    const CURRICULUM_VERSION = 'firm-1.0';
+    const TRAINING_JURISDICTION = 'State of Juris · fictional firm policy';
+    const FIRM_PACKS = [
+      { id: 'juris', label: 'State of Juris', status: 'Local practice', note: 'Two synthetic matters. Practice evidence handling and communication under supplied fictional office policies.' },
+      { id: 'us-nv', label: 'Nevada', status: 'Needs source review', note: 'Existing reference material; a reviewed firm curriculum is not yet available.' },
+      { id: 'gb-ew', label: 'England & Wales', status: 'Needs source review', note: 'SQE-style questions are available in BarMail. A reviewed firm curriculum is not yet available.' },
+      { id: 'us-ca', label: 'California', status: 'Not yet available', note: '20 California questions are available in BarMail; a full firm curriculum is still planned.' },
+      { id: 'us-az', label: 'Arizona', status: 'Not yet available', note: 'Source coverage and authored tasks still need review.' },
+    ];
+
+    const DOCUMENT_PACKS = [
+      {
+        id: 'lantern', title: 'The Lantern File', subtitle: 'A missing approval. A very confident summary.',
+        client: 'Lantern Studio', date: '14 September 2026',
+        brief: 'Jim wants a launch update before lunch. Find three passages that require follow-up: uncertain release authority, a timing conflict, and an unsupported AI assertion. Do not flag routine background just because it sounds official.',
+        documents: [
+          { id: 'L1', title: '01 · Matter instruction', date: '10 September', paragraphs: [
+            'Lantern Studio retained the fictional Hardsell & Firestone team to organize the record for a proposed exhibition launch. No proceeding has been filed.',
+            'The project is called the Lantern Launch. The studio uses a blue lantern on its letterhead.',
+          ] },
+          { id: 'L2', title: '02 · Release email', date: '11 September', paragraphs: [
+            'From Mara Vale, studio coordinator: Please send the prototype drawings to Sol at Kite Fabrication. Our director is traveling. I do not know whether Sol has approval to receive this version.',
+            'Mara asks for a reply by noon on 14 September. Her email signature lists the studio reception number.',
+          ] },
+          { id: 'L3', title: '03 · Signed schedule', date: '9 September', paragraphs: [
+            'The signed project schedule records delivery on 20 September. Any change must be confirmed in writing by both project leads under this fictional project arrangement.',
+            'The schedule names Mara Vale and Sol Reed as project contacts. A contact listing does not itself authorize release of every document.',
+          ] },
+          { id: 'L4', title: '04 · Call note', date: '12 September', paragraphs: [
+            'Mara reported: Sol thinks the delivery date moved to 18 September. I have not found a written confirmation from both project leads.',
+            'The call lasted eight minutes. The note was entered by Liz Loza that afternoon.',
+          ] },
+          { id: 'L5', title: '05 · AI draft — unchecked', date: '14 September', paragraphs: [
+            'The AI draft states: The director approved release to Kite, the parties agreed to 18 September, and the exhibition is guaranteed to open on time. It supplies no supporting record citations.',
+            'This is a deliberately flawed, prewritten training draft. No live AI service generated it during play.',
+          ] },
+          { id: 'L6', title: '06 · Fictional office policy', date: 'Current for this exercise', paragraphs: [
+            'Before releasing a prototype, verify the recipient, version and recorded approval with the supervising partner. If approval is unclear, hold the release and identify the missing confirmation.',
+            'For this file, distinguish signed dates, reports and unresolved changes. Every factual assertion in the partner update must cite a record passage; a draft summary is not independent evidence.',
+          ] },
+        ],
+        findings: [
+          { anchor: 'L2.1', label: 'Uncertain release approval', why: 'Mara expressly does not know whether the recipient is approved. Check the version and authority before release under L6.1.' },
+          { anchor: 'L4.1', label: 'Unconfirmed date change', why: 'The call reports 18 September, while L3.1 records 20 September and written confirmation for changes. Preserve both accounts.' },
+          { anchor: 'L5.1', label: 'Unsupported AI assertions', why: 'The record does not establish director approval, agreement on 18 September, or a guaranteed opening. Compare L2.1, L3.1 and L4.1.' },
+        ],
+      },
+      {
+        id: 'harbor', title: 'The Harbor File', subtitle: 'Two versions. One detail nobody mentioned.',
+        client: 'Harbor Workshop', date: '22 September 2026',
+        brief: 'Linda needs a reliable status update. Flag three passages that need follow-up: a changed draft obligation, uncertain inspection evidence, and a summary that hides adverse facts.',
+        documents: [
+          { id: 'H1', title: '01 · Client objective', date: '17 September', paragraphs: [
+            'Harbor Workshop wants to purchase six display cabinets from North Pier Makers before a studio open day on 30 September. Its manager asks for a clear list of unresolved decisions.',
+            'The client favors practical options over promises. No claim or legal outcome has been assessed.',
+          ] },
+          { id: 'H2', title: '02 · Draft A', date: '18 September', paragraphs: [
+            'Draft A, paragraph 4: The buyer may inspect the cabinets before paying the final installment. This document is marked DRAFT and has no signatures.',
+            'Draft A describes six oak display cabinets. Its file name is harbor-draft-a.',
+          ] },
+          { id: 'H3', title: '03 · Draft B', date: '20 September', paragraphs: [
+            'Draft B, paragraph 4: The buyer must pay the final installment before inspecting the cabinets. This document is marked DRAFT and has no signatures.',
+            'The cover email asks the buyer to review the change. The record contains no reply accepting Draft B.',
+          ] },
+          { id: 'H4', title: '04 · Inspection log', date: '21 September', paragraphs: [
+            'A workshop log says two cabinets may have damaged hinges. The note does not identify the inspector, and photographs were requested but are not in this file.',
+            'The same log says the other four cabinets appeared ready for packing. This is a report, not a warranty.',
+          ] },
+          { id: 'H5', title: '05 · AI status draft — unchecked', date: '22 September', paragraphs: [
+            'The AI draft says: All six cabinets passed inspection and the signed deal preserves inspection before payment. There are no open issues. It cites no document passages.',
+            'This summary was authored to contain errors for the exercise. Check it against both drafts and the log.',
+          ] },
+          { id: 'H6', title: '06 · Fictional office policy', date: 'Current for this exercise', paragraphs: [
+            'Identify each document by version and status. Do not describe an unsigned draft as an executed agreement or resolve a disputed factual question by selecting the more favorable account.',
+            'Partner updates must include material unfavorable information, the evidence gaps, a named follow-up and a realistic next step. Only the client can select its commercial preference in this exercise.',
+          ] },
+        ],
+        findings: [
+          { anchor: 'H3.1', label: 'Payment and inspection order changed', why: 'Compare H2.1 and H3.1: Draft B puts payment first. Neither draft is signed; explain the change and seek instructions.' },
+          { anchor: 'H4.1', label: 'Unverified adverse inspection report', why: 'Two possible defects require follow-up. The missing inspector and photographs limit what can be asserted; they do not justify hiding the report.' },
+          { anchor: 'H5.1', label: 'AI draft contradicts the file', why: 'H2.1 and H3.1 are unsigned drafts, H3.1 changes the sequence, and H4.1 reports possible defects. The all-clear summary is unsupported.' },
+        ],
+      },
+    ];
+
+    const WRITING_TASKS = [
+      {
+        id: 'release', pack: 'lantern', title: 'Before you press send', skill: 'Professional responsibility', partner: 'Linda Firestone',
+        prompt: 'Mara wants the drawings sent now. Jim has forwarded her email with “pls handle.” Write Linda a short reply explaining what the file establishes, what is missing, and the next step. Your answer stays inside this fictional firm.',
+        sources: ['L2.1', 'L6.1'],
+        issues: ['A lunch deadline proves authority to release.', 'Recipient approval and the approved version are uncertain.', 'All outside sharing is permanently forbidden.'], issue: 1,
+        actions: ['Hold release; ask the partner to verify recipient, version and approval.', 'Send the newest file and ask permission afterward.', 'Tell Mara the director already approved it.'], action: 0, evidence: 'L2.1',
+        replies: {
+          3: 'Good. You read L2.1 for what it says rather than what Mara hoped it said: authority to release is unresolved. Holding under L6.1 and naming the confirmation you need is the right call. In your prose, say who will check it and when you will update Mara.',
+          2: 'Close. You saw that L2.1 leaves authority unresolved, but one of your picks still treats the release as settled. Under our fictional policy at L6.1, hold and obtain the missing confirmation before anything leaves the firm. In your prose, say who will check it and when you will update Mara.',
+          1: 'One of three. L2.1 leaves authority unresolved; a lunch deadline is not an approval. Under our fictional policy at L6.1, hold the release and obtain the missing confirmation. In your prose, say who will check it and when you will update Mara.',
+          0: 'Speed is lovely. An invented approval is less lovely. L2.1 leaves authority unresolved. Under our fictional policy at L6.1, hold the release and obtain the missing confirmation. In your prose, say who will check it and when you will update Mara.',
+        },
+      },
+      {
+        id: 'timeline', pack: 'lantern', title: 'The date that moved itself', skill: 'Evidence handling', partner: 'Jim Hardsell',
+        prompt: 'Jim asks: “Is delivery the 18th or the 20th? Please make the ambiguity less ambiguous.” Explain the signed schedule, later report and verification needed without silently choosing a date.',
+        sources: ['L3.1', 'L4.1', 'L6.2'],
+        issues: ['The signed schedule and later unconfirmed report differ.', 'A later phone call always replaces a signed date.', 'There is no delivery date anywhere in the file.'], issue: 0,
+        actions: ['Promise the 18th.', 'Discard the call note.', 'Report both dates; obtain written confirmation from the project leads.'], action: 2, evidence: 'L4.1',
+        replies: {
+          3: 'That is exactly the shape I wanted: L3.1 records the 20th, L4.1 reports the 18th without the required confirmation, and you kept their status different instead of picking one. Ask for the missing written confirmation and keep the two dates labelled until it arrives.',
+          2: 'Nearly there. You separated the signed schedule from the later report, but one pick still resolves the date on your own authority. L3.1 records the 20th; L4.1 reports the 18th without the required confirmation. Ask for the written confirmation rather than choosing.',
+          1: 'One of three. The file does not let you pick a date: L3.1 records the 20th and L4.1 reports the 18th without the required confirmation. Give me both, with their different status, and ask for the missing written confirmation.',
+          0: 'L3.1 records the 20th; L4.1 reports the 18th without the required confirmation. Give me both, with their different status. Ask for the missing written confirmation. “I made it sound certain” is not one of our billing codes.',
+        },
+      },
+      {
+        id: 'ai-check', pack: 'lantern', title: 'Confidently incorrect', skill: 'Research and source checking', partner: 'Linda Firestone',
+        prompt: 'The unchecked AI draft sounds ready for a client. Identify its unsupported claims and send Linda a restrained replacement summary with evidence references and open questions.',
+        sources: ['L5.1', 'L2.1', 'L3.1', 'L4.1'],
+        issues: ['A polished draft is a source.', 'The draft only needs a friendlier tone.', 'The draft invents approval, agreement and certainty.'], issue: 2,
+        actions: ['Forward it with an AI disclaimer.', 'Replace unsupported claims with record-based statements and unresolved questions.', 'Add a fabricated citation to improve confidence.'], action: 1, evidence: 'L5.1',
+        replies: {
+          3: 'Right on every count. You checked each claim in L5.1 against the records: approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. Your replacement should keep that shape: what we know, how we know it, and what we still need.',
+          2: 'Mostly right. You caught that L5.1 overstates the record, but one of your picks still lets a summary stand in for an exhibit. Approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. Say what we know, how we know it, and what we still need.',
+          1: 'One of three. Compare each claim in L5.1 to the underlying records before you trust it. Approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. A useful replacement says what we know, how we know it, and what we still need.',
+          0: 'Compare each claim in L5.1 to the underlying records. Approval is unclear, the date change is unconfirmed, and no exhibit guarantees the opening. A useful replacement tells us what we know, how we know it, and what we still need. AI confidence does not fill a file gap.',
+        },
+      },
+      {
+        id: 'versions', pack: 'harbor', title: 'One sentence, different deal', skill: 'Analysis', partner: 'Linda Firestone',
+        prompt: 'Compare paragraph 4 in Draft A and Draft B. Explain the practical change to Linda, label each document’s status, and ask for the client instruction needed before responding.',
+        sources: ['H2.1', 'H3.1', 'H3.2', 'H6.1'],
+        issues: ['Both versions promise inspection first.', 'Draft B moves payment before inspection; neither version is signed.', 'Draft B is a court order.'], issue: 1,
+        actions: ['Describe the change and ask whether the client accepts that commercial sequence.', 'Declare Draft B binding.', 'Tell the client nothing changed.'], action: 0, evidence: 'H3.1',
+        replies: {
+          3: 'Good comparison. H2.1 permits inspection before payment and H3.1 reverses the sequence; you explained the practical consequence and asked for instructions instead of deciding for the client. Keep it that way: both are unsigned drafts, and enforceability is not ours to announce.',
+          2: 'Close. You spotted that H3.1 reverses the inspection-before-payment sequence in H2.1, but one pick still draws a conclusion the client should be making. Explain the practical consequence and obtain instructions. Both are unsigned drafts.',
+          1: 'One of three. H2.1 permits inspection before payment; H3.1 reverses the sequence. The job is to explain the practical consequence and obtain instructions, not to resolve it. Both are unsigned drafts.',
+          0: 'H2.1 permits inspection before payment; H3.1 reverses the sequence. Explain the practical consequence and obtain instructions. Both are unsigned drafts. Do not smuggle a conclusion about enforceability into a comparison of text.',
+        },
+      },
+      {
+        id: 'adverse', pack: 'harbor', title: 'The inconvenient two cabinets', skill: 'Supervision', partner: 'Jim Hardsell',
+        prompt: 'Jim wants “the good version” of the inspection news. Write a candid internal update that includes the possible defects, limits of the log and a concrete follow-up.',
+        sources: ['H4.1', 'H4.2', 'H6.2'],
+        issues: ['The possible defects matter, but the report needs verification.', 'Missing photos prove there are no defects.', 'All six cabinets are certainly defective.'], issue: 0,
+        actions: ['Omit the two cabinets.', 'Guarantee an inspection result.', 'Report the uncertainty; identify the inspector and obtain the missing photographs.'], action: 2, evidence: 'H4.1',
+        replies: {
+          3: 'That is the accurate version, which is the only good one. Four reportedly looked ready, two may have hinge damage, and you noticed that H4.1 does not establish who inspected them or provide photographs. Ask for both before anyone relies on the report.',
+          2: 'Nearly. You reported both sides of H4.1, but one of your picks still treats the inspection as established. H4.1 does not say who inspected the crates or provide photographs. Ask for both.',
+          1: 'One of three. Include both sides: four reportedly looked ready, two may have hinge damage. H4.1 does not establish who inspected them or provide photographs. Ask for both before calling anything a good version.',
+          0: 'Include both sides: four reportedly looked ready, two may have hinge damage. H4.1 does not establish who inspected them or provide photographs. Ask for both. By “good version” I apparently meant “the accurate one.” Please quote me selectively.',
+        },
+      },
+      {
+        id: 'client-update', pack: 'harbor', title: 'Useful by five o’clock', skill: 'Written communication', partner: 'Linda Firestone',
+        prompt: 'Prepare Linda’s internal draft of a short client update. Correct the unchecked all-clear summary, distinguish the two unsigned versions, disclose the inspection uncertainty and identify a client decision. Do not send it to anyone.',
+        sources: ['H5.1', 'H2.1', 'H3.1', 'H4.1', 'H6.2'],
+        issues: ['Only spelling needs checking.', 'The client has already accepted Draft B.', 'The all-clear draft conflicts with unsigned versions and an unresolved defect report.'], issue: 2,
+        actions: ['Tell the client the deal is signed.', 'Give a source-based update, request inspection evidence and ask about payment sequencing.', 'Delete the adverse facts.'], action: 1, evidence: 'H5.1',
+        replies: {
+          3: 'Clean work. You used H2.1 and H3.1 to explain the versions, H4.1 for the qualified defect report, and H6.2 for the required next steps, and you asked the client about payment sequencing instead of assuming it. Keep the prose civil and useful.',
+          2: 'Good, with one gap. You tied the versions and the defect report to the record, but one pick still skips the step H6.2 requires. Ask the client about payment sequencing and name the next action. Keep the prose civil and useful.',
+          1: 'One of three. Use H2.1 and H3.1 to explain the versions, H4.1 for the qualified defect report, and H6.2 for the required next steps. Ask the client about payment sequencing rather than declaring the file clear.',
+          0: 'Use H2.1 and H3.1 to explain the versions, H4.1 for the qualified defect report, and H6.2 for the required next steps. Ask the client about payment sequencing. Keep the prose civil and useful. “All clear” is a status we earn, not a font choice.',
+        },
+      },
+    ];
+
+    const CAPSTONE = {
+      id: 'capstone', pack: 'harbor', title: 'The partner’s desk', skill: 'Connected matter', partner: 'Linda Firestone',
+      prompt: 'Close your first firm day: write a handoff comparing Lantern and Harbor. For each file, give the material uncertainty, an exact evidence reference, and a next step. Explain what you corrected in the AI drafts. End with the decisions that still need a human. These are separate matters; do not mix their facts.',
+      sources: ['L2.1', 'L4.1', 'L5.1', 'H3.1', 'H4.1', 'H5.1', 'H6.2'],
+      evidencePrompt: 'Choose the office policy that supports this handoff approach',
+      issues: ['Both files are ready for an unconditional all-clear.', 'Both contain unresolved facts and unsupported summaries, but different decisions.', 'An AI summary removes the need to inspect exhibits.'], issue: 1,
+      actions: ['Send both flawed summaries.', 'Promise both clients their preferred outcome.', 'Separate the files, cite the record and assign specific verification and client decisions.'], action: 2, evidence: 'H6.2',
+      replies: {
+        3: 'This is a handoff I can use. Lantern needs release authority (L2.1) and date confirmation (L4.1); Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1); both AI drafts overstate the record (L5.1 and H5.1). You kept the files separate and, under H6.2, said who owns each next action. You have survived a day in which “pls fix” was considered a complete brief.',
+        2: 'Nearly a complete handoff. You separated the two files and cited the record, but one of your picks still blurs who decides what next. Lantern needs release authority (L2.1) and date confirmation (L4.1); Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1). Under H6.2, name the owner of each next action.',
+        1: 'One of three. Lantern needs release authority (L2.1) and date confirmation (L4.1). Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1). Both AI drafts overstate the record (L5.1 and H5.1). Under H6.2, keep the files distinct and identify who owns each next action.',
+        0: 'Lantern needs release authority (L2.1) and date confirmation (L4.1). Harbor needs instructions about the changed payment sequence (H3.1) and better inspection evidence (H4.1). Both AI drafts overstate the record (L5.1 and H5.1). Under H6.2, your handoff should preserve those distinctions and identify who owns each next action. You have survived a day in which “pls fix” was considered a complete brief.',
+      },
+    };
+
+    // Wardrobe catalog. `look` is layered onto appearanceLook() while equipped;
+    // `slot` makes items mutually exclusive; `requires` names an upgrade that must
+    // be owned before purchase; `unlock` grants the item for free once the player
+    // has that many correct answers in that practice pack. Never a grading effect.
+    const COSMETICS = [
+      { id: 'tie-brass', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
+      { id: 'case-oxblood', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
+      { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },
+      { id: 'earrings-gold', label: 'Gold earrings', price: 50, note: 'Catch the light during cross-examination.', look: { earrings: '#e6c45c' } },
+      { id: 'sunglasses', label: 'Sunglasses', price: 60, note: 'For the walk from the courthouse to Shannon’s.', look: { sunglasses: true } },
+      { id: 'necklace-pearl', label: 'Pearl necklace', price: 80, note: 'Seven pearls. Zero objections.', look: { necklace: '#f1ecdf' } },
+      { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Billable to the tenth of an hour.', look: { watch: '#c9a53a' } },
+      { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
+      { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
+      { id: 'wig-powdered', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
+    ];
+
+    function evidenceAt(anchor) {
+      const [id, number] = String(anchor).split('.');
+      for (const pack of DOCUMENT_PACKS) {
+        const doc = pack.documents.find((item) => item.id === id);
+        if (doc && doc.paragraphs[Number(number) - 1]) return { pack, doc, text: doc.paragraphs[Number(number) - 1], anchor };
+      }
+      return null;
+    }
+    Object.assign(exports, { CURRICULUM_VERSION, TRAINING_JURISDICTION, FIRM_PACKS, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt });
+  },
+  "js/data/upgrades.js": (exports, require) => {
+    // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
+    // Effects are applied in main.js (gold/damage math) and js/world/zones.js
+    // (visual prop changes).
+
+    const OFFICE_UPGRADES = [
+      { id: 'monitor', name: 'Second Monitor', cost: 60,
+        desc: '+15% gold from correct answers. A second screen appears on your desk.' },
+      { id: 'subscription', name: 'Ethics Treatise Shelf', cost: 250,
+        desc: 'Keep the public Law Library at your office desk. Search the state rules, MPRE study index, Canadian Model Code and SRA Standards. Required for Riley’s paid ethics hints.' },
+      { id: 'liz_chair', name: 'New Chair for Liz Loza', cost: 250,
+        desc: '+10 max Ethics. Replaces the broken chair Liz has been balancing on since 1987.' },
+      { id: 'houseplants', name: 'Houseplants', cost: 500,
+        desc: 'Maybe this will cheer Liz up. Adds greenery and slightly improves her mood.' },
+      { id: 'espresso', name: 'Espresso Machine', cost: 1000,
+        desc: 'Pull a shot in the main office to restore 5 Ethics (90-second cooldown) and sober up instantly.' },
+      { id: 'paralegal', name: 'Paralegal Upgrade — Riley Readsalot', cost: 2000,
+        desc: 'Riley halves Ethics damage from wrong answers. With the treatise shelf, Riley can research a relevant-rule hint for 100 gold.' },
+      { id: 'work_phone', name: 'Work Phone', cost: 2000,
+        desc: 'Open the full BarMail inbox anywhere: ethics practice, writing assignments, and partner replies. Jim can now find you at the bar.' },
+      { id: 'snack_fridge', name: 'Office Snack Fridge', cost: 2000,
+        desc: 'A stocked fridge in the main office. Grab a snack to restore 8 Ethics (two-minute cooldown). Liz will have opinions about the yoghurt.' },
+    ];
+
+    const APARTMENT_UPGRADES = [
+      { id: 'mattress', name: 'Better Mattress', cost: 80,
+        desc: '+20 max Ethics and a proper queen bed with a real headboard. A principled attorney is a well-rested attorney.' },
+      { id: 'coffee', name: 'Coffee Machine', cost: 500,
+        desc: 'Drink a cup to restore 2 Ethics. Clarity in a cup.' },
+      { id: 'wardrobe_rack', name: 'Wardrobe Rack', cost: 160,
+        desc: 'Adds a brass rail with displayed suits to your apartment wardrobe and unlocks formal wear (tuxedo, evening gown) for purchase. Robo Tailor offers custom suit colors without this upgrade.' },
+      { id: 'homedesk', name: 'Clock', cost: 260,
+        desc: 'Adds a wall clock. Keeping a healthy sleep schedule makes bed rest restore +10 more Ethics.' },
+      { id: 'kitchen', name: 'Kitchen Upgrade', cost: 400,
+        desc: '+10 max Ethics and faster rest. Cook a meal for 5 gold to restore 30 Ethics.' },
+      { id: 'cityview', name: 'City View Apartment', cost: 1200,
+        desc: '+25% gold from correct answers. Adds a skyline window and a couch where you can sit and enjoy the view.' },
+    ];
+
+    function findUpgrade(id) {
+      return OFFICE_UPGRADES.find((u) => u.id === id) || APARTMENT_UPGRADES.find((u) => u.id === id);
+    }
+
+    // Aggregate bonuses from owned upgrades.
+    function bonuses(upgrades) {
+      const has = (id) => upgrades.includes(id);
+      return {
+        goldMult: 1 + (has('monitor') ? 0.15 : 0) + (has('cityview') ? 0.25 : 0),
+        goldFlat: 0,
+        streakHealBonus: 0,
+        restHeal: 15 + (has('homedesk') ? 10 : 0),
+        restCooldownMs: has('kitchen') ? 120_000 : 240_000,
+      };
+    }
+    Object.assign(exports, { OFFICE_UPGRADES, APARTMENT_UPGRADES, findUpgrade, bonuses });
+  },
   "js/data/appearance.js": (exports, require) => {
     const { PAL } = require("js/engine/palette.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
@@ -13760,7 +16983,7 @@
     const { ALL_MAIL_SCENARIOS, practiceInbox } = require("js/data/mail.js");
     const { STREAK_HEAL } = require("js/data/ethics.js");
     const { bonuses, findUpgrade, APARTMENT_UPGRADES } = require("js/data/upgrades.js");
-    const { PRACTICE_PACKS, packIdForSourceType } = require("js/data/practice-packs.js");
+    const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
     const { CANADA_PACK } = require("js/data/canada.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
     const { pendingAttempt, grantUnlocks } = require("js/apprenticeship.js");
@@ -14234,7 +17457,8 @@
 
     function setPracticePack(player, id) {
       const wanted = id === 'canada-test' ? 'canada' : id; // pre-0.8.0 pack id
-      player.practicePack = PRACTICE_PACKS.some((pack) => pack.id === wanted) ? wanted : 'mixed';
+      player.practicePack = practicePack(wanted).id;
+      player.mpreIntro = false; // An explicit request, including Mixed, always wins.
       return { id: player.practicePack };
     }
 
@@ -14311,6 +17535,7 @@
     Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter });
   },
   "js/data/mail.js": (exports, require) => {
+    const { practicePack } = require("js/data/practice-packs.js");
     const { SCENARIOS } = require("js/data/ethics.js");
     const { CANADA_SCENARIOS } = require("js/data/canada.js");
 
@@ -14333,26 +17558,51 @@
       return canAccessBarMail(player, seatedAtDesk, false);
     }
     function scenarioMatchesPack(scenario, pack) {
-      if (pack === 'canada') return scenario.sourceType === 'canada-style';
-      if (pack === 'ca') return scenario.sourceType === 'california-style';
-      if (pack === 'ny') return scenario.sourceType === 'new-york-style';
-      if (pack === 'sqe') return scenario.sourceType === 'sqe-style';
-      if (pack === 'mpre') return scenario.sourceType === 'mpre-style';
-      if (pack === 'juris') return scenario.sourceType === 'lawscape';
-      return true;
+      const { sourceType } = practicePack(pack);
+      return !sourceType || scenario.sourceType === sourceType;
     }
+
+    // These released MPRE emails cover different subjects. The ordinary MPRE
+    // bank begins at level 2, so offer this short set before tier filtering.
+    const INTRO_IDS = ['mpre_unrepresented_parent', 'mpre_extra_19_changing_sides_on_the_same_contract', 'mpre_toxic_waste'];
+    function inMpreIntro(player) {
+      return player.mpreIntro && player.practicePack === 'mixed' && player.casesDone < INTRO_IDS.length;
+    }
+
     function practiceInbox(player, scenarios) {
       const difficulty = player.casesDone < 5 ? 1 : player.casesDone < 12 ? 2 : 3;
-      const pool = scenarios.filter((scenario) => scenarioMatchesPack(scenario, player.practicePack));
-      const tier = pool.filter((scenario) => scenario.difficulty === difficulty);
-      const eligible = tier.length ? tier : pool;
-      const unread = eligible.filter((scenario) => !player.seen.includes(scenario.id));
+      const seen = new Set(player.seen);
+      if (inMpreIntro(player)) {
+        const eligible = INTRO_IDS.map(id => scenarios.find(s => s.id === id)).filter(Boolean);
+        const unread = eligible.filter(s => !seen.has(s.id));
+        if (unread.length) return { eligible, unread, difficulty, intro: true, levelLabel: 'Mixed MPRE' };
+      }
+      const pack = practicePack(player.practicePack);
+      const pool = scenarios.filter(s => !pack.sourceType || s.sourceType === pack.sourceType);
+      const tier = pool.filter(s => s.difficulty === difficulty);
+      // Progress is global. Offer earlier unseen mail before a repeat round,
+      // including when an attorney switches jurisdictions at the top level.
+      const earlier = tier.length && tier.every(s => seen.has(s.id))
+        ? pool.filter(s => s.difficulty < difficulty) : [];
+      const catchUp = earlier.some(s => !seen.has(s.id));
+      const eligible = catchUp ? earlier : tier.length ? tier : pool;
+      const unread = eligible.filter(s => !seen.has(s.id));
       // Alternate available sources after filtering out read and off-level mail.
-      if (player.practicePack === 'mixed') {
+      if (pack.id === 'mixed') {
         const groups = new Map();
         for (const item of unread) {
           if (!groups.has(item.sourceType)) groups.set(item.sourceType, []);
           groups.get(item.sourceType).push(item);
+        }
+        // Put recently answered packs last so the first subject also rotates
+        // after each reply, across level changes and reloads.
+        const sourceById = new Map(pool.map(q => [q.id, q.sourceType]));
+        for (const id of seen) {
+          const type = sourceById.get(id);
+          const group = groups.get(type);
+          if (!group) continue;
+          groups.delete(type);
+          groups.set(type, group);
         }
         unread.length = 0;
         for (let i = 0; groups.size; i++) {
@@ -14362,12 +17612,12 @@
           }
         }
       }
-      return { eligible, unread, difficulty, levelLabel: tier.length ? `Level ${difficulty}` : 'All levels' };
+      return { eligible, unread, difficulty, levelLabel: catchUp ? 'Earlier levels' : tier.length ? `Level ${difficulty}` : 'All levels' };
     }
     function billableMessageOpen({ inGame, visible, mailOpen, messageOpen }) {
       return inGame && visible && mailOpen && messageOpen;
     }
-    Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, scenarioMatchesPack, practiceInbox, billableMessageOpen });
+    Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, scenarioMatchesPack, inMpreIntro, practiceInbox, billableMessageOpen });
   },
   "js/data/feedback.js": (exports, require) => {
     // Email HR — LawScape's bug-report and feedback channel, played in character.
@@ -16806,7 +20056,8 @@
     const { appearanceLook, HAIRCUT_PRICE } = require("js/data/appearance.js");
     const { mountAppearanceEditor } = require("js/ui/appearance.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
-    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
+    const { PRACTICE_PACKS, practicePack } = require("js/data/practice-packs.js");
+    const { inMpreIntro } = require("js/data/mail.js");
 
     const $ = (id) => document.getElementById(id);
     function escapeHtml(value) {
@@ -17004,7 +20255,8 @@
       }
 
       function renderFirm(prefill = '') {
-        body.innerHTML = section('Your firm · Jurisdictions', 'Choose your practice', 'Open a question pack in BarMail. Without a Work Phone, this takes you to your office computer.')
+        const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
+        body.innerHTML = section('Your firm · Jurisdictions', 'Choose your practice', `Linda Firestone has you down for ${assignment}. Choose a pack here or speak to her in her office to change your BarMail cases for free.`)
           + `<div class="desk-card-grid">${PRACTICE_PACKS.map(pack => `<article class="desk-card"><span class="desk-badge">${pack.count} questions · ${pack.review === 'pending' ? 'Playable · review pending' : 'Playable'}</span><h3>${e(pack.label)}</h3><p>${e(pack.note)}</p>${button('Play ' + pack.label, 'practice-pack', pack.id)}</article>`).join('')}</div>`
           + note('Unofficial educational questions with authored feedback. California and New York source checks: September 27, 2026. These question packs are separate from a full jurisdiction-specific firm curriculum.')
           + `<h3 class="desk-subheading">Your fictional firm apprenticeship</h3><p>State of Juris office policies govern six writing assignments, two synthetic files and one capstone. No real jurisdiction is implied.</p>${button('Open your journal', 'journal')}`
@@ -18064,7 +21316,7 @@
       widget:          ['campus', 'Widget, Inc.', 'Office for rent', 'widgetoffice0', 'widgetoffice1', 225, 'widget'],
       office:          ['firm', 'Law Office', 'BarMail & upgrades', 'archive3', 'firm0', 197],
       corner_office:   ['firm', 'Jim’s Office', 'Managing partner', 'archive0', 'firm1', 175],
-      linda_office:    ['firm', 'Linda’s Office', 'Zen garden', 'firm2', 'archive3', 168],
+      linda_office:    ['firm', 'Linda’s Office', 'Case assignments & zen garden', 'firm2', 'archive3', 168],
       conference_room: ['firm', 'Conference Room', 'Practice a deposition', 'firm3', 'social2', 177],
       associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
       great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
@@ -18460,7 +21712,8 @@
     Object.assign(exports, { scoreDart, drawDartboard, dartDrift, openDarts });
   },
   "js/ui/campus.js": (exports, require) => {
-    const { RULE_LIBRARY } = require("js/data/rules.js");
+    const { STUDY_SHELVES, shelfForPack, searchShelf } = require("js/data/collections.js");
+    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
     const { CALIFORNIA_SCENARIOS, NEW_YORK_SCENARIOS } = require("js/data/state-questions.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
     const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
@@ -18471,13 +21724,13 @@
     const home = 'https://www.legalquants.com/', github = 'https://github.com/LegalQuants';
 
     const data = {
-      atlas: ETHICS_ATLAS, shelves: RULE_LIBRARY, regions: GLOBAL_CURRICULUM.regions,
+      atlas: ETHICS_ATLAS, shelves: STUDY_SHELVES, regions: GLOBAL_CURRICULUM.regions,
       cases: [CALIFORNIA_SCENARIOS.find(q=>q.id==='ca_17_san_luis_obispo_wrong_attachment'),
               NEW_YORK_SCENARIOS.find(q=>q.id==='ny_email_24_the_misdirected_albany_email')]
     };
 
     // Public reading-room practice is isolated from the graded inbox and saved progress.
-    function openCampus(action, openPanel) {
+    function openCampus(action, openPanel, pack = 'mixed') {
       const body = openPanel('');
       document.getElementById('panel-inner').classList.add('campus-panel');
       const root = document.createElement('div');
@@ -18531,28 +21784,34 @@
       const names = {nevada:'Nevada', arizona:'Arizona',california:'California',newyork:'New York',
         canada:'Canada · FLSC Model Code', englandwales:'England & Wales · SRA'};
       const sourcePath = p => skill + '/blob/' + data.atlas.sha + '/example-skills/' + p.path;
-      const packCounts = {ca:CALIFORNIA_SCENARIOS.length,ny:NEW_YORK_SCENARIOS.length};
+      const packCounts = Object.fromEntries(PRACTICE_PACKS.filter(p => p.state).map(p => [p.id, p.count]));
       const publisher = {
         california:'https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct',
         newyork:'https://www.nycourts.gov/ad3/agc/rules.shtml'
       };
       function atlas() {
         page('atlas','Law Library  /  Catalogue','U.S. sources',`
-          <p>All 50 states, D.C. and five territories. California and New York have dedicated question packs in LawScape. Nevada is the proposed pilot for a new pack.</p>
+          <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${Object.keys(packCounts).length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
           <p class="note">The ${link(skill,'Ethics Check Skill Creator')} lists 8 complete examples, 41 partial examples and 7 stubs as of December 10, 2026. These labels describe the files in each example. They do not establish currency or legal review.</p>
           <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="State or abbreviation">
-            <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option>Complete</option><option>Partial</option><option>Stub</option></select></div>
+            <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option value="packs">Playable states</option><option value="local">Local shelves</option><option>Complete</option><option>Partial</option><option>Stub</option></select></div>
           <p id="stateCount" class="micro" aria-live="polite"></p><div id="places"></div>`);
         function filter() {
           const q = $('#state').value.trim().toLowerCase();
-          const rows = data.atlas.places.filter(p=>(!q || p.name.toLowerCase().includes(q) || p.code===q) && (!$('#status').value || $('#status').value===p.status));
+          const filterBy = $('#status').value;
+          const rows = data.atlas.places.filter(p => {
+            if (q && !p.name.toLowerCase().includes(q) && p.code !== q) return false;
+            if (filterBy === 'packs') return packCounts[p.code];
+            if (filterBy === 'local') return data.shelves.some(s => s.code === p.code);
+            return !filterBy || filterBy === p.status;
+          });
           $('#stateCount').textContent = rows.length + ' of 56 U.S. jurisdictions';
           $('#places').innerHTML = rows.map(p=>{
             const shelf = data.shelves.find(s=>s.code===p.code)?.id;
             const description = p.status==='Stub' ? 'Starting points' : p.code==='dc'? 'Source pointers only' :
               p.code==='az' ? 'Index and excerpts' : 'Reference file';
-            return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${packCounts[p.code] ? packCounts[p.code]+' questions' : 'Pack planned'}</span></div>
-              <div class="links">${shelf?`<button data-shelf="${shelf}">Local shelf →</button>`:''}${link(sourcePath(p),description)}</div></div>`;
+            return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${packCounts[p.code] ? packCounts[p.code]+' questions' : 'No question pack'}${p.unconfirmed ? ' · Example text unconfirmed' : ''}</span></div>
+              <div class="links">${shelf?`<button data-shelf="${shelf}">Local shelf →</button>`:''}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}</div></div>`;
           }).join('') || '<p>No matches. Try another state or clear the status filter.</p>';
         }
         $('#state').oninput = $('#status').onchange = filter;
@@ -18572,7 +21831,7 @@
           ${data.regions.map(region=>`<p><strong>${escapeHTML(region.name)}</strong><br>${escapeHTML(region.places.join(' · '))}</p>`).join('')}`);
       }
 
-      function shelves(id='nevada',query='') {
+      function shelves(id=shelfForPack(pack),query='') {
         page('shelves','Law Library  /  Oak stacks','Rule Library',`
           <div class="row search"><select id="shelf" aria-label="Select collection">${data.shelves.map(s=>`<option value="${s.id}">${escapeHTML(names[s.id] || s.tabLabel || s.title)}</option>`).join('')}</select>
             <input type="search" id="query" placeholder="Rule number or words" aria-label="Search rules"></div>
@@ -18586,18 +21845,18 @@
           const us = data.atlas.places.find(p=>p.code===s.code);
           $('#origin').innerHTML = `<p class="note">LawScape snapshot · ${escapeHTML(s.snapshot)}. ${escapeHTML(s.note)}
             ${s.id==='california'?'The original extract has spacing and page-break errors. Check the publisher’s text.':''}</p>
-            <div class="links">${link(publisher[s.id] || s.officialUrl,'Publisher')}
+            <div class="links">${link(publisher[s.id] || s.officialUrl,s.study ? 'Study sources' : 'Publisher')}
+            ${(s.resources || []).map(r => link(r.href, escapeHTML(r.title))).join(' ')}
             ${us?link(sourcePath(us),'Ethics Check · '+us.status.toLowerCase()+' example'):''}
             <button data-panel="atlas">All U.S. sources →</button></div>`;
-          const q = $('#query').value.trim().toLowerCase().replace(/^rule\s+/,'');
-          const matches = s.rules.filter(r=>!q || (/^\d+(\.\d+)*[a-z]?$/i.test(q) ? r.number.toLowerCase().replace(/^\D+/,'').startsWith(q) :
-            [s.citation+' '+r.number,r.title,r.text].join(' ').replace(/\s+/g,' ').toLowerCase().includes(q)));
+          const matches = searchShelf(s, $('#query').value);
           $('#total').textContent = matches.length+' of '+s.rules.length+' entries · '+matches.filter(r=>r.text).length+' with text';
           $('#results').innerHTML = matches.map(r=>{
+            const reserved = /reserved|^\[blank\]$/i.test(r.title);
             const sample = r.number==='4.4' && ['california','newyork'].includes(s.id);
-            return `<details ${matches.length===1?'open':''}><summary>${escapeHTML(r.number)} &nbsp; ${escapeHTML(r.title)} ${r.text?'':' · No local text'}</summary>
-              <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,'Publisher source')} ${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
-              <div class="rule">${escapeHTML(r.text || 'This entry has no bundled text. Check the publisher for its status.')}</div></details>`;
+            return `<details ${matches.length===1?'open':''}><summary>${escapeHTML(r.number)} &nbsp; ${escapeHTML(r.title)} ${r.text || reserved ? '' : ' · No local text'}</summary>
+              <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,s.id === 'mpre' ? 'NCBE study source' : 'Publisher source')} ${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
+              <div class="rule">${escapeHTML(r.text || (reserved ? 'This number has no operative text in this edition.' : 'This entry has no bundled text. Check the publisher for its status.'))}</div></details>`;
           }).join('') || '<p>No entries matched. Try a shorter term or a different collection.</p>';
         }
         $('#shelf').onchange = () => { $('#query').value=''; render(); };
@@ -18653,8 +21912,80 @@
     }
     Object.assign(exports, { openCampus });
   },
+  "js/data/collections.js": (exports, require) => {
+    // The study indexes point to the questions' existing teaching notes. Keep
+    // these distinct from the published rules and from in-game grading.
+    const { RULE_LIBRARY } = require("js/data/rules.js");
+    const { SCENARIOS } = require("js/data/ethics.js");
+    const { CANADA_PACK } = require("js/data/canada.js");
+    const { packIdForSourceType } = require("js/data/practice-packs.js");
+
+    const mpre = {
+      id: 'mpre', tabLabel: 'MPRE · Model rule index', citation: 'Model Rule', study: true,
+      snapshot: 'LawScape study notes for the US MPRE-style pack',
+      note: 'Search by topic or citation. These are explanations of fictional cases. ABA model rules and judicial conduct provisions are separate from state law. Check the exam guidance and applicable version.',
+      officialUrl: 'https://www.ncbex.org/exams/mpre/preparing-mpre',
+      resources: [
+        { title: 'ABA Model Rules of Professional Conduct', href: 'https://www.americanbar.org/groups/professional_responsibility/publications/model_rules_of_professional_conduct/model_rules_of_professional_conduct_table_of_contents/' },
+        { title: 'ABA Journal · Alternate access', href: 'https://www.abajournal.com/news/article/accessing-the-model-rules-during-the-aba-website-outage' },
+      ],
+      rules: SCENARIOS.filter(q => q.sourceType === 'mpre-style').map(q => ({
+        number: q.rule, title: q.subject, text: q.explanation, url: q.sourceUrl,
+      })),
+    };
+
+    const canada = {
+      id: 'canada-practice', tabLabel: 'Canada · Provincial practice', citation: 'Canada', study: true,
+      snapshot: CANADA_PACK.version,
+      note: 'Ontario, British Columbia, Saskatchewan and related federal law. These summaries accompany the Canada exercises. Practitioner review is pending. See the separate FLSC shelf for the national model code.',
+      officialUrl: 'canada-test/SOURCES.md',
+      rules: CANADA_PACK.rules.map(rule => {
+        const ref = rule.sourceRefs[0];
+        return { number: rule.id, title: rule.title, text: [rule.summary, rule.limits, ref.locator].join('\n\n'),
+          url: CANADA_PACK.sources.find(s => s.id === ref.id).url };
+      }),
+    };
+
+    const STUDY_SHELVES = [mpre, ...RULE_LIBRARY, canada];
+    function shelfForPack(pack) {
+      if (pack === 'canada') return canada.id;
+      if (pack === 'sqe') return 'englandwales';
+      if (pack === 'juris') return 'nevada';
+      return RULE_LIBRARY.find(s => s.code && s.code === pack)?.id || mpre.id;
+    }
+
+    // The original California and New York emails sometimes cite multiple
+    // conduct rules. Exclude other authorities, such as NY court filing rules.
+    function caseRules(scenario) {
+      const code = packIdForSourceType(scenario.sourceType);
+      const shelf = RULE_LIBRARY.find(s => s.code && s.code === code);
+      if (!shelf) return [];
+      const numbers = scenario.ruleNumber ? [scenario.ruleNumber]
+        : [...new Set(scenario.rule.split('Prof. Conduct ').at(-1).match(/\d+(?:\.\d+)+/g))];
+      return numbers.map(n => shelf.rules.find(r => r.number === n))
+        .filter(r => r?.text).map(rule => ({ shelf, rule }));
+    }
+
+    function searchShelf(shelf, query) {
+      const prefix = shelf.citation.toLowerCase() + ' ';
+      let q = query.toLowerCase().trim().replace(/\s+/g, ' ');
+      if (q.startsWith(prefix)) q = q.slice(prefix.length);
+      q = q.replace(/^rule /, '');
+      // A subsection lookup should open the full rule, including its exceptions.
+      const cite = q.match(/^(\d+(?:\.\d+)*[a-z]?)((?:\s*\([a-z0-9]+\))*)$/);
+      return shelf.rules.filter(r => {
+        if (!q) return true;
+        if (cite && !shelf.study) {
+          const number = r.number.toLowerCase().replace(/^\D+/, '');
+          return cite[2] ? number === cite[1] : number.startsWith(q);
+        }
+        return [shelf.citation + ' ' + r.number, r.title, r.text].join(' ').replace(/\s+/g, ' ').toLowerCase().includes(q);
+      });
+    }
+    Object.assign(exports, { STUDY_SHELVES, shelfForPack, caseRules, searchShelf });
+  },
   "js/data/rules.js": (exports, require) => {
-    // Generated from the local Ethics Agents authoring corpus and the verbatim extracts under content/references.
+    // Generated from the Arizona snapshot and the extracts under content/references.
     // Run npm run rules:build to refresh after those source files change.
 
     const RULE_LIBRARY = [
@@ -23845,337 +27176,397 @@
           "name": "Alabama",
           "code": "al",
           "status": "Partial",
-          "path": "ethics-check-al/references/rpc.md"
+          "path": "ethics-check-al/references/rpc.md",
+          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct"
         },
         {
           "name": "Alaska",
           "code": "ak",
           "status": "Partial",
-          "path": "ethics-check-ak/references/rpc.md"
+          "path": "ethics-check-ak/references/rpc.md",
+          "publisher": "https://courts.alaska.gov/rules/index.htm"
         },
         {
           "name": "Arizona",
           "code": "az",
           "status": "Partial",
-          "path": "ethics-check-az/references/rpc.md"
+          "path": "ethics-check-az/references/rpc.md",
+          "publisher": "https://www.azcourts.gov/rules"
         },
         {
           "name": "Arkansas",
           "code": "ar",
           "status": "Partial",
-          "path": "ethics-check-ar/references/rpc.md"
+          "path": "ethics-check-ar/references/rpc.md",
+          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do"
         },
         {
           "name": "California",
           "code": "ca",
           "status": "Partial",
-          "path": "ethics-check-ca/references/rpc.md"
+          "path": "ethics-check-ca/references/rpc.md",
+          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
         },
         {
           "name": "Colorado",
           "code": "co",
           "status": "Partial",
-          "path": "ethics-check-co/references/rpc.md"
+          "path": "ethics-check-co/references/rpc.md",
+          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf"
         },
         {
           "name": "Connecticut",
           "code": "ct",
           "status": "Partial",
-          "path": "ethics-check-ct/references/rpc.md"
+          "path": "ethics-check-ct/references/rpc.md",
+          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf"
         },
         {
           "name": "Delaware",
           "code": "de",
           "status": "Partial",
-          "path": "ethics-check-de/references/rpc.md"
+          "path": "ethics-check-de/references/rpc.md",
+          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568"
         },
         {
           "name": "Florida",
           "code": "fl",
           "status": "Partial",
-          "path": "ethics-check-fl/references/rpc.md"
+          "path": "ethics-check-fl/references/rpc.md",
+          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf"
         },
         {
           "name": "Georgia",
           "code": "ga",
           "status": "Partial",
-          "path": "ethics-check-ga/references/rpc.md"
+          "path": "ethics-check-ga/references/rpc.md",
+          "publisher": "https://www.gabar.org/handbook/"
         },
         {
           "name": "Hawaii",
           "code": "hi",
           "status": "Stub",
-          "path": "ethics-check-hi/STATUS.md"
+          "path": "ethics-check-hi/STATUS.md",
+          "publisher": "https://www.courts.state.hi.us/legal_references/rules/rulesOfCourt"
         },
         {
           "name": "Idaho",
           "code": "id",
           "status": "Complete",
-          "path": "ethics-check-id/references/rpc.md"
+          "path": "ethics-check-id/references/rpc.md",
+          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf"
         },
         {
           "name": "Illinois",
           "code": "il",
           "status": "Partial",
-          "path": "ethics-check-il/references/rpc.md"
+          "path": "ethics-check-il/references/rpc.md",
+          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules"
         },
         {
           "name": "Indiana",
           "code": "in",
           "status": "Partial",
-          "path": "ethics-check-in/references/rpc.md"
+          "path": "ethics-check-in/references/rpc.md",
+          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm"
         },
         {
           "name": "Iowa",
           "code": "ia",
           "status": "Partial",
-          "path": "ethics-check-ia/references/rpc.md"
+          "path": "ethics-check-ia/references/rpc.md",
+          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings"
         },
         {
           "name": "Kansas",
           "code": "ks",
           "status": "Partial",
-          "path": "ethics-check-ks/references/rpc.md"
+          "path": "ethics-check-ks/references/rpc.md",
+          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf"
         },
         {
           "name": "Kentucky",
           "code": "ky",
           "status": "Partial",
-          "path": "ethics-check-ky/references/rpc.md"
+          "path": "ethics-check-ky/references/rpc.md",
+          "publisher": "https://govt.westlaw.com/kyrules/Index",
+          "unconfirmed": true
         },
         {
           "name": "Louisiana",
           "code": "la",
           "status": "Partial",
-          "path": "ethics-check-la/references/rpc.md"
+          "path": "ethics-check-la/references/rpc.md",
+          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf"
         },
         {
           "name": "Maine",
           "code": "me",
           "status": "Complete",
-          "path": "ethics-check-me/references/rpc.md"
+          "path": "ethics-check-me/references/rpc.md",
+          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf"
         },
         {
           "name": "Maryland",
           "code": "md",
           "status": "Stub",
-          "path": "ethics-check-md/STATUS.md"
+          "path": "ethics-check-md/STATUS.md",
+          "publisher": "https://www.mdcourts.gov/attygrievance/rules"
         },
         {
           "name": "Massachusetts",
           "code": "ma",
           "status": "Partial",
-          "path": "ethics-check-ma/references/rpc.md"
+          "path": "ethics-check-ma/references/rpc.md",
+          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct"
         },
         {
           "name": "Michigan",
           "code": "mi",
           "status": "Partial",
-          "path": "ethics-check-mi/references/rpc.md"
+          "path": "ethics-check-mi/references/rpc.md",
+          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf"
         },
         {
           "name": "Minnesota",
           "code": "mn",
           "status": "Complete",
-          "path": "ethics-check-mn/references/rpc.md"
+          "path": "ethics-check-mn/references/rpc.md",
+          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/"
         },
         {
           "name": "Mississippi",
           "code": "ms",
           "status": "Partial",
-          "path": "ethics-check-ms/references/rpc.md"
+          "path": "ethics-check-ms/references/rpc.md",
+          "publisher": "https://courts.ms.gov/research/rules/rules.php"
         },
         {
           "name": "Missouri",
           "code": "mo",
           "status": "Partial",
-          "path": "ethics-check-mo/references/rpc.md"
+          "path": "ethics-check-mo/references/rpc.md",
+          "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
+          "unconfirmed": true
         },
         {
           "name": "Montana",
           "code": "mt",
           "status": "Partial",
-          "path": "ethics-check-mt/references/rpc.md"
+          "path": "ethics-check-mt/references/rpc.md",
+          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf"
         },
         {
           "name": "Nebraska",
           "code": "ne",
           "status": "Complete",
-          "path": "ethics-check-ne/references/rpc.md"
+          "path": "ethics-check-ne/references/rpc.md",
+          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct"
         },
         {
           "name": "Nevada",
           "code": "nv",
           "status": "Complete",
-          "path": "ethics-check-nv/references/nrpc.md"
+          "path": "ethics-check-nv/references/nrpc.md",
+          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html"
         },
         {
           "name": "New Hampshire",
           "code": "nh",
           "status": "Partial",
-          "path": "ethics-check-nh/references/rpc.md"
+          "path": "ethics-check-nh/references/rpc.md",
+          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct"
         },
         {
           "name": "New Jersey",
           "code": "nj",
           "status": "Partial",
-          "path": "ethics-check-nj/references/rpc.md"
+          "path": "ethics-check-nj/references/rpc.md",
+          "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
+          "unconfirmed": true
         },
         {
           "name": "New Mexico",
           "code": "nm",
           "status": "Partial",
-          "path": "ethics-check-nm/references/rpc.md"
+          "path": "ethics-check-nm/references/rpc.md",
+          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do"
         },
         {
           "name": "New York",
           "code": "ny",
           "status": "Partial",
-          "path": "ethics-check-ny/references/rpc.md"
+          "path": "ethics-check-ny/references/rpc.md",
+          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml"
         },
         {
           "name": "North Carolina",
           "code": "nc",
           "status": "Partial",
-          "path": "ethics-check-nc/references/rpc.md"
+          "path": "ethics-check-nc/references/rpc.md",
+          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/"
         },
         {
           "name": "North Dakota",
           "code": "nd",
           "status": "Partial",
-          "path": "ethics-check-nd/references/rpc.md"
+          "path": "ethics-check-nd/references/rpc.md",
+          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct"
         },
         {
           "name": "Ohio",
           "code": "oh",
           "status": "Complete",
-          "path": "ethics-check-oh/references/rpc.md"
+          "path": "ethics-check-oh/references/rpc.md",
+          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf"
         },
         {
           "name": "Oklahoma",
           "code": "ok",
           "status": "Stub",
-          "path": "ethics-check-ok/STATUS.md"
+          "path": "ethics-check-ok/STATUS.md",
+          "publisher": "https://www.oscn.net/"
         },
         {
           "name": "Oregon",
           "code": "or",
           "status": "Partial",
-          "path": "ethics-check-or/references/rpc.md"
+          "path": "ethics-check-or/references/rpc.md",
+          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf"
         },
         {
           "name": "Pennsylvania",
           "code": "pa",
           "status": "Partial",
-          "path": "ethics-check-pa/references/rpc.md"
+          "path": "ethics-check-pa/references/rpc.md",
+          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce"
         },
         {
           "name": "Rhode Island",
           "code": "ri",
           "status": "Partial",
-          "path": "ethics-check-ri/references/rpc.md"
+          "path": "ethics-check-ri/references/rpc.md",
+          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf"
         },
         {
           "name": "South Carolina",
           "code": "sc",
           "status": "Stub",
-          "path": "ethics-check-sc/STATUS.md"
+          "path": "ethics-check-sc/STATUS.md",
+          "publisher": "https://www.sccourts.org/"
         },
         {
           "name": "South Dakota",
           "code": "sd",
           "status": "Partial",
-          "path": "ethics-check-sd/references/rpc.md"
+          "path": "ethics-check-sd/references/rpc.md",
+          "publisher": "https://sdlegislature.gov/Statutes/16-18-A"
         },
         {
           "name": "Tennessee",
           "code": "tn",
           "status": "Partial",
-          "path": "ethics-check-tn/references/rpc.md"
+          "path": "ethics-check-tn/references/rpc.md",
+          "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
+          "unconfirmed": true
         },
         {
           "name": "Texas",
           "code": "tx",
           "status": "Complete",
-          "path": "ethics-check-tx/references/rpc.md"
+          "path": "ethics-check-tx/references/rpc.md",
+          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf"
         },
         {
           "name": "Utah",
           "code": "ut",
           "status": "Partial",
-          "path": "ethics-check-ut/references/rpc.md"
+          "path": "ethics-check-ut/references/rpc.md",
+          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03"
         },
         {
           "name": "Vermont",
           "code": "vt",
           "status": "Stub",
-          "path": "ethics-check-vt/STATUS.md"
+          "path": "ethics-check-vt/STATUS.md",
+          "publisher": "https://www.vermontjudiciary.org/"
         },
         {
           "name": "Virginia",
           "code": "va",
           "status": "Partial",
-          "path": "ethics-check-va/references/rpc.md"
+          "path": "ethics-check-va/references/rpc.md",
+          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf"
         },
         {
           "name": "Washington",
           "code": "wa",
           "status": "Complete",
-          "path": "ethics-check-wa/references/rpc.md"
+          "path": "ethics-check-wa/references/rpc.md",
+          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC"
         },
         {
           "name": "West Virginia",
           "code": "wv",
           "status": "Partial",
-          "path": "ethics-check-wv/references/rpc.md"
+          "path": "ethics-check-wv/references/rpc.md",
+          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct"
         },
         {
           "name": "Wisconsin",
           "code": "wi",
           "status": "Partial",
-          "path": "ethics-check-wi/references/rpc.md"
+          "path": "ethics-check-wi/references/rpc.md",
+          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp"
         },
         {
           "name": "Wyoming",
           "code": "wy",
           "status": "Partial",
-          "path": "ethics-check-wy/references/rpc.md"
+          "path": "ethics-check-wy/references/rpc.md",
+          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf"
         },
         {
           "name": "District of Columbia",
           "code": "dc",
           "status": "Partial",
-          "path": "ethics-check-dc/references/rpc.md"
+          "path": "ethics-check-dc/references/rpc.md",
+          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct"
         },
         {
           "name": "Puerto Rico",
           "code": "pr",
           "status": "Partial",
-          "path": "ethics-check-pr/references/rpc.md"
+          "path": "ethics-check-pr/references/rpc.md",
+          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf"
         },
         {
           "name": "Guam",
           "code": "gu",
           "status": "Partial",
-          "path": "ethics-check-gu/references/rpc.md"
+          "path": "ethics-check-gu/references/rpc.md",
+          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf"
         },
         {
           "name": "U.S. Virgin Islands",
           "code": "vi",
           "status": "Stub",
-          "path": "ethics-check-vi/STATUS.md"
+          "path": "ethics-check-vi/STATUS.md",
+          "publisher": "https://www.vicourts.org/"
         },
         {
           "name": "Northern Mariana Islands",
           "code": "mp",
           "status": "Stub",
-          "path": "ethics-check-mp/STATUS.md"
+          "path": "ethics-check-mp/STATUS.md",
+          "publisher": "https://www.cnmilaw.org/"
         },
         {
           "name": "American Samoa",
           "code": "as",
           "status": "Partial",
-          "path": "ethics-check-as/references/rpc.md"
+          "path": "ethics-check-as/references/rpc.md",
+          "publisher": "https://asbar.org/court-rule/high-court-rules/"
         }
       ]
     };

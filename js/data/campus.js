@@ -12,7 +12,7 @@ export const CAMPUS = {
   widget:          ['campus', 'Widget, Inc.', 'Office for rent', 'widgetoffice0', 'widgetoffice1', 225, 'widget'],
   office:          ['firm', 'Law Office', 'BarMail & upgrades', 'archive3', 'firm0', 197],
   corner_office:   ['firm', 'Jim’s Office', 'Managing partner', 'archive0', 'firm1', 175],
-  linda_office:    ['firm', 'Linda’s Office', 'Zen garden', 'firm2', 'archive3', 168],
+  linda_office:    ['firm', 'Linda’s Office', 'Case assignments & zen garden', 'firm2', 'archive3', 168],
   conference_room: ['firm', 'Conference Room', 'Practice a deposition', 'firm3', 'social2', 177],
   associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
   great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],

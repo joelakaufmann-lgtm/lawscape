@@ -1,5 +1,16 @@
 # LawScape changelog
 
+## 0.15.0 — December 12, 2026
+
+- New attorneys get three Mixed MPRE cases before Mixed practice begins.
+  Ask Linda Firestone for one jurisdiction at any time. Returning attorneys
+  keep their selection and answer history in solo and multiplayer.
+- BarMail adds 90 cases across Illinois, Minnesota, Nevada, Ohio, Texas and
+  Washington, bringing the total to 286. The six new packs use dated rule
+  extracts and await independent practitioner review.
+- Open the cited state rules after answering a case. Both libraries support
+  subsection searches, MPRE study notes and Canadian practice summaries.
+
 ## 0.14.0 — December 12, 2026
 
 - Launch to Mars and explore 21 destinations. Zoom out from either end

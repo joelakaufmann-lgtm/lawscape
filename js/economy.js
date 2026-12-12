@@ -11,7 +11,7 @@ import { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES
 import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
 import { bonuses, findUpgrade, APARTMENT_UPGRADES } from './data/upgrades.js';
-import { PRACTICE_PACKS, packIdForSourceType } from './data/practice-packs.js';
+import { practicePack, packIdForSourceType } from './data/practice-packs.js';
 import { CANADA_PACK } from './data/canada.js';
 import { COSMETICS } from './data/apprenticeship.js';
 import { pendingAttempt, grantUnlocks } from './apprenticeship.js';
@@ -493,7 +493,8 @@ export function resetSeen(player) {
 
 export function setPracticePack(player, id) {
   const wanted = id === 'canada-test' ? 'canada' : id; // pre-0.8.0 pack id
-  player.practicePack = PRACTICE_PACKS.some((pack) => pack.id === wanted) ? wanted : 'mixed';
+  player.practicePack = practicePack(wanted).id;
+  player.mpreIntro = false; // An explicit request, including Mixed, always wins.
   return { id: player.practicePack };
 }
 

@@ -39,7 +39,7 @@ test('Canada is a full pack: tiered like every pack, in Mixed practice, isolated
   for(const [casesDone,expected] of [[0,6],[5,14],[12,5],[100,5]]) {
     const p={...freshState(),practicePack:'canada',casesDone};
     assert.equal(practiceInbox(p,all).unread.length,expected);
-    const mixed=practiceInbox({...freshState(),practicePack:'mixed',casesDone},all);
+    const mixed=practiceInbox({...freshState(),practicePack:'mixed',mpreIntro:false,casesDone},all);
     assert.ok(mixed.unread.some(q=>q.sourceType==='canada-style'),'Canada appears in Mixed');
     for(const pack of ['ca','ny','sqe','mpre','juris']) assert.ok(CANADA_SCENARIOS.every(q=>!scenarioMatchesPack(q,pack)));
     assert.ok(CANADA_SCENARIOS.every(q=>scenarioMatchesPack(q,'mixed')&&scenarioMatchesPack(q,'canada')));

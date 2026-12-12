@@ -14,6 +14,7 @@
 // Every non-correct choice carries a `why` explaining the violation and the
 // rule, shown to the player when they lose Ethics.
 
+import { US_SCENARIOS } from './us-questions.js';
 import { MPRE_SCENARIOS } from './mpre.js';
 import { ADDITIONAL_MPRE_SCENARIOS } from './mpre-additional.js';
 import { SQE_SCENARIOS } from './sqe.js';
@@ -485,4 +486,5 @@ export const SCENARIOS = [
   ...SQE_SCENARIOS,
   ...CALIFORNIA_SCENARIOS,
   ...NEW_YORK_SCENARIOS,
+  ...US_SCENARIOS,
 ];

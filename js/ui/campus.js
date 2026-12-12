@@ -1,4 +1,5 @@
-import { RULE_LIBRARY } from '../data/rules.js';
+import { STUDY_SHELVES, shelfForPack, searchShelf } from '../data/collections.js';
+import { PRACTICE_PACKS } from '../data/practice-packs.js';
 import { CALIFORNIA_SCENARIOS, NEW_YORK_SCENARIOS } from '../data/state-questions.js';
 import { GLOBAL_CURRICULUM } from '../data/jurisdictions.js';
 import { ETHICS_ATLAS } from '../data/ethics-atlas.js';
@@ -9,13 +10,13 @@ const skill = 'https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator'
 const home = 'https://www.legalquants.com/', github = 'https://github.com/LegalQuants';
 
 const data = {
-  atlas: ETHICS_ATLAS, shelves: RULE_LIBRARY, regions: GLOBAL_CURRICULUM.regions,
+  atlas: ETHICS_ATLAS, shelves: STUDY_SHELVES, regions: GLOBAL_CURRICULUM.regions,
   cases: [CALIFORNIA_SCENARIOS.find(q=>q.id==='ca_17_san_luis_obispo_wrong_attachment'),
           NEW_YORK_SCENARIOS.find(q=>q.id==='ny_email_24_the_misdirected_albany_email')]
 };
 
 // Public reading-room practice is isolated from the graded inbox and saved progress.
-export function openCampus(action, openPanel) {
+export function openCampus(action, openPanel, pack = 'mixed') {
   const body = openPanel('');
   document.getElementById('panel-inner').classList.add('campus-panel');
   const root = document.createElement('div');
@@ -69,28 +70,34 @@ export function openCampus(action, openPanel) {
   const names = {nevada:'Nevada', arizona:'Arizona',california:'California',newyork:'New York',
     canada:'Canada · FLSC Model Code', englandwales:'England & Wales · SRA'};
   const sourcePath = p => skill + '/blob/' + data.atlas.sha + '/example-skills/' + p.path;
-  const packCounts = {ca:CALIFORNIA_SCENARIOS.length,ny:NEW_YORK_SCENARIOS.length};
+  const packCounts = Object.fromEntries(PRACTICE_PACKS.filter(p => p.state).map(p => [p.id, p.count]));
   const publisher = {
     california:'https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct',
     newyork:'https://www.nycourts.gov/ad3/agc/rules.shtml'
   };
   function atlas() {
     page('atlas','Law Library  /  Catalogue','U.S. sources',`
-      <p>All 50 states, D.C. and five territories. California and New York have dedicated question packs in LawScape. Nevada is the proposed pilot for a new pack.</p>
+      <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${Object.keys(packCounts).length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
       <p class="note">The ${link(skill,'Ethics Check Skill Creator')} lists 8 complete examples, 41 partial examples and 7 stubs as of December 10, 2026. These labels describe the files in each example. They do not establish currency or legal review.</p>
       <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="State or abbreviation">
-        <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option>Complete</option><option>Partial</option><option>Stub</option></select></div>
+        <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option value="packs">Playable states</option><option value="local">Local shelves</option><option>Complete</option><option>Partial</option><option>Stub</option></select></div>
       <p id="stateCount" class="micro" aria-live="polite"></p><div id="places"></div>`);
     function filter() {
       const q = $('#state').value.trim().toLowerCase();
-      const rows = data.atlas.places.filter(p=>(!q || p.name.toLowerCase().includes(q) || p.code===q) && (!$('#status').value || $('#status').value===p.status));
+      const filterBy = $('#status').value;
+      const rows = data.atlas.places.filter(p => {
+        if (q && !p.name.toLowerCase().includes(q) && p.code !== q) return false;
+        if (filterBy === 'packs') return packCounts[p.code];
+        if (filterBy === 'local') return data.shelves.some(s => s.code === p.code);
+        return !filterBy || filterBy === p.status;
+      });
       $('#stateCount').textContent = rows.length + ' of 56 U.S. jurisdictions';
       $('#places').innerHTML = rows.map(p=>{
         const shelf = data.shelves.find(s=>s.code===p.code)?.id;
         const description = p.status==='Stub' ? 'Starting points' : p.code==='dc'? 'Source pointers only' :
           p.code==='az' ? 'Index and excerpts' : 'Reference file';
-        return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${packCounts[p.code] ? packCounts[p.code]+' questions' : 'Pack planned'}</span></div>
-          <div class="links">${shelf?`<button data-shelf="${shelf}">Local shelf →</button>`:''}${link(sourcePath(p),description)}</div></div>`;
+        return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${packCounts[p.code] ? packCounts[p.code]+' questions' : 'No question pack'}${p.unconfirmed ? ' · Example text unconfirmed' : ''}</span></div>
+          <div class="links">${shelf?`<button data-shelf="${shelf}">Local shelf →</button>`:''}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}</div></div>`;
       }).join('') || '<p>No matches. Try another state or clear the status filter.</p>';
     }
     $('#state').oninput = $('#status').onchange = filter;
@@ -110,7 +117,7 @@ export function openCampus(action, openPanel) {
       ${data.regions.map(region=>`<p><strong>${escapeHTML(region.name)}</strong><br>${escapeHTML(region.places.join(' · '))}</p>`).join('')}`);
   }
 
-  function shelves(id='nevada',query='') {
+  function shelves(id=shelfForPack(pack),query='') {
     page('shelves','Law Library  /  Oak stacks','Rule Library',`
       <div class="row search"><select id="shelf" aria-label="Select collection">${data.shelves.map(s=>`<option value="${s.id}">${escapeHTML(names[s.id] || s.tabLabel || s.title)}</option>`).join('')}</select>
         <input type="search" id="query" placeholder="Rule number or words" aria-label="Search rules"></div>
@@ -124,18 +131,18 @@ export function openCampus(action, openPanel) {
       const us = data.atlas.places.find(p=>p.code===s.code);
       $('#origin').innerHTML = `<p class="note">LawScape snapshot · ${escapeHTML(s.snapshot)}. ${escapeHTML(s.note)}
         ${s.id==='california'?'The original extract has spacing and page-break errors. Check the publisher’s text.':''}</p>
-        <div class="links">${link(publisher[s.id] || s.officialUrl,'Publisher')}
+        <div class="links">${link(publisher[s.id] || s.officialUrl,s.study ? 'Study sources' : 'Publisher')}
+        ${(s.resources || []).map(r => link(r.href, escapeHTML(r.title))).join(' ')}
         ${us?link(sourcePath(us),'Ethics Check · '+us.status.toLowerCase()+' example'):''}
         <button data-panel="atlas">All U.S. sources →</button></div>`;
-      const q = $('#query').value.trim().toLowerCase().replace(/^rule\s+/,'');
-      const matches = s.rules.filter(r=>!q || (/^\d+(\.\d+)*[a-z]?$/i.test(q) ? r.number.toLowerCase().replace(/^\D+/,'').startsWith(q) :
-        [s.citation+' '+r.number,r.title,r.text].join(' ').replace(/\s+/g,' ').toLowerCase().includes(q)));
+      const matches = searchShelf(s, $('#query').value);
       $('#total').textContent = matches.length+' of '+s.rules.length+' entries · '+matches.filter(r=>r.text).length+' with text';
       $('#results').innerHTML = matches.map(r=>{
+        const reserved = /reserved|^\[blank\]$/i.test(r.title);
         const sample = r.number==='4.4' && ['california','newyork'].includes(s.id);
-        return `<details ${matches.length===1?'open':''}><summary>${escapeHTML(r.number)} &nbsp; ${escapeHTML(r.title)} ${r.text?'':' · No local text'}</summary>
-          <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,'Publisher source')} ${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
-          <div class="rule">${escapeHTML(r.text || 'This entry has no bundled text. Check the publisher for its status.')}</div></details>`;
+        return `<details ${matches.length===1?'open':''}><summary>${escapeHTML(r.number)} &nbsp; ${escapeHTML(r.title)} ${r.text || reserved ? '' : ' · No local text'}</summary>
+          <div class="links">${link(sample ? caseUrl(s.id) : publisher[s.id] || r.url,s.id === 'mpre' ? 'NCBE study source' : 'Publisher source')} ${sample?`<button data-case="${s.id==='california'?0:1}">Try this case →</button>`:''}</div>
+          <div class="rule">${escapeHTML(r.text || (reserved ? 'This number has no operative text in this edition.' : 'This entry has no bundled text. Check the publisher for its status.'))}</div></details>`;
       }).join('') || '<p>No entries matched. Try a shorter term or a different collection.</p>';
     }
     $('#shelf').onchange = () => { $('#query').value=''; render(); };

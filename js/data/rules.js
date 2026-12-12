@@ -1,4 +1,4 @@
-// Generated from the local Ethics Agents authoring corpus and the verbatim extracts under content/references.
+// Generated from the Arizona snapshot and the extracts under content/references.
 // Run npm run rules:build to refresh after those source files change.
 
 export const RULE_LIBRARY = [

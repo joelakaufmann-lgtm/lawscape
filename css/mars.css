@@ -263,3 +263,12 @@
 .zen-select button[aria-pressed=true],#zen-done{background:#22493d;color:#fff2cc;border-color:#183c34}
 .zen-head h4{font:600 24px Georgia}
 .zen-panel .zen-head h4,.zen-panel .zen-head p,.zen-panel .zen-score,.zen-panel .zen-note{color:#234439}
+
+/* Linda’s assignment desk and the reading copy under a graded reply. */
+.study-ui .assignment-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:9px}
+.study-ui .assignment-grid button {display:grid;gap:5px;background:#0a1016;border:1px solid var(--line);padding:13px 14px;text-align:left;border-radius:7px}
+.study-ui .assignment-grid button:is(:hover,:focus-visible,[aria-pressed=true]) {border-color:var(--accent);color:var(--accent)}
+.study-ui .assignment-grid span {font-size:13px;color:#bdc9cd}
+#email-explain .mail-authority {margin:12px 0;white-space:pre-line;max-height:32vh;overflow:auto;line-height:1.55;background:#fffaf0;padding:10px;color:#233441}
+#email-explain .mail-authority summary {cursor:pointer;font-weight:bold}
+#email-inbox #skip-intro {font:inherit;border:0;background:none;color:inherit;text-decoration:underline;padding:2px;box-shadow:none}

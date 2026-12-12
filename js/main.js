@@ -36,7 +36,7 @@ import { createApprenticeshipUI, escapeHtml } from './ui/apprenticeship.js';
 import { pendingAttempt, taskAttempts, capstoneReady } from './apprenticeship.js';
 import { WRITING_TASKS, CAPSTONE, COSMETICS } from './data/apprenticeship.js';
 import { PET_COST, PET_KINDS, DEFAULT_PET_NAME } from './data/pets.js';
-import { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, billableMessageOpen } from './data/mail.js';
+import { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, practiceInbox, inMpreIntro, billableMessageOpen } from './data/mail.js';
 import { missedScenarios, buildStudyList } from './study-list.js';
 import { BAR_DRINKS, movementMultiplier, archiveDisbarredRun, readBillableBoard, readStackBoard, recordStackBoard } from './lounge.js';
 import { appearanceLook, normalizeAppearance, randomAppearance, randomGender } from './data/appearance.js';
@@ -58,7 +58,8 @@ import { DC_TECH_LINES } from './data/datacenter.js';
 import { SHANNONS_PLAQUE } from './data/sidebar.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES } from './data/upgrades.js';
 import { RULE_LIBRARY } from './data/rules.js';
-import { PRACTICE_PACKS } from './data/practice-packs.js';
+import { caseRules } from './data/collections.js';
+import { PRACTICE_PACKS, practicePack } from './data/practice-packs.js';
 import { CANADA_PACK } from './data/canada.js';
 import { canadaProgress } from './canada.js';
 import { renderCanadaEmail } from './ui/canada.js';
@@ -740,7 +741,7 @@ function updateQuickActions() {
 // ---------------------------------------------------------------------------
 function runAction(action, prop = null) {
   if (action === 'darts' && zone.id === 'sidebar') return openDarts(openPanel, () => Math.max(0,(state.slowUntil || 0) - now()));
-  if (['law_library','lq_hq'].includes(zone.id) && stationNames[zone.id][action] && action !== 'lq_globe') return openCampus(action, openPanel);
+  if (['law_library','lq_hq'].includes(zone.id) && stationNames[zone.id][action] && action !== 'lq_globe') return openCampus(action, openPanel, state.practicePack);
   switch (action) {
     case 'email': openEmail(); break;
     case 'doc_review': desk.open('files'); break;
@@ -951,48 +952,55 @@ function lindaAside() {
 }
 
 function talkToLinda(def) {
-  if (state.moneybagsStolen) {
-    showDialogue({
-      name: def.name,
-      text: 'Linda lowers her voice. “Mr. Moneybags called about his gold coins. '
-        + 'Jim told me not to worry about it, which made me worry about it.”',
-    });
-    return;
-  }
-  const aside = lindaAside();
-  if (!hasUpgrade('paralegal')) {
-    showDialogue({
-      name: def.name,
-      text: `Linda says, “${aside}” She barely looks up. `
-        + '“My advice? Hire Riley Readsalot. Then come back if you still need an ethics tip.”',
-    });
-    return;
-  }
-  if (state.gold < LINDA_TIP_COST) {
-    showDialogue({
-      name: def.name,
-      text: `Linda says, “${aside}” She keeps typing. “I am extremely busy. `
-        + `Come back with ${LINDA_TIP_COST} gold if you want an ethics tip.”`,
-    });
-    return;
-  }
-  showDialogue({
-    name: def.name,
-    text: `Linda says, “${aside}” She glances at the clock. “I do not have time to chat. `
-      + `${LINDA_TIP_COST} gold buys one concise ethics tip.”`,
-    choices: [
-      {
-        label: `Pay ${LINDA_TIP_COST} gold for a tip`,
-        fn: () => {
-          act({ type: 'buy_tip' }).then(({ result }) => {
-            const tip = tipPool(state)[result.tipIndex];
-            showDialogue({ name: result.source === 'canada' ? 'Linda — Canada rule briefing · review pending' : 'Linda Firestone — US-source Ethics Tip', text: tip });
-          }).catch(() => {});
-        },
-      },
-      { label: 'Let her work' },
-    ],
+  const canBuy = !state.moneybagsStolen && hasUpgrade('paralegal') && state.gold >= LINDA_TIP_COST;
+  const aside = state.moneybagsStolen ? 'Mr. Moneybags called about his gold coins. Jim told me not to worry, which made me worry about it.'
+    : !hasUpgrade('paralegal') ? 'Hire Riley Readsalot before you ask me for an ethics tip.'
+    : !canBuy ? `Come back with ${LINDA_TIP_COST} gold for an ethics tip.` : lindaAside();
+  const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
+  const choices = [{ label: 'Change case assignments', fn: () => openAssignments(def) }];
+  if (canBuy) choices.push({
+    label: `Pay ${LINDA_TIP_COST} gold for a tip`,
+    fn: () => act({ type: 'buy_tip' }).then(({ result }) => {
+      const tip = tipPool(state)[result.tipIndex];
+      showDialogue({ name: result.source === 'canada' ? 'Linda — Canada rule briefing · review pending' : 'Linda Firestone — US-source Ethics Tip', text: tip });
+    }).catch(() => {}),
   });
+  choices.push({ label: 'Let her work' });
+  showDialogue({ name: def.name, text: `“I have you down for ${assignment}. Want cases from just one jurisdiction? I can change your assignments for free. ${aside}”`, choices });
+}
+
+function openAssignments(def) {
+  const body = openPanel('Case assignments');
+  $('panel-inner').classList.add('campus-panel');
+  const current = inMpreIntro(state) ? 'Mixed MPRE → Mixed practice' : practicePack(state.practicePack).label;
+  const sections = [
+    ['Practice', PRACTICE_PACKS.filter(p => !p.state && !['canada','sqe'].includes(p.id))],
+    ['U.S. states', PRACTICE_PACKS.filter(p => p.state)],
+    ['Other jurisdictions', PRACTICE_PACKS.filter(p => ['canada','sqe'].includes(p.id))],
+  ];
+  body.innerHTML = `<div class="study-ui" data-mode="assignments">
+    <p class="micro">Linda Firestone · Partner</p>
+    <h3>Currently assigned to ${escapeHtml(current)}</h3>
+    <p>Choose one pack for all your BarMail ethics cases. Choose Mixed practice to rotate between packs. Your answers, gold and writing assignments stay on file.</p>
+    ${sections.map(([label, packs]) => `<h3>${label}</h3><div class="assignment-grid">${packs.map(p =>
+      `<button data-assign="${p.id}" aria-pressed="${!inMpreIntro(state) && p.id === state.practicePack}"><strong>${escapeHtml(p.label)}</strong>
+        <span>${p.count} questions${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
+    <p class="note">Canada covers Ontario, BC and Saskatchewan. LawScape originals mix Arizona and Nevada labels.</p></div>`;
+  const buttons = [...body.querySelectorAll('[data-assign]')];
+  for (const button of buttons) button.onclick = async () => {
+    buttons.forEach(b => b.disabled = true);
+    try {
+      const { result } = await act({ type: 'set_practice_pack', id: button.dataset.assign });
+      lastMailFolder = 'practice';
+      if (!body.contains(button) || $('panel').classList.contains('hidden')) return;
+      $('panel-close').click();
+      const pack = practicePack(result.id);
+      const message = pack.id === 'mixed' ? 'I’ll rotate your cases across the packs again.' : `I’ll assign you only ${pack.label} cases.`;
+      showDialogue({ name: def.name, text: `“${message} Check your BarMail ethics inbox when you get back to your desk.”` });
+    } catch { buttons.forEach(b => b.disabled = false); } // act already showed the error.
+  };
+  body.scrollTop = 0;
+  buttons[0].focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -1046,13 +1054,15 @@ function trackBillableStudy(dt) {
   recordStudy(dt * 1000);
 }
 
-function currentDifficulty() {
-  if (state.casesDone < 5) return 1;
-  if (state.casesDone < 12) return 2;
-  return 3;
+const introOption = new Option('Mixed MPRE', 'intro');
+introOption.disabled = true;
+$('email-pack').add(introOption);
+for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label, pack.id));
+function syncMailPack() {
+  const intro = inMpreIntro(state);
+  introOption.hidden = !intro;
+  $('email-pack').value = intro ? introOption.value : practicePack(state.practicePack).id;
 }
-
-const VALID_PACKS = new Set(PRACTICE_PACKS.map(pack => pack.id));
 
 let mailMode = 'inbox', mailFolder = 'all', writingTaskId = null, questionAnswered = false;
 // The folder last shown in the inbox list, so reopening BarMail (B key, toolbar)
@@ -1077,7 +1087,7 @@ function openEmail(folder = lastMailFolder, taskId = null) {
   mailMode = taskId ? 'writing' : 'inbox';
   writingTaskId = taskId;
   currentScenario = null;
-  $('email-pack').value = VALID_PACKS.has(state.practicePack) ? state.practicePack : 'mixed';
+  syncMailPack();
   for (const id of ['email-difficulty','email-source','email-hint','email-rule','email-body','email-writing-body']) $(id).classList.add('hidden');
   $('email-inbox').classList.toggle('hidden', !!taskId);
   if (taskId) {
@@ -1097,11 +1107,15 @@ function exhaustedTierCopy(pool) {
 
 function renderInbox() {
   const pool = practiceInbox(state,ALL_MAIL_SCENARIOS);
+  const activePack = practicePack(state.practicePack);
   const isCanada = state.practicePack === 'canada';
   const writingTasks = isCanada ? CANADA_PACK.emails.map(task => ({...task, partner: task.fromName, skill: task.jurisdiction})) : [...WRITING_TASKS,CAPSTONE];
   const showPractice = mailFolder !== 'writing', showWriting = mailFolder !== 'practice';
   const e = escapeHtml;
   $('email-inbox').innerHTML = `<header class="mail-inbox-heading"><div><span class="mail-eyebrow">HARDSELL &amp; FIRESTONE · INTERNAL MAIL</span><h2>${showPractice && showWriting ? 'Your inbox' : showWriting ? 'Writing assignments' : 'Ethics practice inbox'}</h2><p>Open a subject line to read and reply. All senders and correspondence are synthetic.</p></div><span class="mail-device">${hasUpgrade('work_phone') ? 'Work phone connected' : 'Office terminal'}</span></header>`
+    + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda sent three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
+    + (showPractice && activePack.id === 'mixed' ? '<p class="mail-notice">Prefer one jurisdiction? Use Travel → Linda’s Office and ask Linda Firestone to change your case assignments.</p>' : '')
+    + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} Independent practitioner review pending.</p>` : '')
     + (pendingAttempt(state) ? '<p class="mail-notice">A partner reply is pending. You can read your mail; another graded submission waits for that reply.</p>' : '')
     + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like every pack; practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
     + (state.practicePack === 'juris' ? '<p class="mail-notice">LawScape original dilemmas use mixed Arizona/Nevada rule labels for a fictional firm. They are not jurisdiction-specific practice; some cited rules (for example ER 3.10) exist in one state and not the other.</p>' : '')
@@ -1116,6 +1130,7 @@ function renderInbox() {
   $('email-inbox').querySelectorAll('[data-chambers]').forEach((row) => row.onclick = () => openChambersMail(row.dataset.chambers));
   $('email-inbox').querySelectorAll('[data-writing]').forEach((row) => row.onclick = () => openEmail('writing',row.dataset.writing));
   $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
+  if ($('skip-intro')) $('skip-intro').onclick = () => changeMailPack('mixed');
   if ($('mail-new-round')) $('mail-new-round').onclick = () => {
     act({ type: 'reset_seen' }).then(() => renderInbox()).catch(() => {});
   };
@@ -1139,12 +1154,12 @@ function openScenario(id) {
   const jurisdiction = s.jurisdiction ? `${s.jurisdiction} · unofficial ethics practice` : s.sourceType === 'sqe-style' ? 'England & Wales · SQE-style study' : s.sourceType === 'mpre-style' ? 'US MPRE-style · model-rule study' : 'LawScape original · mixed Arizona/Nevada sources';
   $('email-from').textContent = `From: ${s.from} — ${s.role} · ${jurisdiction}`;
   $('email-text').textContent = s.body;
-  $('email-pack').value = VALID_PACKS.has(state.practicePack) ? state.practicePack : 'mixed';
+  syncMailPack();
   const advancedLabel = s.sourceType === 'sqe-style'
     ? 'SQE+'
     : s.sourceType === 'mpre-style' ? 'MPRE+' : 'EXPERT';
   const levelNames = { 1: 'FOUNDATION', 2: 'PRACTICE', 3: advancedLabel };
-  $('email-difficulty').textContent = `LEVEL ${s.difficulty} · ${levelNames[s.difficulty]}`;
+  $('email-difficulty').textContent = inMpreIntro(state) ? 'MIXED MPRE' : `LEVEL ${s.difficulty} · ${levelNames[s.difficulty]}`;
 
   const sourceEl = $('email-source');
   if (s.sourceUrl) {
@@ -1169,11 +1184,17 @@ function openScenario(id) {
     ? `You need ${RILEY_HINT_COST} gold for Riley to research this rule.`
     : 'Pay Riley to research the relevant rule before you answer.';
   hintEl.classList.toggle('hidden', !canAskRiley);
+  if (s.shelfId) sourceEl.textContent = s.jurisdiction + ' · review pending';
   if (s.sourceType === 'canada-style') sourceEl.textContent = `${s.jurisdiction} · CANADA · practitioner review pending`;
 
   const wrap = $('email-choices');
   wrap.innerHTML = '';
-  const shuffled = [...s.choices].sort(() => Math.random() - 0.5);
+  // Shuffle the display only. The grader expects the original choice index.
+  const shuffled = [...s.choices];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
   for (const choice of shuffled) {
     const btn = document.createElement('button');
     btn.className = 'email-choice';
@@ -1247,7 +1268,18 @@ function renderScenarioResult(s, choice, result) {
       + `<span class="muted">wrong-answer streak x${result.wrongStreak}${rileyNote}</span>`
       + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
   }
+  if (!result.correct && s.shelfId) {
+    explainEl.append(document.createElement('br'), s.rule + '. ' + s.explanation);
+  }
   if (s.sourceUrl) appendScenarioSource(explainEl, s);
+  for (const { shelf, rule } of caseRules(s)) {
+    const card = document.createElement('details');
+    card.className = 'mail-authority';
+    const heading = document.createElement('summary');
+    heading.textContent = `Read ${shelf.citation} ${rule.number} · ${rule.title}`;
+    card.append(heading, shelf.snapshot, document.createElement('br'), rule.text);
+    explainEl.append(card);
+  }
   updateHUD();
 
   $('email-replies').classList.add('hidden');
@@ -1298,10 +1330,12 @@ function closeEmail() {
   if (inGame) save();
 }
 $('email-close').addEventListener('click', closeEmail);
-$('email-pack').addEventListener('change', (event) => {
-  act({ type: 'set_practice_pack', id: event.target.value })
-    .then(() => openEmail(state.practicePack === 'canada' ? 'all' : 'practice')).catch(() => {});
-});
+function changeMailPack(id) {
+  act({ type: 'set_practice_pack', id })
+    .then(() => openEmail(state.practicePack === 'canada' ? 'all' : 'practice'))
+    .catch(syncMailPack);
+}
+$('email-pack').addEventListener('change', event => changeMailPack(event.target.value));
 $('email-inbox-open').addEventListener('click', () => openEmail('all'));
 $('email-back').addEventListener('click', () => openEmail(mailFolder));
 
@@ -1690,123 +1724,7 @@ function openRuleLibrary() {
     return;
   }
 
-  const body = openPanel('Ethics Treatise Rule Library');
-  const tabs = $('panel-tabs');
-
-  function selectSet(set) {
-    for (const button of tabs.querySelectorAll('button')) {
-      button.classList.toggle('active', button.dataset.set === set.id);
-    }
-    body.innerHTML = '';
-
-    const tools = document.createElement('div');
-    tools.className = 'rule-tools';
-    const search = document.createElement('input');
-    search.type = 'search';
-    search.placeholder = `Search ${set.citation} rules`;
-    search.setAttribute('aria-label', `Search ${set.title}`);
-    const official = document.createElement('a');
-    official.href = set.officialUrl;
-    official.target = '_blank';
-    official.rel = 'noopener';
-    official.textContent = 'Current official source ↗';
-    tools.append(search, official);
-    body.appendChild(tools);
-
-    const note = document.createElement('div');
-    note.className = 'rule-library-note';
-    note.textContent = `${set.snapshot}. ${set.note}`;
-    body.appendChild(note);
-
-    if (set.resources?.length) {
-      const heading = document.createElement('h3');
-      heading.className = 'rule-resource-heading';
-      heading.textContent = `${set.tabLabel || set.title} reference files`;
-      body.appendChild(heading);
-
-      const resources = document.createElement('div');
-      resources.className = 'rule-resources';
-      for (const resource of set.resources) {
-        const link = document.createElement('a');
-        link.className = 'rule-resource-link';
-        link.href = resource.href;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        const title = document.createElement('strong');
-        title.textContent = resource.title;
-        const description = document.createElement('span');
-        description.textContent = resource.description;
-        link.append(title, description);
-        resources.appendChild(link);
-      }
-      body.appendChild(resources);
-    }
-
-    const results = document.createElement('div');
-    body.appendChild(results);
-
-    function renderRules() {
-      const query = search.value.trim().toLowerCase();
-      const matching = set.rules.filter((rule) => {
-        if (!query) return true;
-        return `${rule.number} ${rule.title} ${rule.text}`.toLowerCase().includes(query);
-      });
-      results.innerHTML = '';
-
-      if (!matching.length) {
-        const empty = document.createElement('div');
-        empty.className = 'rule-empty';
-        empty.textContent = 'No rules match that search.';
-        results.appendChild(empty);
-        return;
-      }
-
-      for (const rule of matching) {
-        const card = document.createElement('details');
-        card.className = 'rule-card';
-        const summary = document.createElement('summary');
-        summary.textContent = `${set.citation} ${rule.number} — ${rule.title}`;
-        card.appendChild(summary);
-
-        if (rule.text) {
-          const text = document.createElement('div');
-          text.className = 'rule-text';
-          text.textContent = rule.text;
-          card.appendChild(text);
-        } else {
-          const indexOnly = document.createElement('div');
-          indexOnly.className = 'rule-index-only';
-          indexOnly.textContent = rule.title === '[Reserved]'
-            ? 'This rule is reserved.'
-            : 'This local authoring file contains the rule index but not this rule’s full text. ';
-          card.appendChild(indexOnly);
-        }
-
-        const link = document.createElement('a');
-        link.className = 'rule-source-link';
-        link.href = rule.url || set.officialUrl;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = 'Open current official rule ↗';
-        (card.lastElementChild || card).appendChild(link);
-        results.appendChild(card);
-      }
-    }
-
-    search.addEventListener('input', renderRules);
-    renderRules();
-    search.focus();
-  }
-
-  for (const set of RULE_LIBRARY) {
-    const button = document.createElement('button');
-    button.dataset.set = set.id;
-    button.textContent = set.tabLabel
-      || (set.id === 'nevada' ? 'Nevada NRPC' : set.id === 'arizona' ? 'Arizona ER' : set.title);
-    button.onclick = () => selectSet(set);
-    tabs.appendChild(button);
-  }
-  selectSet(RULE_LIBRARY[0]);
+  openCampus('rules', openPanel, state.practicePack);
 }
 
 function startDocumentReview() {
@@ -2471,12 +2389,12 @@ function openHelp() {
   const body = openPanel('How to play');
   body.innerHTML = `
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>Use <b>Journal → Firm jurisdictions</b> or BarMail’s practice selector: LawScape original dilemmas, California, New York, US MPRE-style, England &amp; Wales SQE-style, or Canada. New attorneys start in Mixed practice, which draws from all six. The inbox shows your current difficulty tier.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between packs. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 21 destinations. In the Law Library, search the rule collections or compare a misdirected memo in two jurisdictions. At LQ Headquarters choose Ask LQ-AI or open the live globe. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Robo Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct ethics answers earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The HUD clock is billable study time: it counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>The Ethics Treatise Shelf upgrade opens Nevada, Arizona and California reference material. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
 }
 
@@ -2722,9 +2640,9 @@ function renderTitleFacts() {
   const total = PRACTICE_PACKS.find((pack) => !pack.sourceType)?.count || 0;
   $('title-count').textContent = total >= 200 ? `${total} questions and growing` : 'Nearly 200 questions and growing';
   const names = { juris: 'LawScape originals', sqe: 'England & Wales' };
-  const order = ['ca', 'ny', 'canada', 'mpre', 'sqe', 'juris'];
-  $('title-jurisdictions').innerHTML = order.map((id) => packs.find((pack) => pack.id === id)).filter(Boolean)
-    .map((pack) => `<li title="${pack.count} questions">${escapeHtml(names[pack.id] || pack.label)}</li>`).join('');
+  const states = packs.filter(p => p.state);
+  $('title-jurisdictions').innerHTML = `<li title="${states.map(p => p.label).join(', ')}">${states.length} U.S. states</li>`
+    + packs.filter(p => !p.state).map(pack => `<li title="${pack.count} questions">${escapeHtml(names[pack.id] || pack.label)}</li>`).join('');
 }
 renderTitleFacts();
 
@@ -2869,9 +2787,13 @@ function startGame() {
   if (!state.apprenticeship.introduced) {
     showDialogue({
       name: 'Liz Loza, Secretary',
-      text: `Welcome to Hardsell & Firestone, ${state.name}. Two files are on your desk. `
-        + 'Linda wants a useful reply. Jim wants it yesterday. Open your journal to inspect the record and begin your first firm day.',
-      choices: [{ label: 'Open my apprenticeship journal', fn: () => desk.open() }, { label: 'Let me look around first.' }],
+      text: `Welcome to Hardsell & Firestone, ${state.name}. `
+        + (inMpreIntro(state) ? 'Linda sent three Mixed MPRE cases to BarMail. After those, you’ll get mixed assignments. Visit her office to request one jurisdiction. ' : '')
+        + (online ? 'Claim a desk on the Associates’ Floor to open your mail.' : 'Your writing files are in the journal.'),
+      choices: [
+        ...(inMpreIntro(state) && mailWork() ? [{ label: 'Start Mixed MPRE', fn: () => openEmail('practice') }] : []),
+        { label: 'Open my apprenticeship journal', fn: () => desk.open() }, { label: 'Let me look around first.' },
+      ],
     });
   }
 }
@@ -3289,7 +3211,7 @@ window.LS = {
   get zone() { return zone; },
   targetAt, isWalkable, renderer, enterZone, runAction,
   get npcs() { return npcs; },
-  currentDifficulty,
+  currentDifficulty: () => practiceInbox(state, ALL_MAIL_SCENARIOS).difficulty,
   billableStudyActive,
   formatBillableTime,
   openMoneybagsSafe,

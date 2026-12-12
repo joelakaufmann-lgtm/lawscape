@@ -91,7 +91,7 @@ test('buildContext resolves the pack label and tolerates missing fields', () => 
   assert.match(empty, /Attorney: unknown/);
   assert.match(empty, /Ethics score: unknown/);
   assert.match(empty, /Study pack: unknown/);
-  assert.match(buildContext({ practicePack: 'not-a-pack' }), /Study pack: LawScape original dilemmas/);
+  assert.match(buildContext({ practicePack: 'not-a-pack' }), /Study pack: Mixed practice/);
   const long = buildContext({ name: 'N'.repeat(80) });
   assert.match(long, new RegExp(`Attorney: ${'N'.repeat(40)}\n`));
 });

@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 21 destinations. Choose **Launch to Mars** to play. Version 0.14.0
+game art for all 21 destinations. Choose **Launch to Mars** to play. Version 0.15.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Visit the public **Law Library** for searchable rule collections, a comparative
@@ -36,7 +36,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.14.0** includes lighting, zoom, an
+Version **0.15.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine sleeping judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -44,8 +44,8 @@ the Juris Data Center with a live operations console, LQ HQ with the live LegalQ
 exhibits, a robot court reporter, a 20-second objection clock and an exportable
 learning ledger, paying gold under federal or California rules, two arcade cabinets at Shannon's, a zen garden in Linda's office, and, in the online firm, a chat bar,
 named desks, a shared billable-hours board and a personal apartment for every
-attorney. It keeps the rule shelves, the study-list export and California,
-New York and Canada practice. Prefer a quick look first?
+attorney. The library and study list support practice across
+eight U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look first?
 [Watch the pre-Mars 30-second demo](media/lawscape-demo-30s.mp4).
 
 ## Three ways to play
@@ -125,9 +125,10 @@ npm start                     # http://127.0.0.1:8000
    computer for a quick ethics question.
 3. Open a subject line, read the facts, choose your response and read the
    explanation. In writing assignments, review the supplied file before replying.
-4. Use **Journal → Firm jurisdictions** to choose a question pack. New attorneys
-   start in **Mixed practice**, which cycles between sources at their level.
-   BarMail remembers the pack you choose.
+4. New attorneys get three **Mixed MPRE** cases, then **Mixed practice** rotates
+   between packs. To stick with one jurisdiction, use **Travel → Linda’s Office**
+   and ask Linda Firestone to **Change case assignments**. You can also choose
+   in BarMail or **Journal → Firm jurisdictions**. Your choice is saved.
 5. Walk out into The Judicial Dome to reach the Supreme Court of Mars, Shannon’s and your
    apartment (or use **Travel** as a shortcut), talk to the partners, and use
    **Journal → Wardrobe** to change your look. Gold buys accessories, jewelry,
@@ -142,18 +143,19 @@ collect on your study list, which you can export from **Record**.
 | Question pack | Questions | What you practice |
 | --- | ---: | --- |
 | California | 20 | California professional responsibility |
+| Illinois, Minnesota, Nevada, Ohio, Texas and Washington | 90 | 15 per state with cited rule text and feedback. Independent review pending. |
 | New York | 33 | 28 workplace emails and five short dilemmas |
 | US MPRE-style | 69 | Model-rule and exam-style study |
 | England & Wales SQE-style | 28 | Ethics in England and Wales |
 | Canada | 25 | Ontario, BC and Saskatchewan practice; practitioner review pending |
 | LawScape original dilemmas | 21 | Fictional office dilemmas with mixed Arizona/Nevada rule labels |
 
-**196 questions total.** The inbox shows your current difficulty tier, so you
-will not see every question at once. Every question carries an authored
-rationale for the preferred answer. The public library and the **Ethics Treatise Shelf** office upgrade both offer
-searchable collections of the Nevada, Arizona, California and New York rules, the
-FLSC Model Code (Canada) and the SRA Standards (England & Wales), bundled
-verbatim with source and retrieval notes.
+**286 questions total.** The inbox shows the cases available at your level.
+Every question includes an explanation. The public Law Library and the
+**Ethics Treatise Shelf** office upgrade offer 11 rule collections covering
+nine states, the FLSC Model Code and the SRA Standards. The library also
+indexes MPRE study notes and Canadian practice summaries. Check the edition
+and publisher before relying on any rule.
 
 The fictional **State of Juris apprenticeship** adds six writing assignments,
 two synthetic document files and one connected capstone. These activities are

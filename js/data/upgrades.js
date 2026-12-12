@@ -6,7 +6,7 @@ export const OFFICE_UPGRADES = [
   { id: 'monitor', name: 'Second Monitor', cost: 60,
     desc: '+15% gold from correct answers. A second screen appears on your desk.' },
   { id: 'subscription', name: 'Ethics Treatise Shelf', cost: 250,
-    desc: 'Keep the public Law Library at your office desk. Search Nevada, Arizona, California, New York, the FLSC Model Code (Canada) and the SRA Standards (England & Wales). Required for Riley’s paid ethics hints.' },
+    desc: 'Keep the public Law Library at your office desk. Search the state rules, MPRE study index, Canadian Model Code and SRA Standards. Required for Riley’s paid ethics hints.' },
   { id: 'liz_chair', name: 'New Chair for Liz Loza', cost: 250,
     desc: '+10 max Ethics. Replaces the broken chair Liz has been balancing on since 1987.' },
   { id: 'houseplants', name: 'Houseplants', cost: 500,

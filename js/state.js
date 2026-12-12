@@ -5,6 +5,7 @@
 // damage it, two correct answers in a row heal it, and at 0 you are disbarred
 // and the save is wiped.
 
+import { practicePack } from './data/practice-packs.js';
 import { freshApprenticeship } from './apprenticeship.js';
 import { normalizeAppearance } from './data/appearance.js';
 import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
@@ -73,6 +74,7 @@ export function freshState() {
     moneybagsPurchases: 0,     // upgrade purchases made after taking the gold
     seen: [],              // scenario ids already served this cycle
     practicePack: 'mixed', // Keep an existing attorney’s explicit selection on resume.
+    mpreIntro: true,       // Only a fresh attorney gets Linda’s opening mail.
     packCorrect: {},       // correct answers per practice pack id, e.g. { sqe: 5 } (wardrobe unlocks)
     arcadeCredits: 0,      // arcade rounds already paid for (both cabinets)
     arcadeRound: null,     // null | { game, seed, at }: a credit spent on a round not yet reported
@@ -223,7 +225,8 @@ export function normalizeSave(data) {
   next.pet = next.pet && typeof next.pet === 'object' && petKind(next.pet.kind)
     ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
     : null;
-  if (next.practicePack === 'canada-test') next.practicePack = 'canada';
+  next.practicePack = practicePack(next.practicePack === 'canada-test' ? 'canada' : next.practicePack).id;
+  next.mpreIntro = data.mpreIntro === true && next.practicePack === 'mixed';
   if (typeof next.hintScenarioId !== 'string') next.hintScenarioId = null;
   if (!Array.isArray(next.seen)) next.seen = [];
   next.missed = Array.isArray(next.missed)

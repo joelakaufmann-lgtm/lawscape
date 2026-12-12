@@ -15,28 +15,36 @@ Create a new attorney and enter Hardsell & Firestone. Customize freely, or press
 **Surprise me** for a random look. Change accessories in **Journal → Wardrobe**,
 visit the barber for a haircut and head to **Robo Tailor** for a new suit.
 
-- **A quick ethics question:** open **BarMail** at your office computer, select
-  a practice pack, and open a subject line. Read all the facts before choosing
+- **A quick ethics question:** open **BarMail** at your office computer and
+  select a subject line. Read all the facts before choosing
   your reply. Feedback explains the preferred answer and cites its rule.
 - **A guided firm day:** open **Journal**. Read the synthetic source files,
   flag supporting passages, and work through the six writing assignments.
   Review both files and receive all six partner replies to unlock the capstone.
 
-The inbox groups questions by your current experience: foundation, practice and
-advanced. Completing questions raises that level across packs. A new study round
-lets you revisit the current tier once its questions have been answered.
+The inbox groups questions by experience level. Answer five cases to move from
+foundation to practice and 12 in total to reach advanced. Your level applies
+across packs. Finish the current tier to see unanswered earlier cases before
+starting a repeat study round.
 
 ## Choose a jurisdiction
 
-New attorneys start in **Mixed practice**. Use **Journal → Firm
-jurisdictions** for counts and a **Play** button, or select a pack inside
-BarMail. California, New York, US MPRE-style, England & Wales SQE-style, Canada
-and the original dilemmas are available. Mixed practice includes all six, so
-check each email's jurisdiction. The [jurisdiction catalog](JURISDICTIONS.md)
-explains coverage and source-review limits.
+New attorneys get three **Mixed MPRE** emails. Reply to all three to start
+**Mixed practice** automatically, or choose **Start Mixed practice now**.
+Mixed practice rotates between packs at your level. Check the jurisdiction
+shown beside each subject line.
 
-Without a Work Phone, a catalog Play button takes you to the office computer.
-With the upgrade, you can open BarMail in any location.
+For cases from one jurisdiction, use **Travel → Linda’s Office**. Talk to
+**Linda Firestone** and choose **Change case assignments**. Pick California,
+Illinois, Minnesota, Nevada, New York, Ohio, Texas, Washington, Canada or
+England & Wales. Choose **US MPRE-style** for ongoing exam practice or
+**Mixed practice** to return to rotating cases. Your choice is free, takes
+effect immediately and stays with your attorney. You keep your answers and
+rewards. Returning attorneys keep their previous selection.
+
+You can also switch in BarMail or **Journal → Firm jurisdictions**.
+The [jurisdiction catalog](JURISDICTIONS.md)
+lists the questions and review status for every pack.
 
 The **Canada** pack's 25 questions pay gold and cost Ethics like every other
 pack; practitioner review of its answer key is still pending and the inbox says
@@ -134,7 +142,7 @@ catalogue for U.S. sources or the pearl reading room for world collections.
 
 - **Find rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. The library is free even without an office shelf.
 - **Case study** puts the same problem in California and New York. Try both replies, check the explanations, then compare the authorities. Practice here leaves your gold, Ethics and BarMail progress alone.
-- **U.S. sources** lists all 50 states, D.C. and five territories. Each links to a pinned [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) example. Complete, partial and stub describe the available reference files. Only California and New York have dedicated state question packs so far.
+- **U.S. sources** covers 50 states, D.C. and five territories. Filter for **Playable states** or **Local shelves**. Each entry links to a publisher and an [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) example. Complete, partial and stub describe the files in that example.
 - **World** opens the England and Wales and Canadian shelves and shows where the library could expand next. The Canadian national model code is distinct from provincial practice rules.
 
 ### Visit LegalQuants
@@ -217,9 +225,9 @@ affect play; wardrobe accessories, jewelry and formal wear make your earnings
 visible. Every wrong answer goes on your **study list** until you answer that
 question correctly; open **Record** to see it and export it as a Markdown file
 (or copy it) with your reply, the preferred reply and its rationale. The
-**Ethics Treatise Shelf** upgrade brings the public library search to your office with the Nevada,
-Arizona, California and New York rules, the FLSC Model Code (Canada) and the
-SRA Standards (England & Wales). Five correct England & Wales answers earn a powdered barrister's wig;
+**Ethics Treatise Shelf** upgrade brings the same public library search to your
+office. When you have a state assignment, the library opens to that state.
+Five correct England & Wales answers earn a powdered barrister's wig;
 the tuxedo and evening gown need the apartment Wardrobe Rack. With 2,000 gold
 you can adopt a cat or a dog from the Shipping Depot and name it.
 
@@ -243,9 +251,12 @@ notes are saved for self-comparison; no live AI grades them. File reviews reward
 supported flags, and unsupported flags reduce the bonus. Read the partner's
 feedback to see the relevant passages.
 
-The Ethics Treatise Shelf upgrade opens the bundled Nevada, Arizona and California
-reference library. These reference snapshots have their own dates and are not
-a substitute for checking current law. Riley's paid hint identifies the rule for
+The library includes nine state collections, the FLSC Model Code and SRA
+standards, plus separate indexes of MPRE and Canadian practice notes. Check the
+edition and follow the publisher link for changes. Search by rule number or
+subsection, such as **1.15A(h)(5)** in Washington. After answering any of the
+eight state packs’ cases, expand the cited rules directly in BarMail.
+Riley's paid hint identifies the rule for
 the open ethics question when the required upgrades are owned.
 
 ## Saves and help

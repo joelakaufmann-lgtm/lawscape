@@ -249,3 +249,18 @@ test('a deposition plays the same online as offline, and a replayed envelope doe
   assert.equal(act({ type: 'deposition_answer', choice: 'none' }, { seq: seq + 2 }).body.result.result, 'clean');
   assert.deepEqual(boardRowOf(doc).depo, { points: 1, caught: 1, calls: 4, runs: 0, accuracy: 75 });
 });
+
+test('online assignment rejects other jurisdictions and keeps the selected state on reload', () => {
+  const { doc, create, act } = account();
+  create();
+  assert.equal(doc.character.mpreIntro, true);
+  assert.equal(act({ type: 'set_practice_pack', id: 'nv' }).body.state.practicePack, 'nv');
+  const wrongPack = act({ type: 'answer_scenario', scenarioId: 'tx_plea', choiceIndex: 0 });
+  assert.equal(wrongPack.body.ok, false);
+  assert.equal(doc.character.casesDone, 0);
+  assert.equal(act({ type: 'answer_scenario', scenarioId: 'nv_settlement', choiceIndex: 0 }).body.result.correct, true);
+  const saved = loadDoc(JSON.parse(JSON.stringify(doc)), doc.email, T0).character;
+  assert.equal(saved.practicePack, 'nv');
+  assert.equal(saved.packCorrect.nv, 1);
+  assert.equal(saved.mpreIntro, false);
+});

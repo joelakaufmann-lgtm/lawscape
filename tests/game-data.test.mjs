@@ -35,7 +35,7 @@ import { state, reset, damageEthics, healEthics, maxEthics } from '../js/state.j
 
 test('ethics scenario identifiers are unique and every scenario is playable', () => {
   assert.equal(new Set(SCENARIOS.map((scenario) => scenario.id)).size, SCENARIOS.length);
-  assert.equal(SCENARIOS.length, 171);
+  assert.equal(SCENARIOS.length, 261);
 
   for (const scenario of SCENARIOS) {
     assert.ok(scenario.subject);
@@ -69,7 +69,7 @@ test('ethics scenario identifiers are unique and every scenario is playable', ()
 test('difficulty tiers and both exam-style practice packs are available', () => {
   assert.deepEqual(
     [1, 2, 3].map((difficulty) => SCENARIOS.filter((scenario) => scenario.difficulty === difficulty).length),
-    [21, 53, 97],
+    [51, 95, 115],
   );
   assert.equal(SCENARIOS.filter((scenario) => scenario.sourceType === 'mpre-style').length, 69);
   assert.equal(SCENARIOS.filter((scenario) => scenario.sourceType === 'sqe-style').length, 28);

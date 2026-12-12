@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 12, 2026 · Release 0.14.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 12, 2026 · Release 0.15.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -9,6 +9,13 @@ reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
+
+## BarMail assignments · 0.15.0
+
+Three Mixed MPRE cases introduce new attorneys to BarMail. Mixed practice
+then rotates through the available packs. Linda Firestone can assign cases
+from one jurisdiction in both solo and online play. See the
+[question catalog](docs/JURISDICTIONS.md) for coverage and review status.
 
 ## LawScape on Mars · 0.14.0
 
@@ -107,11 +114,10 @@ Expanding reviewed question packs remains separate work.
   commons, evidence/writing tables and an AI & agents table. Topic drafts save
   in the current browser. No shared messages, live agents, other-player
   presence, or network transport exists. Drafts will never auto-send later.
-- 196 ethics questions: 20 California, 33 New York, 25 Canada, 69 US MPRE-style,
-  28 England & Wales SQE-style and all 21 original dilemmas. New attorneys start
-  in Mixed practice. Choose a specific pack from Firm jurisdictions.
-  Source-review limits are recorded in the [catalog](docs/JURISDICTIONS.md);
-  references remain available on the shelf.
+- 286 ethics questions across eight U.S. states, Canada, US MPRE-style,
+  England & Wales SQE-style and the original dilemmas. Three Mixed MPRE
+  cases lead into Mixed practice. Linda Firestone can assign a single
+  jurisdiction. See the [catalog](docs/JURISDICTIONS.md) for review status.
 - Searchable rule shelves for nine U.S. states, the FLSC Model Code and
   the SRA Standards with coverage notes for each collection, a per-question authored
   rationale on every pack; a missed-question study list with Markdown export;
@@ -133,16 +139,16 @@ Expanding reviewed question packs remains separate work.
 
 Aim for questions from every U.S. state and every jurisdiction where a
 LegalQuant practices. Track **rule access**, **playable questions** and **local legal review**
-separately. The current 196 questions include dedicated state packs for
-California and New York. MPRE practice and mixed fictional dilemmas do not
-count toward state coverage.
+separately. The current 286 questions include eight dedicated state packs.
+The original fictional dilemmas and MPRE questions contribute to the total
+only.
 
 | Milestone | Deliverable |
 | --- | --- |
-| Catalogue | Connect the [Ethics Check examples](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator/tree/ef8fad0468770588c89f1f0e60f0db4c9bbf1aa6/example-skills) to the reading room. Show source dates, gaps, permitted text and publisher links. |
-| First three states | Recheck the 20 California and 33 New York questions. Pilot a dedicated Nevada pack with a local reviewer. |
-| Ten states | Add Washington, Texas, Ohio, Minnesota, Nebraska, Idaho and Maine as each passes source and answer review. |
-| Fifty states | Complete 35 more states with partial source examples and five with stubs. Start source collection for the stubs immediately. Give D.C. and the five territories their own track. |
+| Catalogue | Keep the [Ethics Check examples](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator/tree/ef8fad0468770588c89f1f0e60f0db4c9bbf1aa6/example-skills), publisher links, coverage notes and effective dates up to date. |
+| Eight playable states | Recheck California and New York. Arrange independent review of Illinois, Minnesota, Nevada, Ohio, Texas and Washington. |
+| Ten states | Scope Nebraska, Idaho and Maine for the next additions with local reviewers. |
+| Fifty states | Collect missing texts, reconcile amendments and review answer keys for the remaining states. Give D.C. and the five territories their own track. |
 | International | Deepen England & Wales and provincial Canada. Pilot Singapore, Hong Kong and Ireland with local contributors, then expand through the community list. |
 
 The [state-by-state plan](planning/mars/plan.md#all-50-states) includes

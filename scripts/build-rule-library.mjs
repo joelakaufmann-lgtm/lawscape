@@ -202,27 +202,19 @@ async function readUsShelves() {
   }));
 }
 
+// The Arizona archive is private. Clean checkouts still rebuild every public
+// collection from Markdown, reusing only the committed Arizona entries.
+async function readArizonaRules() {
+  if (await fileExists(arizonaPath)) return parseArizona(await readFile(arizonaPath, 'utf8'));
+  const { RULE_LIBRARY } = await import('../js/data/rules.js');
+  const rules = RULE_LIBRARY.find(s => s.id === 'arizona')?.rules;
+  if (!rules?.length) throw new Error('Missing committed Arizona rules in js/data/rules.js');
+  return rules;
+}
+
 async function buildRuleLibrary() {
-  const sourcePaths = [arizonaPath, californiaPath, newYorkPath, flscPath, sraPath];
-  const sourceAvailability = await Promise.all(sourcePaths.map(fileExists));
-  const missingSources = sourcePaths.filter((_, index) => !sourceAvailability[index]);
-
-  if (missingSources.length > 0) {
-    if (!(await fileExists(outputPath))) {
-      throw new Error(
-        `Cannot build the rule library because authoring sources and ${path.relative(projectRoot, outputPath)} are missing.`,
-      );
-    }
-
-    console.warn(
-      `Using committed ${path.relative(projectRoot, outputPath)}; local authoring sources are unavailable:\n`
-      + missingSources.map((filePath) => `- ${path.relative(projectRoot, filePath)}`).join('\n'),
-    );
-    return;
-  }
-
-  const [arizonaSource, californiaSource, newYorkSource, flscSource, sraSource] = await Promise.all(
-    sourcePaths.map((filePath) => readFile(filePath, 'utf8')),
+  const [californiaSource, newYorkSource, flscSource, sraSource] = await Promise.all(
+    [californiaPath, newYorkPath, flscPath, sraPath].map(filePath => readFile(filePath, 'utf8')),
   );
 
   const library = [
@@ -234,7 +226,7 @@ async function buildRuleLibrary() {
     snapshot: 'Rule 42 index plus locally harvested text',
     officialUrl: 'https://www.azbar.org/for-legal-professionals/lawyer-regulation/resources/rules-of-professional-conduct/',
     note: 'The local corpus contains a complete rule index and full text for selected rules. Open the official rule link for current text when a card is marked index-only.',
-    rules: parseArizona(arizonaSource),
+    rules: await readArizonaRules(),
   },
   {
     id: 'california', code: 'ca',
@@ -314,7 +306,7 @@ async function buildRuleLibrary() {
   },
   ];
 
-  const output = `// Generated from the local Ethics Agents authoring corpus and the verbatim extracts under content/references.
+  const output = `// Generated from the Arizona snapshot and the extracts under content/references.
 // Run npm run rules:build to refresh after those source files change.
 
 export const RULE_LIBRARY = ${JSON.stringify(library, null, 2)};

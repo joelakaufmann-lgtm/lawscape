@@ -521,8 +521,9 @@ test('Robo Tailor charges once for a complete fitting, never for previews or inv
   assert.equal(p.gold, 100);
 });
 
-test('new attorneys see different question sources even after part of a level is read', () => {
+test('after the opening, mixed practice rotates sources even when part of a level is read', () => {
   const p = freshState();
+  p.casesDone = 3;
   const initial = practiceInbox(p, ALL_MAIL_SCENARIOS);
   assert.equal(p.practicePack, 'mixed');
   p.seen.push(initial.unread[0].id, initial.unread[1].id, initial.unread[4].id);

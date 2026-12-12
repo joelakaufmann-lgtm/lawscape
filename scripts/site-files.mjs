@@ -10,6 +10,8 @@ export const SITE_FILES = [
   'content/questions/mpre/MPRE_Associate_Email_Scenarios_Additional_20.md',
   'content/questions/mpre/MPRE_Associate_Email_Scenarios_Additional_41.md',
   'content/questions/england-wales/SQE_Ethics_Email_Scenarios_UK.md',
+  'content/questions/us/nv.md', 'content/questions/us/tx.md', 'content/questions/us/il.md',
+  'content/questions/us/mn.md', 'content/questions/us/oh.md', 'content/questions/us/wa.md',
   'content/questions/california/QUESTIONS.md', 'content/questions/california/SOURCES.md',
   'content/questions/california/source-receipt.json',
   'content/questions/new-york/NY_Ethics_Email_Scenarios.md', 'content/questions/new-york/SHORT-QUESTIONS.md',

@@ -7,7 +7,8 @@ import { Actor } from '../entities/actor.js';
 import { appearanceLook, HAIRCUT_PRICE } from '../data/appearance.js';
 import { mountAppearanceEditor } from './appearance.js';
 import { GLOBAL_CURRICULUM } from '../data/jurisdictions.js';
-import { PRACTICE_PACKS } from '../data/practice-packs.js';
+import { PRACTICE_PACKS, practicePack } from '../data/practice-packs.js';
+import { inMpreIntro } from '../data/mail.js';
 
 const $ = (id) => document.getElementById(id);
 export function escapeHtml(value) {
@@ -205,7 +206,8 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
   }
 
   function renderFirm(prefill = '') {
-    body.innerHTML = section('Your firm · Jurisdictions', 'Choose your practice', 'Open a question pack in BarMail. Without a Work Phone, this takes you to your office computer.')
+    const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
+    body.innerHTML = section('Your firm · Jurisdictions', 'Choose your practice', `Linda Firestone has you down for ${assignment}. Choose a pack here or speak to her in her office to change your BarMail cases for free.`)
       + `<div class="desk-card-grid">${PRACTICE_PACKS.map(pack => `<article class="desk-card"><span class="desk-badge">${pack.count} questions · ${pack.review === 'pending' ? 'Playable · review pending' : 'Playable'}</span><h3>${e(pack.label)}</h3><p>${e(pack.note)}</p>${button('Play ' + pack.label, 'practice-pack', pack.id)}</article>`).join('')}</div>`
       + note('Unofficial educational questions with authored feedback. California and New York source checks: September 27, 2026. These question packs are separate from a full jurisdiction-specific firm curriculum.')
       + `<h3 class="desk-subheading">Your fictional firm apprenticeship</h3><p>State of Juris office policies govern six writing assignments, two synthetic files and one capstone. No real jurisdiction is implied.</p>${button('Open your journal', 'journal')}`

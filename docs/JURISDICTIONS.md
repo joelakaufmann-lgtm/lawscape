@@ -2,33 +2,47 @@
 
 [Play LawScape](https://joelakaufmann-lgtm.github.io/lawscape/) · [Player guide](PLAYING.md)
 
-## Playable now — 196 questions
+## Playable now — 286 questions
 
-Open **Journal → Firm jurisdictions → Play** or use the **BarMail practice-pack
-selector**. New attorneys start in **Mixed practice**, which draws from all six
-packs. Each inbox shows the current difficulty tier. The table gives totals for
-the entire pack.
+New attorneys start with three **Mixed MPRE** cases from the existing U.S.
+exam-style pack. After those replies, **Mixed practice** rotates between the
+packs available at your level. To stay with one jurisdiction, use **Travel →
+Linda’s Office**, speak to **Linda Firestone** and choose **Change case
+assignments**. You can switch at any time, including before the first question.
+BarMail and **Journal → Firm jurisdictions** share that selection.
 
-| Pack | Questions | Coverage and status |
+The table counts distinct questions across all levels. The six linked state
+packs each have five foundation, seven practice and three advanced cases.
+Follow a state link for the questions, answers and explanations.
+
+| Pack | Questions | Coverage |
 | --- | ---: | --- |
-| California | 20 | Original state-specific questions; source check September 27, 2026 |
-| New York | 33 | 28 four-choice emails and five short scenarios; source check September 27, 2026 |
-| US MPRE-style | 69 | Original model-rule/exam-style practice, not state-specific advice |
+| US MPRE-style | 69 | Original model-rule and exam-style practice |
+| California | 20 | California professional responsibility |
+| [Illinois](../content/questions/us/il.md) | 15 | Retainers, account records and reporting misconduct |
+| [Minnesota](../content/questions/us/mn.md) | 15 | Client files, trial conduct and financial assistance |
+| [Nevada](../content/questions/us/nv.md) | 15 | Default procedure, advertising and fee division |
+| New York | 33 | 28 four-choice emails and five short scenarios |
+| [Ohio](../content/questions/us/oh.md) | 15 | Insurance notices, trust accounting and solicitation |
+| [Texas](../content/questions/us/tx.md) | 15 | Confidentiality, conflicts and professional independence |
+| [Washington](../content/questions/us/wa.md) | 15 | Insurance, flat fees, trust records and supervision |
 | England & Wales SQE-style | 28 | Original England and Wales ethics practice |
-| Canada | 25 | Ontario, BC and Saskatchewan practice; **practitioner review pending** |
-| LawScape original dilemmas | 21 | Retained fictional dilemmas with mixed Arizona/Nevada source labels |
+| Canada | 25 | Ontario, BC and Saskatchewan practice |
+| LawScape original dilemmas | 21 | Fictional dilemmas with mixed Arizona/Nevada source labels |
 
-All packs are unofficial educational practice, not official examination content.
-California and New York were source-checked by Codex and publication was
-owner-authorized; no independent practitioner sign-off is recorded. Source notes
-identify the checked versions and remaining limits. Existing MPRE, SQE and
-original-dilemma answers were preserved, not revalidated in this release.
+**Review status.** These are unofficial educational exercises. The six new
+state packs use [dated rule extracts](../content/references/us/SOURCES.md).
+Independent practitioner review is pending for those packs and Canada.
+California and New York received a source check on September 27, 2026 and
+owner approval for publication. No independent practitioner sign-off is
+recorded. This update retains the existing MPRE, SQE and fictional answer keys
+without a new legal review.
 
 ## Firm assignments are a separate activity
 
 The fictional **State of Juris** apprenticeship offers six writing assignments,
 two synthetic files and one capstone. It uses supplied office policies and
-authored checklist feedback. These activities are not included in the 196-question
+authored checklist feedback. These activities are not included in the 286-question
 total and do not imply a reviewed real-jurisdiction firm curriculum.
 
 Full jurisdiction-specific firm curricula remain future work. The **Canada**
@@ -45,10 +59,9 @@ the catalog for other jurisdiction proposals.
 - [California questions and answers](../content/questions/california/QUESTIONS.md) and [source review](../content/questions/california/SOURCES.md).
 - [New York emails and answers](../content/questions/new-york/NY_Ethics_Email_Scenarios.md), [short questions](../content/questions/new-york/SHORT-QUESTIONS.md) and [source review](../content/questions/new-york/SOURCES.md).
 - [MPRE authoring sources](../content/README.md) and [England & Wales questions](../content/questions/england-wales/SQE_Ethics_Email_Scenarios_UK.md).
-- Treatise shelf extracts (verbatim, with source and retrieval notes in each file): [New York Rules of Professional Conduct](../content/references/new-york/rpc.md), [FLSC Model Code of Professional Conduct](../content/references/canada/flsc-model-code.md) and [SRA Standards and Regulations](../content/references/england-wales/sra-standards.md), alongside the Nevada, Arizona and [California](../content/references/california/rpc.md) snapshots.
-
-The Law Library has 11 searchable collections. The [U.S. source inventory](../content/references/us/SOURCES.md) lists editions and coverage notes for Nevada, Texas, Illinois, Minnesota, Ohio and Washington.
-A reference collection is not a question pack or a current-law certification.
+- The Law Library has 11 searchable collections covering nine states, the [FLSC Model Code](../content/references/canada/flsc-model-code.md) and the [SRA Standards](../content/references/england-wales/sra-standards.md). The [U.S. source inventory](../content/references/us/SOURCES.md) complements the [California](../content/references/california/rpc.md) and [New York](../content/references/new-york/rpc.md) extracts. Arizona has an index with selected text.
+- Two additional study indexes collect explanations from MPRE questions and provincial Canadian exercises. See [NCBE preparation guidance](https://www.ncbex.org/exams/mpre/preparing-mpre) for exam scope.
+- **U.S. sources** lists all 50 states, D.C. and five territories. Filter by **Playable states** or **Local shelves**. A publisher link alone does not establish local coverage or legal review.
 
 ## Community-informed expansion targets
 
