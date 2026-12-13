@@ -134,7 +134,10 @@ exporting the accounts first.
 - **Account DO** (`idFromName(email)`): `doc` = `{ v, email, createdAt, character, session.lastSeq, runs }`
   plus the SQLite `ledger(client_id, seq, response, at)` idempotency table. Characters are
   the same documents the solo game keeps in `localStorage`, mutated only through
-  `js/actions.js`. Finished runs are appended to `runs`.
+  `js/actions.js`. Finished runs are appended to `runs`. A painting purchase
+  records a validated `pendingPainting` order before contacting the firm.
+  On restart the account finishes that order first. The account saves the
+  outcome, balance and replay receipt together and clears the pending order.
 - **FirmRoom DO** (`main`): presence is not stored. It lives in each socket's attachment and is
   rebuilt from `ctx.getWebSockets()`; a restart empties the room and clients re-join.
   The original tables include `units(unit, pid, name, home, at)`, the register of
@@ -144,6 +147,14 @@ exporting the accounts first.
   firm's billable-hours board and Paper Stack best scores (one row per run; the top 200 by
   minutes and the top 50 filers kept). Chat and scenes are never stored.
   The registry uses two additional tables, `licenses` and `audits`, described below.
+  The `paintings` table stores one row per sold ID and the account hash of
+  its sole owner. Changing attorneys leaves the collection in storage.
+  Room snapshots and sale notices share sold IDs only. A guest receives
+  the host’s three display positions on admission and when the wall changes.
+  Test purchases consume inventory too. Use a separate local Wrangler
+  `--persist-to` directory and run
+  `LAWSCAPE_PAINTING_TEST_URL=http://127.0.0.1:8787 node tests/online-paintings-smoke.mjs`
+  with the development identity enabled.
   The broadcast `seq` is carried in attachments so it survives hibernation but restarts
   reset it — clients treat a smaller `seq` after a `snapshot` as a new epoch.
 - **Holmes DO** (`main`): `usage(day, email, count, at)` per UTC day,

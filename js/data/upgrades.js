@@ -1,6 +1,7 @@
 // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
 // Effects are applied in main.js (gold/damage math) and js/world/zones.js
 // (visual prop changes).
+import { painting } from './paintings.js';
 
 export const OFFICE_UPGRADES = [
   { id: 'monitor', name: 'Second Monitor', cost: 60,
@@ -44,7 +45,7 @@ export const TAILOR_FURNITURE = [
 export const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE];
 
 export function findUpgrade(id) {
-  return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id);
+  return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id) || painting(id);
 }
 
 // Aggregate bonuses from owned upgrades.

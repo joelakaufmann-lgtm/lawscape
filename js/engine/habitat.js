@@ -1,5 +1,7 @@
 import { windowLight } from './weather.js';
 import { CAMPUS } from '../data/campus.js';
+import { painting } from '../data/paintings.js';
+import { homePaintings } from '../state.js';
 
 // Load on demand so the landing page and the shared server never initialize
 // scenery. Callers keep the procedural terrain and walls while decoding.
@@ -13,6 +15,29 @@ export function texture(name) {
   }
   const image = art.get(name);
   return image.complete && image.naturalWidth ? image : null;
+}
+
+// Each bay has a center and a maximum width and height on the wall plane.
+// These are the same complete framed images the Depot and home panels use.
+export function drawPaintings(ctx, bays, scale = 1, slope = 0) {
+  const slots = homePaintings();
+  for (let i = 0; i < bays.length; i++) {
+    const work = painting(slots[i]);
+    if (!work) continue;
+    const img = texture('paintings/' + work.slug);
+    if (!img) continue;
+    const [x, y, w, h] = bays[i];
+    const fit = Math.min(w / (img.width * scale), h / img.height);
+    const width = img.width * fit, height = img.height * fit;
+    ctx.save();
+    ctx.transform(scale, slope, 0, 1, x, y);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = '#180601aa';
+    ctx.fillRect(-width / 2 + 1, -height / 2 + 2, width, height);
+    ctx.drawImage(img, -width / 2, -height / 2, width, height);
+    ctx.restore();
+  }
 }
 
 export function landscape(ctx, w, h) {
@@ -60,6 +85,9 @@ export function elevation(ctx,zone) {
     const length = ((side===1 ? zone.w : zone.h)-1)*32;
     ctx.save(); ctx.transform(side,.5,0,1,0,16);
     panel(ctx,side===1 ? right : left,length,H,side<0);
+    if (zone.id === 'apartment' && side === 1) {
+      drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
+    }
     if(zone.id.startsWith('widget')||zone.id==='jail'||zone.id==='law_school'){
       ctx.save();ctx.translate(0,-H);
       windowLight(ctx,length,H,side<0);
@@ -154,8 +182,12 @@ export function frameInterior(renderer, zone, w, h, room) {
   const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
   // On narrow screens keep all three monitors and the conference seats in view.
   const floorMin=zone.id==='lq_lab'||zone.id==='lq_conference' ? Math.min(.85,(w-24)/596) : .85;
+  // On a phone, leave room for the full right wall and the attorney at
+  // the apartment door. At higher zoom the camera follows the player.
+  const apartment = art && zone.id === 'apartment';
+  const minimum = apartment ? Math.min(.76, w / 574) : .76;
   const normal=zone.id==='lq_lobby' ? Math.min(1.88,(w-16)/592,(h-inset-bottom-8)/712)
-    : art ? Math.max(.76,Math.min(1.88,fit))
+    : art ? Math.max(minimum,Math.min(1.88,fit))
     : Math.max(floorMin,Math.min(1.44,fit*.95));
   const overview=Math.min(normal,fit,1);
   const scale=renderer.directory ? fit
@@ -163,6 +195,9 @@ export function frameInterior(renderer, zone, w, h, room) {
   renderer.viewScale=scale;
   const center=(start,end,size,focus)=>size/2-Math.max(Math.min(focus,end-size/2),start+size/2);
   const vw=w/scale,vh=(h-inset-bottom)/scale;
-  renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,renderer.focus.x);
+  const focusX = apartment && renderer.zoom <= 1
+    ? renderer.focus.x + Math.max(0,Math.min(.22*vw,320-vw/2-renderer.focus.x))
+    : renderer.focus.x;
+  renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,focusX);
   renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,renderer.focus.y-74));
 }

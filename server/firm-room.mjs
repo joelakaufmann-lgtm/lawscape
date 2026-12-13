@@ -15,6 +15,7 @@ import { LIMITS } from '../js/online/protocol.js';
 import { nightAt, firmSol } from '../js/day.js';
 import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle } from './room-logic.mjs';
 import { DEFAULT_PRESENCE } from './account-logic.mjs';
+import { installPaintings, soldPaintings, claimPainting } from './paintings.mjs';
 
 const SWEEP_MS = 60_000;
 const PING = '{"v":1,"t":"ping"}';
@@ -46,6 +47,7 @@ export class FirmRoom extends DurableObject {
     this.ctx.blockConcurrencyWhile(async () => {
       const sql = this.ctx.storage.sql;
       installRegistry(sql);
+      installPaintings(sql);
       sql.exec('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY,epoch INTEGER,firstDay INTEGER,age INTEGER)');
       sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
       sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
@@ -58,6 +60,15 @@ export class FirmRoom extends DurableObject {
         if (!columns.includes(column)) sql.exec(`ALTER TABLE board ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
       }
     });
+  }
+
+  async claimPainting(email, id) {
+    const owner = await accountKey(email);
+    const { won, first } = this.ctx.storage.transactionSync(() => claimPainting(this.ctx.storage.sql, id, owner));
+    if (first) {
+      for (const ws of this.ctx.getWebSockets()) this.send(ws, { v: 1, t: 'painting_sold', id });
+    }
+    return won;
   }
 
   async registry(email,body){
@@ -180,6 +191,7 @@ export class FirmRoom extends DurableObject {
   apply(fx, room, sockets) {
     for (const { cid, msg } of fx.unicast) {
       const ws = sockets.get(cid);
+      if (msg.t === 'snapshot') msg.soldPaintings = soldPaintings(this.ctx.storage.sql);
       if (ws) this.send(ws, msg);
     }
     for (const { msg, except } of fx.broadcast) {
@@ -214,7 +226,8 @@ export class FirmRoom extends DurableObject {
   world(email) {
     const conn=this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn&&!a.closed)?.conn;
     const world=this.session();
-    return conn&&world?{...world,joinedAt:conn.joinedAt,first:conn.first,guest:!!conn.guestOf}:null;
+    const atHome = conn?.joined && conn.zone === 'apartment' && !conn.guestOf && conn.inst === (conn.unit || conn.suite);
+    return conn&&world?{...world,joinedAt:conn.joinedAt,first:conn.first,guest:!!conn.guestOf,atHome}:null;
   }
 
   nextNight(now){

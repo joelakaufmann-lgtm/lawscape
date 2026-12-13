@@ -36,6 +36,8 @@
     const { openDarts } = require("js/ui/darts.js");
     const { openCampus } = require("js/ui/campus.js");
     const { openWidgetPreview } = require("js/ui/widget.js");
+    const { showPaintings } = require("js/ui/paintings.js");
+    const { PAINTINGS, PAINTING_PRICE } = require("js/data/paintings.js");
     const { aislePath } = require("js/world/lq-lobby.js");
     const { CUSTODY_POS } = require("js/world/east.js");
     const { ZONES, tileBlocked } = require("js/world/zones.js");
@@ -728,7 +730,7 @@
       street:{fish:'Tudor Pond',redacre:'Redacre'},
       tailor: {tailoring:'Try on a suit',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
       office:{research:'Desk research'},associates:{research:'Desk research'},
-      apartment:{wardrobe:'Wardrobe',rest:'Sleep'},
+      apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep'},
       law_school:{class:'Professor Claus'},jail:{interview:'Visiting table'},
       defender:{tribute:'John Adams',case_file:'Client file'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Law clerk'},
       courtroom:{press:'Talk to the press'},district_court:{chambers:'Judge’s Chambers',press:'Talk to the press'},
@@ -736,7 +738,7 @@
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
-      depot: {shop_apartment:'Shop catalog',owned:'Owned'},
+      depot: {shop_apartment:'Shop catalog',paintings:'Paintings',owned:'Owned'},
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
       conference_room: {exhibit_tv:'Exhibits'},
       sidebar: {darts:'Play darts'},
@@ -975,6 +977,7 @@
           break;
         case 'suit_rail': openShop('Tailor · Wardrobe',TAILOR_FURNITURE); break;
         case 'shop_apartment': openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES); break;
+        case 'paintings': openPaintings(); break;
         case 'record': openRecord(); break;
         case 'rest': doRest(); break;
         case 'research': return openRuleLibrary();
@@ -1676,7 +1679,7 @@
         zone=ZONES.jail;zoneInst=0;state.zone='jail';
         player.stop();Object.assign(player,{...CUSTODY_POS,activity:null,riding:false});
         buildNpcs();
-        $('gameover-text').textContent='Officer C.O.P.P.E.R. · '+reason+scoreNote+' Your State Bar verification stays with your account.';
+        $('gameover-text').textContent='Officer C.O.P.P.E.R. · '+reason+scoreNote+' Your State Bar verification and paintings stay with your account.';
       }
       else reset(); // End this run immediately; closing/reloading cannot revive it.
     }
@@ -1684,7 +1687,7 @@
     $('gameover-restart').addEventListener('click', () => {
       $('gameover').classList.add('hidden');
       $('gameover-text').textContent = DEFAULT_GAMEOVER_TEXT;
-      if (online) { online.client?.close(); openOnlineCreator(true); return; } // a new attorney on the same account keeps nothing
+      if (online) { online.client?.close(); openOnlineCreator(true); return; }
       reset();                       // wipe everything — you keep nothing
       $('title-screen').classList.remove('hidden');
       refreshTitleButtons();
@@ -1693,7 +1696,9 @@
     // ---------------------------------------------------------------------------
     // Shops, record, rest, wardrobe, help
     // ---------------------------------------------------------------------------
+    let refreshPaintings = null;
     function openPanel(title) {
+      refreshPaintings = null;
       activities.cleanup();
       if (docReview.active) stopDocumentReview(false);
       player?.stop();
@@ -1708,6 +1713,7 @@
       return $('panel-body');
     }
     $('panel-close').addEventListener('click', () => {
+      refreshPaintings = null;
       activities.cleanup();
       if (zone?.id === 'barbershop' && $('barber-mirror')) stopWatchingTV();
       $('panel').classList.add('hidden');
@@ -2088,11 +2094,43 @@
 
     $('btn-stop-review').addEventListener('click', () => stopDocumentReview());
 
+    function openPaintings() {
+      if (visitingHome() || !['apartment', 'depot'].includes(state.zone)) return;
+      const shop = state.zone === 'depot';
+      if (shop && pendingAttempt(state)) return toast('Wait for the partner reply before making purchases.');
+      refreshPaintings = showPaintings(openPanel, {
+        shop, online, act, toast, purchased: reportPurchase,
+        back: () => openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),
+      });
+    }
+
+    function reportPurchase(u, result) {
+      updateQuickActions();
+      if (result.audit) {
+        gameOver(
+          `Your third purchase after taking Mr. Moneybags’s gold triggered a trust-account audit. `
+          + `The coins were traced from Jim Hardsell’s safe into your spending. The Presiding `
+          + `Disciplinary Judge ordered immediate disbarment. ${u.name} was not worth it.`,
+        );
+        return;
+      }
+      if (result.moneybagsPurchases) {
+        toast(`Purchased: ${u.name}. Nobody has noticed the Moneybags gold — yet. (${result.escaped}/2)`);
+      } else {
+        toast(`Purchased: ${u.name}`);
+      }
+    }
+
     function openShop(title, catalog) {
       if (pendingAttempt(state)) { toast('Wait for the partner reply before making purchases.'); return; }
       const body = openPanel(title);
       let items=catalog;
       if(catalog===APARTMENT_UPGRADES){
+        const art = document.createElement('button');
+        art.className = 'depot-art';
+        art.innerHTML = '<b>Paintings</b><span>' + PAINTINGS.length + ' works · ' + PAINTING_PRICE + ' gold each</span>';
+        art.onclick = openPaintings;
+        body.append(art);
         const owned=document.createElement('button');
         owned.textContent='Owned · Clothing and accessories';owned.onclick=activities.actions.owned;
         body.append(owned);
@@ -2122,21 +2160,8 @@
             btn.disabled = true;
             act(u.action || { type: 'buy_upgrade', id: u.id }).then(({ result }) => {
               if(u.action?.type==='apprenticeship_buy_cosmetic'){player.look=playerLook();sendLook();}
-              updateQuickActions();
-              if (result.audit) {
-                gameOver(
-                  `Your third purchase after taking Mr. Moneybags’s gold triggered a trust-account audit. `
-                  + `The coins were traced from Jim Hardsell’s safe into your spending. The Presiding `
-                  + `Disciplinary Judge ordered immediate disbarment. ${u.name} was not worth it.`,
-                );
-                return;
-              }
-              if (result.moneybagsPurchases) {
-                toast(`Purchased: ${u.name}. Nobody has noticed the Moneybags gold — yet. (${result.escaped}/2)`);
-              } else {
-                toast(`Purchased: ${u.name}`);
-              }
-              openShop(title, catalog);   // re-render with new state
+              reportPurchase(u, result);
+              if (!result.audit) openShop(title, catalog);
             }).catch(() => { btn.disabled = state.gold < u.cost; });
           };
         }
@@ -2791,6 +2816,7 @@
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Visit a room through its entrance to unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
@@ -3259,7 +3285,7 @@
       $('title-screen').classList.add('hidden');
       buildCreator();
       $('creator').classList.remove('hidden');
-      if (afterDisbarment) toast('Your previous online attorney was disbarred. Nothing carries over.');
+      if (afterDisbarment) toast('Your new attorney can hang your account’s paintings at home.');
     }
 
     function enterOnlineWorld() {
@@ -3325,7 +3351,7 @@
     function onRoomState(status) {
       if (!online) return;
       online.status = status;
-      if(status!=='online'&&$('panel-body').querySelector('.dome-page'))$('panel-close').click();
+      if(status!=='online'&&$('panel-body').querySelector('.dome-page,.tudor-art'))$('panel-close').click();
       setOnlineStatus(status, online.room);
       if (status !== 'online' && zone?.id === 'steakhouse' && myDinner()) {
         online.room.dining = [];
@@ -3409,13 +3435,20 @@
 
     function applyRoomEffect(effect) {
       switch (effect.type) {
+        case 'painting_sold':
+          refreshPaintings?.();
+          break;
+        case 'home':
+          if (visiting?.unit === effect.unit) setHomeView(effect.home);
+          break;
         case 'reset':
+          refreshPaintings?.();
           if(online.awaitingSnapshot){
             online.awaitingSnapshot=false;
             if (visiting) { visiting=null;setHomeView(null); }
             zoneInst=instanceFor(state.zone,0);
             if(online.arriving){online.arriving=false;startGame();}
-            else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();}
+            else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();updateQuickActions();}
             const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
             online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
             if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);
@@ -3745,6 +3778,7 @@
     // and the save is wiped.
 
     const { CAMPUS } = require("js/data/campus.js");
+    const { paintingSlots } = require("js/data/paintings.js");
     const { practicePack } = require("js/data/practice-packs.js");
     const { freshApprenticeship } = require("js/apprenticeship.js");
     const { newDay, restoreDay } = require("js/day.js");
@@ -3839,6 +3873,7 @@
         missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
         pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
         upgrades: [],
+        paintingSlots: paintingSlots(),
         zone: 'office',
         pos: { x: 6, y: 10 },
         lastRestAt: 0,
@@ -3891,10 +3926,16 @@
     function hasUpgrade(id) { return playerHasUpgrade(state, id); }
 
     // While visiting another attorney's apartment the furniture on screen is
-    // theirs: `home` is { upgrades: [ids], pet } from the room service, or null
+    // theirs: `home` is { upgrades: [ids], pet, paintingSlots } from the room service, or null
     // when the apartment shown is the player's own.
     let homeView = null;
-    function setHomeView(home) { homeView = home && typeof home === 'object' ? { upgrades: Array.isArray(home.upgrades) ? home.upgrades : [], pet: home.pet || null } : null; }
+    function setHomeView(home) {
+      homeView = home && typeof home === 'object' ? {
+        upgrades: Array.isArray(home.upgrades) ? home.upgrades : [],
+        pet: home.pet || null, paintingSlots: paintingSlots(home.paintingSlots),
+      } : null;
+    }
+    function homePaintings() { return (homeView || state).paintingSlots; }
     function visitingHome() { return !!homeView; }
     function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
     function homePet() { return homeView ? homeView.pet : state.pet; }
@@ -3956,6 +3997,7 @@
       if (!Array.isArray(next.upgrades)) next.upgrades = [];
       const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
       next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
+      next.paintingSlots = paintingSlots(data.paintingSlots, next.upgrades);
       for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'arcadePaidToday', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
         if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
       }
@@ -4048,7 +4090,7 @@
       try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
       replaceState(freshState());
     }
-    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, visitingHome, homeHas, homePet, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
+    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, homePaintings, visitingHome, homeHas, homePet, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
   },
   "js/data/campus.js": (exports, require) => {
     // Printable names, destinations, and paired elevations for each interior.
@@ -4089,7 +4131,7 @@
       district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
       lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
       hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
-      apartment:       ['tudor', 'Apartment', 'Rest & wardrobe', 'tudor2', 'tudor1', 170],
+      apartment:       ['tudor', 'Apartment', 'Rest, wardrobe & paintings', 'tudor2', 'tudor-fallback1', 170],
       sidebar:         ['leisure', 'Shannon’s', 'Darts, drinks & arcade', 'social1', 'tudor1', 195],
       steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
       depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'firm3', 'justice3', 162, 'room-depot'],
@@ -4129,6 +4171,103 @@
       return via[id]||'Follow the '+CAMPUS[id][1]+' sign on the street.';
     }
     Object.assign(exports, { DISTRICTS, CAMPUS, travelImage, directions });
+  },
+  "js/data/paintings.js": (exports, require) => {
+    // Stable upgrade IDs and local framed images shared by the Depot, apartment and firm.
+    const PAINTING_PRICE = 200;
+    const POSITIONS = ['Left', 'Center', 'Right'];
+
+    const PAINTINGS = [
+      { slug: "mona-lisa", name: "Mona Lisa",
+        artist: "Leonardo da Vinci", year: "c. 1503–1519",
+        desc: "Soft shadows blur the edges of a Florentine woman’s smile. A winding road disappears into the mountains behind her." },
+      { slug: "the-starry-night", name: "The Starry Night",
+        artist: "Vincent van Gogh", year: "1889",
+        desc: "Inspired by the view from Saint-Rémy, Van Gogh sets a quiet village under a sky of swirling blue and blazing stars." },
+      { slug: "the-last-supper", name: "The Last Supper",
+        artist: "Leonardo da Vinci", year: "c. 1495–1498",
+        desc: "Jesus announces that one of the twelve apostles will betray him. Shock ripples down both sides of the table." },
+      { slug: "the-scream", name: "The Scream",
+        artist: "Edvard Munch", year: "1893",
+        desc: "A figure clutches its face beneath a blood-red sky as the lines of the Oslo fjord seem to shudder." },
+      { slug: "guernica", name: "Guernica",
+        artist: "Pablo Picasso", year: "1937",
+        desc: "Fractured figures in black, white and gray convey the terror of the bombing of a Basque town during the Spanish Civil War." },
+      { slug: "girl-with-a-pearl-earring", name: "Girl with a Pearl Earring",
+        artist: "Johannes Vermeer", year: "c. 1665",
+        desc: "In this Dutch character study, a young woman in a blue-and-gold turban turns toward us. A pearl catches the light." },
+      { slug: "the-birth-of-venus", name: "The Birth of Venus",
+        artist: "Sandro Botticelli", year: "c. 1484–1486",
+        desc: "Wind deities blow Venus ashore on a giant scallop shell. A figure on the beach holds out a flowered cloak." },
+      { slug: "the-creation-of-adam", name: "The Creation of Adam",
+        artist: "Michelangelo", year: "c. 1508–1512",
+        desc: "On the Sistine Chapel ceiling, a narrow gap between two fingertips captures the moment God reaches out to give Adam life." },
+      { slug: "the-night-watch", name: "The Night Watch",
+        artist: "Rembrandt van Rijn", year: "1642",
+        desc: "Shafts of light pick out faces and gestures as a militia company steps forward from the shadows." },
+      { slug: "the-persistence-of-memory", name: "The Persistence of Memory",
+        artist: "Salvador Dalí", year: "1931",
+        desc: "Soft pocket watches droop over a bare branch and a ledge in a dreamlike coastal landscape." },
+      { slug: "the-kiss", name: "The Kiss",
+        artist: "Gustav Klimt", year: "1907–1908",
+        desc: "Gold leaf wraps the couple in a single shimmering silhouette. Angular shapes on his robe meet the circles and flowers of hers." },
+      { slug: "las-meninas", name: "Las Meninas",
+        artist: "Diego Velázquez", year: "1656",
+        desc: "The young Infanta Margaret Theresa stands among her attendants. Velázquez looks up from his easel, and a distant mirror reveals the king and queen." },
+      { slug: "the-school-of-athens", name: "The School of Athens",
+        artist: "Raphael", year: "1509–1511",
+        desc: "Under soaring arches, Plato points skyward and Aristotle extends a hand toward the earth. Philosophers gather around them on the steps." },
+      { slug: "american-gothic", name: "American Gothic",
+        artist: "Grant Wood", year: "1930",
+        desc: "A farmer and his daughter stand before a white Iowa house. The tines of his pitchfork echo the pointed Gothic window above them." },
+      { slug: "water-lilies", name: "Water Lilies (Nymphéas)",
+        artist: "Claude Monet", year: "c. 1899–1926",
+        desc: "In this 1906 canvas from Monet’s Water Lilies series, pink and white flowers float among reflections of the sky and trees at Giverny." },
+      { slug: "the-garden-of-earthly-delights", name: "The Garden of Earthly Delights",
+        artist: "Hieronymus Bosch", year: "c. 1490–1510",
+        desc: "Bosch opens his triptych with Eden, fills its center with giant fruit and fantastical creatures, and plunges the right panel into a fiery Hell." },
+      { slug: "la-grande-jatte", name: "A Sunday Afternoon on the Island of La Grande Jatte",
+        artist: "Georges Seurat", year: "1884–1886",
+        desc: "A crowd of Parisians strolls and rests along the Seine. Up close, the sunlit grass and cool shadows resolve into tiny dots of color." },
+      { slug: "the-great-wave-off-kanagawa", name: "The Great Wave off Kanagawa",
+        artist: "Katsushika Hokusai", year: "c. 1831", medium: "Woodblock print",
+        desc: "Claw-like fingers of foam curl above three boats. Far beyond them, snow-capped Mount Fuji fits inside the hollow of the wave." },
+      { slug: "liberty-leading-the-people", name: "Liberty Leading the People",
+        artist: "Eugène Delacroix", year: "1830",
+        desc: "Liberty raises the French tricolor above a barricade as a crowd follows her through the smoke of the July Revolution." },
+      { slug: "impression-sunrise", name: "Impression, Sunrise",
+        artist: "Claude Monet", year: "1872",
+        desc: "An orange sun rises above the mist in Le Havre harbor. Its reflection breaks into short strokes of paint in the work that gave Impressionism its name." },
+    ].map(work => ({ ...work, id: 'painting_' + work.slug.replaceAll('-', '_'), cost: PAINTING_PRICE }));
+
+    const byId = new Map(PAINTINGS.map(work => [work.id, work]));
+    function painting(id) { return byId.get(id); }
+
+    // Preserve intentional gaps. A guest receives only the three visible IDs.
+    function paintingSlots(raw, owned) {
+      const seen = new Set();
+      return POSITIONS.map((_, index) => {
+        const id = Array.isArray(raw) && raw[index];
+        if (!painting(id) || seen.has(id) || (owned && !owned.includes(id))) return null;
+        seen.add(id);
+        return id;
+      });
+    }
+
+    function nextPaintingSlot(slots) {
+      return [1, 0, 2].find(index => !slots[index]) ?? -1;
+    }
+
+    // Moving a displayed work swaps positions. A new work displaces the old one
+    // into storage, which is simply the owned works absent from the wall.
+    function hangPainting(slots, id, index) {
+      const next = [...slots];
+      const from = id === null ? -1 : slots.indexOf(id);
+      if (from !== -1) next[from] = slots[index];
+      next[index] = id;
+      return next;
+    }
+    Object.assign(exports, { PAINTING_PRICE, POSITIONS, PAINTINGS, painting, paintingSlots, nextPaintingSlot, hangPainting });
   },
   "js/data/practice-packs.js": (exports, require) => {
     const { US_PACKS, STUDY_PACKS } = require("js/data/us-questions.js");
@@ -25175,6 +25314,7 @@
     // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
     // Effects are applied in main.js (gold/damage math) and js/world/zones.js
     // (visual prop changes).
+    const { painting } = require("js/data/paintings.js");
 
     const OFFICE_UPGRADES = [
       { id: 'monitor', name: 'Second Monitor', cost: 60,
@@ -25218,7 +25358,7 @@
     const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE];
 
     function findUpgrade(id) {
-      return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id);
+      return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id) || painting(id);
     }
 
     // Aggregate bonuses from owned upgrades.
@@ -27160,7 +27300,7 @@
         async act(envelope) {
           const result = await apiFetch('api/account/act', { method: 'POST', body: envelope });
           if (result.expired) return { expired: true };
-          if (!result.data) throw new Error('bad response');
+          if (!result.data || result.status >= 500) throw new Error('bad response');
           return result.data;
         },
         beacon(envelope) {
@@ -29327,6 +29467,8 @@
   "js/engine/habitat.js": (exports, require) => {
     const { windowLight } = require("js/engine/weather.js");
     const { CAMPUS } = require("js/data/campus.js");
+    const { painting } = require("js/data/paintings.js");
+    const { homePaintings } = require("js/state.js");
 
     // Load on demand so the landing page and the shared server never initialize
     // scenery. Callers keep the procedural terrain and walls while decoding.
@@ -29340,6 +29482,29 @@
       }
       const image = art.get(name);
       return image.complete && image.naturalWidth ? image : null;
+    }
+
+    // Each bay has a center and a maximum width and height on the wall plane.
+    // These are the same complete framed images the Depot and home panels use.
+    function drawPaintings(ctx, bays, scale = 1, slope = 0) {
+      const slots = homePaintings();
+      for (let i = 0; i < bays.length; i++) {
+        const work = painting(slots[i]);
+        if (!work) continue;
+        const img = texture('paintings/' + work.slug);
+        if (!img) continue;
+        const [x, y, w, h] = bays[i];
+        const fit = Math.min(w / (img.width * scale), h / img.height);
+        const width = img.width * fit, height = img.height * fit;
+        ctx.save();
+        ctx.transform(scale, slope, 0, 1, x, y);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#180601aa';
+        ctx.fillRect(-width / 2 + 1, -height / 2 + 2, width, height);
+        ctx.drawImage(img, -width / 2, -height / 2, width, height);
+        ctx.restore();
+      }
     }
 
     function landscape(ctx, w, h) {
@@ -29387,6 +29552,9 @@
         const length = ((side===1 ? zone.w : zone.h)-1)*32;
         ctx.save(); ctx.transform(side,.5,0,1,0,16);
         panel(ctx,side===1 ? right : left,length,H,side<0);
+        if (zone.id === 'apartment' && side === 1) {
+          drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
+        }
         if(zone.id.startsWith('widget')||zone.id==='jail'||zone.id==='law_school'){
           ctx.save();ctx.translate(0,-H);
           windowLight(ctx,length,H,side<0);
@@ -29481,8 +29649,12 @@
       const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
       // On narrow screens keep all three monitors and the conference seats in view.
       const floorMin=zone.id==='lq_lab'||zone.id==='lq_conference' ? Math.min(.85,(w-24)/596) : .85;
+      // On a phone, leave room for the full right wall and the attorney at
+      // the apartment door. At higher zoom the camera follows the player.
+      const apartment = art && zone.id === 'apartment';
+      const minimum = apartment ? Math.min(.76, w / 574) : .76;
       const normal=zone.id==='lq_lobby' ? Math.min(1.88,(w-16)/592,(h-inset-bottom-8)/712)
-        : art ? Math.max(.76,Math.min(1.88,fit))
+        : art ? Math.max(minimum,Math.min(1.88,fit))
         : Math.max(floorMin,Math.min(1.44,fit*.95));
       const overview=Math.min(normal,fit,1);
       const scale=renderer.directory ? fit
@@ -29490,10 +29662,13 @@
       renderer.viewScale=scale;
       const center=(start,end,size,focus)=>size/2-Math.max(Math.min(focus,end-size/2),start+size/2);
       const vw=w/scale,vh=(h-inset-bottom)/scale;
-      renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,renderer.focus.x);
+      const focusX = apartment && renderer.zoom <= 1
+        ? renderer.focus.x + Math.max(0,Math.min(.22*vw,320-vw/2-renderer.focus.x))
+        : renderer.focus.x;
+      renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,focusX);
       renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,renderer.focus.y-74));
     }
-    Object.assign(exports, { texture, landscape, elevation, flooring, frameInterior });
+    Object.assign(exports, { texture, drawPaintings, landscape, elevation, flooring, frameInterior });
   },
   "js/engine/weather.js": (exports, require) => {
     const { viewMinute, storm, dusk } = require("js/day.js");
@@ -30245,14 +30420,15 @@
     const { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } = require("js/apprenticeship.js");
     const { saveCanadaDraft, commitCanadaEmail } = require("js/canada.js");
     const { orderBarDrink } = require("js/lounge.js");
-    const { answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
+    const { answerScenario, buyHint, buyTip, buyUpgrade, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
 
     const HANDLERS = {
       ...DOME_ACTIONS,
       answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
       buy_hint: (p, a) => buyHint(p, a.scenarioId),
       buy_tip: (p, _a, ctx) => buyTip(p, ctx),
-      buy_upgrade: (p, a) => buyUpgrade(p, a.id),
+      buy_upgrade: (p, a, ctx) => buyUpgrade(p, a.id, ctx),
+      arrange_paintings: (p, a, ctx) => arrangePaintings(p, a.slots, ctx),
       doc_review_start: (p, _a, ctx) => docReviewStart(p, ctx),
       doc_review_cycle: (p, _a, ctx) => docReviewCycle(p, ctx),
       doc_review_stop: (p) => docReviewStop(p),
@@ -30445,6 +30621,7 @@
     const { ALL_MAIL_SCENARIOS, practiceInbox } = require("js/data/mail.js");
     const { STREAK_HEAL } = require("js/data/ethics.js");
     const { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } = require("js/data/upgrades.js");
+    const { painting, paintingSlots, nextPaintingSlot } = require("js/data/paintings.js");
     const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
     const { CANADA_PACK } = require("js/data/canada.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
@@ -30560,7 +30737,7 @@
       return { tipIndex, source: player.practicePack === 'canada' ? 'canada' : 'us', cost: LINDA_TIP_COST };
     }
 
-    function buyUpgrade(player, id) {
+    function buyUpgrade(player, id, ctx = {}) {
       activeRun(player);
       const u = findUpgrade(id);
       if (!u) throw new Error('Unknown upgrade.');
@@ -30568,10 +30745,16 @@
       if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
       if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
       if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
-      if (APARTMENT_UPGRADES.includes(u) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
+      const work = painting(id);
+      if ((work || APARTMENT_UPGRADES.includes(u)) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
+      if (work && ctx.online && ctx.paintingId !== id) throw new Error('Sold out. Another player owns this painting.');
       const previousMax = playerMaxEthics(player);
       player.gold -= u.cost;
       player.upgrades.push(u.id);
+      if (work) {
+        const slot = nextPaintingSlot(player.paintingSlots);
+        if (slot !== -1) player.paintingSlots[slot] = id;
+      }
       const addedEthicsCapacity = playerMaxEthics(player) - previousMax;
       if (addedEthicsCapacity > 0) healPlayer(player, addedEthicsCapacity);
       let audit = false;
@@ -30588,6 +30771,19 @@
         moneybagsPurchases: player.moneybagsStolen ? player.moneybagsPurchases : 0,
         escaped: player.moneybagsStolen ? Math.min(player.moneybagsPurchases, MONEYBAGS_GRACE_PURCHASES) : 0,
       };
+    }
+
+    function arrangePaintings(player, slots, ctx) {
+      activeRun(player);
+      if (player.zone !== 'apartment' || (ctx.online && !ctx.world?.atHome)) {
+        throw new Error('Arrange paintings in your own apartment.');
+      }
+      const next = paintingSlots(slots, player.upgrades);
+      if (!Array.isArray(slots) || slots.length !== next.length || next.some((id, i) => id !== slots[i])) {
+        throw new Error('Choose up to three different paintings you own.');
+      }
+      player.paintingSlots = next;
+      return { slots: next };
     }
 
     function docReviewActive(player) { return player.docReviewStartedAt > 0; }
@@ -31027,7 +31223,7 @@
       }else throw new Error('Unknown deposition stage.');
       return {remaining:s.remaining,paused:s.paused};
     }
-    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
+    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, arrangePaintings, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
   },
   "js/paperstack.js": (exports, require) => {
     // Paper Stack — Shannon’s second arcade cabinet. Falling-block rules with the
@@ -31550,9 +31746,10 @@
 
     const { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } = require("js/online/protocol.js");
     const { DINING_TABLES } = require("js/steakhouse.js");
+    const { painting } = require("js/data/paintings.js");
 
     function newRoom() {
-      return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], seq: 0, connected: false };
+      return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], soldPaintings: new Set(), seq: 0, connected: false };
     }
 
     function record(p) {
@@ -31586,6 +31783,7 @@
       if (msg.t === 'snapshot') {
         room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
         room.units = unitsOf(msg.units);
+        room.soldPaintings = new Set((msg.soldPaintings || []).filter(painting));
         room.dining = msg.dining || [];
         room.players = {};
         for (const p of Array.isArray(msg.players) ? msg.players : []) {
@@ -31607,6 +31805,12 @@
       const mine = room.me && String(msg.pid) === room.me.pid;
       const player = room.players[String(msg.pid)];
       switch (msg.t) {
+        case 'painting_sold':
+          if (!painting(msg.id)) return [];
+          room.soldPaintings.add(msg.id);
+          return [{ type: 'painting_sold', id: msg.id }];
+        case 'home':
+          return msg.home && typeof msg.home === 'object' ? [{ type: 'home', unit: Number(msg.unit), home: msg.home }] : [];
         case 'flair': {
           const target=mine?room.me:player;
           if(target)target.flair=Array.isArray(msg.flair)?msg.flair:[];
@@ -32401,7 +32605,7 @@
   "js/engine/interiors.js": (exports, require) => {
     const { windowLight } = require("js/engine/weather.js");
     const { dusk, viewMinute, DAWN } = require("js/day.js");
-    const { texture } = require("js/engine/habitat.js");
+    const { texture, drawPaintings } = require("js/engine/habitat.js");
     const { HALL, drawShelfSigns } = require("js/world/reading-hall.js");
 
     // The first three numbers locate world (0, 0) and the projection scale on
@@ -32456,6 +32660,15 @@
         // Swap the shelving and launch pad window around the floor's centre.
         ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
       }else ctx.drawImage(image,x,y,w,h);
+      if (room === INTERIORS.apartment) {
+        // The right bay ends just above the wardrobe. Both dawn and night use
+        // the same camera. Light the pictures along with the rest of the room.
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.scale(w/1586,h/992);
+        drawPaintings(ctx, [[856,264,96,116],[1032,341,151,125],[1211,416,93,81]], .862, .38);
+        ctx.restore();
+      }
       if(room===INTERIORS.lobby){
         // Hang the central frame inside the upper wall panel, clear of the
         // Tudor lift indicator. Work in the painting's sloping wall plane.
@@ -36854,6 +37067,228 @@
       show(0);
     }
     Object.assign(exports, { openWidgetPreview });
+  },
+  "js/ui/paintings.js": (exports, require) => {
+    const { state } = require("js/state.js");
+    const { PAINTINGS, PAINTING_PRICE, POSITIONS, painting, hangPainting, nextPaintingSlot } = require("js/data/paintings.js");
+
+    // The Depot uses the same frames as the apartment. Only the server's room
+    // snapshot and sale notices can change the online catalog's stock.
+    function showPaintings(openPanel, { shop, online, act, purchased, back, toast }) {
+      const body = openPanel(shop ? 'Shipping Depot · Paintings' : 'The Tudor · Paintings');
+      body.closest('#panel-inner').classList.add('campus-panel');
+      const root = document.createElement('section');
+      root.className = 'tudor-art';
+      body.append(root);
+      const owns = work => state.upgrades.includes(work.id);
+      const picture = work => '<img loading="lazy" alt="" src="assets/mars/paintings/' + work.slug + '.webp">';
+      const caption = work => work.artist + ' · ' + work.year;
+      let pending = null, scroll = 0, target = -1;
+      const add = (parent, tag, cls, text) => {
+        const el = document.createElement(tag);
+        el.className = cls;
+        if (text) el.textContent = text;
+        parent.append(el);
+        return el;
+      };
+      const button = (parent, cls, label, click) => {
+        const el = add(parent, 'button', cls, label);
+        el.type = 'button';
+        el.onclick = click;
+        return el;
+      };
+      const destination = () => {
+        const slot = nextPaintingSlot(state.paintingSlots);
+        return slot < 0 ? 'Wall full. Your next purchase goes into storage.' :
+          'Your next purchase hangs in the ' + POSITIONS[slot].toLowerCase() + ' position.';
+      };
+
+      function refresh() {
+        if (!root.isConnected) return;
+        const stock = root.querySelector('.art-stock');
+        if (stock) {
+          const available = PAINTINGS.filter(work => !owns(work) && !online?.room.soldPaintings.has(work.id)).length;
+          stock.textContent = state.gold.toLocaleString() + ' gold · ' + available + ' available';
+          root.querySelector('.art-destination').textContent = available ? destination() : 'No paintings left for sale.';
+        }
+        for (const btn of root.querySelectorAll('[data-buy-art]')) {
+          const work = painting(btn.dataset.buyArt);
+          const sold = online?.room.soldPaintings.has(work.id);
+          const onWall = state.paintingSlots.indexOf(work.id);
+          const label = pending === work.id ? 'Purchasing…' :
+            onWall >= 0 ? 'On wall · ' + POSITIONS[onWall] : owns(work) ? 'Owned' :
+            sold ? 'Sold out' : 'Buy · ' + work.cost + ' gold';
+          btn.textContent = label;
+          btn.setAttribute('aria-label', label + ' · ' + work.name);
+          btn.disabled = !!pending || owns(work) || !!sold || state.gold < work.cost;
+          btn.classList.toggle('art-owned', owns(work));
+          btn.classList.toggle('art-sold', !!sold && !owns(work));
+        }
+      }
+
+      function offer(parent, work) {
+        const btn = button(parent, 'art-buy', '', async () => {
+          if (pending) return;
+          pending = work.id;
+          refresh();
+          try {
+            const { result } = await act({ type: 'buy_upgrade', id: work.id });
+            purchased(work, result);
+          } catch { /* act shows the account's message */ }
+          finally { pending = null; refresh(); }
+        });
+        btn.dataset.buyArt = work.id;
+      }
+
+      async function arrange(id, index) {
+        if (pending) return;
+        pending = 'arrange';
+        const slots = hangPainting(state.paintingSlots, id, index);
+        root.setAttribute('aria-busy', 'true');
+        try {
+          await act({ type: 'arrange_paintings', slots });
+          target = -1;
+          if (root.isConnected) {
+            list();
+            root.querySelectorAll('.art-slot')[index].focus({ preventScroll: true });
+            toast(id ? painting(id).name + ' · ' + POSITIONS[index] : 'Returned to storage.');
+          }
+        } catch { /* Keep the old display on rejection. */ }
+        finally { pending = null; root.removeAttribute('aria-busy'); }
+      }
+
+      function inspect(work) {
+        if (pending) return;
+        if (target !== -1) return arrange(work.id, target);
+        scroll = body.scrollTop;
+        root.replaceChildren();
+        const header = add(root, 'div', 'art-bar');
+        const exit = button(header, 'art-back', shop ? '‹ All paintings' : '‹ My collection', () => {
+          list();
+          body.scrollTop = scroll;
+          root.querySelector('[data-work="' + work.id + '"]')?.focus({ preventScroll: true });
+        });
+        if (shop) add(header, 'b', 'art-stock');
+        const detail = add(root, 'article', 'art-detail');
+        const hero = add(detail, 'div', 'art-hero');
+        hero.innerHTML = picture(work);
+        hero.firstChild.alt = work.name;
+        const info = add(detail, 'div', 'art-info');
+        add(info, 'small', '', work.medium || 'Painting');
+        add(info, 'h2', '', work.name);
+        add(info, 'p', 'art-credit', caption(work));
+        add(info, 'p', '', work.desc);
+        if (shop) {
+          add(info, 'p', 'art-destination');
+          offer(info, work);
+          refresh();
+        } else {
+          const slot = state.paintingSlots.indexOf(work.id);
+          add(info, 'h3', '', slot < 0 ? 'Hang on the wall' : 'On wall · ' + POSITIONS[slot]);
+          POSITIONS.forEach((position, index) => {
+            if (index === slot) return;
+            const other = painting(state.paintingSlots[index]);
+            const label = !other ? 'Empty' : (slot < 0 ? 'Replace ' : 'Swap with ') + other.name;
+            const choice = button(info, 'art-choice', position, () => arrange(work.id, index));
+            choice.dataset.place = index;
+            add(choice, 'span', '', label);
+          });
+          if (slot >= 0) button(info, 'art-remove', 'Take down', () => arrange(null, slot));
+        }
+        body.scrollTop = 0;
+        exit.focus({ preventScroll: true });
+      }
+
+      function selectable(el, work) {
+        el.dataset.work = work.id;
+        el.onclick = () => inspect(work);
+        if (shop) return;
+        el.draggable = true;
+        el.querySelector('img').draggable = false;
+        el.ondragstart = event => {
+          event.dataTransfer.setData('application/x-tudor', work.id);
+          event.dataTransfer.effectAllowed = 'move';
+          if (body.scrollTop) requestAnimationFrame(() => { body.scrollTop = 0; });
+        };
+      }
+
+      function wall(owned) {
+        const slots = state.paintingSlots;
+        const count = slots.filter(Boolean).length;
+        const bar = add(root, 'div', 'art-bar');
+        add(bar, 'b', '', count + ' of 3 on display');
+        add(bar, 'span', '', (owned.length - count) + ' in storage');
+        const rail = add(root, 'div', 'art-wall');
+        slots.forEach((id, index) => {
+          const work = painting(id);
+          const slot = button(rail, 'art-slot', '', () => {
+            target = target === index ? -1 : index;
+            list();
+            root.querySelectorAll('.art-slot')[index].focus({ preventScroll: true });
+          });
+          slot.setAttribute('aria-label', POSITIONS[index] + ' · ' + (work?.name || 'Empty'));
+          slot.innerHTML = (work ? picture(work) : '<span>' + (target === index ? '×' : '+') + '</span>') +
+            '<b>' + POSITIONS[index] + '</b>';
+          if (work) selectable(slot, work);
+          else {
+            slot.disabled = !owned.length;
+            slot.setAttribute('aria-pressed', String(target === index));
+          }
+          slot.ondragover = event => {
+            if (event.dataTransfer.types.includes('application/x-tudor')) {
+              event.preventDefault();
+              slot.classList.add('art-over');
+            }
+          };
+          slot.ondragleave = () => slot.classList.remove('art-over');
+          slot.ondrop = event => {
+            event.preventDefault();
+            slot.classList.remove('art-over');
+            const work = painting(event.dataTransfer.getData('application/x-tudor'));
+            if (work && owns(work) && work.id !== id) arrange(work.id, index);
+          };
+        });
+        add(root, 'p', 'art-hint', !owned.length ?
+          'Find your first painting at Shipping Depot → Shop catalog → Paintings. Each costs ' + PAINTING_PRICE + ' gold.' :
+          target >= 0 ? 'Choose a painting for the ' + POSITIONS[target].toLowerCase() + ' position. Select × to cancel.' :
+          'Select a painting to inspect, move or take it down. You can also drag it to a position.');
+      }
+
+      function list() {
+        root.replaceChildren();
+        let items = PAINTINGS;
+        if (shop) {
+          const bar = add(root, 'div', 'art-bar');
+          button(bar, 'art-back', '‹ Shop catalog', back);
+          add(bar, 'b', 'art-stock');
+          const hints = add(root, 'div', 'art-hint');
+          add(hints, 'span', 'art-destination');
+          if (online) add(hints, 'span', '', ' One copy per work across the entire firm.');
+        } else {
+          const owned = PAINTINGS.filter(owns);
+          wall(owned);
+          items = owned.filter(work => !state.paintingSlots.includes(work.id));
+          if (items.length) add(root, 'h3', '', 'In storage');
+        }
+        const grid = add(root, 'div', 'art-grid');
+        for (const work of items) {
+          const card = add(grid, 'article', 'art-card');
+          const view = button(card, 'art-preview', '', null);
+          view.setAttribute('aria-label', 'View ' + work.name);
+          add(view, 'span', 'art-picture').innerHTML = picture(work);
+          add(view, 'b', '', work.name);
+          add(view, 'small', '', caption(work));
+          selectable(view, work);
+          if (shop) offer(card, work);
+        }
+        refresh();
+        body.scrollTop = 0;
+      }
+
+      list();
+      return refresh;
+    }
+    Object.assign(exports, { showPaintings });
   },
   "js/world/props.js": (exports, require) => {
     // Isometric furniture and actors are drawn over the textured habitat.

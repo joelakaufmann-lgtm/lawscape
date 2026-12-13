@@ -1,6 +1,6 @@
 import { windowLight } from './weather.js';
 import { dusk, viewMinute, DAWN } from '../day.js';
-import { texture } from './habitat.js';
+import { texture, drawPaintings } from './habitat.js';
 import { HALL, drawShelfSigns } from '../world/reading-hall.js';
 
 // The first three numbers locate world (0, 0) and the projection scale on
@@ -55,6 +55,15 @@ export function paintInterior(ctx,image,room) {
     // Swap the shelving and launch pad window around the floor's centre.
     ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
   }else ctx.drawImage(image,x,y,w,h);
+  if (room === INTERIORS.apartment) {
+    // The right bay ends just above the wardrobe. Both dawn and night use
+    // the same camera. Light the pictures along with the rest of the room.
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(w/1586,h/992);
+    drawPaintings(ctx, [[856,264,96,116],[1032,341,151,125],[1211,416,93,81]], .862, .38);
+    ctx.restore();
+  }
   if(room===INTERIORS.lobby){
     // Hang the central frame inside the upper wall panel, clear of the
     // Tudor lift indicator. Work in the painting's sloping wall plane.

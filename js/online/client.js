@@ -84,7 +84,7 @@ export function createAccountTransport({ onExpired = null } = {}) {
     async act(envelope) {
       const result = await apiFetch('api/account/act', { method: 'POST', body: envelope });
       if (result.expired) return { expired: true };
-      if (!result.data) throw new Error('bad response');
+      if (!result.data || result.status >= 500) throw new Error('bad response');
       return result.data;
     },
     beacon(envelope) {

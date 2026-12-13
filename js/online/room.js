@@ -4,9 +4,10 @@
 
 import { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } from './protocol.js';
 import { DINING_TABLES } from '../steakhouse.js';
+import { painting } from '../data/paintings.js';
 
 export function newRoom() {
-  return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], seq: 0, connected: false };
+  return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], soldPaintings: new Set(), seq: 0, connected: false };
 }
 
 function record(p) {
@@ -40,6 +41,7 @@ export function applyRoomMessage(room, msg) {
   if (msg.t === 'snapshot') {
     room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
     room.units = unitsOf(msg.units);
+    room.soldPaintings = new Set((msg.soldPaintings || []).filter(painting));
     room.dining = msg.dining || [];
     room.players = {};
     for (const p of Array.isArray(msg.players) ? msg.players : []) {
@@ -61,6 +63,12 @@ export function applyRoomMessage(room, msg) {
   const mine = room.me && String(msg.pid) === room.me.pid;
   const player = room.players[String(msg.pid)];
   switch (msg.t) {
+    case 'painting_sold':
+      if (!painting(msg.id)) return [];
+      room.soldPaintings.add(msg.id);
+      return [{ type: 'painting_sold', id: msg.id }];
+    case 'home':
+      return msg.home && typeof msg.home === 'object' ? [{ type: 'home', unit: Number(msg.unit), home: msg.home }] : [];
     case 'flair': {
       const target=mine?room.me:player;
       if(target)target.flair=Array.isArray(msg.flair)?msg.flair:[];

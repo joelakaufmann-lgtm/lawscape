@@ -4,6 +4,8 @@
 // client.
 
 import { DurableObject } from 'cloudflare:workers';
+import { painting } from '../js/data/paintings.js';
+import { purchasePainting } from './paintings.mjs';
 import { loadDoc, settleFirmNight, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
 
 const LEDGER_ROWS_PER_CLIENT = 200;
@@ -30,6 +32,15 @@ export class Account extends DurableObject {
       this.ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ledger (
         client_id TEXT NOT NULL, seq INTEGER NOT NULL, response TEXT NOT NULL, at INTEGER NOT NULL,
         PRIMARY KEY (client_id, seq))`);
+      const pending = this.ctx.storage.kv.get('pendingPainting');
+      if (pending) await this.finishPainting(pending);
+    });
+  }
+
+  finishPainting(order) {
+    return purchasePainting(this.ctx.storage, this.ledger(), order, (email, id) => {
+      const firm = this.env.FIRM;
+      return firm.get(firm.idFromName('main')).claimPainting(email, id);
     });
   }
 
@@ -75,6 +86,20 @@ export class Account extends DurableObject {
       try{body=await request.json();}catch{return json({ok:false,code:'bad_request'},400);}
     }
     const now = Date.now();
+    if (request.method === 'POST' && url.pathname === '/internal/act'
+        && body?.action?.type === 'buy_upgrade' && painting(body.action.id)) {
+      // Keep the balance stable across the remote claim. Only painting orders
+      // need this gate. No client-provided price, owner, or approval is trusted.
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const res = await this.finishPainting({ email, now, clientId: body.clientId, seq: body.seq, id: body.action.id });
+        const response = json(res.body, res.status);
+        if (res.body.ok) {
+          const current = await this.load(email, now);
+          response.headers.set('X-Lawscape-Progress', JSON.stringify({ email, ...progressOf(current) }));
+        }
+        return response;
+      });
+    }
     const doc = await this.load(email, now);
 
     switch (`${request.method} ${url.pathname}`) {

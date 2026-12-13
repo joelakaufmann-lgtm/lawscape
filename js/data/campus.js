@@ -36,7 +36,7 @@ export const CAMPUS = {
   district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
   lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
   hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
-  apartment:       ['tudor', 'Apartment', 'Rest & wardrobe', 'tudor2', 'tudor1', 170],
+  apartment:       ['tudor', 'Apartment', 'Rest, wardrobe & paintings', 'tudor2', 'tudor-fallback1', 170],
   sidebar:         ['leisure', 'Shannon’s', 'Darts, drinks & arcade', 'social1', 'tudor1', 195],
   steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
   depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'firm3', 'justice3', 162, 'room-depot'],

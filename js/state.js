@@ -6,6 +6,7 @@
 // and the save is wiped.
 
 import { CAMPUS } from './data/campus.js';
+import { paintingSlots } from './data/paintings.js';
 import { practicePack } from './data/practice-packs.js';
 import { freshApprenticeship } from './apprenticeship.js';
 import { newDay, restoreDay } from './day.js';
@@ -100,6 +101,7 @@ export function freshState() {
     missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
     pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
     upgrades: [],
+    paintingSlots: paintingSlots(),
     zone: 'office',
     pos: { x: 6, y: 10 },
     lastRestAt: 0,
@@ -152,10 +154,16 @@ export function damagePlayer(player, n) {
 export function hasUpgrade(id) { return playerHasUpgrade(state, id); }
 
 // While visiting another attorney's apartment the furniture on screen is
-// theirs: `home` is { upgrades: [ids], pet } from the room service, or null
+// theirs: `home` is { upgrades: [ids], pet, paintingSlots } from the room service, or null
 // when the apartment shown is the player's own.
 let homeView = null;
-export function setHomeView(home) { homeView = home && typeof home === 'object' ? { upgrades: Array.isArray(home.upgrades) ? home.upgrades : [], pet: home.pet || null } : null; }
+export function setHomeView(home) {
+  homeView = home && typeof home === 'object' ? {
+    upgrades: Array.isArray(home.upgrades) ? home.upgrades : [],
+    pet: home.pet || null, paintingSlots: paintingSlots(home.paintingSlots),
+  } : null;
+}
+export function homePaintings() { return (homeView || state).paintingSlots; }
 export function visitingHome() { return !!homeView; }
 export function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
 export function homePet() { return homeView ? homeView.pet : state.pet; }
@@ -217,6 +225,7 @@ export function normalizeSave(data) {
   if (!Array.isArray(next.upgrades)) next.upgrades = [];
   const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
   next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
+  next.paintingSlots = paintingSlots(data.paintingSlots, next.upgrades);
   for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'arcadePaidToday', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
     if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
   }

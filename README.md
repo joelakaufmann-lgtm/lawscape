@@ -10,8 +10,12 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.19.0
+game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.20.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
+
+Collect 20 paintings at the **Shipping Depot** for 200 gold each. Hang up to
+three in your apartment at **The Tudor** and swap them for free. In the online
+firm, only one player can own each painting.
 
 Wake at The Tudor, leave the lobby and explore on foot. First visits unlock
 fast travel except on the upper floors of LQ HQ. Use the elevator there.
@@ -51,7 +55,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.19.0** includes lighting, zoom, an
+Version **0.20.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine sleeping judges,
 an 1887 Tudor apartment block, driverless traffic and a park,

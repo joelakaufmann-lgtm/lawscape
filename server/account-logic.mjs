@@ -10,6 +10,7 @@ import { freshState, normalizeSave } from '../js/state.js';
 import { applyAction, isAction } from '../js/actions.js';
 import { normalizeAppearance } from '../js/data/appearance.js';
 import { HOME_FURNITURE } from '../js/data/upgrades.js';
+import { painting, paintingSlots } from '../js/data/paintings.js';
 
 export const DOC_VERSION = 1;
 export const MAX_CLIENT_ID_CHARS = 64;
@@ -77,11 +78,12 @@ export function presenceOf(doc) {
   };
 }
 
-// What a visitor sees in this attorney's apartment: furniture upgrades and the pet.
+// Only the displayed paintings are public. Never send the stored collection.
 export function homeOf(character) {
   const owned = Array.isArray(character?.upgrades) ? character.upgrades : [];
   const pet = character?.pet ? { kind: character.pet.kind, name: character.pet.name } : null;
-  return { upgrades: HOME_FURNITURE.map((item) => item.id).filter((id) => owned.includes(id)), pet };
+  return { upgrades: HOME_FURNITURE.map((item) => item.id).filter((id) => owned.includes(id)), pet,
+    paintingSlots: paintingSlots(character?.paintingSlots, owned) };
 }
 
 // The line this attorney's current run earns on the firm's billable-hours
@@ -164,7 +166,7 @@ export function settleFirmNight(doc,world,now,rng=Math.random){
   return result;
 }
 
-export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, ledger = createMemoryLedger(), world=null) {
+export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, ledger = createMemoryLedger(), world=null, paintingId=null) {
   const parsed = validateEnvelope(envelope);
   if (!parsed) return ok(400, { ok: false, code: 'bad_request' });
   const { clientId, seq, action } = parsed;
@@ -187,10 +189,14 @@ export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, 
   }
 
   const character = structuredClone(doc.character ?? freshState());
-  const ctx = { now, rng, online:true,world,enforceTravel:true };
+  const ctx = { now, rng, online:true,world,enforceTravel:true,paintingId };
   if (uuid) ctx.uuid = uuid;
   try {
     const { result, delivered, ended } = applyAction(character, action, ctx);
+    // Exclusive titles stay with the account. A new attorney starts with a bare wall.
+    if (action.type === 'create_character' && doc.character) {
+      character.upgrades.push(...doc.character.upgrades.filter(painting));
+    }
     saveTurn(doc,character,ended,now);
     return remember(200, { ok: true, seq, state: character, result, delivered, ended, serverNow: now });
   } catch (error) {

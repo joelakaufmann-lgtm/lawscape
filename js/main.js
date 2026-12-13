@@ -27,6 +27,8 @@ import { hallTarget } from './world/reading-hall.js';
 import { openDarts } from './ui/darts.js';
 import { openCampus } from './ui/campus.js';
 import { openWidgetPreview } from './ui/widget.js';
+import { showPaintings } from './ui/paintings.js';
+import { PAINTINGS, PAINTING_PRICE } from './data/paintings.js';
 import { aislePath } from './world/lq-lobby.js';
 import { CUSTODY_POS } from './world/east.js';
 import { ZONES, tileBlocked } from './world/zones.js';
@@ -739,7 +741,7 @@ const stationNames = {
   street:{fish:'Tudor Pond',redacre:'Redacre'},
   tailor: {tailoring:'Try on a suit',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
   office:{research:'Desk research'},associates:{research:'Desk research'},
-  apartment:{wardrobe:'Wardrobe',rest:'Sleep'},
+  apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep'},
   law_school:{class:'Professor Claus'},jail:{interview:'Visiting table'},
   defender:{tribute:'John Adams',case_file:'Client file'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Law clerk'},
   courtroom:{press:'Talk to the press'},district_court:{chambers:'Judge’s Chambers',press:'Talk to the press'},
@@ -747,7 +749,7 @@ const stationNames = {
   widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
   widget_legal:{widget_lift:'Elevator'},
   widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
-  depot: {shop_apartment:'Shop catalog',owned:'Owned'},
+  depot: {shop_apartment:'Shop catalog',paintings:'Paintings',owned:'Owned'},
   widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
   conference_room: {exhibit_tv:'Exhibits'},
   sidebar: {darts:'Play darts'},
@@ -986,6 +988,7 @@ function runAction(action, prop = null) {
       break;
     case 'suit_rail': openShop('Tailor · Wardrobe',TAILOR_FURNITURE); break;
     case 'shop_apartment': openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES); break;
+    case 'paintings': openPaintings(); break;
     case 'record': openRecord(); break;
     case 'rest': doRest(); break;
     case 'research': return openRuleLibrary();
@@ -1687,7 +1690,7 @@ function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
     zone=ZONES.jail;zoneInst=0;state.zone='jail';
     player.stop();Object.assign(player,{...CUSTODY_POS,activity:null,riding:false});
     buildNpcs();
-    $('gameover-text').textContent='Officer C.O.P.P.E.R. · '+reason+scoreNote+' Your State Bar verification stays with your account.';
+    $('gameover-text').textContent='Officer C.O.P.P.E.R. · '+reason+scoreNote+' Your State Bar verification and paintings stay with your account.';
   }
   else reset(); // End this run immediately; closing/reloading cannot revive it.
 }
@@ -1695,7 +1698,7 @@ function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
 $('gameover-restart').addEventListener('click', () => {
   $('gameover').classList.add('hidden');
   $('gameover-text').textContent = DEFAULT_GAMEOVER_TEXT;
-  if (online) { online.client?.close(); openOnlineCreator(true); return; } // a new attorney on the same account keeps nothing
+  if (online) { online.client?.close(); openOnlineCreator(true); return; }
   reset();                       // wipe everything — you keep nothing
   $('title-screen').classList.remove('hidden');
   refreshTitleButtons();
@@ -1704,7 +1707,9 @@ $('gameover-restart').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 // Shops, record, rest, wardrobe, help
 // ---------------------------------------------------------------------------
+let refreshPaintings = null;
 function openPanel(title) {
+  refreshPaintings = null;
   activities.cleanup();
   if (docReview.active) stopDocumentReview(false);
   player?.stop();
@@ -1719,6 +1724,7 @@ function openPanel(title) {
   return $('panel-body');
 }
 $('panel-close').addEventListener('click', () => {
+  refreshPaintings = null;
   activities.cleanup();
   if (zone?.id === 'barbershop' && $('barber-mirror')) stopWatchingTV();
   $('panel').classList.add('hidden');
@@ -2099,11 +2105,43 @@ function updateDocumentReview(nowMs) {
 
 $('btn-stop-review').addEventListener('click', () => stopDocumentReview());
 
+function openPaintings() {
+  if (visitingHome() || !['apartment', 'depot'].includes(state.zone)) return;
+  const shop = state.zone === 'depot';
+  if (shop && pendingAttempt(state)) return toast('Wait for the partner reply before making purchases.');
+  refreshPaintings = showPaintings(openPanel, {
+    shop, online, act, toast, purchased: reportPurchase,
+    back: () => openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),
+  });
+}
+
+function reportPurchase(u, result) {
+  updateQuickActions();
+  if (result.audit) {
+    gameOver(
+      `Your third purchase after taking Mr. Moneybags’s gold triggered a trust-account audit. `
+      + `The coins were traced from Jim Hardsell’s safe into your spending. The Presiding `
+      + `Disciplinary Judge ordered immediate disbarment. ${u.name} was not worth it.`,
+    );
+    return;
+  }
+  if (result.moneybagsPurchases) {
+    toast(`Purchased: ${u.name}. Nobody has noticed the Moneybags gold — yet. (${result.escaped}/2)`);
+  } else {
+    toast(`Purchased: ${u.name}`);
+  }
+}
+
 function openShop(title, catalog) {
   if (pendingAttempt(state)) { toast('Wait for the partner reply before making purchases.'); return; }
   const body = openPanel(title);
   let items=catalog;
   if(catalog===APARTMENT_UPGRADES){
+    const art = document.createElement('button');
+    art.className = 'depot-art';
+    art.innerHTML = '<b>Paintings</b><span>' + PAINTINGS.length + ' works · ' + PAINTING_PRICE + ' gold each</span>';
+    art.onclick = openPaintings;
+    body.append(art);
     const owned=document.createElement('button');
     owned.textContent='Owned · Clothing and accessories';owned.onclick=activities.actions.owned;
     body.append(owned);
@@ -2133,21 +2171,8 @@ function openShop(title, catalog) {
         btn.disabled = true;
         act(u.action || { type: 'buy_upgrade', id: u.id }).then(({ result }) => {
           if(u.action?.type==='apprenticeship_buy_cosmetic'){player.look=playerLook();sendLook();}
-          updateQuickActions();
-          if (result.audit) {
-            gameOver(
-              `Your third purchase after taking Mr. Moneybags’s gold triggered a trust-account audit. `
-              + `The coins were traced from Jim Hardsell’s safe into your spending. The Presiding `
-              + `Disciplinary Judge ordered immediate disbarment. ${u.name} was not worth it.`,
-            );
-            return;
-          }
-          if (result.moneybagsPurchases) {
-            toast(`Purchased: ${u.name}. Nobody has noticed the Moneybags gold — yet. (${result.escaped}/2)`);
-          } else {
-            toast(`Purchased: ${u.name}`);
-          }
-          openShop(title, catalog);   // re-render with new state
+          reportPurchase(u, result);
+          if (!result.audit) openShop(title, catalog);
         }).catch(() => { btn.disabled = state.gold < u.cost; });
       };
     }
@@ -2802,6 +2827,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Visit a room through its entrance to unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
@@ -3270,7 +3296,7 @@ function openOnlineCreator(afterDisbarment = false) {
   $('title-screen').classList.add('hidden');
   buildCreator();
   $('creator').classList.remove('hidden');
-  if (afterDisbarment) toast('Your previous online attorney was disbarred. Nothing carries over.');
+  if (afterDisbarment) toast('Your new attorney can hang your account’s paintings at home.');
 }
 
 function enterOnlineWorld() {
@@ -3336,7 +3362,7 @@ function handleExpiredSession() {
 function onRoomState(status) {
   if (!online) return;
   online.status = status;
-  if(status!=='online'&&$('panel-body').querySelector('.dome-page'))$('panel-close').click();
+  if(status!=='online'&&$('panel-body').querySelector('.dome-page,.tudor-art'))$('panel-close').click();
   setOnlineStatus(status, online.room);
   if (status !== 'online' && zone?.id === 'steakhouse' && myDinner()) {
     online.room.dining = [];
@@ -3420,13 +3446,20 @@ function remoteLook(record) {
 
 function applyRoomEffect(effect) {
   switch (effect.type) {
+    case 'painting_sold':
+      refreshPaintings?.();
+      break;
+    case 'home':
+      if (visiting?.unit === effect.unit) setHomeView(effect.home);
+      break;
     case 'reset':
+      refreshPaintings?.();
       if(online.awaitingSnapshot){
         online.awaitingSnapshot=false;
         if (visiting) { visiting=null;setHomeView(null); }
         zoneInst=instanceFor(state.zone,0);
         if(online.arriving){online.arriving=false;startGame();}
-        else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();}
+        else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();updateQuickActions();}
         const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
         online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
         if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);

@@ -1,5 +1,11 @@
 # LawScape changelog
 
+## 0.20.0 — December 12, 2026 · Paintings at The Tudor
+
+- Browse 20 paintings at the Shipping Depot and select any image for a closer look. Each costs 200 gold.
+- Start with empty walls. Your first three purchases hang automatically. Swap, store or rehang them for free in your apartment.
+- Show your collection to guests. Each work has one owner across the online firm, including when it is in storage. Solo collections stay separate.
+
 ## 0.19.0 — December 12, 2026 · LQ Laboratory and Martian sunrise
 
 - Visit all four floors of LQ HQ. Read the founders’ biographies, visit the three admissions computers, experiment with LQAI and meet in the Conference Room.

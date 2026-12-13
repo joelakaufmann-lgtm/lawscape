@@ -11,6 +11,7 @@ import { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES
 import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
 import { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } from './data/upgrades.js';
+import { painting, paintingSlots, nextPaintingSlot } from './data/paintings.js';
 import { practicePack, packIdForSourceType } from './data/practice-packs.js';
 import { CANADA_PACK } from './data/canada.js';
 import { COSMETICS } from './data/apprenticeship.js';
@@ -134,7 +135,7 @@ export function buyTip(player, ctx) {
   return { tipIndex, source: player.practicePack === 'canada' ? 'canada' : 'us', cost: LINDA_TIP_COST };
 }
 
-export function buyUpgrade(player, id) {
+export function buyUpgrade(player, id, ctx = {}) {
   activeRun(player);
   const u = findUpgrade(id);
   if (!u) throw new Error('Unknown upgrade.');
@@ -142,10 +143,16 @@ export function buyUpgrade(player, id) {
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
   if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
-  if (APARTMENT_UPGRADES.includes(u) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
+  const work = painting(id);
+  if ((work || APARTMENT_UPGRADES.includes(u)) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
+  if (work && ctx.online && ctx.paintingId !== id) throw new Error('Sold out. Another player owns this painting.');
   const previousMax = playerMaxEthics(player);
   player.gold -= u.cost;
   player.upgrades.push(u.id);
+  if (work) {
+    const slot = nextPaintingSlot(player.paintingSlots);
+    if (slot !== -1) player.paintingSlots[slot] = id;
+  }
   const addedEthicsCapacity = playerMaxEthics(player) - previousMax;
   if (addedEthicsCapacity > 0) healPlayer(player, addedEthicsCapacity);
   let audit = false;
@@ -162,6 +169,19 @@ export function buyUpgrade(player, id) {
     moneybagsPurchases: player.moneybagsStolen ? player.moneybagsPurchases : 0,
     escaped: player.moneybagsStolen ? Math.min(player.moneybagsPurchases, MONEYBAGS_GRACE_PURCHASES) : 0,
   };
+}
+
+export function arrangePaintings(player, slots, ctx) {
+  activeRun(player);
+  if (player.zone !== 'apartment' || (ctx.online && !ctx.world?.atHome)) {
+    throw new Error('Arrange paintings in your own apartment.');
+  }
+  const next = paintingSlots(slots, player.upgrades);
+  if (!Array.isArray(slots) || slots.length !== next.length || next.some((id, i) => id !== slots[i])) {
+    throw new Error('Choose up to three different paintings you own.');
+  }
+  player.paintingSlots = next;
+  return { slots: next };
 }
 
 export function docReviewActive(player) { return player.docReviewStartedAt > 0; }

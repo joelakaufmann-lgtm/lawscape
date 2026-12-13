@@ -247,6 +247,17 @@ blue couch if you have City View. The catalog also sells a **2,500-gold hoverboa
 Ride at six tiles per second outdoors or switch back to walking. The board
 stows when you go inside or fish.
 
+**Shipping Depot → Shop catalog → Paintings** offers 20 framed works at
+**200 gold each**. Select an image to see it full size. Your first three
+purchases hang in the center, left and right positions. The rest go into
+storage. In your apartment, open **Paintings** to move, swap, replace or
+take down a work for free. Guests see what you hang and cannot edit it.
+
+Online, each painting has **one owner across the firm**. The first successful
+buyer keeps it even when it is in storage or the buyer signs out. A new
+attorney on the same account inherits the collection in storage. Each solo
+character starts with an empty collection and a fresh catalog.
+
 Continue east past LQ HQ to the **District Court of Mars**. Enter through the rear gallery and follow the aisle toward the bench. The jury
 box is on your left, the witness box on your right, and **Judge GPT** is asleep
 in the high-backed chair. Take the bronze side door by the jury box to

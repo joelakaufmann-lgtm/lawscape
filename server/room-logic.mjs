@@ -515,9 +515,15 @@ function setLook(room, fx, conn, msg) {
 // Trusted numbers from the account service (never from the client).
 export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,run,table,late } = {}) {
   const fx = effects();
-  for (const tenant of Object.values(room.units)) {
+  for (const [unit, tenant] of Object.entries(room.units)) {
     if (tenant.pid !== pid) continue;
-    if (home && typeof home === 'object') { tenant.home = home; fx.units = true; }
+    if (home && typeof home === 'object' && JSON.stringify(home) !== JSON.stringify(tenant.home)) {
+      tenant.home = home;
+      fx.units = true;
+      for (const guest of room.conns.values()) {
+        if (guest.guestOf === Number(unit)) unicast(fx, guest.cid, { t: 'home', unit: Number(unit), home });
+      }
+    }
     if (typeof name === 'string' && sanitizeName(name) !== tenant.name) {
       tenant.name = sanitizeName(name); fx.units = true;
       tellUnits(room, fx);
