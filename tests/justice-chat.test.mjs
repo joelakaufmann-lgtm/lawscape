@@ -100,11 +100,27 @@ test('each model request receives only that Justice’s materials and the curren
     assert.deepEqual(params.messages, [{ role: 'user', content: JSON.stringify({ question: input.question }) }]);
     assert(!params.system.includes(input.question));
     assert(params.system.includes(JUSTICE_SOURCES[justiceId].title));
+    const example = JUSTICE_QUESTIONS[justiceId].aiCases[0];
+    assert(params.system.includes(example.q));
+    assert(params.system.includes(example.a));
+    assert.equal(parseJusticeResponse(justiceId, wrap(preparedAnswer(justiceId, example.q))).mode, 'analogy');
     assert.deepEqual(JSON.parse(params.system.split('Reviewed writings:\n')[1]), evidenceFor(justiceId));
     assert.equal(params.output_config.format.schema.additionalProperties, false);
     assert.deepEqual(params.output_config.format.schema.properties.passageId.enum,
       ['', ...evidenceFor(justiceId).flatMap(w => Object.keys(w.passages))]);
   }
+});
+
+test('an original AI analogy may use the exact caption of the selected case but cannot invent one', () => {
+  const question = 'Suppose AI moves organizers to remote shifts before a vote. Does the timing justify an injunction under Starbucks?';
+  const text = 'I would argue that timing alone falls short under Starbucks Corp. v. McKinney. The board would need to explain why remote shifts would likely cause harm a later order could not repair.';
+  const result = parseJusticeResponse(input.justiceId, wrap({ ...argument, text }), question);
+  assert.equal(result.mode, 'analogy');
+  assert.equal(result.text, text.replace('Starbucks Corp. v. McKinney', 'Starbucks'));
+  assert.equal(result.source.quote, JUSTICE_SOURCES[input.justiceId].passages.factors.quote);
+  const wrong = text.replace('Starbucks Corp. v. McKinney', 'Imaginary v. Case');
+  assert.equal(parseJusticeResponse(input.justiceId, wrap({ ...argument, text: wrong }), question).mode, 'unsupported');
+  assert.equal(parse({ ...argument, text: text + 'x'.repeat(900) }).mode, 'unsupported');
 });
 
 test('answers take quote, pin and credit from the correct writing and reject fabricated or incomplete output', () => {
