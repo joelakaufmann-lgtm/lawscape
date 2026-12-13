@@ -58,14 +58,19 @@ Never impersonate a Justice, claim personal authorship, infer a view from a vote
 
 export function justiceRequest(env, { justiceId, question }) {
   const writings = evidenceFor(justiceId);
+  const model = env.JUSTICES_MODEL || 'claude-haiku-5-5';
+  const haiku = model === 'claude-haiku-5-5';
   // The empty choice is for requests that need clarification or lack support.
   const passageIds = ['', ...writings.flatMap(w => Object.keys(w.passages))];
   return {
-    model: env.JUSTICES_MODEL || 'claude-haiku-5-5', max_tokens: 400,
+    model, max_tokens: 400,
+    // Haiku 5.5 otherwise uses part of this small response budget for
+    // adaptive thinking, which can cut off the structured reply.
+    ...(haiku ? { thinking: { type: 'disabled' } } : {}),
     system: system + '\nStudy ' + JUSTICE_SOURCES[justiceId].title + '. ' + approach[justiceId]
       + '\nReviewed writings:\n' + JSON.stringify(writings),
     messages: [{ role: 'user', content: JSON.stringify({ question }) }],
-    output_config: { format: { type: 'json_schema', schema: {
+    output_config: { ...(haiku ? { effort: 'low' } : {}), format: { type: 'json_schema', schema: {
       type: 'object', additionalProperties: false,
       required: ['mode', 'passageId', 'text'],
       properties: {

@@ -21,11 +21,17 @@ export async function handleJustice(env, email, body, account, room, provider) {
     const stub = justiceStub(env);
     const raw = stub ? rehearsal(justiceId) : await provider(env, justiceRequest(env, input));
     const answer = parseJusticeResponse(justiceId, raw, input.question);
-    if (!answer) return failure(502, 'provider_error');
+    if (!answer) {
+      console.warn('justice-service', raw?.stop_reason === 'max_tokens' ? 'output_limit' : 'invalid_response');
+      return failure(502, 'provider_error');
+    }
     return { status: 200, body: { ok: true, requestId, justiceId, ...answer, remaining: slot.remaining, stub } };
   } catch (error) {
     // Never log or forward provider exceptions, credentials or the question.
-    return error?.name === 'APIConnectionTimeoutError' ? failure(504, 'timeout') : failure(502, 'provider_error');
+    const timeout = error?.name === 'APIConnectionTimeoutError';
+    const http = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600;
+    console.warn('justice-service', timeout ? 'timeout' : http ? 'http_' + error.status : 'connection_error');
+    return timeout ? failure(504, 'timeout') : failure(502, 'provider_error');
   } finally {
     // Interrupted calls also release automatically after the slot's deadline.
     await room.finishJustice(email, requestId).catch(() => {});

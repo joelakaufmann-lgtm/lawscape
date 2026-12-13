@@ -6,7 +6,7 @@ import { handleJustice } from '../server/justice.mjs';
 import { generateJustice } from '../server/justice-provider.mjs';
 
 const input = { justiceId: 'scj-106', question: 'Suppose the AI has only one report?', requestId: 'request_123456789' };
-const env = { JUSTICES_API_KEY: 'model-test-only', JUSTICES_MODEL: 'model-test' };
+const env = { JUSTICES_API_KEY: 'model-test-only' };
 const argument = { mode: 'analogy', passageId: 'factors', text: 'I would argue that one alert alone does not establish the likelihood of irreparable harm.' };
 const wrap = data => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(data) }] });
 
@@ -27,6 +27,10 @@ test('the installed Anthropic SDK can send and parse a private structured reply 
   assert.equal(sent.method, 'POST');
   assert.equal(sent.path, '/v1/messages');
   assert(sent.usedSecret && released);
+  assert.equal(sent.body.model, 'claude-haiku-5-5');
+  assert.equal(sent.body.thinking.type, 'disabled');
+  assert.equal(sent.body.output_config.effort, 'low');
+  assert.equal(sent.body.max_tokens, 400);
   assert.equal(sent.body.output_config.format.type, 'json_schema');
   assert.equal(sent.body.messages.length, 1);
   assert(!JSON.stringify(sent.body).includes(email));

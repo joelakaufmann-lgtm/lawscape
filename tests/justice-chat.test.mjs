@@ -147,7 +147,9 @@ test('no call outside court, without a key, during a hearing or when the firm re
   }
 });
 
-test('dispatch releases on every outcome and keeps raw provider errors out of the response', async () => {
+test('dispatch releases on every outcome and keeps raw provider errors out of logs and responses', async t => {
+  const logs = [];
+  t.mock.method(console, 'warn', (...args) => logs.push(args));
   const email = 'test@example.org';
   const calls = [];
   const room = {
@@ -165,10 +167,12 @@ test('dispatch releases on every outcome and keeps raw provider errors out of th
   const stub = await call(() => assert.fail(), { JUSTICES_STUB: '1', DEV_IDENTITY_EMAIL: email });
   assert.equal(stub.body.stub, true);
   assert.equal((await call(() => null)).status, 502);
-  const failed = await call(() => { throw new Error(input.question + env.JUSTICES_API_KEY); });
+  assert.equal((await call(() => ({ stop_reason: 'max_tokens' }))).status, 502);
+  const failed = await call(() => { throw Object.assign(new Error(input.question + env.JUSTICES_API_KEY), { status: 401 }); });
   assert.deepEqual(failed, { status: 502, body: { ok: false, code: 'provider_error' } });
   assert.equal((await call(() => { throw Object.assign(new Error(), { name: 'APIConnectionTimeoutError' }); })).status, 504);
-  assert.deepEqual(calls, Array(10).fill([email, input.requestId]));
+  assert.deepEqual(calls, Array(12).fill([email, input.requestId]));
+  assert.deepEqual(logs, ['invalid_response', 'output_limit', 'http_401', 'timeout'].map(code => ['justice-service', code]));
 });
 
 test('SQLite caps both player and firm across seats, expires stuck calls and rejects midnight replays', t => {
