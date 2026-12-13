@@ -8,17 +8,17 @@
 // https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7
 // https://www.supremecourt.gov/about/biographies.aspx
 export const US_BENCH = [
-  ['Amy Coney Barrett', 'Barrett', 'October 27, 2020'],
-  ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017'],
-  ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009'],
-  ['Clarence Thomas', 'Thomas', 'October 23, 1991'],
-  ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005'],
-  ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006'],
-  ['Elena Kagan', 'Kagan', 'August 7, 2010'],
-  ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018'],
-  ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022'],
-].map(([name, surname, since], seat) => ({
-  name, surname, since, look: { robotJustice: surname },
+  ['Amy Coney Barrett', 'Barrett', 'October 27, 2020', 'scj-115'],
+  ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017', 'scj-113'],
+  ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009', 'scj-111'],
+  ['Clarence Thomas', 'Thomas', 'October 23, 1991', 'scj-106'],
+  ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005', 'scj-109'],
+  ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006', 'scj-110'],
+  ['Elena Kagan', 'Kagan', 'August 7, 2010', 'scj-112'],
+  ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018', 'scj-114'],
+  ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022', 'scj-116'],
+].map(([name, surname, since, justiceId], seat) => ({
+  name, surname, since, justiceId, look: { robotJustice: surname },
   role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
 }));
 

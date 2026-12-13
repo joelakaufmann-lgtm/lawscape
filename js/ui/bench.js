@@ -3,7 +3,7 @@ import { COURT_LABELS } from '../data/mars-court.js';
 
 // The portrait and the row of chairs use the live actors' artwork without
 // disturbing their current walk, seating or conversation.
-function paintAvatar(canvas, look, seated) {
+export function paintAvatar(canvas, look, seated) {
   const height = seated ? 48 : 92;
   canvas.width = 400;
   canvas.height = height * 10;

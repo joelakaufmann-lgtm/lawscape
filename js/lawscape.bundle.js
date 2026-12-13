@@ -40,6 +40,7 @@
     const { openDarts } = require("js/ui/darts.js");
     const { openCampus } = require("js/ui/campus.js");
     const { showBench } = require("js/ui/bench.js");
+    const { openJusticeChat } = require("js/ui/justice-chat.js");
     const { oralArgument } = require("js/ui/oral-argument.js");
     const { openArgumentDesk } = require("js/ui/argument.js");
     const { openArgumentRequests } = require("js/ui/argument-requests.js");
@@ -117,6 +118,7 @@
     let npcs = [];
     let court = null;
     let refreshBench = null;
+    let justiceChat = null;
     let traffic = null;       // driverless cars, on zones that have a road
     let arrival = null;       // new attorney's ride, before normal input and presence
     let hover = null;         // { tiles, label, run } — current mouse target
@@ -273,12 +275,13 @@
     function updateNpcs(dt) {
       const t = now();
       if (court && zone.id === 'courtroom') {
-        const talking = dialogueOpen() && !!$('dialogue').dataset.justice;
+        const talking = !!justiceChat || (dialogueOpen() && !!$('dialogue').dataset.justice);
         if (!talking && bubbles.delete('bench')) hush();
         const previous = court.phase;
         court.update(dt, viewMinute(), player, talking);
         if (previous !== court.phase) courtChanged();
         if (refreshBench) refreshBench();
+        justiceChat?.refresh();
       }
       if (zone.id === 'steakhouse') updateDiningRoom(t);
       for (const npc of npcs) {
@@ -347,6 +350,7 @@
     let entering=false;
     async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearing=false, teleport=false} = {}) {
       if(entering)return;
+      if (justiceChat) $('panel-close').click();
       if(CAMPUS[id])warmRoom(id);
       if ($('dialogue').dataset.justice) hideDialogue();
       if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
@@ -785,7 +789,7 @@
     }
 
     const dayCycle=personalDay({
-      paused:()=>!inGame || !!arrival || document.hidden || (online && (online.status!=='online'||online.awaitingSnapshot)) || (!attending && (overlayOpen() || dialogueOpen())),
+      paused:()=>!inGame || !!arrival || document.hidden || (online && (online.status!=='online'||online.awaitingSnapshot)) || (!attending && !justiceChat && (overlayOpen() || dialogueOpen())),
       online:()=>!!online, notify:toast,
       stop:()=>{player.stop();stopWatchingTV();hideDialogue();},
       home:async()=>{
@@ -1843,6 +1847,7 @@
       + 'upgrades are forfeit.';
 
     function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
+      closeJusticeChat();
       closeArgument?.();
       depo.cancel();
       setMusicZone(null);
@@ -1889,6 +1894,7 @@
     // ---------------------------------------------------------------------------
     let refreshPaintings = null;
     function openPanel(title) {
+      closeJusticeChat();
       refreshBench = null;
       refreshPaintings = null;
       activities.cleanup();
@@ -1905,6 +1911,7 @@
       return $('panel-body');
     }
     $('panel-close').addEventListener('click', () => {
+      closeJusticeChat();
       refreshBench = null;
       refreshPaintings = null;
       activities.cleanup();
@@ -2170,6 +2177,7 @@
         { label: 'Where’s your seat?', answer: def.seat === 4 ? 'In the center, right across from the lectern.'
           : 'Facing the bench, count from the left. My chair is number ' + (def.seat+1) + '.' },
       ].filter(choice => choice.answer !== text).map(choice => ({ label: choice.label, fn: again(choice.answer) }));
+      choices.unshift({ label: 'Ask a question', fn: () => askOnRecess(member) });
       choices.push({ label: 'Goodbye' });
       showDialogue({ name: def.name, text, choices });
       $('dialogue').dataset.justice = def.id;
@@ -2177,6 +2185,29 @@
       if (bubbles.delete('bench')) hush();
       bubbles.set('bench', { actor, text, speaker: def.name, until: Infinity });
       // During recess the justices converse in speech bubbles only.
+    }
+
+    function closeJusticeChat() {
+      if (!justiceChat) return;
+      justiceChat.close();
+      justiceChat = null;
+      $('chat').inert = false;
+    }
+
+    function askOnRecess(member) {
+      const room = court;
+      const canAsk = () => inGame && !attending && court === room && room.canTalk(member);
+      if (!canAsk()) return toast('Conversations resume at recess.');
+      if (bubbles.delete('bench')) hush();
+      const body = openPanel('Ask the Justices');
+      room.hold(member);
+      $('chat').inert = true;
+      justiceChat = openJusticeChat(body, member.def, {
+        live: !!(online?.client?.connected && serverFeatures?.justices),
+        canAsk,
+        onBench: () => openBench(room.bench, member.def.seat),
+        onClose: () => $('panel-close').click(),
+      });
     }
 
     function courtChanged() {
@@ -2997,6 +3028,7 @@
           oralArgument(showDialogue);
         }),
         onStart() {
+          if (justiceChat) $('panel-close').click();
           attending=true;
           player.activity=null;
           if(!direct && online) {
@@ -3782,6 +3814,7 @@
     }
 
     function backToTitle() {
+      closeJusticeChat();
       inGame = false;
       stopWatchingTV();
       showChat(false);
@@ -3802,6 +3835,7 @@
 
     function handleExpiredSession() {
       if (!online) return;
+      closeJusticeChat();
       online.client?.close();
       inGame = false;
       showChat(false);
@@ -3813,6 +3847,7 @@
 
     function onRoomState(status) {
       if (!online) return;
+      if (status !== 'online' && justiceChat) $('panel-close').click();
       if (status !== 'online' && inGame) closeArgument?.();
       online.status = status;
       if(status!=='online'&&$('panel-body').querySelector('.dome-page,.tudor-art'))$('panel-close').click();
@@ -4256,6 +4291,7 @@
     // Another tab must not continue spending or reviving an out-of-date character.
     window.addEventListener('storage', (event) => {
       if (event.key !== 'lawscape_save_v2' || !inGame || online) return;
+      closeJusticeChat();
       inGame = false;
       stopWatchingTV();
       showChat(false);
@@ -29195,20 +29231,20 @@
         const data = await response.json();
         // The health document doubles as the feature list: `holmes` says whether
         // the courtroom bench is awake (the Worker holds an Anthropic key).
-        return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true } : false;
+        return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true, justices: data.justices === true } : false;
       } catch { return false; } finally { clearTimeout(timer); }
     }
 
     // Same-origin JSON call. An expired Access session answers with a redirect
     // to the login page, which a manual-redirect fetch reports as opaque.
-    async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0 } = {}) {
+    async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0, signal } = {}) {
       let response;
       try {
         response = await fetch(url(path), {
           method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
           headers: body ? { 'content-type': 'application/json' } : {},
           body: body ? JSON.stringify(body) : undefined,
-          signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
+          signal: signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined),
         });
       } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
       if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
@@ -29226,6 +29262,11 @@
     function holmesStatus() { return apiFetch('api/ask-holmes'); }
     function fetchBoard() { return apiFetch('api/board'); }
     function askHolmes(question) { return apiFetch('api/ask-holmes', { method: 'POST', body: { question }, timeoutMs: HOLMES_TIMEOUT_MS }); }
+
+    // Unlike room chat, this exchange belongs only to the requesting browser.
+    function askJustice(justiceId, question, requestId, signal) {
+      return apiFetch('api/ask-justice', { method: 'POST', body: { justiceId, question, requestId }, signal });
+    }
 
     function loginUrl() { return url('api/login').href; }
     function goToLogin() { location.assign(loginUrl()); }
@@ -29374,7 +29415,7 @@
         get connected() { return !!ws && ws.readyState === WebSocket.OPEN; },
       };
     }
-    Object.assign(exports, { serverPossible, detectServer, apiFetch, holmesStatus, fetchBoard, askHolmes, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
+    Object.assign(exports, { serverPossible, detectServer, apiFetch, holmesStatus, fetchBoard, askHolmes, askJustice, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
   },
   "js/online/protocol.js": (exports, require) => {
     // Online presence protocol shared by the browser client and the room service.
@@ -30509,17 +30550,17 @@
     // https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7
     // https://www.supremecourt.gov/about/biographies.aspx
     const US_BENCH = [
-      ['Amy Coney Barrett', 'Barrett', 'October 27, 2020'],
-      ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017'],
-      ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009'],
-      ['Clarence Thomas', 'Thomas', 'October 23, 1991'],
-      ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005'],
-      ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006'],
-      ['Elena Kagan', 'Kagan', 'August 7, 2010'],
-      ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018'],
-      ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022'],
-    ].map(([name, surname, since], seat) => ({
-      name, surname, since, look: { robotJustice: surname },
+      ['Amy Coney Barrett', 'Barrett', 'October 27, 2020', 'scj-115'],
+      ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017', 'scj-113'],
+      ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009', 'scj-111'],
+      ['Clarence Thomas', 'Thomas', 'October 23, 1991', 'scj-106'],
+      ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005', 'scj-109'],
+      ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006', 'scj-110'],
+      ['Elena Kagan', 'Kagan', 'August 7, 2010', 'scj-112'],
+      ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018', 'scj-114'],
+      ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022', 'scj-116'],
+    ].map(([name, surname, since, justiceId], seat) => ({
+      name, surname, since, justiceId, look: { robotJustice: surname },
       role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
     }));
 
@@ -39630,7 +39671,867 @@
       render();
       return refresh;
     }
-    Object.assign(exports, { showBench });
+    Object.assign(exports, { paintAvatar, showBench });
+  },
+  "js/ui/justice-chat.js": (exports, require) => {
+    const { JUSTICE_QUESTIONS, preparedAnswer } = require("js/data/justice-questions.js");
+    const { JUSTICE_SOURCES, justiceCitation } = require("js/data/justice-sources.js");
+    const { askJustice } = require("js/online/client.js");
+    const { paintAvatar } = require("js/ui/bench.js");
+
+    const failures = {
+      disabled: 'Custom questions are off. The suggested questions still work.',
+      expired: 'Your sign-in expired. Sign in again to ask a new question.',
+      busy: 'Another question is still being answered. Please wait a moment.',
+      duplicate: 'That question has already been submitted.',
+      closed: 'Custom questions are available on the courtroom floor during recess.',
+      quota: 'Today’s question allowance is used up. It resets at midnight UTC. Suggestions still work.',
+      timeout: 'The answer took too long. Your question is back in the box.',
+      network: 'The connection was interrupted. Your question is back in the box.',
+      provider_error: 'The service could not answer just now. You can still try the suggested questions.',
+    };
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    }
+
+    function sourceBlock(title, source) {
+      const block = element('div', 'jc-source');
+      const intro = element('div', 'jc-author');
+      intro.append('As ' + title + ' wrote in ', element('em', '', source.short), source.context);
+      const quote = element('blockquote', '', '“' + source.quote + '”');
+      const link = element('a', '', [source.caption, source.credit, source.pin].join(' · ') + ' ↗');
+      link.href = quote.cite = source.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      block.append(intro, quote, link);
+      return block;
+    }
+
+    // One panel owns one recipient and its pending request. Nothing here is sent
+    // through the room WebSocket, the player's save, or the BarMail queue.
+    function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
+      const id = def.justiceId;
+      const guide = JUSTICE_SOURCES[id];
+      const groups = JUSTICE_QUESTIONS[id];
+      const next = { turns: 0, hypotheticals: 0, aiCases: 0 };
+      let pending = null, disposed = false, activeGroup = null;
+      let available = canAsk();
+      body.innerHTML = `
+        <section class="justice-chat" aria-label="Private conversation">
+          <div class="jc-portrait">
+            <canvas aria-hidden="true"></canvas>
+            <div><small></small><h2></h2></div>
+          </div>
+          <div class="jc-thread">
+            <div class="jc-bar"><strong>Private chat</strong>
+              <button type="button" class="jc-bench">Meet the justices</button>
+              <button type="button" class="jc-done">Done</button>
+            </div>
+            <div class="jc-scroll" tabindex="0" aria-label="Conversation">
+              <div class="jc-start"><small></small><p></p><div class="jc-case"><h3></h3><p></p></div></div>
+              <div class="jc-log" role="log" aria-relevant="additions" aria-live="polite"></div>
+              <div class="jc-thinking" role="status" aria-atomic="true"></div>
+            </div>
+            <form class="jc-form" autocomplete="off">
+              <div class="jc-choices">
+                <button type="button" data-group="turns">Case question</button>
+                <button type="button" data-group="hypotheticals">Hypothetical</button>
+                <button type="button" data-group="aiCases">AI scenario</button>
+              </div>
+              <div class="jc-compose">
+                <textarea id="justice-question" rows="2" maxlength="500" spellcheck="false" enterkeyhint="send" aria-describedby="justice-notice"></textarea>
+                <button type="submit" class="jc-send">Send</button>
+                <button type="button" class="jc-cancel" hidden>Cancel</button>
+              </div>
+              <div class="jc-note" id="justice-notice"></div>
+            </form>
+          </div>
+        </section>`;
+      const $ = selector => body.querySelector(selector);
+      const root = $('.justice-chat'), form = $('.jc-form'), input = $('#justice-question');
+      const log = $('.jc-log'), scroll = $('.jc-scroll'), thinking = $('.jc-thinking');
+      const notice = $('.jc-note'), send = $('.jc-send'), cancel = $('.jc-cancel');
+      const buttons = [...form.querySelectorAll('[data-group]')];
+      const speaker = guide.title + ' · Robot';
+      paintAvatar($('canvas'), def.look, false);
+      $('.jc-portrait small').textContent = def.role + ' · Seat ' + (def.seat + 1);
+      $('.jc-portrait h2').textContent = def.fullName;
+      $('.jc-start small').textContent = speaker;
+      $('.jc-start p').textContent = def.greeting;
+      $('.jc-case h3').textContent = guide.caption;
+      $('.jc-case p').textContent = guide.facts;
+      $('.jc-bench').onclick = onBench;
+      $('.jc-done').onclick = onClose;
+      input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
+      input.value = groups.turns[0].q;
+      input.placeholder = live ? 'Ask about an opinion or try a hypothetical…' : 'Choose another suggestion above';
+      body.scrollTop = 0;
+
+      function controls() {
+        const busy = !!pending;
+        input.readOnly = busy || !live || !available;
+        send.hidden = busy;
+        send.disabled = busy || !available || !input.value.trim();
+        cancel.hidden = !busy;
+        for (const button of buttons) {
+          const group = button.dataset.group;
+          const change = group !== 'turns' && activeGroup === group;
+          button.disabled = busy || !available;
+          button.textContent = change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
+            : group === 'turns' ? 'Case question' : 'Hypothetical';
+        }
+        notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
+          : !live ? 'Suggested questions only. Custom questions need the online firm’s AI service.'
+          : 'Suggestions stay local. New or edited questions go to Anthropic. Omit client details.';
+        notice.textContent += ' Educational simulation only.';
+      }
+
+      for (const button of buttons) button.onclick = () => {
+        if (pending || !available) return;
+        activeGroup = button.dataset.group;
+        const options = groups[activeGroup];
+        const current = options.findIndex(t => t.q === input.value);
+        input.value = options[current < 0 ? next[activeGroup] : (current + 1) % options.length].q;
+        controls();
+        if (live) { input.focus({ preventScroll: true }); input.select(); }
+      };
+      input.oninput = () => { activeGroup = null; controls(); };
+
+      function addReply(result, local) {
+        const row = element('article', 'jc-answer');
+        const who = element('small', '', speaker);
+        const analogy = result.mode === 'analogy';
+        if (analogy) who.append(element('span', 'jc-mode', ' · Hypothetical'));
+        if (!local) who.append(element('span', 'jc-mode', result.stub ? ' · Test' : ' · AI'));
+        const text = element('p', '', result.text);
+        row.append(who);
+        if (result.source) {
+          const evidence = sourceBlock(guide.title, result.source);
+          if (analogy) row.append(text, evidence);
+          else row.append(evidence, text);
+        } else row.append(text);
+        log.append(row);
+        // Avoid scrolling the beginning of a long answer out of view on a phone.
+        scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 10;
+      }
+
+      function finish(request, result, error) {
+        if (disposed || pending !== request) return;
+        clearTimeout(request.timer);
+        pending = null;
+        thinking.textContent = '';
+        if (error) {
+          request.row.remove();
+          input.value = request.question;
+          if (error === 'disabled') live = false;
+          thinking.textContent = failures[error] || failures.provider_error;
+          scroll.scrollTop = scroll.scrollHeight;
+        } else {
+          if (request.group) {
+            const options = groups[request.group];
+            next[request.group] = (options.findIndex(t => t.q === request.question) + 1) % options.length;
+          }
+          addReply(result, !!request.group);
+        }
+        controls();
+      }
+      function stop() {
+        if (!pending) return;
+        const request = pending;
+        pending = null;
+        clearTimeout(request.timer);
+        request.controller.abort();
+        request.row.remove();
+        input.value = request.question;
+        thinking.textContent = '';
+        $('.jc-start').hidden = !!log.childElementCount;
+        controls();
+      }
+      cancel.onclick = () => { stop(); input.focus({ preventScroll: true }); };
+
+      async function submit() {
+        const question = input.value.trim();
+        if (!question || disposed || pending || !canAsk()) return;
+        const local = preparedAnswer(id, question);
+        if (!local && !live) return;
+        activeGroup = Object.keys(groups).find(group => groups[group].some(t => t.q === question));
+        const row = element('article', 'jc-mine');
+        row.append(element('small', '', 'You'), element('p', '', question));
+        $('.jc-start').hidden = true;
+        while (log.childElementCount >= 20) { log.firstChild.remove(); log.firstChild.remove(); }
+        log.append(row);
+        const request = { row, question, group: activeGroup, controller: new AbortController() };
+        pending = request;
+        input.value = '';
+        thinking.textContent = 'Judge ' + def.surname + ' is thinking';
+        controls();
+        scroll.scrollTop = scroll.scrollHeight;
+        if (local) {
+          request.timer = setTimeout(() => finish(request, { ...local, source: justiceCitation(id, local.passageId) }), 1200);
+          return;
+        }
+        const started = performance.now();
+        request.timer = setTimeout(() => {
+          request.controller.abort();
+          finish(request, null, 'timeout');
+        }, 25000);
+        try {
+          const requestId = crypto.randomUUID();
+          const reply = await askJustice(id, question, requestId, request.controller.signal);
+          const data = reply.data;
+          if (reply.expired) return finish(request, null, 'expired');
+          if (!reply.ok || !data?.ok) return finish(request, null, data?.code || 'provider_error');
+          if (data.requestId !== requestId || data.justiceId !== id || !data.text
+              || (data.source && !/^https:\/\/(?:www\.supremecourt\.gov|www\.govinfo\.gov)\/.+\.pdf#page=\d+$/.test(data.source.url))) {
+            return finish(request, null, 'provider_error');
+          }
+          if (pending !== request || disposed) return;
+          // Let the player see the thinking status even on a very fast response.
+          clearTimeout(request.timer);
+          request.timer = setTimeout(() => finish(request, data), Math.max(0, 850 - (performance.now() - started)));
+        } catch { finish(request, null, 'network'); }
+      }
+      form.onsubmit = e => { e.preventDefault(); submit(); };
+      input.onkeydown = e => {
+        if (e.isComposing) return;
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          if (!e.repeat) submit();
+        }
+      };
+      controls();
+      (live ? input : send).focus({ preventScroll: true });
+      if (live) input.select();
+      return {
+        refresh() {
+          if (available !== canAsk()) { available = canAsk(); controls(); }
+        },
+        close() {
+          disposed = true;
+          stop();
+          input.value = '';
+          root.remove();
+        },
+      };
+    }
+    Object.assign(exports, { openJusticeChat });
+  },
+  "js/data/justice-questions.js": (exports, require) => {
+    // Local examples. Each pair changes a fact or asks a second question.
+    // Fictional arguments stay separate from the attributed passages.
+    const JUSTICE_QUESTIONS = {
+      "scj-115": {
+        "turns": [
+          {
+            "q": "Did Moody protect every algorithm that ranks posts?",
+            "a": "Barrett left open how the First Amendment applies to software that predicts what a reader might like. She distinguished it from software that carries out an editor’s express choice to exclude a message.",
+            "passage": "algorithm"
+          },
+          {
+            "q": "Why did Barrett suggest a narrower challenge in Moody?",
+            "a": "Barrett joined the Court. She explained that a challenge to the law as applied to a particular service, such as a news feed, would allow closer study of that service’s editorial decisions.",
+            "passage": "scope"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "What if an AI picks the front page of a newspaper on Mars?",
+            "a": "I would argue that the key question is who chose what belongs on the front page. An AI that carries out an editor’s selections looks like an editorial tool. A system that simply predicts clicks makes that argument harder.",
+            "passage": "algorithm"
+          },
+          {
+            "q": "What if newspaper editors tell the AI to remove every campaign ad?",
+            "a": "I would argue that the editors made the expressive choice when they excluded campaign ads. The AI finds and removes the ads, but the editors still decide what their paper will publish.",
+            "passage": "editorial"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "A news app uses AI to remove a fake speech under an editor’s deepfake ban. Is that editorial judgment?",
+            "a": "I would argue that the editor made the decisive choice by banning fabricated speeches. If the AI simply identifies clips that break that rule, the editor is still deciding what the app will publish.",
+            "passage": "editorial"
+          },
+          {
+            "q": "What if the news app’s AI buries the same fake speech just to maximize watch time?",
+            "a": "I would argue that burying the same clip tells us less about editorial judgment here. A system chasing watch time might promote the very same fake speech tomorrow if it drew a bigger audience.",
+            "passage": "algorithm"
+          }
+        ]
+      },
+      "scj-113": {
+        "turns": [
+          {
+            "q": "Could different contract language change the result in Coinbase?",
+            "a": "Gorsuch imagined an agreement expressly giving an arbitrator authority over disputes about future contracts. That could change who decides if later agreements leave the clause intact.",
+            "passage": "agreements"
+          },
+          {
+            "q": "Did Gorsuch endorse the lower court’s reasoning in Coinbase?",
+            "a": "Gorsuch joined the Court’s decision that a judge had to decide. He emphasized that affirming the result left the Ninth Circuit’s state contract law analysis open to question.",
+            "passage": "result"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "Game terms let an arbitrator decide where disputes go. What if tournament rules name a court?",
+            "a": "I would argue that naming a court for lawsuits may leave the arbitrator’s role intact. The decisive wording is whether the parties gave the arbitrator power over later agreements and then changed that promise.",
+            "passage": "agreements"
+          },
+          {
+            "q": "What if the tournament rules expressly cancel the earlier arbitration clause?",
+            "a": "I would argue that a cancellation both sides accepted should control if it expressly withdraws the arbitrator’s authority. A promise covering future tournaments can itself be amended.",
+            "passage": "agreements"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "An AI app lets an arbitrator decide what goes to arbitration. A paid upgrade gives that role to a court. Who decides?",
+            "a": "I would argue that the upgrade can change who decides if both sides agreed to replace the original clause. I’d check that the new language actually covers the power to decide arbitrability.",
+            "passage": "agreements"
+          },
+          {
+            "q": "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?",
+            "a": "I would argue that the arbitrator should decide. The original clause expressly covered future plans, and the upgrade kept it in force. A later agreement withdrawing that authority would change my answer.",
+            "passage": "agreements"
+          }
+        ]
+      },
+      "scj-111": {
+        "turns": [
+          {
+            "q": "Who had to prove an ERISA exemption in Cunningham?",
+            "a": "A defendant relying on an ERISA exemption had to raise and prove it. The plan participants could bring a prohibited-transaction claim without first ruling out each exemption.",
+            "passage": "defenses"
+          },
+          {
+            "q": "What did the complaint have to allege in Cunningham?",
+            "a": "The participants had to allege that a fiduciary caused the plan to enter a transaction and knew or should have known it involved providing goods, services or facilities between the plan and a party in interest, directly or indirectly.",
+            "passage": "allegations"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "What if a pension plan hires an AI adviser and the trustees claim an ERISA exemption?",
+            "a": "I would argue that hiring an AI adviser leaves the trustees responsible for proving the exemption they claim. The workers still need to allege the underlying transaction and explain how the vendor qualifies as a party in interest.",
+            "passage": "defenses"
+          },
+          {
+            "q": "What if the pension plan’s AI contract is secret when participants sue under ERISA?",
+            "a": "I would argue that workers can plead a covered transaction without seeing every contract term. They still need facts connecting the vendor to the plan. The trustees bear the burden on any exemption they invoke.",
+            "passage": "allegations"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "A pension trustee claims an exemption for an AI vendor’s fees. Must workers disprove it before seeing the invoices?",
+            "a": "I would argue that workers needn’t disprove the exemption to get past the pleading stage. They still have to allege a covered transaction. The trustee who relies on the exemption must establish it.",
+            "passage": "defenses"
+          },
+          {
+            "q": "What if workers have invoices showing the pension plan’s AI vendor billed twice for one service?",
+            "a": "I would argue that the duplicate bills may weaken the trustee’s defense, but they leave the burden of proof in the same place. The trustee must still establish the exemption.",
+            "passage": "defenses"
+          }
+        ]
+      },
+      "scj-106": {
+        "turns": [
+          {
+            "q": "What did the NLRB have to show in Starbucks?",
+            "a": "The NLRB had to show likely success and likely irreparable harm without prompt relief. The balance of hardships and the public interest also had to favor an injunction. The labor charge itself remained open.",
+            "passage": "factors"
+          },
+          {
+            "q": "Why wasn’t reasonable cause enough in Starbucks?",
+            "a": "The reasonable-cause test gave too much weight to the labor board’s early assessment. A judge had to evaluate the board’s likelihood of success independently before granting temporary relief.",
+            "passage": "threshold"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "What if a Mars labor board seeks an injunction because AI predicts mass firings during a union drive?",
+            "a": "I would argue that the AI forecast alone falls short. Even a perfect prediction of firings leaves out what happens to the union drive while the workers are gone. That’s the harm a later order might never undo.",
+            "passage": "factors"
+          },
+          {
+            "q": "What if the employer will demolish the union’s only meeting hall before the labor hearing?",
+            "a": "I would argue that the board has a stronger case for acting now. Rebuilding the only meeting hall after the hearing won’t restore the meetings workers missed. An available replacement space could weaken that argument.",
+            "passage": "factors"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "Can a labor board get an injunction if AI warns that union organizers may lose their shifts?",
+            "a": "I would argue that the alert alone is too little for an injunction. A forecast can flag a risk, but the board still needs evidence that the cuts are likely and that waiting would cause harm a later order couldn’t repair.",
+            "passage": "factors"
+          },
+          {
+            "q": "What if AI already cut every union organizer’s shifts days before the election?",
+            "a": "I would argue that the lost organizing time makes a stronger case for immediate relief. Back pay can replace wages. It can’t give organizers back the last days before an election. The other three factors still matter.",
+            "passage": "factors"
+          }
+        ]
+      },
+      "scj-109": {
+        "turns": [
+          {
+            "q": "Did the bakery drivers win an exemption in Bissonnette?",
+            "a": "The bakery drivers won another chance. Their employer’s industry couldn’t disqualify them. Whether they were transportation workers engaged in interstate commerce remained open.",
+            "passage": "reserved"
+          },
+          {
+            "q": "What mattered more than the employer’s industry in Bissonnette?",
+            "a": "The work mattered. The Court looked at what workers in that class actually do, even if their employer sells baked goods. The drivers still had to establish a sufficient connection to interstate transportation.",
+            "passage": "industry"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "Is a hospital courier who takes blood across state lines exempt from arbitration?",
+            "a": "I would argue that the courier has a strong claim if workers in that job regularly carry blood across state lines. A hospital can employ transportation workers just as a bakery can.",
+            "passage": "industry"
+          },
+          {
+            "q": "What if a hospital nurse takes a blood sample across state lines just once a year?",
+            "a": "I would argue that one trip a year is thin evidence. I’d look at what nurses in that role ordinarily do. A rare delivery during a shift tells us little about the work of the group.",
+            "passage": "industry"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "Drivers for an AI company haul servers across state lines daily. Could they be exempt from arbitration?",
+            "a": "I would argue that the drivers have a strong claim to the exemption. Moving servers across state lines is their daily work. Their employer’s business of selling AI services doesn’t change what the drivers do.",
+            "passage": "industry"
+          },
+          {
+            "q": "What if the AI company’s engineers transport servers across state lines once a year and install them the rest of the time?",
+            "a": "I would argue that the engineers have a weaker claim. Installing equipment occupies most of their year. One interstate trip says little about whether this class of employees regularly moves goods in interstate commerce.",
+            "passage": "industry"
+          }
+        ]
+      },
+      "scj-110": {
+        "turns": [
+          {
+            "q": "What could a judge ask for after the answer in Cunningham?",
+            "a": "Once a defendant raises an ERISA exemption in its answer, Alito suggested the judge could order the plaintiff to file a reply. That would allow an early look at the defense.",
+            "passage": "reply"
+          },
+          {
+            "q": "Did Alito require a reply in every Cunningham case?",
+            "a": "The trial judge has a choice. Alito encouraged judges to consider ordering a reply after a defendant raises an exemption. His concurrence left the original pleading burden unchanged.",
+            "passage": "reply"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "What if a pension plan hires an AI adviser and the trustees claim an ERISA exemption?",
+            "a": "I would argue that the judge should consider asking workers for a short reply once the trustees raise the exemption. A focused response could reveal exactly which fees are disputed before the parties spend money on discovery.",
+            "passage": "reply"
+          },
+          {
+            "q": "What if the pension plan’s AI contract is secret when participants sue under ERISA?",
+            "a": "I would argue that ordering an immediate reply may accomplish little if only the trustees can see the contract. The judge has discretion to wait until the workers can identify the charges they dispute.",
+            "passage": "reply"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "A pension trustee claims an exemption for an AI vendor’s fees. Must workers disprove it before seeing the invoices?",
+            "a": "I would argue that the judge should wait before ordering a detailed reply on fees if the workers lack the invoices. A reply is useful only if workers have enough information to explain what they dispute.",
+            "passage": "reply"
+          },
+          {
+            "q": "What if workers have invoices showing the pension plan’s AI vendor billed twice for one service?",
+            "a": "I would argue that this is a good time to order a focused reply once the trustee raises the exemption. Workers can identify the two charges and explain why they appear to cover a single service.",
+            "passage": "reply"
+          }
+        ]
+      },
+      "scj-112": {
+        "turns": [
+          {
+            "q": "In Muldrow, could a transfer cause harm with no pay cut?",
+            "a": "Yes. A discriminatory transfer must leave the employee worse off in some term or condition of work. Even a modest disadvantage can count while pay stays the same.",
+            "passage": "harm"
+          },
+          {
+            "q": "What changed in Muldrow’s day-to-day work?",
+            "a": "Muldrow described more weekend shifts, lower-profile assignments and the loss of her take-home car. The lower courts still had to address proof and which arguments she had preserved.",
+            "passage": "schedule"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "What if a sex-based transfer blocks access to flight training but leaves pay unchanged?",
+            "a": "I would argue that losing access to flight training can leave the worker worse off even at the same salary. I’d want to know whether the worker actually qualified for the course before the transfer.",
+            "passage": "harm"
+          },
+          {
+            "q": "What if the sex-based transfer preserves flight training but moves the worker to nights?",
+            "a": "I would argue that a forced move to nights can be a real disadvantage. Losing reliable childcare would make that concrete. If the worker preferred nights, the argument would be weaker.",
+            "passage": "schedule"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "An employer uses AI to transfer women out of jobs eligible for promotion. Does unchanged pay matter?",
+            "a": "I would argue that losing a real chance at promotion can make a job worse even if today’s paycheck stays the same. The strongest evidence would be a promotion the employee could pursue before the transfer but can no longer seek.",
+            "passage": "harm"
+          },
+          {
+            "q": "What if the same sex-based AI transfer leaves pay, duties and promotion prospects equal?",
+            "a": "I would argue that the record still needs some disadvantage. If the two jobs really offer equal prospects, I’d look for a change in hours, responsibilities or benefits that left the employee worse off.",
+            "passage": "harm"
+          }
+        ]
+      },
+      "scj-114": {
+        "turns": [
+          {
+            "q": "In Muldrow, could a transfer cause harm with no pay cut?",
+            "a": "Yes. Kavanaugh agreed with the result and went further. He considered a discriminatory transfer itself enough. The Court required some disadvantage to a term or condition of work.",
+            "passage": "harm"
+          },
+          {
+            "q": "Why could pay still matter in Muldrow?",
+            "a": "In Kavanaugh’s view, a discriminatory transfer itself established the violation. Whether compensation changed could still affect how much the employee recovered.",
+            "passage": "damages"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "What if a sex-based transfer blocks access to flight training but leaves pay unchanged?",
+            "a": "I would argue that the employer injured the worker by using sex to decide the transfer. Under the concurrence’s approach, the lost training could affect damages even though the transfer itself supplies the harm.",
+            "passage": "harm"
+          },
+          {
+            "q": "What if the sex-based transfer preserves flight training but moves the worker to nights?",
+            "a": "I would argue that the discriminatory transfer itself is the injury, even if the worker prefers nights. That’s where the separate opinion goes further than the Court’s requirement of some job disadvantage.",
+            "passage": "harm"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "An employer uses AI to transfer women out of jobs eligible for promotion. Does unchanged pay matter?",
+            "a": "I would argue that using sex to decide who gets transferred is itself the injury. The lost chance at promotion could affect damages. On the concurrence’s reasoning, the worker needn’t prove that extra loss.",
+            "passage": "harm"
+          },
+          {
+            "q": "What if the same sex-based AI transfer leaves pay, duties and promotion prospects equal?",
+            "a": "I would argue that even two equally desirable jobs can be assigned discriminatorily. The employer used sex to transfer the employee. On this separate view, that is enough, even if pay and prospects stayed exactly the same.",
+            "passage": "harm"
+          }
+        ]
+      },
+      "scj-116": {
+        "turns": [
+          {
+            "q": "Who decided which contract controlled in Coinbase?",
+            "a": "A judge had to resolve the conflict first. The user agreement and sweepstakes rules pointed in different directions about who could decide whether the dispute belonged in arbitration.",
+            "passage": "judge"
+          },
+          {
+            "q": "Did the Supreme Court pick the winning contract in Coinbase?",
+            "a": "The Court settled who could decide the conflict. It left open whether the sweepstakes rules had replaced the earlier agreement’s delegation clause under state law.",
+            "passage": "reserved"
+          }
+        ],
+        "hypotheticals": [
+          {
+            "q": "Game terms let an arbitrator decide where disputes go. What if tournament rules name a court?",
+            "a": "I would argue that a judge should first decide which agreement controls. Sending the case straight to arbitration would assume the game terms already won. The key is whether the tournament rules cover that same decision.",
+            "passage": "judge"
+          },
+          {
+            "q": "What if the tournament rules expressly cancel the earlier arbitration clause?",
+            "a": "I would argue that an agreed cancellation could remove the conflict. I’d first check whether both sides accepted the new rules and whether they also canceled the arbitrator’s power to decide where the dispute belongs.",
+            "passage": "reserved"
+          }
+        ],
+        "aiCases": [
+          {
+            "q": "An AI app lets an arbitrator decide what goes to arbitration. A paid upgrade gives that role to a court. Who decides?",
+            "a": "I would argue that a judge must settle which agreement controls first. Handing the conflict to the arbitrator would assume that the original terms survived the upgrade. That is exactly what the parties dispute.",
+            "passage": "judge"
+          },
+          {
+            "q": "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?",
+            "a": "I would argue that the reason for a judge to choose between agreements disappears if both sides accepted the upgrade. Both versions now give the same decision to the arbitrator.",
+            "passage": "judge"
+          }
+        ]
+      }
+    };
+
+    function preparedAnswer(id, question) {
+      const sets = JUSTICE_QUESTIONS[id];
+      if (!sets) return null;
+      for (const [group, turns] of Object.entries(sets)) {
+        const turn = turns.find(item => item.q === question.trim());
+        if (turn) return { mode: group === 'turns' ? 'record' : 'analogy', passageId: turn.passage, text: turn.a };
+      }
+      return null;
+    }
+    Object.assign(exports, { JUSTICE_QUESTIONS, preparedAnswer });
+  },
+  "js/data/justice-sources.js": (exports, require) => {
+    // Reviewed excerpts shared by the private chat and the Worker. Source revision
+    // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
+    // Each link uses PDF pagination. The visible pin uses the printed slip page.
+    // The keys are permanent skill IDs, independent of seating and player saves.
+    const JUSTICE_SOURCES = {
+      "scj-115": {
+        "id": "scj-115",
+        "surname": "Barrett",
+        "title": "Justice Barrett",
+        "source": "moody",
+        "short": "Moody",
+        "caption": "Moody v. NetChoice, LLC",
+        "credit": "Concurrence",
+        "docket": "Nos. 22-277 & 22-555",
+        "date": "July 1, 2024",
+        "facts": "Florida and Texas passed laws limiting how social media companies could moderate content on their platforms.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-277_d18f.pdf",
+        "passages": {
+          "algorithm": {
+            "quote": "might be different for that kind of algorithm.",
+            "pin": "slip p. 2",
+            "page": 39,
+            "context": ", the First Amendment implications of the two laws"
+          },
+          "scope": {
+            "quote": "the dangers of bringing a facial challenge",
+            "pin": "slip p. 1",
+            "page": 38,
+            "context": ", the cases illustrate"
+          },
+          "editorial": {
+            "quote": "the First Amendment protects their exercise of editorial judgment",
+            "pin": "slip p. 2",
+            "page": 39,
+            "context": " about human editors using algorithms,"
+          }
+        }
+      },
+      "scj-113": {
+        "id": "scj-113",
+        "surname": "Gorsuch",
+        "title": "Justice Gorsuch",
+        "source": "coinbase",
+        "short": "Coinbase",
+        "caption": "Coinbase, Inc. v. Suski",
+        "credit": "Concurrence",
+        "docket": "No. 23-3",
+        "date": "May 23, 2024",
+        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
+        "passages": {
+          "agreements": {
+            "quote": "the primacy of the parties’ agreements",
+            "pin": "slip p. 2",
+            "page": 12,
+            "context": ", the Court reaffirmed"
+          },
+          "result": {
+            "quote": "does not endorse the reasoning",
+            "pin": "slip p. 2",
+            "page": 12,
+            "context": ", the Court affirmed the result but"
+          }
+        }
+      },
+      "scj-111": {
+        "id": "scj-111",
+        "surname": "Sotomayor",
+        "title": "Justice Sotomayor",
+        "source": "cunningham",
+        "short": "Cunningham",
+        "caption": "Cunningham v. Cornell University",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-1007",
+        "date": "April 17, 2025",
+        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
+        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
+        "passages": {
+          "defenses": {
+            "quote": "the §1108 exemptions must be pleaded and proved by the defendant",
+            "pin": "slip p. 8",
+            "page": 11
+          },
+          "allegations": {
+            "quote": "Section 1106(a)(1)(C) contains three elements.",
+            "pin": "slip p. 6",
+            "page": 9
+          }
+        }
+      },
+      "scj-106": {
+        "id": "scj-106",
+        "surname": "Thomas",
+        "title": "Justice Thomas",
+        "source": "starbucks",
+        "short": "Starbucks",
+        "caption": "Starbucks Corp. v. McKinney",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-367",
+        "date": "June 13, 2024",
+        "facts": "The National Labor Relations Board (NLRB) asked a judge to put fired Starbucks employees back to work while their case was pending.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-367_f3b7.pdf",
+        "passages": {
+          "factors": {
+            "quote": "district courts must apply the traditional four factors articulated in Winter",
+            "pin": "slip p. 11",
+            "page": 14
+          },
+          "threshold": {
+            "quote": "it substantively lowers the bar for securing a preliminary injunction",
+            "pin": "slip p. 8",
+            "page": 11,
+            "context": " about the reasonable-cause test,"
+          }
+        }
+      },
+      "scj-109": {
+        "id": "scj-109",
+        "surname": "Roberts",
+        "title": "Chief Justice Roberts",
+        "source": "bissonnette",
+        "short": "Bissonnette",
+        "caption": "Bissonnette v. LePage Bakeries",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-51",
+        "date": "April 12, 2024",
+        "facts": "Two drivers who distributed baked goods wanted a court to hear their wage claims. Their contracts called for arbitration.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-51_6647.pdf",
+        "passages": {
+          "reserved": {
+            "quote": "We do not decide those issues.",
+            "pin": "slip p. 5 n. 2",
+            "page": 8
+          },
+          "industry": {
+            "quote": "A transportation worker need not work in the transportation industry",
+            "pin": "slip p. 9",
+            "page": 12
+          }
+        }
+      },
+      "scj-110": {
+        "id": "scj-110",
+        "surname": "Alito",
+        "title": "Justice Alito",
+        "source": "cunningham",
+        "short": "Cunningham",
+        "caption": "Cunningham v. Cornell University",
+        "credit": "Concurrence",
+        "docket": "No. 23-1007",
+        "date": "April 17, 2025",
+        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
+        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
+        "passages": {
+          "reply": {
+            "quote": "District courts should strongly consider utilizing this option",
+            "pin": "slip p. 3",
+            "page": 21,
+            "context": " about ordering a reply,"
+          }
+        }
+      },
+      "scj-112": {
+        "id": "scj-112",
+        "surname": "Kagan",
+        "title": "Justice Kagan",
+        "source": "muldrow",
+        "short": "Muldrow",
+        "caption": "Muldrow v. City of St. Louis",
+        "credit": "Opinion of the Court",
+        "docket": "No. 22-193",
+        "date": "April 17, 2024",
+        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
+        "passages": {
+          "harm": {
+            "quote": "a transferee must show some harm",
+            "pin": "slip p. 6",
+            "page": 9
+          },
+          "schedule": {
+            "quote": "Her schedule became less regular",
+            "pin": "slip p. 10",
+            "page": 13
+          }
+        }
+      },
+      "scj-114": {
+        "id": "scj-114",
+        "surname": "Kavanaugh",
+        "title": "Justice Kavanaugh",
+        "source": "muldrow",
+        "short": "Muldrow",
+        "caption": "Muldrow v. City of St. Louis",
+        "credit": "Concurrence in the judgment",
+        "docket": "No. 22-193",
+        "date": "April 17, 2024",
+        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
+        "passages": {
+          "harm": {
+            "quote": "The discrimination is harm.",
+            "pin": "slip p. 2",
+            "page": 21
+          },
+          "damages": {
+            "quote": "can affect the amount of any damages",
+            "pin": "slip p. 2",
+            "page": 21,
+            "context": ", a transfer without a pay cut"
+          }
+        }
+      },
+      "scj-116": {
+        "id": "scj-116",
+        "surname": "Jackson",
+        "title": "Justice Jackson",
+        "source": "coinbase",
+        "short": "Coinbase",
+        "caption": "Coinbase, Inc. v. Suski",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-3",
+        "date": "May 23, 2024",
+        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
+        "passages": {
+          "judge": {
+            "quote": "a court must decide which contract governs.",
+            "pin": "slip p. 8",
+            "page": 10
+          },
+          "reserved": {
+            "quote": "We decline to consider auxiliary questions",
+            "pin": "slip p. 8",
+            "page": 10
+          }
+        }
+      }
+    };
+
+    // Only trusted passage records supply quotations, attribution and URLs.
+    function justiceCitation(justiceId, passageId) {
+      const source = JUSTICE_SOURCES[justiceId];
+      if (!source || !Object.hasOwn(source.passages, passageId)) return null;
+      const p = source.passages[passageId];
+      return {
+        caption: source.caption, short: source.short, credit: source.credit,
+        pin: p.pin, quote: p.quote, context: p.context || ',',
+        url: source.url + '#page=' + p.page,
+      };
+    }
+    Object.assign(exports, { JUSTICE_SOURCES, justiceCitation });
   },
   "js/ui/oral-argument.js": (exports, require) => {
     // An invented rule and a closed record. The player can argue either side.

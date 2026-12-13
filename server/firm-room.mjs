@@ -15,6 +15,7 @@ import { LIMITS } from '../js/online/protocol.js';
 import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle } from './room-logic.mjs';
 import { DEFAULT_PRESENCE } from './account-logic.mjs';
 import { installPaintings, soldPaintings, claimPainting } from './paintings.mjs';
+import { canVisitJustice, installJusticeQuota, reserveJusticeQuota } from './justice-quota.mjs';
 
 const SWEEP_MS = 60_000;
 const PING = '{"v":1,"t":"ping"}';
@@ -47,6 +48,7 @@ export class FirmRoom extends DurableObject {
       const sql = this.ctx.storage.sql;
       installRegistry(sql);
       installPaintings(sql);
+      installJusticeQuota(sql);
       sql.exec('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY,epoch INTEGER,firstDay INTEGER,age INTEGER)');
       sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
       sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
@@ -231,6 +233,21 @@ export class FirmRoom extends DurableObject {
     const world=this.session();
     const atHome = conn?.joined && conn.zone === 'apartment' && !conn.guestOf && conn.inst === (conn.unit || conn.suite);
     return conn&&world?{...world,first:conn.first,guest:!!conn.guestOf,atHome,dinner:conn.zone==='steakhouse'?conn.dinner:null}:null;
+  }
+
+  // RPC receives no conversation text. Recheck the live socket after all
+  // awaits, then check and debit both allowances in the same transaction.
+  async reserveJustice(email, requestId) {
+    const [owner, token] = await Promise.all([accountKey(email), accountKey(requestId)]);
+    const conn = this.ctx.getWebSockets('email:' + email).map(readAttachment).find(a => a?.conn && !a.closed)?.conn;
+    const now = Date.now();
+    if (!canVisitJustice(conn, this.session(), now)) return { ok: false, code: 'closed' };
+    return this.ctx.storage.transactionSync(() => reserveJusticeQuota(this.ctx.storage.sql, owner, token, now, this.env));
+  }
+
+  async finishJustice(email, requestId) {
+    const [owner, token] = await Promise.all([accountKey(email), accountKey(requestId)]);
+    this.ctx.storage.sql.exec('UPDATE justice_asks SET until_ms=0 WHERE owner=? AND token=?', owner, token);
   }
 
   async ensureAlarm() {

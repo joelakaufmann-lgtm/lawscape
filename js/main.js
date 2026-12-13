@@ -31,6 +31,7 @@ import { hallTarget } from './world/reading-hall.js';
 import { openDarts } from './ui/darts.js';
 import { openCampus } from './ui/campus.js';
 import { showBench } from './ui/bench.js';
+import { openJusticeChat } from './ui/justice-chat.js';
 import { oralArgument } from './ui/oral-argument.js';
 import { openArgumentDesk } from './ui/argument.js';
 import { openArgumentRequests } from './ui/argument-requests.js';
@@ -128,6 +129,7 @@ let player = null;
 let npcs = [];
 let court = null;
 let refreshBench = null;
+let justiceChat = null;
 let traffic = null;       // driverless cars, on zones that have a road
 let arrival = null;       // new attorney's ride, before normal input and presence
 let hover = null;         // { tiles, label, run } — current mouse target
@@ -284,12 +286,13 @@ function depoBoardEntries() { return online ? online.depo || [] : localDepoEntry
 function updateNpcs(dt) {
   const t = now();
   if (court && zone.id === 'courtroom') {
-    const talking = dialogueOpen() && !!$('dialogue').dataset.justice;
+    const talking = !!justiceChat || (dialogueOpen() && !!$('dialogue').dataset.justice);
     if (!talking && bubbles.delete('bench')) hush();
     const previous = court.phase;
     court.update(dt, viewMinute(), player, talking);
     if (previous !== court.phase) courtChanged();
     if (refreshBench) refreshBench();
+    justiceChat?.refresh();
   }
   if (zone.id === 'steakhouse') updateDiningRoom(t);
   for (const npc of npcs) {
@@ -358,6 +361,7 @@ function travelTo(id,pos=null,after) {
 let entering=false;
 async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearing=false, teleport=false} = {}) {
   if(entering)return;
+  if (justiceChat) $('panel-close').click();
   if(CAMPUS[id])warmRoom(id);
   if ($('dialogue').dataset.justice) hideDialogue();
   if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
@@ -796,7 +800,7 @@ function walkTo(path, onArrive = null) {
 }
 
 const dayCycle=personalDay({
-  paused:()=>!inGame || !!arrival || document.hidden || (online && (online.status!=='online'||online.awaitingSnapshot)) || (!attending && (overlayOpen() || dialogueOpen())),
+  paused:()=>!inGame || !!arrival || document.hidden || (online && (online.status!=='online'||online.awaitingSnapshot)) || (!attending && !justiceChat && (overlayOpen() || dialogueOpen())),
   online:()=>!!online, notify:toast,
   stop:()=>{player.stop();stopWatchingTV();hideDialogue();},
   home:async()=>{
@@ -1854,6 +1858,7 @@ const DEFAULT_GAMEOVER_TEXT = 'Your Ethics reached zero. The Presiding Disciplin
   + 'upgrades are forfeit.';
 
 function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
+  closeJusticeChat();
   closeArgument?.();
   depo.cancel();
   setMusicZone(null);
@@ -1900,6 +1905,7 @@ $('gameover-restart').addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 let refreshPaintings = null;
 function openPanel(title) {
+  closeJusticeChat();
   refreshBench = null;
   refreshPaintings = null;
   activities.cleanup();
@@ -1916,6 +1922,7 @@ function openPanel(title) {
   return $('panel-body');
 }
 $('panel-close').addEventListener('click', () => {
+  closeJusticeChat();
   refreshBench = null;
   refreshPaintings = null;
   activities.cleanup();
@@ -2181,6 +2188,7 @@ function talkToJustice(member, line = null) {
     { label: 'Where’s your seat?', answer: def.seat === 4 ? 'In the center, right across from the lectern.'
       : 'Facing the bench, count from the left. My chair is number ' + (def.seat+1) + '.' },
   ].filter(choice => choice.answer !== text).map(choice => ({ label: choice.label, fn: again(choice.answer) }));
+  choices.unshift({ label: 'Ask a question', fn: () => askOnRecess(member) });
   choices.push({ label: 'Goodbye' });
   showDialogue({ name: def.name, text, choices });
   $('dialogue').dataset.justice = def.id;
@@ -2188,6 +2196,29 @@ function talkToJustice(member, line = null) {
   if (bubbles.delete('bench')) hush();
   bubbles.set('bench', { actor, text, speaker: def.name, until: Infinity });
   // During recess the justices converse in speech bubbles only.
+}
+
+function closeJusticeChat() {
+  if (!justiceChat) return;
+  justiceChat.close();
+  justiceChat = null;
+  $('chat').inert = false;
+}
+
+function askOnRecess(member) {
+  const room = court;
+  const canAsk = () => inGame && !attending && court === room && room.canTalk(member);
+  if (!canAsk()) return toast('Conversations resume at recess.');
+  if (bubbles.delete('bench')) hush();
+  const body = openPanel('Ask the Justices');
+  room.hold(member);
+  $('chat').inert = true;
+  justiceChat = openJusticeChat(body, member.def, {
+    live: !!(online?.client?.connected && serverFeatures?.justices),
+    canAsk,
+    onBench: () => openBench(room.bench, member.def.seat),
+    onClose: () => $('panel-close').click(),
+  });
 }
 
 function courtChanged() {
@@ -3008,6 +3039,7 @@ function visitCourtDesk(prop, direct=false) {
       oralArgument(showDialogue);
     }),
     onStart() {
+      if (justiceChat) $('panel-close').click();
       attending=true;
       player.activity=null;
       if(!direct && online) {
@@ -3793,6 +3825,7 @@ function leaveOnline() {
 }
 
 function backToTitle() {
+  closeJusticeChat();
   inGame = false;
   stopWatchingTV();
   showChat(false);
@@ -3813,6 +3846,7 @@ function backToTitle() {
 
 function handleExpiredSession() {
   if (!online) return;
+  closeJusticeChat();
   online.client?.close();
   inGame = false;
   showChat(false);
@@ -3824,6 +3858,7 @@ function handleExpiredSession() {
 
 function onRoomState(status) {
   if (!online) return;
+  if (status !== 'online' && justiceChat) $('panel-close').click();
   if (status !== 'online' && inGame) closeArgument?.();
   online.status = status;
   if(status!=='online'&&$('panel-body').querySelector('.dome-page,.tudor-art'))$('panel-close').click();
@@ -4267,6 +4302,7 @@ window.LS = {
 // Another tab must not continue spending or reviving an out-of-date character.
 window.addEventListener('storage', (event) => {
   if (event.key !== 'lawscape_save_v2' || !inGame || online) return;
+  closeJusticeChat();
   inGame = false;
   stopWatchingTV();
   showChat(false);

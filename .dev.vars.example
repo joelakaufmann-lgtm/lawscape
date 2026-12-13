@@ -17,6 +17,11 @@ HOLMES_DAILY_TOTAL=1000
 HOLMES_MAX_IN_FLIGHT=1
 # ANTHROPIC_API_KEY=
 
+# Ask the Justices. A separate Anthropic key powers custom questions only.
+# To test for free locally, use JUSTICES_STUB=1 instead of the key.
+# JUSTICES_API_KEY=
+# JUSTICES_STUB=1
+
 # Optional authenticated firm features. Store production values as Worker secrets.
 # TYPESAFE_API_KEY=
 # REGISTRY_ADMIN_EMAIL=

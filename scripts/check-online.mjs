@@ -18,6 +18,7 @@ const failures = [];
 const config = await readFile(path.join(root, 'wrangler.jsonc'), 'utf8');
 if (/DEV_IDENTITY_EMAIL/.test(config)) failures.push('wrangler.jsonc must not define DEV_IDENTITY_EMAIL (it belongs in the gitignored .dev.vars).');
 if (/"HOLMES_STUB"/.test(config)) failures.push('wrangler.jsonc must not define HOLMES_STUB (the free stub belongs in the gitignored .dev.vars).');
+if (/"JUSTICES_(?:API_KEY|STUB)"/.test(config)) failures.push('Keep the Justices key in Worker secrets and the local stub in .dev.vars.');
 if (/"ANTHROPIC_API_KEY"|sk-ant-/.test(config)) failures.push('wrangler.jsonc must not carry the Anthropic key: store it with `npx wrangler secret put ANTHROPIC_API_KEY`.');
 if (/"(?:TYPESAFE_API_KEY|REGISTRY_ADMIN_EMAIL)"/.test(config)) failures.push('Configure the Jev key and registry reviewer as Worker secrets.');
 try {

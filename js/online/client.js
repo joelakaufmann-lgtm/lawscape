@@ -33,20 +33,20 @@ export async function detectServer() {
     const data = await response.json();
     // The health document doubles as the feature list: `holmes` says whether
     // the courtroom bench is awake (the Worker holds an Anthropic key).
-    return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true } : false;
+    return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true, justices: data.justices === true } : false;
   } catch { return false; } finally { clearTimeout(timer); }
 }
 
 // Same-origin JSON call. An expired Access session answers with a redirect
 // to the login page, which a manual-redirect fetch reports as opaque.
-export async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0 } = {}) {
+export async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0, signal } = {}) {
   let response;
   try {
     response = await fetch(url(path), {
       method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
       headers: body ? { 'content-type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined,
-      signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
+      signal: signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined),
     });
   } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
   if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
@@ -64,6 +64,11 @@ const HOLMES_TIMEOUT_MS = 95_000;
 export function holmesStatus() { return apiFetch('api/ask-holmes'); }
 export function fetchBoard() { return apiFetch('api/board'); }
 export function askHolmes(question) { return apiFetch('api/ask-holmes', { method: 'POST', body: { question }, timeoutMs: HOLMES_TIMEOUT_MS }); }
+
+// Unlike room chat, this exchange belongs only to the requesting browser.
+export function askJustice(justiceId, question, requestId, signal) {
+  return apiFetch('api/ask-justice', { method: 'POST', body: { justiceId, question, requestId }, signal });
+}
 
 export function loginUrl() { return url('api/login').href; }
 export function goToLogin() { location.assign(loginUrl()); }

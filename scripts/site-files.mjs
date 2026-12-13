@@ -4,6 +4,7 @@ import path from 'node:path';
 // Only these public resources may enter the GitHub Pages artifact.
 export const SITE_FILES = [
   'css/argument.css',
+  'css/justice-chat.css',
   'index.html', 'game.html', 'assets/start-page', 'assets/mars', 'css/mars.css', 'css/launch.css', 'LICENSE', '.nojekyll',
   'docs/PLAYING.md', 'docs/JURISDICTIONS.md',
   'docs/PLAYING.html', 'docs/JURISDICTIONS.html',

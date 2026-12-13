@@ -10,6 +10,9 @@ import { FirmRoom } from './firm-room.mjs';
 import { Account } from './account.mjs';
 import { Holmes } from './holmes.mjs';
 import { holmesEnabled } from './holmes-logic.mjs';
+import { handleJustice } from './justice.mjs';
+import { generateJustice } from './justice-provider.mjs';
+import { justicesEnabled, justiceStub } from './justice-logic.mjs';
 
 export { FirmRoom, Account, Holmes };
 
@@ -100,6 +103,14 @@ async function handleApi(request, env, ctx, url, identity) {
 
   if (route === 'GET /api/board') return relay(await firmRoom(env).fetch(internal('/internal/board', email)));
 
+  if (route === 'POST /api/ask-justice') {
+    if (request.headers.get('Origin') !== url.origin ||
+        request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json') return badRequest();
+    const body = await readJsonBody(request);
+    const result = await handleJustice(env, email, body, accountFor(env, email), firmRoom(env), generateJustice);
+    return json(result.body, result.status);
+  }
+
   // The bench: Justice Holmes answers from the Holmes Durable Object, which
   // owns every quota. The browser only ever sends the question text.
   if (route === 'GET /api/ask-holmes') return relay(await holmesBench(env).fetch(internal('/internal/status', email)));
@@ -158,7 +169,10 @@ export default {
 
     // /health sits outside the Access-protected paths so the title screen can detect
     // the server before anyone logs in; /api/health stays for local tooling.
-    if (url.pathname === '/health' || url.pathname === '/api/health') return json({ ok: true, online: true, v: 1, jev: !!env.TYPESAFE_API_KEY, holmes: holmesEnabled(env) });
+    if (url.pathname === '/health' || url.pathname === '/api/health') return json({
+      ok: true, online: true, v: 1, jev: !!env.TYPESAFE_API_KEY, holmes: holmesEnabled(env),
+      justices: justicesEnabled(env), ...(justiceStub(env) ? { justicesStub: true } : {}),
+    });
     if (url.pathname === '/api/logout') return Response.redirect(new URL('/cdn-cgi/access/logout', url).toString(), 302);
 
     if (url.pathname === '/ws' || url.pathname.startsWith('/api/')) {

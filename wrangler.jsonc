@@ -13,6 +13,8 @@
 //     Always a secret (`npx wrangler secret put ANTHROPIC_API_KEY`), never a var here; without
 //     it the judge sleeps. HOLMES_STUB (free canned answers) belongs in .dev.vars only.
 //   - HOLMES_*: the seat limits below protect API spend; days roll over at midnight UTC.
+//   - JUSTICES_API_KEY: separate Anthropic Worker secret for private recess
+//     questions. Suggested questions work offline without any credential.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "lawscape",
@@ -42,7 +44,12 @@
     "HOLMES_DAILY_PER_PLAYER": "10",
     "HOLMES_DAILY_TOTAL": "100",
     "HOLMES_MAX_IN_FLIGHT": "2",
-    "HOLMES_MAX_QUESTION_CHARS": "500"
+    "HOLMES_MAX_QUESTION_CHARS": "500",
+    "JUSTICES_ENABLED": "1",
+    "JUSTICES_MODEL": "claude-haiku-5-5",
+    "JUSTICES_DAILY_PER_PLAYER": "10",
+    "JUSTICES_DAILY_TOTAL": "100",
+    "JUSTICES_MAX_IN_FLIGHT": "2"
   },
   "observability": { "enabled": true }
 }

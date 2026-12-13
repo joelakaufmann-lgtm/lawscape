@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.25.0
+game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.26.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Open **Shipping Depot → Collectibles** to try on gear and save goals to
@@ -24,8 +24,11 @@ different case. Copy the request or review it on GitHub before posting.
 
 Visit the **Supreme Court of Mars** during recess to meet the nine robot
 versions of the U.S. justices. Tap a robot or select **Talk to** in its
-**U.S. bench** profile. The dialogue is fictional. Check **Court docket**
-for the sitting hours and watch the justices return to their chairs.
+**U.S. bench** profile. Select **Ask a question → AI scenario → Send**, then
+**Change the facts**. The robot makes an argument and quotes a real opinion
+with a link to the page. The dialogue is fictional. All 54 prepared exchanges
+work offline. In the online firm, sign in and type over a suggestion to ask
+your own question. Check **Court docket** for the sitting hours.
 
 Collect 20 paintings at the **Shipping Depot** for 200 gold each. Hang up to
 three in your apartment at **The Tudor** and swap them for free. In the online
@@ -70,7 +73,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.25.0** includes lighting, zoom, an
+Version **0.26.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -92,6 +95,7 @@ twelve U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look fi
 | **Progress** | Saved in your browser | Saved on the server, per account | Depends on how you run it |
 | **Other players** | No | Yes: shared rooms, room chat, named desks, apartments you can visit | Yes, if you run the Worker |
 | **Justice Holmes in chambers** | Offline | Replies by BarMail, a few questions a day | Needs your Anthropic key |
+| **Ask the Justices at recess** | Six prepared exchanges per Justice | Prepared exchanges and private custom questions | [Enable custom questions](docs/ONLINE.md#ask-the-justices) |
 
 ### 1. Play solo, no account
 

@@ -157,7 +157,23 @@ the bailiff, where everyone sits.
 During **recess**, robot versions of the nine U.S. justices walk around the courtroom. Tap a robot
 to walk over, press **E** when you’re beside one, or choose **Meet the
 justices** and pick someone to talk to. The robot waits for you and answers
-in a speech bubble. These fictional conversations are text only during recess.
+in a speech bubble. Choose **Ask a question** for a private text conversation.
+
+Try **AI scenario → Send**, then **Change the facts → Send**. For example,
+Thomas considers whether an AI forecast supports an injunction and what
+changes once workers actually lose shifts. Watch for **Judge Thomas is thinking**.
+The robot makes a hypothetical argument, then quotes a real opinion. Select
+the case link to read the page. **Case question** starts with the source.
+**Hypothetical** offers another pair of fact patterns. Each robot has six
+prepared exchanges. All work in solo play and online without an API key.
+
+When the firm enables custom questions, sign in online and type over the
+suggested question. Press **Enter** or **Send**. New or edited questions go to
+Anthropic, so leave out personal and client information. Each question stands
+alone. Include the facts you want the robot to consider. The answers draw on
+selected writings and can contain mistakes. The robots are fictional, and
+their arguments are educational simulations. Close the panel to clear the
+conversation. Your regular chat is separate.
 
 The Mars court sits for an hour at 9 AM, 11 AM, 1 PM and 3 PM each sol.
 At **All rise**, conversations end and the justices return to their assigned

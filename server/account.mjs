@@ -71,6 +71,11 @@ export class Account extends DurableObject {
     return !!(await this.ctx.storage.get('doc'))?.character;
   }
 
+  async atCourt() {
+    const character = (await this.ctx.storage.get('doc'))?.character;
+    return character?.zone === 'courtroom' && character.runStatus !== 'ended';
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const email = request.headers.get('X-Lawscape-Email');

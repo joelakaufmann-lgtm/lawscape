@@ -275,6 +275,66 @@ only the introduced exhibit IDs and the public table state.
 - Capacity: `LIMITS.roomCapacity` (10) distinct players can be on the floor at once; the
   eleventh socket is closed with code 4003.
 
+## Ask the Justices
+
+All nine courtroom robots share **one Anthropic API key** for original questions.
+The 54 built-in exchanges, including 18 AI scenarios, run in the browser.
+They stay available in solo play, on GitHub Pages and with the Worker key unset.
+The separate Justice Holmes feature keeps its own key, allowance and BarMail.
+
+### Turn on custom questions
+
+1. Deploy the game and Worker containing this feature using the [deploy gate](#deploy-gate).
+2. In Cloudflare, go to **Workers & Pages → lawscape → Settings → Variables and Secrets
+   → Add**. Choose **Secret**, name it `JUSTICES_API_KEY`, paste the Anthropic
+   API key as the value and select **Deploy**. One secret covers the whole firm.
+   The [Workers secrets guide](https://developers.cloudflare.com/workers/configuration/secrets/)
+   also describes the CLI option, `npx wrangler secret put JUSTICES_API_KEY`.
+   That command prompts privately and deploys a new Worker version immediately.
+   It does not upload local source changes.
+3. Reload the firm. Confirm `/health` reports `justices: true`. This checks
+   configuration only. Sign in, approach a Justice at recess and select
+   **Ask a question**. Edit the suggested text to try a live request. Check its
+   source and the provider's usage dashboard. Players never enter a key.
+
+Keep the key out of Git, the browser, chat and `wrangler.jsonc`. To test locally,
+use the gitignored `.dev.vars` at the project root, following
+[.dev.vars.example](../.dev.vars.example). Set `JUSTICES_STUB=1` for a free
+test reply or set `JUSTICES_API_KEY` and leave `JUSTICES_STUB` unset for real
+questions. Restart `npm run online:dev`. The test reply requires local dev
+identity with an empty Access audience. Run `npm run online:smoke` against
+the local stubs to check two-player privacy. Leave Holmes in stub mode for that test.
+
+### Limits and source coverage
+
+- Set `JUSTICES_ENABLED` to `"0"` in [wrangler.jsonc](../wrangler.jsonc)
+  and redeploy to suspend generated answers. The defaults allow 10 custom
+  requests per player and 100 firm-wide per UTC day across all seats. One
+  request per player and two firm-wide can run at once. A dispatched request
+  counts even if the player cancels or the provider fails. The Worker makes
+  one call with a 20-second deadline and a 400-token output limit. Set a
+  provider spending limit appropriate for the firm.
+- The same-origin `POST /api/ask-justice` requires Access, an active character
+  and a connected player in the courtroom during recess. The Worker sends
+  the question (up to 500 characters) and the selected Justice's study materials
+  to Anthropic. Prior turns, identity and game state stay out of the prompt.
+  Answers return to that browser with `Cache-Control: no-store`. FirmRoom
+  records hashed player and request IDs, UTC day and slot expiry in
+  `justice_asks`. Each reservation discards entries older than the previous
+  UTC day. LawScape saves no transcript.
+- [Ask Supreme Court](https://github.com/joelakaufmann-lgtm/ask-supreme-court/tree/50a94d006caa8217a0ed4696da6654c2945d0efa)
+  supplies 54 authored writings in 33 decisions, through June 2025. The Worker
+  provides the selected Justice's scopes and excerpts to the model, which
+  chooses a passage ID and supplies the explanation. The game inserts the
+  actual quotation, opinion type and page link from verified records.
+  A verified quotation does not guarantee the model's interpretation.
+  Review sample responses before a broad rollout.
+- To recheck sources, run `node scripts/build-justice-sources.mjs ../ask-supreme-court --check`
+  with the pinned sibling checkout, Python 3 and Poppler's `pdftotext`. The
+  script checks authorship, PDF hashes, pages and all 63 passages. Run without
+  `--check` to rebuild [the Worker bank](../server/justice-bank.mjs) after review.
+  Regular builds use local data and require no checkout or credentials.
+
 ## Justice Holmes at the bench (Anthropic API)
 
 The courtroom's AI judge wakes only when the Worker holds an Anthropic API key. Solo play

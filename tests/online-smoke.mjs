@@ -76,6 +76,7 @@ await check('health is public', async () => {
   const body = await res.json();
   expect(body.ok === true && body.online === true && body.v === 1, JSON.stringify(body));
   expect(typeof body.holmes === 'boolean', `health.holmes should be a boolean: ${JSON.stringify(body)}`);
+  expect(typeof body.justices === 'boolean', 'health.justices reports availability');
   holmesUp = body.holmes;
 });
 
@@ -408,6 +409,55 @@ await check('chat reaches the same room only', async () => {
   expect(sawAway === false, 'chat stayed in its room');
   for (const s of [one, two, away]) s.close();
   await sleep(300);
+});
+
+await check('ask-justice requires identity, same origin, an active player and a live courtroom socket', async () => {
+  const origin = new URL(BASE).origin;
+  const who = email(61);
+  const path = '/api/ask-justice';
+  const payload = { justiceId: 'scj-106', question: 'Private question ' + RUN, requestId: 'justice-' + RUN };
+  const send = (player = who, body = payload, from = origin) => api(path, player, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: from }, body: JSON.stringify(body),
+  });
+  const health = await (await fetch(BASE + '/health')).json();
+  expect((await send('invalid')).status === 401, 'authentication');
+  expect((await send(who, payload, 'https://example.org')).status === 400, 'origin');
+  expect((await send(who, { ...payload, email: who })).status === 400, 'no extra fields');
+  const closed = await send();
+  expect(closed.status === (health.justices ? 409 : 503), 'closed or disabled');
+  if (!health.justices) {
+    expect((await closed.json()).code === 'disabled', 'suggestions only');
+    return;
+  }
+  // Only the isolated, free local stub exercises successful generation.
+  if (!health.justicesStub || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) return;
+  const actions = [{ type: 'create_character', name: 'Recess Visitor' },
+    ...['hallway','lobby','street','great_hall','courtroom'].map(zone => ({ type: 'set_zone', zone }))];
+  for (const [i, action] of actions.entries()) {
+    const res = await post('/api/account/act', who, { clientId, seq: i + 1, action });
+    expect((await res.json()).ok, 'courtroom route ' + i);
+  }
+  expect((await send()).status === 409, 'saved zone alone cannot spend');
+  const visitor = await connect(who), observer = await connect(email(62));
+  try {
+    await visitor.next(is('snapshot'));
+    await observer.next(is('snapshot'));
+    visitor.send({ t: 'join', zone: 'courtroom', x: 12, y: 19 });
+    observer.send({ t: 'join', zone: 'courtroom', x: 12, y: 18 });
+    await sleep(200);
+    visitor.send({ t: 'chat', text: 'Ready for recess' });
+    await observer.next(msg => msg.t === 'chat' && msg.text === 'Ready for recess');
+    const res = await send(), body = await res.json();
+    expect(body.ok && body.stub && body.requestId === payload.requestId && body.justiceId === payload.justiceId, 'source reply ' + res.status);
+    expect(res.headers.get('Cache-Control') === 'no-store' && body.source?.short === 'Starbucks', 'private response');
+    const replay = await send();
+    expect(replay.status === 409 && (await replay.json()).code === 'duplicate', 'do not dispatch twice');
+    const saved = await (await api('/api/account/state', who)).text();
+    await sleep(150);
+    for (const line of [saved, JSON.stringify(visitor.inbox), JSON.stringify(observer.inbox)]) {
+      expect(!line.includes(payload.question) && !line.includes(body.text), 'no question or answer in the save or room');
+    }
+  } finally { visitor.close(); observer.close(); }
 });
 
 await check('jail visitors can walk outside the locked cell but cannot enter it',async()=>{

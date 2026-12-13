@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 13, 2026 · Release 0.25.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 13, 2026 · Release 0.26.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -24,6 +24,18 @@ At the Great Hall Information Desk, **Request an oral argument** lets players
 choose a case or suggest another one. Use public requests to prioritize the
 next simulation. Verify captions and counsel changes in both modes and test
 late gallery arrivals in multiplayer before marking each case playable.
+
+## Ask the Justices · 0.26.0
+
+During recess, ask any of the nine robots a question in private chat. The
+[player guide](docs/PLAYING.md) walks through an exchange with Thomas.
+The player sees “Judge Thomas is thinking” before the reply. For a
+hypothetical the robot starts with “I would argue that…” and makes its
+case. A verified quotation from the Justice’s writing follows, with a link
+to the page. Choose **AI scenario**, then **Change the facts** to test
+the argument. All 54 prepared exchanges work offline. The online firm
+can [enable original questions](docs/ONLINE.md#ask-the-justices) with a
+single Worker secret.
 
 ## Robot justices · 0.23.0
 

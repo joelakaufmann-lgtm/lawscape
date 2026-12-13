@@ -1,5 +1,11 @@
 # LawScape changelog
 
+## 0.26.0 — December 13, 2026 · Ask the Justices
+
+- Ask any of the nine courtroom robots a question during recess. Each has two case questions, two hypotheticals and two AI scenarios. Try **Change the facts** to see how the argument changes.
+- Read an attributed quotation and follow the link to the page of the opinion. The robot’s reasoning is a fictional educational exercise.
+- In the signed-in firm, ask original questions privately. The Worker draws on selected writings from [Ask Supreme Court](https://github.com/joelakaufmann-lgtm/ask-supreme-court/tree/50a94d006caa8217a0ed4696da6654c2945d0efa). All 54 prepared exchanges stay local in both modes.
+
 ## 0.25.0 — December 13, 2026 · Chat on Mars
 
 - Press Enter or tap the chat bar to speak in solo play, in class or with the other attorneys in your online room.
