@@ -71,6 +71,10 @@ export function drawRobotButler(ctx,x,y,t,tray='drink') {
   } else if (tray==='menu') {
     polygon(ctx,[[18,-48],[27,-51],[32,-49],[23,-46]],'#90413a');
     line(ctx,[[21,-48.5],[26,-50]],'#dfbf85',.7);
+  } else if (tray==='coffee') {
+    oval(ctx,30,-51,3,2.5,'#ffecd4');oval(ctx,30,-51,1.8,1.5,'#644c3d');
+    rounded(ctx,20,-55,9,8,2,'#fff3de');oval(ctx,24.5,-54,4,1.2,'#683820');
+    line(ctx,[[24,-57],[25+Math.sin(t*3),-61],[24,-65]],'#fff4e3a1',1);
   } else if (tray==='drink') {
     rounded(ctx,24,-60,6,12,1,'#abc8c67a');
     rounded(ctx,25,-55,4,6,1,'#ae7134');
@@ -309,6 +313,20 @@ export function drawPet(ctx,x,y,t,pet,facing=1,walking=false) {
     oval(ctx,7,-12.5,.7,.9,'#2a5a3a'); oval(ctx,10,-12.5,.7,.9,'#2a5a3a');
     oval(ctx,11.8,-10.8,.7,.5,'#d58a8a');
     for (const s of [-1,1]) line(ctx,[[12,-10.5],[15,-11.5+s]],'#e8dcc3',.5);
+  }
+  if (pet?.attire === 'suit' || pet?.attire === 'wig') {
+    ctx.translate(pet.kind === 'dog' ? 1 : 0, pet.kind === 'dog' ? -2 : 0);
+    rounded(ctx,-7,-12,13,9,3,'#182944');
+    polygon(ctx,[[2,-11],[8,-10],[6,-3]],'#fff4db');
+    polygon(ctx,[[-3,-11],[1,-8],[-1,-7],[5,-4],[1,-11]],'#455576');
+    polygon(ctx,[[5,-10],[7,-10],[8,-5],[7,-4]],'#c63339');
+    oval(ctx,1,-5,.7,.7,'#ffd27a');
+    if (pet.attire === 'wig') {
+      oval(ctx,8,-16,5.8,2.8,'#d8d3c2');
+      for (const [u,v] of [[4,-16],[7,-17],[10,-17],[12,-16],[4,-14],[4,-12]]) {
+        oval(ctx,u,v,1.9,1.6,'#d2ccb9'); oval(ctx,u,v-.4,1.6,1.15,'#fff9e8');
+      }
+    }
   }
   ctx.restore();
 }

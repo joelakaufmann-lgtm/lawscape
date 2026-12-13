@@ -1,4 +1,7 @@
 import { state, hasUpgrade } from '../state.js';
+import { openCollectibles, petButtons } from './collectibles.js';
+import { collectible } from '../data/collectibles.js';
+import { outfitWith } from '../apprenticeship.js';
 import { COSMETICS } from '../data/apprenticeship.js';
 import { appearanceLook } from '../data/appearance.js';
 import { Actor } from '../entities/actor.js';
@@ -116,12 +119,21 @@ export function domeActivities(api){
   function outfits(shop=false){
     const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
     const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-    const pieces=COSMETICS.filter(item=>shop?(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:!item.unlock&&owned.includes(item.id));
+    const pieces=COSMETICS.filter(item=>shop?!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
+    if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
+    if(!shop && state.pet && hasUpgrade('pet-suit')) {
+      const controls=card(box,'Pet attorney outfit · '+state.pet.name);
+      petButtons(ui,add(controls,'div',null,'collect-actions'),async action=>{
+        await act(action);refresh();outfits();
+      });
+    }
     const rack=add(box,'div',null,'dome-grid');
     function portrait(row,base,equipped){
       const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
       const ctx=canvas.getContext('2d');ctx.translate(66,177);ctx.scale(1.9,1.9);
-      new Actor(0,0,appearanceLook(base,equipped)).draw(ctx,0,0,0,true);
+      const actor=new Actor(0,0,appearanceLook(base,equipped));
+      if(actor.look.sunsetBoard){actor.riding=true;ctx.scale(.9,.9);}
+      actor.draw(ctx,0,0,0,true);
     }
     if(!shop){
       if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
@@ -134,8 +146,8 @@ export function domeActivities(api){
     for(const item of pieces){
       const bought=owned.includes(item.id),on=worn.includes(item.id);
       const row=card(rack,item.label);
-      const preview=worn.filter(id=>!item.slot||COSMETICS.find(x=>x.id===id)?.slot!==item.slot);
-      portrait(row,state,[...preview,item.id]);
+      portrait(row,state,outfitWith(worn,item));
+      if (item.slot === 'board') add(row,'p','Select this deck to ride it outdoors.');
       if(shop)add(row,'p',item.note);
       const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
         await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
@@ -177,6 +189,10 @@ export function domeActivities(api){
     add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
     if(owned){
       add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
+      if (hasUpgrade('mansion')) {
+        button(box,'Enter Redacre Luxury Mansion',api.mansion,'primary');
+        add(box,'p','Walk into the pool to swim or open the private library. Online guests can ring your Tudor bell while you host at Redacre.');
+      } else add(box,'p','Order a mansion from Shipping Depot → Collectibles for 25,000 gold.');
       add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
     }else{
       const short=REDACRE_PRICE-state.gold;
@@ -196,7 +212,7 @@ export function domeActivities(api){
     for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
       card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
   }
-  const actions={...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
+  const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
     production_schedule:()=>productionSchedule(ui),reports,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
   return {cleanup,remember,actions,guide,founder:lq.founder};
 }

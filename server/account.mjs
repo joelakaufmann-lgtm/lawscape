@@ -14,7 +14,7 @@ function progressOf(doc) {
   const presence = presenceOf(doc);
   const row = boardRowOf(doc);
   // `run` omits the raw millisecond count on purpose: it changes every tick.
-  return { table:presence.table,riding:presence.riding,zone:presence.zone,visited:presence.visited,name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed, home: presence.home,
+  return { look:presence.look,table:presence.table,riding:presence.riding,zone:presence.zone,visited:presence.visited,name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed, home: presence.home,
     run: row ? { runId: row.runId, name: row.name, minutes: row.minutes, casesDone: row.casesDone, ended: row.ended, paperstack: row.paperstack, paperstackLines: row.paperstackLines, depo: row.depo } : null };
 }
 

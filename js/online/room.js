@@ -13,7 +13,7 @@ export function newRoom() {
 function record(p) {
   const seat = p.desk ? deskSeats()[p.desk] : null;
   return {
-    riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
+    ...(p.mansion ? {mansion:true} : {}),riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
     path: Array.isArray(p.path) ? p.path.map((s) => ({ x: s[0], y: s[1] })) : [], facing: p.facing === -1 ? -1 : 1,
     activity: p.activity || null, desk: p.desk || null, label: clampLabel(p.label || ''), look: p.look || null,
     ...(seat ? { x: seat.x, y: seat.y } : {}),
@@ -104,6 +104,7 @@ export function applyRoomMessage(room, msg) {
     }
     case 'zone': {
       if (mine || !player) return [];
+      player.mansion=!!msg.mansion;
       player.zone = msg.zone; player.inst = Number.isInteger(msg.inst) ? msg.inst : 0; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
       player.desk = null;
       if (player.activity==='sitting') player.activity=null;

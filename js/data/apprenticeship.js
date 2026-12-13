@@ -1,3 +1,5 @@
+import { COLLECTIBLES } from './collectibles.js';
+
 // Original, fictional training records. These are not statements of real law.
 // Transparent authored rubrics are intentional for this offline study build.
 export const CURRICULUM_VERSION = 'firm-1.0';
@@ -183,11 +185,10 @@ export const CAPSTONE = {
 
 // Wardrobe catalog. `look` is layered onto appearanceLook() while equipped;
 // `slot` makes items mutually exclusive; `requires` names an upgrade that must
-// be owned before purchase; `unlock` grants the item for free once the player
-// has that many correct answers in that practice pack. Never a grading effect.
+// be owned before purchase. Only zero-price unlocks are awarded automatically.
 export const COSMETICS = [
-  { id: 'tie-brass', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
-  { id: 'case-oxblood', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
+  { id: 'tie-brass', slot:'tie', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
+  { id: 'case-oxblood', slot:'case', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
   { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },
   { id: 'earrings-gold', label: 'Gold earrings', price: 50, note: 'Catch the light during cross-examination.', look: { earrings: '#e6c45c' } },
   { id:'hat-cap', slot:'head', label:'Mars cap', price:40, note:'Rust canvas with an embroidered orbit.', look:{hat:'cap'} },
@@ -200,6 +201,7 @@ export const COSMETICS = [
   { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Polished Martian gold with a brushed sunburst dial.', look: { watch: '#c9a53a' } },
   { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
   { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
+  ...COLLECTIBLES.filter(item => item.look),
   { id: 'wig-powdered', slot:'head', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
 ];
 

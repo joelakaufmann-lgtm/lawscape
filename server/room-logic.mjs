@@ -79,13 +79,14 @@ function progressOf(conn) { return { streak: conn.streak, documentsReviewed: con
 
 function labelFor(conn) {
   const status = conn.status || { kind: 'idle' };
+  if (conn.mansion && status.kind==='idle') return 'At Redacre Mansion';
   return composeStatusLabel(status.kind, { pack: status.pack, taskId: status.taskId, zone: conn.zone }, progressOf(conn));
 }
 
 export function playerView(conn, now = Date.now()) {
   const arrived = conn.path.length === 0 || (() => { const e = expectedPosition(conn, now); return e.x === conn.x && e.y === conn.y; })();
   return {
-    riding:!!conn.riding,pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y, ...(conn.flair?.length?{flair:conn.flair}:{}),
+    ...(conn.mansion ? {mansion:true} : {}), riding:!!conn.riding,pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y, ...(conn.flair?.length?{flair:conn.flair}:{}),
     path: arrived ? [] : conn.path.map(([x, y]) => [x, y]),
     inst: conn.inst || 0, facing: conn.facing, activity: conn.activity, desk: conn.desk, label: conn.label, look: conn.look,
   };
@@ -153,6 +154,7 @@ export function onConnect(room, info, now) {
   const conn = createConnection(info, now);
   conn.table=info.table;conn.riding=!!info.riding;
   conn.resumeZone=info.zone;
+  conn.ownsActiveMansion=!!info.home?.atMansion;
   if(info.visited)conn.visited=[...info.visited];
   if(info.owner){conn.owner=info.owner;conn.flair=info.flair||[];}
   room.conns.set(conn.cid, conn);
@@ -272,6 +274,7 @@ function notJoined(fx, cid) { error(fx, cid, 'not_joined', 'send join first'); r
 function place(conn, zone, x, y, now, inst = 0) {
   if(conn.chair){delete conn.chair;conn.activity=null;}
   if(zone!=='conference_room')conn.table=null;
+  conn.mansion = zone==='apartment' && (conn.guestOf===inst ? conn.hostMansion : conn.ownsActiveMansion);
   conn.zone = zone; conn.inst = inst; conn.x = x; conn.y = y;
   conn.path = []; conn.pathFrom = null; conn.pathAt = now;
 }
@@ -336,7 +339,7 @@ function changeZone(room, fx, conn, msg, now) {
   sendTables(room,fx,conn);
   if (wasHome && !isHome(conn)) showGuestsOut(room, fx, conn, now);
   if (!(conn.zone === 'apartment' && conn.inst === conn.guestOf)) conn.guestOf = 0;
-  broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y });
+  broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y, ...(conn.mansion ? {mansion:true} : {}) });
   refreshLabel(room, fx, conn);
   return fx;
 }
@@ -493,7 +496,7 @@ function admit(room, fx, conn, msg) {
   if (!isHome(conn)) { error(fx, conn.cid, 'not_home', 'answer the door from your apartment'); return fx; }
   const guest = [...room.conns.values()].find((other) => other.pid === msg.pid && other.joined);
   if (!guest || guest.zone !== 'hallway' || guest.inst !== floorOfUnit(conn.unit)) return fx;
-  if (msg.ok) guest.guestOf = conn.unit;
+  if (msg.ok) { guest.guestOf = conn.unit; guest.hostMansion = !!conn.mansion; }
   unicast(fx, guest.cid, { t: 'admitted', unit: conn.unit, ok: !!msg.ok, host: conn.name, home: msg.ok ? room.units[conn.unit]?.home || { upgrades: [], pet: null } : null });
   return fx;
 }
@@ -507,13 +510,16 @@ function setStatus(room, fx, conn, msg) {
 }
 
 function setLook(room, fx, conn, msg) {
+  // The account supplies both the initial outfit and subsequent wardrobe changes.
+  // Ignore stale client echoes on a character-backed connection.
+  if (conn.visited && conn.look) return fx;
   conn.look = { ...msg.appearance, equipped: msg.equipped };
   if (conn.joined) broadcast(room, fx, { t: 'look', pid: conn.pid, look: conn.look });
   return fx;
 }
 
 // Trusted numbers from the account service (never from the client).
-export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,run,table,late } = {}) {
+export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,run,table,late,look } = {}) {
   const fx = effects();
   for (const [unit, tenant] of Object.entries(room.units)) {
     if (tenant.pid !== pid) continue;
@@ -531,6 +537,11 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
   }
   for (const conn of room.conns.values()) {
     if (conn.pid !== pid) continue;
+    if (home) conn.ownsActiveMansion = !!home.atMansion;
+    if (look && JSON.stringify(look) !== JSON.stringify(conn.look)) {
+      conn.look = look;
+      if (conn.joined) broadcast(room, fx, {t:'look',pid,look});
+    }
     if(visited)conn.visited=visited;
     if(run){
       conn.ended=run.ended;

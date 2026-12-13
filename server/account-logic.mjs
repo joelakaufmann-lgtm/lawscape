@@ -8,6 +8,7 @@
 import { nightAt } from '../js/day.js';
 import { freshState, normalizeSave } from '../js/state.js';
 import { applyAction, isAction } from '../js/actions.js';
+import { hasBoard } from '../js/data/collectibles.js';
 import { normalizeAppearance } from '../js/data/appearance.js';
 import { HOME_FURNITURE } from '../js/data/upgrades.js';
 import { painting, paintingSlots } from '../js/data/paintings.js';
@@ -70,7 +71,7 @@ export function presenceOf(doc) {
   return {
     name: character.name,
     table:character.zone==='conference_room'&&s&&!s.done?{id:s.id,mode:s.mode,startedAt:s.startedAt,paused:s.paused,introduced:s.introduced}:null,
-    riding:!!(character.board&&character.riding&&!character.fishing.cast),zone:character.zone,visited:character.visited,
+    riding:!!(hasBoard(character)&&character.riding&&!character.fishing.cast),zone:character.zone,visited:character.visited,
     look: { ...normalizeAppearance(character), equipped: [...(character.apprenticeship?.equipped ?? [])] },
     streak: character.streak ?? 0,
     documentsReviewed: character.documentsReviewed ?? 0,
@@ -82,7 +83,12 @@ export function presenceOf(doc) {
 export function homeOf(character) {
   const owned = Array.isArray(character?.upgrades) ? character.upgrades : [];
   const pet = character?.pet ? { kind: character.pet.kind, name: character.pet.name } : null;
-  return { upgrades: HOME_FURNITURE.map((item) => item.id).filter((id) => owned.includes(id)), pet,
+  if (pet && owned.includes('pet-suit') && ['suit','wig'].includes(character.petAttire)) pet.attire = character.petAttire;
+  return {
+    ...(owned.includes('aquarium') ? {fish:Object.keys(character.fishing?.best || {})} : {}),
+    ...(owned.includes('degree') ? {diploma:character.name} : {}),
+    ...(owned.includes('mansion') && character.atMansion ? {atMansion:true} : {}),
+    upgrades: HOME_FURNITURE.map((item) => item.id).filter((id) => owned.includes(id)), pet,
     paintingSlots: paintingSlots(character?.paintingSlots, owned) };
 }
 

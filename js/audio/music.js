@@ -276,6 +276,11 @@ export function sfx(name) {
   const tone = (wave, note, at, length, level, opts) => voice(wave, midi(note), t + at, length, level, out, opts);
   switch (name) {
     case 'storm': tone('triangle',65,0,.38,.4);tone('triangle',72,.42,.5,.4);break;
+    case 'heel':
+      noise(t,.025,.09,out,2600);
+      tone('triangle',71,0,.036,.11,{attack:.001,release:.035});
+      tone('triangle',56,.035,.04,.07,{attack:.001,release:.04});
+      break;
     case 'step': noise(t, 0.05, 0.05, out, 1800); break;
     case 'click': tone('square', 84, 0, 0.03, 0.05, { attack: 0.002, release: 0.03 }); break;
     case 'door':

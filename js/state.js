@@ -8,7 +8,8 @@
 import { CAMPUS } from './data/campus.js';
 import { paintingSlots } from './data/paintings.js';
 import { practicePack } from './data/practice-packs.js';
-import { freshApprenticeship } from './apprenticeship.js';
+import { tidyWishlist, hasBoard } from './data/collectibles.js';
+import { freshApprenticeship, grantUnlocks } from './apprenticeship.js';
 import { newDay, restoreDay } from './day.js';
 import { normalizeAppearance, CLOTHING } from './data/appearance.js';
 import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
@@ -46,6 +47,7 @@ export function freshState() {
     runStatus: 'active',
     visited: [], firmEpoch:0,restedDawn:0,checkedDawn:0,board:false, riding:false,
     clock: newDay(), incidents: [], redacreDay: null,
+    wishlist: [], petAttire: 'off', atMansion: false,
     outfits: [], legacySuit: null,
     fishing: { rod:false, best:{}, cast:null, serial:0 },
     mineral: { role:null, interviews:{}, statements:{} },
@@ -160,13 +162,20 @@ let homeView = null;
 export function setHomeView(home) {
   homeView = home && typeof home === 'object' ? {
     upgrades: Array.isArray(home.upgrades) ? home.upgrades : [],
-    pet: home.pet || null, paintingSlots: paintingSlots(home.paintingSlots),
+    pet: home.pet || null, atMansion: home.atMansion === true,
+    fish: home.fish || [], diploma: home.diploma || '', paintingSlots: paintingSlots(home.paintingSlots),
   } : null;
 }
 export function homePaintings() { return (homeView || state).paintingSlots; }
 export function visitingHome() { return !!homeView; }
 export function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
-export function homePet() { return homeView ? homeView.pet : state.pet; }
+export function homePet() {
+  if (homeView) return homeView.pet;
+  return state.pet && state.petAttire !== 'off' ? {...state.pet, attire:state.petAttire} : state.pet;
+}
+export function homeFish() { return homeView ? homeView.fish : Object.keys(state.fishing.best); }
+export function homeDiploma() { return homeView ? homeView.diploma : state.name; }
+export function inMansion() { return (homeView || state).atMansion; }
 export function maxEthics() { return playerMaxEthics(state); }
 export function healEthics(n) { healPlayer(state, n); }
 export function damageEthics(n) { return damagePlayer(state, n); }
@@ -192,7 +201,6 @@ export function normalizeSave(data) {
   next.schemaVersion = SCHEMA_VERSION;
   next.redacreDay=Number.isSafeInteger(data.redacreDay)&&data.redacreDay>=1 ? data.redacreDay : null;
   next.board=data.board===true;
-  next.riding=next.board && data.riding===true;
   const visits=Array.isArray(data.visited)?data.visited.slice(0,100):[
     data.zone||'office',data.fishing?.rod&&'depot',Object.keys(data.fishing?.best||{}).length&&'street',
     data.outfits?.length&&'tailor',data.deposition&&'conference_room',
@@ -217,7 +225,7 @@ export function normalizeSave(data) {
   delete next.sidebar; // the lounge's private notes are gone
   next.apprenticeship = Object.assign(freshApprenticeship(), data.apprenticeship || {});
   for (const key of ['attempts', 'requests', 'cosmetics', 'equipped']) {
-    if (!Array.isArray(next.apprenticeship[key])) next.apprenticeship[key] = [];
+    next.apprenticeship[key] = Array.isArray(next.apprenticeship[key]) ? [...next.apprenticeship[key]] : [];
   }
   for (const key of ['drafts', 'reviews', 'reviewDrafts']) {
     if (!next.apprenticeship[key] || typeof next.apprenticeship[key] !== 'object' || Array.isArray(next.apprenticeship[key])) next.apprenticeship[key] = {};
@@ -230,6 +238,8 @@ export function normalizeSave(data) {
     if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
   }
   if (!next.packCorrect || typeof next.packCorrect !== 'object' || Array.isArray(next.packCorrect)) next.packCorrect = {};
+  next.packCorrect = Object.fromEntries(Object.entries(next.packCorrect).filter(([,n]) => Number.isSafeInteger(n) && n >= 0));
+  if (!Number.isSafeInteger(next.correctDone) || next.correctDone < 0) next.correctDone = 0;
   const round = next.arcadeRound;
   next.arcadeRound = round && typeof round === 'object' && ARCADE_GAMES.includes(round.game) && Number.isInteger(round.seed)
     ? { game: round.game, seed: round.seed, at: Number.isFinite(round.at) ? round.at : 0 } : null;
@@ -268,6 +278,12 @@ export function normalizeSave(data) {
   next.pet = next.pet && typeof next.pet === 'object' && petKind(next.pet.kind)
     ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
     : null;
+  next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
+  next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
+  next.riding = hasBoard(next) && data.riding === true;
+  // Credit practice done before the Depot opened. Never spend gold on migration.
+  grantUnlocks(next);
+  tidyWishlist(next);
   next.practicePack = practicePack(next.practicePack === 'canada-test' ? 'canada' : next.practicePack).id;
   next.mpreIntro = data.mpreIntro === true && next.practicePack === 'mixed';
   if (typeof next.hintScenarioId !== 'string') next.hintScenarioId = null;

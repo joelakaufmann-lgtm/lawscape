@@ -1,5 +1,8 @@
 // Online HUD indicator and the "Who's in" roster panel.
 
+import { Actor } from '../entities/actor.js';
+import { appearanceLook } from '../data/appearance.js';
+import { COSMETICS } from '../data/apprenticeship.js';
 import { ZONES } from '../world/zones.js';
 import { escapeHtml } from './apprenticeship.js';
 import { roomSummary } from '../online/room.js';
@@ -34,23 +37,64 @@ export function hideOnlineStatus() {
   if (el) el.classList.add('hidden');
 }
 
-function zoneName(id) {
+function zoneName(id, mansion) {
+  if (id==='apartment') return mansion ? 'Redacre Mansion' : 'The Tudor';
   const zone = ZONES[id];
   return zone ? zone.name.replace(/^Hardsell & Firestone — /, '') : 'Away';
 }
 
-// me = { name, zone, desk, label }
+function openOutfits(list) {
+  return new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.pid));
+}
+
+// Both roster views share the same attorney portrait. Draw on demand, as most
+// players leave the roster collapsed while they work.
+function attachOutfit(details, person, expanded) {
+  details.dataset.pid = person.pid || 'self';
+  details.open = expanded.has(details.dataset.pid);
+  if (!person.look) return;
+  function show() {
+    if (!details.open || details.querySelector('.firm-outfit')) return;
+    const equipped = person.look.equipped || [];
+    const labels = equipped.map(id => COSMETICS.find(item => item.id === id)?.label).filter(Boolean);
+    const preview = document.createElement('div');
+    preview.className = 'firm-outfit';
+    const canvas = document.createElement('canvas');
+    canvas.width = 220;
+    canvas.height = 312;
+    canvas.setAttribute('aria-hidden','true');
+    const actor = new Actor(0, 0, appearanceLook({...person.look, name:person.name}, equipped));
+    actor.riding = !!actor.look.sunsetBoard;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(110,299);
+    ctx.scale(2.96,2.96);
+    actor.draw(ctx,0,0,0,true);
+    preview.append(canvas,labels.join(' · ') || 'Tailored suit');
+    details.append(preview);
+  }
+  details.ontoggle = show;
+  show();
+}
+
 export function renderRoster(body, room, me) {
   const { count } = roomSummary(room);
+  const expanded = openOutfits(body);
   const rows = [
-    { name: me.name, flair:room.me?.flair, zone: me.zone, desk: me.desk, label: me.label || room.meLabel, you: true },
+    { ...me, flair:room.me?.flair, label: me.label || room.meLabel, you: true },
     ...Object.values(room.players).sort((a, b) => a.name.localeCompare(b.name)),
   ];
-  body.innerHTML = `<div class="help-lede"><h3>${count} of 10 in the firm</h3><p>Everyone signed in right now, where they are, and what they are working on. Status tags come from the game, not from typed text.</p></div>`
+  body.innerHTML = `<div class="help-lede"><h3>${count} of 10 in the firm</h3><p>See who’s online and where they are working. Open an outfit to see the attorney’s current look.</p></div>`
     + `<table class="score-table roster-table"><caption>Attorneys online</caption><thead><tr><th scope="col">Attorney</th><th scope="col">Where</th><th scope="col">Desk</th><th scope="col">Status</th></tr></thead><tbody>`
-    + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
+    + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone,p.mansion))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
     + '</tbody></table>'
     + '<p class="board-note">Your apartment comes with a desk. Hover over a desk on the Associates’ Floor to see who owns it. Private suite residents can open BarMail at the reading table. The chat bar reaches whoever is in the same room as you.</p>';
+  body.querySelectorAll('tbody th').forEach((cell,index) => {
+    if (!rows[index].look) return;
+    const details = document.createElement('details');
+    details.innerHTML = '<summary>Outfit</summary>';
+    attachOutfit(details, rows[index], expanded);
+    cell.append(details);
+  });
 }
 
 function badges(person){
@@ -68,18 +112,19 @@ export function dockRoster(room,me,connected){
     expand(!matchMedia('(max-width:800px)').matches);
   }
   const people=connected?[{...me,you:true,flair:room.me?.flair,label:room.meLabel},...Object.values(room.players).sort((a,b)=>a.name.localeCompare(b.name))]:[];
-  const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair]);
+  const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair,p.mansion,p.look]);
   const key=JSON.stringify(rows);
   if(previous===key)return;
   previous=key;
   toggle.textContent=connected?'Who’s in · '+people.length:'Reconnecting…';
-  const expanded=new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.pid));
+  const expanded=openOutfits(list);
   list.replaceChildren();
   for(const p of people){
     const item=document.createElement('details');
-    item.dataset.pid=p.pid||'self';item.open=expanded.has(item.dataset.pid);
-    item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone))+'</small></summary>'+
+    item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone,p.mansion))+'</small></summary>'+
       escapeHtml((p.desk?'Desk '+p.desk+' · ':'')+(p.label||'Exploring'));
+    attachOutfit(item, p, expanded);
     list.append(item);
   }
+  return true;
 }

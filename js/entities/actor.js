@@ -1,6 +1,7 @@
 // Actors: the player and NPCs. Position is fractional grid coords; movement
 // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
+import { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } from './regalia.js';
 import { PAL, shade } from '../engine/palette.js';
 import { drawMarsJustice, drawRobotJustice } from './justices.js';
 import { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
@@ -69,11 +70,15 @@ export class Actor {
     if(this.riding){
       ctx.save();ctx.translate(sx,sy-3);ctx.rotate(.22*this.facing);
       ctx.fillStyle='#0a223779';ctx.beginPath();ctx.ellipse(0,5,29,6,0,0,Math.PI*2);ctx.fill();
-      ctx.shadowColor='#41faff';ctx.shadowBlur=10;
-      for(const [h,color] of [[0,'#76ffff'],[-3,'#1e3450'],[-6,'#d8ad60']]){
-        ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,h,29,6,0,0,Math.PI*2);ctx.fill();
+      if (this.look.sunsetBoard) sunsetDeck(ctx, this.facing || 1);
+      else {
+        ctx.shadowColor='#41faff';ctx.shadowBlur=10;
+        for(const [h,color] of [[0,'#76ffff'],[-3,'#1e3450'],[-6,'#d8ad60']]){
+          ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,h,29,6,0,0,Math.PI*2);ctx.fill();
+        }
+        ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);
       }
-      ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);ctx.restore();sy-=9;
+      ctx.restore();sy-=9;
     }
     const look = this.look;
     // The two office portraits use a fixed pose in the same style as the avatar creator.
@@ -98,7 +103,7 @@ export class Actor {
     }
     if (look.robotJustice) { drawRobotJustice(ctx, sx, sy, look.robotJustice, this.activity === 'sitting'); return; }
     if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
-    if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
+    if (look.robotButler) { drawRobotButler(ctx,sx,sy,t,look.coffee?'coffee':'drink'); return; }
     if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
     if(look.officer){
       drawRobotTech(ctx,sx,sy,t);
@@ -131,6 +136,7 @@ export class Actor {
       const sun=look.hat==='sun',cap=look.hat==='cap';
       const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
       const x=back?0:headX;
+      if (look.hat === 'cowboy') return cowboyHat(ctx,x);
       round(x-6.7,-85,13.4,9,cap?4:2,felt);
       if(!cap)round(x-6.8,-80,13.6,2.3,.5,sun?'#864829':'#bd804b');
       ellipse(x+(cap&&!back?3:0),-77,sun?13:cap?8:10,1.7,felt);
@@ -245,7 +251,8 @@ export class Actor {
       for (const side of [-1,1]) {
         const hipX = side * 3.8;
         poly([[hipX-3.1,-36],[hipX+3.1,-36],[hipX+2.6,-lift-2],[hipX-2.6,-lift-2]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
-        round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
+        if(look.boots) boot(ctx,hipX,-lift);
+        else round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
       }
     }
     for (const side of (gown || back) ? [] : [-1,1]) {
@@ -257,6 +264,7 @@ export class Actor {
       const footX = side * (seated ? 8.2 : 4.4) + step * 2;
       poly([[hipX-3.1,-36],[hipX+3.1,-36],[kneeX+2.6,kneeY],[footX+2,footY-2],[footX-2.5,footY-2],[kneeX-2.8,kneeY]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
       if (!skirt) line([[hipX,-32],[kneeX,kneeY],[footX,footY-5]],tux ? '#2a2a33' : shade(suit,side < 0 ? -.10 : .015),tux ? .9 : .6);
+      if(look.boots){boot(ctx,footX,footY);continue;}
       round(footX-2.8,footY-3,7.8,4,1.5,'#272b30');
       line([[footX-1.6,footY-2],[footX+3,footY-2]],'#515451',.6);
     }
@@ -316,8 +324,11 @@ export class Actor {
         poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],'#30303a');
         line([[-6.2,-56],[-2.6,-46]],'#ffffff22',.6); line([[6.2,-56],[2.6,-46]],'#ffffff22',.6);
       } else {
-        poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
-        poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));
+        if(look.bolo) bolo(ctx);
+        else {
+          poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
+          poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));
+        }
         poly([[-4,-62],[-7,-57],[-4.5,-53],[-5.5,-51],[-1.5,-43],[-2,-53]],shade(suit,.15));
         poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],shade(suit,.19));
       }
@@ -550,7 +561,8 @@ export class Actor {
       }
     }
     headwear();
-    if (look.sunglasses) {
+    if (look.sunglasses === 'vegas') vegasShades(ctx,headX,t);
+    else if (look.sunglasses) {
       const lens=look.sunglasses==='amber'?'#a96423':look.sunglasses==='mirror'?'#6cb3d1':'#1a1c20';
       if(look.sunglasses==='mirror')round(headX-4.6,-73.5,9.2,2.5,1,lens);
       for (const x of [-2.1,2.1]) { round(headX+x-1.9,-73.3,3.8,2.7,.9,lens); line([[headX+x-1.2,-72.7],[headX+x-.2,-72.7]],'#ffffff55',.5); }
@@ -569,9 +581,12 @@ export class Actor {
     if (isPlayer && !seated && this.activity!=='fishing') {
       const handY = -35 + (walking ? -stride*2.8 : 0);
       line([[shoulder+.1,handY+5],[shoulder+.1,handY+3],[shoulder+4.3,handY+3],[shoulder+4.3,handY+5]],'#594c38',1);
-      round(shoulder-2,handY+5,11,8.5,1.2,look.briefcase || '#694c35');
-      line([[shoulder-1,handY+7],[shoulder+8,handY+7]],'#aa8453',.7);
-      round(shoulder+2.8,handY+7,1.6,1.5,.3,'#d1b572');
+      if(look.monogram) luxuryCase(ctx,shoulder-3,handY,look.initials,this.facing<0);
+      else {
+        round(shoulder-2,handY+5,11,8.5,1.2,look.briefcase || '#694c35');
+        line([[shoulder-1,handY+7],[shoulder+8,handY+7]],'#aa8453',.7);
+        round(shoulder+2.8,handY+7,1.6,1.5,.3,'#d1b572');
+      }
     } else if (isPlayer && this.activity === 'reviewing') {
       poly([[-11,-35],[8,-35],[12,-27],[-8,-27]],PAL.parchment);
       for (let i=0;i<3;i++) line([[-7+i,-33+i*1.5],[7+i,-33+i*1.5]],'#8b8a7f',.55);

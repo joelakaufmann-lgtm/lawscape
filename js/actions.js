@@ -9,7 +9,7 @@ import { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equ
 import { saveCanadaDraft, commitCanadaEmail } from './canada.js';
 import { orderBarDrink } from './lounge.js';
 import {
-  answerScenario, buyHint, buyTip, buyUpgrade, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop,
+  setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop,
   rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
   arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet,
   depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit,
@@ -26,7 +26,9 @@ const HANDLERS = {
   doc_review_cycle: (p, _a, ctx) => docReviewCycle(p, ctx),
   doc_review_stop: (p) => docReviewStop(p),
   rest: (p, _a, ctx) => rest(p, ctx),
-  coffee: (p) => drinkCoffee(p),
+  coffee: (p, a, ctx) => drinkCoffee(p, a.butler === true, ctx),
+  wishlist: (p, a) => setWish(p, a),
+  dress_pet: (p, a) => dressPet(p, a.attire),
   espresso: (p, _a, ctx) => drinkEspresso(p, ctx),
   snack: (p, _a, ctx) => eatSnack(p, ctx),
   eat: (p, a) => eat(p, a.item),
@@ -52,7 +54,7 @@ const HANDLERS = {
   study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
   reset_seen: (p) => resetSeen(p),
   set_practice_pack: (p, a) => setPracticePack(p, a.id),
-  set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true}),
+  set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true,mansion:a.mansion===true}),
   set_appearance: (p, a) => setAppearance(p, a.key, a.value),
   buy_outfit: (p, a) => buyOutfit(p, a.outfit),
   buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),

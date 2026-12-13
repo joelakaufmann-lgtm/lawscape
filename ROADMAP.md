@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 12, 2026 · Release 0.21.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 12, 2026 · Release 0.22.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -9,6 +9,12 @@ reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
+
+## Shipping Depot collectibles · 0.22.0
+
+Players can track 12 collectibles in BarMail, wear earned gear and show
+each other their outfits in the online firm. Owners of Redacre can build
+a second home and invite guests through their Tudor doorbell.
 
 ## Courtroom recess · 0.21.0
 

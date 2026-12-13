@@ -12,7 +12,7 @@
 // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
 // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-import { hasUpgrade, state, persistenceMode, homeHas, homePet } from '../state.js';
+import { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma } from '../state.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js';
 import { MARS_JUSTICES } from '../data/mars-court.js';
 import { hallTile, SHELVES } from './reading-hall.js';
@@ -528,8 +528,8 @@ export const ZONES = {
       { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
       { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
       ...EAST_GARDEN,
-      {type:'lot',x:119,y:2,owned:()=>state.redacreDay!=null,
-        interact:{label:p=>p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
+      {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
+        interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
       { type: 'bldg_tavern', x: 29, y: 4 },
       { type: 'tree', x: 34, y: 5 },
       { type: 'bldg_steakhouse', x: 36, y: 4 },
@@ -752,6 +752,11 @@ export const ZONES = {
       return 'w';
     },
     props: [
+      { type:'neon', x:0, y:4, visible:()=>homeHas('neon') },
+      { type:'degree', x:4, y:1, name:homeDiploma, visible:()=>homeHas('degree'),
+        interact:{label:'Golden Law Degree',action:'degree',standAt:{x:4,y:2}} },
+      { type:'aquarium', x:1, y:5, fish:homeFish, visible:()=>homeHas('aquarium'),
+        interact:{label:'Martian Aquarium',action:'aquarium',standAt:{x:2,y:5}} },
       // Both mattresses run three tiles from headboard to footboard.
       { type: 'bed', x: 1, y: 1, visible: () => !homeHas('mattress'),
         interact: { label: 'Bed — Rest', action: 'rest',standAt:{x:2,y:4} } },
@@ -776,6 +781,8 @@ export const ZONES = {
       { x: 4, y: 8, label: 'Leave the Apartment — to the hallway', to: 'hallway' },
     ],
     npcs: [
+      { id:'butler', name:'Personal Robot Butler', x:6, y:3, talk:'butler', icon:'dot',
+        look:{robotButler:true,coffee:true},visible:()=>homeHas('butler') },
       // The adopted pet wanders the apartment once `adopt_pet` has run.
       { id: 'pet', get name() { return homePet()?.name || 'Pet'; }, x: 6, y: 6,
         look: () => ({ pet: homePet() }), talk: 'pet', wander: true, speed: 2,
@@ -784,7 +791,29 @@ export const ZONES = {
   },
 };
 
-for(const zone of Object.values(ZONES)){
+// A second interior on the same private home channel. The tenant picks the
+// destination at the Redacre gate. Admitted visitors see the host's layout.
+// Keep shared, permanently blocked Tudor tiles occupied in both layouts.
+export const MANSION = {
+  id:'apartment', mansion:true, name:'Redacre Luxury Mansion', walls:'marble',
+  w:10, h:9, spawn:{x:4,y:7},
+  tile(x,y){return inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
+  props:[
+    {type:'bigbed',x:1,y:1,interact:{label:'Rest at Redacre',action:'rest',standAt:{x:2,y:4}}},
+    {type:'bookshelf',x:3,y:1,label:'PRIVATE LIBRARY',interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
+    {type:'bookshelf',x:5,y:1,label:'MARS LAW',interact:{label:'Private library',action:'private_library',standAt:{x:5,y:2}}},
+    {type:'plant',x:7,y:1},{type:'plant',x:8,y:1},
+    {type:'wardrobe',x:9,y:1,expanded:()=>true,interact:{label:'Wardrobe',action:'wardrobe',standAt:{x:9,y:2}}},
+    {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
+    {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
+    {type:'lamptable',x:3,y:5},
+  ],
+  npcs:[{id:'butler', name:'Personal Robot Butler',x:5,y:6,talk:'butler',icon:'dot',
+    look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
+  portals:[{x:4,y:8,label:'Leave Redacre',to:'street',dest:{x:120,y:5}}],
+};
+
+for(const zone of [...Object.values(ZONES),MANSION]){
   for(const prop of zone.props){
     const shape=plantShape(prop,zone.id);
     if(shape)prop.growth=shape;

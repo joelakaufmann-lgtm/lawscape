@@ -12,7 +12,8 @@
     // ethics minigame, document review, shops, rest, rule research, travel, and
     // disbarment.
 
-    const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome } = require("js/state.js");
+    const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, inMansion } = require("js/state.js");
+    const { renderWishes } = require("js/ui/collectibles.js");
     const { domeActivities } = require("js/ui/dome.js");
     const { personalDay } = require("js/ui/day.js");
     const { now } = require("js/clock.js");
@@ -41,7 +42,7 @@
     const { PAINTINGS, PAINTING_PRICE } = require("js/data/paintings.js");
     const { aislePath } = require("js/world/lq-lobby.js");
     const { CUSTODY_POS } = require("js/world/east.js");
-    const { ZONES, tileBlocked } = require("js/world/zones.js");
+    const { ZONES, MANSION, tileBlocked } = require("js/world/zones.js");
     const { PROPS } = require("js/world/props.js");
     const { PAL } = require("js/engine/palette.js");
     const { gridToScreen } = require("js/engine/iso.js");
@@ -80,7 +81,8 @@
     const { showLQGlobe } = require("js/ui/lq-globe.js");
     const { DC_TECH_LINES } = require("js/data/datacenter.js");
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
-    const { ROD_COST, CLERK_COST, REDACRE_PRICE } = require("js/dome-life.js");
+    const { hasBoard } = require("js/data/collectibles.js");
+    const { FISH, ROD_COST, CLERK_COST, REDACRE_PRICE } = require("js/dome-life.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { caseRules } = require("js/data/collections.js");
@@ -136,7 +138,7 @@
 
     const desk = createApprenticeshipUI({
       beforeOpen: () => { activities.cleanup();closeEmail(); $('panel').classList.add('hidden'); hideDialogue(); stopDocumentReview(false); player?.stop(); },
-      onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
+      onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (zone?.id==='street') { $('station-tools').dataset.zone=''; refreshStations(); } if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
       onPractice: (pack) => {
         if (!inGame) return;
         act({ type: 'set_practice_pack', id: pack }).then(() => {
@@ -168,7 +170,15 @@
     }
     function onlineStandRequest() { online?.client.sendStand(); }
 
-    function currentZone() { return ZONES[state.zone] || ZONES.office; }
+    function currentZone() {
+      return state.zone==='apartment' && inMansion() ? MANSION : ZONES[state.zone] || ZONES.office;
+    }
+
+    function welcomeGuest() {
+      const sign = zone.props.find(prop=>prop.type==='neon');
+      if(sign) sign.welcomeUntil=performance.now()/1000+6;
+      if(homeHas('butler')) bubbles.set('npc:butler',{text:'Welcome, Counselor. Make yourself at home.',until:performance.now()+5600});
+    }
 
     function isWalkable(x, y) {
       if (x < 0 || y < 0 || x >= zone.w || y >= zone.h) return false;
@@ -303,6 +313,7 @@
     }
 
     function zoneTitle() {
+      if (zone.mansion) return visiting ? visiting.host+'’s Redacre Mansion' : 'Redacre Luxury Mansion';
       if (zone.id === 'hallway') return `The Tudor — Floor ${zoneInst}`;
       if (zone.id === 'apartment' && zoneInst>UNITS) return 'Your Apartment · Private suite';
       if (zone.id === 'apartment') return visiting ? `${visiting.host}’s Apartment · ${unitLabel(zoneInst)}` : `Your Apartment · ${unitLabel(zoneInst)}`;
@@ -318,7 +329,7 @@
       return enterZone(id,pos,0,after);
     }
     let entering=false;
-    async function enterZone(id, pos = null, inst = 0, after) {
+    async function enterZone(id, pos = null, inst = 0, after, mansion=false) {
       if(entering)return;
       if ($('dialogue').dataset.justice) hideDialogue();
       if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
@@ -331,7 +342,7 @@
       if (!(id === 'apartment' && visiting && visiting.unit === nextInst)) { visiting = null; setHomeView(null); }
       entering=true;
       try {
-        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting},{persist:false});
+        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion},{persist:false});
         if(result?.ethicsLost){
           updateHUD();
           if(result.disbarred||ended)return gameOver(DEFAULT_GAMEOVER_TEXT+' You reported to '+ZONES[id].name+' impaired.');
@@ -357,6 +368,8 @@
       hover = null;
       hoverLabel(null);
       bubbles.clear();
+      if (visiting) welcomeGuest();
+      if (zone.mansion && !visiting) toast('Redacre · Walk into the pool to swim. Visitors can ring your Tudor bell.');
       depo.cancel();
       online?.client.sendZone(id, p.x, p.y, zoneInst);
       if (online && ['associates', 'sidebar', 'conference_room'].includes(id)) refreshFirmBoard();
@@ -368,6 +381,7 @@
     // Mouse targeting
     // ---------------------------------------------------------------------------
     function useDoor(door) {
+      if (zone.mansion && visiting) return enterZone('hallway',null,floorOfUnit(zoneInst));
       if(door.lift)return runAction('lq_lift');
       if(!door.to)return openTravelMenu();
       return enterZone(door.to,door.dest,door.to==='hallway'?floorOfUnit(zoneInst||1):0);
@@ -786,7 +800,7 @@
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
-      depot: {shop_apartment:'Shop catalog',paintings:'Paintings',owned:'Owned'},
+      depot: {shop_apartment:'Shop catalog',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
       conference_room: {exhibit_tv:'Exhibits'},
       sidebar: {darts:'Play darts'},
@@ -838,8 +852,9 @@
     }
     function refreshStations() {
       const bar = $('station-tools');
-      if(bar.dataset.zone===state.zone && bar.dataset.visiting===String(visitingHome()))return;
+      if(bar.dataset.zone===state.zone && bar.dataset.mansion===String(!!zone.mansion) && bar.dataset.visiting===String(visitingHome()))return;
       bar.dataset.visiting=String(visitingHome());
+      bar.dataset.mansion=String(!!zone.mansion);
       if(visitingHome()){bar.replaceChildren();$('avenue-doors').replaceChildren();doorPins=[];return;}
       bar.dataset.zone = state.zone;
       bar.replaceChildren();
@@ -866,7 +881,7 @@
           };
           bar.append(walk);
         }
-        if(state.board){
+        if(hasBoard(state)){
           const ride=document.createElement('button');
           ride.textContent=state.riding?'Dismount':'Ride hoverboard';
           ride.onclick=async()=>{
@@ -902,7 +917,9 @@
         };
         bar.append(b);
       }
-      for (const [action,label] of Object.entries(stationNames[state.zone] || {})) {
+      const stations = zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',swim:'Swim',leave_mansion:'Leave Redacre'}
+        : stationNames[state.zone] || {};
+      for (const [action,label] of Object.entries(stations)) {
         const prop = zone.props.find(p=>p.interact?.action===action && (!p.visible||p.visible()));
         const b = document.createElement('button');
         b.type = 'button';
@@ -949,7 +966,14 @@
     // Interactions
     // ---------------------------------------------------------------------------
     const activities=domeActivities({
-      act,openPanel,refresh:()=>{player.look=playerLook();sendLook();updateHUD();},notify:toast,sound:sfx,
+      catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,
+      mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,true);},
+      act,openPanel,refresh:()=>{
+        player.look=playerLook();sendLook();updateHUD();
+        const pet=npcs.find(n=>n.def.id==='pet');
+        if (pet) pet.actor.look=pet.def.look();
+        if (state.zone==='street') { $('station-tools').dataset.zone='';refreshStations(); }
+      },notify:toast,sound:sfx,
       close:()=>$('panel-close').click(),
       go:(id,pos,lift=false)=>{$('panel-close').click();return lift?enterZone(id,pos):travelTo(id,pos);},online:()=>!!online,
       seat:()=>{watchReturnPos={x:8,y:8};player.x=8;player.y=7;player.facing=1;player.activity='sitting';},
@@ -1005,6 +1029,11 @@
       }
       if(action==='class_seat')return online?online.client.sendStudent(prop.x,prop.y):seatStudent(prop);
       if(Object.hasOwn(activities.actions,action))return activities.actions[action]();
+      if (action==='private_library' && zone.mansion) return openCampus('rules', openPanel, state.practicePack);
+      if (action==='swim' && zone.mansion) return approachTarget({walkOnto:true,approach:{x:7,y:4}});
+      if (action==='leave_mansion' && zone.mansion) return useDoor(zone.portals[0]);
+      if (action==='degree' && homeHas('degree')) return showDialogue({name:'University of Mars School of Law',text:'Juris Doctor · '+homeDiploma()+' · Awarded for 100 correct BarMail answers.'});
+      if (action==='aquarium' && homeHas('aquarium')) return showDialogue({name:'Martian Aquarium',text:homeFish().map(id=>FISH[id][0]).join(' · ') || 'Catch your first fish at Tudor Pond to see its hologram here.'});
       if (action === 'darts' && zone.id === 'sidebar') return openDarts(openPanel, () => Math.max(0,(state.slowUntil || 0) - now()));
       if (['law_library','lq_hq'].includes(zone.id) && ['rules','compare','us_atlas','world_atlas','ask_lq'].includes(action)) return openCampus(action, openPanel, state.practicePack);
       switch (action) {
@@ -1180,8 +1209,11 @@
         if (state.zone === 'conference_room') depo.open({ npc: def });
       } else if (def.talk === 'dc_tech') {
         showDialogue({ name: def.name, text: DC_TECH_LINES[Math.floor(Math.random() * DC_TECH_LINES.length)] });
+      } else if (def.talk === 'butler') {
+        showDialogue({name:def.name,text:visitingHome()?'Welcome, Counselor. Please enjoy your visit.':'Coffee, Counselor?',
+          choices:visitingHome()?[{label:'Thank you'}]:[{label:'Serve coffee · +2 Ethics',fn:()=>drinkCoffee(true)},{label:'No, thank you'}]});
       } else if (def.talk === 'pet') {
-        const pet = state.pet;
+        const pet = homePet();
         if (!pet) return;
         const lines = pet.kind === 'cat'
           ? [`${pet.name} purrs and walks away mid-sentence.`, `${pet.name} knocks a treatise off the shelf and watches you pick it up.`, `${pet.name} sits on your briefcase. Court is adjourned.`]
@@ -1465,6 +1497,7 @@
           return `<button type="button" class="mail-row" data-writing="${task.id}" ${locked ? 'disabled' : ''}><span class="mail-sender">${e(task.partner)}</span><span class="mail-subject">${e(task.title)}<small>${e(task.skill)} · ${e(task.prompt.slice(0,105))}…</small></span><span class="mail-status">${status}</span></button>`;
         }).join('')}</div>` : '')
         + (showPractice ? `<h3 class="mail-group-title">Ethics practice · ${pool.levelLabel} · ${pool.unread.length} unanswered</h3><div class="mail-list">${pool.unread.map((s) => `<button type="button" class="mail-row" data-scenario="${e(s.id)}"><span class="mail-sender">${e(s.from)}<small>${e(s.role)}</small></span><span class="mail-subject">${e(s.subject)}<small>${e(s.body.slice(0,95))}…</small></span><span class="mail-status">${s.jurisdiction || (s.sourceType === 'mpre-style' ? 'MPRE-style' : s.sourceType === 'sqe-style' ? 'SQE-style' : 'LawScape original · AZ/NV mixed')}</span></button>`).join('')}</div>${!pool.unread.length ? `<p class="mail-notice">${exhaustedTierCopy(pool)}</p><button type="button" id="mail-new-round">Start another study round</button>` : ''}` : '');
+      if (showPractice) renderWishes($('email-inbox').querySelector('.mail-inbox-heading > div'),activePack.id);
       $('email-inbox').querySelectorAll('[data-chambers]').forEach((row) => row.onclick = () => openChambersMail(row.dataset.chambers));
       $('email-inbox').querySelectorAll('[data-writing]').forEach((row) => row.onclick = () => openEmail('writing',row.dataset.writing));
       $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
@@ -1549,6 +1582,7 @@
         wrap.appendChild(btn);
       }
 
+      if (!s.studyOnly) renderWishes(wrap, packIdForSourceType(s.sourceType));
       $('email-replies').classList.remove('hidden');
       $('email-result').classList.add('hidden');
       $('email').classList.remove('hidden');
@@ -1564,6 +1598,11 @@
         $('email-hint').classList.add('hidden');
         $('email-rule').textContent = `Riley’s research: ${result.rule}`;
         $('email-rule').classList.remove('hidden');
+        const wishes = $('email-choices').querySelector('.mail-wishes');
+        if (wishes) {
+          wishes.remove();
+          renderWishes($('email-choices'), packIdForSourceType(scenario.sourceType));
+        }
         toast(`Riley finds the relevant rule. −${RILEY_HINT_COST} gold.`);
       }).catch(() => {});
     }
@@ -1626,6 +1665,7 @@
           + `<span class="muted">wrong-answer streak x${result.wrongStreak}${rileyNote}</span>`
           + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
       }
+      if(!s.studyOnly) renderWishes(deltaEl,packIdForSourceType(s.sourceType),result.unlocked);
       if(!result.correct){
         const visit=document.createElement('button');visit.className='small';
         visit.textContent=s.studyOnly?'Session review · Visit Law Library':'Sent to the Law Library · '+state.missed.length+' open · Visit';
@@ -2259,6 +2299,11 @@
       const body = openPanel(title);
       let items=catalog;
       if(catalog===APARTMENT_UPGRADES){
+        const collection = document.createElement('button');
+        collection.className = 'depot-art depot-collection';
+        collection.innerHTML = '<b>Collectibles &amp; Luxury Goods</b><span>12 items · '+state.wishlist.length+' on your wishlist</span>';
+        collection.onclick = activities.actions.collectibles;
+        body.append(collection);
         const art = document.createElement('button');
         art.className = 'depot-art';
         art.innerHTML = '<b>Paintings</b><span>' + PAINTINGS.length + ' works · ' + PAINTING_PRICE + ' gold each</span>';
@@ -2436,8 +2481,8 @@
       if(!visitingHome() && zone.id==='apartment')dayCycle.sleep();
     }
 
-    function drinkCoffee() {
-      act({ type: 'coffee' }).then(({ result }) => {
+    function drinkCoffee(butler=false) {
+      act({ type: 'coffee', butler:butler===true }).then(({ result }) => {
         toast(`You drink a strong cup of coffee. +${result.healed} Ethics.`);
       }).catch(() => {});
     }
@@ -2481,7 +2526,7 @@
     }
 
     function watchTV() {
-      if (!hasUpgrade('cityview')&&!hasUpgrade('leather_couch')) return;
+      if (!zone.mansion&&!hasUpgrade('cityview')&&!hasUpgrade('leather_couch')) return;
       watchReturnPos = { x: player.x, y: player.y };
       player.stop();
       const sofa=zone.props.find(p=>p.type==='sofa');
@@ -2489,8 +2534,8 @@
       watchReturnPos={...sofa.interact.standAt};
       player.activity = 'watching';
       showDialogue({
-        name: hasUpgrade('leather_couch')?'Leather Couch':'City View Apartment',
-        text: hasUpgrade('cityview')?'You settle onto the couch and watch the city lights flicker beyond the window.':'The leather creaks as you sink into the cushions.',
+        name: zone.mansion?'Redacre terrace':hasUpgrade('leather_couch')?'Leather Couch':'City View Apartment',
+        text: zone.mansion?'You watch the skyline from the rooftop terrace.':hasUpgrade('cityview')?'You settle onto the couch and watch the city lights flicker beyond the window.':'The leather creaks as you sink into the cushions.',
         choices: [{ label: 'Stand up', fn: stopWatchingTV }],
       });
     }
@@ -2953,6 +2998,7 @@
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Visit a room through its entrance to unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
@@ -3568,7 +3614,7 @@
 
     function remoteLook(record) {
       const look = record.look || {};
-      return appearanceLook(look, Array.isArray(look.equipped) ? look.equipped : []);
+      return appearanceLook({...look,name:record.name}, Array.isArray(look.equipped) ? look.equipped : []);
     }
 
     function applyRoomEffect(effect) {
@@ -3577,13 +3623,20 @@
           refreshPaintings?.();
           break;
         case 'home':
-          if (visiting?.unit === effect.unit) setHomeView(effect.home);
+          if (visiting?.unit === effect.unit) {
+            setHomeView(effect.home);
+            if(zone?.id==='apartment') {
+              if(zone!==currentZone()){zone=currentZone();setZoneName(zoneTitle());buildNpcs();}
+              const pet=npcs.find(n=>n.def.id==='pet');
+              if(pet)pet.actor.look=pet.def.look();
+            }
+          }
           break;
         case 'reset':
           refreshPaintings?.();
           if(online.awaitingSnapshot){
             online.awaitingSnapshot=false;
-            if (visiting) { visiting=null;setHomeView(null); }
+            if (visiting) { visiting=null;setHomeView(null);zone=currentZone(); }
             zoneInst=instanceFor(state.zone,0);
             if(online.arriving){online.arriving=false;startGame();}
             else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();updateQuickActions();}
@@ -3603,7 +3656,9 @@
         case 'teleport': {
           const r = remoteActor(effect.pid);
           if (!r) break;
+          r.actor.look = remoteLook(r.record);
           r.actor.stop(); r.actor.x = r.record.x; r.actor.y = r.record.y; r.actor.activity = r.record.activity;
+          if (zone?.id==='apartment' && r.record.zone===zone.id && r.record.inst===zoneInst) welcomeGuest();
           if (effect.type === 'spawn') setOnlineStatus('online', online.room);
           break;
         }
@@ -3753,7 +3808,12 @@
       const t = performance.now();
       renderer.ownTag=online.room.me?.flair?.length ? {name:state.name,flair:online.room.me.flair}:null;
       if(t-(online.lastRoster||0)>250){
-        dockRoster(online.room,{name:state.name,zone:zone.id,desk:claimedDesk},online.status==='online');online.lastRoster=t;
+        const me = rosterSelf();
+        const changed = dockRoster(online.room,me,online.status==='online');
+        if (changed && !$('panel').classList.contains('hidden') && $('panel-body').querySelector('.roster-table')) {
+          renderRoster($('panel-body'),online.room,me);
+        }
+        online.lastRoster=t;
       }
       if (online.client?.connected && t - lastStatusAt > 2000) {
         lastStatusAt = t;
@@ -3762,10 +3822,17 @@
       return remotes;
     }
 
+    function rosterSelf() {
+      return {
+        name:state.name, zone:zone.id, mansion:zone.mansion, desk:claimedDesk,
+        look:{...normalizeAppearance(state),equipped:state.apprenticeship.equipped},
+      };
+    }
+
     function openRoster() {
       if (!online) return;
       const body = openPanel('Who’s in the firm');
-      renderRoster(body, online.room, { name: state.name, zone: state.zone, desk: claimedDesk, label: online.room.meLabel });
+      renderRoster(body, online.room, rosterSelf());
     }
 
     // ---------------------------------------------------------------------------
@@ -3803,10 +3870,13 @@
       } else if (inGame) {
         dayCycle.tick(performance.now());
         desk.tick();
-        player.riding=zone.id==='street'&&state.board&&state.riding&&!player.activity&&!state.fishing.cast;
+        player.riding=zone.id==='street'&&hasBoard(state)&&state.riding&&!player.activity&&!state.fishing.cast;
         player.speed = (player.riding?6:PLAYER_BASE_SPEED) * movementMultiplier(state, now());
         player.update(dt);
-        if (player.walking && frameNow - lastStepAt > 290) { lastStepAt = frameNow; sfx('step'); }
+        if (player.walking && !player.riding && frameNow - lastStepAt > 290) {
+          lastStepAt = frameNow;
+          sfx(player.look.boots ? 'heel' : 'step');
+        }
         updateNpcs(dt);
         updateDocumentReview(now());
         trackBillableStudy(dt);
@@ -3918,7 +3988,8 @@
     const { CAMPUS } = require("js/data/campus.js");
     const { paintingSlots } = require("js/data/paintings.js");
     const { practicePack } = require("js/data/practice-packs.js");
-    const { freshApprenticeship } = require("js/apprenticeship.js");
+    const { tidyWishlist, hasBoard } = require("js/data/collectibles.js");
+    const { freshApprenticeship, grantUnlocks } = require("js/apprenticeship.js");
     const { newDay, restoreDay } = require("js/day.js");
     const { normalizeAppearance, CLOTHING } = require("js/data/appearance.js");
     const { freshCanadaProgress, normalizeCanadaProgress } = require("js/canada.js");
@@ -3956,6 +4027,7 @@
         runStatus: 'active',
         visited: [], firmEpoch:0,restedDawn:0,checkedDawn:0,board:false, riding:false,
         clock: newDay(), incidents: [], redacreDay: null,
+        wishlist: [], petAttire: 'off', atMansion: false,
         outfits: [], legacySuit: null,
         fishing: { rod:false, best:{}, cast:null, serial:0 },
         mineral: { role:null, interviews:{}, statements:{} },
@@ -4070,13 +4142,20 @@
     function setHomeView(home) {
       homeView = home && typeof home === 'object' ? {
         upgrades: Array.isArray(home.upgrades) ? home.upgrades : [],
-        pet: home.pet || null, paintingSlots: paintingSlots(home.paintingSlots),
+        pet: home.pet || null, atMansion: home.atMansion === true,
+        fish: home.fish || [], diploma: home.diploma || '', paintingSlots: paintingSlots(home.paintingSlots),
       } : null;
     }
     function homePaintings() { return (homeView || state).paintingSlots; }
     function visitingHome() { return !!homeView; }
     function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
-    function homePet() { return homeView ? homeView.pet : state.pet; }
+    function homePet() {
+      if (homeView) return homeView.pet;
+      return state.pet && state.petAttire !== 'off' ? {...state.pet, attire:state.petAttire} : state.pet;
+    }
+    function homeFish() { return homeView ? homeView.fish : Object.keys(state.fishing.best); }
+    function homeDiploma() { return homeView ? homeView.diploma : state.name; }
+    function inMansion() { return (homeView || state).atMansion; }
     function maxEthics() { return playerMaxEthics(state); }
     function healEthics(n) { healPlayer(state, n); }
     function damageEthics(n) { return damagePlayer(state, n); }
@@ -4102,7 +4181,6 @@
       next.schemaVersion = SCHEMA_VERSION;
       next.redacreDay=Number.isSafeInteger(data.redacreDay)&&data.redacreDay>=1 ? data.redacreDay : null;
       next.board=data.board===true;
-      next.riding=next.board && data.riding===true;
       const visits=Array.isArray(data.visited)?data.visited.slice(0,100):[
         data.zone||'office',data.fishing?.rod&&'depot',Object.keys(data.fishing?.best||{}).length&&'street',
         data.outfits?.length&&'tailor',data.deposition&&'conference_room',
@@ -4127,7 +4205,7 @@
       delete next.sidebar; // the lounge's private notes are gone
       next.apprenticeship = Object.assign(freshApprenticeship(), data.apprenticeship || {});
       for (const key of ['attempts', 'requests', 'cosmetics', 'equipped']) {
-        if (!Array.isArray(next.apprenticeship[key])) next.apprenticeship[key] = [];
+        next.apprenticeship[key] = Array.isArray(next.apprenticeship[key]) ? [...next.apprenticeship[key]] : [];
       }
       for (const key of ['drafts', 'reviews', 'reviewDrafts']) {
         if (!next.apprenticeship[key] || typeof next.apprenticeship[key] !== 'object' || Array.isArray(next.apprenticeship[key])) next.apprenticeship[key] = {};
@@ -4140,6 +4218,8 @@
         if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
       }
       if (!next.packCorrect || typeof next.packCorrect !== 'object' || Array.isArray(next.packCorrect)) next.packCorrect = {};
+      next.packCorrect = Object.fromEntries(Object.entries(next.packCorrect).filter(([,n]) => Number.isSafeInteger(n) && n >= 0));
+      if (!Number.isSafeInteger(next.correctDone) || next.correctDone < 0) next.correctDone = 0;
       const round = next.arcadeRound;
       next.arcadeRound = round && typeof round === 'object' && ARCADE_GAMES.includes(round.game) && Number.isInteger(round.seed)
         ? { game: round.game, seed: round.seed, at: Number.isFinite(round.at) ? round.at : 0 } : null;
@@ -4178,6 +4258,12 @@
       next.pet = next.pet && typeof next.pet === 'object' && petKind(next.pet.kind)
         ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
         : null;
+      next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
+      next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
+      next.riding = hasBoard(next) && data.riding === true;
+      // Credit practice done before the Depot opened. Never spend gold on migration.
+      grantUnlocks(next);
+      tidyWishlist(next);
       next.practicePack = practicePack(next.practicePack === 'canada-test' ? 'canada' : next.practicePack).id;
       next.mpreIntro = data.mpreIntro === true && next.practicePack === 'mixed';
       if (typeof next.hintScenarioId !== 'string') next.hintScenarioId = null;
@@ -4228,7 +4314,7 @@
       try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
       replaceState(freshState());
     }
-    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, homePaintings, visitingHome, homeHas, homePet, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
+    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, homePaintings, visitingHome, homeHas, homePet, homeFish, homeDiploma, inMansion, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
   },
   "js/data/campus.js": (exports, require) => {
     // Printable names, destinations, and paired elevations for each interior.
@@ -15415,8 +15501,71 @@
     }));
     Object.assign(exports, { CANADA_PACK, CANADA_DIGEST, CANADA_SCENARIOS });
   },
+  "js/data/collectibles.js": (exports, require) => {
+    // The Depot, wardrobe, BarMail and account service share these prices and goals.
+    // Only items with a look belong in the public outfit. The rest are home upgrades.
+    const COLLECTIBLES = [
+      { id:'hat-silver-state', label:'Silver State Cowboy Hat', price:0, slot:'head', look:{hat:'cowboy'},
+        unlock:{pack:'nv', correct:10}, note:'Cream felt with a curled brim and a silver band. Earn it in Nevada.' },
+      { id:'shades-vegas', label:'Vegas After Dark Sunglasses', price:150, slot:'shades', look:{sunglasses:'vegas'},
+        note:'Purple mirrored lenses in gold frames. Catch the lights on Juris Avenue.' },
+      { id:'boots-texas', label:'Texas Cowboy Boots', price:0, slot:'feet', look:{boots:true},
+        unlock:{pack:'tx', correct:10}, note:'Chestnut leather, silver tips and a heel click with every stride.' },
+      { id:'tie-bolo', label:'Turquoise Bolo Tie', price:100, slot:'tie', look:{bolo:true,tie:'#2ba798'},
+        note:'A turquoise cabochon on braided cord, finished with silver tips.' },
+      { id:'case-ny', label:'New York Luxury Briefcase', price:300, slot:'case', look:{briefcase:'#151820',monogram:true},
+        unlock:{pack:'ny', correct:10}, note:'Black leather embossed with an alligator pattern and your initials in gold.' },
+      { id:'board-california', label:'California Convertible Hoverboard', price:1500, slot:'board', look:{sunsetBoard:true},
+        unlock:{pack:'ca', correct:10}, note:'Ride a sunset deck with a glowing trail. Includes the board. No base model needed.' },
+      { id:'neon', label:'Objection! Neon Sign', price:350, note:'A red neon welcome for your apartment. Flashes when a guest arrives.' },
+      { id:'pet-suit', label:'Pet Attorney Outfit', price:500, requires:'pet',
+        note:'A miniature suit and tie for your cat or dog. Switch the powdered wig on or off.' },
+      { id:'aquarium', label:'Martian Aquarium', price:750,
+        note:'A living hologram of each species you’ve caught at Tudor Pond. The fish stay in the pond.' },
+      { id:'butler', label:'Personal Robot Butler', price:3000,
+        note:'Greets guests at home and serves you coffee. “Good morning, Counselor.”' },
+      { id:'degree', label:'Golden Law Degree', price:1000, unlock:{correct:100},
+        note:'Your name on a framed University of Mars School of Law diploma.' },
+      { id:'mansion', label:'Redacre Luxury Mansion', price:25000, requires:'redacre',
+        note:'A second home with a rooftop pool, private library and terrace for entertaining. Enter at Redacre.' },
+    ];
+
+    function collectible(id) { return COLLECTIBLES.find(item => item.id === id); }
+
+    function ownsCollectible(player, item) {
+      return (item.look ? player.apprenticeship.cosmetics : player.upgrades).includes(item.id);
+    }
+
+    function goalsFor(player, item) {
+      const goals = [];
+      const {unlock, requires, price} = item;
+      if (unlock) {
+        const pack = unlock.pack;
+        const place = {nv:'Nevada', tx:'Texas', ny:'New York', ca:'California'}[pack];
+        goals.push({label:place ? 'Correct in '+place : 'Correct answers', value:pack ? player.packCorrect?.[pack] || 0 : player.correctDone, target:unlock.correct});
+      }
+      if (requires === 'redacre') goals.push({label:'Own Redacre', value:Number(player.redacreDay != null), target:1});
+      if (requires === 'pet') goals.push({label:'Adopt a pet', value:Number(!!player.pet), target:1});
+      if (price) goals.push({label:'Gold', value:player.gold, target:price});
+      return goals;
+    }
+
+    function tidyWishlist(player) {
+      const saved = Array.isArray(player.wishlist) ? player.wishlist : [];
+      player.wishlist = [...new Set(saved)].filter(id => {
+        const item = collectible(id);
+        return item && !ownsCollectible(player, item);
+      });
+    }
+
+    function hasBoard(player) {
+      return !!(player.board || player.apprenticeship?.equipped?.includes('board-california'));
+    }
+    Object.assign(exports, { COLLECTIBLES, collectible, ownsCollectible, goalsFor, tidyWishlist, hasBoard });
+  },
   "js/apprenticeship.js": (exports, require) => {
     const { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } = require("js/data/apprenticeship.js");
+    const { collectible, tidyWishlist } = require("js/data/collectibles.js");
     const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
 
     const PARTNER_DELAY_MS = 5_000;
@@ -15528,6 +15677,7 @@
           return `Answer ${item.unlock.correct} ${pack?.label || item.unlock.pack} questions correctly (${have}/${item.unlock.correct}).`;
         }
       }
+      if (collectible(item.id) && player.zone !== 'depot' && item.price) return 'Visit the Shipping Depot to buy this item.';
       return null;
     }
 
@@ -15536,21 +15686,35 @@
     function grantUnlocks(player) {
       const granted = [];
       for (const item of COSMETICS) {
-        if (!item.unlock || player.apprenticeship.cosmetics.includes(item.id) || cosmeticLock(player, item)) continue;
+        if (item.price || !item.unlock || player.apprenticeship.cosmetics.includes(item.id) || cosmeticLock(player, item)) continue;
         player.apprenticeship.cosmetics.push(item.id);
         granted.push(item.id);
       }
+      if (granted.length) tidyWishlist(player);
       return granted;
     }
 
-    // Wear or put away an owned item. Items that share a `slot` (formal wear)
-    // are mutually exclusive.
+    // Preview and equip the same layers. Formalwear has its own neckline and
+    // the floor-length gown covers the boots.
+    function outfitWith(equipped, item) {
+      const kept = equipped.filter(id => {
+        if (id === item.id) return false;
+        const other = COSMETICS.find(entry => entry.id === id);
+        if (!other) return false;
+        if (item.slot && other.slot === item.slot) return false;
+        const formal = item.look.formal || other.look.formal;
+        if (!formal) return true;
+        const accessory = item.look.formal ? other : item;
+        return accessory.slot !== 'tie' && !(formal === 'gown' && accessory.slot === 'feet');
+      });
+      return [...kept, item.id];
+    }
     function equipCosmetic(player, id, worn) {
       const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
       if (!item || !player.apprenticeship.cosmetics.includes(id)) throw new Error('You do not own that item.');
-      const others = new Set(item.slot ? COSMETICS.filter((entry) => entry.slot === item.slot).map((entry) => entry.id) : [id]);
-      const kept = player.apprenticeship.equipped.filter((worn) => worn !== id && !(worn && others.has(worn)));
-      player.apprenticeship.equipped = worn ? [...kept, id] : kept;
+      const equipped = player.apprenticeship.equipped;
+      player.apprenticeship.equipped = worn ? outfitWith(equipped, item) : equipped.filter(entry => entry !== id);
+      if (item.slot === 'board') player.riding = !!worn || player.board;
       return { id, worn: !!worn };
     }
 
@@ -15564,6 +15728,7 @@
       if (player.gold < item.price) throw new Error(`You need ${item.price} gold.`);
       player.gold -= item.price;
       player.apprenticeship.cosmetics.push(id);
+      tidyWishlist(player);
       equipCosmetic(player, id, true);
       return item;
     }
@@ -15586,9 +15751,11 @@
       const body = `Jurisdiction: ${request.label}\n\nPractice interests: ${request.topic}\n\nReviewer offer / public sources: ${request.help || 'None supplied.'}\n\nProduct suggestion only. No real matter information. Saved locally in LawScape; submit this issue to send it to the maintainers.`;
       return `https://github.com/joelakaufmann-lgtm/lawscape/issues/new?title=${encodeURIComponent(`[Jurisdiction request] ${request.label}`)}&body=${encodeURIComponent(body)}`;
     }
-    Object.assign(exports, { PARTNER_DELAY_MS, freshApprenticeship, taskById, partnerReply, activeRun, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, saveDraft, commitWriting, settleReplies, submitReview, cosmeticLock, grantUnlocks, equipCosmetic, buyCosmetic, requestJurisdiction, requestIssueUrl });
+    Object.assign(exports, { PARTNER_DELAY_MS, freshApprenticeship, taskById, partnerReply, activeRun, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, saveDraft, commitWriting, settleReplies, submitReview, cosmeticLock, grantUnlocks, outfitWith, equipCosmetic, buyCosmetic, requestJurisdiction, requestIssueUrl });
   },
   "js/data/apprenticeship.js": (exports, require) => {
+    const { COLLECTIBLES } = require("js/data/collectibles.js");
+
     // Original, fictional training records. These are not statements of real law.
     // Transparent authored rubrics are intentional for this offline study build.
     const CURRICULUM_VERSION = 'firm-1.0';
@@ -15774,11 +15941,10 @@
 
     // Wardrobe catalog. `look` is layered onto appearanceLook() while equipped;
     // `slot` makes items mutually exclusive; `requires` names an upgrade that must
-    // be owned before purchase; `unlock` grants the item for free once the player
-    // has that many correct answers in that practice pack. Never a grading effect.
+    // be owned before purchase. Only zero-price unlocks are awarded automatically.
     const COSMETICS = [
-      { id: 'tie-brass', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
-      { id: 'case-oxblood', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
+      { id: 'tie-brass', slot:'tie', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
+      { id: 'case-oxblood', slot:'case', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
       { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },
       { id: 'earrings-gold', label: 'Gold earrings', price: 50, note: 'Catch the light during cross-examination.', look: { earrings: '#e6c45c' } },
       { id:'hat-cap', slot:'head', label:'Mars cap', price:40, note:'Rust canvas with an embroidered orbit.', look:{hat:'cap'} },
@@ -15791,6 +15957,7 @@
       { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Polished Martian gold with a brushed sunburst dial.', look: { watch: '#c9a53a' } },
       { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
       { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
+      ...COLLECTIBLES.filter(item => item.look),
       { id: 'wig-powdered', slot:'head', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
     ];
 
@@ -15921,6 +16088,10 @@
       for (const id of equipped) {
         const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
         if (item?.look) Object.assign(look, item.look);
+      }
+      if (look.monogram) {
+        const words = String(value.name || 'Attorney').trim().split(/\s+/);
+        look.initials = [words[0], words.length > 1 ? words.at(-1) : ''].map(word => Array.from(word)[0] || '').join('').toUpperCase();
       }
       return look;
     }
@@ -17086,215 +17257,174 @@
     }
     Object.assign(exports, { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, DEPOSITION_FILE_IDS, depositionRules, objectionKeys, effectiveFlaw, flawKey, ruleNote, DEPO_NPC_FOR_WHO, REPORTER_LINES, exhibitEntry, exhibitsMarked, depositionRoles, depositionFile, depositionFiles, openingEntries, startDeposition, currentQuestion, questionEntries, defendTurn, takeTurn, resolveObjection, depositionSummary, introduce, exhibitsIntroduced });
   },
-  "js/ui/dome.js": (exports, require) => {
-    const { state, hasUpgrade } = require("js/state.js");
-    const { COSMETICS } = require("js/data/apprenticeship.js");
+  "js/ui/collectibles.js": (exports, require) => {
+    const { state } = require("js/state.js");
+    const { COLLECTIBLES, collectible, goalsFor, ownsCollectible } = require("js/data/collectibles.js");
     const { appearanceLook } = require("js/data/appearance.js");
+    const { outfitWith } = require("js/apprenticeship.js");
     const { Actor } = require("js/entities/actor.js");
-    const { caseRules } = require("js/data/collections.js");
-    const { ALL_MAIL_SCENARIOS } = require("js/data/mail.js");
-    const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
-    const { FLOORS_WIDGET } = require("js/world/east.js");
-    const { marketPrices } = require("js/world/prices.js");
-    const { CAMPUS } = require("js/data/campus.js");
-    const { FISH, REDACRE_PRICE } = require("js/dome-life.js");
-    const { legalQuants } = require("js/ui/legalquants.js");
-    const { createClinic } = require("js/ui/clinic.js");
-    const { fishAtPond } = require("js/ui/fishing.js");
-    const { judgeTerminal, productionSchedule } = require("js/ui/chambers.js");
-    const { registryDesk } = require("js/ui/registry.js");
+    const { drawPet, drawRobotButler } = require("js/entities/robots.js");
+    const { neon, aquarium, mansionModel, diploma } = require("js/world/luxury.js");
 
-    function domeActivities(api){
-      const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
-      const session=new Map();
-      let dispose=null,sessionRun=null;
-      function cleanup(){dispose?.();dispose=null;}
-      function add(parent,tag,text,cls){
-        const el=document.createElement(tag);
-        if(text!=null)el.textContent=text;
-        if(cls)el.className=cls;
-        parent.append(el);return el;
-      }
-      function button(parent,text,fn,cls=''){
-        const b=add(parent,'button',text,cls);b.type='button';
-        b.onclick=async()=>{
-          if(b.disabled)return;
-          b.disabled=true;
-          try{await fn();}catch(e){notify(e.message);}
-          finally{b.disabled=false;}
-        };return b;
-      }
-      function page(title,kicker,heading,copy){
-        const body=openPanel(title);body.closest('#panel-inner').classList.add('campus-panel');body.scrollTop=0;
-        const panel=add(body,'section',null,'dome-page');
-        add(panel,'small',kicker);add(panel,'h3',heading);
-        if(copy)add(panel,'p',copy);
-        return panel;
-      }
-      function link(parent,title,url){
-        if(!url || !/^https:\/\//.test(url))return;
-        const a=add(parent,'a',title);a.href=url;a.rel='noopener noreferrer';a.target='_blank';
-      }
-      function card(parent,heading,copy){
-        const box=add(parent,'article',null,'dome-card');add(box,'strong',heading);
-        if(copy) add(box,'p',copy);return box;
-      }
-      const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
-      const clinic=createClinic(ui);
-      const lq=legalQuants(ui);
-      function reports(){
-        if(sessionRun!==state.runId)session.clear();
-        const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
-        button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
-        button(box,'Session practice · '+session.size,()=>report(true));
-        button(box,'Class notes · The missing mugs',()=>clinic.class());
-        button(box,'Press notes · Order 7',()=>clinic.headlines());
-      }
-      function treatise(){
-        const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
-        if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
-        else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
-        button(box,'Search Rules',api.publicRules);
-      }
-      function report(temporary,filter=''){
-        const items=temporary?[...session.values()]:state.missed.map(entry=>({entry,s:ALL_MAIL_SCENARIOS.find(q=>q.id===entry.id)}));
-        items.sort((a,b)=>b.entry.at-a.entry.at);
-        const box=page('Law Library',temporary?'THIS SESSION  /  UNGRADED':'MY LIBRARY REPORT  /  SAVED',items.length?'Questions to revisit':'You’re all caught up',temporary?'These exercises disappear when you leave this session.':'Reviewed items stay here until your next correct scored reply.');
-        const group=s=>s?s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label:'Retired';
-        const select=add(box,'select');select.setAttribute('aria-label','Filter by jurisdiction');
-        for(const label of ['',...new Set(items.map(i=>group(i.s)))])add(select,'option',label||'All jurisdictions').value=label;
-        select.value=filter;select.onchange=()=>report(temporary,select.value);
-        for(const {entry,s} of items){
-          if(filter&&group(s)!==filter)continue;
-          if(!s){card(box,'Retired question · '+entry.id,'This edition is no longer available.');continue;}
-          const row=card(box,group(s)+' · '+(entry.reviewed?'Reviewed':'Open'),s.subject);
-          button(row,'Review',()=>review(entry,s,temporary,filter));
+    const number = n => Math.floor(n).toLocaleString('en-US');
+    const ready = goals => goals.every(g => g.value >= g.target);
+
+    function renderGoals(parent, goals) {
+      for (const {label,value,target} of goals) {
+        const group = document.createElement('div');
+        group.className='wish-meter';
+        const done = value >= target;
+        const caption = label+' · '+number(Math.min(value,target))+' / '+number(target);
+        group.textContent = target === 1 ? (done?'✓ ':'')+label : caption;
+        if (done) group.classList.add('met');
+        if (target > 1) {
+          const meter=document.createElement('progress');
+          meter.max=target;
+          meter.value=Math.min(value,target);
+          meter.setAttribute('aria-label',caption);
+          group.append(meter);
         }
-        button(box,'Back to My Library',reports);
+        parent.append(group);
       }
-      function review(entry,s,temporary,filter){
-        const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
-        card(box,'Your last reply',s.choices[entry.choiceIndex]?.text||'Retired choice');
-        const answers=add(box,'div');
-        const reveal=async choice=>{
-          answers.replaceChildren();
-          if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why);
-          const key=s.choices.find(c=>c.grade==='correct');
-          card(answers,'Preferred reply',key?.text);
-          card(answers,s.rule,s.explanation||key?.why);
-          if(s.sourceUrl)link(answers,'Open the cited source ↗',s.sourceUrl);
-          const rules=caseRules(s);
-          for(const {shelf,rule} of rules){
-            const d=add(answers,'details');add(d,'summary',shelf.citation+' '+rule.number+' · '+rule.title);
-            add(d,'p',shelf.snapshot);add(d,'p',rule.text);
-          }
-          if(!rules.length&&!s.sourceUrl)add(answers,'p','The source is unavailable in this edition.');
-          button(answers,'Retry',()=>review(entry,s,temporary,filter));
-          if(temporary)entry.reviewed=true;
-          else if(!entry.reviewed)await act({type:'review_miss',id:s.id});
-        };
-        for(const c of s.choices)button(answers,c.text,()=>reveal(c));
-        button(answers,'Reveal the key',()=>reveal());
-        button(box,'Back to report',()=>report(temporary,filter));
-      }
-      function remember(s,choiceIndex){
-        if(sessionRun!==state.runId){sessionRun=state.runId;session.clear();}
-        if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
-        else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
-      }
-      function outfits(shop=false){
-        const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
-        const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-        const pieces=COSMETICS.filter(item=>shop?(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:!item.unlock&&owned.includes(item.id));
-        const rack=add(box,'div',null,'dome-grid');
-        function portrait(row,base,equipped){
-          const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
-          const ctx=canvas.getContext('2d');ctx.translate(66,177);ctx.scale(1.9,1.9);
-          new Actor(0,0,appearanceLook(base,equipped)).draw(ctx,0,0,0,true);
-        }
-        if(!shop){
-          if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
-          state.outfits.forEach((suit,index)=>{
-            const row=card(rack,'Suit '+(index+1)+' · '+suit.outfit);
-            portrait(row,{...state,...suit},[]);
-            button(row,'Wear suit',async()=>{await act({type:'wear_suit',index});refresh();outfits();});
-          });
-        }
-        for(const item of pieces){
-          const bought=owned.includes(item.id),on=worn.includes(item.id);
-          const row=card(rack,item.label);
-          const preview=worn.filter(id=>!item.slot||COSMETICS.find(x=>x.id===id)?.slot!==item.slot);
-          portrait(row,state,[...preview,item.id]);
-          if(shop)add(row,'p',item.note);
-          const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
-            await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
-            refresh();outfits(shop);
-          });
-          b.disabled=!bought&&state.gold<item.price;
-        }
-      }
-      function guide(box){
-        const list=add(box,'details');add(list,'summary','Field guide · '+Object.keys(state.fishing.best).length+' of 3');
-        for(const [id,[name,oddity]] of Object.entries(FISH)){
-          const size=state.fishing.best[id];
-          card(list,name,size?'Best · '+size+' cm. '+oddity:'Still in the pond');
-        }
-      }
-      function fish(){
-        if(!state.fishing.rod){
-          const box=page('Tudor Pond','CATCH & RELEASE','Bring a rod','Visit the Shipping Depot east of the Data Center.');
-          button(box,'Get a rod · 75 gold',()=>go('depot'));return;
-        }
-        fishAtPond(ui,guide);
-      }
-      function lift(){
-        const box=page('Widget, Inc.','ELEVATOR  /  FLOOR '+(FLOORS_WIDGET.indexOf(state.zone)+1),'Choose a floor');
-        for(const id of FLOORS_WIDGET.slice().reverse()){
-          const [,name,desc]=CAMPUS[id];
-          const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
-          if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
-        }
-      }
-      function redacre(){
-        const owned=state.redacreDay!=null;
-        const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
-        const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
-        const deed=add(box,'article',null,'redacre-deed');
-        add(deed,'small','State Bar district  ·  East shore');
-        add(deed,'h4','Redacre');
-        add(deed,'p','The parcel between the State Bar of Mars and the beach.');
-        add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
-        if(owned){
-          add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
-          add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
-        }else{
-          const short=REDACRE_PRICE-state.gold;
-          add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
-            'You’ll have '+gold(state.gold-REDACRE_PRICE)+' left after the purchase.'));
-          const purchase=button(box,'Buy Redacre for '+gold(REDACRE_PRICE),async()=>{
-            const {result}=await act({type:'buy_redacre'});
-            if(result.cost)sound('coin');
-            if(box.isConnected&&!box.closest('.hidden'))redacre();
-          },'primary');
-          purchase.disabled=short>0;
-        }
-        button(box,owned?'Close deed':'Walk away',close);
-      }
-      function market(){
-        const box=page('Martian Stock Exchange','SIMULATED QUOTES  /  NO TRADING','Metals on Mars','A still snapshot of the board. Prices are fictional.');
-        for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
-          card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
-      }
-      const actions={...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-        production_schedule:()=>productionSchedule(ui),reports,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
-      return {cleanup,remember,actions,guide,founder:lq.founder};
     }
-    Object.assign(exports, { domeActivities });
+
+    // A compact summary stays above the inbox. Prioritize the pack just answered.
+    // Additional goals expand in place without navigating away from the question.
+    function renderWishes(parent, pack = null, unlocked = []) {
+      const wishes = state.wishlist.map(collectible).filter(Boolean);
+      const earned = unlocked.map(collectible).filter(Boolean);
+      if (!wishes.length && !earned.length) return;
+      const strip = document.createElement('section');
+      strip.className='mail-wishes';
+      for (const item of earned) {
+        const line=document.createElement('strong');
+        line.textContent='Earned · '+item.label+' · Equip in Journal → Wardrobe';
+        strip.append(line);
+      }
+      if (pack) wishes.sort((a,b)=>Number(b.unlock?.pack===pack)-Number(a.unlock?.pack===pack));
+      let more;
+      wishes.forEach((item,index)=>{
+        if (index===1) {
+          more=document.createElement('details');
+          const label=document.createElement('summary');
+          label.textContent='Show '+(wishes.length-1)+' more on your wishlist';
+          more.append(label);strip.append(more);
+        }
+        const row=document.createElement('div');
+        const title=document.createElement('strong');
+        const goals=goalsFor(state,item);
+        title.textContent=(ready(goals)?'Ready at the Depot · ':'Wishlist · ')+item.label;
+        row.append(title);renderGoals(row,goals);
+        (more || strip).append(row);
+      });
+      parent.append(strip);
+    }
+
+    function preview(canvas, item) {
+      canvas.width=560;canvas.height=222;
+      const ctx=canvas.getContext('2d');
+      ctx.translate(280,111);ctx.scale(2,2);
+      if (item.look) {
+        const layers=outfitWith(state.apprenticeship.equipped,item);
+        const actor=new Actor(0,0,appearanceLook(state,layers));
+        actor.riding=item.slot==='board';
+        // Show the full look next to a close-up of this particular piece.
+        ctx.save();ctx.translate(-77,47);ctx.scale(1.02,1.02);actor.draw(ctx,0,0,0,true);ctx.restore();
+        const [x,y,scale]={head:[0,-78,4.3],shades:[.5,-73,6],feet:[1,-8,5.3],
+          tie:[0,-52,4.7],case:[12,-25,5],board:[0,-10,2.5]}[item.slot];
+        ctx.translate(47,0);ctx.scale(scale,scale);actor.draw(ctx,-x,-y,0,true);
+      } else if (item.id==='neon') {
+        ctx.scale(1.75,1.75);neon(ctx,0,true);
+      } else if (item.id==='degree') {
+        ctx.scale(1.55,1.55);diploma(ctx,state.name);
+      } else if (item.id==='aquarium') {
+        ctx.scale(1.55,1.55);aquarium(ctx,0,['mud','glass','jaw']);
+      } else if (item.id==='butler') {
+        ctx.scale(1.12,1.12);drawRobotButler(ctx,-9,42,0,'coffee');
+      } else if (item.id==='pet-suit') {
+        ctx.scale(3.6,3.6);drawPet(ctx,0,10,0,{kind:state.pet?.kind||'dog',attire:state.petAttire==='suit'?'suit':'wig'});
+      } else if (item.id==='mansion') {
+        ctx.translate(0,6);ctx.scale(.81,.81);mansionModel(ctx);
+      }
+    }
+
+    function openCollectibles(ui, tab='All', focus=null, scroll=0) {
+      if (state.zone !== 'depot') return;
+      const {page,add,button,act,refresh,sound} = ui;
+      const box=page('Shipping Depot','COLLECTIBLES & LUXURY GOODS   /   '+number(state.gold)+' GOLD',
+        'The collection','Save a goal to follow it in BarMail. Correct answers count in Mixed practice and in each scored pack.');
+      box.classList.add('collectibles');
+      const owned=COLLECTIBLES.filter(item=>ownsCollectible(state,item));
+      const views={All:COLLECTIBLES,Wishlist:state.wishlist.map(collectible).filter(Boolean),Owned:owned};
+      const nav=add(box,'nav');
+      nav.setAttribute('aria-label','Collection filters');
+      for (const [label,list] of Object.entries(views)) {
+        const b=button(nav,label+' · '+list.length,()=>openCollectibles(ui,label));
+        b.setAttribute('aria-pressed',String(label===tab));
+      }
+      button(nav,'Shop catalog',ui.catalog);
+      if(!views[tab].length) add(box,'p',tab==='Wishlist'?'Choose All, then select Add to wishlist on any item.':'Earn a practice reward or purchase an item to see it here.');
+      const grid=add(box,'div',null,'collect-grid');
+      const body=box.closest('#panel-body');
+      for (const item of views[tab]) {
+        const row=add(grid,'article');
+        row.dataset.item=item.id;
+        const bought=owned.includes(item), saved=state.wishlist.includes(item.id);
+        const worn=state.apprenticeship.equipped.includes(item.id);
+        const goals=goalsFor(state,item);
+        const canvas=add(row,'canvas');canvas.setAttribute('aria-hidden','true');
+        preview(canvas,item);
+        const text=add(row,'div',null,'collect-copy');
+        const price=item.price?number(item.price)+' gold':'Practice reward';
+        add(text,'small',bought?(worn?'Equipped':'Owned'):price);
+        add(text,'h4',item.label);
+        add(text,'p',item.note);
+        if (!bought) renderGoals(text,goals);
+        const actions=add(row,'div',null,'collect-actions');
+        const run=async(action)=>{
+          const {result}=await act(action);
+          if (result.audit) return ui.reportPurchase({name:item.label},result);
+          if (action.type==='buy_upgrade' || action.type==='apprenticeship_buy_cosmetic') {
+            sound('coin');
+            ui.reportPurchase({name:item.label},result);
+          }
+          refresh();
+          if(box.isConnected&&!box.closest('.hidden'))openCollectibles(ui,tab,item.id,body.scrollTop);
+        };
+        if (!bought) {
+          const wish=button(actions,saved?'★ Saved':'☆ Add to wishlist',()=>run({type:'wishlist',id:item.id,saved:!saved}));
+          wish.setAttribute('aria-pressed',String(saved));
+          wish.setAttribute('aria-label',(saved?'Remove from wishlist · ':'Add to wishlist · ')+item.label);
+          if(item.price) {
+            const buy=button(actions,'Buy · '+number(item.price),()=>run({type:item.look?'apprenticeship_buy_cosmetic':'buy_upgrade',id:item.id}),'primary');
+            buy.disabled=!ready(goals);
+            buy.setAttribute('aria-label','Buy '+item.label+' for '+number(item.price)+' gold');
+          }
+        } else if(item.look) {
+          button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
+        } else if(item.id==='pet-suit') petButtons(ui,actions,run);
+        else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
+      }
+      body.scrollTop=scroll;
+      if(focus) {
+        const target=grid.querySelector('[data-item="'+focus+'"] button') || nav.querySelector('[aria-pressed=true]');
+        target.focus({preventScroll:true});
+      }
+    }
+
+    function petButtons(ui, parent, run) {
+      for (const [attire,label] of [['off','Off'],['suit','Suit'],['wig','Suit + wig']]) {
+        const b=ui.button(parent,label,()=>run({type:'dress_pet',attire}));
+        b.setAttribute('aria-pressed',String(attire===state.petAttire));
+      }
+    }
+    Object.assign(exports, { renderWishes, openCollectibles, petButtons });
   },
   "js/entities/actor.js": (exports, require) => {
     // Actors: the player and NPCs. Position is fractional grid coords; movement
     // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
+    const { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
     const { PAL, shade } = require("js/engine/palette.js");
     const { drawMarsJustice, drawRobotJustice } = require("js/entities/justices.js");
     const { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } = require("js/entities/robots.js");
@@ -17363,11 +17493,15 @@
         if(this.riding){
           ctx.save();ctx.translate(sx,sy-3);ctx.rotate(.22*this.facing);
           ctx.fillStyle='#0a223779';ctx.beginPath();ctx.ellipse(0,5,29,6,0,0,Math.PI*2);ctx.fill();
-          ctx.shadowColor='#41faff';ctx.shadowBlur=10;
-          for(const [h,color] of [[0,'#76ffff'],[-3,'#1e3450'],[-6,'#d8ad60']]){
-            ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,h,29,6,0,0,Math.PI*2);ctx.fill();
+          if (this.look.sunsetBoard) sunsetDeck(ctx, this.facing || 1);
+          else {
+            ctx.shadowColor='#41faff';ctx.shadowBlur=10;
+            for(const [h,color] of [[0,'#76ffff'],[-3,'#1e3450'],[-6,'#d8ad60']]){
+              ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,h,29,6,0,0,Math.PI*2);ctx.fill();
+            }
+            ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);
           }
-          ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);ctx.restore();sy-=9;
+          ctx.restore();sy-=9;
         }
         const look = this.look;
         // The two office portraits use a fixed pose in the same style as the avatar creator.
@@ -17392,7 +17526,7 @@
         }
         if (look.robotJustice) { drawRobotJustice(ctx, sx, sy, look.robotJustice, this.activity === 'sitting'); return; }
         if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
-        if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
+        if (look.robotButler) { drawRobotButler(ctx,sx,sy,t,look.coffee?'coffee':'drink'); return; }
         if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
         if(look.officer){
           drawRobotTech(ctx,sx,sy,t);
@@ -17425,6 +17559,7 @@
           const sun=look.hat==='sun',cap=look.hat==='cap';
           const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
           const x=back?0:headX;
+          if (look.hat === 'cowboy') return cowboyHat(ctx,x);
           round(x-6.7,-85,13.4,9,cap?4:2,felt);
           if(!cap)round(x-6.8,-80,13.6,2.3,.5,sun?'#864829':'#bd804b');
           ellipse(x+(cap&&!back?3:0),-77,sun?13:cap?8:10,1.7,felt);
@@ -17539,7 +17674,8 @@
           for (const side of [-1,1]) {
             const hipX = side * 3.8;
             poly([[hipX-3.1,-36],[hipX+3.1,-36],[hipX+2.6,-lift-2],[hipX-2.6,-lift-2]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
-            round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
+            if(look.boots) boot(ctx,hipX,-lift);
+            else round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
           }
         }
         for (const side of (gown || back) ? [] : [-1,1]) {
@@ -17551,6 +17687,7 @@
           const footX = side * (seated ? 8.2 : 4.4) + step * 2;
           poly([[hipX-3.1,-36],[hipX+3.1,-36],[kneeX+2.6,kneeY],[footX+2,footY-2],[footX-2.5,footY-2],[kneeX-2.8,kneeY]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
           if (!skirt) line([[hipX,-32],[kneeX,kneeY],[footX,footY-5]],tux ? '#2a2a33' : shade(suit,side < 0 ? -.10 : .015),tux ? .9 : .6);
+          if(look.boots){boot(ctx,footX,footY);continue;}
           round(footX-2.8,footY-3,7.8,4,1.5,'#272b30');
           line([[footX-1.6,footY-2],[footX+3,footY-2]],'#515451',.6);
         }
@@ -17610,8 +17747,11 @@
             poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],'#30303a');
             line([[-6.2,-56],[-2.6,-46]],'#ffffff22',.6); line([[6.2,-56],[2.6,-46]],'#ffffff22',.6);
           } else {
-            poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
-            poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));
+            if(look.bolo) bolo(ctx);
+            else {
+              poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
+              poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));
+            }
             poly([[-4,-62],[-7,-57],[-4.5,-53],[-5.5,-51],[-1.5,-43],[-2,-53]],shade(suit,.15));
             poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],shade(suit,.19));
           }
@@ -17844,7 +17984,8 @@
           }
         }
         headwear();
-        if (look.sunglasses) {
+        if (look.sunglasses === 'vegas') vegasShades(ctx,headX,t);
+        else if (look.sunglasses) {
           const lens=look.sunglasses==='amber'?'#a96423':look.sunglasses==='mirror'?'#6cb3d1':'#1a1c20';
           if(look.sunglasses==='mirror')round(headX-4.6,-73.5,9.2,2.5,1,lens);
           for (const x of [-2.1,2.1]) { round(headX+x-1.9,-73.3,3.8,2.7,.9,lens); line([[headX+x-1.2,-72.7],[headX+x-.2,-72.7]],'#ffffff55',.5); }
@@ -17863,9 +18004,12 @@
         if (isPlayer && !seated && this.activity!=='fishing') {
           const handY = -35 + (walking ? -stride*2.8 : 0);
           line([[shoulder+.1,handY+5],[shoulder+.1,handY+3],[shoulder+4.3,handY+3],[shoulder+4.3,handY+5]],'#594c38',1);
-          round(shoulder-2,handY+5,11,8.5,1.2,look.briefcase || '#694c35');
-          line([[shoulder-1,handY+7],[shoulder+8,handY+7]],'#aa8453',.7);
-          round(shoulder+2.8,handY+7,1.6,1.5,.3,'#d1b572');
+          if(look.monogram) luxuryCase(ctx,shoulder-3,handY,look.initials,this.facing<0);
+          else {
+            round(shoulder-2,handY+5,11,8.5,1.2,look.briefcase || '#694c35');
+            line([[shoulder-1,handY+7],[shoulder+8,handY+7]],'#aa8453',.7);
+            round(shoulder+2.8,handY+7,1.6,1.5,.3,'#d1b572');
+          }
         } else if (isPlayer && this.activity === 'reviewing') {
           poly([[-11,-35],[8,-35],[12,-27],[-8,-27]],PAL.parchment);
           for (let i=0;i<3;i++) line([[-7+i,-33+i*1.5],[7+i,-33+i*1.5]],'#8b8a7f',.55);
@@ -17874,6 +18018,447 @@
       }
     }
     Object.assign(exports, { facesAway, Actor });
+  },
+  "js/entities/regalia.js": (exports, require) => {
+    // Draw at actor scale, including in the magnified Depot fitting mirror.
+    const { line, oval, polygon, rounded } = require("js/entities/robots.js");
+
+    function cowboyHat(ctx, x) {
+      ctx.save();
+      ctx.translate(x,-77);
+      oval(ctx,0,0,13,2.6,'#724325');
+      polygon(ctx,[[-8,0],[-6.5,-9],[-4.2,-11],[0,-9.7],[4.2,-11],[6.5,-9],[8,0]],'#fff1c9');
+      polygon(ctx,[[-8,0],[-6.5,-9],[-4.2,-11],[-4,-5],[-1,0]],'#dab079');
+      line(ctx,[[-5,-9],[0,-7.6],[5,-9]],'#cba875',.6);
+      line(ctx,[[-7.2,-3.2],[0,-2.4],[7.2,-3.2]],'#5b453d',2.8);
+      line(ctx,[[-7.2,-3.5],[0,-2.7],[7.2,-3.5]],'#ccd9de',1.5);
+      oval(ctx,4.8,-3,1.3,1.5,'#fffcdd');
+      oval(ctx,4.8,-3,.7,.9,'#3b948b');
+      ctx.fillStyle='#f6d9a0';ctx.beginPath();
+      ctx.moveTo(-14,-4);ctx.bezierCurveTo(-10,0,10,0,14,-4);
+      ctx.bezierCurveTo(13,4,-13,4,-14,-4);ctx.fill();
+      line(ctx,[[-14,-4],[-10,-2],[-5,-1.1],[5,-1.1],[10,-2],[14,-4]],'#fff4d4',1);
+      ctx.restore();
+    }
+
+    function vegasShades(ctx, x, t) {
+      const gold='#ffc860';
+      line(ctx,[[x-5.4,-72.7],[x-3,-73.1],[x+3,-73.1],[x+5.4,-72.7]],gold,.8);
+      for (const dx of [-2.4,2.4]) {
+        const u=x+dx;
+        rounded(ctx,u-2.4,-74,4.8,4,1.4,gold);
+        rounded(ctx,u-1.97,-73.6,3.94,3.15,1.1,'#491867');
+        rounded(ctx,u-1.8,-72,3.6,1.4,.65,'#ab53dd');
+        const glint=u+Math.sin(t*2)*.64;
+        line(ctx,[[glint-.8,-71.6],[glint+.2,-73.1]],'#f6ceff',.55);
+      }
+    }
+
+    function boot(ctx, x, y) {
+      ctx.save();ctx.translate(x,y);
+      rounded(ctx,-2.8,-1.2,3.6,2.6,.4,'#3a2418');
+      polygon(ctx,[[-3.3,-14],[0,-12.7],[3,-14],[2,-4],[5.8,-2.1],[5.2,.3],[-2.8,-.1]],'#773a20');
+      polygon(ctx,[[-.5,-11.8],[2.4,-13],[1.5,-3.3],[5.3,-1.8],[.4,-1.5]],'#a85b2c');
+      line(ctx,[[-3,-13.9],[0,-12.5],[2.9,-13.9]],'#e7c494',.75);
+      line(ctx,[[-2,-10.5],[0,-8.3],[1.5,-10.5]],'#fbe0bb',.55);
+      line(ctx,[[-2.6,-4.6],[2.2,-4.1]],'#402217',1.2);
+      oval(ctx,-1,-4.4,.85,.85,'#e4f5ff');
+      polygon(ctx,[[3.4,-2.9],[5.9,-2.2],[6.2,-.6],[4.4,-.6]],'#dbe2dd');
+      line(ctx,[[-2.8,0],[5.8,0]],'#2c2020',.65);ctx.restore();
+    }
+
+    function bolo(ctx) {
+      line(ctx,[[-3,-59],[0,-55],[3,-59]],'#342b27',1.1);
+      for(const s of [-1,1]){
+        line(ctx,[[0,-55],[s*1.2,-47+s]],'#352e29',.78);
+        line(ctx,[[s,-48+s],[s*1.3,-45+s]],'#989ba3',1);
+      }
+      oval(ctx,0,-54.6,2.6,3,'#636d77');
+      oval(ctx,0,-54.8,2.3,2.7,'#f8efdc');
+      oval(ctx,0,-54.8,1.85,2.22,'#138e93');
+      oval(ctx,.38,-55.2,1.25,1.52,'#4be4cf');
+      oval(ctx,.8,-55.9,.5,.6,'#fffeff');
+    }
+
+    function luxuryCase(ctx, x, y, initials, flip) {
+      ctx.save();ctx.translate(x,y);
+      rounded(ctx,-1,4,15,10.4,1.3,'#0d1014');
+      for (let row=0;row<4;row++) for (let col=0;col<5;col++) {
+        rounded(ctx,-.5+col*2.82,4.3+row*2.4,2.48,2,.65,row===0?'#383a3f':'#24282e');
+      }
+      line(ctx,[[-.5,7],[13.4,7]],'#c29243',.55);
+      for(const u of [1,11]) rounded(ctx,u,6.3,1.4,1.8,.2,'#ffdd87');
+      ctx.translate(6.5,12.6);
+      if (flip) ctx.scale(-1,1);
+      ctx.font='bold 5px Georgia';ctx.fillStyle='#ffde89';ctx.textAlign='center';ctx.textBaseline='alphabetic';
+      ctx.fillText(initials || '',0,0,9);ctx.restore();
+    }
+
+    function sunsetDeck(ctx, facing) {
+      const paint=ctx.createLinearGradient(-31*facing,0,31*facing,0);
+      for(const [at,color] of [[0,'#6a33c9'],[.3,'#d2369e'],[.65,'#ff7149'],[1,'#ffdc63']])paint.addColorStop(at,color);
+      ctx.shadowColor='#ff608e';ctx.shadowBlur=12;
+      oval(ctx,0,0,32,6,'#ff89ba');
+      oval(ctx,0,-2,32,6,'#271334');
+      oval(ctx,0,-5,32,6,paint);
+      oval(ctx,facing*21,-5,5,3.7,'#ffe199');
+      for(const s of [-1,1]) rounded(ctx,s*7-5,-9,10,6,2,'#231940');
+      line(ctx,[[-29,-3],[0,-1],[29,-3]],'#fff3aa',1);
+    }
+
+    // Trail segments use recent world positions so the glow follows turns.
+    function boardWake(ctx, actor, t, aspect) {
+      const wake=actor.wake || (actor.wake=[]);
+      if (!actor.riding || !actor.look.sunsetBoard) { wake.length=0;return; }
+      while(wake.length && t-wake[0].t>.38) wake.shift();
+      if (actor.walking && (!wake.length || t-wake.at(-1).t>.018)) wake.push({x:actor.x,y:actor.y,t});
+      if(wake.length<2)return;
+      ctx.save();ctx.shadowColor='#fc5d9b';ctx.shadowBlur=8;
+      for (const [i,p] of wake.entries()) {
+        const a=1-(t-p.t)/.38;
+        const x=(p.x-p.y)*32*aspect, y=(p.x+p.y)*16;
+        ctx.globalAlpha=a*.88;
+        oval(ctx,x,y,15*a,3*a,i%2?'#ff8c4a':'#fd55cd');
+        oval(ctx,x,y+5*a,1.6,1.6,'#ffe89e');
+      }
+      ctx.restore();
+    }
+    Object.assign(exports, { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck, boardWake });
+  },
+  "js/entities/robots.js": (exports, require) => {
+    // Original character art: scripted personalities, with no live AI service.
+    function line(ctx, points, color, width=1) {
+      ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round'; ctx.beginPath();
+      points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.stroke();
+    }
+    function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
+    function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
+    function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
+
+    // A wheeled courier in its van's livery. The parcel rides between the forks.
+    function drawCourier(ctx, x, y, t, color) {
+      ctx.save();
+      ctx.translate(x,y);
+      oval(ctx,0,1,15,4,'#26191166');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*8-3,-10,6,11,2,'#1e2629');
+        rounded(ctx,side*8-2,-7+Math.sin(t*19),4,1,0.5,'#768186');
+      }
+      ctx.translate(0,Math.sin(t*9)*0.5);
+      rounded(ctx,-9,-22,18,19,5,'#273846');
+      rounded(ctx,-10,-24,20,18,5,color);
+      rounded(ctx,-7,-28,14,7,2,'#1b2b34');
+      line(ctx,[[-7,-35],[-9,-44]],'#283849',1.6);
+      oval(ctx,-9,-44,2,2,'#ffca6d');
+      rounded(ctx,-11,-40,23,15,6,'#ece3cd');
+      rounded(ctx,-8,-38,19,10,4,'#13252d');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4,-35,2.6,4,1.3,'#80fff1');
+        line(ctx,[[side*9,-21],[side*13,-15],[side*9,-11]],'#223641',4);
+        oval(ctx,side*9,-21,3,3,'#f2e5ce');
+      }
+      rounded(ctx,-8,-22,17,12,1,'#ac6c39');
+      polygon(ctx,[[-8,-22],[6,-22],[9,-25],[-5,-25]],'#ffdb91');
+      rounded(ctx,-8,-22,14,12,1,'#e8aa60');
+      rounded(ctx,-2,-22,3,5,0.5,'#fbeac3');
+      rounded(ctx,-7,-14,5,3,0.5,'#fff1d6');
+      rounded(ctx,-10,-11,21,2,1,'#1c3037');
+      ctx.restore();
+    }
+
+    function drawRobotButler(ctx,x,y,t,tray='drink') {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4-2.5,-36,5,32,2,'#20282e');
+        line(ctx,[[side*4,-32],[side*4,-5]],'#596468',.7);
+        rounded(ctx,side*4-3,-4,9,4,1.5,'#111b23');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#18232a');
+      polygon(ctx,[[-4,-60],[4,-60],[5,-38],[-5,-38]],'#eee9da');
+      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-38],[-2,-54]],'#3c464c');
+      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-38],[2,-54]],'#303b43');
+      for (let yy=-48;yy<-37;yy+=4) oval(ctx,0,yy,.7,.7,'#b9a66c');
+      polygon(ctx,[[-1,-56],[-4,-58],[-4,-54],[0,-55],[4,-54],[4,-58],[1,-56]],'#101a22');
+      line(ctx,[[-9,-56],[-13,-44],[-10,-34]],'#293841',5);
+      oval(ctx,-10,-32,2.3,3.4,'#f5f0dd');
+      line(ctx,[[9,-56],[14,-44],[23,-43]],'#293841',5);
+      oval(ctx,23,-42,3.2,2,'#f5f0dd');
+      if (tray==='tailor') {
+        // Tape measure draped over the shoulders and a folded swatch.
+        line(ctx,[[-6,-38],[-7,-56],[-4,-60],[5,-60],[8,-57],[7,-31]],'#ffca62',2.8);
+        for(let i=0;i<8;i++) line(ctx,[[6,-33-i*3],[7.8,-33-i*3]],'#624220',.6);
+        for(let i=0;i<3;i++)rounded(ctx,16,-47-i*3,15,3,1,['#7b3457','#d5ae83','#344e5d'][i]);
+      } else {
+        oval(ctx,25,-46,12,3,'#8faaa9');
+        line(ctx,[[14,-47],[35,-47]],'#e0e4cd',1.2);
+      }
+      if (tray==='dinner') {
+        oval(ctx,25,-48,10,2.4,'#f8e9d1');oval(ctx,23,-50,6.2,2.5,'#648647');
+        oval(ctx,29,-50.5,1.8,1.3,'#d8b071');oval(ctx,31,-49.2,2,1,'#7c995f');
+      } else if (tray==='menu') {
+        polygon(ctx,[[18,-48],[27,-51],[32,-49],[23,-46]],'#90413a');
+        line(ctx,[[21,-48.5],[26,-50]],'#dfbf85',.7);
+      } else if (tray==='coffee') {
+        oval(ctx,30,-51,3,2.5,'#ffecd4');oval(ctx,30,-51,1.8,1.5,'#644c3d');
+        rounded(ctx,20,-55,9,8,2,'#fff3de');oval(ctx,24.5,-54,4,1.2,'#683820');
+        line(ctx,[[24,-57],[25+Math.sin(t*3),-61],[24,-65]],'#fff4e3a1',1);
+      } else if (tray==='drink') {
+        rounded(ctx,24,-60,6,12,1,'#abc8c67a');
+        rounded(ctx,25,-55,4,6,1,'#ae7134');
+        line(ctx,[[25,-59],[25,-51]],'#e3eeeb',.7);
+      }
+      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
+      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
+      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
+      oval(ctx,-7.5,-72,1.4,2.2,'#6b8585'); oval(ctx,7.5,-72,1.4,2.2,'#6b8585');
+      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#bfe7d4');
+      ctx.restore();
+    }
+
+    // W.A.T.T., the data center's technician wears a hi-vis vest and headlamp.
+    function drawRobotTech(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*5-3,-36,6,32,2,'#232a36');
+        line(ctx,[[side*5,-32],[side*5,-5]],'#5b6674',.7);
+        rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
+      }
+      polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#2a3340');
+      // Hi-vis vest with two reflective bands.
+      polygon(ctx,[[-9,-58],[9,-58],[8,-38],[-8,-38]],'#f2c230');
+      for (const yy of [-52,-45]) { rounded(ctx,-8.5,yy,17,2.6,.6,'#e8e8e8'); rounded(ctx,-8.5,yy+.9,17,.8,.4,'#b9b9b9'); }
+      rounded(ctx,-10,-41,20,4,1,'#111a26');
+      // Cable coil on the belt.
+      for (let k=0;k<3;k++) { ctx.strokeStyle='#e0c43a'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(8,-36+k*1.2,3.2,0,Math.PI*2); ctx.stroke(); }
+      // Left arm hangs; right arm holds a tablet.
+      line(ctx,[[-10,-56],[-14,-44],[-12,-32]],'#2d3545',5);
+      oval(ctx,-12,-30,2.3,3.4,'#dfe3e8');
+      line(ctx,[[10,-56],[15,-47],[8,-42]],'#2d3545',5);
+      rounded(ctx,2,-50,10,13,1.2,'#0f2a3a'); rounded(ctx,3,-49,8,11,.8,'#06100c');
+      for (let k=0;k<3;k++) { ctx.fillStyle='#5ad47a'; ctx.fillRect(4,-47+k*3,3+((Math.floor(t*2)+k)%3)*1.5,.9); }
+      oval(ctx,7,-42,3,2.2,'#dfe3e8');
+      rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
+      rounded(ctx,-7,-80,14,16,4,'#99a6b3');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
+      rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
+      oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
+      // Headlamp with a cone of light, and an antenna with a blue LED.
+      rounded(ctx,-3,-82.5,6,3,1,'#2a3340'); oval(ctx,0,-81,1.6,1.2,'#fff8d6');
+      ctx.globalAlpha=.22; polygon(ctx,[[-1.5,-80],[1.5,-80],[12,-62],[4,-62]],'#fff2b0'); ctx.globalAlpha=1;
+      line(ctx,[[4,-80],[6,-90]],'#6b7a85',.8);
+      ctx.globalAlpha=Math.sin(t*2.6)>.2?1:.25; oval(ctx,6.2,-91,1.5,1.5,'#7fb0ff'); ctx.globalAlpha=1;
+      ctx.restore();
+    }
+
+    // S.T.E.N.O., the conference room's court reporter: the butler's chassis,
+    // seated low, with a headset, a REC light and both hands on a stenotype whose
+    // keys it works whenever anyone speaks. Drawn at the chair's ground point.
+    function drawRobotReporter(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y+6);
+      oval(ctx,0,-2,15,5,'#10191840');
+      // Short seated legs, knees forward.
+      for (const side of [-1,1]) {
+        rounded(ctx,side*5-3,-26,6,14,2,'#20282e');
+        rounded(ctx,side*5-3.5,-13,7,4,1.5,'#111b23');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[9,-38],[11,-24],[3,-28],[0,-34],[-3,-28],[-11,-24],[-9,-38]],'#18232a');
+      polygon(ctx,[[-4,-60],[4,-60],[5,-40],[-5,-40]],'#eee9da');
+      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#3c464c');
+      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-40],[2,-54]],'#303b43');
+      rounded(ctx,-2.2,-50,4.4,6,1,'#7a1f2e');
+      // Stenotype on a short tripod in front; the paper tape curls up behind it.
+      line(ctx,[[-9,-14],[-6,-33]],'#5a6368',1.4); line(ctx,[[1,-14],[-3,-33]],'#5a6368',1.4); line(ctx,[[-13,-16],[-5,-33]],'#5a6368',1.4);
+      rounded(ctx,-13,-41,16,8,2,'#20272c'); rounded(ctx,-12,-40,14,3,1,'#2f3a40');
+      for (let k=0;k<6;k++) { const press=((Math.floor(t*9)+k*2)%5)===0; rounded(ctx,-11.5+k*2.3,press?-36.2:-36.8,1.7,1.6,.4,press?'#c9d6cf':'#8f9ea0'); }
+      rounded(ctx,-8,-46,6,6,1,'#e6e2d8'); line(ctx,[[-5,-46],[-4,-52],[-7,-55]],'#d8d3c6',1.4);
+      // Arms down to the keys; the hands rise and fall with the typing.
+      const tap=Math.sin(t*18)*.8;
+      line(ctx,[[-9,-56],[-13,-47],[-9,-42+tap]],'#293841',5); oval(ctx,-8,-41+tap,2.6,2,'#f5f0dd');
+      line(ctx,[[9,-56],[11,-47],[0,-42-tap]],'#293841',5); oval(ctx,0,-41-tap,2.6,2,'#f5f0dd');
+      // Head with the faceplate, a headset arc and a blinking REC light.
+      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
+      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
+      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
+      ctx.strokeStyle='#39474d'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(0,-74,8.5,Math.PI*1.05,Math.PI*1.95); ctx.stroke();
+      rounded(ctx,-9.5,-76,3,5,1,'#39474d'); rounded(ctx,6.5,-76,3,5,1,'#39474d');
+      line(ctx,[[7.5,-71],[7,-66],[3,-65]],'#39474d',.9); oval(ctx,3,-65,1.1,.9,'#5b6b70');
+      ctx.globalAlpha=Math.sin(t*2.4)>0?1:.2; oval(ctx,-8.5,-78.5,1.3,1.3,'#ff5a4a'); ctx.globalAlpha=1;
+      ctx.restore();
+    }
+
+    // Flo, the The Judicial Dome barber: the butler's chassis in a cream finish with a
+    // red-and-white striped apron, a barber-pole badge on the bib, a comb in one
+    // hand and a pair of scissors in the other that snip as `t` runs.
+    function drawRobotBarber(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4-2.5,-36,5,32,2,'#ddd6c2');
+        line(ctx,[[side*4,-32],[side*4,-5]],'#b5ac95',.7);
+        rounded(ctx,side*4-3,-4,9,4,1.5,'#4a3b31');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#ece6d3');
+      polygon(ctx,[[-5,-58],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#dcd4bd');
+      polygon(ctx,[[5,-58],[9,-55],[4,-47],[0,-40],[2,-54]],'#d3cbb3');
+      // Red bow tie at the collar, then the apron: a white bib with red stripes,
+      // a neck strap and a tie at the hip.
+      polygon(ctx,[[-.8,-58.6],[-3.2,-60],[-3.2,-57.2]],'#c8333a'); polygon(ctx,[[.8,-58.6],[3.2,-60],[3.2,-57.2]],'#c8333a');
+      rounded(ctx,-.8,-59.3,1.6,1.5,.4,'#9e2730');
+      const apron=[[-6,-53],[6,-53],[8,-38],[9,-29],[-9,-29],[-8,-38]];
+      polygon(ctx,apron,'#f7f3ea');
+      ctx.save(); ctx.beginPath(); apron.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
+      for (let sx=-7.5;sx<=7.5;sx+=3) line(ctx,[[sx,-54],[sx*1.15,-28]],'#c8333a',1.3);
+      ctx.restore();
+      line(ctx,[[-5,-53],[-2,-56.2],[2,-56.2],[5,-53]],'#c8333a',.9);
+      line(ctx,[[8.4,-37.5],[12,-35.5],[11,-32.5]],'#c8333a',.9);
+      // Barber-pole badge pinned to the bib: brass caps over a striped cylinder.
+      ctx.save(); ctx.beginPath(); ctx.roundRect(-5.6,-51.6,2.2,5.6,.8); ctx.clip();
+      ctx.fillStyle='#f4f4f4'; ctx.fillRect(-6,-52,3,6.4);
+      for (let k=0;k<5;k++) line(ctx,[[-6.4,-51.2+k*1.5],[-3.2,-52.6+k*1.5]],k%2?'#2b4d9b':'#c8333a',.7);
+      ctx.restore();
+      rounded(ctx,-5.9,-52.2,2.8,.9,.3,'#c9a44a'); rounded(ctx,-5.9,-46.3,2.8,.9,.3,'#c9a44a');
+      // Left arm hangs with a comb; the right is raised with the scissors.
+      line(ctx,[[-9,-56],[-13,-45],[-12,-34]],'#d4ccb4',5);
+      oval(ctx,-12,-32,2.3,3.4,'#f5f0dd');
+      rounded(ctx,-18.5,-33.4,9,2,.6,'#2d3038');
+      for (let k=0;k<8;k++) line(ctx,[[-18+k*1.1,-31.4],[-18+k*1.1,-29.4]],'#2d3038',.6);
+      line(ctx,[[9,-56],[15,-49],[14,-60]],'#d4ccb4',5);
+      oval(ctx,14,-61,2.6,2.6,'#f5f0dd');
+      const open=.22+Math.abs(Math.sin(t*5))*.32;
+      ctx.save(); ctx.translate(14,-64);
+      for (const s of [-1,1]) {
+        ctx.save(); ctx.rotate(s*open);
+        line(ctx,[[0,0],[0,-9]],'#d9dee2',1.6); line(ctx,[[0,-1],[0,-8.5]],'#f6f8f9',.5);
+        ctx.strokeStyle='#3a4047'; ctx.lineWidth=1; ctx.beginPath(); ctx.ellipse(0,3.6,1.5,2.2,0,0,Math.PI*2); ctx.stroke();
+        ctx.restore();
+      }
+      oval(ctx,0,0,.9,.9,'#b59c64');
+      ctx.restore();
+      // Head: cream shell, a rounder visor with two round eyes, a smile and blush.
+      rounded(ctx,-2,-66,4,7,1,'#c9c1a8');
+      rounded(ctx,-7,-80,14,16,4,'#d8d1ba');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#f1ecdd');
+      rounded(ctx,-5,-75.6,10,5,2.2,'#223f45');
+      const glow=.75+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; oval(ctx,-2.4,-73.1,1.3,1.3,'#a6eee0'); oval(ctx,2.4,-73.1,1.3,1.3,'#a6eee0'); ctx.globalAlpha=1;
+      oval(ctx,-2.8,-73.5,.4,.4,'#ffffff'); oval(ctx,2,-73.5,.4,.4,'#ffffff');
+      oval(ctx,-4.2,-69.6,1,.6,'#efb7ab'); oval(ctx,4.2,-69.6,1,.6,'#efb7ab');
+      ctx.strokeStyle='#526868'; ctx.lineWidth=.9; ctx.lineCap='round'; ctx.beginPath(); ctx.arc(0,-70.2,2,Math.PI*.18,Math.PI*.82); ctx.stroke();
+      oval(ctx,-7.5,-72,1.4,2.2,'#b9b09a'); oval(ctx,7.5,-72,1.4,2.2,'#b9b09a');
+      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#e0575c');
+      ctx.restore();
+    }
+
+
+    // A tall padded judicial chair, seen from the front. The caller draws the bench over it.
+    function drawJudgeChair(ctx,x,y) {
+      ctx.save();ctx.translate(x,y);
+      rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
+      rounded(ctx,-13,-87,26,51,5,'#31483f');
+      for (const xx of [-9,0,9]) for (const yy of [-80,-68,-56]) oval(ctx,xx,yy,.85,.85,'#a39668');
+      line(ctx,[[-18,-49],[-18,-27]],'#8f724c',3);line(ctx,[[18,-49],[18,-27]],'#8f724c',3);
+      ctx.restore();
+    }
+
+    // Judge GPT in District Court.
+    function drawSleepingJudge(ctx,x,y,t,awake=false,seat=4) {
+      drawJudgeChair(ctx,x,y);
+      ctx.save();ctx.translate(x,y);
+      polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
+      for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
+      polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');
+      ctx.save();ctx.translate(1,-70+Math.sin(t*.9)*.8);
+      ctx.rotate(awake?0:(seat%2?-1:1)*(.19+Math.sin(t*.9)*.05));
+      const metal=['#abbaba','#cdab88','#c6d7e0','#9b9ea9','#e2c595'][seat%5];
+      rounded(ctx,-10,-20,20,21,5,metal); rounded(ctx,-8,-18,16,15,3,'#c5cfce');
+      if (awake) {
+        // Lit eyes on an attentive faceplate, the standby light now green.
+        rounded(ctx,-6,-13,12,6,2,'#1d3a40');
+        oval(ctx,-3,-10,1.6,1.3,'#a6eee0');oval(ctx,3,-10,1.6,1.3,'#a6eee0');
+        line(ctx,[[-2,-4],[2,-4]],'#8fb0ad',.8);
+      } else {
+        // Closed eyelids on a dim robot faceplate.
+        rounded(ctx,-6,-13,12,6,2,'#34505a');
+        line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
+        line(ctx,[[-2,-4],[2,-4]],'#637978',.8);
+      }
+      ctx.restore();
+      oval(ctx,-11,-38,3,2,'#bcc9c6');oval(ctx,11,-38,3,2,'#bcc9c6');
+      oval(ctx,0,-45,1.4,1.4,awake?'#7be3a2':'#b7a65a');
+      if (!awake) {
+        ctx.shadowColor='#12111f';ctx.shadowBlur=4;
+        ctx.fillStyle='#ffdfaf';ctx.font='italic bold 14px Georgia';ctx.textAlign='center';
+        ctx.fillText('z',5,-96-Math.sin(t)*2);ctx.fillText('Z',11,-106-Math.sin(t)*2);
+      }
+      ctx.restore();
+    }
+
+    // Apartment pets. `pet` is { kind: 'cat' | 'dog', name }. Drawn at the
+    // actor's ground point; `facing` flips the sprite and `walking` adds a bob.
+    function drawPet(ctx,x,y,t,pet,facing=1,walking=false) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,11,3.5,'#10191840');
+      ctx.scale(facing<0?-1:1,1);
+      ctx.translate(0,walking?Math.sin(t*10)*.8:0);
+      const swing=walking?Math.sin(t*10)*2:0;
+      if (pet?.kind==='dog') {
+        const coat='#8b6b4a', dark='#6d5238', light='#a98a66';
+        for (const [lx,s] of [[-6,1],[-2,-1],[3,1],[7,-1]]) rounded(ctx,lx-1.2+s*swing*.5,-6,2.6,6.5,1,dark);
+        const wag=walking?0:Math.sin(t*12)*6;
+        line(ctx,[[-10,-11],[-14,-16+wag]],coat,2.2);
+        oval(ctx,0,-9,11,5.5,coat);
+        oval(ctx,2,-7.5,7,3.2,light);
+        oval(ctx,10,-14,5,4.5,coat);
+        oval(ctx,14,-13,3,2,light);
+        oval(ctx,16.5,-13.5,1.1,.9,'#1d1a1a');
+        oval(ctx,8,-18,2.2,3.4,dark);
+        oval(ctx,11.5,-15.5,.75,.75,'#1d1a1a');
+        rounded(ctx,5,-11,5,1.8,.8,'#b4322e');
+        oval(ctx,8,-8.8,1,1,'#cba64b');
+      } else {
+        const coat='#c9a26a', stripe='#a9834f';
+        for (const [lx,s] of [[-5,1],[-2,-1],[2,1],[5,-1]]) rounded(ctx,lx-1+s*swing*.4,-5,2.2,5.5,1,coat);
+        const sway=Math.sin(t*2)*3;
+        line(ctx,[[-8,-9],[-13,-14+sway],[-11,-20+sway]],coat,1.8);
+        oval(ctx,0,-7.5,9,4.5,coat);
+        for (const sx of [-5,-1,3]) line(ctx,[[sx,-11],[sx+1,-6]],stripe,1.1);
+        oval(ctx,8,-12,4.5,4,coat);
+        polygon(ctx,[[5,-14],[6,-19],[8.5,-15]],coat); polygon(ctx,[[9,-15],[11,-19],[12,-14]],coat);
+        polygon(ctx,[[5.6,-14.6],[6.3,-17.6],[7.8,-15]],'#e4b9b0'); polygon(ctx,[[9.5,-15],[10.8,-17.6],[11.5,-14.6]],'#e4b9b0');
+        oval(ctx,7,-12.5,.7,.9,'#2a5a3a'); oval(ctx,10,-12.5,.7,.9,'#2a5a3a');
+        oval(ctx,11.8,-10.8,.7,.5,'#d58a8a');
+        for (const s of [-1,1]) line(ctx,[[12,-10.5],[15,-11.5+s]],'#e8dcc3',.5);
+      }
+      if (pet?.attire === 'suit' || pet?.attire === 'wig') {
+        ctx.translate(pet.kind === 'dog' ? 1 : 0, pet.kind === 'dog' ? -2 : 0);
+        rounded(ctx,-7,-12,13,9,3,'#182944');
+        polygon(ctx,[[2,-11],[8,-10],[6,-3]],'#fff4db');
+        polygon(ctx,[[-3,-11],[1,-8],[-1,-7],[5,-4],[1,-11]],'#455576');
+        polygon(ctx,[[5,-10],[7,-10],[8,-5],[7,-4]],'#c63339');
+        oval(ctx,1,-5,.7,.7,'#ffd27a');
+        if (pet.attire === 'wig') {
+          oval(ctx,8,-16,5.8,2.8,'#d8d3c2');
+          for (const [u,v] of [[4,-16],[7,-17],[10,-17],[12,-16],[4,-14],[4,-12]]) {
+            oval(ctx,u,v,1.9,1.6,'#d2ccb9'); oval(ctx,u,v-.4,1.6,1.15,'#fff9e8');
+          }
+        }
+      }
+      ctx.restore();
+    }
+    Object.assign(exports, { line, rounded, oval, polygon, drawCourier, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawJudgeChair, drawSleepingJudge, drawPet });
   },
   "js/entities/justices.js": (exports, require) => {
     // The same 80-unit chassis as the butler and S.T.E.N.O. Hair, faceplates and
@@ -18195,322 +18780,371 @@
     }
     Object.assign(exports, { drawRobotJustice, drawMarsJustice });
   },
-  "js/entities/robots.js": (exports, require) => {
-    // Original character art: scripted personalities, with no live AI service.
-    function line(ctx, points, color, width=1) {
-      ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round'; ctx.beginPath();
-      points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.stroke();
-    }
-    function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
-    function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
-    function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
+  "js/world/luxury.js": (exports, require) => {
+    // Depot catalogue studies and the delivered objects use the same canvas art.
+    const { line, polygon, oval, rounded } = require("js/entities/robots.js");
 
-    // A wheeled courier in its van's livery. The parcel rides between the forks.
-    function drawCourier(ctx, x, y, t, color) {
+    function neon(ctx, t, welcome) {
       ctx.save();
-      ctx.translate(x,y);
-      oval(ctx,0,1,15,4,'#26191166');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*8-3,-10,6,11,2,'#1e2629');
-        rounded(ctx,side*8-2,-7+Math.sin(t*19),4,1,0.5,'#768186');
-      }
-      ctx.translate(0,Math.sin(t*9)*0.5);
-      rounded(ctx,-9,-22,18,19,5,'#273846');
-      rounded(ctx,-10,-24,20,18,5,color);
-      rounded(ctx,-7,-28,14,7,2,'#1b2b34');
-      line(ctx,[[-7,-35],[-9,-44]],'#283849',1.6);
-      oval(ctx,-9,-44,2,2,'#ffca6d');
-      rounded(ctx,-11,-40,23,15,6,'#ece3cd');
-      rounded(ctx,-8,-38,19,10,4,'#13252d');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*4,-35,2.6,4,1.3,'#80fff1');
-        line(ctx,[[side*9,-21],[side*13,-15],[side*9,-11]],'#223641',4);
-        oval(ctx,side*9,-21,3,3,'#f2e5ce');
-      }
-      rounded(ctx,-8,-22,17,12,1,'#ac6c39');
-      polygon(ctx,[[-8,-22],[6,-22],[9,-25],[-5,-25]],'#ffdb91');
-      rounded(ctx,-8,-22,14,12,1,'#e8aa60');
-      rounded(ctx,-2,-22,3,5,0.5,'#fbeac3');
-      rounded(ctx,-7,-14,5,3,0.5,'#fff1d6');
-      rounded(ctx,-10,-11,21,2,1,'#1c3037');
+      const power = welcome ? .88+.12*Math.cos(t*11) : .64+.04*Math.cos(t*2);
+      ctx.shadowColor='#fd172a';ctx.shadowBlur=welcome?24:9;
+      rounded(ctx,-54,-14,108,28,6,'#260c18e6');
+      ctx.globalAlpha=power;
+      ctx.strokeStyle='#ff3549';ctx.lineWidth=1.2;ctx.stroke();
+      ctx.font='italic bold 15px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillStyle='#ff213a';ctx.fillText('OBJECTION!',0,1,100);
+      ctx.shadowBlur=5;ctx.fillStyle='#ffdad4';ctx.fillText('OBJECTION!',0,1,100);
       ctx.restore();
     }
 
-    function drawRobotButler(ctx,x,y,t,tray='drink') {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,15,5,'#10191840');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*4-2.5,-36,5,32,2,'#20282e');
-        line(ctx,[[side*4,-32],[side*4,-5]],'#596468',.7);
-        rounded(ctx,side*4-3,-4,9,4,1.5,'#111b23');
+    function diploma(ctx, name) {
+      ctx.save();
+      const gold=ctx.createLinearGradient(-40,-24,38,20);
+      ['#9b5a17','#ffe69d','#9d631c','#ffd473','#7d4918'].forEach((c,i)=>gold.addColorStop(i/4,c));
+      for(const [d,color] of [[0,'#422615'],[1,gold],[4,'#432613'],[5,gold],[6,'#fff1cc']]){
+        ctx.fillStyle=color;ctx.fillRect(-44+d,-31+d,88-2*d,62-2*d);
       }
-      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#18232a');
-      polygon(ctx,[[-4,-60],[4,-60],[5,-38],[-5,-38]],'#eee9da');
-      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-38],[-2,-54]],'#3c464c');
-      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-38],[2,-54]],'#303b43');
-      for (let yy=-48;yy<-37;yy+=4) oval(ctx,0,yy,.7,.7,'#b9a66c');
-      polygon(ctx,[[-1,-56],[-4,-58],[-4,-54],[0,-55],[4,-54],[4,-58],[1,-56]],'#101a22');
-      line(ctx,[[-9,-56],[-13,-44],[-10,-34]],'#293841',5);
-      oval(ctx,-10,-32,2.3,3.4,'#f5f0dd');
-      line(ctx,[[9,-56],[14,-44],[23,-43]],'#293841',5);
-      oval(ctx,23,-42,3.2,2,'#f5f0dd');
-      if (tray==='tailor') {
-        // Tape measure draped over the shoulders and a folded swatch.
-        line(ctx,[[-6,-38],[-7,-56],[-4,-60],[5,-60],[8,-57],[7,-31]],'#ffca62',2.8);
-        for(let i=0;i<8;i++) line(ctx,[[6,-33-i*3],[7.8,-33-i*3]],'#624220',.6);
-        for(let i=0;i<3;i++)rounded(ctx,16,-47-i*3,15,3,1,['#7b3457','#d5ae83','#344e5d'][i]);
-      } else {
-        oval(ctx,25,-46,12,3,'#8faaa9');
-        line(ctx,[[14,-47],[35,-47]],'#e0e4cd',1.2);
-      }
-      if (tray==='dinner') {
-        oval(ctx,25,-48,10,2.4,'#f8e9d1');oval(ctx,23,-50,6.2,2.5,'#648647');
-        oval(ctx,29,-50.5,1.8,1.3,'#d8b071');oval(ctx,31,-49.2,2,1,'#7c995f');
-      } else if (tray==='menu') {
-        polygon(ctx,[[18,-48],[27,-51],[32,-49],[23,-46]],'#90413a');
-        line(ctx,[[21,-48.5],[26,-50]],'#dfbf85',.7);
-      } else if (tray==='drink') {
-        rounded(ctx,24,-60,6,12,1,'#abc8c67a');
-        rounded(ctx,25,-55,4,6,1,'#ae7134');
-        line(ctx,[[25,-59],[25,-51]],'#e3eeeb',.7);
-      }
-      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
-      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
-      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
-      const glow=.65+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
-      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
-      oval(ctx,-7.5,-72,1.4,2.2,'#6b8585'); oval(ctx,7.5,-72,1.4,2.2,'#6b8585');
-      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#bfe7d4');
-      ctx.restore();
+      ctx.strokeStyle='#bc8c39';ctx.lineWidth=.5;ctx.strokeRect(-36,-23,72,46);
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#4f2916';
+      ctx.font='bold 6px Georgia';ctx.fillText('University of Mars',0,-16);
+      ctx.font='4px Georgia';ctx.fillText('S C H O O L   O F   L A W',0,-9);
+      ctx.font='italic bold 7px Georgia';ctx.fillText(name,0,1,66);
+      ctx.font='italic 4px Georgia';ctx.fillText('Juris Doctor',0,9);
+      line(ctx,[[-28,17],[-9,17]],'#876329',.5);line(ctx,[[9,17],[28,17]],'#876329',.5);
+      oval(ctx,0,16,5,5,gold);oval(ctx,0,16,3.2,3.2,'#982f24');
+      ctx.fillStyle='#ffda75';ctx.fillText('M',0,16.5);ctx.restore();
     }
 
-    // W.A.T.T., the data center's technician wears a hi-vis vest and headlamp.
-    function drawRobotTech(ctx,x,y,t) {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,15,5,'#10191840');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*5-3,-36,6,32,2,'#232a36');
-        line(ctx,[[side*5,-32],[side*5,-5]],'#5b6674',.7);
-        rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
+    function aquarium(ctx, t, fish) {
+      ctx.save();
+      const sea=ctx.createLinearGradient(0,-29,0,30);
+      sea.addColorStop(0,'#36e2df');sea.addColorStop(.17,'#137897');sea.addColorStop(1,'#091831');
+      rounded(ctx,-50,-30,100,61,5,'#302c39');
+      rounded(ctx,-48,-27,96,55,3,sea);
+      ctx.save();ctx.clip();
+      for(let i=-2;i<=2;i++){
+        const x=i*24+Math.cos(t+i)*4;
+        polygon(ctx,[[x,-27],[x+10,-27],[x-16,27],[x-24,27]],'#ccfffe12');
       }
-      polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#2a3340');
-      // Hi-vis vest with two reflective bands.
-      polygon(ctx,[[-9,-58],[9,-58],[8,-38],[-8,-38]],'#f2c230');
-      for (const yy of [-52,-45]) { rounded(ctx,-8.5,yy,17,2.6,.6,'#e8e8e8'); rounded(ctx,-8.5,yy+.9,17,.8,.4,'#b9b9b9'); }
-      rounded(ctx,-10,-41,20,4,1,'#111a26');
-      // Cable coil on the belt.
-      for (let k=0;k<3;k++) { ctx.strokeStyle='#e0c43a'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(8,-36+k*1.2,3.2,0,Math.PI*2); ctx.stroke(); }
-      // Left arm hangs; right arm holds a tablet.
-      line(ctx,[[-10,-56],[-14,-44],[-12,-32]],'#2d3545',5);
-      oval(ctx,-12,-30,2.3,3.4,'#dfe3e8');
-      line(ctx,[[10,-56],[15,-47],[8,-42]],'#2d3545',5);
-      rounded(ctx,2,-50,10,13,1.2,'#0f2a3a'); rounded(ctx,3,-49,8,11,.8,'#06100c');
-      for (let k=0;k<3;k++) { ctx.fillStyle='#5ad47a'; ctx.fillRect(4,-47+k*3,3+((Math.floor(t*2)+k)%3)*1.5,.9); }
-      oval(ctx,7,-42,3,2.2,'#dfe3e8');
-      rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
-      rounded(ctx,-7,-80,14,16,4,'#99a6b3');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
-      rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
-      const glow=.65+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
-      line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
-      oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
-      // Headlamp with a cone of light, and an antenna with a blue LED.
-      rounded(ctx,-3,-82.5,6,3,1,'#2a3340'); oval(ctx,0,-81,1.6,1.2,'#fff8d6');
-      ctx.globalAlpha=.22; polygon(ctx,[[-1.5,-80],[1.5,-80],[12,-62],[4,-62]],'#fff2b0'); ctx.globalAlpha=1;
-      line(ctx,[[4,-80],[6,-90]],'#6b7a85',.8);
-      ctx.globalAlpha=Math.sin(t*2.6)>.2?1:.25; oval(ctx,6.2,-91,1.5,1.5,'#7fb0ff'); ctx.globalAlpha=1;
-      ctx.restore();
-    }
-
-    // S.T.E.N.O., the conference room's court reporter: the butler's chassis,
-    // seated low, with a headset, a REC light and both hands on a stenotype whose
-    // keys it works whenever anyone speaks. Drawn at the chair's ground point.
-    function drawRobotReporter(ctx,x,y,t) {
-      ctx.save(); ctx.translate(x,y+6);
-      oval(ctx,0,-2,15,5,'#10191840');
-      // Short seated legs, knees forward.
-      for (const side of [-1,1]) {
-        rounded(ctx,side*5-3,-26,6,14,2,'#20282e');
-        rounded(ctx,side*5-3.5,-13,7,4,1.5,'#111b23');
+      for(let i=0;i<26;i++) {
+        const x=(i*41)%96-48;
+        const y=26-((i*13+t*8)%52);
+        oval(ctx,x+Math.cos(t+i),y,.48+i%3*.35,.48+i%3*.35,'#c4ffff88');
+        if(Math.abs(x)>22)line(ctx,[[x,29],[x+Math.sin(i)*2,23],[x+Math.cos(t+i)*3,12+i%10]],i%2?'#07ccac':'#1b7f86',1.5);
       }
-      polygon(ctx,[[-10,-58],[10,-58],[9,-38],[11,-24],[3,-28],[0,-34],[-3,-28],[-11,-24],[-9,-38]],'#18232a');
-      polygon(ctx,[[-4,-60],[4,-60],[5,-40],[-5,-40]],'#eee9da');
-      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#3c464c');
-      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-40],[2,-54]],'#303b43');
-      rounded(ctx,-2.2,-50,4.4,6,1,'#7a1f2e');
-      // Stenotype on a short tripod in front; the paper tape curls up behind it.
-      line(ctx,[[-9,-14],[-6,-33]],'#5a6368',1.4); line(ctx,[[1,-14],[-3,-33]],'#5a6368',1.4); line(ctx,[[-13,-16],[-5,-33]],'#5a6368',1.4);
-      rounded(ctx,-13,-41,16,8,2,'#20272c'); rounded(ctx,-12,-40,14,3,1,'#2f3a40');
-      for (let k=0;k<6;k++) { const press=((Math.floor(t*9)+k*2)%5)===0; rounded(ctx,-11.5+k*2.3,press?-36.2:-36.8,1.7,1.6,.4,press?'#c9d6cf':'#8f9ea0'); }
-      rounded(ctx,-8,-46,6,6,1,'#e6e2d8'); line(ctx,[[-5,-46],[-4,-52],[-7,-55]],'#d8d3c6',1.4);
-      // Arms down to the keys; the hands rise and fall with the typing.
-      const tap=Math.sin(t*18)*.8;
-      line(ctx,[[-9,-56],[-13,-47],[-9,-42+tap]],'#293841',5); oval(ctx,-8,-41+tap,2.6,2,'#f5f0dd');
-      line(ctx,[[9,-56],[11,-47],[0,-42-tap]],'#293841',5); oval(ctx,0,-41-tap,2.6,2,'#f5f0dd');
-      // Head with the faceplate, a headset arc and a blinking REC light.
-      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
-      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
-      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
-      const glow=.65+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
-      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
-      ctx.strokeStyle='#39474d'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(0,-74,8.5,Math.PI*1.05,Math.PI*1.95); ctx.stroke();
-      rounded(ctx,-9.5,-76,3,5,1,'#39474d'); rounded(ctx,6.5,-76,3,5,1,'#39474d');
-      line(ctx,[[7.5,-71],[7,-66],[3,-65]],'#39474d',.9); oval(ctx,3,-65,1.1,.9,'#5b6b70');
-      ctx.globalAlpha=Math.sin(t*2.4)>0?1:.2; oval(ctx,-8.5,-78.5,1.3,1.3,'#ff5a4a'); ctx.globalAlpha=1;
-      ctx.restore();
-    }
-
-    // Flo, the The Judicial Dome barber: the butler's chassis in a cream finish with a
-    // red-and-white striped apron, a barber-pole badge on the bib, a comb in one
-    // hand and a pair of scissors in the other that snip as `t` runs.
-    function drawRobotBarber(ctx,x,y,t) {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,15,5,'#10191840');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*4-2.5,-36,5,32,2,'#ddd6c2');
-        line(ctx,[[side*4,-32],[side*4,-5]],'#b5ac95',.7);
-        rounded(ctx,side*4-3,-4,9,4,1.5,'#4a3b31');
-      }
-      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#ece6d3');
-      polygon(ctx,[[-5,-58],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#dcd4bd');
-      polygon(ctx,[[5,-58],[9,-55],[4,-47],[0,-40],[2,-54]],'#d3cbb3');
-      // Red bow tie at the collar, then the apron: a white bib with red stripes,
-      // a neck strap and a tie at the hip.
-      polygon(ctx,[[-.8,-58.6],[-3.2,-60],[-3.2,-57.2]],'#c8333a'); polygon(ctx,[[.8,-58.6],[3.2,-60],[3.2,-57.2]],'#c8333a');
-      rounded(ctx,-.8,-59.3,1.6,1.5,.4,'#9e2730');
-      const apron=[[-6,-53],[6,-53],[8,-38],[9,-29],[-9,-29],[-8,-38]];
-      polygon(ctx,apron,'#f7f3ea');
-      ctx.save(); ctx.beginPath(); apron.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
-      for (let sx=-7.5;sx<=7.5;sx+=3) line(ctx,[[sx,-54],[sx*1.15,-28]],'#c8333a',1.3);
-      ctx.restore();
-      line(ctx,[[-5,-53],[-2,-56.2],[2,-56.2],[5,-53]],'#c8333a',.9);
-      line(ctx,[[8.4,-37.5],[12,-35.5],[11,-32.5]],'#c8333a',.9);
-      // Barber-pole badge pinned to the bib: brass caps over a striped cylinder.
-      ctx.save(); ctx.beginPath(); ctx.roundRect(-5.6,-51.6,2.2,5.6,.8); ctx.clip();
-      ctx.fillStyle='#f4f4f4'; ctx.fillRect(-6,-52,3,6.4);
-      for (let k=0;k<5;k++) line(ctx,[[-6.4,-51.2+k*1.5],[-3.2,-52.6+k*1.5]],k%2?'#2b4d9b':'#c8333a',.7);
-      ctx.restore();
-      rounded(ctx,-5.9,-52.2,2.8,.9,.3,'#c9a44a'); rounded(ctx,-5.9,-46.3,2.8,.9,.3,'#c9a44a');
-      // Left arm hangs with a comb; the right is raised with the scissors.
-      line(ctx,[[-9,-56],[-13,-45],[-12,-34]],'#d4ccb4',5);
-      oval(ctx,-12,-32,2.3,3.4,'#f5f0dd');
-      rounded(ctx,-18.5,-33.4,9,2,.6,'#2d3038');
-      for (let k=0;k<8;k++) line(ctx,[[-18+k*1.1,-31.4],[-18+k*1.1,-29.4]],'#2d3038',.6);
-      line(ctx,[[9,-56],[15,-49],[14,-60]],'#d4ccb4',5);
-      oval(ctx,14,-61,2.6,2.6,'#f5f0dd');
-      const open=.22+Math.abs(Math.sin(t*5))*.32;
-      ctx.save(); ctx.translate(14,-64);
-      for (const s of [-1,1]) {
-        ctx.save(); ctx.rotate(s*open);
-        line(ctx,[[0,0],[0,-9]],'#d9dee2',1.6); line(ctx,[[0,-1],[0,-8.5]],'#f6f8f9',.5);
-        ctx.strokeStyle='#3a4047'; ctx.lineWidth=1; ctx.beginPath(); ctx.ellipse(0,3.6,1.5,2.2,0,0,Math.PI*2); ctx.stroke();
+      for(const [i,kind] of ['mud','glass','jaw'].entries()) {
+        if(!fish.includes(kind))continue;
+        ctx.save();
+        const a=t*(.59-i*.07)+i*2.1;
+        ctx.translate(33*Math.sin(a),-16+15*i+Math.sin(a*2)*2);
+        ctx.scale(Math.cos(a)<0?-1:1,1);
+        const color=['#ffba53','#9fffff','#fc7890'][i];
+        ctx.shadowColor=color;ctx.shadowBlur=5;
+        polygon(ctx,[[-4,0],[-11,-4],[-10+Math.sin(t*6),4]],color);
+        oval(ctx,0,0,7+i,3.6,color);
+        if (kind==='jaw') rounded(ctx,3,1,7,2.8,1,'#ffe1bc');
+        if (kind==='glass') oval(ctx,0,0,2.3,2.3,'#fff');
+        for(const dx of kind==='mud'?[-2,1,4]:[4]) oval(ctx,dx,-1.6,1,1,'#102938');
         ctx.restore();
       }
-      oval(ctx,0,0,.9,.9,'#b59c64');
       ctx.restore();
-      // Head: cream shell, a rounder visor with two round eyes, a smile and blush.
-      rounded(ctx,-2,-66,4,7,1,'#c9c1a8');
-      rounded(ctx,-7,-80,14,16,4,'#d8d1ba');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#f1ecdd');
-      rounded(ctx,-5,-75.6,10,5,2.2,'#223f45');
-      const glow=.75+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; oval(ctx,-2.4,-73.1,1.3,1.3,'#a6eee0'); oval(ctx,2.4,-73.1,1.3,1.3,'#a6eee0'); ctx.globalAlpha=1;
-      oval(ctx,-2.8,-73.5,.4,.4,'#ffffff'); oval(ctx,2,-73.5,.4,.4,'#ffffff');
-      oval(ctx,-4.2,-69.6,1,.6,'#efb7ab'); oval(ctx,4.2,-69.6,1,.6,'#efb7ab');
-      ctx.strokeStyle='#526868'; ctx.lineWidth=.9; ctx.lineCap='round'; ctx.beginPath(); ctx.arc(0,-70.2,2,Math.PI*.18,Math.PI*.82); ctx.stroke();
-      oval(ctx,-7.5,-72,1.4,2.2,'#b9b09a'); oval(ctx,7.5,-72,1.4,2.2,'#b9b09a');
-      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#e0575c');
+      for (const v of [-29,29]) line(ctx,[[-47,v],[47,v]],'#d5ab6a',1.5);
       ctx.restore();
     }
 
-
-    // A tall padded judicial chair, seen from the front. The caller draws the bench over it.
-    function drawJudgeChair(ctx,x,y) {
-      ctx.save();ctx.translate(x,y);
-      rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
-      rounded(ctx,-13,-87,26,51,5,'#31483f');
-      for (const xx of [-9,0,9]) for (const yy of [-80,-68,-56]) oval(ctx,xx,yy,.85,.85,'#a39668');
-      line(ctx,[[-18,-49],[-18,-27]],'#8f724c',3);line(ctx,[[18,-49],[18,-27]],'#8f724c',3);
+    function mansionModel(ctx) {
+      ctx.save();
+      // Cut limestone terraces, glazed galleries and a turquoise infinity pool.
+      for (const [v,w,h] of [[20,75,32],[-12,62,26],[-38,43,14]]) {
+        polygon(ctx,[[-w,v],[0,v+w*.46],[0,v+w*.46-h],[-w,v-h]],'#935c42');
+        polygon(ctx,[[w,v],[0,v+w*.46],[0,v+w*.46-h],[w,v-h]],'#e6bb87');
+        for (const s of [-1,1]) {
+          ctx.save();ctx.transform(s,-.46,0,1,0,v+w*.46-h+4);
+          ctx.fillStyle='#163343';ctx.fillRect(3,0,w-6,h-7);
+          for(let x=5;x<w-6;x+=10) {
+            ctx.fillStyle='#fcc577';ctx.fillRect(x,0,1.2,h-7);
+            ctx.fillStyle='#80c6d134';ctx.fillRect(x+2,0,4,h-7);
+          }
+          ctx.restore();
+        }
+        polygon(ctx,[[-w-3,v-h],[0,v-h-w*.46],[w+3,v-h],[0,v-h+w*.46]],'#fff0c5');
+        line(ctx,[[-w-3,v-h],[0,v-h+w*.46],[w+3,v-h]],'#ffcc76',2.3);
+      }
+      polygon(ctx,[[-37,-52],[0,-69],[37,-52],[0,-35]],'#2199b8');
+      line(ctx,[[-24,-53],[-2,-42],[23,-54]],'#97ffeb',1.8);
       ctx.restore();
     }
 
-    // Judge GPT in District Court.
-    function drawSleepingJudge(ctx,x,y,t,awake=false,seat=4) {
-      drawJudgeChair(ctx,x,y);
-      ctx.save();ctx.translate(x,y);
-      polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
-      for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
-      polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');
-      ctx.save();ctx.translate(1,-70+Math.sin(t*.9)*.8);
-      ctx.rotate(awake?0:(seat%2?-1:1)*(.19+Math.sin(t*.9)*.05));
-      const metal=['#abbaba','#cdab88','#c6d7e0','#9b9ea9','#e2c595'][seat%5];
-      rounded(ctx,-10,-20,20,21,5,metal); rounded(ctx,-8,-18,16,15,3,'#c5cfce');
-      if (awake) {
-        // Lit eyes on an attentive faceplate, the standby light now green.
-        rounded(ctx,-6,-13,12,6,2,'#1d3a40');
-        oval(ctx,-3,-10,1.6,1.3,'#a6eee0');oval(ctx,3,-10,1.6,1.3,'#a6eee0');
-        line(ctx,[[-2,-4],[2,-4]],'#8fb0ad',.8);
-      } else {
-        // Closed eyelids on a dim robot faceplate.
-        rounded(ctx,-6,-13,12,6,2,'#34505a');
-        line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
-        line(ctx,[[-2,-4],[2,-4]],'#637978',.8);
+    // A rooftop in the same numbered private room as the Tudor. The pool surface
+    // uses the same 64 × 32 projection as the movement grid.
+    function terrace(ctx, t) {
+      ctx.save();
+      ctx.beginPath();ctx.moveTo(-256,144);ctx.lineTo(-256,-25);ctx.lineTo(0,-153);
+      ctx.lineTo(288,-9);ctx.lineTo(288,161);ctx.lineTo(0,17);ctx.closePath();ctx.clip();
+      const sky=ctx.createLinearGradient(0,-150,0,80);
+      for(const [p,c] of [[0,'#13192d'],[.34,'#7b425a'],[.54,'#ed8056'],[.73,'#f4ab62'],[1,'#502b2f']])sky.addColorStop(p,c);
+      ctx.fillStyle=sky;ctx.fillRect(-260,-160,560,340);
+      for(let i=0;i<90;i++) oval(ctx,Math.sin(i*437.15)*270,Math.sin(i*137.68)*66-77,i%2?.45:1,.65,'#fff4d6ab');
+      ctx.shadowColor='#ffae50';ctx.shadowBlur=35;oval(ctx,-92,-36,22,22,'#ffedb3');ctx.shadowBlur=0;
+      for(let j=0;j<3;j++){
+        const ridges=[[-270,200]];
+        for(let x=-270;x<=310;x+=8)ridges.push([x,15+j*26+Math.sin(x*.042+j)*19+Math.sin(x*.16+j)*5]);
+        polygon(ctx,[...ridges,[310,200]],['#a14736','#652d2b','#311e2b'][j]);
+      }
+      for(let i=0;i<48;i++){
+        const x=i*12-260, y=39+Math.cos(i*4)*19;
+        ctx.fillStyle='#312435';ctx.fillRect(x,y,11,120);
+        for(let n=0;n<8;n++) if((i+n)%3) {ctx.fillStyle='#ffca84';ctx.fillRect(x+3,y+n*7+4,4,1.5);}
       }
       ctx.restore();
-      oval(ctx,-11,-38,3,2,'#bcc9c6');oval(ctx,11,-38,3,2,'#bcc9c6');
-      oval(ctx,0,-45,1.4,1.4,awake?'#7be3a2':'#b7a65a');
-      if (!awake) {
-        ctx.shadowColor='#12111f';ctx.shadowBlur=4;
-        ctx.fillStyle='#ffdfaf';ctx.font='italic bold 14px Georgia';ctx.textAlign='center';
-        ctx.fillText('z',5,-96-Math.sin(t)*2);ctx.fillText('Z',11,-106-Math.sin(t)*2);
+      for(const s of [-1,1]){
+        const width=s<0?256:288;
+        ctx.save();ctx.transform(s,.5,0,1,0,16);
+        ctx.fillStyle='#44839852';ctx.fillRect(0,-48,width,48);
+        for(let x=0;x<=width;x+=32) line(ctx,[[x,0],[x,-48]],'#ffdeb68c',1.4);
+        line(ctx,[[0,-48],[width,-48]],'#ffdd91',2.6);
+        line(ctx,[[0,-2],[width,-2]],'#483024',4);
+        ctx.restore();
       }
-      ctx.restore();
-    }
-
-    // Apartment pets. `pet` is { kind: 'cat' | 'dog', name }. Drawn at the
-    // actor's ground point; `facing` flips the sprite and `walking` adds a bob.
-    function drawPet(ctx,x,y,t,pet,facing=1,walking=false) {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,11,3.5,'#10191840');
-      ctx.scale(facing<0?-1:1,1);
-      ctx.translate(0,walking?Math.sin(t*10)*.8:0);
-      const swing=walking?Math.sin(t*10)*2:0;
-      if (pet?.kind==='dog') {
-        const coat='#8b6b4a', dark='#6d5238', light='#a98a66';
-        for (const [lx,s] of [[-6,1],[-2,-1],[3,1],[7,-1]]) rounded(ctx,lx-1.2+s*swing*.5,-6,2.6,6.5,1,dark);
-        const wag=walking?0:Math.sin(t*12)*6;
-        line(ctx,[[-10,-11],[-14,-16+wag]],coat,2.2);
-        oval(ctx,0,-9,11,5.5,coat);
-        oval(ctx,2,-7.5,7,3.2,light);
-        oval(ctx,10,-14,5,4.5,coat);
-        oval(ctx,14,-13,3,2,light);
-        oval(ctx,16.5,-13.5,1.1,.9,'#1d1a1a');
-        oval(ctx,8,-18,2.2,3.4,dark);
-        oval(ctx,11.5,-15.5,.75,.75,'#1d1a1a');
-        rounded(ctx,5,-11,5,1.8,.8,'#b4322e');
-        oval(ctx,8,-8.8,1,1,'#cba64b');
-      } else {
-        const coat='#c9a26a', stripe='#a9834f';
-        for (const [lx,s] of [[-5,1],[-2,-1],[2,1],[5,-1]]) rounded(ctx,lx-1+s*swing*.4,-5,2.2,5.5,1,coat);
-        const sway=Math.sin(t*2)*3;
-        line(ctx,[[-8,-9],[-13,-14+sway],[-11,-20+sway]],coat,1.8);
-        oval(ctx,0,-7.5,9,4.5,coat);
-        for (const sx of [-5,-1,3]) line(ctx,[[sx,-11],[sx+1,-6]],stripe,1.1);
-        oval(ctx,8,-12,4.5,4,coat);
-        polygon(ctx,[[5,-14],[6,-19],[8.5,-15]],coat); polygon(ctx,[[9,-15],[11,-19],[12,-14]],coat);
-        polygon(ctx,[[5.6,-14.6],[6.3,-17.6],[7.8,-15]],'#e4b9b0'); polygon(ctx,[[9.5,-15],[10.8,-17.6],[11.5,-14.6]],'#e4b9b0');
-        oval(ctx,7,-12.5,.7,.9,'#2a5a3a'); oval(ctx,10,-12.5,.7,.9,'#2a5a3a');
-        oval(ctx,11.8,-10.8,.7,.5,'#d58a8a');
-        for (const s of [-1,1]) line(ctx,[[12,-10.5],[15,-11.5+s]],'#e8dcc3',.5);
+      ctx.save();ctx.transform(1,.5,-1,.5,0,16);ctx.translate(5*32,32);
+      rounded(ctx,-6,-6,108,140,9,'#735338');
+      rounded(ctx,-5,-5,106,138,8,'#ffdfa7');
+      const water=ctx.createLinearGradient(0,0,96,128);
+      water.addColorStop(0,'#0b647b');water.addColorStop(.5,'#25bcce');water.addColorStop(1,'#087689');
+      rounded(ctx,0,0,96,128,5,water);ctx.clip();
+      for(let i=0;i<67;i++){
+        const x=i*53%98+3*Math.cos(t+i),y=i*17%128;
+        line(ctx,[[x,y],[x+4,y-2],[x+9,y+Math.sin(i+t)]],'#ccffff5e',.9);
       }
       ctx.restore();
     }
-    Object.assign(exports, { line, rounded, oval, polygon, drawCourier, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawJudgeChair, drawSleepingJudge, drawPet });
+
+    function poolDepth(zone, actor) {
+      if (!zone.mansion) return 0;
+      return Math.min(1, Math.max(0, Math.min(actor.x-5.5,8.5-actor.x,actor.y-1.5,5.5-actor.y)*2));
+    }
+    Object.assign(exports, { neon, diploma, aquarium, mansionModel, terrace, poolDepth });
+  },
+  "js/ui/dome.js": (exports, require) => {
+    const { state, hasUpgrade } = require("js/state.js");
+    const { openCollectibles, petButtons } = require("js/ui/collectibles.js");
+    const { collectible } = require("js/data/collectibles.js");
+    const { outfitWith } = require("js/apprenticeship.js");
+    const { COSMETICS } = require("js/data/apprenticeship.js");
+    const { appearanceLook } = require("js/data/appearance.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { caseRules } = require("js/data/collections.js");
+    const { ALL_MAIL_SCENARIOS } = require("js/data/mail.js");
+    const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
+    const { FLOORS_WIDGET } = require("js/world/east.js");
+    const { marketPrices } = require("js/world/prices.js");
+    const { CAMPUS } = require("js/data/campus.js");
+    const { FISH, REDACRE_PRICE } = require("js/dome-life.js");
+    const { legalQuants } = require("js/ui/legalquants.js");
+    const { createClinic } = require("js/ui/clinic.js");
+    const { fishAtPond } = require("js/ui/fishing.js");
+    const { judgeTerminal, productionSchedule } = require("js/ui/chambers.js");
+    const { registryDesk } = require("js/ui/registry.js");
+
+    function domeActivities(api){
+      const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
+      const session=new Map();
+      let dispose=null,sessionRun=null;
+      function cleanup(){dispose?.();dispose=null;}
+      function add(parent,tag,text,cls){
+        const el=document.createElement(tag);
+        if(text!=null)el.textContent=text;
+        if(cls)el.className=cls;
+        parent.append(el);return el;
+      }
+      function button(parent,text,fn,cls=''){
+        const b=add(parent,'button',text,cls);b.type='button';
+        b.onclick=async()=>{
+          if(b.disabled)return;
+          b.disabled=true;
+          try{await fn();}catch(e){notify(e.message);}
+          finally{b.disabled=false;}
+        };return b;
+      }
+      function page(title,kicker,heading,copy){
+        const body=openPanel(title);body.closest('#panel-inner').classList.add('campus-panel');body.scrollTop=0;
+        const panel=add(body,'section',null,'dome-page');
+        add(panel,'small',kicker);add(panel,'h3',heading);
+        if(copy)add(panel,'p',copy);
+        return panel;
+      }
+      function link(parent,title,url){
+        if(!url || !/^https:\/\//.test(url))return;
+        const a=add(parent,'a',title);a.href=url;a.rel='noopener noreferrer';a.target='_blank';
+      }
+      function card(parent,heading,copy){
+        const box=add(parent,'article',null,'dome-card');add(box,'strong',heading);
+        if(copy) add(box,'p',copy);return box;
+      }
+      const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
+      const clinic=createClinic(ui);
+      const lq=legalQuants(ui);
+      function reports(){
+        if(sessionRun!==state.runId)session.clear();
+        const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
+        button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
+        button(box,'Session practice · '+session.size,()=>report(true));
+        button(box,'Class notes · The missing mugs',()=>clinic.class());
+        button(box,'Press notes · Order 7',()=>clinic.headlines());
+      }
+      function treatise(){
+        const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
+        if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
+        else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
+        button(box,'Search Rules',api.publicRules);
+      }
+      function report(temporary,filter=''){
+        const items=temporary?[...session.values()]:state.missed.map(entry=>({entry,s:ALL_MAIL_SCENARIOS.find(q=>q.id===entry.id)}));
+        items.sort((a,b)=>b.entry.at-a.entry.at);
+        const box=page('Law Library',temporary?'THIS SESSION  /  UNGRADED':'MY LIBRARY REPORT  /  SAVED',items.length?'Questions to revisit':'You’re all caught up',temporary?'These exercises disappear when you leave this session.':'Reviewed items stay here until your next correct scored reply.');
+        const group=s=>s?s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label:'Retired';
+        const select=add(box,'select');select.setAttribute('aria-label','Filter by jurisdiction');
+        for(const label of ['',...new Set(items.map(i=>group(i.s)))])add(select,'option',label||'All jurisdictions').value=label;
+        select.value=filter;select.onchange=()=>report(temporary,select.value);
+        for(const {entry,s} of items){
+          if(filter&&group(s)!==filter)continue;
+          if(!s){card(box,'Retired question · '+entry.id,'This edition is no longer available.');continue;}
+          const row=card(box,group(s)+' · '+(entry.reviewed?'Reviewed':'Open'),s.subject);
+          button(row,'Review',()=>review(entry,s,temporary,filter));
+        }
+        button(box,'Back to My Library',reports);
+      }
+      function review(entry,s,temporary,filter){
+        const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
+        card(box,'Your last reply',s.choices[entry.choiceIndex]?.text||'Retired choice');
+        const answers=add(box,'div');
+        const reveal=async choice=>{
+          answers.replaceChildren();
+          if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why);
+          const key=s.choices.find(c=>c.grade==='correct');
+          card(answers,'Preferred reply',key?.text);
+          card(answers,s.rule,s.explanation||key?.why);
+          if(s.sourceUrl)link(answers,'Open the cited source ↗',s.sourceUrl);
+          const rules=caseRules(s);
+          for(const {shelf,rule} of rules){
+            const d=add(answers,'details');add(d,'summary',shelf.citation+' '+rule.number+' · '+rule.title);
+            add(d,'p',shelf.snapshot);add(d,'p',rule.text);
+          }
+          if(!rules.length&&!s.sourceUrl)add(answers,'p','The source is unavailable in this edition.');
+          button(answers,'Retry',()=>review(entry,s,temporary,filter));
+          if(temporary)entry.reviewed=true;
+          else if(!entry.reviewed)await act({type:'review_miss',id:s.id});
+        };
+        for(const c of s.choices)button(answers,c.text,()=>reveal(c));
+        button(answers,'Reveal the key',()=>reveal());
+        button(box,'Back to report',()=>report(temporary,filter));
+      }
+      function remember(s,choiceIndex){
+        if(sessionRun!==state.runId){sessionRun=state.runId;session.clear();}
+        if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
+        else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
+      }
+      function outfits(shop=false){
+        const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
+        const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
+        const pieces=COSMETICS.filter(item=>shop?!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
+        if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
+        if(!shop && state.pet && hasUpgrade('pet-suit')) {
+          const controls=card(box,'Pet attorney outfit · '+state.pet.name);
+          petButtons(ui,add(controls,'div',null,'collect-actions'),async action=>{
+            await act(action);refresh();outfits();
+          });
+        }
+        const rack=add(box,'div',null,'dome-grid');
+        function portrait(row,base,equipped){
+          const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
+          const ctx=canvas.getContext('2d');ctx.translate(66,177);ctx.scale(1.9,1.9);
+          const actor=new Actor(0,0,appearanceLook(base,equipped));
+          if(actor.look.sunsetBoard){actor.riding=true;ctx.scale(.9,.9);}
+          actor.draw(ctx,0,0,0,true);
+        }
+        if(!shop){
+          if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
+          state.outfits.forEach((suit,index)=>{
+            const row=card(rack,'Suit '+(index+1)+' · '+suit.outfit);
+            portrait(row,{...state,...suit},[]);
+            button(row,'Wear suit',async()=>{await act({type:'wear_suit',index});refresh();outfits();});
+          });
+        }
+        for(const item of pieces){
+          const bought=owned.includes(item.id),on=worn.includes(item.id);
+          const row=card(rack,item.label);
+          portrait(row,state,outfitWith(worn,item));
+          if (item.slot === 'board') add(row,'p','Select this deck to ride it outdoors.');
+          if(shop)add(row,'p',item.note);
+          const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
+            await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
+            refresh();outfits(shop);
+          });
+          b.disabled=!bought&&state.gold<item.price;
+        }
+      }
+      function guide(box){
+        const list=add(box,'details');add(list,'summary','Field guide · '+Object.keys(state.fishing.best).length+' of 3');
+        for(const [id,[name,oddity]] of Object.entries(FISH)){
+          const size=state.fishing.best[id];
+          card(list,name,size?'Best · '+size+' cm. '+oddity:'Still in the pond');
+        }
+      }
+      function fish(){
+        if(!state.fishing.rod){
+          const box=page('Tudor Pond','CATCH & RELEASE','Bring a rod','Visit the Shipping Depot east of the Data Center.');
+          button(box,'Get a rod · 75 gold',()=>go('depot'));return;
+        }
+        fishAtPond(ui,guide);
+      }
+      function lift(){
+        const box=page('Widget, Inc.','ELEVATOR  /  FLOOR '+(FLOORS_WIDGET.indexOf(state.zone)+1),'Choose a floor');
+        for(const id of FLOORS_WIDGET.slice().reverse()){
+          const [,name,desc]=CAMPUS[id];
+          const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
+          if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
+        }
+      }
+      function redacre(){
+        const owned=state.redacreDay!=null;
+        const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
+        const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
+        const deed=add(box,'article',null,'redacre-deed');
+        add(deed,'small','State Bar district  ·  East shore');
+        add(deed,'h4','Redacre');
+        add(deed,'p','The parcel between the State Bar of Mars and the beach.');
+        add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
+        if(owned){
+          add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
+          if (hasUpgrade('mansion')) {
+            button(box,'Enter Redacre Luxury Mansion',api.mansion,'primary');
+            add(box,'p','Walk into the pool to swim or open the private library. Online guests can ring your Tudor bell while you host at Redacre.');
+          } else add(box,'p','Order a mansion from Shipping Depot → Collectibles for 25,000 gold.');
+          add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
+        }else{
+          const short=REDACRE_PRICE-state.gold;
+          add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
+            'You’ll have '+gold(state.gold-REDACRE_PRICE)+' left after the purchase.'));
+          const purchase=button(box,'Buy Redacre for '+gold(REDACRE_PRICE),async()=>{
+            const {result}=await act({type:'buy_redacre'});
+            if(result.cost)sound('coin');
+            if(box.isConnected&&!box.closest('.hidden'))redacre();
+          },'primary');
+          purchase.disabled=short>0;
+        }
+        button(box,owned?'Close deed':'Walk away',close);
+      }
+      function market(){
+        const box=page('Martian Stock Exchange','SIMULATED QUOTES  /  NO TRADING','Metals on Mars','A still snapshot of the board. Prices are fictional.');
+        for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
+          card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
+      }
+      const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
+        production_schedule:()=>productionSchedule(ui),reports,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+      return {cleanup,remember,actions,guide,founder:lq.founder};
+    }
+    Object.assign(exports, { domeActivities });
   },
   "js/data/collections.js": (exports, require) => {
     // The study indexes point to the questions' existing teaching notes. Keep
@@ -25517,6 +26151,7 @@
     const { damagePlayer, healPlayer, playerMaxEthics } = require("js/state.js");
     const { advanceDay, newDay, DAY_MS, LATE_COST, firmSol, MINUTE_MS, nightAt } = require("js/day.js");
     const { bonuses } = require("js/data/upgrades.js");
+    const { hasBoard } = require("js/data/collectibles.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
     const { pendingAttempt } = require("js/apprenticeship.js");
 
@@ -25584,6 +26219,7 @@
         if(p.restedDawn!==due){late=true;({loss,goldLoss}=passOut(p,ctx.rng));}
       }
       if(first||late){
+        p.atMansion=false;
         p.zone=p.runStatus==='ended'?'jail':'apartment';
         if(!p.visited.includes(p.zone))p.visited.push(p.zone);
         p.pos=p.zone==='jail'?{...CUSTODY_POS}:{x:4,y:7};
@@ -25625,6 +26261,7 @@
       }
       if (p.runStatus!=='ended') {
         p.clock=newDay(p.clock.day+1,ctx.now);
+        p.atMansion=false;
         p.zone='apartment'; p.pos={x:4,y:7};
         p.docReviewStartedAt=0; p.fishing.cast=null;
       }
@@ -25677,7 +26314,7 @@
       },
       ride_board(p,a) {
         requireZone(p,'street');
-        if(!p.board)throw new Error('Visit the Shipping Depot to buy a hoverboard.');
+        if(!hasBoard(p))throw new Error('Visit the Shipping Depot to buy a hoverboard.');
         p.riding=a.ride===true;
         return {riding:p.riding};
       },
@@ -25776,6 +26413,7 @@
     // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
     // Effects are applied in main.js (gold/damage math) and js/world/zones.js
     // (visual prop changes).
+    const { COLLECTIBLES } = require("js/data/collectibles.js");
     const { painting } = require("js/data/paintings.js");
 
     const OFFICE_UPGRADES = [
@@ -25817,7 +26455,9 @@
       {id:'wardrobe_rack',name:'Brass Suit Rail',cost:160,
         desc:'Display tailored suits in your walnut wardrobe at home. You can wear formal outfits with or without the rail.'},
     ];
-    const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE];
+    const DEPOT_FURNITURE = COLLECTIBLES.filter(item => !item.look)
+      .map(item => ({id:item.id, name:item.label, cost:item.price, desc:item.note}));
+    const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE,...DEPOT_FURNITURE];
 
     function findUpgrade(id) {
       return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id) || painting(id);
@@ -25834,7 +26474,7 @@
         restCooldownMs: has('kitchen') ? 120_000 : 240_000,
       };
     }
-    Object.assign(exports, { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, HOME_FURNITURE, findUpgrade, bonuses });
+    Object.assign(exports, { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, DEPOT_FURNITURE, HOME_FURNITURE, findUpgrade, bonuses });
   },
   "js/ui/legalquants.js": (exports, require) => {
     const { state } = require("js/state.js");
@@ -28164,7 +28804,7 @@
     // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
     // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-    const { hasUpgrade, state, persistenceMode, homeHas, homePet } = require("js/state.js");
+    const { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma } = require("js/state.js");
     const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
     const { MARS_JUSTICES } = require("js/data/mars-court.js");
     const { hallTile, SHELVES } = require("js/world/reading-hall.js");
@@ -28680,8 +29320,8 @@
           { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
           { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
           ...EAST_GARDEN,
-          {type:'lot',x:119,y:2,owned:()=>state.redacreDay!=null,
-            interact:{label:p=>p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
+          {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
+            interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
           { type: 'bldg_tavern', x: 29, y: 4 },
           { type: 'tree', x: 34, y: 5 },
           { type: 'bldg_steakhouse', x: 36, y: 4 },
@@ -28904,6 +29544,11 @@
           return 'w';
         },
         props: [
+          { type:'neon', x:0, y:4, visible:()=>homeHas('neon') },
+          { type:'degree', x:4, y:1, name:homeDiploma, visible:()=>homeHas('degree'),
+            interact:{label:'Golden Law Degree',action:'degree',standAt:{x:4,y:2}} },
+          { type:'aquarium', x:1, y:5, fish:homeFish, visible:()=>homeHas('aquarium'),
+            interact:{label:'Martian Aquarium',action:'aquarium',standAt:{x:2,y:5}} },
           // Both mattresses run three tiles from headboard to footboard.
           { type: 'bed', x: 1, y: 1, visible: () => !homeHas('mattress'),
             interact: { label: 'Bed — Rest', action: 'rest',standAt:{x:2,y:4} } },
@@ -28928,6 +29573,8 @@
           { x: 4, y: 8, label: 'Leave the Apartment — to the hallway', to: 'hallway' },
         ],
         npcs: [
+          { id:'butler', name:'Personal Robot Butler', x:6, y:3, talk:'butler', icon:'dot',
+            look:{robotButler:true,coffee:true},visible:()=>homeHas('butler') },
           // The adopted pet wanders the apartment once `adopt_pet` has run.
           { id: 'pet', get name() { return homePet()?.name || 'Pet'; }, x: 6, y: 6,
             look: () => ({ pet: homePet() }), talk: 'pet', wander: true, speed: 2,
@@ -28936,7 +29583,29 @@
       },
     };
 
-    for(const zone of Object.values(ZONES)){
+    // A second interior on the same private home channel. The tenant picks the
+    // destination at the Redacre gate. Admitted visitors see the host's layout.
+    // Keep shared, permanently blocked Tudor tiles occupied in both layouts.
+    const MANSION = {
+      id:'apartment', mansion:true, name:'Redacre Luxury Mansion', walls:'marble',
+      w:10, h:9, spawn:{x:4,y:7},
+      tile(x,y){return inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
+      props:[
+        {type:'bigbed',x:1,y:1,interact:{label:'Rest at Redacre',action:'rest',standAt:{x:2,y:4}}},
+        {type:'bookshelf',x:3,y:1,label:'PRIVATE LIBRARY',interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
+        {type:'bookshelf',x:5,y:1,label:'MARS LAW',interact:{label:'Private library',action:'private_library',standAt:{x:5,y:2}}},
+        {type:'plant',x:7,y:1},{type:'plant',x:8,y:1},
+        {type:'wardrobe',x:9,y:1,expanded:()=>true,interact:{label:'Wardrobe',action:'wardrobe',standAt:{x:9,y:2}}},
+        {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
+        {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
+        {type:'lamptable',x:3,y:5},
+      ],
+      npcs:[{id:'butler', name:'Personal Robot Butler',x:5,y:6,talk:'butler',icon:'dot',
+        look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
+      portals:[{x:4,y:8,label:'Leave Redacre',to:'street',dest:{x:120,y:5}}],
+    };
+
+    for(const zone of [...Object.values(ZONES),MANSION]){
       for(const prop of zone.props){
         const shape=plantShape(prop,zone.id);
         if(shape)prop.growth=shape;
@@ -28966,7 +29635,7 @@
         || LQ_FLOORS.includes(from)&&LQ_FLOORS.includes(to)
         || /^widget($|_)/.test(from)&&/^widget($|_)/.test(to);
     }
-    Object.assign(exports, { tileBlocked, ZONES, seatFacingAt, connectedRooms });
+    Object.assign(exports, { tileBlocked, ZONES, MANSION, seatFacingAt, connectedRooms });
   },
   "js/data/court.js": (exports, require) => {
     // The Supreme Court tour: text for the busts in the Great Hall, the lettered
@@ -30737,6 +31406,11 @@
       const tone = (wave, note, at, length, level, opts) => voice(wave, midi(note), t + at, length, level, out, opts);
       switch (name) {
         case 'storm': tone('triangle',65,0,.38,.4);tone('triangle',72,.42,.5,.4);break;
+        case 'heel':
+          noise(t,.025,.09,out,2600);
+          tone('triangle',71,0,.036,.11,{attack:.001,release:.035});
+          tone('triangle',56,.035,.04,.07,{attack:.001,release:.04});
+          break;
         case 'step': noise(t, 0.05, 0.05, out, 1800); break;
         case 'click': tone('square', 84, 0, 0.03, 0.05, { attack: 0.002, release: 0.03 }); break;
         case 'door':
@@ -30975,7 +31649,7 @@
     const { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } = require("js/apprenticeship.js");
     const { saveCanadaDraft, commitCanadaEmail } = require("js/canada.js");
     const { orderBarDrink } = require("js/lounge.js");
-    const { answerScenario, buyHint, buyTip, buyUpgrade, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
+    const { setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
 
     const HANDLERS = {
       ...DOME_ACTIONS,
@@ -30988,7 +31662,9 @@
       doc_review_cycle: (p, _a, ctx) => docReviewCycle(p, ctx),
       doc_review_stop: (p) => docReviewStop(p),
       rest: (p, _a, ctx) => rest(p, ctx),
-      coffee: (p) => drinkCoffee(p),
+      coffee: (p, a, ctx) => drinkCoffee(p, a.butler === true, ctx),
+      wishlist: (p, a) => setWish(p, a),
+      dress_pet: (p, a) => dressPet(p, a.attire),
       espresso: (p, _a, ctx) => drinkEspresso(p, ctx),
       snack: (p, _a, ctx) => eatSnack(p, ctx),
       eat: (p, a) => eat(p, a.item),
@@ -31014,7 +31690,7 @@
       study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
       reset_seen: (p) => resetSeen(p),
       set_practice_pack: (p, a) => setPracticePack(p, a.id),
-      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true}),
+      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true,mansion:a.mansion===true}),
       set_appearance: (p, a) => setAppearance(p, a.key, a.value),
       buy_outfit: (p, a) => buyOutfit(p, a.outfit),
       buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
@@ -31175,6 +31851,7 @@
     const { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } = require("js/data/appearance.js");
     const { ALL_MAIL_SCENARIOS, practiceInbox } = require("js/data/mail.js");
     const { STREAK_HEAL } = require("js/data/ethics.js");
+    const { collectible, goalsFor, tidyWishlist, ownsCollectible } = require("js/data/collectibles.js");
     const { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } = require("js/data/upgrades.js");
     const { painting, paintingSlots, nextPaintingSlot } = require("js/data/paintings.js");
     const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
@@ -31292,6 +31969,24 @@
       return { tipIndex, source: player.practicePack === 'canada' ? 'canada' : 'us', cost: LINDA_TIP_COST };
     }
 
+    function setWish(player, {id, saved}) {
+      activeRun(player);
+      const item = collectible(id);
+      if (!item || typeof saved !== 'boolean') throw new Error('Choose a collectible.');
+      if (saved && ownsCollectible(player, item)) throw new Error('You already own this item.');
+      if (saved && !player.wishlist.includes(id)) player.wishlist.push(id);
+      if (!saved) player.wishlist = player.wishlist.filter(entry => entry !== id);
+      return {id, saved};
+    }
+
+    function dressPet(player, attire) {
+      activeRun(player);
+      if (!player.pet || !player.upgrades.includes('pet-suit')) throw new Error('Adopt a pet and buy its outfit first.');
+      if (!['off','suit','wig'].includes(attire)) throw new Error('Choose a pet outfit.');
+      player.petAttire = attire;
+      return {attire};
+    }
+
     function buyUpgrade(player, id, ctx = {}) {
       activeRun(player);
       const u = findUpgrade(id);
@@ -31300,12 +31995,20 @@
       if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
       if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
       if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
+      const item = collectible(id);
+      if (item) {
+        if (player.zone !== 'depot') throw new Error('Visit the Shipping Depot for collectibles.');
+        const missing = goalsFor(player, item).find(goal => goal.value < goal.target);
+        if (missing) throw new Error(missing.label+' · '+missing.value+'/'+missing.target);
+      }
       const work = painting(id);
       if ((work || APARTMENT_UPGRADES.includes(u)) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
       if (work && ctx.online && ctx.paintingId !== id) throw new Error('Sold out. Another player owns this painting.');
       const previousMax = playerMaxEthics(player);
       player.gold -= u.cost;
       player.upgrades.push(u.id);
+      if (id === 'pet-suit') player.petAttire = 'suit';
+      if (item) tidyWishlist(player);
       if (work) {
         const slot = nextPaintingSlot(player.paintingSlots);
         if (slot !== -1) player.paintingSlots[slot] = id;
@@ -31596,10 +32299,11 @@
       return { ...player.pet, cost: PET_COST };
     }
 
-    function drinkCoffee(player) {
+    function drinkCoffee(player, butler = false, ctx = {}) {
       activeRun(player);
       if (player.zone !== 'apartment') throw new Error('The coffee machine is in your apartment.');
-      if (!playerHasUpgrade(player, 'coffee')) throw new Error('The counter is empty. Buy the Coffee Machine at the Shipping Depot first.');
+      if (butler && (!playerHasUpgrade(player, 'butler') || (ctx.online && !ctx.world?.atHome))) throw new Error('Ask your own butler at home.');
+      if (!butler && !playerHasUpgrade(player, 'coffee')) throw new Error('The counter is empty. Buy the Coffee Machine at the Shipping Depot first.');
       if (player.ethics >= playerMaxEthics(player)) throw new Error('Your Ethics is already full. Save the coffee for a harder day.');
       const before = player.ethics;
       healPlayer(player, COFFEE_ETHICS_RESTORE);
@@ -31683,10 +32387,13 @@
     function setZone(player, zone, ctx) {
       if (!ZONES[zone]) throw new Error('Unknown location.');
       if(!allowsLQEntry(player.zone,zone))throw new Error('Use the elevator in the LQ HQ lobby.');
-      if(ctx.enforceTravel && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
+      if (ctx.mansion && (zone !== 'apartment' || player.zone !== 'street' || !player.upgrades.includes('mansion') || ctx.guest))
+        throw new Error('Enter your mansion from Redacre.');
+      if(ctx.enforceTravel && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
         throw new Error('Visit that destination through its entrance first.');
       if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
       if(zone!=='street')player.fishing.cast=null;
+      player.atMansion = !!ctx.mansion;
       player.zone = zone;
       let ethicsLost = 0, disbarred = false;
       const now = ctx?.now ?? 0;
@@ -31778,7 +32485,7 @@
       }else throw new Error('Unknown deposition stage.');
       return {remaining:s.remaining,paused:s.paused};
     }
-    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, buyUpgrade, arrangePaintings, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
+    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, setWish, dressPet, buyUpgrade, arrangePaintings, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
   },
   "js/paperstack.js": (exports, require) => {
     // Paper Stack — Shannon’s second arcade cabinet. Falling-block rules with the
@@ -32310,7 +33017,7 @@
     function record(p) {
       const seat = p.desk ? deskSeats()[p.desk] : null;
       return {
-        riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
+        ...(p.mansion ? {mansion:true} : {}),riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
         path: Array.isArray(p.path) ? p.path.map((s) => ({ x: s[0], y: s[1] })) : [], facing: p.facing === -1 ? -1 : 1,
         activity: p.activity || null, desk: p.desk || null, label: clampLabel(p.label || ''), look: p.look || null,
         ...(seat ? { x: seat.x, y: seat.y } : {}),
@@ -32401,6 +33108,7 @@
         }
         case 'zone': {
           if (mine || !player) return [];
+          player.mansion=!!msg.mansion;
           player.zone = msg.zone; player.inst = Number.isInteger(msg.inst) ? msg.inst : 0; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
           player.desk = null;
           if (player.activity==='sitting') player.activity=null;
@@ -32584,6 +33292,9 @@
   "js/ui/online.js": (exports, require) => {
     // Online HUD indicator and the "Who's in" roster panel.
 
+    const { Actor } = require("js/entities/actor.js");
+    const { appearanceLook } = require("js/data/appearance.js");
+    const { COSMETICS } = require("js/data/apprenticeship.js");
     const { ZONES } = require("js/world/zones.js");
     const { escapeHtml } = require("js/ui/apprenticeship.js");
     const { roomSummary } = require("js/online/room.js");
@@ -32618,23 +33329,64 @@
       if (el) el.classList.add('hidden');
     }
 
-    function zoneName(id) {
+    function zoneName(id, mansion) {
+      if (id==='apartment') return mansion ? 'Redacre Mansion' : 'The Tudor';
       const zone = ZONES[id];
       return zone ? zone.name.replace(/^Hardsell & Firestone — /, '') : 'Away';
     }
 
-    // me = { name, zone, desk, label }
+    function openOutfits(list) {
+      return new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.pid));
+    }
+
+    // Both roster views share the same attorney portrait. Draw on demand, as most
+    // players leave the roster collapsed while they work.
+    function attachOutfit(details, person, expanded) {
+      details.dataset.pid = person.pid || 'self';
+      details.open = expanded.has(details.dataset.pid);
+      if (!person.look) return;
+      function show() {
+        if (!details.open || details.querySelector('.firm-outfit')) return;
+        const equipped = person.look.equipped || [];
+        const labels = equipped.map(id => COSMETICS.find(item => item.id === id)?.label).filter(Boolean);
+        const preview = document.createElement('div');
+        preview.className = 'firm-outfit';
+        const canvas = document.createElement('canvas');
+        canvas.width = 220;
+        canvas.height = 312;
+        canvas.setAttribute('aria-hidden','true');
+        const actor = new Actor(0, 0, appearanceLook({...person.look, name:person.name}, equipped));
+        actor.riding = !!actor.look.sunsetBoard;
+        const ctx = canvas.getContext('2d');
+        ctx.translate(110,299);
+        ctx.scale(2.96,2.96);
+        actor.draw(ctx,0,0,0,true);
+        preview.append(canvas,labels.join(' · ') || 'Tailored suit');
+        details.append(preview);
+      }
+      details.ontoggle = show;
+      show();
+    }
+
     function renderRoster(body, room, me) {
       const { count } = roomSummary(room);
+      const expanded = openOutfits(body);
       const rows = [
-        { name: me.name, flair:room.me?.flair, zone: me.zone, desk: me.desk, label: me.label || room.meLabel, you: true },
+        { ...me, flair:room.me?.flair, label: me.label || room.meLabel, you: true },
         ...Object.values(room.players).sort((a, b) => a.name.localeCompare(b.name)),
       ];
-      body.innerHTML = `<div class="help-lede"><h3>${count} of 10 in the firm</h3><p>Everyone signed in right now, where they are, and what they are working on. Status tags come from the game, not from typed text.</p></div>`
+      body.innerHTML = `<div class="help-lede"><h3>${count} of 10 in the firm</h3><p>See who’s online and where they are working. Open an outfit to see the attorney’s current look.</p></div>`
         + `<table class="score-table roster-table"><caption>Attorneys online</caption><thead><tr><th scope="col">Attorney</th><th scope="col">Where</th><th scope="col">Desk</th><th scope="col">Status</th></tr></thead><tbody>`
-        + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
+        + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone,p.mansion))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
         + '</tbody></table>'
         + '<p class="board-note">Your apartment comes with a desk. Hover over a desk on the Associates’ Floor to see who owns it. Private suite residents can open BarMail at the reading table. The chat bar reaches whoever is in the same room as you.</p>';
+      body.querySelectorAll('tbody th').forEach((cell,index) => {
+        if (!rows[index].look) return;
+        const details = document.createElement('details');
+        details.innerHTML = '<summary>Outfit</summary>';
+        attachOutfit(details, rows[index], expanded);
+        cell.append(details);
+      });
     }
 
     function badges(person){
@@ -32652,20 +33404,21 @@
         expand(!matchMedia('(max-width:800px)').matches);
       }
       const people=connected?[{...me,you:true,flair:room.me?.flair,label:room.meLabel},...Object.values(room.players).sort((a,b)=>a.name.localeCompare(b.name))]:[];
-      const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair]);
+      const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair,p.mansion,p.look]);
       const key=JSON.stringify(rows);
       if(previous===key)return;
       previous=key;
       toggle.textContent=connected?'Who’s in · '+people.length:'Reconnecting…';
-      const expanded=new Set([...list.querySelectorAll('details[open]')].map(d=>d.dataset.pid));
+      const expanded=openOutfits(list);
       list.replaceChildren();
       for(const p of people){
         const item=document.createElement('details');
-        item.dataset.pid=p.pid||'self';item.open=expanded.has(item.dataset.pid);
-        item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone))+'</small></summary>'+
+        item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone,p.mansion))+'</small></summary>'+
           escapeHtml((p.desk?'Desk '+p.desk+' · ':'')+(p.label||'Exploring'));
+        attachOutfit(item, p, expanded);
         list.append(item);
       }
+      return true;
     }
     Object.assign(exports, { setOnlineStatus, hideOnlineStatus, renderRoster, dockRoster });
   },
@@ -33069,6 +33822,7 @@
         const look = appearanceLook(read(), equipped());
         const actor = new Actor(0, 0, look);
         actor.facing = facing;
+        actor.riding = mode === 'wardrobe' && pose === 'stand' && !!look.sunsetBoard;
         if (pose === 'sit') { actor.activity = 'sitting'; actor.look.previewSeat = true; }
         if (pose === 'walk') actor.path = [{ x: 1, y: 0 }];
         const time = reducedMotion ? 0.4 : now / 1000;
@@ -33081,10 +33835,15 @@
         ctx.beginPath(); ctx.roundRect(30, 18, 240, 320, [110,110,5,5]); ctx.stroke();
         ctx.fillStyle = '#657263'; ctx.beginPath(); ctx.ellipse(150, 327, 78, 18, 0, 0, Math.PI*2); ctx.fill();
         ctx.fillStyle = '#7c8874'; ctx.beginPath(); ctx.ellipse(150, 319, 78, 17, 0, 0, Math.PI*2); ctx.fill();
-        ctx.save(); ctx.translate(150, 311); ctx.scale(3.6, 3.6);
+        const scale = actor.riding ? 3.06 : look.hat === 'cowboy' ? 3.33 : 3.6;
+        ctx.save(); ctx.translate(150, 311); ctx.scale(scale, scale);
         actor.draw(ctx, 0, 0, time, true); ctx.restore();
         const small = mini.getContext('2d'); small.clearRect(0, 0, mini.width, mini.height);
-        actor.draw(small, 40, 88, time, true);
+        small.save();
+        small.translate(40, 88);
+        if (actor.riding || look.hat === 'cowboy') small.scale(.88,.88);
+        actor.draw(small, 0, 0, time, true);
+        small.restore();
       }
       function animate(now) {
         if (disposed || !container.isConnected || container.closest('.hidden')) { frame = 0; return; }
@@ -37987,6 +38746,7 @@
     //   prop   — the zone's prop entry ({type, x, y, ...extras})
     //   t      — time in seconds, for subtle animation (water, glows)
 
+    const { neon, diploma, aquarium, mansionModel } = require("js/world/luxury.js");
     const { LQ_STORIES } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawJudgeChair, drawSleepingJudge } = require("js/entities/robots.js");
@@ -40767,13 +41527,34 @@
         const w=sheet.width/3,h=sheet.height/2,i=prop.variant,size=prop.size;
         ctx.drawImage(sheet,(i%3)*w,Math.floor(i/3)*h,w,h,x-size/2,y-size*.89,size,size);
       }),
+      neon:{w:1,h:1,solid:false,noShadow:true,draw(ctx,x,y,prop,t){
+        ctx.save();ctx.transform(1,-.46,0,1,x+13,y-93);
+        neon(ctx,t,prop.welcomeUntil>t);ctx.restore();
+      }},
+      degree:{w:1,h:1,solid:true,draw(ctx,x,y,prop){
+        ctx.save();ctx.translate(x,y);
+        for (const u of [-12,12]) stroke(ctx,[[u,3],[0,-56]],'#63361c',3);
+        ctx.transform(.51,.19,0,.57,0,-39);diploma(ctx,prop.name());ctx.restore();
+      }},
+      aquarium:{w:1,h:2,solid:true,draw(ctx,x,y,prop,t){
+        box(ctx,x,y,-.38,-.43,.76,1.87,25,'#442a29');
+        box(ctx,x,y,-.4,-.45,.8,1.91,3,'#cf9e59',25);
+        box(ctx,x,y,-.34,-.4,.63,1.82,39,'#147185',28);
+        ctx.save();ctx.transform(.6,-.3,0,.65,x-7,y-36);
+        aquarium(ctx,t,prop.fish());ctx.restore();
+      }},
       lot:{w:3,h:3,solid:false,noShadow:true,
         hitTest(renderer,prop,mx,my){
           const center=renderer.worldToScreen(prop.x,prop.y);
           const u=(mx-center.x)/renderer.viewScale,v=(my-center.y)/renderer.viewScale;
+          if(prop.built?.() && Math.abs(u)<76 && v>=-74 && v<=58)return true;
           return (Math.abs(u)<=38&&v>=-35&&v<=8)||Math.abs(u)/2+Math.abs(v-32)<=48;
         },
         draw(ctx,x,y,prop){
+          if(prop.built?.()){
+            ctx.save();ctx.translate(x,y+3);mansionModel(ctx);
+            goldPlaque(ctx,0,52,90,20,['Redacre'],12);ctx.restore();return;
+          }
           const owned=prop.owned();
           const corners=[[-.45,-.45],[2.45,-.45],[2.45,2.45],[-.45,2.45],[-.45,-.45]].map(([i,j])=>p(x,y,i,j));
           ctx.save();ctx.fillStyle=owned?'#15746766':'#ce835854';ctx.beginPath();
@@ -42280,6 +43061,8 @@
     const { drawRamp, drawTunnel } = require("js/world/tunnels.js");
     const { seatFacingAt } = require("js/world/zones.js");
     const { STREET_ASPECT, marsDome, frameDome, drawMarsSurface, drawDomeBase, drawDomeGlass } = require("js/engine/mars-dome.js");
+    const { terrace, poolDepth } = require("js/world/luxury.js");
+    const { boardWake } = require("js/entities/regalia.js");
     const { INTERIORS, paintInterior } = require("js/engine/interiors.js");
     const { texture, landscape, elevation, flooring, frameInterior } = require("js/engine/habitat.js");
 
@@ -42435,7 +43218,7 @@
         this.viewScale = street ? street.scale : this.zoom;
         this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
         this.cam.y = street ? street.y : h/(2*this.zoom)-this.focus.y+40;
-        const interior = INTERIORS[zone.id];
+        const interior = !zone.mansion && INTERIORS[zone.id];
         const backdrop = interior && texture(interior.file);
         if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
         // Keep the bubble and the speaker clear of the dialogue choices. On short
@@ -42515,7 +43298,10 @@
           this.drawFloorEdge(zone);
           if (zone.walls) flooring(ctx,zone);
           this.drawRoomLight(zone, t);
-          furnished = zone.walls && elevation(ctx,zone);
+          if (zone.mansion) {
+            terrace(ctx,this.reducedMotion?.matches ? 0 : t);
+            furnished = true;
+          } else furnished = zone.walls && elevation(ctx,zone);
         }
 
         // ---- hover highlight (under the target) ----
@@ -42527,6 +43313,13 @@
             diamondPath(ctx, s.x, s.y);
             ctx.stroke();
           }
+        }
+
+        if (street) {
+          ctx.save();ctx.scale(1/this.aspect,1);
+          boardWake(ctx,player,t,this.aspect);
+          for (const remote of remotes) boardWake(ctx,remote.actor,t,this.aspect);
+          ctx.restore();
         }
 
         // ---- depth-sorted drawables ----
@@ -42624,7 +43417,7 @@
           } else if (d.kind === 'remote') {
             const s = this.spritePoint(d.remote.actor);
             d.remote.actor.backView = facesAway(zone, d.remote.actor);
-            d.remote.actor.draw(ctx, s.x, s.y, t, false);
+            this.drawAttorney(zone,d.remote.actor,s,t);
           } else {
             const s = this.spritePoint(player);
             player.backView = facesAway(zone, player);
@@ -42635,7 +43428,7 @@
               ctx.beginPath(); ctx.ellipse(s.x,s.y,21+Math.sin(t*3),10,0,0,Math.PI*2); ctx.stroke();
               ctx.restore();
             }
-            player.draw(ctx, s.x, s.y, t, true);
+            this.drawAttorney(zone,player,s,t);
           }
           if (sprite) ctx.restore();
         }
@@ -42662,8 +43455,8 @@
         ctx.scale(1/this.aspect,1);
 
         // Name tags last, so another attorney's name is never hidden behind furniture.
-        if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player));
-        for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor));
+        if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+        for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
         for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
         // Screen-space finish: a soft vignette pulls the eye to the room.
@@ -42701,8 +43494,19 @@
         }
       }
 
+      drawAttorney(zone, actor, s, t) {
+        const deep=poolDepth(zone,actor), ctx=this.ctx;
+        if(!deep) return actor.draw(ctx,s.x,s.y,t,true);
+        ctx.save();
+        ctx.beginPath();ctx.rect(s.x-46,s.y-108,92,110);ctx.clip();
+        actor.draw(ctx,s.x,s.y+deep*(53+Math.sin(t*3)*1.7),t,true);
+        ctx.restore();
+        ctx.save();ctx.strokeStyle='#c4fffa';ctx.lineWidth=1.2;ctx.globalAlpha=deep*.8;
+        ctx.beginPath();ctx.ellipse(s.x,s.y+1,16+Math.cos(t*4),3,0,0,Math.PI*2);ctx.stroke();
+        ctx.restore();
+      }
+
       // Fall back to the studio light while textures load.
-      // `zone.light.backdrop` tints the indoor falloff (the data center is blue-black).
       drawBackdrop(zone, w, h) {
         const { ctx } = this;
         if (landscape(ctx,w,h)) return;
@@ -42829,12 +43633,13 @@
       }
 
       // Parchment tag above another player's head: display name plus status line.
-      drawNameTag(remote, at) {
+      drawNameTag(remote, at, actor, zone) {
         const { ctx } = this;
         // Tags keep one size on screen at every zoom level.
         const k = 1 / this.viewScale;
         ctx.save();
-        ctx.translate(at.x, at.y - 92);
+        const lift = actor?.riding ? 103 : 92;
+        ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
         ctx.scale(k, k);
         const s = { x: 0, y: 92 };
         const name = String(remote.name || 'Attorney');

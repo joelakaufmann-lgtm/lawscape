@@ -5,6 +5,7 @@
 //   prop   — the zone's prop entry ({type, x, y, ...extras})
 //   t      — time in seconds, for subtle animation (water, glows)
 
+import { neon, diploma, aquarium, mansionModel } from './luxury.js';
 import { LQ_STORIES } from '../data/legalquants.js';
 import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawJudgeChair, drawSleepingJudge } from '../entities/robots.js';
@@ -2785,13 +2786,34 @@ Object.assign(PROPS,{
     const w=sheet.width/3,h=sheet.height/2,i=prop.variant,size=prop.size;
     ctx.drawImage(sheet,(i%3)*w,Math.floor(i/3)*h,w,h,x-size/2,y-size*.89,size,size);
   }),
+  neon:{w:1,h:1,solid:false,noShadow:true,draw(ctx,x,y,prop,t){
+    ctx.save();ctx.transform(1,-.46,0,1,x+13,y-93);
+    neon(ctx,t,prop.welcomeUntil>t);ctx.restore();
+  }},
+  degree:{w:1,h:1,solid:true,draw(ctx,x,y,prop){
+    ctx.save();ctx.translate(x,y);
+    for (const u of [-12,12]) stroke(ctx,[[u,3],[0,-56]],'#63361c',3);
+    ctx.transform(.51,.19,0,.57,0,-39);diploma(ctx,prop.name());ctx.restore();
+  }},
+  aquarium:{w:1,h:2,solid:true,draw(ctx,x,y,prop,t){
+    box(ctx,x,y,-.38,-.43,.76,1.87,25,'#442a29');
+    box(ctx,x,y,-.4,-.45,.8,1.91,3,'#cf9e59',25);
+    box(ctx,x,y,-.34,-.4,.63,1.82,39,'#147185',28);
+    ctx.save();ctx.transform(.6,-.3,0,.65,x-7,y-36);
+    aquarium(ctx,t,prop.fish());ctx.restore();
+  }},
   lot:{w:3,h:3,solid:false,noShadow:true,
     hitTest(renderer,prop,mx,my){
       const center=renderer.worldToScreen(prop.x,prop.y);
       const u=(mx-center.x)/renderer.viewScale,v=(my-center.y)/renderer.viewScale;
+      if(prop.built?.() && Math.abs(u)<76 && v>=-74 && v<=58)return true;
       return (Math.abs(u)<=38&&v>=-35&&v<=8)||Math.abs(u)/2+Math.abs(v-32)<=48;
     },
     draw(ctx,x,y,prop){
+      if(prop.built?.()){
+        ctx.save();ctx.translate(x,y+3);mansionModel(ctx);
+        goldPlaque(ctx,0,52,90,20,['Redacre'],12);ctx.restore();return;
+      }
       const owned=prop.owned();
       const corners=[[-.45,-.45],[2.45,-.45],[2.45,2.45],[-.45,2.45],[-.45,-.45]].map(([i,j])=>p(x,y,i,j));
       ctx.save();ctx.fillStyle=owned?'#15746766':'#ce835854';ctx.beginPath();

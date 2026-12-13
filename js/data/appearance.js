@@ -45,6 +45,10 @@ export function appearanceLook(value, equipped = []) {
     const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
     if (item?.look) Object.assign(look, item.look);
   }
+  if (look.monogram) {
+    const words = String(value.name || 'Attorney').trim().split(/\s+/);
+    look.initials = [words[0], words.length > 1 ? words.at(-1) : ''].map(word => Array.from(word)[0] || '').join('').toUpperCase();
+  }
   return look;
 }
 

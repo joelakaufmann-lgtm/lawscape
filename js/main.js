@@ -3,7 +3,8 @@
 // ethics minigame, document review, shops, rest, rule research, travel, and
 // disbarment.
 
-import { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome } from './state.js';
+import { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, inMansion } from './state.js';
+import { renderWishes } from './ui/collectibles.js';
 import { domeActivities } from './ui/dome.js';
 import { personalDay } from './ui/day.js';
 import { now } from './clock.js';
@@ -32,7 +33,7 @@ import { showPaintings } from './ui/paintings.js';
 import { PAINTINGS, PAINTING_PRICE } from './data/paintings.js';
 import { aislePath } from './world/lq-lobby.js';
 import { CUSTODY_POS } from './world/east.js';
-import { ZONES, tileBlocked } from './world/zones.js';
+import { ZONES, MANSION, tileBlocked } from './world/zones.js';
 import { PROPS } from './world/props.js';
 import { PAL } from './engine/palette.js';
 import { gridToScreen } from './engine/iso.js';
@@ -71,7 +72,8 @@ import { OBJECTIONS, DEPOSITION_RULES } from './data/deposition.js';
 import { showLQGlobe } from './ui/lq-globe.js';
 import { DC_TECH_LINES } from './data/datacenter.js';
 import { SHANNONS_PLAQUE } from './data/sidebar.js';
-import { ROD_COST, CLERK_COST, REDACRE_PRICE } from './dome-life.js';
+import { hasBoard } from './data/collectibles.js';
+import { FISH, ROD_COST, CLERK_COST, REDACRE_PRICE } from './dome-life.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE } from './data/upgrades.js';
 import { RULE_LIBRARY } from './data/rules.js';
 import { caseRules } from './data/collections.js';
@@ -147,7 +149,7 @@ function act(action, options) {
 
 const desk = createApprenticeshipUI({
   beforeOpen: () => { activities.cleanup();closeEmail(); $('panel').classList.add('hidden'); hideDialogue(); stopDocumentReview(false); player?.stop(); },
-  onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
+  onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (zone?.id==='street') { $('station-tools').dataset.zone=''; refreshStations(); } if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
   onPractice: (pack) => {
     if (!inGame) return;
     act({ type: 'set_practice_pack', id: pack }).then(() => {
@@ -179,7 +181,15 @@ function onlineSitRequest(deskId, label = '') {
 }
 function onlineStandRequest() { online?.client.sendStand(); }
 
-function currentZone() { return ZONES[state.zone] || ZONES.office; }
+function currentZone() {
+  return state.zone==='apartment' && inMansion() ? MANSION : ZONES[state.zone] || ZONES.office;
+}
+
+function welcomeGuest() {
+  const sign = zone.props.find(prop=>prop.type==='neon');
+  if(sign) sign.welcomeUntil=performance.now()/1000+6;
+  if(homeHas('butler')) bubbles.set('npc:butler',{text:'Welcome, Counselor. Make yourself at home.',until:performance.now()+5600});
+}
 
 function isWalkable(x, y) {
   if (x < 0 || y < 0 || x >= zone.w || y >= zone.h) return false;
@@ -314,6 +324,7 @@ function refreshHallway() {
 }
 
 function zoneTitle() {
+  if (zone.mansion) return visiting ? visiting.host+'’s Redacre Mansion' : 'Redacre Luxury Mansion';
   if (zone.id === 'hallway') return `The Tudor — Floor ${zoneInst}`;
   if (zone.id === 'apartment' && zoneInst>UNITS) return 'Your Apartment · Private suite';
   if (zone.id === 'apartment') return visiting ? `${visiting.host}’s Apartment · ${unitLabel(zoneInst)}` : `Your Apartment · ${unitLabel(zoneInst)}`;
@@ -329,7 +340,7 @@ function travelTo(id,pos=null,after) {
   return enterZone(id,pos,0,after);
 }
 let entering=false;
-async function enterZone(id, pos = null, inst = 0, after) {
+async function enterZone(id, pos = null, inst = 0, after, mansion=false) {
   if(entering)return;
   if ($('dialogue').dataset.justice) hideDialogue();
   if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
@@ -342,7 +353,7 @@ async function enterZone(id, pos = null, inst = 0, after) {
   if (!(id === 'apartment' && visiting && visiting.unit === nextInst)) { visiting = null; setHomeView(null); }
   entering=true;
   try {
-    const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting},{persist:false});
+    const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion},{persist:false});
     if(result?.ethicsLost){
       updateHUD();
       if(result.disbarred||ended)return gameOver(DEFAULT_GAMEOVER_TEXT+' You reported to '+ZONES[id].name+' impaired.');
@@ -368,6 +379,8 @@ async function enterZone(id, pos = null, inst = 0, after) {
   hover = null;
   hoverLabel(null);
   bubbles.clear();
+  if (visiting) welcomeGuest();
+  if (zone.mansion && !visiting) toast('Redacre · Walk into the pool to swim. Visitors can ring your Tudor bell.');
   depo.cancel();
   online?.client.sendZone(id, p.x, p.y, zoneInst);
   if (online && ['associates', 'sidebar', 'conference_room'].includes(id)) refreshFirmBoard();
@@ -379,6 +392,7 @@ async function enterZone(id, pos = null, inst = 0, after) {
 // Mouse targeting
 // ---------------------------------------------------------------------------
 function useDoor(door) {
+  if (zone.mansion && visiting) return enterZone('hallway',null,floorOfUnit(zoneInst));
   if(door.lift)return runAction('lq_lift');
   if(!door.to)return openTravelMenu();
   return enterZone(door.to,door.dest,door.to==='hallway'?floorOfUnit(zoneInst||1):0);
@@ -797,7 +811,7 @@ const stationNames = {
   widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
   widget_legal:{widget_lift:'Elevator'},
   widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
-  depot: {shop_apartment:'Shop catalog',paintings:'Paintings',owned:'Owned'},
+  depot: {shop_apartment:'Shop catalog',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
   widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
   conference_room: {exhibit_tv:'Exhibits'},
   sidebar: {darts:'Play darts'},
@@ -849,8 +863,9 @@ function positionDoors() {
 }
 function refreshStations() {
   const bar = $('station-tools');
-  if(bar.dataset.zone===state.zone && bar.dataset.visiting===String(visitingHome()))return;
+  if(bar.dataset.zone===state.zone && bar.dataset.mansion===String(!!zone.mansion) && bar.dataset.visiting===String(visitingHome()))return;
   bar.dataset.visiting=String(visitingHome());
+  bar.dataset.mansion=String(!!zone.mansion);
   if(visitingHome()){bar.replaceChildren();$('avenue-doors').replaceChildren();doorPins=[];return;}
   bar.dataset.zone = state.zone;
   bar.replaceChildren();
@@ -877,7 +892,7 @@ function refreshStations() {
       };
       bar.append(walk);
     }
-    if(state.board){
+    if(hasBoard(state)){
       const ride=document.createElement('button');
       ride.textContent=state.riding?'Dismount':'Ride hoverboard';
       ride.onclick=async()=>{
@@ -913,7 +928,9 @@ function refreshStations() {
     };
     bar.append(b);
   }
-  for (const [action,label] of Object.entries(stationNames[state.zone] || {})) {
+  const stations = zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',swim:'Swim',leave_mansion:'Leave Redacre'}
+    : stationNames[state.zone] || {};
+  for (const [action,label] of Object.entries(stations)) {
     const prop = zone.props.find(p=>p.interact?.action===action && (!p.visible||p.visible()));
     const b = document.createElement('button');
     b.type = 'button';
@@ -960,7 +977,14 @@ function updateQuickActions() {
 // Interactions
 // ---------------------------------------------------------------------------
 const activities=domeActivities({
-  act,openPanel,refresh:()=>{player.look=playerLook();sendLook();updateHUD();},notify:toast,sound:sfx,
+  catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,
+  mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,true);},
+  act,openPanel,refresh:()=>{
+    player.look=playerLook();sendLook();updateHUD();
+    const pet=npcs.find(n=>n.def.id==='pet');
+    if (pet) pet.actor.look=pet.def.look();
+    if (state.zone==='street') { $('station-tools').dataset.zone='';refreshStations(); }
+  },notify:toast,sound:sfx,
   close:()=>$('panel-close').click(),
   go:(id,pos,lift=false)=>{$('panel-close').click();return lift?enterZone(id,pos):travelTo(id,pos);},online:()=>!!online,
   seat:()=>{watchReturnPos={x:8,y:8};player.x=8;player.y=7;player.facing=1;player.activity='sitting';},
@@ -1016,6 +1040,11 @@ function runAction(action, prop = null) {
   }
   if(action==='class_seat')return online?online.client.sendStudent(prop.x,prop.y):seatStudent(prop);
   if(Object.hasOwn(activities.actions,action))return activities.actions[action]();
+  if (action==='private_library' && zone.mansion) return openCampus('rules', openPanel, state.practicePack);
+  if (action==='swim' && zone.mansion) return approachTarget({walkOnto:true,approach:{x:7,y:4}});
+  if (action==='leave_mansion' && zone.mansion) return useDoor(zone.portals[0]);
+  if (action==='degree' && homeHas('degree')) return showDialogue({name:'University of Mars School of Law',text:'Juris Doctor · '+homeDiploma()+' · Awarded for 100 correct BarMail answers.'});
+  if (action==='aquarium' && homeHas('aquarium')) return showDialogue({name:'Martian Aquarium',text:homeFish().map(id=>FISH[id][0]).join(' · ') || 'Catch your first fish at Tudor Pond to see its hologram here.'});
   if (action === 'darts' && zone.id === 'sidebar') return openDarts(openPanel, () => Math.max(0,(state.slowUntil || 0) - now()));
   if (['law_library','lq_hq'].includes(zone.id) && ['rules','compare','us_atlas','world_atlas','ask_lq'].includes(action)) return openCampus(action, openPanel, state.practicePack);
   switch (action) {
@@ -1191,8 +1220,11 @@ function talkTo(def) {
     if (state.zone === 'conference_room') depo.open({ npc: def });
   } else if (def.talk === 'dc_tech') {
     showDialogue({ name: def.name, text: DC_TECH_LINES[Math.floor(Math.random() * DC_TECH_LINES.length)] });
+  } else if (def.talk === 'butler') {
+    showDialogue({name:def.name,text:visitingHome()?'Welcome, Counselor. Please enjoy your visit.':'Coffee, Counselor?',
+      choices:visitingHome()?[{label:'Thank you'}]:[{label:'Serve coffee · +2 Ethics',fn:()=>drinkCoffee(true)},{label:'No, thank you'}]});
   } else if (def.talk === 'pet') {
-    const pet = state.pet;
+    const pet = homePet();
     if (!pet) return;
     const lines = pet.kind === 'cat'
       ? [`${pet.name} purrs and walks away mid-sentence.`, `${pet.name} knocks a treatise off the shelf and watches you pick it up.`, `${pet.name} sits on your briefcase. Court is adjourned.`]
@@ -1476,6 +1508,7 @@ function renderInbox() {
       return `<button type="button" class="mail-row" data-writing="${task.id}" ${locked ? 'disabled' : ''}><span class="mail-sender">${e(task.partner)}</span><span class="mail-subject">${e(task.title)}<small>${e(task.skill)} · ${e(task.prompt.slice(0,105))}…</small></span><span class="mail-status">${status}</span></button>`;
     }).join('')}</div>` : '')
     + (showPractice ? `<h3 class="mail-group-title">Ethics practice · ${pool.levelLabel} · ${pool.unread.length} unanswered</h3><div class="mail-list">${pool.unread.map((s) => `<button type="button" class="mail-row" data-scenario="${e(s.id)}"><span class="mail-sender">${e(s.from)}<small>${e(s.role)}</small></span><span class="mail-subject">${e(s.subject)}<small>${e(s.body.slice(0,95))}…</small></span><span class="mail-status">${s.jurisdiction || (s.sourceType === 'mpre-style' ? 'MPRE-style' : s.sourceType === 'sqe-style' ? 'SQE-style' : 'LawScape original · AZ/NV mixed')}</span></button>`).join('')}</div>${!pool.unread.length ? `<p class="mail-notice">${exhaustedTierCopy(pool)}</p><button type="button" id="mail-new-round">Start another study round</button>` : ''}` : '');
+  if (showPractice) renderWishes($('email-inbox').querySelector('.mail-inbox-heading > div'),activePack.id);
   $('email-inbox').querySelectorAll('[data-chambers]').forEach((row) => row.onclick = () => openChambersMail(row.dataset.chambers));
   $('email-inbox').querySelectorAll('[data-writing]').forEach((row) => row.onclick = () => openEmail('writing',row.dataset.writing));
   $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
@@ -1560,6 +1593,7 @@ function openScenario(id) {
     wrap.appendChild(btn);
   }
 
+  if (!s.studyOnly) renderWishes(wrap, packIdForSourceType(s.sourceType));
   $('email-replies').classList.remove('hidden');
   $('email-result').classList.add('hidden');
   $('email').classList.remove('hidden');
@@ -1575,6 +1609,11 @@ function buyEthicsHint() {
     $('email-hint').classList.add('hidden');
     $('email-rule').textContent = `Riley’s research: ${result.rule}`;
     $('email-rule').classList.remove('hidden');
+    const wishes = $('email-choices').querySelector('.mail-wishes');
+    if (wishes) {
+      wishes.remove();
+      renderWishes($('email-choices'), packIdForSourceType(scenario.sourceType));
+    }
     toast(`Riley finds the relevant rule. −${RILEY_HINT_COST} gold.`);
   }).catch(() => {});
 }
@@ -1637,6 +1676,7 @@ function renderScenarioResult(s, choice, result) {
       + `<span class="muted">wrong-answer streak x${result.wrongStreak}${rileyNote}</span>`
       + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
   }
+  if(!s.studyOnly) renderWishes(deltaEl,packIdForSourceType(s.sourceType),result.unlocked);
   if(!result.correct){
     const visit=document.createElement('button');visit.className='small';
     visit.textContent=s.studyOnly?'Session review · Visit Law Library':'Sent to the Law Library · '+state.missed.length+' open · Visit';
@@ -2270,6 +2310,11 @@ function openShop(title, catalog) {
   const body = openPanel(title);
   let items=catalog;
   if(catalog===APARTMENT_UPGRADES){
+    const collection = document.createElement('button');
+    collection.className = 'depot-art depot-collection';
+    collection.innerHTML = '<b>Collectibles &amp; Luxury Goods</b><span>12 items · '+state.wishlist.length+' on your wishlist</span>';
+    collection.onclick = activities.actions.collectibles;
+    body.append(collection);
     const art = document.createElement('button');
     art.className = 'depot-art';
     art.innerHTML = '<b>Paintings</b><span>' + PAINTINGS.length + ' works · ' + PAINTING_PRICE + ' gold each</span>';
@@ -2447,8 +2492,8 @@ function doRest() {
   if(!visitingHome() && zone.id==='apartment')dayCycle.sleep();
 }
 
-function drinkCoffee() {
-  act({ type: 'coffee' }).then(({ result }) => {
+function drinkCoffee(butler=false) {
+  act({ type: 'coffee', butler:butler===true }).then(({ result }) => {
     toast(`You drink a strong cup of coffee. +${result.healed} Ethics.`);
   }).catch(() => {});
 }
@@ -2492,7 +2537,7 @@ function eatApartmentFood(item) {
 }
 
 function watchTV() {
-  if (!hasUpgrade('cityview')&&!hasUpgrade('leather_couch')) return;
+  if (!zone.mansion&&!hasUpgrade('cityview')&&!hasUpgrade('leather_couch')) return;
   watchReturnPos = { x: player.x, y: player.y };
   player.stop();
   const sofa=zone.props.find(p=>p.type==='sofa');
@@ -2500,8 +2545,8 @@ function watchTV() {
   watchReturnPos={...sofa.interact.standAt};
   player.activity = 'watching';
   showDialogue({
-    name: hasUpgrade('leather_couch')?'Leather Couch':'City View Apartment',
-    text: hasUpgrade('cityview')?'You settle onto the couch and watch the city lights flicker beyond the window.':'The leather creaks as you sink into the cushions.',
+    name: zone.mansion?'Redacre terrace':hasUpgrade('leather_couch')?'Leather Couch':'City View Apartment',
+    text: zone.mansion?'You watch the skyline from the rooftop terrace.':hasUpgrade('cityview')?'You settle onto the couch and watch the city lights flicker beyond the window.':'The leather creaks as you sink into the cushions.',
     choices: [{ label: 'Stand up', fn: stopWatchingTV }],
   });
 }
@@ -2964,6 +3009,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Visit a room through its entrance to unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
@@ -3579,7 +3625,7 @@ function remoteActor(pid) {
 
 function remoteLook(record) {
   const look = record.look || {};
-  return appearanceLook(look, Array.isArray(look.equipped) ? look.equipped : []);
+  return appearanceLook({...look,name:record.name}, Array.isArray(look.equipped) ? look.equipped : []);
 }
 
 function applyRoomEffect(effect) {
@@ -3588,13 +3634,20 @@ function applyRoomEffect(effect) {
       refreshPaintings?.();
       break;
     case 'home':
-      if (visiting?.unit === effect.unit) setHomeView(effect.home);
+      if (visiting?.unit === effect.unit) {
+        setHomeView(effect.home);
+        if(zone?.id==='apartment') {
+          if(zone!==currentZone()){zone=currentZone();setZoneName(zoneTitle());buildNpcs();}
+          const pet=npcs.find(n=>n.def.id==='pet');
+          if(pet)pet.actor.look=pet.def.look();
+        }
+      }
       break;
     case 'reset':
       refreshPaintings?.();
       if(online.awaitingSnapshot){
         online.awaitingSnapshot=false;
-        if (visiting) { visiting=null;setHomeView(null); }
+        if (visiting) { visiting=null;setHomeView(null);zone=currentZone(); }
         zoneInst=instanceFor(state.zone,0);
         if(online.arriving){online.arriving=false;startGame();}
         else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();updateQuickActions();}
@@ -3614,7 +3667,9 @@ function applyRoomEffect(effect) {
     case 'teleport': {
       const r = remoteActor(effect.pid);
       if (!r) break;
+      r.actor.look = remoteLook(r.record);
       r.actor.stop(); r.actor.x = r.record.x; r.actor.y = r.record.y; r.actor.activity = r.record.activity;
+      if (zone?.id==='apartment' && r.record.zone===zone.id && r.record.inst===zoneInst) welcomeGuest();
       if (effect.type === 'spawn') setOnlineStatus('online', online.room);
       break;
     }
@@ -3764,7 +3819,12 @@ function tickOnline(dt) {
   const t = performance.now();
   renderer.ownTag=online.room.me?.flair?.length ? {name:state.name,flair:online.room.me.flair}:null;
   if(t-(online.lastRoster||0)>250){
-    dockRoster(online.room,{name:state.name,zone:zone.id,desk:claimedDesk},online.status==='online');online.lastRoster=t;
+    const me = rosterSelf();
+    const changed = dockRoster(online.room,me,online.status==='online');
+    if (changed && !$('panel').classList.contains('hidden') && $('panel-body').querySelector('.roster-table')) {
+      renderRoster($('panel-body'),online.room,me);
+    }
+    online.lastRoster=t;
   }
   if (online.client?.connected && t - lastStatusAt > 2000) {
     lastStatusAt = t;
@@ -3773,10 +3833,17 @@ function tickOnline(dt) {
   return remotes;
 }
 
+function rosterSelf() {
+  return {
+    name:state.name, zone:zone.id, mansion:zone.mansion, desk:claimedDesk,
+    look:{...normalizeAppearance(state),equipped:state.apprenticeship.equipped},
+  };
+}
+
 function openRoster() {
   if (!online) return;
   const body = openPanel('Who’s in the firm');
-  renderRoster(body, online.room, { name: state.name, zone: state.zone, desk: claimedDesk, label: online.room.meLabel });
+  renderRoster(body, online.room, rosterSelf());
 }
 
 // ---------------------------------------------------------------------------
@@ -3814,10 +3881,13 @@ function loop(frameNow) {
   } else if (inGame) {
     dayCycle.tick(performance.now());
     desk.tick();
-    player.riding=zone.id==='street'&&state.board&&state.riding&&!player.activity&&!state.fishing.cast;
+    player.riding=zone.id==='street'&&hasBoard(state)&&state.riding&&!player.activity&&!state.fishing.cast;
     player.speed = (player.riding?6:PLAYER_BASE_SPEED) * movementMultiplier(state, now());
     player.update(dt);
-    if (player.walking && frameNow - lastStepAt > 290) { lastStepAt = frameNow; sfx('step'); }
+    if (player.walking && !player.riding && frameNow - lastStepAt > 290) {
+      lastStepAt = frameNow;
+      sfx(player.look.boots ? 'heel' : 'step');
+    }
     updateNpcs(dt);
     updateDocumentReview(now());
     trackBillableStudy(dt);

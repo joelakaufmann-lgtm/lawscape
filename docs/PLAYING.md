@@ -265,6 +265,33 @@ blue couch if you have City View. The catalog also sells a **2,500-gold hoverboa
 Ride at six tiles per second outdoors or switch back to walking. The board
 stows when you go inside or fish.
 
+Open **Shipping Depot → Collectibles** to preview all 12 items. Choose **Add
+to wishlist** to track gold and correct answers in BarMail. Only you see
+your wishlist. Earning or buying an item clears its entry. Earlier scored
+replies from this attorney count, including those in Mixed practice.
+
+- Answer **10 Nevada** questions correctly for the Silver State Cowboy Hat,
+  or **10 Texas** questions for the Texas Cowboy Boots. Both go straight to
+  your wardrobe for free. Wear them from **Owned** or **Journal → Wardrobe**.
+- The Turquoise Bolo Tie costs **100 gold** and Vegas After Dark Sunglasses
+  cost **150**. The New York Luxury Briefcase costs **300** after **10 New
+  York** answers. The California Convertible Hoverboard costs **1,500** after
+  **10 California** answers. Only correct answers count. The sunset board
+  is ready to ride without buying the standard board.
+- Bring home the Objection! Neon Sign for **350**, dress your adopted cat or
+  dog for **500**, or display each fish species you’ve caught in the **750**
+  gold Martian Aquarium. The Personal Robot Butler serves coffee for a
+  one-time purchase of **3,000**. After **100 correct answers** across all
+  scored packs, frame your Golden Law Degree for **1,000**.
+- Own Redacre and spend **25,000 gold** to build a second home. Enter at the
+  lot on Juris Avenue for the private library, terrace and rooftop pool.
+  Your Tudor apartment stays yours. Guests can ring your Tudor bell to
+  visit whichever home you’re in.
+
+In multiplayer, select a name under **Who’s in** or press **O** and open
+**Outfit** in the firm roster. You’ll see the attorney and their equipped
+items. Both views update as players change clothes.
+
 **Shipping Depot → Shop catalog → Paintings** offers 20 framed works at
 **200 gold each**. Select an image to see it full size. Your first three
 purchases hang in the center, left and right positions. The rest go into

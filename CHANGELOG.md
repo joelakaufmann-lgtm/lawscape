@@ -1,5 +1,12 @@
 # LawScape changelog
 
+## 0.22.0 — December 12, 2026 · Shipping Depot collectibles
+
+- Preview 12 collectibles and track your private wishlist in BarMail. Earlier scored replies from the same attorney count toward rewards.
+- Earn the cowboy hat with 10 correct Nevada answers and the boots with 10 correct Texas answers. Pick up sunglasses and a bolo tie, or qualify for the New York briefcase and California hoverboard.
+- Dress your pet, display your catches in an aquarium, hang a neon sign or a golden degree, hire a robot butler and build a second home at Redacre.
+- See outfit changes live in multiplayer. Select an attorney under **Who’s in** or press **O** and open **Outfit**.
+
 ## 0.21.0 — December 12, 2026 · Recess at the Supreme Court of Mars
 
 - Tap one of nine roaming robot justices or press **E** nearby to chat. Read the speech bubble or turn on robot voices in Settings.

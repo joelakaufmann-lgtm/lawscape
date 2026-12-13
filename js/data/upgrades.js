@@ -1,6 +1,7 @@
 // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
 // Effects are applied in main.js (gold/damage math) and js/world/zones.js
 // (visual prop changes).
+import { COLLECTIBLES } from './collectibles.js';
 import { painting } from './paintings.js';
 
 export const OFFICE_UPGRADES = [
@@ -42,7 +43,9 @@ export const TAILOR_FURNITURE = [
   {id:'wardrobe_rack',name:'Brass Suit Rail',cost:160,
     desc:'Display tailored suits in your walnut wardrobe at home. You can wear formal outfits with or without the rail.'},
 ];
-export const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE];
+export const DEPOT_FURNITURE = COLLECTIBLES.filter(item => !item.look)
+  .map(item => ({id:item.id, name:item.label, cost:item.price, desc:item.note}));
+export const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE,...DEPOT_FURNITURE];
 
 export function findUpgrade(id) {
   return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id) || painting(id);

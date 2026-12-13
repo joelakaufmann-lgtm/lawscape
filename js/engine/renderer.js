@@ -12,6 +12,8 @@ import { PROPS, shadow } from '../world/props.js';
 import { drawRamp, drawTunnel } from '../world/tunnels.js';
 import { seatFacingAt } from '../world/zones.js';
 import { STREET_ASPECT, marsDome, frameDome, drawMarsSurface, drawDomeBase, drawDomeGlass } from './mars-dome.js';
+import { terrace, poolDepth } from '../world/luxury.js';
+import { boardWake } from '../entities/regalia.js';
 import { INTERIORS, paintInterior } from './interiors.js';
 import { texture, landscape, elevation, flooring, frameInterior } from './habitat.js';
 
@@ -167,7 +169,7 @@ export class WorldRenderer {
     this.viewScale = street ? street.scale : this.zoom;
     this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
     this.cam.y = street ? street.y : h/(2*this.zoom)-this.focus.y+40;
-    const interior = INTERIORS[zone.id];
+    const interior = !zone.mansion && INTERIORS[zone.id];
     const backdrop = interior && texture(interior.file);
     if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
     // Keep the bubble and the speaker clear of the dialogue choices. On short
@@ -247,7 +249,10 @@ export class WorldRenderer {
       this.drawFloorEdge(zone);
       if (zone.walls) flooring(ctx,zone);
       this.drawRoomLight(zone, t);
-      furnished = zone.walls && elevation(ctx,zone);
+      if (zone.mansion) {
+        terrace(ctx,this.reducedMotion?.matches ? 0 : t);
+        furnished = true;
+      } else furnished = zone.walls && elevation(ctx,zone);
     }
 
     // ---- hover highlight (under the target) ----
@@ -259,6 +264,13 @@ export class WorldRenderer {
         diamondPath(ctx, s.x, s.y);
         ctx.stroke();
       }
+    }
+
+    if (street) {
+      ctx.save();ctx.scale(1/this.aspect,1);
+      boardWake(ctx,player,t,this.aspect);
+      for (const remote of remotes) boardWake(ctx,remote.actor,t,this.aspect);
+      ctx.restore();
     }
 
     // ---- depth-sorted drawables ----
@@ -356,7 +368,7 @@ export class WorldRenderer {
       } else if (d.kind === 'remote') {
         const s = this.spritePoint(d.remote.actor);
         d.remote.actor.backView = facesAway(zone, d.remote.actor);
-        d.remote.actor.draw(ctx, s.x, s.y, t, false);
+        this.drawAttorney(zone,d.remote.actor,s,t);
       } else {
         const s = this.spritePoint(player);
         player.backView = facesAway(zone, player);
@@ -367,7 +379,7 @@ export class WorldRenderer {
           ctx.beginPath(); ctx.ellipse(s.x,s.y,21+Math.sin(t*3),10,0,0,Math.PI*2); ctx.stroke();
           ctx.restore();
         }
-        player.draw(ctx, s.x, s.y, t, true);
+        this.drawAttorney(zone,player,s,t);
       }
       if (sprite) ctx.restore();
     }
@@ -394,8 +406,8 @@ export class WorldRenderer {
     ctx.scale(1/this.aspect,1);
 
     // Name tags last, so another attorney's name is never hidden behind furniture.
-    if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player));
-    for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor));
+    if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+    for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
     for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
     // Screen-space finish: a soft vignette pulls the eye to the room.
@@ -433,8 +445,19 @@ export class WorldRenderer {
     }
   }
 
+  drawAttorney(zone, actor, s, t) {
+    const deep=poolDepth(zone,actor), ctx=this.ctx;
+    if(!deep) return actor.draw(ctx,s.x,s.y,t,true);
+    ctx.save();
+    ctx.beginPath();ctx.rect(s.x-46,s.y-108,92,110);ctx.clip();
+    actor.draw(ctx,s.x,s.y+deep*(53+Math.sin(t*3)*1.7),t,true);
+    ctx.restore();
+    ctx.save();ctx.strokeStyle='#c4fffa';ctx.lineWidth=1.2;ctx.globalAlpha=deep*.8;
+    ctx.beginPath();ctx.ellipse(s.x,s.y+1,16+Math.cos(t*4),3,0,0,Math.PI*2);ctx.stroke();
+    ctx.restore();
+  }
+
   // Fall back to the studio light while textures load.
-  // `zone.light.backdrop` tints the indoor falloff (the data center is blue-black).
   drawBackdrop(zone, w, h) {
     const { ctx } = this;
     if (landscape(ctx,w,h)) return;
@@ -561,12 +584,13 @@ export class WorldRenderer {
   }
 
   // Parchment tag above another player's head: display name plus status line.
-  drawNameTag(remote, at) {
+  drawNameTag(remote, at, actor, zone) {
     const { ctx } = this;
     // Tags keep one size on screen at every zoom level.
     const k = 1 / this.viewScale;
     ctx.save();
-    ctx.translate(at.x, at.y - 92);
+    const lift = actor?.riding ? 103 : 92;
+    ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
     ctx.scale(k, k);
     const s = { x: 0, y: 92 };
     const name = String(remote.name || 'Attorney');

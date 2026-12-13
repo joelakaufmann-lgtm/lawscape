@@ -656,3 +656,56 @@
   .art-slot b {font-size:12px;padding:2px 8px;bottom:3%}
   .tudor-art .art-slot img {height:65%}
 }
+
+/* Shipping Depot collection and the private BarMail wishlist. */
+#panel-body .depot-collection {
+  background:linear-gradient(110deg,#1d3839,#183040 62%,#51384b);
+  border-color:#70b2aa;color:#abf4df;
+}
+#panel-inner.campus-panel:has(.collectibles) {width:min(1040px,96vw)}
+.dome-page.collectibles {max-width:none}
+.collectibles nav,.collect-actions {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.collectibles nav button,.dome-page .collect-actions button {
+  margin:0;min-height:38px;padding:8px 11px;width:auto;font-size:13px;text-align:center;
+}
+.collectibles nav button[aria-pressed=true],.collect-actions button[aria-pressed=true] {
+  color:#9df6de;border-color:#81ccb7;background:#193e3e;
+}
+.collectibles nav button:last-child {margin-left:auto}
+.collect-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,276px),1fr));gap:14px;margin-top:14px}
+.collect-grid article {
+  background:#192631;border:1px solid #425669;border-radius:14px;overflow:hidden;
+  display:flex;flex-direction:column;min-width:0;
+}
+.collect-grid canvas {
+  display:block;width:100%;height:auto;max-height:155px;object-fit:contain;
+  background:radial-gradient(ellipse at 60% 25%,#466367 0%,#27414c 46%,#14212a);
+  border-bottom:1px solid #506064;
+}
+.collect-copy {flex:1;padding:12px 15px}
+.collect-copy h4 {font:22px/1.09 var(--serif);color:#ffe0b4;margin:5px 0}
+.collect-copy p {font:14px/1.4 var(--font);color:#d0d9dd;margin:7px 0 12px}
+.collect-grid .collect-actions {padding:0 15px 15px;font:13px var(--font)}
+.dome-page .collect-actions button {flex:auto}
+.wish-meter {font:600 12px/1.45 var(--font);margin-top:7px;font-variant-numeric:tabular-nums}
+.wish-meter progress {appearance:none;-webkit-appearance:none;border:0;border-radius:6px;overflow:hidden;background:#0b1924;width:100%;display:block;margin-top:4px;height:7px;accent-color:#f6bc74}
+.wish-meter progress::-moz-progress-bar {background:#f6bc74}
+.wish-meter.met progress::-moz-progress-bar {background:#75d8ba}
+.wish-meter progress::-webkit-progress-bar {background:#0b1924;border-radius:6px}
+.wish-meter progress::-webkit-progress-value {background:#f6bc74;border-radius:6px}
+.wish-meter.met progress::-webkit-progress-value {background:#75d8ba}
+.mail-wishes {background:#e5efe8;color:#193a34;border-left:3px solid #327463;margin:10px 0;padding:10px 13px;font:13px/1.45 var(--font)}
+.mail-wishes .wish-meter {display:grid;grid-template-columns:minmax(134px,auto) minmax(40px,1fr);align-items:center;gap:10px;margin-top:3px}
+.mail-wishes progress::-webkit-progress-bar {background:#c5d6d0}
+.mail-wishes .wish-meter progress::-webkit-progress-value {background:#387761}
+.mail-wishes summary {cursor:pointer;font-size:12px;margin-top:5px;text-decoration:underline}
+.mail-wishes details>div,.mail-wishes>strong {display:block;margin-bottom:8px}
+@media(max-width:600px){
+  .collectibles nav button:last-child{margin-left:0}
+  .collectibles nav button {flex:auto}
+}
+@media(min-height:600px){#firm-list>div:has(details[open]){max-height:min(52vh,calc(100vh - 335px))}}
+#firm-list .firm-outfit {font-size:12px;color:#d4ebf1;margin-block:6px}
+.roster-table summary {cursor:pointer;font-size:13px;margin-top:4px;text-decoration:underline}
+.roster-table .firm-outfit {width:min(160px,32vw);font-size:12px;line-height:1.45;font-weight:500;margin-top:6px}
+.firm-outfit canvas {display:block;width:100%;height:146px;object-fit:contain;background:radial-gradient(#415464,#20303c);border-radius:8px;margin-bottom:7px}

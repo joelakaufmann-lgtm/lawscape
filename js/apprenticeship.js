@@ -1,4 +1,5 @@
 import { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } from './data/apprenticeship.js';
+import { collectible, tidyWishlist } from './data/collectibles.js';
 import { PRACTICE_PACKS } from './data/practice-packs.js';
 
 export const PARTNER_DELAY_MS = 5_000;
@@ -110,6 +111,7 @@ export function cosmeticLock(player, item) {
       return `Answer ${item.unlock.correct} ${pack?.label || item.unlock.pack} questions correctly (${have}/${item.unlock.correct}).`;
     }
   }
+  if (collectible(item.id) && player.zone !== 'depot' && item.price) return 'Visit the Shipping Depot to buy this item.';
   return null;
 }
 
@@ -118,21 +120,35 @@ export function cosmeticLock(player, item) {
 export function grantUnlocks(player) {
   const granted = [];
   for (const item of COSMETICS) {
-    if (!item.unlock || player.apprenticeship.cosmetics.includes(item.id) || cosmeticLock(player, item)) continue;
+    if (item.price || !item.unlock || player.apprenticeship.cosmetics.includes(item.id) || cosmeticLock(player, item)) continue;
     player.apprenticeship.cosmetics.push(item.id);
     granted.push(item.id);
   }
+  if (granted.length) tidyWishlist(player);
   return granted;
 }
 
-// Wear or put away an owned item. Items that share a `slot` (formal wear)
-// are mutually exclusive.
+// Preview and equip the same layers. Formalwear has its own neckline and
+// the floor-length gown covers the boots.
+export function outfitWith(equipped, item) {
+  const kept = equipped.filter(id => {
+    if (id === item.id) return false;
+    const other = COSMETICS.find(entry => entry.id === id);
+    if (!other) return false;
+    if (item.slot && other.slot === item.slot) return false;
+    const formal = item.look.formal || other.look.formal;
+    if (!formal) return true;
+    const accessory = item.look.formal ? other : item;
+    return accessory.slot !== 'tie' && !(formal === 'gown' && accessory.slot === 'feet');
+  });
+  return [...kept, item.id];
+}
 export function equipCosmetic(player, id, worn) {
   const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
   if (!item || !player.apprenticeship.cosmetics.includes(id)) throw new Error('You do not own that item.');
-  const others = new Set(item.slot ? COSMETICS.filter((entry) => entry.slot === item.slot).map((entry) => entry.id) : [id]);
-  const kept = player.apprenticeship.equipped.filter((worn) => worn !== id && !(worn && others.has(worn)));
-  player.apprenticeship.equipped = worn ? [...kept, id] : kept;
+  const equipped = player.apprenticeship.equipped;
+  player.apprenticeship.equipped = worn ? outfitWith(equipped, item) : equipped.filter(entry => entry !== id);
+  if (item.slot === 'board') player.riding = !!worn || player.board;
   return { id, worn: !!worn };
 }
 
@@ -146,6 +162,7 @@ export function buyCosmetic(player, id) {
   if (player.gold < item.price) throw new Error(`You need ${item.price} gold.`);
   player.gold -= item.price;
   player.apprenticeship.cosmetics.push(id);
+  tidyWishlist(player);
   equipCosmetic(player, id, true);
   return item;
 }

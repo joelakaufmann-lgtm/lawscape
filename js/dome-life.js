@@ -2,6 +2,7 @@ import { CUSTODY_POS } from './world/east.js';
 import { damagePlayer, healPlayer, playerMaxEthics } from './state.js';
 import { advanceDay, newDay, DAY_MS, LATE_COST, firmSol, MINUTE_MS, nightAt } from './day.js';
 import { bonuses } from './data/upgrades.js';
+import { hasBoard } from './data/collectibles.js';
 import { COSMETICS } from './data/apprenticeship.js';
 import { pendingAttempt } from './apprenticeship.js';
 
@@ -69,6 +70,7 @@ function firmCheckpoint(p,a,ctx) {
     if(p.restedDawn!==due){late=true;({loss,goldLoss}=passOut(p,ctx.rng));}
   }
   if(first||late){
+    p.atMansion=false;
     p.zone=p.runStatus==='ended'?'jail':'apartment';
     if(!p.visited.includes(p.zone))p.visited.push(p.zone);
     p.pos=p.zone==='jail'?{...CUSTODY_POS}:{x:4,y:7};
@@ -110,6 +112,7 @@ function checkpoint(p,a,ctx) {
   }
   if (p.runStatus!=='ended') {
     p.clock=newDay(p.clock.day+1,ctx.now);
+    p.atMansion=false;
     p.zone='apartment'; p.pos={x:4,y:7};
     p.docReviewStartedAt=0; p.fishing.cast=null;
   }
@@ -162,7 +165,7 @@ export const DOME_ACTIONS = {
   },
   ride_board(p,a) {
     requireZone(p,'street');
-    if(!p.board)throw new Error('Visit the Shipping Depot to buy a hoverboard.');
+    if(!hasBoard(p))throw new Error('Visit the Shipping Depot to buy a hoverboard.');
     p.riding=a.ride===true;
     return {riding:p.riding};
   },

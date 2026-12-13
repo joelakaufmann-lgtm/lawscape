@@ -10,6 +10,7 @@ import { freshState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer
 import { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } from './data/appearance.js';
 import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
+import { collectible, goalsFor, tidyWishlist, ownsCollectible } from './data/collectibles.js';
 import { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } from './data/upgrades.js';
 import { painting, paintingSlots, nextPaintingSlot } from './data/paintings.js';
 import { practicePack, packIdForSourceType } from './data/practice-packs.js';
@@ -135,6 +136,24 @@ export function buyTip(player, ctx) {
   return { tipIndex, source: player.practicePack === 'canada' ? 'canada' : 'us', cost: LINDA_TIP_COST };
 }
 
+export function setWish(player, {id, saved}) {
+  activeRun(player);
+  const item = collectible(id);
+  if (!item || typeof saved !== 'boolean') throw new Error('Choose a collectible.');
+  if (saved && ownsCollectible(player, item)) throw new Error('You already own this item.');
+  if (saved && !player.wishlist.includes(id)) player.wishlist.push(id);
+  if (!saved) player.wishlist = player.wishlist.filter(entry => entry !== id);
+  return {id, saved};
+}
+
+export function dressPet(player, attire) {
+  activeRun(player);
+  if (!player.pet || !player.upgrades.includes('pet-suit')) throw new Error('Adopt a pet and buy its outfit first.');
+  if (!['off','suit','wig'].includes(attire)) throw new Error('Choose a pet outfit.');
+  player.petAttire = attire;
+  return {attire};
+}
+
 export function buyUpgrade(player, id, ctx = {}) {
   activeRun(player);
   const u = findUpgrade(id);
@@ -143,12 +162,20 @@ export function buyUpgrade(player, id, ctx = {}) {
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
   if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
+  const item = collectible(id);
+  if (item) {
+    if (player.zone !== 'depot') throw new Error('Visit the Shipping Depot for collectibles.');
+    const missing = goalsFor(player, item).find(goal => goal.value < goal.target);
+    if (missing) throw new Error(missing.label+' · '+missing.value+'/'+missing.target);
+  }
   const work = painting(id);
   if ((work || APARTMENT_UPGRADES.includes(u)) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
   if (work && ctx.online && ctx.paintingId !== id) throw new Error('Sold out. Another player owns this painting.');
   const previousMax = playerMaxEthics(player);
   player.gold -= u.cost;
   player.upgrades.push(u.id);
+  if (id === 'pet-suit') player.petAttire = 'suit';
+  if (item) tidyWishlist(player);
   if (work) {
     const slot = nextPaintingSlot(player.paintingSlots);
     if (slot !== -1) player.paintingSlots[slot] = id;
@@ -439,10 +466,11 @@ export function adoptPet(player, { kind, name } = {}) {
   return { ...player.pet, cost: PET_COST };
 }
 
-export function drinkCoffee(player) {
+export function drinkCoffee(player, butler = false, ctx = {}) {
   activeRun(player);
   if (player.zone !== 'apartment') throw new Error('The coffee machine is in your apartment.');
-  if (!playerHasUpgrade(player, 'coffee')) throw new Error('The counter is empty. Buy the Coffee Machine at the Shipping Depot first.');
+  if (butler && (!playerHasUpgrade(player, 'butler') || (ctx.online && !ctx.world?.atHome))) throw new Error('Ask your own butler at home.');
+  if (!butler && !playerHasUpgrade(player, 'coffee')) throw new Error('The counter is empty. Buy the Coffee Machine at the Shipping Depot first.');
   if (player.ethics >= playerMaxEthics(player)) throw new Error('Your Ethics is already full. Save the coffee for a harder day.');
   const before = player.ethics;
   healPlayer(player, COFFEE_ETHICS_RESTORE);
@@ -526,10 +554,13 @@ export function setPracticePack(player, id) {
 export function setZone(player, zone, ctx) {
   if (!ZONES[zone]) throw new Error('Unknown location.');
   if(!allowsLQEntry(player.zone,zone))throw new Error('Use the elevator in the LQ HQ lobby.');
-  if(ctx.enforceTravel && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
+  if (ctx.mansion && (zone !== 'apartment' || player.zone !== 'street' || !player.upgrades.includes('mansion') || ctx.guest))
+    throw new Error('Enter your mansion from Redacre.');
+  if(ctx.enforceTravel && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
     throw new Error('Visit that destination through its entrance first.');
   if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
   if(zone!=='street')player.fishing.cast=null;
+  player.atMansion = !!ctx.mansion;
   player.zone = zone;
   let ethicsLost = 0, disbarred = false;
   const now = ctx?.now ?? 0;
