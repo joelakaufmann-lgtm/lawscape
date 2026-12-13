@@ -108,3 +108,36 @@ test('the eleventh tenant gets a separate private suite, and only public badges 
   assert.deepEqual(view.players.a.flair,['Nevada']);
   applyRoomMessage(view,{t:'flair',pid:'a',flair:[]});assert.deepEqual(view.players.a.flair,[]);
 });
+
+import { courtStandards } from '../server/registry.mjs';
+import { AREA_FLAGS, FLAG_CODES } from '../js/data/court-flags.js';
+import { existsSync } from 'node:fs';
+test('jurisdiction flags follow private identity checks, including the last withdrawal or expiration',()=>{
+  const {call,sql,approve,advance,flair}=registry();
+  const flags=()=>courtStandards(sql,10000);
+  const application={name:'Synthetic Applicant',reference:'NV123',area:'Nevada',consent:true,owner:'someone-else'};
+  assert.equal(call('submit_license',{...application,consent:false}).ok,false);
+  assert.equal(call('submit_license',application,'admin').ok,false);
+  const pending=call('submit_license',application).licenses[0];
+  assert.equal(pending.status,'pending');
+  assert.equal(call('submit_license',application).ok,false);
+  assert.deepEqual(flags(),['US','CA','GB']);
+  assert.equal(call('decide',{id:pending.id,decision:'approved',eligible:true,contactVerified:true},'admin').ok,true);
+  assert.deepEqual(flags(),['US','CA','GB','US-NV']);
+  assert.deepEqual(flair(),[]);
+  approve('Ontario');approve('France');
+  assert.deepEqual(flags(),['US','CA','GB','FR','US-NV','CA-ON']);
+  call('withdraw',{id:pending.id});
+  assert.ok(!flags().includes('US-NV'));
+  advance(366*86400000);
+  assert.deepEqual(flags(),['US','CA','GB']);
+  assert.equal(AREA_FLAGS.size,96);
+  for(const code of FLAG_CODES)assert.ok(existsSync('assets/mars/flags/'+code+'.png'),code);
+  const room=newRoom();
+  applyRoomMessage(room,{t:'snapshot',flags:['US-NV']});
+  assert.deepEqual(room.flags,['US','CA','GB','US-NV']);
+  applyRoomMessage(room,{t:'units',units:{}});
+  assert.deepEqual(room.flags,['US','CA','GB','US-NV']);
+  applyRoomMessage(room,{t:'court_flags',seq:1,flags:['CA-ON','../ignore']});
+  assert.deepEqual(room.flags,['US','CA','GB','CA-ON']);
+});

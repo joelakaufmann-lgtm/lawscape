@@ -95,17 +95,21 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     button(box,'Public Defenders Office of Mars',()=>go('defenders_lobby'));
     button(box,'District Attorneys Office of Mars',()=>go('attorneys_lobby'));
   }
-  function interview(subject){
+  function interview(subject,place=8){
     const {role}=state.mineral;
     const box=page('Jail · Visiting room','PRIVATE INTERVIEW  /  '+(role||'NO FILE').toUpperCase(),'The missing mineral sample',files[role]);
     if(!role)return choose(box);
-    seat();onDispose(stand);
+    if(place===4 && role!=='defense'){
+      card(box,'Private client table','Courier 17 meets with defense counsel here. The loading assistant is available at the other table.');
+      button(box,'Stand up',close);return;
+    }
+    seat(place);onDispose(stand);
     if(!subject){
-      for(const person of subjects(role))button(box,'Speak to the '+person,()=>interview(person));
+      for(const person of subjects(role))button(box,'Speak to the '+person,()=>interview(person,person==='client'?4:8));
     }else{
       add(box,'h4',subject==='client'?'Defense client · Courier 17':'Witness · Loading assistant');
       questions.forEach((q,question)=>button(box,q,async()=>{
-        await act({type:'interview',subject,question});interview(subject);
+        await act({type:'interview',subject,question});interview(subject,place);
       }));
       if(role==='defense')button(box,'Choose another interview',()=>interview());
     }
@@ -162,5 +166,5 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     else button(box,'Visit the studio',()=>go('newsroom'));
     notes(box,role);
   }
-  return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),headlines};
+  return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),prisoner_interview:()=>interview('client',4),headlines};
 }

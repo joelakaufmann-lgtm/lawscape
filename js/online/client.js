@@ -33,7 +33,7 @@ export async function detectServer() {
     const data = await response.json();
     // The health document doubles as the feature list: `holmes` says whether
     // the courtroom bench is awake (the Worker holds an Anthropic key).
-    return data?.online === true ? { online: true, holmes: data.holmes === true } : false;
+    return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true } : false;
   } catch { return false; } finally { clearTimeout(timer); }
 }
 
@@ -194,7 +194,7 @@ export function createPresenceClient({ onMessage = null, onState = null } = {}) 
   return {
     connect, close, send,
     sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
-    sendZone: (zone, x, y, inst = 0) => send('zone', { zone, x, y, inst }),
+    sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
     sendChair:(x,y)=>send('chair',{x,y}),
     sendStudent:(x,y)=>send('student',{x,y}),
     sendChat: (text) => send('chat', { text }),

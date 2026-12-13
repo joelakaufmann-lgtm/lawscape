@@ -8,10 +8,14 @@ import { displayedBillableMs } from '../progress.js';
 
 const $ = (id) => document.getElementById(id);
 
+let lastStats;
 export function updateHUD() {
+  const cap=maxEthics(),time=formatBillableTime(displayedBillableMs());
+  const remaining = Math.max(0, Math.ceil((state.slowUntil - now()) / 1000));
+  const key=[state.gold,cap,state.ethics,state.streak,time,remaining].join('|');
+  if(key===lastStats)return;
+  lastStats=key;
   $('stat-gold').querySelector('b').textContent = Math.floor(state.gold).toLocaleString();
-
-  const cap = maxEthics();
   const pct = Math.max(0, Math.min(1, state.ethics / cap));
   const fill = $('ethics-fill');
   fill.style.width = `${pct * 100}%`;
@@ -22,8 +26,7 @@ export function updateHUD() {
   streakEl.querySelector('b').textContent = `x${state.streak}`;
   streakEl.classList.toggle('hot', state.streak >= 2);
 
-  $('stat-billable').querySelector('b').textContent = formatBillableTime(displayedBillableMs());
-  const remaining = Math.max(0, Math.ceil((state.slowUntil - now()) / 1000));
+  $('stat-billable').querySelector('b').textContent = time;
   const movement = $('movement-status');
   movement.classList.toggle('hidden', !remaining);
   movement.textContent = remaining ? `Slow walking · ${remaining}s` : '';
@@ -54,11 +57,13 @@ export function hoverLabel(text, x, y) {
   el.classList.remove('hidden');
 }
 
+// Rebuild the plan only when furniture visibility, size or location changes.
+// In particular, never rescan the whole street for every moving dot.
+const floorPlans=new WeakMap();
+const visibilityChecks=new WeakMap();
 export function drawMinimap(zone, player, walkable, remotes = []) {
   const canvas = $('minimap');
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#0a121dee';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
   const pad = 8;
   const sx = (canvas.width - pad * 2) / zone.w;
   const sy = (canvas.height - pad * 2) / zone.h;
@@ -66,20 +71,34 @@ export function drawMinimap(zone, player, walkable, remotes = []) {
   const ox = (canvas.width - s * zone.w) / 2;
   const oy = (canvas.height - s * zone.h) / 2;
 
-  for (let y = 0; y < zone.h; y++) {
-    for (let x = 0; x < zone.w; x++) {
-      if (!walkable(x, y)) {
-        ctx.fillStyle = '#344655';
-        ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
+  if(!visibilityChecks.has(zone))visibilityChecks.set(zone,zone.props.filter(p=>p.visible));
+  const mask=visibilityChecks.get(zone).map(p=>Number(!!p.visible())).join('');
+  let lastPlan=floorPlans.get(zone);
+  if(!lastPlan || lastPlan.mask!==mask || lastPlan.width!==canvas.width || lastPlan.height!==canvas.height){
+    const plan=document.createElement('canvas');
+    plan.width=canvas.width;plan.height=canvas.height;
+    const brush=plan.getContext('2d');
+    brush.fillStyle = '#0a121dee';
+    brush.fillRect(0, 0, canvas.width, canvas.height);
+    for (let y = 0; y < zone.h; y++) {
+      for (let x = 0; x < zone.w; x++) {
+        if (!walkable(x, y)) {
+          brush.fillStyle = '#344655';
+          brush.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
+        }
       }
     }
+    brush.fillStyle = '#ffaf63';
+    for (const portal of zone.portals) {
+      brush.beginPath();
+      brush.arc(ox + (portal.x + 0.5) * s, oy + (portal.y + 0.5) * s, Math.max(2.5, s * 0.6), 0, Math.PI * 2);
+      brush.fill();
+    }
+    lastPlan={mask,width:canvas.width,height:canvas.height,plan};
+    floorPlans.set(zone,lastPlan);
   }
-  ctx.fillStyle = '#ffaf63';
-  for (const portal of zone.portals) {
-    ctx.beginPath();
-    ctx.arc(ox + (portal.x + 0.5) * s, oy + (portal.y + 0.5) * s, Math.max(2.5, s * 0.6), 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(lastPlan.plan,0,0);
   ctx.fillStyle = '#8be5bc';
   for (const remote of remotes) {
     ctx.beginPath();

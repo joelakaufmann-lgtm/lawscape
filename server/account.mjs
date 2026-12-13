@@ -3,10 +3,11 @@
 // idempotency ledger in a SQLite table, trimmed to the latest 200 rows per
 // client.
 
+import { reserveName } from './jev.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { painting } from '../js/data/paintings.js';
 import { purchasePainting } from './paintings.mjs';
-import { loadDoc, settleFirmNight, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
+import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
 
 const LEDGER_ROWS_PER_CLIENT = 200;
 
@@ -37,6 +38,8 @@ export class Account extends DurableObject {
     });
   }
 
+  reserveLawyerName() { return reserveName(this.ctx.storage.kv, Date.now()); }
+
   finishPainting(order) {
     return purchasePainting(this.ctx.storage, this.ledger(), order, (email, id) => {
       const firm = this.env.FIRM;
@@ -65,14 +68,6 @@ export class Account extends DurableObject {
 
   async hasCharacter() {
     return !!(await this.ctx.storage.get('doc'))?.character;
-  }
-
-  async settleNight(email,world,now) {
-    const doc=await this.load(email,now);
-    const result=settleFirmNight(doc,world,now);
-    if(!result)return null;
-    await this.ctx.storage.put('doc',doc);
-    return {late:result.late,...progressOf(doc)};
   }
 
   async fetch(request) {
@@ -129,7 +124,7 @@ export class Account extends DurableObject {
         const response = json(res.body, res.status);
         // Tell the Worker to push trusted numbers to the room when they moved.
         if (res.body.ok && (res.body.ended || JSON.stringify(before) !== JSON.stringify(after))) {
-          response.headers.set('X-Lawscape-Progress', JSON.stringify({ email, ...after,late:!!res.body.result?.late }));
+          response.headers.set('X-Lawscape-Progress', JSON.stringify({ email, ...after }));
         }
         return response;
       }

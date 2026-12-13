@@ -29,7 +29,7 @@
 
 import { ZONES, tileBlocked } from '../world/zones.js';
 import { normalizeAppearance } from '../data/appearance.js';
-import { DINING_TABLES, CAFE_MENU } from '../steakhouse.js';
+import { DINING_SEATS, CAFE_MENU } from '../steakhouse.js';
 import { COSMETICS, WRITING_TASKS, CAPSTONE } from '../data/apprenticeship.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
 
@@ -122,7 +122,8 @@ export function validateClientMessage(raw) {
       const inst = raw.inst === undefined ? 0 : raw.inst;
       if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
       if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
-      return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y } };
+      const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
+      return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
     }
     case 'move': {
       const path = raw.path;
@@ -148,7 +149,7 @@ export function validateClientMessage(raw) {
       return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
     }
     case 'dining': {
-      if (!DINING_TABLES.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
+      if (!DINING_SEATS.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
       if (raw.meal !== undefined && !CAFE_MENU.some(item => item.id === raw.meal)) return { ok: false, code: 'bad_message' };
       return { ok: true, msg: { t: 'dining', seq, table: raw.table, action: raw.action, meal: raw.meal } };
     }

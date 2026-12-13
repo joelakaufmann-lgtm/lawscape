@@ -12,6 +12,7 @@ import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
 import { collectible, goalsFor, tidyWishlist, ownsCollectible } from './data/collectibles.js';
 import { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } from './data/upgrades.js';
+import { MUSIC_DEVICES, SOUND_PROFILES, hasDevice, validSelection } from './data/soundtrack.js';
 import { painting, paintingSlots, nextPaintingSlot } from './data/paintings.js';
 import { practicePack, packIdForSourceType } from './data/practice-packs.js';
 import { CANADA_PACK } from './data/canada.js';
@@ -91,6 +92,7 @@ export function answerScenario(player, scenarioId, choiceIndex, ctx) {
     player.streak = 0;
     disbarred = damagePlayer(player, dmg);
     // The study list keeps one entry per question: the latest wrong reply.
+    player.noteIds = [...(player.noteIds || []).filter(id => id !== scenario.id), scenario.id].slice(-MISSED_LIMIT);
     player.missed = [...player.missed.filter((entry) => entry.id !== scenario.id), { id: scenario.id, choiceIndex, at: ctx?.now ?? 0 }].slice(-MISSED_LIMIT);
   }
   if (!player.seen.includes(scenario.id)) player.seen.push(scenario.id);
@@ -161,6 +163,8 @@ export function buyUpgrade(player, id, ctx = {}) {
   if (playerHasUpgrade(player, u.id)) throw new Error(`You already own ${u.name}.`);
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
+  if (id === 'associates_speakers' && player.zone !== 'office') throw new Error('Visit Office Upgrades in the main office.');
+  if (id === 'headphones' && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for headphones.');
   if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
   const item = collectible(id);
   if (item) {
@@ -196,6 +200,22 @@ export function buyUpgrade(player, id, ctx = {}) {
     moneybagsPurchases: player.moneybagsStolen ? player.moneybagsPurchases : 0,
     escaped: player.moneybagsStolen ? Math.min(player.moneybagsPurchases, MONEYBAGS_GRACE_PURCHASES) : 0,
   };
+}
+
+export function selectMusic(player, { device, track }, ctx) {
+  activeRun(player);
+  if (typeof device !== 'string' || !hasDevice(player.upgrades, device)) throw new Error('This music player is unavailable.');
+  if (!validSelection(track)) throw new Error('Choose a track from the catalog.');
+  const { zone, name } = MUSIC_DEVICES[device];
+  if (zone && zone !== player.zone) throw new Error(`Visit ${name} to change the music.`);
+  if (device === 'headphones' && track !== 'off' && SOUND_PROFILES[player.zone]?.court) {
+    throw new Error('Please take off your headphones in court.');
+  }
+  if (device === 'apartment_speakers' && ctx.online && !ctx.world?.atHome) {
+    throw new Error('Only the resident can change the apartment music.');
+  }
+  player.listening[device] = track;
+  return { device, track };
 }
 
 export function arrangePaintings(player, slots, ctx) {

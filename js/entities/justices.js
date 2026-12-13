@@ -19,12 +19,13 @@ const sides = [-1, 1];
 const dark = '#111a27', silk = '#293445', trim = '#465364', pearl = '#fff1d7';
 
 // Standing silhouettes end at the soles. Robes stop above the shin joints.
-function legs(ctx, stride = 0) {
+function legs(ctx, stride = 0, legOffset = 0) {
   oval(ctx, 0, 1.5, 14, 4, '#0b162649');
   for (const side of sides) {
     // The boot on the returning leg clears the floor as the planted foot
     // moves back. The knee joint remains hidden under the robe.
     ctx.save();
+    if(side>0)ctx.translate(legOffset,0);
     const step = side * stride;
     ctx.translate(2.6 * step, -Math.max(0, step) * 3);
     const x = 4.6 * side;
@@ -38,7 +39,7 @@ function legs(ctx, stride = 0) {
   }
 }
 
-function robe(ctx, m, seated, stride = 0) {
+function robe(ctx, m, seated, stride = 0, armOffset = 0) {
   const hem = seated ? -24 : -12;
   const shoulder = m.width * 9.4;
   polygon(ctx, [[-4,-62],[-shoulder,-58],[-8.6,-42],[-12,hem],[0,hem+.8],[12,hem],
@@ -51,6 +52,7 @@ function robe(ctx, m, seated, stride = 0) {
     // Roomy sleeves and light cuffs echo the office robots' hands.
     ctx.save();
     ctx.scale(s, 1);
+    if(s>0)ctx.translate(armOffset,0);
     if (stride) {
       ctx.translate(shoulder, -58);
       ctx.rotate(stride * .14);
@@ -259,7 +261,7 @@ function head(ctx, id, m, voice) {
     line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
       id==='Sotomayor'?'#953d37':'#33414a',.94);
   }
-  fringe(ctx, id, hair);
+  if(hair)fringe(ctx, id, hair);
   ctx.restore();
 }
 
@@ -282,4 +284,23 @@ export function drawRobotJustice(ctx, x, y, id, { seated = false, facing = 1, st
   robe(ctx, model, seated, stride);
   head(ctx, id, model, voice);
   ctx.restore();
+}
+
+// The same joints, boots, sleeves and visor as a finished judicial robot.
+// On the line the shell has no personal styling or assigned identity.
+export function drawAssemblyJudge(ctx,stage,gap){
+  const model={width:1.06,tie:'#a13d35',shell:'#cedadd',smile:.55};
+  legs(ctx,0,stage===0?gap*20:0);
+  if(stage===0){
+    rounded(ctx,-8,-39,16,19,3,'#435465');
+    for(const x of [-5,0,5])line(ctx,[[x,-37],[x,-24]],'#b3c3c7',1.3);
+    line(ctx,[[0,-35],[0,-62]],'#728797',4);
+    for(const y of [-47,-52,-57])line(ctx,[[-8,y],[8,y]],'#acc3cf',2);
+    oval(ctx,0,-42,2.4,2.4,'#80f7d0');
+    return;
+  }
+  robe(ctx,model,false,0,stage===1?17*gap:0);
+  if(stage===2){
+    ctx.save();ctx.translate(0,-gap*19);head(ctx,'assembly',model,0);ctx.restore();
+  }
 }

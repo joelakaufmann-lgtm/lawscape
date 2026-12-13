@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction } from '../js/actions.js';
 import { freshState,normalizeSave } from '../js/state.js';
-import { elapsedDay,timeAt,MINUTE_MS,clockText,advanceDay,newDay,DAY_MS } from '../js/day.js';
+import { elapsedDay,timeAt,MINUTE_MS,clockText,advanceDay,newDay,SOL_MS } from '../js/day.js';
 import { ALL_MAIL_SCENARIOS,practiceInbox } from '../js/data/mail.js';
 import { ZONES } from '../js/world/zones.js';
 import { JUSTICE_ERAS,JUSTICE_SCHEDULE } from '../js/data/justice-schedule.js';
@@ -15,45 +15,62 @@ import { applyAccountAction,createMemoryLedger,freshDoc } from '../server/accoun
 const run=(p,a,now=100000,rng=()=>0)=>applyAction(p,a,{now,rng}).result;
 const checkpoint=(p,elapsed,type='day_checkpoint')=>({type,day:p.clock.day,runId:p.runId,elapsed});
 
-test('active time keeps fractions, formats ten-minute ticks and crosses midnight without changing days',()=>{
+test('a local minute uses a full Martian minute and midnight is on the same sol',()=>{
+  for(let i=1;i<1440;i++){
+    assert.equal(timeAt(i*MINUTE_MS),360+i);
+    assert.equal(timeAt(i*MINUTE_MS-1),359+i);
+  }
   const d=newDay();
-  for(const [ms,minute,text] of [[770,360,'6:00 AM'],[771,361,'6:00 AM'],[7703,369,'6:00 AM'],[7704,370,'6:10 AM'],[277313,720,'12:00 PM'],[554625,1080,'6:00 PM'],[831938,1440,'12:00 AM'],[DAY_MS-1,1559,'1:50 AM'],[DAY_MS,1560,'2:00 AM']]){
+  for(const [ms,minute,text] of [[61649,360,'6:00 AM'],[61650,361,'6:01 AM'],[SOL_MS/4,720,'12:00 PM'],
+    [SOL_MS/2,1080,'6:00 PM'],[3*SOL_MS/4,1440,'12:00 AM'],[SOL_MS*5/6,1560,'2:00 AM'],[SOL_MS-1,1799,'5:59 AM']]){
     assert.equal(advanceDay(d,ms,ms,false),ms);
     assert.equal(d.minute,minute);assert.equal(timeAt(ms),minute);
-    assert.equal(clockText(minute),text);assert.equal(d.remainder,ms%MINUTE_MS);assert.equal(elapsedDay(d),ms);
+    assert.equal(clockText(minute),text);assert.ok(d.remainder<MINUTE_MS);assert.equal(elapsedDay(d),ms);
   }
 });
-test('day one at home, voluntary sleep heals only when eligible, 2 AM always resolves before sleep',()=>{
+test('voluntary sleep heals when eligible and natural dawn preserves the current activity',()=>{
   const p=freshState();run(p,{type:'create_character',name:'Nova'});
   assert.equal(p.zone,'apartment');assert.deepEqual(p.pos,ZONES.apartment.spawn);
   p.ethics=60;
-  const first=run(p,checkpoint(p,DAY_MS-1,'sleep'));assert.ok(first.healed>0);assert.equal(first.loss,0);
-  const second=run(p,checkpoint(p,0,'sleep'));assert.equal(second.healed,0);
-  p.ethics=100;
-  const cutoff=checkpoint(p,DAY_MS,'sleep');
-  assert.equal(run(p,cutoff).loss,10);
-  assert.equal(run(p,cutoff).stale,true);
-  assert.deepEqual([p.clock.day,p.clock.minute,p.clock.remainder,p.ethics,p.incidents.length],[4,360,0,90,1]);
-  p.ethics=6;p.zone='street';
+  assert.ok(run(p,checkpoint(p,SOL_MS-1,'sleep')).healed>0);
+  assert.equal(run(p,checkpoint(p,0,'sleep')).healed,0);
+  const sleep=checkpoint(p,SOL_MS,'sleep');
+  assert.equal(run(p,sleep).transition,true);
+  assert.equal(run(p,sleep).stale,true);
+  assert.deepEqual([p.clock.day,p.clock.minute,p.clock.remainder,p.incidents.length],[4,360,0,0]);
+  p.ethics=6;p.gold=207;p.zone='courtroom';p.pos={x:10,y:17};
   assert.throws(()=>run(p,checkpoint(p,1,'sleep')));
-  const late=applyAction(p,checkpoint(p,DAY_MS),{now:151000});
-  assert.equal(late.ended,true);assert.deepEqual(p.incidents.at(-1),{kind:'Passed out',zone:'street',day:4,loss:6});
+  const dawn=applyAction(p,checkpoint(p,SOL_MS),{now:151000,rng:()=>assert.fail('no penalty roll')});
+  assert.equal(dawn.ended,false);
+  assert.deepEqual([p.clock.day,p.zone,p.pos,p.ethics,p.gold,p.incidents.length],[5,'courtroom',{x:10,y:17},6,207,0]);
+});
+test('accelerated saves retain local time and meal progress without missed-night notices',()=>{
+  const oldMinute=1109250/1440;
+  const p=normalizeSave({...freshState(),schemaVersion:10,clock:{day:3,minute:1504,remainder:oldMinute/2},
+    cafeAt:oldMinute*4000,nightNotice:{goldLoss:20},checkedDawn:123});
+  assert.ok(Math.abs(p.clock.remainder-MINUTE_MS/2)<.001);
+  assert.ok(Math.abs(p.cafeAt-MINUTE_MS*4000)<.001);
+  assert.equal(p.nightNotice,undefined);
+  assert.deepEqual(normalizeSave(p).clock,p.clock);
 });
 test('two online tabs cannot double charge or add time, even after a lost acknowledgement',()=>{
   const doc=freshDoc(),ledger=createMemoryLedger();
   const post=(clientId,seq,action,now)=>applyAccountAction(doc,{clientId,seq,action},now,()=>0,()=> 'online-day',ledger);
   post('A',1,{type:'create_character'},1000);
-  for(let n=1;n<=185;n++){
-    const action=checkpoint(doc.character,Math.min(DAY_MS,n*5000));
+  // Resume just before dawn, with two clients posting the same elapsed times.
+  const initial=SOL_MS-15000;
+  advanceDay(doc.character.clock,initial,1000,false);
+  for(let n=1;n<=3;n++){
+    const action=checkpoint(doc.character,initial+n*5000);
     const now=1000+n*5000;
     const first=post('A',n+1,action,now);
     assert.equal(first.status,200);
     assert.deepEqual(post('A',n+1,action,now+1).body,first.body);
     post('B',n,action,now+2);
-    if(n<185)assert.equal(elapsedDay(doc.character.clock),n*5000);
+    if(n<3)assert.equal(elapsedDay(doc.character.clock),initial+n*5000);
   }
-  assert.equal(doc.character.clock.day,2);assert.equal(doc.character.ethics,90);
-  post('A',187,checkpoint(doc.character,DAY_MS),927000);
+  assert.equal(doc.character.clock.day,2);assert.equal(doc.character.ethics,100);
+  post('A',5,checkpoint(doc.character,SOL_MS),17000);
   assert.ok(elapsedDay(doc.character.clock)<=1000);
 });
 test('schema 8 keeps purchased watch, research, missed list and custom appearance without extra receipts',()=>{

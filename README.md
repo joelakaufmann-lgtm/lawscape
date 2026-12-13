@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.23.0
+game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.24.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Open **Shipping Depot → Collectibles** to try on gear and save goals to
@@ -29,8 +29,8 @@ firm, only one player can own each painting.
 
 Wake at The Tudor, leave the lobby and explore on foot. First visits unlock
 fast travel except on the upper floors of LQ HQ. Use the elevator there.
-A full Martian sol takes about
-18½ minutes. Look for blue sunsets, dust storms, strange fish at Tudor Pond
+A full Martian sol takes 24 hours, 39 minutes and 35 seconds.
+Sleep is optional, with no penalty for staying up. Look for blue sunsets, dust storms, strange fish at Tudor Pond
 and a hoverboard at the Shipping Depot. Meet the sales robots at Widget,
 answer Professor Claus in chat and follow the trail east to Redacre.
 The [player guide](docs/PLAYING.md) explains the shared firm clock, repeat
@@ -47,8 +47,8 @@ only when selected. See the [curriculum roadmap](ROADMAP.md).
 
 Check the wall of billable hours on the Associates’ Floor. At **Shannon’s**,
 take a leather sofa or play a free round of darts. Alcohol affects aim for
-40 seconds. Choose **Walk to garden** in The Judicial Dome for the paths
-around the koi pond or **Walk to beach** to reach the artificial ocean.
+40 seconds. Choose **Travel → Walk to garden** in The Judicial Dome for the paths
+around the koi pond or **Travel → Go to Beach** to reach the artificial ocean.
 Lit crop beds stand opposite the Court and Shannon’s. Find the only snow
 under the firs opposite the Law Office.
 Zoom out to see the spaceport and the neighboring domes. Beyond the District Court of Mars,
@@ -57,7 +57,8 @@ for Mothership Cafe. The full in-house career is coming soon.
 
 **Tailor** fits a complete outfit for 100 gold. Visit the **Shipping Depot**
 to furnish your apartment or adopt a pet, then stop at **Mothership Cafe** for
-a free vegan meal. In the conference room, select **Exhibits** to preview a
+a free vegan meal that restores 30 Ethics. Green juice costs 100 gold and
+restores full Ethics. Allow one game hour between orders. In the conference room, select **Exhibits** to preview a
 case file or review marked documents during a deposition.
 
 ![The Judicial Dome on Mars](assets/mars/avenue.webp)
@@ -65,7 +66,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.23.0** includes lighting, zoom, an
+Version **0.24.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -165,7 +166,11 @@ npm start                     # http://127.0.0.1:8000
 
 Click or tap to walk and interact. WASD and arrow keys also move your attorney.
 The Work Phone upgrade lets you use BarMail outside the office. Wrong answers on scored cases
-collect on your study list, which you can export from **Record**.
+collect on your study list, which you can export from **Record**. **Law Library
+→ My Notes** keeps the underlying principles after you correct those replies.
+
+The [online setup guide](docs/ONLINE.md#optional-jev-name-suggestions) covers
+Jev name suggestions, the private attorney registry and courtroom flags.
 
 ## Jurisdictions and practice
 

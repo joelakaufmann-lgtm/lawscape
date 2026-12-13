@@ -16,3 +16,7 @@ HOLMES_DAILY_PER_PLAYER=2
 HOLMES_DAILY_TOTAL=1000
 HOLMES_MAX_IN_FLIGHT=1
 # ANTHROPIC_API_KEY=
+
+# Optional authenticated firm features. Store production values as Worker secrets.
+# TYPESAFE_API_KEY=
+# REGISTRY_ADMIN_EMAIL=

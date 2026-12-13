@@ -45,3 +45,27 @@ export const LQ_STORIES = [
   ['Insights','7 Mar 2026 · Jamie Tso','The Jane Street of Law','What could a law firm learn from a trading firm? Jamie Tso explores what changes when lawyers build the tools they work with.',JANE_STREET],
 ];
 export const LQ_AI = 'https://www.legalquants.com/lqai';
+
+// Original dialogue dramatizing the published, anonymous committee summary.
+export const COMMITTEE_DATE='November 29, 2026';
+export const DISCUSSION_RECORD='https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/2026-11-29-weekly/notes.md';
+export const DISCUSSION=[
+  [0,'What should a new contributor try first?'],
+  [1,'Start in Labs. A small project makes a good introduction.'],
+  [2,'Could we help people bring Word files into a matter?'],
+  [0,'Yes. Let’s start with the document ingestion proposal.'],
+  [1,'What if a firm already keeps matters in Clio or Filevine?'],
+  [2,'Try reading one matter through the official MCP server.'],
+  [0,'Read only for the first version?'],
+  [1,'Right. We can test the connection without changing a file.'],
+  [2,'I’ll ask who still wants to pick up an open task.'],
+];
+export const HOLOGRAMS=[
+  {x:3,y:5,facing:1,style:6},
+  {x:10,y:6,facing:-1,style:3},
+  {x:6,y:2,facing:-1,style:9},
+];
+export function conferenceLine(t){
+  const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];
+  return {...HOLOGRAMS[index],index,text,lift:98};
+}

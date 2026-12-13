@@ -6,11 +6,12 @@
 // and the save is wiped.
 
 import { CAMPUS } from './data/campus.js';
+import { normalizeListening } from './data/soundtrack.js';
 import { paintingSlots } from './data/paintings.js';
 import { practicePack } from './data/practice-packs.js';
 import { tidyWishlist, hasBoard } from './data/collectibles.js';
 import { freshApprenticeship, grantUnlocks } from './apprenticeship.js';
-import { newDay, restoreDay } from './day.js';
+import { newDay, restoreDay, MINUTE_MS } from './day.js';
 import { normalizeAppearance, CLOTHING } from './data/appearance.js';
 import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
 import { petKind, sanitizePetName } from './data/pets.js';
@@ -22,7 +23,7 @@ import { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, startDeposition } from './d
 const SAVE_KEY = 'lawscape_save_v2'; // Preserve the legacy origin/key on migration.
 // 7: arcade credits, drunk-at-work ledger, espresso cooldown, pet, per-pack
 //    correct counts, Canada promoted from 'canada-test' to 'canada'.
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 // 'local' writes the character to localStorage; 'server' means an online
 // account owns the character and save() must never write it to this browser.
 let persistence = 'local';
@@ -45,8 +46,8 @@ export function freshState() {
     schemaVersion: SCHEMA_VERSION,
     runId: newRunId(),
     runStatus: 'active',
-    visited: [], firmEpoch:0,restedDawn:0,checkedDawn:0,board:false, riding:false,
-    clock: newDay(), incidents: [], redacreDay: null,
+    visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false,
+    clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
     wishlist: [], petAttire: 'off', atMansion: false,
     outfits: [], legacySuit: null,
     fishing: { rod:false, best:{}, cast:null, serial:0 },
@@ -100,9 +101,11 @@ export function freshState() {
     lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
     lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
     holmesMail: [],        // rulings from chambers (online; written by the server only)
+    noteIds: [],           // retained after a correct reply resolves the study item
     missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
     pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
     upgrades: [],
+    listening: normalizeListening(),
     paintingSlots: paintingSlots(),
     zone: 'office',
     pos: { x: 6, y: 10 },
@@ -156,17 +159,22 @@ export function damagePlayer(player, n) {
 export function hasUpgrade(id) { return playerHasUpgrade(state, id); }
 
 // While visiting another attorney's apartment the furniture on screen is
-// theirs: `home` is { upgrades: [ids], pet, paintingSlots } from the room service, or null
+// theirs: `home` contains the visible furnishings and speaker selection, or null
 // when the apartment shown is the player's own.
 let homeView = null;
 export function setHomeView(home) {
+  const upgrades = Array.isArray(home?.upgrades) ? home.upgrades : [];
   homeView = home && typeof home === 'object' ? {
-    upgrades: Array.isArray(home.upgrades) ? home.upgrades : [],
+    upgrades,
+    listening: normalizeListening({ apartment_speakers: home.speakerTrack }, upgrades),
     pet: home.pet || null, atMansion: home.atMansion === true,
     fish: home.fish || [], diploma: home.diploma || '', paintingSlots: paintingSlots(home.paintingSlots),
   } : null;
 }
 export function homePaintings() { return (homeView || state).paintingSlots; }
+export function homeSpeakerTrack() {
+  return homeHas('apartment_speakers') ? (homeView || state).listening.apartment_speakers : null;
+}
 export function visitingHome() { return !!homeView; }
 export function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
 export function homePet() {
@@ -208,7 +216,13 @@ export function normalizeSave(data) {
     data.mineral?.role==='defense'&&'defender',data.mineral?.role==='prosecution'&&'prosecutor'
   ];
   next.visited=[...new Set(visits.filter(id=>Object.hasOwn(CAMPUS,id)))];
-  next.clock = restoreDay(data.clock,data.schemaVersion<10);
+  // Preserve the local time and the remaining cafe cooldown from accelerated saves.
+  const previousMinute=data.schemaVersion<10?750:data.schemaVersion===10?1_109_250/1440:MINUTE_MS;
+  next.cafeAt = Number.isFinite(data.cafeAt) && data.cafeAt>=0 ? data.cafeAt*(MINUTE_MS/previousMinute) : null;
+  delete next.checkedDawn;
+  delete next.nightNotice;
+  next.cafeDelivery = Number.isFinite(data.cafeDelivery) ? data.cafeDelivery : null;
+  next.clock = restoreDay(data.clock,previousMinute);
   next.incidents = Array.isArray(data.incidents) ? data.incidents.filter(e=>e && Number.isInteger(e.day) && Number.isFinite(e.loss)).slice(-100) : [];
   const suit = raw => Object.fromEntries(CLOTHING.map(key=>[key,normalizeAppearance(raw)[key]]));
   next.outfits = Array.isArray(data.outfits) ? data.outfits.filter(o=>o && CLOTHING.every(k=>o[k]===normalizeAppearance(o)[k])).map(suit) : [];
@@ -233,6 +247,7 @@ export function normalizeSave(data) {
   if (!Array.isArray(next.upgrades)) next.upgrades = [];
   const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
   next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
+  next.listening = normalizeListening(data.listening, next.upgrades);
   next.paintingSlots = paintingSlots(data.paintingSlots, next.upgrades);
   for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'arcadePaidToday', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
     if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
@@ -291,6 +306,8 @@ export function normalizeSave(data) {
   next.missed = Array.isArray(next.missed)
     ? next.missed.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isInteger(m.choiceIndex)).map((m) => ({ id: m.id, choiceIndex: m.choiceIndex, ...(m.reviewed ? {reviewed:true}:{}), at: Number.isFinite(m.at) ? m.at : 0 })).slice(-MISSED_LIMIT)
     : [];
+  const notes = Array.isArray(data.noteIds) ? data.noteIds : next.missed.map(entry => entry.id);
+  next.noteIds = [...new Set(notes.filter(id => typeof id === 'string' && id.length <= 160))].slice(-MISSED_LIMIT);
   next.holmesMail = Array.isArray(next.holmesMail)
     ? next.holmesMail.filter((m) => m && typeof m === 'object' && typeof m.id === 'string').slice(0, 20)
       .map((m) => ({ id: m.id, q: String(m.q ?? ''), a: String(m.a ?? ''), kind: m.kind === 'refused' || m.kind === 'error' ? m.kind : 'answer', truncated: !!m.truncated, at: Number.isFinite(m.at) ? m.at : 0, read: !!m.read }))

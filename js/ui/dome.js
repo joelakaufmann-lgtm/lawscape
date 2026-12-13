@@ -20,7 +20,7 @@ import { registryDesk } from './registry.js';
 
 export function domeActivities(api){
   const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
-  const session=new Map();
+  const session=new Map(), sessionNotes=new Map();
   let dispose=null,sessionRun=null;
   function cleanup(){dispose?.();dispose=null;}
   function add(parent,tag,text,cls){
@@ -56,9 +56,66 @@ export function domeActivities(api){
   const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
   const clinic=createClinic(ui);
   const lq=legalQuants(ui);
+  function currentSession(){
+    if(sessionRun===state.runId)return;
+    sessionRun=state.runId;
+    session.clear();
+    sessionNotes.clear();
+  }
+  function notes(){
+    currentSession();
+    const box=page('Law Library','PRIVATE STUDY  /  RULES & PRINCIPLES','My Notes',
+      'Each missed reply adds its rule and explanation here. Saved notes stay after you get the question right. Ungraded notes last for this session.');
+    const byId=new Map(ALL_MAIL_SCENARIOS.map(s=>[s.id,s]));
+    const groups=new Map();
+    for(const s of [...state.noteIds.map(id=>byId.get(id)),...sessionNotes.values()].reverse()){
+      if(!s)continue;
+      const area=s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label;
+      const title=area+' · '+s.rule+(s.studyOnly?' · Ungraded, this session':'');
+      if(!groups.has(title))groups.set(title,[]);
+      groups.get(title).push(s);
+    }
+    if(groups.size){
+      const search=add(box,'input');
+      search.type='search';search.placeholder='Search rules, topics or jurisdictions';
+      search.setAttribute('aria-label',search.placeholder);
+      const count=add(box,'p');count.setAttribute('role','status');
+      const rows=[];
+      for(const [title,cases] of groups){
+        const row=card(box,title);
+        for(const s of cases){
+          add(row,'p',s.explanation||s.choices.find(c=>c.grade==='correct')?.why);
+          const context=add(row,'details');
+          add(context,'summary',s.subject);
+          add(context,'p',s.body);
+          if(s.sourceUrl)link(row,'Cited source ↗',s.sourceUrl);
+        }
+        const seen=new Set();
+        for(const {shelf,rule} of cases.flatMap(s=>caseRules(s))){
+          const key=shelf.citation+' '+rule.number+' · '+rule.title;
+          if(seen.has(key))continue;
+          seen.add(key);
+          const source=add(row,'details');
+          add(source,'summary',key);add(source,'p',shelf.snapshot);add(source,'p',rule.text);
+        }
+        rows.push([row,row.textContent.toLowerCase()]);
+      }
+      search.oninput=()=>{
+        let n=0;
+        for(const [row,text] of rows){
+          row.hidden=!text.includes(search.value.trim().toLowerCase());
+          if(!row.hidden)n++;
+        }
+        count.textContent=n+(n===1?' principle':' principles');
+      };
+      search.oninput();
+    }else card(box,'No notes yet','Your first missed BarMail question will start this notebook.');
+    button(box,'Back to My Library',reports);
+  }
   function reports(){
-    if(sessionRun!==state.runId)session.clear();
+    currentSession();
     const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
+    button(box,'My Notes',notes,'primary');
     button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
     button(box,'Session practice · '+session.size,()=>report(true));
     button(box,'Class notes · The missing mugs',()=>clinic.class());
@@ -112,7 +169,8 @@ export function domeActivities(api){
     button(box,'Back to report',()=>report(temporary,filter));
   }
   function remember(s,choiceIndex){
-    if(sessionRun!==state.runId){sessionRun=state.runId;session.clear();}
+    currentSession();
+    if(s.choices[choiceIndex].grade!=='correct')sessionNotes.set(s.id,s);
     if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
     else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
   }
@@ -213,6 +271,6 @@ export function domeActivities(api){
       card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
   }
   const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-    production_schedule:()=>productionSchedule(ui),reports,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+    production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
   return {cleanup,remember,actions,guide,founder:lq.founder};
 }

@@ -46,3 +46,16 @@ export function paintFacade(ctx, key, x, y, tiles) {
   ctx.restore();
   return true;
 }
+
+// Test the projected, sloping front wall rather than a rectangle around a
+// doorway. A pointer on the sidewalk still selects the walking surface.
+export function facadeAt(renderer,buildings,mx,my){
+  for(const {key,prop,width,door} of buildings){
+    const anchor=renderer.worldToScreen(prop.x,prop.y+(key==='widget'?2:0));
+    const x=(mx-anchor.x)/(renderer.viewScale*renderer.aspect)+32;
+    const y=(my-anchor.y)/renderer.viewScale+16;
+    const height=fronts[key]?.[9] || 370;
+    if(x>=(key==='tower'?-44:0)&&x<=width*32&&y<=x*.5+2&&y>=x*.5-height)return door;
+  }
+  return null;
+}

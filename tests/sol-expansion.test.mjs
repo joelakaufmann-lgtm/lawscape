@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshState, normalizeSave } from '../js/state.js';
 import { applyAction } from '../js/actions.js';
-import { firmSol, nightAt, weatherAt, SOL_MS, MINUTE_MS, DAY_MS } from '../js/day.js';
+import { firmSol, weatherAt, SOL_MS, MINUTE_MS } from '../js/day.js';
 import { reelState } from '../js/dome-life.js';
 import { DEPOSITION_FILE_IDS, DEPOSITION_JURISDICTIONS, currentQuestion, flawKey, exhibitsIntroduced } from '../js/deposition.js';
 import { callFeedback } from '../js/ui/deposition.js';
 import { reviewGroups } from '../js/deposition-ledger.js';
-import { freshDoc, settleFirmNight } from '../server/account-logic.mjs';
 import { createRoom, onConnect, onMessage, onLeave, onProgress } from '../server/room-logic.mjs';
 import { expectedPosition, walkable } from '../server/movement.mjs';
 import { ZONES, connectedRooms } from '../js/world/zones.js';
@@ -25,15 +24,13 @@ const start=()=>{
 const sync=(p,elapsed,type='day_checkpoint',w=world)=>act(p,{type,runId:p.runId},epoch+elapsed,{world:w,online:true});
 const stage=(p,op,now=epoch)=>act(p,{type:'deposition_stage',op},now);
 
-test('a sol spans 24h39 accelerated minutes, local midnight, 2 AM and 6 AM',()=>{
-  assert.equal(SOL_MS,1109250);
-  assert.equal(nightAt(world,epoch).next,epoch+DAY_MS);
-  for(const [ms,day,minute] of [[0,7,360],[360*MINUTE_MS,7,720],[1140*MINUTE_MS,7,1500],
-    [DAY_MS,7,1560],[SOL_MS-1,7,1799],[SOL_MS,8,360]]){
+test('a sol lasts 24h 39m 35.244s and a week has one weather front',()=>{
+  assert.equal(SOL_MS,((24*60+39)*60+35)*1000+244);
+  for(const [ms,day,minute] of [[0,7,360],[360*MINUTE_MS,7,720],[Math.ceil(1140*MINUTE_MS),7,1500],
+    [SOL_MS*5/6,7,1560],[SOL_MS-1,7,1799],[SOL_MS,8,360]]){
     const s=firmSol(world,epoch+ms);
     assert.deepEqual([s.day,s.minute],[day,minute]);
   }
-  assert.equal(nightAt(world,epoch+DAY_MS).next,epoch+DAY_MS+SOL_MS);
   const fronts=new Map();
   for(let m=0;m<21*1440;m++){
     const weather=weatherAt(m*MINUTE_MS);
@@ -51,80 +48,38 @@ test('a sol spans 24h39 accelerated minutes, local midnight, 2 AM and 6 AM',()=>
   }
 });
 
-test('online rest protects only its owner and only until the next sol',()=>{
-  const a=start(),b=start();
+test('rest is optional at any hour and recovery is personal to the current sol',()=>{
+  const a=start(), b=start();
   for(const p of [a,b])sync(p,0);
-  assert.equal(sync(a,100,'sleep').rested,true);
-  a.zone=b.zone='law_school';
-  assert.equal(sync(a,DAY_MS).late,false);
-  assert.equal(a.zone,'law_school');
-  assert.equal(sync(b,DAY_MS).loss,10);
-  assert.equal(b.zone,'apartment');
-  assert.equal(sync(b,DAY_MS+500).late,false);
+  a.ethics=70;
+  assert.throws(()=>sync(a,10,'sleep',{...world,guest:true}),/own apartment/);
+  const rest=sync(a,SOL_MS-200,'sleep');
+  assert.ok(rest.rested && rest.healed>0);
+  assert.equal(sync(a,SOL_MS-150,'sleep').healed,0);
+  assert.equal(sync(b,SOL_MS-150).rested,false);
   assert.equal(sync(a,SOL_MS).rested,false);
-  assert.equal(sync(a,SOL_MS+DAY_MS).loss,10);
-  assert.equal(a.incidents.length,1);
-  const c=start();
-  assert.equal(sync(c,DAY_MS+1,'day_checkpoint',{...world,first:false,joinedAt:epoch+DAY_MS+1}).late,false);
-  assert.equal(c.checkedDawn,epoch);
-  assert.throws(()=>sync(c,SOL_MS,'sleep',{...world,guest:true}),/own apartment/);
+  assert.equal(a.clock.day,8);
 });
 
-test('a solo pass-out draws 10–200 gold inclusively, at most once, with no debt',()=>{
-  for(const [balance,rolls,expected] of [[700,[0,0],10],[700,[.3,.99999],200],[23,[0,.99999],23],[10,[0,0],10],[9,[],0],[700,[1/3],0]]){
-    const p=start();p.zone='street';p.gold=balance;
-    const request={type:'day_checkpoint',day:p.clock.day,runId:p.runId,elapsed:DAY_MS};
-    const rng=()=>{assert.ok(rolls.length);return rolls.shift();};
-    const result=act(p,request,epoch+DAY_MS,{rng});
-    assert.equal(result.goldLoss,expected);
-    assert.equal(p.gold,balance-expected);
-    assert.equal(p.zone,'apartment');
-    assert.equal(p.incidents.at(-1).goldLoss||0,expected);
-    assert.equal(act(p,request,epoch+DAY_MS+1,{rng}).stale,true);
-    assert.equal(p.incidents.length,1);
-    assert.equal(rolls.length,0);
+test('a hearing crossing 2 AM and dawn keeps listeners in place without charging or rewarding them',()=>{
+  const p=start();sync(p,0);
+  p.zone='courtroom';p.pos={x:10,y:17};p.gold=301;p.ethics=4;
+  for(const ms of [SOL_MS*5/6-1,SOL_MS*5/6,SOL_MS-1,SOL_MS,SOL_MS*4]){
+    sync(p,ms);
+    assert.deepEqual([p.zone,p.pos,p.gold,p.ethics,p.incidents.length,p.runStatus],
+      ['courtroom',{x:10,y:17},301,4,0,'active']);
   }
 });
-
-test('a firm night alarm persists the wallet notice through reload and never rerolls on reconnect',()=>{
-  const doc=freshDoc('alarm@example.test',epoch),p=doc.character=start();
-  sync(p,0);p.zone='lq_lab';p.gold=301;
-  const rolls=[.05,.999];
-  const rng=()=>{assert.ok(rolls.length);return rolls.shift();};
-  const alarm=settleFirmNight(doc,world,epoch+DAY_MS,rng);
-  assert.equal(alarm.goldLoss,200);
-  assert.equal(settleFirmNight(doc,world,epoch+DAY_MS+1,rng),null);
-  const q=normalizeSave(JSON.parse(JSON.stringify(doc.character)));
-  assert.equal(sync(q,DAY_MS+2).goldLoss,200);
-  assert.equal(sync(q,DAY_MS+3).late,false);
-  assert.deepEqual([q.zone,q.gold,q.ethics,q.incidents.length],['apartment',101,90,1]);
-  assert.equal(q.nightNotice,undefined);
-});
-
-test('a sleeping tab and an alarm settle one penalty, pause the table and retire one run',()=>{
-  const doc=freshDoc('test@example.test',epoch),p=doc.character=start();
-  sync(p,0);
-  p.zone='conference_room';
+test('overnight checkpoints do not interrupt a running deposition or create notices',()=>{
+  const p=start();sync(p,0);p.zone='conference_room';
   act(p,{type:'deposition_start',mode:'defend'});
-  stage(p,'ready',epoch+DAY_MS-13000);
-  assert.equal(settleFirmNight(doc,world,epoch+DAY_MS).loss,10);
-  assert.equal(settleFirmNight(doc,world,epoch+DAY_MS+1),null);
-  assert.equal(p.deposition.paused,true);
-  assert.equal(p.deposition.remaining,7000);
-  assert.equal(sync(p,DAY_MS+2).late,true);
-  assert.equal(sync(p,DAY_MS+3).late,false);
-  assert.equal(p.ethics,90);
-  p.ethics=4;
-  assert.equal(settleFirmNight(doc,world,epoch+SOL_MS+DAY_MS).loss,4);
-  assert.equal(p.zone,'jail');
-  const cell=ZONES.jail.props.find(prop=>prop.type==='cell');
-  assert.deepEqual(p.pos,{x:cell.x+1,y:cell.y+1});
-  assert.equal(settleFirmNight(doc,world,epoch+SOL_MS+DAY_MS),null);
-  assert.equal(doc.runs.length,1);
-  const q=doc.character=start();
-  sync(q,0);sync(q,DAY_MS);
-  assert.equal(settleFirmNight(doc,world,epoch+DAY_MS),null);
-  assert.equal(q.ethics,90);
+  stage(p,'ready',epoch+SOL_MS-13000);
+  const deadline=p.deposition.deadline;
+  sync(p,SOL_MS);
+  assert.equal(p.deposition.deadline,deadline);
+  assert.equal(p.deposition.paused,false);
+  assert.equal(p.zone,'conference_room');
+  assert.equal(p.nightNotice,undefined);
 });
 
 test('discover a physical entrance once before taking its shortcut, including chambers',()=>{
@@ -184,8 +139,8 @@ test('only seated attorneys answer, the turn rotates and a disconnect passes it 
   onLeave(room,'b','left',epoch+40);
   assert.equal(a.student.index,2);
   onProgress(room,a.pid,{late:true,run:{ended:false}});
-  assert.equal(a.student,undefined);
-  assert.equal(a.zone,'apartment');
+  assert.equal(a.student.index,2);
+  assert.equal(a.zone,'law_school');
   assert.equal(assignedDesk(6),'B3');
   assert.equal(new Set(Array.from({length:10},(_,i)=>assignedDesk(i+1))).size,10);
 });

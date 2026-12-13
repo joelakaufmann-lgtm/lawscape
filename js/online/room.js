@@ -3,7 +3,8 @@
 // effects; nothing here touches the DOM, the canvas or the network.
 
 import { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } from './protocol.js';
-import { DINING_TABLES } from '../steakhouse.js';
+import { DINING_SEATS } from '../steakhouse.js';
+import { FLAG_CODES, FOUNDING_FLAGS } from '../data/court-flags.js';
 import { painting } from '../data/paintings.js';
 
 export function newRoom() {
@@ -36,10 +37,15 @@ function unitsOf(raw) {
   return units;
 }
 
-export function applyRoomMessage(room, msg) {
+function flagList(raw){
+  return [...new Set([...FOUNDING_FLAGS,...(Array.isArray(raw)?raw.filter(c=>FLAG_CODES.has(c)):[])])];
+}
+export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
   if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
   if (msg.t === 'snapshot') {
+    room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
     room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
+    room.flags=flagList(msg.flags);
     room.units = unitsOf(msg.units);
     room.soldPaintings = new Set((msg.soldPaintings || []).filter(painting));
     room.dining = msg.dining || [];
@@ -63,6 +69,10 @@ export function applyRoomMessage(room, msg) {
   const mine = room.me && String(msg.pid) === room.me.pid;
   const player = room.players[String(msg.pid)];
   switch (msg.t) {
+    case 'hearing':
+      room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
+      return [{type:'hearing'}];
+    case 'court_flags':room.flags=flagList(msg.flags);return [];
     case 'painting_sold':
       if (!painting(msg.id)) return [];
       room.soldPaintings.add(msg.id);
@@ -84,7 +94,7 @@ export function applyRoomMessage(room, msg) {
       if (!player) return [];
       const visit = room.dining.find((entry) => entry.pid === player.pid);
       if (visit) {
-        const { seat } = DINING_TABLES.find((booth) => booth.id === visit.table);
+        const { seat } = DINING_SEATS.find((booth) => booth.id === visit.table);
         Object.assign(player, seat, { activity: 'sitting', path: [] });
       } else { player.activity = null; }
       return [{ type: 'teleport', pid: player.pid }];

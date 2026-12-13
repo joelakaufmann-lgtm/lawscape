@@ -1,18 +1,22 @@
 // Original score, synthesized in the browser. No audio files: every theme is
 // a short chord chart plus a melody line, played by a small Web Audio band
-// (pad, bass, lead, light percussion) through a shared echo.
+// (pad, bass, lead, light percussion) with an echo for each track.
 //
 // Browsers only allow sound after a user gesture, so nothing starts until
 // unlockAudio() runs from a click or key press.
 
 import { prefs } from '../prefs.js';
+import { resolveScene } from './scene.js';
 
 let ctx = null;
-let musicBus = null, sfxBus = null, echo = null;
-let timer = null;
-let current = null;      // { id, theme, step, nextAt, gain }
-let wanted = 'office';
+let musicBus = null, ambienceBus = null, sfxBus = null;
+let current = null;
+let headphoneBookmark = null;
+let finishFade = null;
+const loops = new Map();
+let scene = resolveScene('office');
 let paused = false;      // the deposition table asks for silence
+let recording = false;   // the arrival film and courtroom recording have their own audio
 
 const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
 
@@ -63,28 +67,24 @@ const THEMES = {
   },
 };
 
-// An ambient theme has no band: `startAmbient` runs looping sources instead.
-THEMES.datacenter = { ambient: 'hum' };
-
-const ZONE_THEMES = {
-  tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', lq_lobby:'associates', lq_lab:'associates', lq_conference:'partner', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
-  office: 'office', conference_room: 'office',
-  corner_office: 'partner', linda_office: 'partner',
-  associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
-  apartment: 'apartment', lobby: 'apartment', hallway: 'apartment', datacenter: 'datacenter',
-};
-
 function levels() {
   if (!ctx) return;
   const t = ctx.currentTime;
-  // Silence the entire score, including queued notes and the shared delay.
-  // The fans are room sound and remain audible with the Music slider at zero.
-  const ambient = THEMES[wanted].ambient;
-  musicBus.gain.setTargetAtTime(prefs.muted || ambient ? 0 : prefs.music * 0.5, t, ambient ? 0.006 : 0.08);
-  sfxBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.sfx * 0.8, t, 0.03);
+  // Cut even queued notes, effects and delay tails at a silence boundary.
+  function mix(bus, volume, fade) {
+    if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
+    else bus.gain.setTargetAtTime(volume, t, fade);
+  }
+  mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
+  mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
+  mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
 }
 
-// Call after changing prefs.music / prefs.sfx / prefs.muted.
+export function setRecordingActive(value) { recording=value; levels(); }
+export function gameVoicesAllowed() { return !recording && !scene.quiet && !prefs.muted && prefs.voices; }
+export function audioScene() { return scene; }
+
+// Call after changing the browser mix.
 export function applyAudioPrefs() { levels(); }
 
 export function audioContext() { return ctx; }
@@ -98,28 +98,32 @@ export function unlockAudio() {
     ctx = new AudioCtor();
     const out = ctx.createDynamicsCompressor();
     out.connect(ctx.destination);
-    musicBus = ctx.createGain(); musicBus.gain.value = 0; musicBus.connect(out);
-    sfxBus = ctx.createGain(); sfxBus.gain.value = 0; sfxBus.connect(out);
-    // A soft two-tap echo stands in for a room.
-    echo = ctx.createGain(); echo.gain.value = 0.28;
-    const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
-    const feedback = ctx.createGain(); feedback.gain.value = 0.34;
-    const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
-    echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(musicBus);
+    const bus = () => {
+      const node = ctx.createGain();
+      node.gain.value = 0;
+      node.connect(out);
+      return node;
+    };
+    musicBus = bus();
+    ambienceBus = bus();
+    sfxBus = bus();
+    syncSources(scene);
     levels();
-    timer = setInterval(schedule, 60);
+    setInterval(schedule, 60);
   }
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return true;
 }
 
-// Pick the theme for a zone; the change crossfades on the next scheduler tick.
-export function setMusicZone(zoneId) {
-  wanted = ZONE_THEMES[zoneId] || 'office';
+// Re-evaluate on entry, device changes, guest updates and court phase changes.
+export function setMusicZone(zoneId, options) {
+  const previous = scene;
+  scene = resolveScene(zoneId, options);
+  if (ctx) syncSources(previous);
   levels();
+  return scene;
 }
-// Fade the score out (and back in) without forgetting the zone's theme.
-export function setMusicPaused(on) { paused = !!on; }
+export function setMusicPaused(on) { paused = !!on; levels(); }
 export function musicPaused() { return paused; }
 
 function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0.2, cutoff = 0, detune = 0 } = {}) {
@@ -166,7 +170,7 @@ function kick(at, level, dest) {
 
 // One eighth-note step of a theme.
 function playStep(track, step, at) {
-  const { theme, gain } = track;
+  const { theme, gain, echo } = track;
   const eighth = 30 / theme.bpm;
   const bars = theme.chords.length;
   const bar = Math.floor(step / 8) % bars, beat = step % 8;
@@ -216,42 +220,81 @@ function playStep(track, step, at) {
 
 // Air moving through the racks, with a low fan resonance. No pitched voices,
 // rhythmic modulation or reverb send.
-function startAmbient(track) {
+function startFans(output) {
   if (!ambientBuffer) ambientBuffer = whiteNoise(6);
   const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
   const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 520; low.Q.value = 0.7;
   const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 134; band.Q.value = 3;
   const nGain = ctx.createGain(); nGain.gain.value = 0.28;
-  src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(track.gain);
+  src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(output);
   src.start();
-  track.sources = [src];
+  return src;
+}
+
+// A loop factory receives its own gain node and returns a stoppable source.
+const AMBIENT_SOURCES = { fans: startFans };
+
+function fadeIn(output, seconds) {
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0, ctx.currentTime);
+  gain.gain.linearRampToValueAtTime(1, ctx.currentTime + seconds);
+  gain.connect(output);
+  return gain;
 }
 
 function startTrack(id) {
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0, ctx.currentTime);
-  const ambient = THEMES[id].ambient;
-  gain.gain.linearRampToValueAtTime(1, ctx.currentTime + (ambient ? 0.35 : 1.6));
-  gain.connect(ambient ? sfxBus : musicBus);
-  const track = { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, sources: [] };
-  if (track.theme.ambient) startAmbient(track);
-  return track;
+  const gain = fadeIn(musicBus, 1.6);
+  // Keep the existing echo inside the track so a previous room cannot
+  // leak into a hearing or reappear when leaving a silent room.
+  const echo = ctx.createGain(); echo.gain.value = 0.28;
+  const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
+  const feedback = ctx.createGain(); feedback.gain.value = 0.34;
+  const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
+  echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(gain);
+  return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
+}
+
+function syncSources(previous) {
+  const crossingCourt = scene.court !== previous.court;
+  if (scene.headphonesPaused && previous.source === 'headphones' && current) {
+    headphoneBookmark = { id: current.id, step: current.step };
+  }
+  // Holding the same selection keeps the same sequencer and playhead.
+  if (crossingCourt || (current?.id ?? null) !== scene.music) {
+    finishFade?.();
+    if (current) {
+      const {gain, feedback} = current;
+      const disconnect = () => { feedback.disconnect(); gain.disconnect(); };
+      if (crossingCourt || !scene.music) disconnect();
+      else {
+        gain.gain.cancelScheduledValues(ctx.currentTime);
+        gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+        finishFade = () => { clearTimeout(timer); disconnect(); finishFade = null; };
+        const timer = setTimeout(finishFade, 4000);
+      }
+    }
+    current = scene.music && THEMES[scene.music] ? startTrack(scene.music) : null;
+    if (current && scene.source === 'headphones' && headphoneBookmark?.id === current.id) {
+      current.step = headphoneBookmark.step;
+    }
+  }
+  if (!scene.headphonesPaused) headphoneBookmark = null;
+  for (const [id, loop] of loops) {
+    if (scene.ambience.includes(id)) continue;
+    loop.source.stop();
+    loop.gain.disconnect();
+    loops.delete(id);
+  }
+  for (const id of scene.ambience) {
+    if (loops.has(id) || !AMBIENT_SOURCES[id]) continue;
+    const gain = fadeIn(ambienceBus, 0.35);
+    loops.set(id, { gain, source: AMBIENT_SOURCES[id](gain) });
+  }
 }
 
 function schedule() {
   if (!ctx || ctx.state !== 'running') return;
-  const target = paused ? null : wanted;
-  if ((current?.id || null) !== target) {
-    if (current) {
-      const old = current.gain, sources = current.sources;
-      old.gain.cancelScheduledValues(ctx.currentTime);
-      old.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-      for (const source of sources) { try { source.stop(ctx.currentTime + 4); } catch { /* already stopped */ } }
-      setTimeout(() => old.disconnect(), 4000);
-    }
-    current = target ? startTrack(target) : null;
-  }
-  if (!current || current.theme.ambient) return;
+  if (!current || paused || recording) return;
   // A background tab throttles timers; skip ahead instead of bunching notes.
   if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
   const eighth = 30 / current.theme.bpm;
@@ -268,7 +311,8 @@ function schedule() {
 const lastPlayed = {};
 
 export function sfx(name) {
-  if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0 || (THEMES[wanted].ambient && name!=='storm')) return;
+  if (!ctx || ctx.state !== 'running' || recording || prefs.muted || prefs.sfx <= 0) return;
+  if (scene.effects !== 'all' && scene.effects !== name) return;
   const t = ctx.currentTime;
   if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
   lastPlayed[name] = t;

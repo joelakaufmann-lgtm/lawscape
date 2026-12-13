@@ -1,6 +1,6 @@
-import { CUSTODY_POS } from './world/east.js';
 import { damagePlayer, healPlayer, playerMaxEthics } from './state.js';
-import { advanceDay, newDay, DAY_MS, LATE_COST, firmSol, MINUTE_MS, nightAt } from './day.js';
+import { advanceDay, newDay, DAWN, SOL_MS, elapsedDay, firmSol, MINUTE_MS } from './day.js';
+import { CAFE_MENU, MEAL_HEAL, diningStage } from './steakhouse.js';
 import { bonuses } from './data/upgrades.js';
 import { hasBoard } from './data/collectibles.js';
 import { COSMETICS } from './data/apprenticeship.js';
@@ -38,22 +38,17 @@ function infraction(p,kind,amount) {
   return entry.loss;
 }
 
-// The account rolls once per missed night. Keep the range inclusive and
-// skip the roll if the player has less than 10 gold.
-export const GOLD_LOSS_CHANCE=1/3;
-function passOut(p,rng){
-  const loss=infraction(p,'Passed out',LATE_COST);
-  const max=Math.min(200,Math.floor(p.gold));
-  const goldLoss=max>=10 && rng()<GOLD_LOSS_CHANCE ? 10+Math.floor(rng()*(max-9)) : 0;
-  if(goldLoss){
-    p.gold-=goldLoss;
-    p.incidents.at(-1).goldLoss=goldLoss;
-  }
-  return {loss,goldLoss};
-}
-
 function clearLayers(p){
   p.apprenticeship.equipped=p.apprenticeship.equipped.filter(id=>!COSMETICS.some(c=>c.id===id&&(c.look?.formal||c.look?.tie)));
+}
+// Sleep is voluntary. Dawn alone never moves a player or interrupts a task.
+function recover(p,now) {
+  const b=bonuses(p.upgrades),before=p.ethics;
+  if(p.ethics<playerMaxEthics(p)&&(!p.lastRestAt||now-p.lastRestAt>=b.restCooldownMs)){
+    healPlayer(p,b.restHeal);
+    p.lastRestAt=now;
+  }
+  return p.ethics-before;
 }
 function firmCheckpoint(p,a,ctx) {
   if(p.runId!==a.runId||p.runStatus==='ended')return {stale:true};
@@ -61,65 +56,62 @@ function firmCheckpoint(p,a,ctx) {
   if(sleep){requireZone(p,'apartment');if(w.guest)throw new Error('Rest at your own apartment.');}
   const first=w.first&&p.firmEpoch!==w.epoch;
   p.firmEpoch=w.epoch;
-  p.clock={day:s.day,minute:s.minute,remainder:s.elapsed%MINUTE_MS,at:ctx.now};
-  const {dawn:due,cutoff}=nightAt(w,ctx.now);
-  let late=false,loss=0,goldLoss=0,healed=0;
-  if(cutoff<w.joinedAt && due>=w.epoch)p.checkedDawn=due;
-  if(cutoff>=w.joinedAt && p.checkedDawn!==due){
-    p.checkedDawn=due;
-    if(p.restedDawn!==due){late=true;({loss,goldLoss}=passOut(p,ctx.rng));}
-  }
-  if(first||late){
+  p.clock={day:s.day,minute:s.minute,remainder:s.elapsed-(s.minute-DAWN)*MINUTE_MS,at:ctx.now};
+  if(first){
     p.atMansion=false;
-    p.zone=p.runStatus==='ended'?'jail':'apartment';
+    p.zone='apartment';p.pos={x:4,y:7};
     if(!p.visited.includes(p.zone))p.visited.push(p.zone);
-    p.pos=p.zone==='jail'?{...CUSTODY_POS}:{x:4,y:7};
-    if(late&&p.deposition&&!p.deposition.done){
-      const s=p.deposition;
-      if(s.deadline)s.remaining=Math.max(0,s.deadline-cutoff);
-      s.paused=true;s.deadline=0;
-    }
     p.docReviewStartedAt=0;p.fishing.cast=null;
   }
-  if(sleep&&!late&&s.elapsed<DAY_MS&&p.restedDawn!==s.dawn){
+  let healed=0;
+  if(sleep&&p.restedDawn!==s.dawn){
     p.restedDawn=s.dawn;
-    const b=bonuses(p.upgrades),before=p.ethics;
-    if(p.ethics<playerMaxEthics(p)&&(!p.lastRestAt||ctx.now-p.lastRestAt>=b.restCooldownMs)){
-      healPlayer(p,b.restHeal);p.lastRestAt=ctx.now;healed=p.ethics-before;
-    }
+    healed=recover(p,ctx.now);
   }
-  // A sleeping browser can receive the result of the room alarm later.
-  if(!ctx.background&&p.nightNotice){
-    if(!late && p.nightNotice.epoch===w.epoch){late=true;loss=p.nightNotice.loss;goldLoss=p.nightNotice.goldLoss||0;}
-    delete p.nightNotice;
-  }
-  return {late,loss,goldLoss,first,healed,rested:p.restedDawn===s.dawn};
+  return {first,healed,rested:p.restedDawn===s.dawn};
 }
 function checkpoint(p,a,ctx) {
   if(ctx.online&&ctx.world)return firmCheckpoint(p,a,ctx);
-  const sleep = a.type==='sleep';
-  if (p.runId!==a.runId || p.clock.day!==a.day || p.runStatus==='ended') return {stale:true};
-  if (sleep) requireZone(p,'apartment');
-  const ms = advanceDay(p.clock,a.elapsed,ctx.now,ctx.online);
-  const late = ms>=DAY_MS;
-  if (!late && !sleep) return {ms};
-  if (sleep && a.elapsed>=DAY_MS && !late) throw new Error('Waiting for the firm clock.');
-  const {loss,goldLoss}=late?passOut(p,ctx.rng):{loss:0,goldLoss:0};
-  const b=bonuses(p.upgrades), before=p.ethics;
-  if (!late && p.ethics<playerMaxEthics(p) && (!p.lastRestAt || ctx.now-p.lastRestAt>=b.restCooldownMs)) {
-    healPlayer(p,b.restHeal);
-    p.lastRestAt=ctx.now;
-  }
-  if (p.runStatus!=='ended') {
-    p.clock=newDay(p.clock.day+1,ctx.now);
-    p.atMansion=false;
-    p.zone='apartment'; p.pos={x:4,y:7};
-    p.docReviewStartedAt=0; p.fishing.cast=null;
-  }
-  return {transition:true,late,loss,goldLoss,healed:p.ethics-before};
+  const sleep=a.type==='sleep';
+  if(p.runId!==a.runId||p.clock.day!==a.day||p.runStatus==='ended')return {stale:true};
+  if(sleep)requireZone(p,'apartment');
+  const ms=advanceDay(p.clock,a.elapsed,ctx.now,ctx.online);
+  if(ms<SOL_MS&&!sleep)return {ms};
+  p.clock=newDay(p.clock.day+1,ctx.now);
+  if(!sleep)return {transition:true,healed:0};
+  p.atMansion=false;
+  p.zone='apartment';p.pos={x:4,y:7};
+  p.docReviewStartedAt=0;p.fishing.cast=null;
+  return {transition:true,healed:recover(p,ctx.now)};
+}
+
+// One in-game hour, including fractional minutes and across sol boundaries.
+// The firm uses its own sol and the actual plate held by the room.
+export function cafeWait(p,elapsed=elapsedDay(p.clock),day=p.clock.day) {
+  const at=(day-1)*SOL_MS+elapsed;
+  return p.cafeAt==null ? 0 : Math.max(0, Math.ceil(Math.round((p.cafeAt+60*MINUTE_MS-at)*1000)/(MINUTE_MS*1000)));
+}
+function eatAtCafe(p,a,ctx){
+  requireZone(p,'steakhouse');
+  const visit=ctx.online ? ctx.world?.dinner : a.visit;
+  const dish=CAFE_MENU.find(m=>m.id===visit?.meal);
+  if(!dish || diningStage(visit,ctx.now)!=='served' || visit.delivery!==a.delivery || p.cafeDelivery===visit.delivery)
+    throw new Error('Wait for a fresh plate from Copper.');
+  const {day,elapsed}=ctx.online ? firmSol(ctx.world,ctx.now) : {day:p.clock.day,elapsed:elapsedDay(p.clock)};
+  const wait=cafeWait(p,elapsed,day);
+  if(wait)throw new Error('Come back in '+wait+' game minute'+(wait===1?'':'s')+'.');
+  const cost=dish.cost||0;
+  if(p.gold<cost)throw new Error('Green juice costs 100 gold.');
+  const before=p.ethics;
+  healPlayer(p,dish.id==='juice'?playerMaxEthics(p):MEAL_HEAL);
+  p.gold-=cost;
+  p.cafeAt=(day-1)*SOL_MS+elapsed;
+  p.cafeDelivery=visit.delivery;
+  return {healed:p.ethics-before,cost};
 }
 
 export const DOME_ACTIONS = {
+  cafe_eat:eatAtCafe,
   day_checkpoint:checkpoint, sleep:checkpoint,
   review_miss(p,a) {
     requireZone(p,'law_library');

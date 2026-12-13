@@ -6,12 +6,14 @@ import { homePaintings } from '../state.js';
 // Load on demand so the landing page and the shared server never initialize
 // scenery. Callers keep the procedural terrain and walls while decoding.
 const art = new Map();
-export function texture(name) {
+export function texture(name,assets) {
   if (typeof Image === 'undefined') return null;
   if (!art.has(name)) {
     const img = new Image();
-    img.src = 'assets/mars/' + name + '.webp';
+    img.decoding='async';
+    img.src = assets?.[name+'.webp'] || 'assets/mars/' + name + '.webp';
     art.set(name, img);
+    img.decode?.().catch(()=>{});
   }
   const image = art.get(name);
   return image.complete && image.naturalWidth ? image : null;
@@ -84,11 +86,16 @@ export function elevation(ctx,zone) {
   for (const side of [-1,1]) {
     const length = ((side===1 ? zone.w : zone.h)-1)*32;
     ctx.save(); ctx.transform(side,.5,0,1,0,16);
-    panel(ctx,side===1 ? right : left,length,H,side<0);
+    if(zone.id==='law_school'){
+      const plaster=ctx.createLinearGradient(0,-H,0,0);
+      plaster.addColorStop(0,'#9d9183');plaster.addColorStop(.6,'#d3c8ae');plaster.addColorStop(1,'#a7967c');
+      ctx.fillStyle=plaster;ctx.fillRect(0,-H,length,H);
+      ctx.fillStyle='#4c3023';ctx.fillRect(0,-35,length,35);
+    }else panel(ctx,side===1 ? right : left,length,H,side<0);
     if (zone.id === 'apartment' && side === 1) {
       drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
     }
-    if(zone.id.startsWith('widget')||zone.id==='jail'||zone.id==='law_school'){
+    if(zone.id.startsWith('widget')||zone.id==='jail'){
       ctx.save();ctx.translate(0,-H);
       windowLight(ctx,length,H,side<0);
       ctx.restore();

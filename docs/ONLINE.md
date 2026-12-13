@@ -167,6 +167,27 @@ exporting the accounts first.
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
 
+## Optional Jev name suggestions
+
+In the project directory, run `npm run jev:setup` in an interactive terminal.
+Paste a [TypeSafe API key](https://console.typesafe.ai/keys)
+at the hidden prompt and press Enter. An empty response cancels. The helper
+saves `TYPESAFE_API_KEY` in the gitignored `.dev.vars` with owner-only access.
+Start or restart `npm run online:dev`. Choose **Let Jev pick your name** during
+character creation. **Chosen by Jev** confirms a successful call.
+
+The authenticated Worker sends six fictional names to the
+[Jev choice model](https://docs.typesafe.ai/primitives/choice). Only a name
+from that list can be returned. Names, emails and license details from players
+stay outside the prompt. The Worker allows 12 requests per identity per UTC
+day and a minimum gap of 1.5 seconds. Static builds and unsuccessful requests
+use the local name generator.
+
+For a production release, store the key as a [Worker secret](https://developers.cloudflare.com/workers/configuration/secrets/)
+named `TYPESAFE_API_KEY`. The interactive command `npx wrangler secret put TYPESAFE_API_KEY`
+updates the deployed Worker immediately. Keep credentials out of client files,
+repository configuration and command arguments.
+
 ## State Bar of Mars
 
 Intake is off until the operator sets **REGISTRY_ADMIN_EMAIL** to a single
@@ -176,13 +197,18 @@ approve their own license. Check the public register for current eligibility,
 then independently verify control of a contact channel linked to that record.
 Never rely on a bar number alone. Request clarification or decline if needed.
 
-A.D.A. gives players the developer’s verification email and asks for their
-jurisdiction and a link to the official roll. The player reviews and sends
-that email. Use **State Bar of Mars → My jurisdictions and reviews →
-Developer review desk** to create a pending record for a matching online
-account. Confirm the applicant’s consent. Decide each jurisdiction separately.
-Keep sensitive details out of the decision note. Expiry of in-game data has
-no effect on the developer’s email.
+A signed-in attorney can submit a private application from **Attorney registry
+→ Verify a license** with a name, jurisdiction, official register link or
+reference and consent. The server uses the signed-in email. For applications
+received by email, the reviewer can open a request on the matching account
+after confirming consent. Use **My jurisdictions and reviews → Developer review
+desk** to review the evidence. Decide each jurisdiction separately and keep
+sensitive details out of the decision note. Expiry of in-game data has no
+effect on the developer’s email.
+
+Approved licenses contribute anonymous flag codes to both courts. Withdrawal,
+revocation and expiry remove a jurisdiction once its last approval ends.
+The three founding national flags remain. Publishing a name tag is optional.
 
 The active license table clears those three fields upon decision, withdrawal
 or 30 days after submission. An alarm handles expiry even in an empty room.
@@ -203,21 +229,20 @@ and unmatched questions stay outside the queue.
 
 ## The shared sol
 
-The first connection to an empty firm starts a sol at 6 AM at home. A
-replacement socket inherits the same clock. The room stores the epoch, sol
-number and accumulated occupied time in its world table. This keeps progress
-toward the next dust storm across short sessions. A complete sol lasts
-1,109,250 milliseconds. Each player’s own rest counts for that night only.
+The first connection initializes the shared clock at 6 AM. The firm stores
+its epoch, starting sol number and weather offset. Elapsed time comes from
+the server clock and continues between sessions, even when the firm is empty.
+A mean Martian solar day lasts 88,775,244 milliseconds. One local minute
+lasts 61.649475 real seconds.
 
-The Worker supplies trusted room time to the account. A 2 AM room alarm and
-account checkpoints use the same saved dawn to prevent duplicate penalties,
-including after a delayed browser wake-up. An unrested attorney loses up to
-10 Ethics and goes home, or to jail if disbarred. With at least 10 gold,
-the player also has a one-in-three chance of losing 10 to 200 gold, capped
-at the current balance. The account saves the amount with the incident
-and sends the same amount in the wake-up notice after a reconnect.
-A deposition pauses with its remaining time intact. Other players keep working. The last disconnect
-ends the session. Billable study time and real-time cooldowns stay independent.
+Rest is voluntary. Using your own bed can restore Ethics once per sol.
+Staying up never moves an attorney, interrupts a deposition or costs gold
+or Ethics. Billable study time and real-time cooldowns stay independent.
+
+Start the full recording of **Learning Resources v. Trump** at the Great Hall
+Information Desk. The courtroom shares a single performance and assigns
+adjacent gallery seats to newcomers. Everyone hears the same point in the
+recording. A player can leave without interrupting the other listeners.
 
 Numbered apartment assignments also control desk access. A tenant of 3B
 works at B3 even after leaving and reconnecting. The existing 30-day

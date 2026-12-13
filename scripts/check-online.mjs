@@ -19,6 +19,7 @@ const config = await readFile(path.join(root, 'wrangler.jsonc'), 'utf8');
 if (/DEV_IDENTITY_EMAIL/.test(config)) failures.push('wrangler.jsonc must not define DEV_IDENTITY_EMAIL (it belongs in the gitignored .dev.vars).');
 if (/"HOLMES_STUB"/.test(config)) failures.push('wrangler.jsonc must not define HOLMES_STUB (the free stub belongs in the gitignored .dev.vars).');
 if (/"ANTHROPIC_API_KEY"|sk-ant-/.test(config)) failures.push('wrangler.jsonc must not carry the Anthropic key: store it with `npx wrangler secret put ANTHROPIC_API_KEY`.');
+if (/"(?:TYPESAFE_API_KEY|REGISTRY_ADMIN_EMAIL)"/.test(config)) failures.push('Configure the Jev key and registry reviewer as Worker secrets.');
 try {
   const { HOLMES_PERSONA } = await import(path.join(root, 'server', 'holmes-persona.mjs'));
   if (typeof HOLMES_PERSONA !== 'string' || HOLMES_PERSONA.length < 20_000) failures.push('server/holmes-persona.mjs looks incomplete: run `npm run holmes:build`.');

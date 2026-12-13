@@ -3,7 +3,7 @@
 // account never touches them.
 
 const PREFS_KEY = 'lawscape_prefs_v1';
-const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', voices: true, depoRules: 'federal', depoFile: 'demo' };
+const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', committee: true, voices: true, depoRules: 'federal', depoFile: 'demo' };
 
 export const ZOOM_MIN = 0.6;
 export const ZOOM_MAX = 2;
@@ -18,9 +18,12 @@ export function normalizePrefs(raw = {}) {
   return {
     zoom: clamp(source.zoom, ZOOM_MIN, ZOOM_MAX, DEFAULTS.zoom),
     music: clamp(source.music, 0, 1, DEFAULTS.music),
+    // Keep the existing fan level when migrating a browser's two-slider mix.
+    ambience: clamp(source.ambience ?? source.sfx, 0, 1, DEFAULTS.sfx),
     sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
     muted: !!source.muted,
     deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
+    committee: typeof source.committee==='boolean' ? source.committee : DEFAULTS.committee,
     voices: source.voices === undefined ? DEFAULTS.voices : !!source.voices,
     depoRules: source.depoRules === 'california' ? 'california' : 'federal',
     depoFile: typeof source.depoFile === 'string' && /^[a-z0-9_-]{1,24}$/.test(source.depoFile) ? source.depoFile : 'demo',

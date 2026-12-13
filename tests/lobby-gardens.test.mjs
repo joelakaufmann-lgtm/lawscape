@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { freshState, normalizeSave, setHomeView } from '../js/state.js';
 import { applyAction } from '../js/actions.js';
 import { APARTMENT_UPGRADES, TAILOR_FURNITURE } from '../js/data/upgrades.js';
+import { normalizePrefs } from '../js/prefs.js';
 import { actorDepth } from '../js/engine/renderer.js';
 import { PROPS } from '../js/world/props.js';
 import { CUSTODY_POS } from '../js/world/east.js';
@@ -93,15 +94,28 @@ test('a prior visit alone cannot enter upstairs over presence, a saved upstairs 
   }
 });
 
+test('the committee archive plays by default and remembers an explicit opt-out',()=>{
+  assert.equal(normalizePrefs().committee,true);
+  assert.equal(normalizePrefs({music:0,voices:false}).committee,true);
+  assert.equal(normalizePrefs({committee:false}).committee,false);
+  assert.equal(normalizePrefs({committee:true}).committee,true);
+});
+
 test('the lobby, simulated lab, MBC and the three shelf signs have separate working targets',()=>{
   const terminals=id=>ZONES[id].props.filter(p=>p.type==='lq_desk').map(p=>p.interact.action);
-  assert.deepEqual(terminals('lq_lobby').map(id=>LQ_PROGRAMS[id][2]),[
+  assert.deepEqual(terminals('lq_lobby'),['lq_assess','lq_join']);
+  assert.deepEqual(Object.values(LQ_PROGRAMS).map(program=>program[2]),[
     'https://www.legalquants.com/assess','https://residency.legalquants.com/','https://foundations.legalquants.com/',
   ]);
-  assert.deepEqual(terminals('lq_lab'),['lq_review','lq_playbook','lq_routing']);
+  assert.deepEqual(terminals('lq_lab'),['lq_review','lq_playbook','lq_routing','lq_plugins']);
   const plates=id=>ZONES[id].props.filter(p=>p.type==='lq_desk').map(p=>p.plate);
-  assert.deepEqual(plates('lq_lobby'),['Take LQ Assess','Residency','Foundations']);
-  assert.deepEqual(plates('lq_lab'),['Tabular review','Playbooks','Model routing']);
+  assert.deepEqual(plates('lq_lobby'),['Take LQ Assess','Join Us']);
+  assert.deepEqual(plates('lq_lab'),['Tabular review','Playbooks','Model routing','Astra for Law']);
+  assert.deepEqual(terminals('lq_conference'),['meeting']);
+  for(const zone of LQ_FLOORS)for(const p of ZONES[zone].props.filter(p=>p.type==='lq_desk')){
+    const {x,y}=p.interact.standAt;
+    assert.ok(walkable(zone,x,y),p.plate);
+  }
   assert.equal(FOUNDERS['jamie-tso'].role,'Founder');
   assert.equal(FOUNDERS['raymond-sun'].role,'Co-founder');
   assert.ok(ZONES.newsroom.props.some(p=>p.interact?.action==='earth_news'));
@@ -190,7 +204,7 @@ test('jail visitors can interview at the table but cannot walk or arrive inside 
   assert.equal(cell.y,1);
   assert.deepEqual([PROPS.cell.w,PROPS.cell.h],[3,3]);
   assert.ok(!z.props.some(p=>p.type==='bench'));
-  assert.deepEqual(z.npcs.map(n=>n.id),['marshal']);
+  assert.deepEqual(z.npcs.map(n=>n.id),['marshal','courier17']);
   const table=z.props.find(p=>p.interact?.action==='interview');
   const seat=table.interact.standAt;
   assert.ok(walkable(z.id,seat.x,seat.y));

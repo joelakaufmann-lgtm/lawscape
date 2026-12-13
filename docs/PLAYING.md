@@ -11,8 +11,13 @@ the previews leaves your saved attorney alone.
 
 ## Start with one activity
 
-Create an attorney and customize your look, or press **Surprise me**.
-Your cab takes you to **The Tudor**. Skip the ride to start in your apartment
+On **Lawscape - New Lawyer**, choose **Law Firm**. In-House, Government and
+Criminal Law are coming soon. Customize your look or press **Surprise me**.
+Type your name or choose **Let Jev pick your name**. You can edit the result.
+The firm server can use Jev. Offline play offers a local pick.
+New attorneys wake up in a cab heading to **The Tudor**. The music pauses
+for the driver's greeting before the cab pulls up outside.
+Press Escape or **Skip ride** to start in your apartment
 at 6 AM. Leave by the gold square, take the lift down and follow the Law Office sign.
 Online, Liz tells you which desk to use on the Associates’ Floor.
 
@@ -30,28 +35,22 @@ starting a repeat study round.
 
 ## A day in the dome
 
-A **sol** lasts 24 hours and 39 minutes, accelerated to **18 minutes and
-29.25 seconds** from one dawn to the next. The always-visible clock divides
-the sol into 24 local hours and shows ten-minute steps. Look for a warm
-butterscotch sky at noon and a pale blue glow around the setting sun.
-About once every seven sols a two-tone alarm and a warning announce a dust
-storm. The streetlights come on until the dust clears, about one game hour later.
+A **sol** lasts **24 hours, 39 minutes and 35 seconds** of real time.
+The clock divides each sol into 24 local hours and shows each minute.
+Look for a warm butterscotch sky at noon and a pale blue glow around sunset.
+About once every seven sols a two-tone alarm announces a dust storm.
+The streetlights stay on until the dust clears, about one local hour later.
 
-The clock turns red at **1 AM** if you still need rest. Head home before
-**2 AM**. If you pass out, you lose up to 10 Ethics. If you have at least
-10 gold, there is a one-in-three chance of losing between 10 and 200 gold,
-up to your balance. Unless disbarred, you wake in your apartment to a
-Martian sunrise. Check **Record** for the loss. Online, the shared clock
-keeps running through the wake-up scene.
-You can rest at full Ethics or while healing is on cooldown.
+There is no bedtime penalty. Stay up past 2 AM or through dawn without losing
+gold, Ethics or your place in court. Use your bed to recover Ethics when
+eligible. You can also sleep at full Ethics or while healing is on cooldown.
 
-- **Solo** time pauses in menus, conversations, minigames and hidden tabs.
-  Sleep or passing out takes you to 6 AM at home.
-- **Online** the first player in an empty firm begins at 6 AM in their own
-  apartment. Later arrivals join that clock. **Rest** in your own bed, then
-  keep playing. **Rested for tonight** protects you through 2 AM. Only
-  connected players who skipped rest pass out. Dawn starts a new night’s
-  rest cycle. Time and weather keep moving during online activities.
+- **Solo** time runs during exploration and recorded hearings. It pauses
+  in other menus, conversations, minigames and hidden tabs. Choosing to
+  sleep at home takes you to the next 6 AM.
+- **Online** everyone shares one clock, even when the firm is empty.
+  Rest in your own bed once per sol. Your colleagues can keep working
+  while you rest. The next rest becomes available at dawn.
 - Billable study time and real-time cooldowns run separately. Buy a **Gold
   wristwatch** for 120 gold from the Tailor or Shipping Depot as an accessory.
 
@@ -60,6 +59,10 @@ after normal pay. A mistake saves the next bonus for later. The usual three
 opening answers pay 217 gold together, enough for the watch and a fishing rod.
 
 ## Choose a jurisdiction
+
+Mail arrives one message at a time. Choose **Receive all** or search the folder
+to see the remaining messages immediately. Only time spent in an eligible open
+message counts toward billable study time.
 
 New attorneys get three **Mixed MPRE** emails. Reply to all three to start
 **Mixed practice** automatically, or choose **Start Mixed practice now**.
@@ -95,11 +98,14 @@ guidance, and export your responses from a committed email. They are not graded.
 
 Click or tap a floor tile to walk. Select a highlighted person or object to walk
 over and interact. WASD and arrow keys also move. Press `E` beside a door or object to use it. The public entrances
-line **The Judicial Dome**. Select a building sign to walk to its door. **Travel**
+line **The Judicial Dome**. Hover over a building to see its name. Select the building to walk to its door. **Travel**
 (or T) shows all 37 destinations. Visit a room through its entrance to
 unlock its shortcut. Reach the upper floors of LQ HQ by elevator from the lobby.
 Locked cards give directions. A launch-page preview leaves the lock in place.
-Each attorney keeps their own discoveries.
+Each attorney keeps their own discoveries. Outside, **Go Home** returns you to
+your apartment. **Go to Work** takes you to the Law Office in solo play and
+the Associates’ Floor in the online firm, even on your first commute.
+Open **Travel** for the beach, garden, pond, Redacre and your hoverboard.
 Close a panel with its close button or Escape.
 
 On the Associates’ Floor, select the large screen on the left wall or choose
@@ -109,8 +115,26 @@ Explore your office, Jim's corner office, Linda's office, the conference room,
 the Associates' Floor, the Supreme Court of Mars, Shannon’s, The Judicial Dome and its park,
 and The Tudor, where your apartment is (lobby, lift, a hallway on each floor).
 Scroll, pinch or press `+` and `-` to zoom. Press `0` to reset the zoom or `M` to mute.
-In **Settings**, adjust **Music** and **Sound effects** separately. In the Data Center,
-you’ll hear only the fans. Use **Sound effects** to adjust their volume.
+In **Settings**, use **Music** for tracks, **Ambience** for room sounds like
+the Data Center fans and **Sound effects** for actions like opening doors.
+
+### Choose your music
+
+- **Shannon’s** has a free **Jukebox** beside the arcade cabinets. Pick a numbered title strip or stop the music. A1 returns to the house swing track.
+- **Speakers** cost 250 gold per set. Buy the Associates’ Floor set from **Office upgrades** in the Law Office and the apartment set from **Shop catalog** at the Shipping Depot. Choose **Speakers** in the furnished room to switch tracks or turn off its music. The apartment set also works at Redacre.
+- **Headphones** cost 500 gold at the Shipping Depot. Open **Settings → Headphones** and select a track to wear them. It follows you between rooms. Choose **Take off headphones** to hear the room again.
+
+Each device remembers its own selection. Online, the jukebox and office choices
+are personal. Apartment guests hear the host’s selection unless they wear their
+own headphones.
+
+The Great Hall and both courtrooms pause headphones and remind you to take
+them off. Use **Take off** on the reminder or remove them in Settings.
+Otherwise, your track resumes on exit.
+The Great Hall stays silent. Courtrooms stay silent until court is in session.
+Recordings and depositions take priority over music.
+
+### Around the Dome
 
 Linda keeps a tabletop zen garden.
 Drag the rake along the faint lines to comb the sand, or use **Soft brush** to
@@ -121,8 +145,8 @@ stop at the crosswalk, which is the way across to the park.
 The **Supreme Court of Mars** stands at the crosswalk: climb the steps between the two
 seated statues into the Great Hall, where busts of the sixteen former Chief
 Justices line the walls, then pass the bronze doors into the courtroom. It is
-laid out like the real one, and every plaque, bust and statue reads aloud when
-you select it: the nine-seat bench (A), the Clerk (B) and the Marshal (C), the
+laid out like the real one. Select a plaque, bust or statue to read about
+the nine-seat bench (A), the Clerk (B) and the Marshal (C), the
 lectern and counsel tables (D), the press (E), the justices' guests (F), the bar
 section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
 the bailiff, where everyone sits.
@@ -130,8 +154,7 @@ the bailiff, where everyone sits.
 During **recess**, robot versions of the nine U.S. justices walk around the courtroom. Tap a robot
 to walk over, press **E** when you’re beside one, or choose **Meet the
 justices** and pick someone to talk to. The robot waits for you and answers
-in a speech bubble. These conversations are fictional. Turn on voices in
-Settings to hear the lines in a synthesized robot voice.
+in a speech bubble. These fictional conversations are text only during recess.
 
 The Mars court sits for an hour at 9 AM, 11 AM, 1 PM and 3 PM each sol.
 At **All rise**, conversations end and the justices return to their assigned
@@ -148,7 +171,27 @@ the profiles and see a sample greeting.
 
 In a connected online firm, you can still send questions to **Justice Holmes**
 in chambers and receive answers by BarMail (see [Playing online](#playing-online)).
-Live hearings are planned.
+
+At the **Information Desk** in the Great Hall, select **Yes, start the argument**
+to walk into the courtroom with three robot advocates. You take a seat behind
+the brass rail. Hear all **2 hours, 39 minutes and 3 seconds** of
+**Learning Resources v. Trump** with the original audio and synchronized
+transcript. The advocates walk to and from the lectern between arguments.
+Switch between **Courtroom**, **Bench** and **Gallery** for a closer look.
+In solo play, use the section menu above the transcript to visit Sauer,
+Katyal, Gutman and Sauer’s rebuttal. Select a line to hear that passage.
+Leave at any time and return to the desk to resume. Changing playback
+speed or seeking through the recording does not move the sol clock.
+
+In the online firm, entering the courtroom during the recording seats you beside
+other listeners and joins the argument in progress. Everyone shares one clock.
+Volume, camera and transcript search are personal. Select **Listen live** if your
+browser needs a click to play sound. **Leave courtroom** returns to the Great Hall.
+
+For a separate exercise, select **Start oral argument · Mars practice** at the desk.
+Choose either side of a fictional transit appeal at the lectern. Answer four
+bench questions, revisit the record or try the other side. This practice is free.
+The live multiplayer court follows its own schedule.
 
 ### Practice a deposition
 
@@ -206,6 +249,7 @@ select a station at the bottom of the screen. Your attorney walks over to it.
 Try the oak stacks for rules, the long table for the case study, the round
 catalogue for U.S. sources or the pearl reading room for world collections.
 
+- Open **My Notes** for a searchable list of the rules and principles behind missed BarMail questions. Scored notes remain after you answer correctly. Ungraded notes last for this session.
 - Select **My Library** on the wall and open your report. Review scored misses by jurisdiction, try another reply and reveal the preferred answer and sources. A reviewed item stays open until a correct scored reply. Repeat misses replace the previous choice. Ungraded misses are available under **Session practice** until you leave. Practice remains private and carries no rewards, damage or billable time.
 - The **Treatises** shelf shows subscription access. **Search Rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. Rule search and personal reports are free. The 250-gold subscription unlocks the treatises, Desk research at both firm offices and eligibility for Riley’s 100-gold hints with the Paralegal upgrade.
 - **State packs** lets you practice all 60 new cases without changing your assignment. Start with the first five or jump to any subject. Open **Friday’s attachment** to compare the same delivery across four states. Try a reply, then select a second state to compare explanations and read both rules.
@@ -217,13 +261,19 @@ catalogue for U.S. sources or the pearl reading room for world collections.
 
 East of the barber, the green tower marks **LQ HQ**. Step into the green
 marble Founders’ Lobby and select either statue to inspect its plaque.
-Three lobby computers open [LQ Assess](https://www.legalquants.com/assess),
-[Residency](https://residency.legalquants.com/) and [Foundations](https://foundations.legalquants.com/)
-in separate tabs. The central **Elevator** serves three upper floors, open during preview.
+Choose [Take LQ Assess](https://www.legalquants.com/assess) below Jamie Tso.
+**Join Us** below Raymond Sun describes the [Residency](https://residency.legalquants.com/)
+and [Foundations](https://foundations.legalquants.com/).
+The central **Elevator** serves three upper floors, open during preview.
 
 - Try the [LQAI](https://www.legalquants.com/lqai) simulations in **LQ Laboratory**.
   Trace a table cell to its clause, run a playbook or test a matter’s local-only setting.
-- Take a seat with colleagues in the **LQ Conference Room**. The firm’s
+  The **Astra for Law** terminal introduces the [three LegalQuants launch plugins](https://www.legalquants.com/newsroom/openai-for-law-plugins).
+- In the **LQ Conference Room**, the holograms reenact an adapted discussion
+  from the [November 29, 2026 meeting](https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/2026-11-29-weekly/notes.md).
+  Choose **Committee archive** to read the discussion or switch the simulation
+  off and on. Your browser remembers the setting.
+  The firm’s
   deposition practice stays in the conference room at Hardsell & Firestone.
 
 In the **LQ Observatory**, choose **Ask LQ-AI** for a
@@ -246,9 +296,11 @@ pieces and the saved look from an earlier version. **Tailor → Accessories**
 has caps, fedoras, sun hats, shades and a watch.
 
 Head east past The Tudor, the Supreme Court of Mars and Shannon’s. At
-**Mothership Cafe**, sit at a booth and wait for the robot to take your order.
+**Mothership Cafe**, pick one of two chairs at a table. Copper will take your order.
 The vegan kitchen serves a Martian harvest bowl, Red mesa tacos and a Sunrise
-citrus tart at no charge. Choose **Eat** when the plate arrives.
+citrus tart at no charge. Choose **Eat** to restore **30 Ethics**. **Green juice**
+costs **100 gold** and restores Ethics to your current maximum. Wait one game
+hour between meals or drinks. In solo play, close the menu to let time pass.
 
 The **barber shop** is the next public door after the Data Center. Sit in the
 chair by the mirror to try styles and colors. Confirming a new style, color or
@@ -350,7 +402,7 @@ and lose **75 Ethics**. At 75 Ethics or less, this ends your run. Online,
 you’ll arrive at the jail with Officer C.O.P.P.E.R. Choose **Start a new
 attorney** to begin again.
 
-Choose **LegalQuants stories** at MBC to read dispatches from the
+The left wall at MBC cycles through four stories. Choose **LegalQuants stories** to read dispatches from the
 [Newsroom](https://www.legalquants.com/newsroom) and [Insights](https://www.legalquants.com/insights).
 These stories are separate from the mineral case.
 
@@ -363,19 +415,23 @@ answers at the studio. Try the amended order and see whether you can still
 confirm the hearing time. Replays leave your Ethics and saved headline
 unchanged. No quote goes to chat.
 
-At the **State Bar of Mars**, A.D.A. asks if you are licensed. Choose **Yes**
-for instructions to email [Jkaufmann@bayith.net](mailto:Jkaufmann@bayith.net)
-your jurisdiction and a link to your entry on the official licensing site.
-The developer checks licensure and identity. Keep proof out of chat and
-omit private documents and client information. You review and send the email.
-The game’s retention policy applies only to the game register. Select **No**
-to keep exploring. Online, check your jurisdictions, choose which approved
-labels to show and review matching questions privately.
+At the **State Bar of Mars**, open **Attorney registry → Verify a license** in
+the online firm. When the review desk is open, choose a jurisdiction, supply
+your name as listed and a reference to the official register, and consent to
+review. Keep documents, client information and credentials out of the game.
+Email instructions are also available. The developer verifies licensure
+and identity. Track or withdraw the request in **My jurisdictions and reviews**.
+
+Both Mars courts display the U.S., Canadian and UK flags. Look to the right
+of the District Court judge or along the Supreme Court wall. Approved licenses
+add flags for the represented jurisdictions in the online firm. These flags
+carry no names. Choose separately whether to show your jurisdiction on your
+name tag. You can also review matching questions privately.
 
 ### Paths and fishing
 
 Buy a **75-gold fishing rod** at **Shipping Depot → Shop catalog**. Choose
-**Tudor Pond** on the street to walk to the water opposite The Tudor. Cast,
+**Travel → Tudor Pond** on the street to walk to the water opposite The Tudor. Cast,
 ignore the ripples and wait for **Full dip!** Tap **Hook** or press Space or
 Enter. Hold to reel, then release during a surge. **Assisted** gives you a
 longer bite window and handles the line tension. Your field guide in
@@ -384,20 +440,20 @@ water. Sit here, at Holmes Lake or at the koi garden for free.
 
 At either end of the avenue, cars descend into underground tunnels.
 Watch for vans dropping off robots with parcels at the curb. Cross at
-a marked crosswalk to walk around Holmes Lake. Choose **Walk to garden** to
+a marked crosswalk to walk around Holmes Lake. Choose **Travel → Walk to garden** to
 follow the path east to the redwood, palm, maple and orange trees. Walk
 along the clear paths by the koi pond. Farther east, follow the cacti and
 rock formations to **Redacre**, just right of the State Bar. Select the
 sign to buy the parcel for **10,000 gold**. The sign changes to **OWNED**
 and opens your deed. Your **Record** shows the purchase price and sol.
 Each attorney can own the lot once per run, including in multiplayer.
-Use **Walk to beach** to follow the pavement all the way to the sand.
+Use **Travel → Go to Beach** for a shortcut to the sand.
 
 Look for snow on the ground under the two firs across from the Law Office.
 Select the illuminated garden beds opposite the Supreme Court and Shannon’s
 to identify the crops. The lights under the trees come into view after sunset.
-Select **See full dome** or zoom all the way out to see the surrounding
-Martian plain, launch pad and distant habitats. Choose **Street view** to return.
+Select **Travel → See full dome** or zoom all the way out to see the surrounding
+Martian plain, launch pad and distant habitats. Choose **Travel → Street view** to return.
 
 ### Play darts at Shannon’s
 

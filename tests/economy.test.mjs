@@ -473,8 +473,8 @@ test('creating a character resets everything except the supplied identity', () =
 
 test('normalizeSave repairs new fields, replaceState preserves client-only keys and local seeds carry identity only', () => {
   const next = normalizeSave({ schemaVersion: 5, gold: 12, docReviewStartedAt: -5, hintScenarioId: 7, pos: 'x' });
-  assert.equal(next.schemaVersion, 10); assert.equal(next.docReviewStartedAt, 0); assert.equal(next.hintScenarioId, null); assert.deepEqual(next.pos, { x: 6, y: 10 });
-  assert.equal(normalizeSave({ schemaVersion: 11 }), null);
+  assert.equal(next.schemaVersion, 11); assert.equal(next.docReviewStartedAt, 0); assert.equal(next.hintScenarioId, null); assert.deepEqual(next.pos, { x: 6, y: 10 });
+  assert.equal(normalizeSave({ schemaVersion: next.schemaVersion + 1 }), null);
   assert.equal(normalizeSave({ practicePack: 'canada-test' }).practicePack, 'canada');
   assert.deepEqual(normalizeSave({ packCorrect: [1], arcadeCredits: -2 }).packCorrect, {});
   replaceState(freshState()); state.pos = { x: 1, y: 2 };

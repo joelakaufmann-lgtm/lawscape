@@ -2,7 +2,7 @@ import { REGISTRY_EDITIONS } from '../data/registry-editions.js';
 import { caseRules } from '../data/collections.js';
 import { apiFetch } from '../online/client.js';
 
-const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. Public flair starts off.';
+const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. The courtrooms display a flag for each represented jurisdiction without listing applicants. Your name tag stays private until you opt in.';
 const date=ms=>new Date(ms).toLocaleDateString();
 
 export async function registryDesk({page,card,add,button,link,online,onDispose}){
@@ -13,7 +13,7 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
     onDispose(()=>{current=false;screen++;box.replaceChildren();});
     return box;
   }
-  const welcome=view('Are you licensed to practice law?','Verification is optional. Keep personal details out of room chat.');
+  const welcome=view('Attorney registry','Licensed to practice? Verify your jurisdiction with the State Bar of Mars. Verification is optional. Keep personal details out of room chat.');
   function instructions(){
     const email='Jkaufmann@bayith.net';
     const box=view('Verify your license by email','Email the developer at '+email+' with your jurisdiction and a link to your attorney listing on its official licensing website. The developer will verify your licensure and identity before marking that jurisdiction as verified.');
@@ -22,8 +22,9 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
     add(box,'p','Review your message before sending. The game’s deletion schedule does not cover the developer’s mailbox. Please omit documents, credentials and client information.');
     if(online())button(box,'My jurisdictions and reviews',overview);
   }
-  button(welcome,'Yes',instructions,'primary');
-  button(welcome,'No',()=>view('Welcome','You’re welcome to explore the State Bar and keep playing.'));
+  if(online())button(welcome,'Verify a license',application,'primary');
+  button(welcome,'Email verification instructions',instructions);
+  if(!online())add(welcome,'p','Sign in to the online firm to submit a private application or check your status.');
   if(online())button(welcome,'My jurisdictions and reviews',overview);
   async function call(op,fields={}){
     const requestedOn=screen;
@@ -39,11 +40,32 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
   function check(parent,label){
     const tag=add(parent,'label');const field=add(tag,'input');field.type='checkbox';tag.append(' '+label);return field;
   }
+  async function application(){
+    const {enabled,admin,jurisdictions,licenses}=await call('overview');
+    if(!enabled||admin)return overview();
+    const box=view('Verify a license',privacy);
+    const areas=jurisdictions.filter(j=>!licenses.some(r=>r.area===j&&['approved','pending'].includes(r.status)));
+    if(areas.length){
+      const name=input(box,'Full name as listed by the regulator',90);
+      const label=add(box,'label','Licensing jurisdiction'),area=add(label,'select');
+      add(area,'option','Choose a jurisdiction').value='';
+      for(const j of areas)add(area,'option',j);
+      const reference=input(box,'Public register link or registration number',300);
+      add(box,'p','The reviewer checks your eligibility on the official register and verifies your identity through an independent contact. A submission alone grants no privileges.');
+      const consent=check(box,'I consent to private review of this information and to the jurisdiction flag appearing in both courts upon approval.');
+      button(box,'Submit for review',async()=>{
+        await call('submit_license',{name:name.value.trim(),area:area.value,reference:reference.value.trim(),consent:consent.checked});
+        await overview();
+      },'primary');
+    }
+    button(box,'My jurisdictions and reviews',overview);
+  }
   async function overview(){
     const data=await call('overview');
     const box=view('Your jurisdictions',privacy);
     if(!data.enabled)add(box,'p','Intake is closed until the firm configures a verification officer.');
     if(data.admin)button(box,'Developer review desk',admin,'primary');
+    else if(data.enabled)button(box,'Verify a license',application,'primary');
     for(const r of data.licenses){
       const row=card(box,r.area+' · '+r.status,'Updated '+date(r.updated)+(r.expires?' · Expires '+date(r.expires):'')+(r.note?' · '+r.note:''));
       if(r.status==='approved')add(row,'p','Private approval ID · '+r.id);

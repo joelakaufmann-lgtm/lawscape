@@ -1,13 +1,13 @@
 // Private account records in FirmRoom SQLite. No player save, character name,
 // chat message, or WebSocket look can grant a permission.
-import { ETHICS_ATLAS } from '../js/data/ethics-atlas.js';
+import { AREA_FLAGS, flagsForAreas } from '../js/data/court-flags.js';
 import { ALL_MAIL_SCENARIOS } from '../js/data/mail.js';
 import { STUDY_CASES } from '../js/data/study-cases.js';
 import { PRACTICE_PACKS } from '../js/data/practice-packs.js';
 import { REGISTRY_EDITIONS } from '../js/data/registry-editions.js';
 
 const DAY=86400000;
-const jurisdictions=[...new Set([...ETHICS_ATLAS.places.map(p=>p.name),'Ontario','British Columbia','Saskatchewan','England & Wales'])].sort();
+const jurisdictions=[...AREA_FLAGS.keys()].sort();
 const packs=new Map(PRACTICE_PACKS.filter(p=>p.state).map(p=>[p.sourceType,p.label]));
 const items=new Map();
 for(const s of [...ALL_MAIL_SCENARIOS,...STUDY_CASES]){
@@ -37,6 +37,10 @@ export function expireCredentials(sql,now){
 export function nextExpiry(sql){
   return sql.exec('SELECT MIN(expires) AS at FROM licenses').toArray()[0]?.at;
 }
+// A court gets distinct flag codes only. Opt-in name tags are separate.
+export function courtStandards(sql,now){
+  return flagsForAreas(sql.exec("SELECT DISTINCT area FROM licenses WHERE status='approved' AND expires>? ORDER BY area",now).toArray().map(r=>r.area));
+}
 export function publicFlair(sql,owner,now){
   return sql.exec("SELECT area FROM licenses WHERE owner=? AND status='approved' AND expires>? AND visible=1 ORDER BY area",owner,now).toArray().map(r=>r.area);
 }
@@ -54,11 +58,14 @@ export function registryAction(sql,{owner,email,admin,enabled,applicant},a,now){
   const allowed=item=>item&&approved().some(r=>r.area===item.area);
   const overview=()=>({ok:true,admin,enabled,jurisdictions,licenses:own()});
   if(a.op==='overview')return overview();
-  if(a.op==='email_review'){
-    if(!admin||!enabled||!applicant)return denied();
-    owner=applicant.owner;email=applicant.email;
-    const name=value(a.name,90),ref=value(a.reference,130);
-    if(!enabled || a.consent!==true || !name || !ref || !jurisdictions.includes(area))return denied('Check the name, jurisdiction, register reference and consent.');
+  if(a.op==='email_review'||a.op==='submit_license'){
+    if(!enabled)return denied('License review is closed.');
+    if(a.op==='email_review'){
+      if(!admin||!applicant)return denied();
+      owner=applicant.owner;email=applicant.email;
+    }else if(admin)return denied('A separate reviewer is required.');
+    const name=value(a.name,90),ref=value(a.reference,300);
+    if(a.consent!==true || !name || !ref || !jurisdictions.includes(area))return denied('Check the name, jurisdiction, register reference and consent.');
     if(own().some(r=>r.area===area&&['approved','pending'].includes(r.status)))return denied('A request or approval already exists.');
     sql.exec(`INSERT INTO licenses(id,owner,area,status,updated,expires,applicant,reference,contact)
       VALUES(?,?,?,'pending',?,?,?,?,?) ON CONFLICT(owner,area) DO UPDATE SET

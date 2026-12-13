@@ -1,6 +1,6 @@
 {
   "name": "lawscape",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "description": "A browser-based legal ethics RPG.",
   "type": "module",
@@ -15,6 +15,7 @@
     "start": "node scripts/serve.mjs",
     "test": "node --test tests/*.test.mjs && npm run check",
     "states:build": "node scripts/build-state-questions.mjs && node scripts/build-us-questions.mjs",
+    "jev:setup": "node scripts/setup-jev.mjs",
     "online:dev": "npm run build && wrangler dev",
     "online:check": "node scripts/check-online.mjs",
     "online:smoke": "node tests/online-smoke.mjs",

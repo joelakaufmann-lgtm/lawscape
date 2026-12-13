@@ -4,6 +4,7 @@
 import { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } from './regalia.js';
 import { PAL, shade } from '../engine/palette.js';
 import { drawRobotJustice } from './justices.js';
+import { drawCounselHead } from './advocates.js';
 import { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
 
 // A seated figure is drawn from behind when the renderer asks for the back
@@ -97,6 +98,7 @@ export class Actor {
       }
       ctx.restore();return;
     }
+    if (look.counselBot && this.recordingTime!=null) t=this.recordingTime;
     if (look.robotJustice) {
       const seated = this.activity === 'sitting';
       drawRobotJustice(ctx, sx, sy, look.robotJustice, {
@@ -124,7 +126,7 @@ export class Actor {
     const walking = !look.portrait && !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
     const stride = walking ? Math.sin(t * 9) : 0;
     const breath = look.portrait ? 0 : Math.sin(t * 1.7) * 0.15;
-    const skin = automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
+    const skin = look.counselBot ? look.shell : automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
     const hair = PAL.hair[look.hair ?? 0] || PAL.hair[0];
     const eye = PAL.eyes[look.eye ?? 0] || PAL.eyes[0];
     // Formal wear from the wardrobe replaces the suit while equipped.
@@ -155,7 +157,7 @@ export class Actor {
     const skirt = look.outfit === 'skirt';
     const facing = this.facing === 0 ? 0 : 1;
     const headX = facing * 0.6;
-    const lift = seated ? 18 : walking ? Math.abs(stride) * 0.6 : breath;
+    const lift = seated ? 18 * (this.seatProgress ?? 1) : walking ? Math.abs(stride) * 0.6 : breath;
 
     const poly = (points, color) => {
       ctx.fillStyle = color; ctx.beginPath();
@@ -397,6 +399,11 @@ export class Actor {
       line([[handX+.8,handY+1],[handX+.8,handY+3]],shade(skin,-.13),.5);
     }
 
+    if (look.counselBot) {
+      drawCounselHead(ctx,look.counselBot);
+      ctx.restore();
+      return;
+    }
     if (back) {
       // Back view: nape, the collar around it, the skull, then the hair mass in
       // the character's colour. No face: the figure looks into the scene.

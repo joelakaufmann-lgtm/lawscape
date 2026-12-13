@@ -9,7 +9,7 @@ import { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equ
 import { saveCanadaDraft, commitCanadaEmail } from './canada.js';
 import { orderBarDrink } from './lounge.js';
 import {
-  setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop,
+  setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, selectMusic, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop,
   rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
   arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet,
   depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit,
@@ -21,6 +21,7 @@ const HANDLERS = {
   buy_hint: (p, a) => buyHint(p, a.scenarioId),
   buy_tip: (p, _a, ctx) => buyTip(p, ctx),
   buy_upgrade: (p, a, ctx) => buyUpgrade(p, a.id, ctx),
+  select_music: selectMusic,
   arrange_paintings: (p, a, ctx) => arrangePaintings(p, a.slots, ctx),
   doc_review_start: (p, _a, ctx) => docReviewStart(p, ctx),
   doc_review_cycle: (p, _a, ctx) => docReviewCycle(p, ctx),

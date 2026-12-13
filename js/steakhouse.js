@@ -1,10 +1,12 @@
 // Both the local room and the online room schedule the same waiter. Each visit
 // owns two round trips from the kitchen, one for the menu and one for the plate.
 // The internal room ID stays stable for existing saves and firm connections.
+export const MEAL_HEAL = 30;
 export const CAFE_MENU = [
   {id:'bowl', name:'Martian harvest bowl', description:'Roasted sweet potato, quinoa, kale and tahini.'},
   {id:'tacos', name:'Red mesa tacos', description:'Black beans, avocado and tomato salsa on corn tortillas.'},
   {id:'tart', name:'Sunrise citrus tart', description:'Dome-grown oranges on an almond crust with coconut cream.'},
+  {id:'juice', name:'Green juice', description:'Cold-pressed kale, cucumber, lime and pear.', cost:100},
 ];
 export const DINING_TABLES = [
   { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
@@ -12,6 +14,13 @@ export const DINING_TABLES = [
   { id: 3, seat: { x: 3, y: 9 }, table: { x: 3, y: 8 }, service: { x: 4, y: 8 } },
   { id: 4, seat: { x: 9, y: 9 }, table: { x: 9, y: 8 }, service: { x: 8, y: 8 } },
 ];
+// Seat IDs 1–4 preserve existing reservations. Each table extends away
+// from the service aisle, with a second place setting and chair.
+export const DINING_SEATS = DINING_TABLES.flatMap(booth => {
+  const dx = Math.sign(booth.table.x - booth.service.x);
+  return [booth, { ...booth, id:booth.id+4,
+    seat:{...booth.seat,x:booth.seat.x+dx},table:{...booth.table,x:booth.table.x+dx} }];
+});
 export const KITCHEN_PASS = { x: 6, y: 3 };
 const WALK_MS = 1600;
 const TABLE_PAUSE_MS = 600;
@@ -31,10 +40,10 @@ export function diningAction(visits, pid, tableId, action, now, meal = CAFE_MENU
   const visit = visits.find((entry) => entry.pid === pid);
   if (action === 'leave') return null;
   if (action === 'sit') {
-    if (!DINING_TABLES.some((booth) => booth.id === tableId)) throw new Error('Choose a dining booth.');
+    if (!DINING_SEATS.some((booth) => booth.id === tableId)) throw new Error('Choose a dining booth.');
     if (visit?.table === tableId) return visit;
     if (visit) throw new Error('Stand up before choosing another booth.');
-    if (visits.some((entry) => entry.table === tableId)) throw new Error('That booth is occupied.');
+    if (visits.some((entry) => entry.table === tableId)) throw new Error('That seat is occupied.');
     return { pid, table: tableId, greeting: nextTrip(visits, now), delivery: null, finished: false };
   }
   if (!visit || visit.table !== tableId) throw new Error('Sit down at this booth first.');
@@ -49,7 +58,7 @@ export function diningAction(visits, pid, tableId, action, now, meal = CAFE_MENU
 
 export function waiterAt(visits, now) {
   for (const visit of visits) {
-    const booth = DINING_TABLES.find((entry) => entry.id === visit.table);
+    const booth = DINING_SEATS.find((entry) => entry.id === visit.table);
     if (!booth) continue;
     for (const start of [visit.greeting, visit.delivery]) {
       if (start == null || now < start || now >= start + TRIP_MS) continue;

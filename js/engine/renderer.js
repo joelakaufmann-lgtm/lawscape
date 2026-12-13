@@ -6,6 +6,9 @@ import { PAL, shade, litGradient } from './palette.js';
 import { atmosphere } from './weather.js';
 import { dusk } from '../day.js';
 import { landscapeFloor, BEACH_START } from '../world/landscape.js';
+import { courtFlags, districtStandards } from '../world/court-flags.js';
+import { prefs } from '../prefs.js';
+import { conferenceLine } from '../data/legalquants.js';
 import { growLights } from '../world/planting.js';
 import { drawLQStairs, drawLQLanding } from '../world/lq-lobby.js';
 import { PROPS, shadow } from '../world/props.js';
@@ -76,7 +79,8 @@ export function actorDepth(zone, actor) {
 }
 
 export class WorldRenderer {
-  constructor(canvas) {
+  constructor(canvas, presentation = null) {
+    this.presentation = presentation;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.cam = { x: 0, y: 0 };
@@ -90,7 +94,9 @@ export class WorldRenderer {
     this.focusZone = null;
     this.lastT = 0;
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    // A temporary presentation canvas sizes itself on render and can be
+    // removed at the end of a hearing without leaving a window listener.
+    if (!presentation) window.addEventListener('resize', () => this.resize());
   }
 
   resize() {
@@ -147,6 +153,10 @@ export class WorldRenderer {
     const pp = gridToScreen(player.x, player.y);
     const dt = Math.min(0.1, Math.max(0, t - this.lastT));
     this.lastT = t;
+    const showingArchive=zone.id==='lq_conference' && prefs.committee;
+    if(!showingArchive)this.archiveStart=null;
+    else this.archiveStart??=t;
+    const archiveTime=showingArchive && !this.reducedMotion?.matches ? t-this.archiveStart : 0;
     if (!this.focus || this.focusZone !== zone.id || Math.hypot(pp.x - this.focus.x, pp.y - this.focus.y) > 420) {
       this.focus = { x: pp.x, y: pp.y };
       this.focusZone = zone.id;
@@ -170,8 +180,14 @@ export class WorldRenderer {
     this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
     this.cam.y = street ? street.y : h/(2*this.zoom)-this.focus.y+40;
     const interior = !zone.mansion && INTERIORS[zone.id];
-    const backdrop = interior && texture(interior.file);
+    const backdrop = interior && texture(interior.file,this.presentation?.assets);
     if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
+    if (this.presentation) {
+      const {x,y,width,height}=this.presentation;
+      this.viewScale=Math.min(w/width,h/height);
+      this.cam.x=w/(2*this.viewScale)-x;
+      this.cam.y=h/(2*this.viewScale)-y;
+    }
     // Keep the bubble and the speaker clear of the dialogue choices. On short
     // landscape screens the choices occupy the right half of the viewport.
     const speaker = this.bubbles?.find(b => b.speaker);
@@ -213,11 +229,15 @@ export class WorldRenderer {
     } else {
       // Skip tile detail outside the canvas at walking zoom.
       for (let y = 0; y < zone.h; y++) {
-        for (let x = 0; x < zone.w; x++) {
+        // Intersect this isometric row with the viewport before asking for
+        // terrain. Keep a half-tile margin for diamonds touching the edge.
+        const start = Math.max(0, Math.ceil(left*2/TILE_W + y - 1), Math.ceil(top*2/TILE_H - y - 1));
+        const end = Math.min(street ? BEACH_START-1 : zone.w-1,
+          Math.floor(right*2/TILE_W + y + 1), Math.floor(bottom*2/TILE_H - y + 1));
+        for (let x = start; x <= end; x++) {
           const ch = zone.tile(x, y);
-          if (ch === 'x'||(street && x>=BEACH_START)) continue;
+          if (ch === 'x') continue;
           const s = gridToScreen(x, y);
-          if (s.x < left-32 || s.x > right+32 || s.y < top-16 || s.y > bottom+16) continue;
           const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
           const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
           diamondPath(ctx, s.x, s.y);
@@ -236,6 +256,7 @@ export class WorldRenderer {
         for (const prop of zone.props) {
           if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
           const at = gridToScreen(prop.x,prop.y);
+          if(at.x<left-180 || at.x>right+60 || at.y<top-80 || at.y>bottom+50)continue;
           const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
           ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
           ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
@@ -255,6 +276,8 @@ export class WorldRenderer {
       } else furnished = zone.walls && elevation(ctx,zone);
     }
 
+    if(zone.id==='courtroom')courtFlags(ctx,this.flags,t,this.presentation?.assets);
+    if(zone.id==='district_court')districtStandards(ctx,this.flags,t,this.presentation?.assets);
     // ---- hover highlight (under the target) ----
     if (hover && hover.tiles) {
       ctx.strokeStyle = PAL.brassLight;
@@ -288,22 +311,30 @@ export class WorldRenderer {
 
     // Portal glows sit above the backdrops (so a building's steps never hide
     // its own door) and below everything that stands on the floor.
-    drawables.push({ depth: -50, kind: 'portals' });
+    if(!this.presentation)drawables.push({ depth: -50, kind: 'portals' });
 
     for (const prop of zone.props) {
+      if (prop.type==='committee' && !showingArchive) continue;
       if ((backdrop && interior.fixtures.has(prop.type)) || (furnished && prop.type === 'wallwindow')) continue;
       if (prop.visible && !prop.visible()) continue;
       const def = PROPS[prop.type];
       if (!def) continue;
-      if(street && !def.backdrop){
+      if(street){
         const {x,y}=gridToScreen(prop.x,prop.y);
-        if(x<left-180||x>right+180||y<top-90||y>bottom+260)continue;
+        // Rooflines can reach well above the camera. Cull buildings only
+        // horizontally, leaving space for their wings and projecting signs.
+        if(def.backdrop){
+          if(x+def.w*TILE_W/2<left-180 || x>right+200)continue;
+        }else if(x<left-180||x>right+180||y<top-90||y>bottom+260)continue;
       }
       drawables.push({
         // Buildings line the back row: always behind everything, left to right.
         depth: def.backdrop ? -100 + prop.x * 0.01 : (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1,
         kind: 'prop', prop, def,
       });
+      if(this.presentation && def.drawBack && prop.facing==='n') {
+        drawables.push({depth:prop.x+def.w-1+prop.y+.12,kind:'backrest',prop,def});
+      }
     }
 
     for (const npc of npcs) {
@@ -353,14 +384,17 @@ export class WorldRenderer {
           ctx.transform(shape.width,0,shape.lean,shape.height,0,0);
           ctx.translate(-anchorX,-anchorY);
         }
-        d.def.draw(ctx, s.x, s.y, d.prop, t);
+        d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t);
         if(shape)ctx.restore();
         if(street)growLights(ctx,s.x,s.y,d.prop);
+      } else if (d.kind === 'backrest') {
+        const s=gridToScreen(d.prop.x,d.prop.y);
+        d.def.drawBack(ctx,s.x,s.y);
       } else if (d.kind === 'npc') {
         const s = this.spritePoint(d.npc.actor);
         d.npc.actor.backView = facesAway(zone, d.npc.actor);
         d.npc.actor.draw(ctx, s.x, s.y, t, false);
-        this.drawIndicator(d.npc.def, s, t);
+        if(!this.presentation)this.drawIndicator(d.npc.def, s, t);
       } else if (d.kind === 'tunnel') {
         drawTunnel(ctx, zone.traffic.road, d.west);
       } else if (d.kind === 'extra') {
@@ -407,7 +441,8 @@ export class WorldRenderer {
 
     // Name tags last, so another attorney's name is never hidden behind furniture.
     if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
-    for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
+    if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
+    if(showingArchive)this.drawBubble(conferenceLine(archiveTime),0);
     for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
     // Screen-space finish: a soft vignette pulls the eye to the room.

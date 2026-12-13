@@ -10,9 +10,8 @@
 // of the ten units in The Tudor) and the firm's billable-hours board.
 
 import { DurableObject } from 'cloudflare:workers';
-import { installRegistry, expireCredentials, registryAction, publicFlair, nextExpiry } from './registry.mjs';
+import { installRegistry, expireCredentials, registryAction, publicFlair, courtStandards, nextExpiry } from './registry.mjs';
 import { LIMITS } from '../js/online/protocol.js';
-import { nightAt, firmSol } from '../js/day.js';
 import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle } from './room-logic.mjs';
 import { DEFAULT_PRESENCE } from './account-logic.mjs';
 import { installPaintings, soldPaintings, claimPainting } from './paintings.mjs';
@@ -84,6 +83,8 @@ export class FirmRoom extends DurableObject {
         applicant={email:contact,owner:await accountKey(contact)};
       }
     }
+    if(body?.op==='submit_license'&&!await this.env.ACCOUNT.get(this.env.ACCOUNT.idFromName(email)).hasCharacter())
+      return {ok:false,message:'Create a firm attorney before applying.'};
     const sql=this.ctx.storage.sql;
     const now=Date.now();
     const result=this.ctx.storage.transactionSync(()=>{
@@ -97,6 +98,12 @@ export class FirmRoom extends DurableObject {
 
   refreshFlair(now){
     const {room,sockets}=this.rebuild();
+    const flags=courtStandards(this.ctx.storage.sql,now);
+    if(this.lastStandards!==flags.join(',')){
+      this.lastStandards=flags.join(',');
+      const msg={v:1,t:'court_flags',flags,seq:++room.seq};
+      for(const ws of sockets.values())this.send(ws,msg);
+    }
     for(const conn of room.conns.values()){
       if(!conn.owner)continue;
       const flair=publicFlair(this.ctx.storage.sql,conn.owner,now);
@@ -191,7 +198,10 @@ export class FirmRoom extends DurableObject {
   apply(fx, room, sockets) {
     for (const { cid, msg } of fx.unicast) {
       const ws = sockets.get(cid);
-      if (msg.t === 'snapshot') msg.soldPaintings = soldPaintings(this.ctx.storage.sql);
+      if (msg.t === 'snapshot') {
+        msg.soldPaintings = soldPaintings(this.ctx.storage.sql);
+        msg.flags = courtStandards(this.ctx.storage.sql,Date.now());
+      }
       if (ws) this.send(ws, msg);
     }
     for (const { msg, except } of fx.broadcast) {
@@ -209,13 +219,6 @@ export class FirmRoom extends DurableObject {
     }
     if (fx.units) this.saveUnits(room.units);
     this.persist(room, sockets);
-    if(!room.conns.size){
-      const world=this.session();
-      if(world?.epoch){
-        const sol=firmSol(world,Date.now());
-        this.ctx.storage.sql.exec('UPDATE world SET epoch=0,firstDay=?,age=? WHERE id=1',sol.day+1,sol.age);
-      }
-    }
   }
 
   // Only firm-internal RPC callers see this. The browser never supplies time.
@@ -227,38 +230,12 @@ export class FirmRoom extends DurableObject {
     const conn=this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn&&!a.closed)?.conn;
     const world=this.session();
     const atHome = conn?.joined && conn.zone === 'apartment' && !conn.guestOf && conn.inst === (conn.unit || conn.suite);
-    return conn&&world?{...world,joinedAt:conn.joinedAt,first:conn.first,guest:!!conn.guestOf,atHome}:null;
-  }
-
-  nextNight(now){
-    const world=this.session();
-    return world?.epoch?nightAt(world,now).next:Infinity;
-  }
-
-  // Use the socket's trusted account tag. No address enters a public message.
-  // Take a fresh room snapshot after RPC so concurrent joins are preserved.
-  async checkNight(ws,conn,world,now){
-    if(!world?.epoch||!conn?.joined||conn.ended)return;
-    const {cutoff,dawn}=nightAt(world,now);
-    if(dawn<world.epoch||conn.joinedAt>cutoff||conn.nightAt>=dawn)return;
-    const tag=this.ctx.getTags(ws).find(t=>t.startsWith('email:'));
-    if(!tag)return;
-    const email=tag.slice(6),account=this.env.ACCOUNT;
-    const data=await account.get(account.idFromName(email)).settleNight(email,{...world,joinedAt:conn.joinedAt},now);
-    if(data?.run)this.recordRun(conn.pid,data.run,now);
-    const {room,sockets}=this.rebuild();
-    const live=room.conns.get(conn.cid);
-    if(!live)return;
-    live.nightAt=dawn;
-    if(data?.late){
-      this.apply(onProgress(room,conn.pid,data),room,sockets);
-      this.send(ws,{t:'night'});
-    }else this.persist(room,sockets);
+    return conn&&world?{...world,first:conn.first,guest:!!conn.guestOf,atHome,dinner:conn.zone==='steakhouse'?conn.dinner:null}:null;
   }
 
   async ensureAlarm() {
     const at=await this.ctx.storage.getAlarm();
-    const next=Math.min(this.nextNight(Date.now()),Date.now()+SWEEP_MS,...[...this.rebuild().room.conns.values()].map(c=>c.student?.until||Infinity));
+    const next=Math.min(Date.now()+SWEEP_MS,...[...this.rebuild().room.conns.values()].map(c=>c.hearing?.until||c.student?.until||Infinity));
     if(at===null||at>next)await this.ctx.storage.setAlarm(next);
   }
 
@@ -301,7 +278,8 @@ export class FirmRoom extends DurableObject {
       const { room, sockets } = this.rebuild();
       const flair=publicFlair(this.ctx.storage.sql,owner,now);
       let world=this.session();
-      const first=!room.conns.size||!world?.epoch;
+      // The same sol continues across empty rooms and reconnects.
+      const first=!world?.epoch;
       if(first){
         world={epoch:now,firstDay:world?.firstDay||1,age:world?.age||0};
         this.ctx.storage.sql.exec('INSERT OR REPLACE INTO world VALUES(1,?,?,?)',now,world.firstDay,world.age);
@@ -309,7 +287,7 @@ export class FirmRoom extends DurableObject {
       const fx=onConnect(room,{...presence,cid,pid,owner,flair},now);
       const conn=room.conns.get(cid);
       if(conn){
-        conn.joinedAt=now;conn.first=first;
+        conn.first=first;
         for(const {msg} of fx.unicast)if(msg.t==='snapshot')msg.world={...world,first};
       }
 
@@ -353,7 +331,7 @@ export class FirmRoom extends DurableObject {
     const raw = typeof message === 'string' ? message : '';
     const fx = onMessage(room, att.cid, raw || { binary: true }, Date.now());
     this.apply(fx, room, sockets);
-    if([...room.conns.values()].some(c=>c.student))await this.ensureAlarm();
+    if([...room.conns.values()].some(c=>c.student||c.hearing))await this.ensureAlarm();
   }
 
   async webSocketClose(ws, code, reason, _wasClean) {
@@ -371,12 +349,10 @@ export class FirmRoom extends DurableObject {
     if (!att || att.closed) return;
     const { room, sockets } = this.rebuild();
     const now=Date.now();
-    const night=this.checkNight(ws,att.conn,this.session(),now);
     const fx = onLeave(room, att.cid, reason, now);
     sockets.delete(att.cid);
     this.apply(fx, room, sockets);
     try { ws.serializeAttachment({ cid: att.cid, closed: true }); } catch { /* ignore */ }
-    await night;
   }
 
   async alarm() {
@@ -387,14 +363,11 @@ export class FirmRoom extends DurableObject {
       const ping = ws ? this.ctx.getWebSocketAutoResponseTimestamp(ws) : null;
       return Math.max(conn.lastAt || 0, ping ? ping.getTime() : 0);
     };
-    const world=this.session();
-    const nights=[...room.conns.values()].map(c=>this.checkNight(sockets.get(c.cid),c,world,now));
     const fx = sweepIdle(room, now, lastSeen);
     this.apply(fx, room, sockets);
     expireCredentials(this.ctx.storage.sql,now);
     this.refreshFlair(now);
     const next=nextExpiry(this.ctx.storage.sql);
-    if(room.conns.size || next)await this.ctx.storage.setAlarm(Math.min(this.nextNight(now),next||Infinity,...[...room.conns.values()].map(c=>c.student?.until||Infinity),room.conns.size?now+Math.min(SWEEP_MS,LIMITS.idleMs):Infinity));
-    await Promise.all(nights);
+    if(room.conns.size || next)await this.ctx.storage.setAlarm(Math.min(next||Infinity,...[...room.conns.values()].map(c=>c.hearing?.until||c.student?.until||Infinity),room.conns.size?now+Math.min(SWEEP_MS,LIMITS.idleMs):Infinity));
   }
 }

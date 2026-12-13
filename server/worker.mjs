@@ -4,6 +4,7 @@
 // Identity comes from Cloudflare Access (see server/access.mjs); the Durable
 // Objects never see client headers, only the ones built here.
 
+import { jevName } from './jev.mjs';
 import { identify } from './access.mjs';
 import { FirmRoom } from './firm-room.mjs';
 import { Account } from './account.mjs';
@@ -65,7 +66,8 @@ async function handleApi(request, env, ctx, url, identity) {
   if (route === 'POST /api/account/act') {
     const body = await readJsonBody(request);
     if (!body || typeof body !== 'object' || Array.isArray(body) || !body.action || typeof body.action !== 'object') return badRequest();
-    const needsRoom=['sleep','day_checkpoint','set_zone','arrange_paintings','coffee'].includes(body.action.type);
+    const needsRoom=['sleep','day_checkpoint','set_zone','arrange_paintings','coffee','cafe_eat'].includes(body.action.type)
+      || (body.action.type === 'select_music' && body.action.device === 'apartment_speakers');
     const world=needsRoom?await firmRoom(env).world(email):null;
     if(!world && ['sleep','day_checkpoint'].includes(body.action.type))return badRequest();
     const response = await accountFor(env, email).fetch(internal('/internal/act', email, {
@@ -78,6 +80,14 @@ async function handleApi(request, env, ctx, url, identity) {
       })).catch(() => {});
     }
     return relay(response);
+  }
+
+  if (route === 'POST /api/lawyer-name') {
+    if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json')return badRequest();
+    if(!env.TYPESAFE_API_KEY)return json({ok:false},503);
+    if(!await accountFor(env,email).reserveLawyerName())return json({ok:false},429);
+    const name=await jevName(env.TYPESAFE_API_KEY);
+    return name?json({ok:true,name}):json({ok:false},503);
   }
 
   if (route === 'POST /api/registry') {
@@ -148,7 +158,7 @@ export default {
 
     // /health sits outside the Access-protected paths so the title screen can detect
     // the server before anyone logs in; /api/health stays for local tooling.
-    if (url.pathname === '/health' || url.pathname === '/api/health') return json({ ok: true, online: true, v: 1, holmes: holmesEnabled(env) });
+    if (url.pathname === '/health' || url.pathname === '/api/health') return json({ ok: true, online: true, v: 1, jev: !!env.TYPESAFE_API_KEY, holmes: holmesEnabled(env) });
     if (url.pathname === '/api/logout') return Response.redirect(new URL('/cdn-cgi/access/logout', url).toString(), 302);
 
     if (url.pathname === '/ws' || url.pathname.startsWith('/api/')) {

@@ -15,8 +15,9 @@ import {
 import { coldCall,discuss,CLASS_TURN_MS } from '../js/classroom.js';
 import { allowsLQEntry } from '../js/data/legalquants.js';
 import { ZONES } from '../js/world/zones.js';
+import { GALLERY_SEATS, freeGallerySeat, HEARING_MS } from '../js/data/gallery.js';
 import { CUSTODY_POS } from '../js/world/east.js';
-import { DINING_TABLES, diningAction } from '../js/steakhouse.js';
+import { DINING_SEATS, diningAction } from '../js/steakhouse.js';
 import { walkable, validatePath, plausiblePositions, expectedPosition, near } from './movement.mjs';
 
 const V = PROTOCOL_VERSION;
@@ -78,6 +79,7 @@ function error(fx, cid, code, detail) { unicast(fx, cid, { t: 'error', code, det
 function progressOf(conn) { return { streak: conn.streak, documentsReviewed: conn.documentsReviewed }; }
 
 function labelFor(conn) {
+  if (conn.hearing) return 'Attending oral argument';
   const status = conn.status || { kind: 'idle' };
   if (conn.mansion && status.kind==='idle') return 'At Redacre Mansion';
   return composeStatusLabel(status.kind, { pack: status.pack, taskId: status.taskId, zone: conn.zone }, progressOf(conn));
@@ -111,6 +113,55 @@ function leaveDinner(room, fx, conn) {
   broadcast(room, fx, { t: 'dining', pid: conn.pid, visits: diningVisits(room) });
 }
 
+// A single performance belongs to the firm's courtroom. Keep the clock and
+// assigned chair on the socket attachments so they survive worker hibernation.
+function hearingOf(room,now) {
+  const seats=[];
+  for(const c of room.conns.values()) {
+    if(c.zone==='courtroom' && c.hearing?.until>now) seats.push({pid:c.pid,...c.hearing});
+  }
+  return seats.length ? {now, startedAt:seats[0].until-HEARING_MS, seats} : null;
+}
+
+function updateHearing(room,fx,conn,now,start=false) {
+  const active=hearingOf(room,now);
+  if(conn.zone!=='courtroom' || conn.hearing?.until<=now) {
+    if(!conn.hearing) return;
+    delete conn.hearing;
+    conn.activity=null;
+  } else if(start || active) {
+    // The server serializes simultaneous starts. An occupied row never moves
+    // when a later visitor arrives, or when the original listener leaves.
+    const until=active?.seats[0].until ?? now+HEARING_MS;
+    const used=active?.seats.map(s=>s.seat) || [];
+    for(const c of new Set([conn,...room.conns.values()])) {
+      if(c.zone!=='courtroom' || !c.joined)continue;
+      if(!c.hearing) {
+        const seat=freeGallerySeat(used);
+        if(seat<0)continue;
+        used.push(seat);
+        c.hearing={seat,enteredAt:now,until};
+      }
+      Object.assign(c,GALLERY_SEATS[c.hearing.seat],{activity:'sitting',path:[],pathFrom:null});
+      refreshLabel(room,fx,c);
+    }
+  } else return;
+  broadcast(room,fx,{t:'hearing',hearing:hearingOf(room,now)});
+}
+
+function finishHearing(room,fx,now) {
+  let ended=false;
+  for(const c of room.conns.values()) {
+    if(!c.hearing || c.hearing.until>now)continue;
+    delete c.hearing;
+    c.activity=null;
+    if(c.zone==='courtroom')Object.assign(c,ZONES.courtroom.spawn);
+    refreshLabel(room,fx,c);
+    ended=true;
+  }
+  if(ended)broadcast(room,fx,{t:'hearing',hearing:null});
+}
+
 export function snapshotFor(room, cid, now = Date.now()) {
   const me = room.conns.get(cid);
   return {
@@ -118,7 +169,7 @@ export function snapshotFor(room, cid, now = Date.now()) {
     you: { pid: me?.pid ?? null, name: me?.name ?? 'Attorney', unit: me?.unit || 0, ...(me?.flair?.length?{flair:me.flair}:{}), ...(me?.suite ? {suite:me.suite} : {}) },
     units: unitNames(room.units),
     players: [...room.conns.values()].filter((conn) => conn.joined).map((conn) => playerView(conn, now)),
-    desks: desksOf(room), dining: diningVisits(room),
+    desks: desksOf(room), dining: diningVisits(room), hearing:hearingOf(room,now),
   };
 }
 
@@ -193,6 +244,7 @@ export function onLeave(room, cid, reason = 'left', now = Date.now()) {
   room.conns.delete(cid);
   showGuestsOut(room, fx, conn, now);
   if (conn.joined) broadcast(room, fx, { t: 'left', pid: conn.pid, reason });
+  if (conn.hearing) broadcast(room,fx,{t:'hearing',hearing:hearingOf(room,now)});
   void now;
   return fx;
 }
@@ -216,6 +268,7 @@ export function onMessage(room, cid, raw, now) {
   const conn = room.conns.get(cid);
   if (!conn) return fx;
   conn.lastAt = now;
+  finishHearing(room,fx,now);
 
   if (typeof raw !== 'string' && !(raw && typeof raw === 'object')) { error(fx, cid, 'bad_message', 'text frames only'); return fx; }
   if (typeof raw === 'string' && byteLength(raw) > LIMITS.messageBytes) { error(fx, cid, 'bad_message', 'message too large'); return fx; }
@@ -320,6 +373,7 @@ function join(room, fx, conn, msg, now) {
   conn.status = { kind: 'idle' };
   conn.label = labelFor(conn);
   broadcast(room, fx, { t: 'joined', p: playerView(conn, now) }, conn.cid);
+  if(conn.zone==='courtroom') updateHearing(room,fx,conn,now);
   return fx;
 }
 
@@ -335,11 +389,13 @@ function changeZone(room, fx, conn, msg, now) {
   leaveDinner(room, fx, conn);
   leaveClass(room,fx,conn,now);
   const wasHome = isHome(conn);
+  const start=msg.hearing && conn.zone==='great_hall' && msg.zone==='courtroom';
   place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
   sendTables(room,fx,conn);
   if (wasHome && !isHome(conn)) showGuestsOut(room, fx, conn, now);
   if (!(conn.zone === 'apartment' && conn.inst === conn.guestOf)) conn.guestOf = 0;
   broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y, ...(conn.mansion ? {mansion:true} : {}) });
+  if(conn.hearing || conn.zone==='courtroom')updateHearing(room,fx,conn,now,start);
   refreshLabel(room, fx, conn);
   return fx;
 }
@@ -354,6 +410,7 @@ function refreshLabel(room, fx, conn) {
 }
 
 function move(room, fx, conn, msg, now) {
+  if(conn.hearing)return fx;
   const checked = validatePath(conn.zone, conn.chair || plausiblePositions(conn, now), msg.path);
   if (!checked.ok) { error(fx, conn.cid, checked.code, checked.detail); return fx; }
   leaveClass(room,fx,conn,now);
@@ -377,7 +434,7 @@ function move(room, fx, conn, msg, now) {
 function dine(room, fx, conn, msg, now) {
   if (conn.zone !== 'steakhouse') { error(fx, conn.cid, 'dining', 'Visit Mothership Cafe to dine.'); return fx; }
   if (msg.action === 'leave') { leaveDinner(room, fx, conn); return fx; }
-  const booth = DINING_TABLES.find((entry) => entry.id === msg.table);
+  const booth = DINING_SEATS.find((entry) => entry.id === msg.table);
   if (msg.action === 'sit' && !near(expectedPosition(conn, now), booth.seat, 2)) {
     error(fx, conn.cid, 'dining', 'Walk up to the booth to sit down.'); return fx;
   }
@@ -504,7 +561,7 @@ function admit(room, fx, conn, msg) {
 function setStatus(room, fx, conn, msg) {
   conn.status = { kind: msg.kind, pack: msg.pack, taskId: msg.taskId };
   conn.label = labelFor(conn);
-  conn.activity = conn.dinner||conn.student||conn.chair ? 'sitting' : activityForStatus(msg.kind, !!conn.desk);
+  conn.activity = conn.hearing||conn.dinner||conn.student||conn.chair ? 'sitting' : activityForStatus(msg.kind, !!conn.desk);
   if (conn.joined) broadcast(room, fx, { t: 'status', pid: conn.pid, label: conn.label, activity: conn.activity });
   return fx;
 }
@@ -519,7 +576,7 @@ function setLook(room, fx, conn, msg) {
 }
 
 // Trusted numbers from the account service (never from the client).
-export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,run,table,late,look } = {}) {
+export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,run,table,look } = {}) {
   const fx = effects();
   for (const [unit, tenant] of Object.entries(room.units)) {
     if (tenant.pid !== pid) continue;
@@ -545,11 +602,6 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
     if(visited)conn.visited=visited;
     if(run){
       conn.ended=run.ended;
-      if(late&&conn.joined&&!conn.ended){
-        conn.activity=null;conn.guestOf=0;conn.status={kind:'idle'};
-        showGuestsOut(room,fx,conn,Date.now());
-        changeZone(room,fx,conn,{zone:'apartment',x:4,y:7,inst:conn.unit||conn.suite},Date.now());
-      }
       if(conn.ended&&conn.joined&&(conn.zone!=='jail'||conn.x!==CUSTODY_POS.x||conn.y!==CUSTODY_POS.y)){
         releaseDesk(room,fx,conn);leaveClass(room,fx,conn,Date.now());
         leaveDinner(room,fx,conn);showGuestsOut(room,fx,conn,Date.now());
@@ -578,6 +630,7 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
 // lets the adapter fold in the runtime's auto-response (ping) timestamps.
 export function sweepIdle(room, now, lastSeen = (conn) => conn.lastAt) {
   const fx = effects();
+  finishHearing(room,fx,now);
   const called=students(room).find(c=>c.student.until&&c.student.until<=now);
   if(called)rotate(room,fx,called,called.student.index+1,now,'Time. Next question.');
   for (const conn of [...room.conns.values()]) {

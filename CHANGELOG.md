@@ -1,5 +1,15 @@
 # LawScape changelog
 
+## 0.24.0 — December 13, 2026 · A new lawyer on Mars
+
+- Start a law firm career with an editable name suggestion. The online firm can ask Jev. Wake up in the cab and step out once at The Tudor.
+- Choose **Go Home** or **Go to Work** from the street. Other outdoor shortcuts are in **Travel**. Hover over a building to see its name.
+- Read incoming BarMail one message at a time. **My Notes** in the library keeps track of missed principles. Start practice oral arguments at the Supreme Court information desk.
+- Explore the LQ HQ kiosks, Astra for Law plugin exhibit and dated committee archive. Find the rotating MBC stories on the left wall.
+- Eat with a friend at Mothership Cafe. A meal restores 30 Ethics and green juice costs 100 gold for a full refill. Both use the same one-hour cooldown.
+- The attorney registry supports private license review and jurisdiction flags. District Court flags stand beside the judge.
+- The dome follows a full Martian day with voluntary rest. Visit the hearing gallery and explore the updated room audio, furniture and judicial robot assembly line.
+
 ## 0.23.0 — December 12, 2026 · Meet the robot justices
 
 - Meet all nine U.S. justice avatars on the courtroom floor during recess. Each keeps the same face, robe and nameplate when court resumes.

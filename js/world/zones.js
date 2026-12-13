@@ -12,7 +12,7 @@
 // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
 // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-import { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma } from '../state.js';
+import { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack } from '../state.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js';
 import { MARS_JUSTICES } from '../data/mars-court.js';
 import { hallTile, SHELVES } from './reading-hall.js';
@@ -20,7 +20,7 @@ import { DISTRICT_COURT } from './district-court.js';
 import { DC_LABELS, DC_FOOTER } from '../data/datacenter.js';
 import { EAST_GARDEN, EAST_DOORS, EAST_ZONES, widgetLift, correspondent } from './east.js';
 import { AVENUE_ROAD } from './avenue-road.js';
-import { DINING_TABLES, KITCHEN_PASS } from '../steakhouse.js';
+import { DINING_TABLES, DINING_SEATS, KITCHEN_PASS } from '../steakhouse.js';
 import { depositionRoles } from '../deposition.js';
 import { AVENUE_WIDTH, BEACH_START, beachTile, STREET_BEDS } from './landscape.js';
 import { plantShape } from './planting.js';
@@ -31,6 +31,16 @@ import { SHANNONS_PLAQUE } from '../data/sidebar.js';
 // The online firm has no computer in the main office: attorneys work from
 // the Associates' Floor.
 const onlineFirm = () => persistenceMode() === 'server';
+
+function stereo(x, y, home = false) {
+  const device = home ? 'apartment_speakers' : 'associates_speakers';
+  return {
+    type: 'speakers', device, x, y,
+    visible: () => home ? homeHas(device) : hasUpgrade(device),
+    on: () => (home ? homeSpeakerTrack() : state.listening[device]) !== 'off',
+    interact: { label: 'Speakers · Choose music', action: 'speakers', standAt: {x: x-1, y} },
+  };
+}
 
 const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
@@ -292,7 +302,7 @@ export const ZONES = {
       { type: 'plaque', x: 2, y: 17, short: 'THE BUILDING', title: COURT_PLAQUES.building.title, text: COURT_PLAQUES.building.text, panel: true,
         interact: { label: COURT_PLAQUES.building.title, action: 'court_plaque' } },
       { type: 'clerkcounter', x: 6, y: 17, title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
-        interact: { label: 'Information Desk — Visiting the Court', action: 'court_plaque' } },
+        interact: { label: 'Information Desk — Oral argument and visiting the Court', action: 'court_information' } },
     ],
     portals: [
       { x: 4, y: 1, label: 'Enter the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
@@ -372,14 +382,15 @@ export const ZONES = {
       { type: 'sconce', x: 2, y: 0 }, { type: 'sconce', x: 10, y: 0 },
       { type: 'drape', x: 2, y: 0 }, { type: 'drape', x: 10, y: 0 },
       { type: 'plant', x: 1, y: 3 }, { type: 'plant', x: 11, y: 3 },
-      { type: 'grilltable', x: 1, y: 6 }, { type: 'grilltable', x: 11, y: 6 },
-      ...DINING_TABLES.flatMap((booth) => {
-        const interact = { label: `Booth ${booth.id} — Sit down for dinner`, action: 'steakhouse_booth' };
-        return [
-          { type: 'grillseat', ...booth.seat, tableId: booth.id, interact },
-          { type: 'grilltable', ...booth.table, tableId: booth.id, interact },
-        ];
-      }),
+      ...DINING_TABLES.map(booth=>({
+        type:'grilltable', x:Math.min(booth.table.x, DINING_SEATS.find(s=>s.id===booth.id+4).table.x),
+        y:booth.table.y,tableId:booth.id,
+        interact:{label:'Table '+booth.id+' · Dine at Mothership',action:'steakhouse_booth',standAt:booth.seat},
+      })),
+      ...DINING_SEATS.map(({id,seat})=>({
+        type:'grillseat', ...seat, tableId:id,facing:'n',
+        interact:{label:'Table '+((id-1)%4+1)+' · Take a seat', action:'steakhouse_booth',standAt:seat},
+      })),
     ],
     portals: [{ x: 6, y: 10, label: 'Leave Mothership Cafe — to The Judicial Dome', to: 'street', dest: { x: 38, y: 6 } }],
     npcs: [{ id: 'grill_waiter', name: 'Copper, the Robot Waiter', ...KITCHEN_PASS, look: { robotWaiter: true }, icon: 'dot', talk: 'grill_waiter' }],
@@ -404,6 +415,8 @@ export const ZONES = {
       { type: 'barstool', x: 6, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
       { type: 'barboard', x: 11, y: 0,
         interact: { label: 'Billable Hours — High Score Board', action: 'high_scores',standAt:{x:11,y:2} } },
+      { type: 'jukebox', device: 'jukebox', x: 10, y: 1, on: () => state.listening.jukebox !== 'off',
+        interact: { label: 'Shannon’s Jukebox · Free play', action: 'jukebox', standAt: {x:10,y:2} } },
       { type: 'plant', x: 1, y: 6 },
       { type: 'plant', x: 12, y: 2 },
       { type: 'floorlamp', x: 1, y: 10 },
@@ -452,6 +465,7 @@ export const ZONES = {
       { type: 'wallclock', x: 9, y: 0 },
       { type: 'coffeemachine', x: 1, y: 11 },
       { type: 'readingtable', x: 12, y: 11 },
+      stereo(16, 2),
       { type: 'plant', x: 1, y: 1 },
       { type: 'plant', x: 16, y: 11 },
     ],
@@ -531,7 +545,7 @@ export const ZONES = {
       {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
         interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
       { type: 'bldg_tavern', x: 29, y: 4 },
-      { type: 'tree', x: 34, y: 5 },
+      { type: 'tree', x: 35, y: 4 },
       { type: 'bldg_steakhouse', x: 36, y: 4 },
       { type: 'bldg_library', x: 40, y: 4 },
       { type: 'tree', x: 0, y: 6 },
@@ -640,7 +654,7 @@ export const ZONES = {
     spawn:{x:8,y:11},
     light:{pool:'173,224,239',poolAlpha:.14,dark:.38},
     tile(){return 'm';},
-    props:[widgetLift(1),{type:'worktop',x:12,y:3,plate:'Reception'},{type:'widgetboard',x:6,y:9,interact:{label:'Widget, Inc. · Preview the in-house role',action:'widget_preview',standAt:{x:7,y:10}}}], npcs:[],
+    props:[widgetLift(1),{type:'worktop',x:12,y:3},{type:'widgetboard',x:6,y:9,interact:{label:'Widget, Inc. · Preview the in-house role',action:'widget_preview',standAt:{x:7,y:10}}}], npcs:[],
     portals:[{x:8,y:12,label:'Leave Widget, Inc. — The Judicial Dome',to:'street',dest:{x:76,y:6}}],
   },
 
@@ -753,6 +767,7 @@ export const ZONES = {
     },
     props: [
       { type:'neon', x:0, y:4, visible:()=>homeHas('neon') },
+      stereo(8, 6, true),
       { type:'degree', x:4, y:1, name:homeDiploma, visible:()=>homeHas('degree'),
         interact:{label:'Golden Law Degree',action:'degree',standAt:{x:4,y:2}} },
       { type:'aquarium', x:1, y:5, fish:homeFish, visible:()=>homeHas('aquarium'),
@@ -807,6 +822,7 @@ export const MANSION = {
     {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
     {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
     {type:'lamptable',x:3,y:5},
+    stereo(8, 2, true),
   ],
   npcs:[{id:'butler', name:'Personal Robot Butler',x:5,y:6,talk:'butler',icon:'dot',
     look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
@@ -823,7 +839,7 @@ for(const zone of [...Object.values(ZONES),MANSION]){
 // Which way a seat on this tile faces: 'n' means the sitter looks toward the
 // back wall (the bench, the judge), so the figure is drawn from behind.
 // Visitor chairs and gallery seats turn the sitter. Deposition chairs keep the side view.
-const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair','clientchair']);
+const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair','clientchair','grillseat']);
 export function seatFacingAt(zone, x, y) {
   for (const prop of zone?.props || []) {
     if (!SEAT_TYPES.has(prop.type) || !prop.facing) continue;

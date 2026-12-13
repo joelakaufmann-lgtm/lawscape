@@ -13,6 +13,7 @@
 <title>LawScape — Legal Ethics RPG</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/mars.css">
+<link rel="stylesheet" href="css/argument.css">
 </head>
 <body>
   <a class="skip-link" href="#title-screen">Skip to game controls</a>
@@ -20,8 +21,12 @@
     <canvas id="world" tabindex="0" aria-label="LawScape game world. Click or tap to walk and interact. Use arrow keys to walk and E to use a nearby door or object."></canvas>
 
     <div id="arrival" class="hidden">
+      <video id="wake-film" playsinline preload="none" hidden aria-label="The cab driver wakes you as you arrive on Mars">
+        <source src="assets/mars/tudor-arrival.mp4" type="video/mp4">
+        <track kind="captions" srclang="en" label="English" src="assets/mars/tudor-arrival.vtt" default>
+      </video>
       <div role="status">
-        <span>Day one · The Judicial Dome</span>
+        <span id="cab-caption">Day one · The Judicial Dome</span>
         The Tudor
         <span class="sr-only">Your cab drops you at home.</span>
       </div>
@@ -44,7 +49,6 @@
       <div id="hud-zone">Your Law Office</div>
       <div id="storm-alert" hidden role="status"></div>
       <div id="dome-clock" hidden></div>
-      <div id="night-warning" hidden role="status"><span></span> <button type="button">Travel home</button></div>
       <aside id="firm-list" hidden><button type="button" aria-expanded="false"></button><div hidden></div></aside>
       <div id="online-status" class="hidden" role="status" aria-live="polite"></div>
       <div id="hud-buttons" aria-label="Quick actions">
@@ -58,7 +62,6 @@
       <canvas id="minimap" width="150" height="120"></canvas>
       <div id="control-hint">Click or tap to walk · WASD/Arrows move · B opens BarMail · scroll or +/− zooms · M mutes</div>
       <div id="zoom-tools" aria-label="Zoom"><button id="zoom-out" type="button" aria-label="Zoom out" aria-keyshortcuts="-">−</button><button id="zoom-reset" type="button" aria-label="Reset zoom" aria-keyshortcuts="0">100%</button><button id="zoom-in" type="button" aria-label="Zoom in" aria-keyshortcuts="+">+</button><button id="btn-mute" type="button" aria-label="Mute or unmute sound" aria-keyshortcuts="M">♪</button></div>
-      <button id="quest-status" type="button">First firm day · Open Journal</button>
       <div id="avenue-doors" role="group" aria-label="Building entrances"></div>
       <div id="station-tools" role="group" aria-label="Walk to a station"></div>
       <div id="room-tools"><button id="room-action" class="hidden" type="button">Talk</button><button id="room-service" class="hidden" type="button">Bartender</button><button id="room-board" class="hidden" type="button">High scores</button><button id="room-arcade" class="hidden" type="button">Arcade</button><button id="room-roster" class="hidden" type="button" aria-keyshortcuts="O">Who’s in</button></div>
@@ -123,7 +126,7 @@
           <button id="email-close" aria-label="Close BarMail">✕</button>
         </div>
         <div id="email-toolbar">
-          <button id="email-inbox-open" type="button">📥 All mail</button><button id="email-writing" type="button">✎ Writing assignments</button>
+          <button id="email-inbox-open" type="button">📥 All mail</button><button id="email-practice" type="button">Practice</button><button id="email-writing" type="button">✎ Writing assignments</button>
           <label id="email-pack-label" for="email-pack">Practice pack
             <select id="email-pack"></select>
           </label>
@@ -199,7 +202,7 @@
         </details>
         <button id="btn-reset" class="hidden small danger-link">Reset saved game</button>
         <p class="disclaimer">Fictional training game. Check current local authority before relying on any rule. No legal advice or attorney-client relationship.</p>
-        <p class="hr-note">Version <span id="game-version">0.23.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.24.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 
@@ -207,12 +210,20 @@
     <div id="creator" class="hidden">
       <div class="title-card wide">
         <button id="btn-creator-back" class="text-button" aria-label="Return to title screen">← Back</button>
-        <div class="brand-eyebrow">HARDSELL &amp; FIRESTONE · NEW ASSOCIATE</div>
-        <h2>Create Your Attorney</h2>
-        <p class="creator-intro">Make this attorney yours. Preview every choice standing, walking or seated.</p>
-        <div class="career-strip"><strong>Firm apprenticeship · Available</strong><span id="creator-online-note" class="hidden">Online floor · Invite only</span><span>Widget, Inc. · In-house counsel coming soon</span><span>Government · Planned</span></div>
+        <h2>Lawscape - New Lawyer</h2>
+        <div id="creator-online-note" class="brand-eyebrow hidden">Online firm · Invite only</div>
+        <fieldset class="career-strip">
+          <legend>Choose your career</legend>
+          <label><input type="radio" name="career" value="firm" checked><span>Law Firm</span></label>
+          <label><input type="radio" name="career" value="in-house" disabled><span>In-House <small>(coming soon)</small></span></label>
+          <label><input type="radio" name="career" value="government" disabled><span>Government <small>(coming soon)</small></span></label>
+          <label><input type="radio" name="career" value="criminal" disabled><span>Criminal Law <small>(coming soon)</small></span></label>
+        </fieldset>
         <div class="creator-identity">
-          <label for="c-name">Name<input id="c-name" type="text" maxlength="24" placeholder="Alex Barrister"></label>
+          <div><label for="c-name">Name<input id="c-name" type="text" maxlength="24" placeholder="Alex Barrister"></label>
+            <button id="roll-name" type="button" class="small">Let Jev pick your name</button>
+            <small id="name-source" role="status"></small>
+          </div>
           <div><span class="field-label">Gender</span><div id="c-gender" class="pill-row" role="group" aria-label="Gender"></div></div>
           <div><span class="field-label">Not sure?</span><button id="btn-creator-random" type="button" class="small">Surprise me</button></div>
         </div>

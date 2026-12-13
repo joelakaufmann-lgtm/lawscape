@@ -1,3 +1,4 @@
+import { CAMPUS } from '../data/campus.js';
 import { windowLight } from './weather.js';
 import { dusk, viewMinute, DAWN } from '../day.js';
 import { texture, drawPaintings } from './habitat.js';
@@ -143,4 +144,20 @@ function widgetInlay(ctx) {
   ctx.font='bold 108px Georgia';ctx.fillText('W',0,20);
   ctx.font='bold 19px Georgia';ctx.fillText('WIDGET, INC.',0,64);
   ctx.restore();
+}
+
+// Warm only destinations that the player is about to use. The arrival
+// sequence and hover time overlap the network and decode work.
+const warmed=new Set();
+export function warmRoom(id){
+  if(!CAMPUS[id]||warmed.has(id)||globalThis.navigator?.connection?.saveData)return;
+  warmed.add(id);
+  const files=id==='street'?['ground','civic','market','orbital','east','garden','orchard','port','widget']
+    : INTERIORS[id]?[INTERIORS[id].file]
+    : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
+  if(id==='apartment')files.push('sunrise','tudorbed');
+  if(id==='hallway')files.push('room-lobby');
+  if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
+  if(id==='defenders_lobby')files.push('chesterfield');
+  for(const name of new Set(files))if(name)texture(name);
 }

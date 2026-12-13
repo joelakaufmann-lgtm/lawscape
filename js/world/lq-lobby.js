@@ -1,4 +1,4 @@
-import { LQ_PROGRAMS, FOUNDERS } from '../data/legalquants.js';
+import { LQ_PROGRAMS, FOUNDERS, HOLOGRAMS } from '../data/legalquants.js';
 import { goldPlaque } from './signs.js';
 import { texture } from '../engine/habitat.js';
 
@@ -9,8 +9,8 @@ function founder(portrait, x, y, standAt) {
 }
 
 function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
-  const plate=action==='lq_residency'?'Residency':label;
-  return {type:'lq_desk',x,y,plate,interact:{label,action,standAt:{x:x+1,y:y+1}}};
+  const kiosk=action==='lq_assess'||action==='lq_join';
+  return {type:'lq_desk',x,y,kiosk,plate:label,interact:{label,action,standAt:{x:x+1,y:y+1}}};
 }
 export const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
 
@@ -22,9 +22,9 @@ export const LQ_LOBBY = {
   props:[
     founder('jamie-tso',3,9,{x:6,y:10}),
     founder('raymond-sun',9,3,{x:10,y:6}),
+    // Face the aisle, one kiosk below each plinth, clear of the inscriptions.
     terminal(7,14,'lq_assess'),
-    terminal(14,7,'lq_residency'),
-    terminal(14,11,'lq_foundations'),
+    terminal(13,8,'lq_join','Join Us'),
   ],
   portals:[
     {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
@@ -44,13 +44,16 @@ export const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
   terminal(3,6,'lq_review','Tabular review'),
   terminal(6,3,'lq_playbook','Playbooks'),
   terminal(10,6,'lq_routing','Model routing'),
+  terminal(10,2,'lq_plugins','Astra for Law'),
   {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
   {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
   {type:'plant',x:12,y:1},
 ]);
 
 export const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
-  {type:'boardtable',x:4,y:5,ring:true},
+  terminal(1,8,'meeting','LQ-AI archive'),
+  {type:'boardtable',x:4,y:5},
+  ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
   ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
     interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
   {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
@@ -126,5 +129,27 @@ export function drawLQStairs(ctx) {
     ctx.lineWidth=2;ctx.strokeStyle='#ffe4a0';ctx.stroke();
     ctx.fillStyle='#ffe0a0';ctx.beginPath();ctx.arc(96,15,4,0,7);ctx.fill();ctx.restore();
   }
+  ctx.restore();
+}
+
+// Both displays face the entrance so the text stays horizontal under the plaques.
+export function drawLobbyKiosk(ctx,x,y,label){
+  ctx.save();ctx.translate(x,y);
+  const metal=ctx.createLinearGradient(-49,0,49,0);
+  for(const [p,c] of [[0,'#0c2421'],[.16,'#40655b'],[.53,'#142e2a'],[.85,'#2e4b46'],[1,'#081512']])metal.addColorStop(p,c);
+  function panel(w,y,h,r,color,stroke){
+    ctx.beginPath();ctx.roundRect(-w/2,y,w,h,r);ctx.fillStyle=color;ctx.fill();
+    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();}
+  }
+  ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,3,63,11,0,0,Math.PI*2);ctx.fill();
+  panel(104,-9,14,5,'#031410','#9d7940');
+  panel(94,-16,16,4,metal,'#a68a4e');
+  panel(80,-47,36,3,metal);
+  panel(68,-21,2,1,'#8ee8c8');
+  panel(122,-80,52,6,metal,'#d7b775');
+  panel(114,-76,44,3,'#061f1b','#629685');
+  ctx.textAlign='center';
+  ctx.fillStyle='#83ddc1';ctx.font='bold 9px Arial';ctx.fillText('L Q   /   A C A D E M Y',0,-61,92);
+  ctx.fillStyle='#fff4cc';ctx.font='bold 15px Arial';ctx.fillText(label,0,-41,104);
   ctx.restore();
 }

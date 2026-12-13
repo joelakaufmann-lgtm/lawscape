@@ -64,7 +64,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* The associate's desk: original parchment, ink and brass RPG panels. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-#quest-status { position: absolute; top: 99px; left: 12px; max-width: calc(100vw - 24px); background: #172b29; color: #f5ecd7; border: 1px solid #c4a66c; padding: 8px 12px; font: 12px/1.4 Verdana, sans-serif; }
 #apprenticeship { position: fixed; inset: 0; z-index: 40; background: rgba(8, 16, 22, .8); padding: 28px; display: grid; place-items: center; overflow: clip; }
 .desk-window { width: min(1320px, 100%); height: min(920px, 100%); display: flex; flex-direction: column; background: #f3eedf; border: 1px solid #b9a06c; border-radius: 12px; overflow: hidden; box-shadow: 0 24px 90px #0008; }
 .desk-topbar { flex: 0 0 auto; background: #152a2d; color: #f3eedf; display: flex; align-items: center; justify-content: space-between; padding: 17px 25px; border-bottom: 3px solid #a98c51; gap: 16px; }
@@ -166,9 +165,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .file-notes p, .file-notes .desk-label { font-size: 11px; }
 .file-notes button { width: 100%; margin-top: 13px; }
 .wardrobe-controls { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
-.career-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; font: 11px/1.6 Verdana, sans-serif; }
-.career-strip > * { padding: 5px 9px; border: 1px solid #c5b991; border-radius: 3px; }
-.career-strip strong { background: #dce4ce; color: #345342; }
+/* Career choices share the creator's appearance palette. */
+.career-strip { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:16px 0 10px;padding:0;border:0;min-width:0 }
+.career-strip legend { color:#4b5545;font:600 12px/1.5 system-ui,sans-serif;padding:0;margin:0 0 6px }
+.career-strip label { padding:11px 13px;display:flex;gap:10px;align-items:center;min-height:62px;background:#efe7d9;color:#635d54;border:1px solid #cec3af;border-radius:7px;font:600 15px/1.3 system-ui,sans-serif }
+.career-strip label:has(:checked) { background:#deece4;color:#214e40;border-color:#326f59;box-shadow:inset 0 0 0 1px #326f59;cursor:pointer }
+.career-strip input { margin:0;accent-color:#326f59 }
+.career-strip small { display:block;font:12px/1.4 system-ui,sans-serif }
+@media(max-width:760px) { .career-strip { grid-template-columns:repeat(2,minmax(0,1fr)) } .career-strip label { padding:8px;gap:6px;font-size:13px } }
 .creator-stakes { font: 11px/1.7 Verdana, sans-serif; color: #635e50; margin: 14px 0; }
 @media (max-width: 1120px) {
   .file-workspace { grid-template-columns: 1fr 240px; }
@@ -201,7 +205,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .desk-metrics b { font-size: 21px; }
   .desk-metrics span { padding-left: 12px; font-size: 10px; }
   .desk-sources, .sent-reply, .partner-reply { padding: 16px; }
-  #quest-status { position: fixed; top: auto; bottom: 16px; font-size: 11px; }
 }
 @media (max-width: 420px) {
   .desk-hero { align-items: flex-start; }

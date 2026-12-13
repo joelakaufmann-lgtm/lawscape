@@ -12,31 +12,36 @@
     // ethics minigame, document review, shops, rest, rule research, travel, and
     // disbarment.
 
-    const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, inMansion } = require("js/state.js");
+    const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack, inMansion } = require("js/state.js");
     const { renderWishes } = require("js/ui/collectibles.js");
     const { domeActivities } = require("js/ui/dome.js");
     const { personalDay } = require("js/ui/day.js");
     const { now } = require("js/clock.js");
     const { prefs, setPref, ZOOM_MIN, ZOOM_MAX } = require("js/prefs.js");
-    const { unlockAudio, setMusicZone, setMusicPaused, applyAudioPrefs, sfx } = require("js/audio/music.js");
+    const { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, sfx } = require("js/audio/music.js");
+    const { showMusicDevice, headphoneSettings } = require("js/ui/soundtrack.js");
     const { speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } = require("js/audio/voice.js");
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
     const { tipPool, docReviewActive } = require("js/economy.js");
-    const { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes, fetchBoard } = require("js/online/client.js");
+    const { nameOptions } = require("js/data/lawyer-names.js");
+    const { apiFetch, serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes, fetchBoard } = require("js/online/client.js");
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
-    const { upperFloor, LQ_PROGRAMS } = require("js/data/legalquants.js");
+    const { upperFloor, COMMITTEE_DATE } = require("js/data/legalquants.js");
     const { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
     const { coldCall,discuss,CLASS_TURN_MS } = require("js/classroom.js");
     const { mountChat, showChat, chatLine, chatNotice, chatFocused, focusChat } = require("js/ui/chat.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster, dockRoster } = require("js/ui/online.js");
     const { CAMPUS, DISTRICTS, travelImage, directions } = require("js/data/campus.js");
     const { texture } = require("js/engine/habitat.js");
-    const { wakeAtSunrise } = require("js/engine/interiors.js");
+    const { facadeAt } = require("js/world/facades.js");
+    const { warmRoom, wakeAtSunrise } = require("js/engine/interiors.js");
     const { insideHoursWall } = require("js/world/hours-wall.js");
     const { hallTarget } = require("js/world/reading-hall.js");
     const { openDarts } = require("js/ui/darts.js");
     const { openCampus } = require("js/ui/campus.js");
     const { showBench } = require("js/ui/bench.js");
+    const { oralArgument } = require("js/ui/oral-argument.js");
+    const { openArgumentDesk } = require("js/ui/argument.js");
     const { openWidgetPreview } = require("js/ui/widget.js");
     const { showPaintings } = require("js/ui/paintings.js");
     const { PAINTINGS, PAINTING_PRICE } = require("js/data/paintings.js");
@@ -50,7 +55,8 @@
     const { findPath, adjacentTile } = require("js/engine/pathfind.js");
     const { Actor } = require("js/entities/actor.js");
     const { createTraffic, createArrival } = require("js/entities/vehicles.js");
-    const { CAFE_MENU, DINING_TABLES, diningStage, diningAction, waiterAt } = require("js/steakhouse.js");
+    const { cafeWait } = require("js/dome-life.js");
+    const { CAFE_MENU, DINING_SEATS, diningStage, diningAction, waiterAt } = require("js/steakhouse.js");
     const { updateHUD, setZoneName, toast, hoverLabel, drawMinimap } = require("js/ui/hud.js");
     const { showDialogue, hideDialogue, dialogueOpen } = require("js/ui/dialogue.js");
     const { createApprenticeshipUI, escapeHtml } = require("js/ui/apprenticeship.js");
@@ -76,6 +82,7 @@
     const { COURT_SEATING } = require("js/data/court.js");
     const { COURT_HOURS, COURT_LABELS } = require("js/data/mars-court.js");
     const { createCourt } = require("js/world/court.js");
+    const { deliverInbox, stopDelivery, resetDelivery } = require("js/ui/inbox.js");
     const { viewMinute } = require("js/day.js");
     const { OBJECTIONS, DEPOSITION_RULES } = require("js/data/deposition.js");
     const { showLQGlobe } = require("js/ui/lq-globe.js");
@@ -83,7 +90,7 @@
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
     const { hasBoard } = require("js/data/collectibles.js");
     const { FISH, ROD_COST, CLERK_COST, REDACRE_PRICE } = require("js/dome-life.js");
-    const { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE } = require("js/data/upgrades.js");
+    const { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, HEADPHONES } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { caseRules } = require("js/data/collections.js");
     const { STUDY_CASES } = require("js/data/study-cases.js");
@@ -113,6 +120,8 @@
     let hover = null;         // { tiles, label, run } — current mouse target
     let clickFx = null;       // { x, y, at } — OSRS yellow X on click
     let inGame = false;
+    let closeArgument = null;
+    let attending = false;
     const docReview = { active: false, settling: false };
     const PLAYER_BASE_SPEED = 4;
     let watchReturnPos = null;
@@ -138,7 +147,7 @@
 
     const desk = createApprenticeshipUI({
       beforeOpen: () => { activities.cleanup();closeEmail(); $('panel').classList.add('hidden'); hideDialogue(); stopDocumentReview(false); player?.stop(); },
-      onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (zone?.id==='street') { $('station-tools').dataset.zone=''; refreshStations(); } if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
+      onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
       onPractice: (pack) => {
         if (!inGame) return;
         act({ type: 'set_practice_pack', id: pack }).then(() => {
@@ -198,6 +207,11 @@
       const table=state.deposition||spectator?.table;
       if(zone.id==='conference_room')zone.props.find(p=>p.type==='exhibits').session=()=>state.deposition||spectator?.table;
       traffic = createTraffic(zone, now());
+      if(zone.id!=='street'){
+        const here=zone;
+        const next=()=>{if(zone===here)for(const door of here.portals)warmRoom(door.to);};
+        if(window.requestIdleCallback)window.requestIdleCallback(next,{timeout:1500});else setTimeout(next,300);
+      }
       for (const board of zone.props.filter((prop) => prop.interact?.action === 'high_scores')) board.entries = board.board === 'depo' ? depoBoardEntries() : boardEntries();
       const empty=zone.id==='conference_room'&&(!table||table.done);
       npcs = (empty?[]:zone.npcs || []).map((def) => {
@@ -329,8 +343,9 @@
       return enterZone(id,pos,0,after);
     }
     let entering=false;
-    async function enterZone(id, pos = null, inst = 0, after, mansion=false) {
+    async function enterZone(id, pos = null, inst = 0, after, mansion=false, hearing=false) {
       if(entering)return;
+      if(CAMPUS[id])warmRoom(id);
       if ($('dialogue').dataset.justice) hideDialogue();
       if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
       if (docReview.active) stopDocumentReview(false);
@@ -362,7 +377,7 @@
       refreshHallway();
       setZoneName(zoneTitle());
       refreshZoomTools();
-      setMusicZone(zone.id);
+      syncRoomAudio(true);
       sfx('door');
       updateQuickActions();
       hover = null;
@@ -371,7 +386,7 @@
       if (visiting) welcomeGuest();
       if (zone.mansion && !visiting) toast('Redacre · Walk into the pool to swim. Visitors can ring your Tudor bell.');
       depo.cancel();
-      online?.client.sendZone(id, p.x, p.y, zoneInst);
+      online?.client.sendZone(id, p.x, p.y, zoneInst, hearing);
       if (online && ['associates', 'sidebar', 'conference_room'].includes(id)) refreshFirmBoard();
       save();
       after?.();
@@ -473,6 +488,10 @@
       const g = renderer.screenToWorld(mx, my);
       const tx = Math.round(g.gx), ty = Math.round(g.gy);
 
+      if(zone.id==='street'){
+        const door=facadeAt(renderer,doorPins,mx,my)||zone.portals.find(p=>p.x===tx&&p.y===ty);
+        if(door)return {door,tiles:[door],walkOnto:true,approach:door,run:()=>useDoor(door)};
+      }
       if (zone.id === 'law_library' && texture('readinghall')) {
         const action = hallTarget(g.gx,g.gy);
         const door = zone.portals[0];
@@ -556,9 +575,13 @@
     canvas.addEventListener('mousemove', (e) => {
       if (!inGame || overlayOpen()) { hover = null; hoverLabel(null); return; }
       hover = targetAt(e.offsetX, e.offsetY);
+      if(hover?.door)hover.pointer={x:e.offsetX,y:e.offsetY};
+      const next=hover?.door || hover?.tiles?.find(p=>p.to);
+      if(next)warmRoom(next.to);
       hoverLabel(hover && hover.label, e.offsetX, e.offsetY);
     });
 
+    canvas.addEventListener('mouseleave',()=>{ hover=null;hoverLabel(null); });
     canvas.addEventListener('click', (e) => {
       if (!inGame || overlayOpen()) return;
       if (performance.now() - pinch.endedAt < 350) return;
@@ -571,7 +594,7 @@
       if (!target) return;
       if (depo.timed()) return toast('Take a break before leaving the table.');
       if (target.display) return runAction('exhibit_tv',target.display);
-      if (target.tableId && myDinner()?.table === target.tableId) { showDinnerMenu(myDinner()); return; }
+      if (target.tableId && myDinner() && (myDinner().table-1)%4 === (target.tableId-1)%4) { showDinnerMenu(myDinner()); return; }
       if (['watching', 'sitting'].includes(player.activity)) stopWatchingTV();
       if (dialogueOpen()) hideDialogue();
 
@@ -579,6 +602,8 @@
     });
 
     function approachTarget(target) {
+      // On touch screens the walk itself is the first chance to preload the room.
+      if(target.approach?.to)warmRoom(target.approach.to);
       let dest;
       if (target.walkOnto) {
         dest = target.approach;
@@ -618,15 +643,49 @@
       const domeOverview = renderer.zoom === ZOOM_MIN;
       $('zoom-reset').textContent = domeOverview ? (zone?.outdoor ? 'Dome' : 'Room') : `${Math.round(renderer.zoom * 100)}%`;
       $('zoom-out').title = zone?.id === 'street' ? 'Zoom out to see the Martian biodome' : 'Zoom out';
-      if ($('dome-toggle')) $('dome-toggle').textContent = domeOverview ? 'Street view' : 'See full dome';
       $('zoom-out').disabled = renderer.zoom <= ZOOM_MIN;
       $('zoom-in').disabled = renderer.zoom >= ZOOM_MAX;
       $('btn-mute').classList.toggle('muted', prefs.muted);
       $('btn-mute').title = prefs.muted ? 'Sound is off (M)' : 'Sound is on (M)';
     }
+
+    function syncRoomAudio(onEntry = false) {
+      const scene = setMusicZone(zone.id, {
+        phase: zone.id === 'courtroom' ? court?.phase : undefined,
+        upgrades: state.upgrades, listening: state.listening,
+        homeTrack: visitingHome() ? homeSpeakerTrack() : undefined,
+      });
+      if (scene.quiet) hush();
+      if (onEntry && scene.headphonesPaused) {
+        toast('Music paused in court.\nPlease take off your headphones.', 8000);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.id = 'take-off-headphones';
+        button.textContent = 'Take off';
+        button.setAttribute('aria-label', 'Take off headphones');
+        button.onclick = () => {
+          button.disabled = true;
+          changeMusic('headphones', 'off').catch(() => {}); // act displays any error
+        };
+        $('toast').append(button);
+      } else if (!scene.headphonesPaused && $('take-off-headphones')) {
+        $('toast').classList.add('hidden');
+      }
+    }
+
+    async function changeMusic(device, track) {
+      try { await act({type: 'select_music', device, track}); }
+      finally { if (inGame) syncRoomAudio(); }
+    }
+
+    function openMusic(device) {
+      if (device === 'apartment_speakers' && visitingHome()) return;
+      showMusicDevice(device, openPanel, openSettings, changeMusic);
+    }
+
     function toggleMute() {
       setPref('muted', !prefs.muted);
-      if (prefs.muted && bubbles.has('bench')) hush();
+      if (prefs.muted) hush();
       unlockAudio();
       applyAudioPrefs();
       refreshZoomTools();
@@ -672,17 +731,20 @@
     function openSettings() {
       const body = openPanel('Settings');
       const row = (id, label, value) => `<label class="settings-row" for="${id}"><span>${label}</span><input id="${id}" type="range" min="0" max="100" value="${Math.round(value * 100)}"><output>${Math.round(value * 100)}%</output></label>`;
-      body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-sfx', 'Sound effects', prefs.sfx)}
+      body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-ambience', 'Ambience', prefs.ambience)}${row('set-sfx', 'Sound effects', prefs.sfx)}
         <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
         <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
-        <div class="row-item"><div class="grow"><h4>Courtroom and deposition voices</h4><p>${voicesAvailable() ? 'Your device reads the robot justices’ greetings and the lines of the witness, opposing counsel and court reporter. Speech bubbles stay visible when voices are off. The score pauses while a deposition is on the record.' : 'This browser offers no speech voices; the lines still appear as bubbles.'}</p><p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test voices</button></div></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
-        <p class="settings-note">The score is original and synthesized in your browser. These settings stay in this browser and are separate from your attorney, so a reset or a disbarment never changes them.</p>`;
+        <div id="headphone-settings" class="row-item"></div>
+        <div class="row-item"><div class="grow"><h4>Deposition voices</h4><p>${voicesAvailable() ? 'Hear the witness, opposing counsel and court reporter. Bubbles stay visible when voices are off. Court recess is text only.' : 'This browser has no speech voices. The lines still appear as bubbles.'}</p><p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test voices</button></div></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
+        <p class="settings-note">Ambience controls room sounds like the Data Center fans. Volume and zoom stay in this browser. Your attorney keeps equipment and music choices.</p>`;
+      headphoneSettings($('headphone-settings'), () => openMusic('headphones'));
       const bind = (id, apply) => $(id).addEventListener('input', (event) => {
         const value = Number(event.target.value) / 100;
         apply(value);
         event.target.nextElementSibling.textContent = `${Math.round(value * 100)}%`;
       });
       bind('set-music', (value) => { setPref('music', value); applyAudioPrefs(); });
+      bind('set-ambience', (value) => { setPref('ambience', value); applyAudioPrefs(); });
       bind('set-sfx', (value) => { setPref('sfx', value); applyAudioPrefs(); sfx('click'); });
       bind('set-zoom', (value) => setZoom(value));
       $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
@@ -690,6 +752,10 @@
       // The test speaks a witness line and a reporter line from the click itself,
       // then reports which voices were used and whether the browser refused.
       $('set-voices-test').addEventListener('click', () => {
+        if (audioScene().quiet || prefs.muted) {
+          $('set-voices-status').textContent = prefs.muted ? 'Unmute to test voices.' : 'Please test voices outside court.';
+          return;
+        }
         clearSpeechError(); primeSpeech();
         const ok = speak('I do. I manage operations: the schedule, the bindery floor and deliveries.', { key: 'test:witness', gender: 'female' }, { enabled: true })
           && speak('Marked as Exhibit 2 for identification.', { key: 'test:reporter', robot: true }, { enabled: true });
@@ -716,32 +782,20 @@
     }
 
     const dayCycle=personalDay({
-      paused:()=>!inGame || !!arrival || document.hidden || (online && (online.status!=='online'||online.awaitingSnapshot)) || overlayOpen() || dialogueOpen(),
+      paused:()=>!inGame || !!arrival || document.hidden || (online && (online.status!=='online'||online.awaitingSnapshot)) || (!attending && (overlayOpen() || dialogueOpen())),
       online:()=>!!online, notify:toast,
       stop:()=>{player.stop();stopWatchingTV();hideDialogue();},
-      home:(sleep)=>{
-        if(sleep&&online){
-          $('lq-globe').close();
-          document.querySelector('.exhibit-reader[open]')?.close();
-          activities.cleanup();desk.close();closeEmail();$('panel').classList.add('hidden');hideDialogue();
-        }
-        if(sleep)return enterZone('apartment');
-        travelTo('apartment');
-      },
-      wake:({loss,goldLoss})=>{
+      home:async()=>{
+        await enterZone('apartment',{x:2,y:4});
         wakeAtSunrise();
-        showDialogue({name:'Martian sunrise · The Tudor',
-          text:'You passed out at 2 AM and woke up in your apartment. You lost '+loss+' Ethics. '+
-            (goldLoss?goldLoss+' gold is missing from your wallet.':'Your gold is safe.'),
-          choices:[{label:'Get up'}]});
       },
-      end:()=>gameOver(DEFAULT_GAMEOVER_TEXT+' You passed out at 2 AM.'),
+      end:()=>gameOver(DEFAULT_GAMEOVER_TEXT),
     });
     for(const event of ['keydown','pointerdown','click'])window.addEventListener(event,e=>{
       if(dayCycle.busy()){e.preventDefault();e.stopImmediatePropagation();}
     },true);
     function overlayOpen() {
-      return dayCycle.busy() || $('lq-globe').open || !!document.querySelector('.exhibit-reader[open]') || desk.isOpen() || !$('email').classList.contains('hidden')
+      return !!closeArgument || dayCycle.busy() || $('lq-globe').open || !!document.querySelector('.exhibit-reader[open]') || desk.isOpen() || !$('email').classList.contains('hidden')
           || !$('panel').classList.contains('hidden')
           || !$('gameover').classList.contains('hidden');
     }
@@ -789,107 +843,91 @@
     // Both the station controls and clicks on the fixtures use the normal walker.
     // This also makes off-screen stations reachable with a keyboard or a phone.
     const stationNames = {
-      street:{fish:'Tudor Pond',redacre:'Redacre'},
+      great_hall: {court_information:'Information Desk'},
       tailor: {tailoring:'Try on a suit',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
-      office:{research:'Desk research'},associates:{research:'Desk research'},
-      apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep'},
-      law_school:{class:'Professor Claus'},jail:{interview:'Visiting table'},
+      office:{research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
+      apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
+      law_school:{class:'Professor Claus'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
       defender:{tribute:'John Adams',case_file:'Client file'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Law clerk'},
       courtroom:{judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{chambers:'Judge’s Chambers',press:'Talk to the press'},
-      newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'State Bar of Mars'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
+      newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
       depot: {shop_apartment:'Shop catalog',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
       conference_room: {exhibit_tv:'Exhibits'},
-      sidebar: {darts:'Play darts'},
-      law_library: {treatise:'Treatises',reports:'My Library',rules:'Search Rules',compare:'Case study',us_atlas:'U.S. sources',world_atlas:'World'},
-      lq_lobby:Object.fromEntries(Object.entries(LQ_PROGRAMS).map(([action,[name]])=>[action,name])),
-      lq_lab:{lq_review:'Tabular review',lq_playbook:'Playbooks',lq_routing:'Model routing'},
-      lq_conference:{sit:'Take a seat'},
+      sidebar: {darts:'Play darts',jukebox:'Jukebox'},
+      law_library: {treatise:'Treatises',reports:'My Library',notes:'My Notes',rules:'Search Rules',compare:'Case study',us_atlas:'U.S. sources',world_atlas:'World'},
+      lq_lobby:{lq_assess:'Take LQ Assess',lq_join:'Join Us'},
+      lq_lab:{lq_review:'Tabular review',lq_playbook:'Playbooks',lq_routing:'Model routing',lq_plugins:'Astra for Law'},
+      lq_conference:{sit:'Take a seat',meeting:'Committee archive'},
       linda_office:{sit:'Take a seat'},
       barbershop:{sit:'Sit on the bench'},
       lq_hq: {ask_lq:'Ask LQ-AI',lq_terminal:'Find LQ · Discovery Terminal'},
     };
     // The pins use door coordinates rather than a second set of screen positions.
-    let doorPins = [];
+    let doorPins = [], shownPin;
     function positionDoors() {
-      if (!doorPins.length) return;
-      const height = canvas.clientHeight, width = canvas.clientWidth;
-      const clear = renderer.viewScale < .46 || renderer.zoom===ZOOM_MIN;
-      const placed = [];
-      // A saved street game can mount the pins before the HUD becomes visible.
-      for (const item of doorPins) {
-        if (!item.w && !item.pin.hidden) {
-          item.w = item.pin.offsetWidth;
-          item.h = item.pin.offsetHeight;
+      if(!doorPins.length || (!hover?.door && !shownPin))return;
+      let active=hover?.door;
+      // Walking and zooming move the façade under a stationary pointer.
+      if(active && hover.pointer){
+        const {x,y}=hover.pointer;
+        const {gx,gy}=renderer.screenToWorld(x,y);
+        if(facadeAt(renderer,doorPins,x,y)!==active && (Math.round(gx)!==active.x || Math.round(gy)!==active.y)){
+          hover=null;
+          active=null;
         }
       }
-      // Work back from the east end, raising crowded pins up their own leader
-      // lines. The buildings, glow tiles and button targets share one projection.
-      for (let i=doorPins.length-1; i>=0; i--) {
-        const {door,pin,w,h} = doorPins[i];
-        const pos=renderer.worldToScreen(door.x,door.y);
-        const x=Math.round(pos.x);
-        const low=Math.round(pos.y-Math.max(60,renderer.viewScale*108));
-        let y=low;
-        for (const next of placed) {
-          if (x+w/2+6 > next.left && y > next.top-6 && y-h < next.bottom+6) {
-            y=next.top-6;
-          }
-        }
-        const minTop = width<740 ? 145 : x-w/2<310 ? 140 : 105;
-        pin.hidden = clear || x<w/2+5 || x>width-w/2-5 || y-h<minTop || y>height-66;
-        if (pin.hidden) continue;
-        placed.push({left:x-w/2, top:y-h, bottom:y});
-        if (pin.screenX!==x || pin.screenY!==y || pin.shift!==low-y) {
-          pin.screenX=x; pin.screenY=y; pin.shift=low-y;
-          pin.style.setProperty('--stem', (20+pin.shift)+'px');
-          pin.style.transform = 'translate('+x+'px,'+y+'px) translate(-50%,-100%)';
-        }
-      }
+      const item=active&&!overlayOpen() ? doorPins.find(d=>d.door===active) : null;
+      if(shownPin && shownPin!==item)shownPin.pin.hidden=true;
+      shownPin=item;
+      if(!item)return;
+      const {door,pin}=item;
+      const at=renderer.worldToScreen(door.x,door.y);
+      const x=Math.round(Math.min(canvas.clientWidth-105,Math.max(105,at.x)));
+      const y=Math.round(Math.max(128,at.y-Math.max(50,renderer.viewScale*108)));
+      pin.hidden=false;
+      if(pin.screenX===x&&pin.screenY===y)return;
+      pin.screenX=x;pin.screenY=y;
+      pin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
     }
-    function refreshStations() {
+    function refreshStations(force=false) {
       const bar = $('station-tools');
-      if(bar.dataset.zone===state.zone && bar.dataset.mansion===String(!!zone.mansion) && bar.dataset.visiting===String(visitingHome()))return;
+      if(!force && bar.dataset.zone===state.zone && bar.dataset.mansion===String(!!zone.mansion) && bar.dataset.visiting===String(visitingHome()))return;
       bar.dataset.visiting=String(visitingHome());
       bar.dataset.mansion=String(!!zone.mansion);
       if(visitingHome()){bar.replaceChildren();$('avenue-doors').replaceChildren();doorPins=[];return;}
       bar.dataset.zone = state.zone;
+      bar.setAttribute('aria-label',zone.id==='street'?'Quick travel':'Walk to a station');
       bar.replaceChildren();
       $('avenue-doors').replaceChildren();
       doorPins = [];
+      if(zone.id==='lq_conference'){
+        const stamp=document.createElement('span');
+        stamp.className='archive-stamp';
+        stamp.textContent='LQ-AI archive · '+COMMITTEE_DATE+' · '+(prefs.committee?'Playing':'Off');
+        bar.append(stamp);
+      }
       if (zone.id === 'street') {
-        const toggle = document.createElement('button');
-        toggle.type = 'button';
-        toggle.id = 'dome-toggle';
-        toggle.textContent = renderer.zoom===ZOOM_MIN ? 'Street view' : 'See full dome';
-        toggle.onclick = () => setZoom(renderer.zoom===ZOOM_MIN ? 1 : ZOOM_MIN);
-        bar.append(toggle);
-        for(const [name,spot] of [['garden',{x:66,y:14}],['beach',{x:125,y:10}]]){
-          const walk = document.createElement('button');
-          walk.type='button';
-          walk.id=name+'-walk';
-          walk.textContent='Walk to '+name;
-          walk.onclick=()=>{
-            if (overlayOpen()) return;
-            if (renderer.zoom===ZOOM_MIN) setZoom(1);
+        for(const [id,label] of [['home','Go Home'],['work','Go to Work']]){
+          const quick=document.createElement('button');
+          quick.type='button';
+          quick.dataset.station=id;
+          quick.textContent=label;
+          quick.onclick=()=>{
+            if(overlayOpen())return;
             hideDialogue();
-            if (player.activity==='sitting') stopWatchingTV();
-            approachTarget({walkOnto:true,approach:spot});
+            if(renderer.zoom===ZOOM_MIN)setZoom(1);
+            if(id==='home')return travelTo('apartment');
+            // The street opens directly into the firm. On the first online
+            // commute use its connecting door to unlock the shared floor.
+            if(!online)return enterZone('office');
+            if(state.visited.includes('associates'))return travelTo('associates');
+            return enterZone('office',null,0,()=>enterZone('associates'));
           };
-          bar.append(walk);
-        }
-        if(hasBoard(state)){
-          const ride=document.createElement('button');
-          ride.textContent=state.riding?'Dismount':'Ride hoverboard';
-          ride.onclick=async()=>{
-            if(overlayOpen()||player.walking)return toast('Come to a stop first.');
-            await act({type:'ride_board',ride:!state.riding});
-            bar.dataset.zone='';refreshStations();
-          };
-          bar.append(ride);
+          bar.append(quick);
         }
         doorPins = zone.portals.map(door=>{
           const pin = document.createElement('button');
@@ -903,7 +941,10 @@
             approachTarget({walkOnto:true,approach:door,run:()=>useDoor(door)});
           };
           $('avenue-doors').append(pin);
-          return {door,pin};
+          pin.hidden=true;
+          const key=({office:'tower',lobby:'tudor',great_hall:'court_plaza',sidebar:'tavern',law_library:'library',barbershop:'barber',lq_lobby:'lqhq'})[door.to]||door.to;
+          const prop=zone.props.find(p=>p.type==='bldg_'+key);
+          return {door,pin,key,prop,width:PROPS[prop.type].w};
         });
       }
       for(const door of zone.portals.filter(d=>d.station)){
@@ -917,10 +958,11 @@
         };
         bar.append(b);
       }
-      const stations = zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',swim:'Swim',leave_mansion:'Leave Redacre'}
+      const stations = zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',speakers:'Speakers',swim:'Swim',leave_mansion:'Leave Redacre'}
         : stationNames[state.zone] || {};
       for (const [action,label] of Object.entries(stations)) {
         const prop = zone.props.find(p=>p.interact?.action===action && (!p.visible||p.visible()));
+        if (action === 'speakers' && !prop) continue;
         const b = document.createElement('button');
         b.type = 'button';
         b.dataset.station = action;
@@ -968,15 +1010,15 @@
     const activities=domeActivities({
       catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,
       mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,true);},
+      refreshStations:()=>refreshStations(true),
       act,openPanel,refresh:()=>{
         player.look=playerLook();sendLook();updateHUD();
         const pet=npcs.find(n=>n.def.id==='pet');
         if (pet) pet.actor.look=pet.def.look();
-        if (state.zone==='street') { $('station-tools').dataset.zone='';refreshStations(); }
       },notify:toast,sound:sfx,
       close:()=>$('panel-close').click(),
       go:(id,pos,lift=false)=>{$('panel-close').click();return lift?enterZone(id,pos):travelTo(id,pos);},online:()=>!!online,
-      seat:()=>{watchReturnPos={x:8,y:8};player.x=8;player.y=7;player.facing=1;player.activity='sitting';},
+      seat:x=>{watchReturnPos={x,y:8};player.x=x;player.y=7;player.facing=1;player.activity='sitting';},
       onAir:live=>{for(const p of ZONES.newsroom.props)if(['studio_cam','newsdesk'].includes(p.type))p.live=live;},
       stand:stopWatchingTV,end:gameOver,research:openRuleLibrary,publicRules:()=>openCampus('rules',openPanel,state.practicePack)
     });
@@ -1043,6 +1085,7 @@
         case 'doc_review': desk.open('files'); break;
         case 'rules': openRuleLibrary(); break;
         case 'shop_office': openShop('Office Upgrades', OFFICE_UPGRADES); break;
+        case 'speakers': case 'jukebox': if (prop?.device) openMusic(prop.device); break;
         case 'exhibit_tv':
           if (depo.timed()) return toast('Review exhibits between questions. The objection clock is running.');
           showScreen(prop);
@@ -1066,7 +1109,11 @@
         case 'steakhouse_booth': {
           const visit = myDinner();
           if (visit?.table === prop.tableId) showDinnerMenu(visit);
-          else requestDinner(prop.tableId, 'sit');
+          else {
+            let seat=prop.tableId;
+            if(prop.type==='grilltable'&&online?.room.dining.some(v=>v.table===seat))seat+=4;
+            requestDinner(seat, 'sit');
+          }
           break;
         }
         case 'reading_table':
@@ -1132,6 +1179,7 @@
         case 'apt_door': useApartmentDoor(prop); break;
         case 'zen_garden': openZenGarden(); break;
         case 'deposition': openDeposition(); break;
+        case 'court_information': visitCourtDesk(prop); break;
         case 'court_plaque': case 'read_plaque': openPlaque(prop); break;
         case 'ops_console': openOpsConsole(); break;
         case 'treadmill': {
@@ -1170,6 +1218,7 @@
     }
 
     function talkTo(def) {
+      if(def.talk==='prisoner_interview')return activities.actions.prisoner_interview();
       if (def.talk === 'mars_justice') return talkToJustice(court?.members[def.seat]);
       if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
       if(def.talk==='da_clerk')return talkToClerk(def);
@@ -1180,7 +1229,7 @@
       if (def.talk === 'grill_waiter') {
         const visit = myDinner();
         if (visit) showDinnerMenu(visit);
-        else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to Mothership Cafe. Take a seat in any open booth. I’ll bring the menu.' });
+        else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to Mothership Cafe. Take either open chair at a table. I’ll bring the menu.' });
         return;
       }
       if (def.talk === 'district_staff' || def.talk === 'staff_note') {
@@ -1353,6 +1402,39 @@
     function openTravelMenu() {
       const body = openPanel('Travel  /  Mars');
       $('panel-inner').classList.add('travel-panel');
+      if(zone.id==='street'){
+        const shortcuts=document.createElement('div');
+        shortcuts.className='travel-street';
+        body.append(shortcuts);
+        function shortcut(label,run){
+          const b=document.createElement('button');
+          b.type='button';b.textContent=label;
+          b.onclick=()=>{ $('panel-close').click();hideDialogue();run(); };
+          shortcuts.append(b);
+        }
+        shortcut(renderer.zoom===ZOOM_MIN?'Street view':'See full dome',()=>setZoom(renderer.zoom===ZOOM_MIN?1:ZOOM_MIN));
+        shortcut('Go to Beach',()=>{
+          if(renderer.zoom===ZOOM_MIN)setZoom(1);
+          travelTo('street',{x:125,y:10});
+        });
+        shortcut('Walk to garden',()=>{
+          if(renderer.zoom===ZOOM_MIN)setZoom(1);
+          if(player.activity==='sitting')stopWatchingTV();
+          approachTarget({walkOnto:true,approach:{x:66,y:14}});
+        });
+        for(const [action,label] of [['fish','Tudor Pond'],['redacre','Redacre']]){
+          const prop=zone.props.find(p=>p.interact?.action===action);
+          shortcut(label,()=>{
+            if(!prop)return runAction(action);
+            if(player.activity==='sitting')stopWatchingTV();
+            approachTarget({walkOnto:!!prop.interact.standAt,approach:prop.interact.standAt||prop,run:()=>runAction(action,prop)});
+          });
+        }
+        if(hasBoard(state))shortcut(state.riding?'Dismount':'Ride hoverboard',async()=>{
+          if(player.walking)return toast('Come to a stop first.');
+          await act({type:'ride_board',ride:!state.riding});
+        });
+      }
       for (const [district,heading] of Object.entries(DISTRICTS)) {
         const h = document.createElement('h3');
         h.textContent = heading;
@@ -1424,6 +1506,7 @@
     let lastMailFolder = 'practice';
 
     function openEmail(folder = lastMailFolder, taskId = null) {
+      stopDelivery();
       if (!mailAccess()) {
         toast(online ? 'Online, BarMail runs at the desks on the Associates’ Floor. Claim one and sit down.' : 'BarMail is on your office computer. The Work Phone unlocks access everywhere.');
         return;
@@ -1497,17 +1580,22 @@
           return `<button type="button" class="mail-row" data-writing="${task.id}" ${locked ? 'disabled' : ''}><span class="mail-sender">${e(task.partner)}</span><span class="mail-subject">${e(task.title)}<small>${e(task.skill)} · ${e(task.prompt.slice(0,105))}…</small></span><span class="mail-status">${status}</span></button>`;
         }).join('')}</div>` : '')
         + (showPractice ? `<h3 class="mail-group-title">Ethics practice · ${pool.levelLabel} · ${pool.unread.length} unanswered</h3><div class="mail-list">${pool.unread.map((s) => `<button type="button" class="mail-row" data-scenario="${e(s.id)}"><span class="mail-sender">${e(s.from)}<small>${e(s.role)}</small></span><span class="mail-subject">${e(s.subject)}<small>${e(s.body.slice(0,95))}…</small></span><span class="mail-status">${s.jurisdiction || (s.sourceType === 'mpre-style' ? 'MPRE-style' : s.sourceType === 'sqe-style' ? 'SQE-style' : 'LawScape original · AZ/NV mixed')}</span></button>`).join('')}</div>${!pool.unread.length ? `<p class="mail-notice">${exhaustedTierCopy(pool)}</p><button type="button" id="mail-new-round">Start another study round</button>` : ''}` : '');
+      $('email-inbox').querySelector('.mail-inbox-heading').insertAdjacentHTML('afterend',
+        '<div class="mail-controls"><input type="search" placeholder="Search sender, subject or preview" aria-label="Search this folder"><span role="status"></span><button id="receive-mail" type="button">Receive all</button></div>');
+      $('email-inbox').scrollTop = 0;
       if (showPractice) renderWishes($('email-inbox').querySelector('.mail-inbox-heading > div'),activePack.id);
       $('email-inbox').querySelectorAll('[data-chambers]').forEach((row) => row.onclick = () => openChambersMail(row.dataset.chambers));
       $('email-inbox').querySelectorAll('[data-writing]').forEach((row) => row.onclick = () => openEmail('writing',row.dataset.writing));
       $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
+      deliverInbox($('email-inbox'), state.runId);
       if ($('skip-intro')) $('skip-intro').onclick = () => changeMailPack('mixed');
       if ($('mail-new-round')) $('mail-new-round').onclick = () => {
         if (pool.studyOnly) {
+          resetDelivery(pool.eligible);
           for (const q of pool.eligible) studySeen.delete(q.id);
           return renderInbox();
         }
-        act({ type: 'reset_seen' }).then(() => renderInbox()).catch(() => {});
+        act({ type: 'reset_seen' }).then(() => { resetDelivery(pool.eligible); renderInbox(); }).catch(() => {});
       };
     }
 
@@ -1517,6 +1605,7 @@
       const scenario = mailQuestions().unread.find((item) => item.id === id);
       if (!scenario) return;
       desk.releaseWriting();
+      stopDelivery();
       currentScenario = scenario; mailMode = 'practice'; writingTaskId = null; questionAnswered = false;
       $('email-inbox').classList.add('hidden');
       $('email-writing-body').classList.add('hidden');
@@ -1670,7 +1759,7 @@
         const visit=document.createElement('button');visit.className='small';
         visit.textContent=s.studyOnly?'Session review · Visit Law Library':'Sent to the Law Library · '+state.missed.length+' open · Visit';
         visit.onclick=()=>{closeEmail();travelTo('law_library',null,activities.actions.reports);};
-        deltaEl.append(document.createElement('br'),visit);
+        deltaEl.append(document.createElement('br'),s.studyOnly?'Added to My Notes for this session. ':'Saved to My Notes. ',visit);
       }
       if (!s.studyOnly && !result.correct && s.shelfId) {
         explainEl.append(document.createElement('br'), s.rule + '. ' + s.explanation);
@@ -1727,6 +1816,7 @@
     }
 
     function closeEmail() {
+      stopDelivery();
       desk.releaseWriting(); mailMode = 'inbox'; writingTaskId = null;
       $('email').classList.add('hidden');
       currentScenario = null;
@@ -1740,6 +1830,7 @@
         .catch(syncMailPack);
     }
     $('email-pack').addEventListener('change', event => changeMailPack(event.target.value));
+    $('email-practice').addEventListener('click', () => openEmail('practice'));
     $('email-inbox-open').addEventListener('click', () => openEmail('all'));
     $('email-back').addEventListener('click', () => openEmail(mailFolder));
 
@@ -1751,7 +1842,9 @@
       + 'upgrades are forfeit.';
 
     function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
+      closeArgument?.();
       depo.cancel();
+      setMusicZone(null);
       const archived = online ? { recorded: false } : archiveDisbarredRun(state, now());
       desk.releaseWriting();
       writingTaskId = null;
@@ -1866,22 +1959,41 @@
       } catch (error) { toast(error.message); }
     }
 
+    let cafePending=false;
+    async function eatDinner(visit) {
+      if(cafePending)return;
+      cafePending=true;
+      try {
+        const {result}=await act({type:'cafe_eat',delivery:visit.delivery,...(online?{}:{visit})});
+        requestDinner(visit.table,'eat');
+        if(result.cost)sfx('coin');
+        toast('+'+result.healed+' Ethics'+(result.cost?' · −'+result.cost+' gold':''));
+      } catch { if(myDinner())showDinnerMenu(myDinner()); }
+      finally { cafePending=false; }
+    }
+
     function showDinnerMenu(visit) {
       if (!visit) return;
       const stage = diningStage(visit, now());
       const dish = CAFE_MENU.find(item => item.id === visit.meal) || CAFE_MENU[0];
       const messages = {
         seated: 'Make yourself comfortable. I’ll be at your table shortly.',
-        menu: 'Our kitchen is entirely vegan. Pick a dish on the house.',
+        menu: 'Meals restore 30 Ethics. Green juice fully restores Ethics for 100 gold. One order per game hour.',
         ordered: dish.name + ' coming right up. ' + dish.description,
         served: dish.name + ' · ' + dish.description + ' Enjoy!',
         finished: 'Thank you for dining with us. Stay as long as you like.',
       };
       const choices = [];
-      if (stage === 'menu') for (const item of CAFE_MENU) choices.push({ label: item.name, fn: () => requestDinner(visit.table, 'order', item.id) });
-      if (stage === 'served') choices.push({ label: 'Eat ' + dish.name, fn: () => requestDinner(visit.table, 'eat') });
+      const {day,elapsed}=dayCycle.reading();
+      const wait=cafeWait(state,elapsed,day);
+      if(wait && ['menu','served'].includes(stage))messages[stage]='Your next meal is available in '+wait+' game minute'+(wait===1?'':'s')+'. Take a walk and come back soon.';
+      else if(stage==='menu')for(const item of CAFE_MENU){
+        if((item.cost||0)>state.gold)continue;
+        choices.push({label:item.name+(item.cost?' · '+item.cost+' gold':' · Free'),fn:()=>requestDinner(visit.table,'order',item.id)});
+      }
+      else if(stage==='served')choices.push({label:dish.cost?'Drink green juice · 100 gold':'Eat '+dish.name,fn:()=>eatDinner(visit)});
       choices.push({ label: 'Stand up', fn: stopWatchingTV });
-      showDialogue({ name: DINING_SPEAKER, text: `Booth ${visit.table} · ${messages[stage]}`, choices });
+      showDialogue({ name: DINING_SPEAKER, text: `Table ${(visit.table-1)%4+1} · ${messages[stage]}`, choices });
     }
 
     function updateDiningRoom(t) {
@@ -1894,9 +2006,11 @@
       }
       for (const table of zone.props) {
         if (table.type !== 'grilltable') continue;
-        const visit = visits.find((entry) => entry.table === table.tableId);
-        table.meal = visit?.meal;
-        table.served = !!visit && diningStage(visit, t) === 'served';
+        table.plates = [0,1].map(i=>{
+          const seat=DINING_SEATS.find(s=>s.table.x===table.x+i&&s.table.y===table.y);
+          const visit=visits.find(v=>v.table===seat.id);
+          return visit && diningStage(visit,t)==='served' ? visit.meal : null;
+        });
       }
       const visit = myDinner();
       if (!visit) {
@@ -1907,7 +2021,7 @@
       if (leavingBooth) return;
       const stage = diningStage(visit, t);
       if (!diningStageShown) {
-        const { seat } = DINING_TABLES.find((booth) => booth.id === visit.table);
+        const { seat } = DINING_SEATS.find((booth) => booth.id === visit.table);
         player.stop(); player.x = seat.x; player.y = seat.y; player.activity = 'sitting';
       }
       if (stage !== diningStageShown && !overlayOpen() && (!dialogueOpen() || $('dialogue-name').textContent === DINING_SPEAKER)) {
@@ -2059,18 +2173,19 @@
       $('dialogue-choices').querySelector('button')?.focus({preventScroll:true});
       if (bubbles.delete('bench')) hush();
       bubbles.set('bench', { actor, text, speaker: def.name, until: Infinity });
-      speak(text, { key: def.id, robot: true }, { enabled: prefs.voices && !prefs.muted });
+      // During recess the justices converse in speech bubbles only.
     }
 
     function courtChanged() {
+      syncRoomAudio();
       if (court.phase !== 'recess') {
         if ($('dialogue').dataset.justice) hideDialogue();
         if (bubbles.delete('bench')) hush();
       }
       if (court.phase === 'returning') {
-        sfx('gavel');
         toast('All rise. The justices are returning to the bench.');
       } else if (court.phase === 'session') {
+        sfx('gavel');
         toast('Court is in session.');
       } else {
         toast('Recess. Approach a robot justice to talk.');
@@ -2101,8 +2216,8 @@
           ...courtControls(),
           { label: 'Meet the justices', fn: () => openBench(court.bench) },
           ...(judgeAwake() ? [{ label: 'Ask Justice Holmes', fn: openHolmesBench }] : []),
-          { label: 'Future hearings', fn: () => showDialogue({ name: 'Future court docket',
-            text: 'The robot court follows a sitting schedule. Live hearings and grading are planned for a future update.',
+          { label: 'Oral arguments', fn: () => showDialogue({ name: 'Oral arguments',
+            text: 'Visit the Great Hall Information Desk to hear the full recording of Learning Resources v. Trump or to practice arguing a Mars appeal.',
           }) },
           { label: 'Close' },
         ],
@@ -2314,6 +2429,7 @@
         body.append(owned);
         const watch=COSMETICS.find(c=>c.id==='watch-gold');
         items=[
+          HEADPHONES,
           {name:'Tudor Pond fishing rod',cost:ROD_COST,desc:'Fish across from The Tudor. Catch and release, no bait or fees.',owned:state.fishing.rod,action:{type:'buy_rod'}},
           {name:'Hoverboard',cost:2500,desc:'Glide at 6 tiles per second outdoors. Stows indoors and while fishing.',owned:state.board,action:{type:'buy_board'}},
           {name:watch.label,cost:watch.price,desc:watch.note,owned:state.apprenticeship.cosmetics.includes(watch.id),action:{type:'apprenticeship_buy_cosmetic',id:watch.id}},
@@ -2413,7 +2529,7 @@
         <div class="row-item"><div class="grow"><h4>Ethics</h4></div><div class="meta">⚖ ${state.ethics}/${maxEthics()}</div></div>
         <div class="row-item"><div class="grow"><h4>Upgrades owned</h4></div><div class="meta">${state.upgrades.length}</div></div>`;
       for(const e of state.incidents.slice().reverse()){
-        const row=document.createElement('p');row.textContent='Day '+e.day+' · '+e.kind+' · '+(CAMPUS[e.zone]?.[1]||e.zone)+' · −'+e.loss+' Ethics'+(e.goldLoss?' · −'+e.goldLoss+' gold':'');body.append(row);
+        const row=document.createElement('p');row.textContent='Day '+e.day+' · '+e.kind+' · '+(CAMPUS[e.zone]?.[1]||e.zone)+(e.loss?' · −'+e.loss+' Ethics':'')+(e.goldLoss?' · −'+e.goldLoss+' gold':'');body.append(row);
       }
       if(state.redacreDay!=null){
         const deed=document.createElement('div');deed.className='row-item';
@@ -2738,7 +2854,7 @@
         const t = setTimeout(() => {
           sceneTimers.delete(t);
           bubbles.set(key, { text: line.text, until: performance.now() + speechMs(line.text) });
-          if (line.npc) speak(line.text, voicePersona(line.npc), { enabled: prefs.voices && !prefs.muted });
+          if (line.npc) speak(line.text, voicePersona(line.npc), { enabled: gameVoicesAllowed() });
         }, line.delayMs);
         sceneTimers.add(t);
         end = Math.max(end, line.delayMs + speechMs(line.text));
@@ -2808,6 +2924,59 @@
     // A readable plaque, bust, statue, sign or rack label: a dialogue for a short
     // note, a panel for the longer reads. `prop.footer` names the tour it belongs to.
     const COURT_FOOTER = 'Supreme Court of Mars tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.';
+    function visitCourtDesk(prop, direct=false) {
+      if (closeArgument || (!direct && (zone.id !== 'great_hall' || !prop))) return;
+      player.stop();
+      hideDialogue();
+      const firm = !!online;
+      const session=()=>online?.room.hearing;
+      const deskPos={x:5,y:17};
+      const focusDesk=()=> (document.querySelector('[data-station="court_information"]') || canvas).focus({preventScroll:true});
+      closeArgument = openArgumentDesk({
+        runId: state.runId, online: firm, muted: prefs.muted,
+        clockLabel:()=>$('dome-clock').textContent.split(' · ').slice(0,2).join(' · '),
+        player, direct, pid:online?.room.me?.pid, session,
+        remote:pid=>online?.remotes.get(pid), flags:()=>online?.room.flags,
+        onVisit: () => openPlaque(prop),
+        onPractice: () => enterZone('courtroom',{x:12,y:6},0,()=>{
+          if(!firm && court?.phase==='recess'){
+            court.call('session');
+            courtChanged();
+          }
+          oralArgument(showDialogue);
+        }),
+        onStart() {
+          attending=true;
+          player.activity=null;
+          if(!direct && online) {
+            const path=findPath(isWalkable,zone.w,zone.h,player.tileX,player.tileY,4,1);
+            if(path?.length)online.client.sendMove(path);
+          }
+          hush();
+          setRecordingActive(true);
+        },
+        async enterCourt() {
+          await enterZone('courtroom',null,0,null,false,true);
+          if(!attending && inGame && zone.id==='courtroom')await enterZone('great_hall',deskPos);
+          return attending && zone.id==='courtroom';
+        },
+        onClose(started,forced) {
+          closeArgument = null;
+          attending=false;
+          if(started) {
+            setRecordingActive(false);
+            if(!forced && inGame && !entering) {
+              if(zone.id==='courtroom')return void enterZone('great_hall',deskPos,0,focusDesk);
+              if(zone.id==='great_hall'){
+                Object.assign(player,deskPos);
+                online?.client.sendZone('great_hall',deskPos.x,deskPos.y);
+              }
+            }
+          }
+          focusDesk();
+        },
+      });
+    }
     function openPlaque(prop) {
       if(prop.type==='founder')return activities.founder(prop.portrait);
       const text = Array.isArray(prop.text) ? prop.text : [prop.text || ''];
@@ -2990,19 +3159,19 @@
     function openHelp() {
       const body = openPanel('How to play');
       body.innerHTML = `
-        <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours and 39 minutes, about 18½ minutes of play. At 1 AM the clock turns red. Use your bed before 2 AM. Passing out costs up to 10 Ethics and carries a one-in-three chance of losing 10–200 gold if you have at least 10. Solo sleep skips to dawn. Online, the first player starts the shared clock at 6 AM. Rest once, then play through the night. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Take a break to save the countdown. Review missed objections in Record.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Review a missed question at the Law Library wall. Buy a rod, gold watch or 2,500-gold hoverboard at Shipping Depot. Find Tailor purchases in Owned and in your wardrobe.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod, gold watch or 2,500-gold hoverboard at Shipping Depot. Find Tailor purchases in Owned and in your wardrobe.</p></div></div>
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Claus in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Visit a room through its entrance to unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters; room chat, the shared board and Justice Holmes need the invite-only online firm, and live courtroom hearings are roadmap work.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat, the shared board and Justice Holmes need the invite-only online firm. At the Great Hall Information Desk, attend the full oral argument in Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
     }
 
@@ -3162,7 +3331,6 @@
     $('btn-help').addEventListener('click', openHelp);
     $('email-writing').addEventListener('click', () => openEmail('writing'));
     $('btn-journal').addEventListener('click', () => desk.open());
-    $('quest-status').addEventListener('click', () => desk.open());
     $('btn-mail').addEventListener('click', () => {
       openEmail();
     });
@@ -3293,9 +3461,35 @@
       });
     }
 
+    let nameRequest=0;
+    $('roll-name').onclick=async()=>{
+      const field=$('c-name'),status=$('name-source'),button=$('roll-name');
+      const previous=field.value, request=++nameRequest;
+      button.disabled=true;
+      let suggested;
+      if(serverFeatures?.jev){
+        status.textContent='Asking Jev…';
+        try{
+          const {data}=await apiFetch('api/lawyer-name',{method:'POST',body:{},timeoutMs:12000});
+          if(data?.ok)suggested=data.name;
+        }catch{/* A slow connection should never block character creation. */}
+      }
+      if(request!==nameRequest)return;
+      button.disabled=false;
+      if(previous!==field.value || $('creator').classList.contains('hidden'))return;
+      if(suggested===previous)suggested=null;
+      field.value=suggested || nameOptions(2).find(name=>name!==previous);
+      status.textContent=suggested?'Chosen by Jev':serverFeatures?.jev?'Jev unavailable · Local pick':'Local pick · Jev needs the firm server';
+    };
+    $('c-name').addEventListener('input',()=>{$('name-source').textContent='';});
     function buildCreator() {
+      nameRequest++;
+      $('roll-name').disabled=false;
+
+      $('name-source').textContent='';
       // Warm the first shot while the attorney is being dressed.
-      for (const file of ['ground','sunrise','civic','garden','orchard','orbital','room-office']) texture(file);
+      warmRoom('apartment');warmRoom('street');warmRoom('hallway');
+      $('wake-film').preload='metadata';
       creatorEditor?.destroy();
       function genderControls() {
         pillRow($('c-gender'), GENDERS.map((g) => g.label),
@@ -3355,18 +3549,48 @@
         .then(() => {
           creatorEditor?.destroy();
           $('creator').classList.add('hidden');
-          if (renderer.reducedMotion?.matches) { finishArrival(); return; }
           arrival = createArrival(ZONES.street, playerLook());
+          if (renderer.reducedMotion?.matches) { finishArrival(); return; }
           renderer.setZoom(canvas.clientWidth < 600 ? 1 : 1.2);
           $('arrival').classList.remove('hidden');
+          playWakeFilm();
           $('skip-ride').focus({ preventScroll: true });
         })
         .catch((error) => toast(error.message))
         .finally(() => { button.disabled = false; });
     });
 
+    const wakeFilm=$('wake-film');
+    let filmTimeout;
+    function closeWakeFilm(){
+      clearTimeout(filmTimeout);
+      if(!wakeFilm.hidden)setRecordingActive(false);
+      wakeFilm.pause();wakeFilm.hidden=true;
+      $('arrival').classList.remove('cinema');
+    }
+    function playWakeFilm(){
+      $('cab-caption').textContent='Day one · The Judicial Dome';
+      setRecordingActive(true);
+      wakeFilm.hidden=false;
+      wakeFilm.muted=prefs.muted;
+      wakeFilm.volume=prefs.sfx;
+      wakeFilm.currentTime=0;
+      $('arrival').classList.add('cinema');
+      // If autoplay or a codec fails, continue straight to the playable cab.
+      filmTimeout=setTimeout(skipFailedFilm,8000);
+      wakeFilm.play().catch(skipFailedFilm);
+    }
+    function skipFailedFilm(){
+      if(!arrival || wakeFilm.hidden)return;
+      $('cab-caption').textContent='Counselor, you slept the whole way.';
+      closeWakeFilm();
+    }
+    wakeFilm.onended=closeWakeFilm;
+    wakeFilm.onerror=skipFailedFilm;
     $('skip-ride').addEventListener('click', finishArrival);
     function finishArrival() {
+      if(!arrival)return;
+      closeWakeFilm();
       arrival = null;
       $('arrival').classList.add('hidden');
       renderer.setZoom(prefs.zoom);
@@ -3397,7 +3621,7 @@
       refreshHallway();
       setZoneName(zoneTitle());
       refreshZoomTools();
-      setMusicZone(zone.id);
+      syncRoomAudio(true);
       updateQuickActions();
       updateHUD();
       $('hud').classList.remove('hidden');
@@ -3509,6 +3733,7 @@
     function backToTitle() {
       inGame = false;
       depo.cancel();
+      setMusicZone('office');
       desk.close();
       stopDocumentReview(false);
       closeEmail();
@@ -3534,6 +3759,7 @@
 
     function onRoomState(status) {
       if (!online) return;
+      if (status !== 'online' && inGame) closeArgument?.();
       online.status = status;
       if(status!=='online'&&$('panel-body').querySelector('.dome-page,.tudor-art'))$('panel-close').click();
       setOnlineStatus(status, online.room);
@@ -3561,14 +3787,13 @@
 
     function onRoomMessage(msg) {
       if (!online) return;
-      if(msg.t==='night'){dayCycle.sync();return;}
       if(msg.world&&msg.t==='snapshot'){
         dayCycle.share(msg.world);
         if(msg.world.first&&state.runStatus!=='ended'){
           state.zone='apartment';state.pos={...ZONES.apartment.spawn};
           if(!online.arriving){
             stopWatchingTV();depo.cancel();zone=ZONES.apartment;player.stop();
-            Object.assign(player,state.pos);setMusicZone('apartment');updateQuickActions();
+            Object.assign(player,state.pos);syncRoomAudio(true);updateQuickActions();
           }
         }
       }
@@ -3598,6 +3823,10 @@
       }
       const effects = applyRoomMessage(online.room, msg);
       for (const effect of effects) applyRoomEffect(effect);
+      if((msg.t==='hearing'||msg.t==='snapshot') && inGame && zone?.id==='courtroom' && !closeArgument) {
+        const {hearing,me}=online.room;
+        if(hearing?.seats.some(s=>s.pid===me?.pid))visitCourtDesk(null,true);
+      }
     }
 
     function remoteActor(pid) {
@@ -3627,6 +3856,7 @@
             setHomeView(effect.home);
             if(zone?.id==='apartment') {
               if(zone!==currentZone()){zone=currentZone();setZoneName(zoneTitle());buildNpcs();}
+              syncRoomAudio();
               const pet=npcs.find(n=>n.def.id==='pet');
               if(pet)pet.actor.look=pet.def.look();
             }
@@ -3639,7 +3869,7 @@
             if (visiting) { visiting=null;setHomeView(null);zone=currentZone(); }
             zoneInst=instanceFor(state.zone,0);
             if(online.arriving){online.arriving=false;startGame();}
-            else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();updateQuickActions();}
+            else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();syncRoomAudio();updateQuickActions();}
             const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
             online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
             if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);
@@ -3858,6 +4088,7 @@
       lastT = frameNow;
 
       if (arrival) {
+        if(!wakeFilm.hidden){schedule();return;}
         const { passenger, traffic } = arrival;
         const done = arrival.update(dt);
         renderer.render(ZONES.street, passenger, [], null, frameNow / 1000, [], traffic.drawables());
@@ -3869,6 +4100,13 @@
         renderer.render(zone,player,npcs,null,frameNow/1000,[],[]);
       } else if (inGame) {
         dayCycle.tick(performance.now());
+        // The hearing camera draws and advances these same actors. Do not run
+        // the usual recess, navigation or billable-time loop under the hearing.
+        if(attending){
+          if(online)tickOnline(0);
+          schedule();
+          return;
+        }
         desk.tick();
         player.riding=zone.id==='street'&&hasBoard(state)&&state.riding&&!player.activity&&!state.fishing.cast;
         player.speed = (player.riding?6:PLAYER_BASE_SPEED) * movementMultiplier(state, now());
@@ -3884,6 +4122,7 @@
         const t = frameNow / 1000;
         const remotes = online ? tickOnline(dt) : [];
         traffic?.update(dt, (x, y) => (player.tileX === x && player.tileY === y) || remotes.some((remote) => remote.actor.tileX === x && remote.actor.tileY === y));
+        renderer.flags=online?.room.flags;
         renderer.bubbles = bubbles.size ? speechBubbles(remotes) : [];
         renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
         positionDoors();
@@ -3986,11 +4225,12 @@
     // and the save is wiped.
 
     const { CAMPUS } = require("js/data/campus.js");
+    const { normalizeListening } = require("js/data/soundtrack.js");
     const { paintingSlots } = require("js/data/paintings.js");
     const { practicePack } = require("js/data/practice-packs.js");
     const { tidyWishlist, hasBoard } = require("js/data/collectibles.js");
     const { freshApprenticeship, grantUnlocks } = require("js/apprenticeship.js");
-    const { newDay, restoreDay } = require("js/day.js");
+    const { newDay, restoreDay, MINUTE_MS } = require("js/day.js");
     const { normalizeAppearance, CLOTHING } = require("js/data/appearance.js");
     const { freshCanadaProgress, normalizeCanadaProgress } = require("js/canada.js");
     const { petKind, sanitizePetName } = require("js/data/pets.js");
@@ -4002,7 +4242,7 @@
     const SAVE_KEY = 'lawscape_save_v2'; // Preserve the legacy origin/key on migration.
     // 7: arcade credits, drunk-at-work ledger, espresso cooldown, pet, per-pack
     //    correct counts, Canada promoted from 'canada-test' to 'canada'.
-    const SCHEMA_VERSION = 10;
+    const SCHEMA_VERSION = 11;
     // 'local' writes the character to localStorage; 'server' means an online
     // account owns the character and save() must never write it to this browser.
     let persistence = 'local';
@@ -4025,8 +4265,8 @@
         schemaVersion: SCHEMA_VERSION,
         runId: newRunId(),
         runStatus: 'active',
-        visited: [], firmEpoch:0,restedDawn:0,checkedDawn:0,board:false, riding:false,
-        clock: newDay(), incidents: [], redacreDay: null,
+        visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false,
+        clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
         wishlist: [], petAttire: 'off', atMansion: false,
         outfits: [], legacySuit: null,
         fishing: { rod:false, best:{}, cast:null, serial:0 },
@@ -4080,9 +4320,11 @@
         lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
         lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
         holmesMail: [],        // rulings from chambers (online; written by the server only)
+        noteIds: [],           // retained after a correct reply resolves the study item
         missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
         pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
         upgrades: [],
+        listening: normalizeListening(),
         paintingSlots: paintingSlots(),
         zone: 'office',
         pos: { x: 6, y: 10 },
@@ -4136,17 +4378,22 @@
     function hasUpgrade(id) { return playerHasUpgrade(state, id); }
 
     // While visiting another attorney's apartment the furniture on screen is
-    // theirs: `home` is { upgrades: [ids], pet, paintingSlots } from the room service, or null
+    // theirs: `home` contains the visible furnishings and speaker selection, or null
     // when the apartment shown is the player's own.
     let homeView = null;
     function setHomeView(home) {
+      const upgrades = Array.isArray(home?.upgrades) ? home.upgrades : [];
       homeView = home && typeof home === 'object' ? {
-        upgrades: Array.isArray(home.upgrades) ? home.upgrades : [],
+        upgrades,
+        listening: normalizeListening({ apartment_speakers: home.speakerTrack }, upgrades),
         pet: home.pet || null, atMansion: home.atMansion === true,
         fish: home.fish || [], diploma: home.diploma || '', paintingSlots: paintingSlots(home.paintingSlots),
       } : null;
     }
     function homePaintings() { return (homeView || state).paintingSlots; }
+    function homeSpeakerTrack() {
+      return homeHas('apartment_speakers') ? (homeView || state).listening.apartment_speakers : null;
+    }
     function visitingHome() { return !!homeView; }
     function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
     function homePet() {
@@ -4188,7 +4435,13 @@
         data.mineral?.role==='defense'&&'defender',data.mineral?.role==='prosecution'&&'prosecutor'
       ];
       next.visited=[...new Set(visits.filter(id=>Object.hasOwn(CAMPUS,id)))];
-      next.clock = restoreDay(data.clock,data.schemaVersion<10);
+      // Preserve the local time and the remaining cafe cooldown from accelerated saves.
+      const previousMinute=data.schemaVersion<10?750:data.schemaVersion===10?1_109_250/1440:MINUTE_MS;
+      next.cafeAt = Number.isFinite(data.cafeAt) && data.cafeAt>=0 ? data.cafeAt*(MINUTE_MS/previousMinute) : null;
+      delete next.checkedDawn;
+      delete next.nightNotice;
+      next.cafeDelivery = Number.isFinite(data.cafeDelivery) ? data.cafeDelivery : null;
+      next.clock = restoreDay(data.clock,previousMinute);
       next.incidents = Array.isArray(data.incidents) ? data.incidents.filter(e=>e && Number.isInteger(e.day) && Number.isFinite(e.loss)).slice(-100) : [];
       const suit = raw => Object.fromEntries(CLOTHING.map(key=>[key,normalizeAppearance(raw)[key]]));
       next.outfits = Array.isArray(data.outfits) ? data.outfits.filter(o=>o && CLOTHING.every(k=>o[k]===normalizeAppearance(o)[k])).map(suit) : [];
@@ -4213,6 +4466,7 @@
       if (!Array.isArray(next.upgrades)) next.upgrades = [];
       const renamed = { office_window: 'work_phone', artwork: 'snack_fridge' }; // pre-0.7.0 and pre-0.9.0 ids
       next.upgrades = [...new Set(next.upgrades.map((id) => renamed[id] || id))];
+      next.listening = normalizeListening(data.listening, next.upgrades);
       next.paintingSlots = paintingSlots(data.paintingSlots, next.upgrades);
       for (const key of ['slowUntil', 'docReviewStartedAt', 'lastDocReviewAt', 'lastStudyTickAt', 'endedAt', 'lastRestAt', 'billableStudyMs', 'arcadeCredits', 'arcadePaidToday', 'drunkPenaltyFor', 'lastEspressoAt', 'lastSnackAt', 'lastZenAt']) {
         if (!Number.isFinite(next[key]) || next[key] < 0) next[key] = 0;
@@ -4271,6 +4525,8 @@
       next.missed = Array.isArray(next.missed)
         ? next.missed.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isInteger(m.choiceIndex)).map((m) => ({ id: m.id, choiceIndex: m.choiceIndex, ...(m.reviewed ? {reviewed:true}:{}), at: Number.isFinite(m.at) ? m.at : 0 })).slice(-MISSED_LIMIT)
         : [];
+      const notes = Array.isArray(data.noteIds) ? data.noteIds : next.missed.map(entry => entry.id);
+      next.noteIds = [...new Set(notes.filter(id => typeof id === 'string' && id.length <= 160))].slice(-MISSED_LIMIT);
       next.holmesMail = Array.isArray(next.holmesMail)
         ? next.holmesMail.filter((m) => m && typeof m === 'object' && typeof m.id === 'string').slice(0, 20)
           .map((m) => ({ id: m.id, q: String(m.q ?? ''), a: String(m.a ?? ''), kind: m.kind === 'refused' || m.kind === 'error' ? m.kind : 'answer', truncated: !!m.truncated, at: Number.isFinite(m.at) ? m.at : 0, read: !!m.read }))
@@ -4314,7 +4570,7 @@
       try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
       replaceState(freshState());
     }
-    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, homePaintings, visitingHome, homeHas, homePet, homeFish, homeDiploma, inMansion, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
+    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, homePaintings, homeSpeakerTrack, visitingHome, homeHas, homePet, homeFish, homeDiploma, inMansion, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
   },
   "js/data/campus.js": (exports, require) => {
     // Printable names, destinations, and paired elevations for each interior.
@@ -4331,13 +4587,13 @@
       lq_lab:          ['campus', 'LQ Laboratory', 'Interactive LQAI exhibits', 'chambers2','chambers3',222],
       lq_conference:   ['campus', 'LQ Conference Room', 'Meet at the table','chambers1','chambers3',224],
       datacenter:      ['campus', 'Data Center', 'Operations console', 'justice3', 'archive2', 196],
-      law_school: ['east','Law School','Professor Claus · The missing mugs','district0','district0',216],
+      law_school: ['east','Law School','Professor Claus · The missing mugs','district0','district0',252],
       jail: ['east','Jail','Private interviews','district1','district1',178],
       defenders_lobby: ['east','Public Defenders Office of Mars','Double doors on the right','chambers0','chambers1',180],
       defender: ['east','Defense office','Client file','archive0','firm1',180],
       attorneys_lobby: ['east','District Attorneys Office of Mars','Office on the right','chambers0','chambers1',180],
       prosecutor: ['east','DA’s office','Charges & witnesses','chambers1','chambers0',188],
-      newsroom: ['east','MBC','TV studio & Earth dispatches','district2','district2',211],
+      newsroom: ['east','MBC','TV studio & Earth dispatches','district2','district2',241],
       registry: ['east','State Bar of Mars','Credentials & question reviews','chambers1','chambers1',188],
       widget_sales: ['tower','2 · Sales & MSE','Martian Stock Exchange','widgetoffice0','archive2',206],
       widget_legal: ['tower','3 · In-house legal','Shipping agreement','firm3','widgetoffice1',198],
@@ -4356,7 +4612,7 @@
       lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
       hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
       apartment:       ['tudor', 'Apartment', 'Rest, wardrobe & paintings', 'tudor2', 'tudor-fallback1', 170],
-      sidebar:         ['leisure', 'Shannon’s', 'Darts, drinks & arcade', 'social1', 'tudor1', 195],
+      sidebar:         ['leisure', 'Shannon’s', 'Jukebox, darts, drinks & arcade', 'social1', 'tudor1', 195],
       steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
       depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'firm3', 'justice3', 162, 'room-depot'],
       tailor:          ['leisure', 'Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
@@ -4395,6 +4651,99 @@
       return via[id]||'Follow the '+CAMPUS[id][1]+' sign on the street.';
     }
     Object.assign(exports, { DISTRICTS, CAMPUS, travelImage, directions });
+  },
+  "js/data/soundtrack.js": (exports, require) => {
+    // Stable IDs shared by the player, the account service and the audio engine.
+    // Only the existing browser score is playable. A planned cue is a brief,
+    // never a request to synthesize a substitute or download a file.
+    const TRACKS = {
+      sidebar:    { title: 'Last Call for Counsel', style: 'After-hours swing' },
+      associates: { title: 'Billable Hours', style: 'Lo-fi study beat' },
+      office:     { title: 'Morning Docket', style: 'Warm keys' },
+      street:     { title: 'Juris Avenue', style: 'Neon synth groove' },
+      partner:    { title: 'Corner Office', style: 'Slow analog chords' },
+      apartment:  { title: 'Goodnight, Tudor', style: 'Music-box lullaby' },
+      courtroom:  { title: 'All Rise', style: 'Chamber organ' },
+      assembly:   { title: 'Built to Order', style: 'Light techno', planned: true },
+    };
+
+    const AMBIENCE = {
+      fans: { title: 'Data Center fans' },
+      drill: { title: 'Intermittent precision drilling', planned: true },
+      buzz: { title: 'Assembly machinery buzz', planned: true },
+    };
+
+    const PLAYABLE_TRACKS = Object.keys(TRACKS).filter(id => !TRACKS[id].planned);
+
+    // The jukebox is free. All other device keys are upgrade IDs.
+    const MUSIC_DEVICES = {
+      jukebox: { name: 'Shannon’s Jukebox', zone: 'sidebar', initial: 'sidebar' },
+      associates_speakers: { name: 'Associates’ Floor Speakers', zone: 'associates', initial: 'associates' },
+      apartment_speakers: { name: 'Apartment Speakers', zone: 'apartment', initial: 'apartment' },
+      headphones: { name: 'Headphones', initial: 'off' },
+    };
+
+    function hasDevice(upgrades, device) {
+      return device === 'jukebox' || (Object.hasOwn(MUSIC_DEVICES, device) && upgrades.includes(device));
+    }
+
+    function validSelection(track) {
+      return track === 'off' || PLAYABLE_TRACKS.includes(track);
+    }
+
+    function normalizeListening(raw, upgrades = []) {
+      return Object.fromEntries(Object.entries(MUSIC_DEVICES).map(([id, {initial}]) => [
+        id, hasDevice(upgrades, id) && validSelection(raw?.[id]) ? raw[id] : initial,
+      ]));
+    }
+
+    // All campus destinations are explicit. Rooms can share the current score
+    // until their own cues are ready. A room can run several independent loops.
+    const SOUND_PROFILES = {
+      street:           { music: 'street' },
+      law_library:      { music: 'partner' },
+      lq_lobby:         { music: 'associates' },
+      lq_hq:            { music: 'associates' },
+      lq_lab:           { music: 'associates' },
+      lq_conference:    { music: 'partner' },
+      datacenter:       { ambience: ['fans'], effects: 'storm' },
+
+      law_school:       { music: 'office' },
+      jail:             { music: 'office' },
+      defenders_lobby:  { music: 'office' },
+      defender:         { music: 'office' },
+      attorneys_lobby:  { music: 'office' },
+      prosecutor:       { music: 'office' },
+      newsroom:         { music: 'office' },
+      registry:         { music: 'office' },
+
+      widget:           { music: 'associates' },
+      widget_sales:     { music: 'office' },
+      widget_legal:     { music: 'office' },
+      widget_exec:      { music: 'office' },
+      widget_board:     { music: 'office' },
+
+      office:           { music: 'office' },
+      corner_office:    { music: 'partner' },
+      linda_office:     { music: 'partner' },
+      conference_room:  { music: 'office' },
+      associates:       { music: 'associates', device: 'associates_speakers' },
+
+      great_hall:       { court: 'silent' },
+      courtroom:        { court: 'session', music: 'courtroom' },
+      district_court:   { court: 'session', music: 'courtroom' },
+      judges_chambers:  { music: 'assembly', ambience: ['drill', 'buzz'] },
+
+      lobby:            { music: 'apartment' },
+      hallway:          { music: 'apartment' },
+      apartment:        { music: 'apartment', device: 'apartment_speakers' },
+      sidebar:          { music: 'sidebar', device: 'jukebox' },
+      steakhouse:       { music: 'sidebar' },
+      depot:            { music: 'associates' },
+      tailor:           { music: 'apartment' },
+      barbershop:       { music: 'apartment' },
+    };
+    Object.assign(exports, { TRACKS, AMBIENCE, PLAYABLE_TRACKS, MUSIC_DEVICES, hasDevice, validSelection, normalizeListening, SOUND_PROFILES });
   },
   "js/data/paintings.js": (exports, require) => {
     // Stable upgrade IDs and local framed images shared by the Depot, apartment and firm.
@@ -15972,40 +16321,40 @@
     Object.assign(exports, { CURRICULUM_VERSION, TRAINING_JURISDICTION, FIRM_PACKS, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt });
   },
   "js/day.js": (exports, require) => {
-    // Wall-clock quotas and billable study use clock.js. The dome uses active play only.
+    // Solo uses active time. The firm shares a server epoch. Quotas and billable
+    // study use clock.js independently.
     const DAWN = 360;
-    const CUTOFF = 1560;
-    // 1,479 Earth minutes, distributed over 24 local hours.
-    const SOL_MS = 1479 * 750;
+    // NASA Mars24 mean solar day, divided into 24 local hours.
+    const SOL_MS = 88_775_244;
     const MINUTE_MS = SOL_MS / 1440;
-    const DAY_MS = (CUTOFF - DAWN) * MINUTE_MS;
-    const LATE_COST = 10;
 
     function newDay(day = 1, at = 0) {
       return { day, minute: DAWN, remainder: 0, at };
     }
-    function restoreDay(d, legacy=false) {
+    function restoreDay(d, previousMinute=MINUTE_MS) {
       if (!Number.isSafeInteger(d?.day) || d.day < 1 || !Number.isInteger(d.minute)
           || d.minute < DAWN || d.minute >= DAWN+1440) return newDay();
-      return { day:d.day, minute:d.minute, remainder:Number.isFinite(d.remainder) && d.remainder>=0 && d.remainder<MINUTE_MS ? d.remainder*(legacy?MINUTE_MS/750:1):0,
+      return { day:d.day, minute:d.minute, remainder:Number.isFinite(d.remainder) && d.remainder>=0 && d.remainder<previousMinute ? d.remainder*(MINUTE_MS/previousMinute):0,
         at:Number.isFinite(d.at) && d.at>=0 ? d.at:0 };
     }
     function elapsedDay(d) { return (d.minute - DAWN) * MINUTE_MS + d.remainder; }
-    function timeAt(ms) { return DAWN + Math.floor(ms / MINUTE_MS); }
+    // A local minute is an exact number of microseconds. Comparing integer units
+    // keeps a saved minute boundary from rounding down to the preceding minute.
+    function timeAt(ms) { return DAWN + Math.floor(Math.round(ms*1000)/(MINUTE_MS*1000)); }
     function clockText(minute) {
       const h = Math.floor(minute / 60) % 24;
-      return String(h % 12 || 12) + ':' + Math.floor(minute % 60 / 10) + '0 ' + (h < 12 ? 'AM' : 'PM');
+      return String(h % 12 || 12) + ':' + String(minute % 60).padStart(2,'0') + ' ' + (h < 12 ? 'AM' : 'PM');
     }
     // Absolute positions make delayed checkpoints and duplicated tabs non-additive.
     function advanceDay(d, target, now, online) {
       const previous = elapsedDay(d);
-      if (!Number.isSafeInteger(target) || target < 0 || target > DAY_MS) throw new Error('Invalid day checkpoint.');
+      if (!Number.isSafeInteger(target) || target < 0 || target > SOL_MS) throw new Error('Invalid day checkpoint.');
       if (target <= previous) return previous;
-      const budget = online ? Math.max(0,Math.min(30000, d.at ? now-d.at : 30000)) : DAY_MS;
+      const budget = online ? Math.max(0,Math.min(30000, d.at ? now-d.at : 30000)) : SOL_MS;
       const accepted = Math.min(target, previous + budget);
       d.at = now;
       d.minute = timeAt(accepted);
-      d.remainder = accepted % MINUTE_MS;
+      d.remainder = accepted - (d.minute - DAWN) * MINUTE_MS;
       return accepted;
     }
 
@@ -16016,19 +16365,11 @@
       return {day:world.firstDay+index, elapsed,dawn,minute:timeAt(elapsed),age:world.age+total};
     }
 
-    // The most recent 2 AM and the next alarm, including the hours before dawn.
-    function nightAt(world,now){
-      const sol=firmSol(world,now);
-      const dawn=sol.elapsed>=DAY_MS?sol.dawn:sol.dawn-SOL_MS;
-      return {dawn,cutoff:dawn+DAY_MS,next:dawn+DAY_MS+SOL_MS};
-    }
-
-    // A deterministic daylight front per week. Firm weather uses accumulated
-    // occupied time so a string of short shifts never restarts the forecast.
+    // Weather follows the same local clock as the sky.
     function weatherAt(age) {
       const week=Math.floor(age/(7*SOL_MS));
       const start=(week*7+2+week%4)*SOL_MS+(110+(week*193+177)%470)*MINUTE_MS;
-      const t=(age-start)/MINUTE_MS;
+      const t=Math.round((age-start)/MINUTE_MS*1e6)/1e6;
       if(t<0||t>=60)return null;
       return {week,minutes:t,level:Math.min(1,t/10,(60-t)/12),
         label:t<10?'Dust storm approaching':t<48?'Dust storm · Streetlights on':'Dust clearing'};
@@ -16039,7 +16380,7 @@
     function showMinute(minute) { minuteOfDay = minute; }
     function viewMinute() { return minuteOfDay; }
     function dusk() { return Math.max(conditions?.level||0,Math.min(1,Math.max(0,(minuteOfDay-1020)/150),(1800-minuteOfDay)/95)); }
-    Object.assign(exports, { DAWN, CUTOFF, SOL_MS, MINUTE_MS, DAY_MS, LATE_COST, newDay, restoreDay, elapsedDay, timeAt, clockText, advanceDay, firmSol, nightAt, weatherAt, storm, showWeather, showMinute, viewMinute, dusk });
+    Object.assign(exports, { DAWN, SOL_MS, MINUTE_MS, newDay, restoreDay, elapsedDay, timeAt, clockText, advanceDay, firmSol, weatherAt, storm, showWeather, showMinute, viewMinute, dusk });
   },
   "js/data/appearance.js": (exports, require) => {
     const { PAL } = require("js/engine/palette.js");
@@ -17427,6 +17768,7 @@
     const { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
     const { PAL, shade } = require("js/engine/palette.js");
     const { drawRobotJustice } = require("js/entities/justices.js");
+    const { drawCounselHead } = require("js/entities/advocates.js");
     const { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } = require("js/entities/robots.js");
 
     // A seated figure is drawn from behind when the renderer asks for the back
@@ -17520,6 +17862,7 @@
           }
           ctx.restore();return;
         }
+        if (look.counselBot && this.recordingTime!=null) t=this.recordingTime;
         if (look.robotJustice) {
           const seated = this.activity === 'sitting';
           drawRobotJustice(ctx, sx, sy, look.robotJustice, {
@@ -17547,7 +17890,7 @@
         const walking = !look.portrait && !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
         const stride = walking ? Math.sin(t * 9) : 0;
         const breath = look.portrait ? 0 : Math.sin(t * 1.7) * 0.15;
-        const skin = automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
+        const skin = look.counselBot ? look.shell : automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
         const hair = PAL.hair[look.hair ?? 0] || PAL.hair[0];
         const eye = PAL.eyes[look.eye ?? 0] || PAL.eyes[0];
         // Formal wear from the wardrobe replaces the suit while equipped.
@@ -17578,7 +17921,7 @@
         const skirt = look.outfit === 'skirt';
         const facing = this.facing === 0 ? 0 : 1;
         const headX = facing * 0.6;
-        const lift = seated ? 18 : walking ? Math.abs(stride) * 0.6 : breath;
+        const lift = seated ? 18 * (this.seatProgress ?? 1) : walking ? Math.abs(stride) * 0.6 : breath;
 
         const poly = (points, color) => {
           ctx.fillStyle = color; ctx.beginPath();
@@ -17820,6 +18163,11 @@
           line([[handX+.8,handY+1],[handX+.8,handY+3]],shade(skin,-.13),.5);
         }
 
+        if (look.counselBot) {
+          drawCounselHead(ctx,look.counselBot);
+          ctx.restore();
+          return;
+        }
         if (back) {
           // Back view: nape, the collar around it, the skull, then the hair mass in
           // the character's colour. No face: the figure looks into the scene.
@@ -18486,12 +18834,13 @@
     const dark = '#111a27', silk = '#293445', trim = '#465364', pearl = '#fff1d7';
 
     // Standing silhouettes end at the soles. Robes stop above the shin joints.
-    function legs(ctx, stride = 0) {
+    function legs(ctx, stride = 0, legOffset = 0) {
       oval(ctx, 0, 1.5, 14, 4, '#0b162649');
       for (const side of sides) {
         // The boot on the returning leg clears the floor as the planted foot
         // moves back. The knee joint remains hidden under the robe.
         ctx.save();
+        if(side>0)ctx.translate(legOffset,0);
         const step = side * stride;
         ctx.translate(2.6 * step, -Math.max(0, step) * 3);
         const x = 4.6 * side;
@@ -18505,7 +18854,7 @@
       }
     }
 
-    function robe(ctx, m, seated, stride = 0) {
+    function robe(ctx, m, seated, stride = 0, armOffset = 0) {
       const hem = seated ? -24 : -12;
       const shoulder = m.width * 9.4;
       polygon(ctx, [[-4,-62],[-shoulder,-58],[-8.6,-42],[-12,hem],[0,hem+.8],[12,hem],
@@ -18518,6 +18867,7 @@
         // Roomy sleeves and light cuffs echo the office robots' hands.
         ctx.save();
         ctx.scale(s, 1);
+        if(s>0)ctx.translate(armOffset,0);
         if (stride) {
           ctx.translate(shoulder, -58);
           ctx.rotate(stride * .14);
@@ -18726,7 +19076,7 @@
         line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
           id==='Sotomayor'?'#953d37':'#33414a',.94);
       }
-      fringe(ctx, id, hair);
+      if(hair)fringe(ctx, id, hair);
       ctx.restore();
     }
 
@@ -18750,7 +19100,98 @@
       head(ctx, id, model, voice);
       ctx.restore();
     }
-    Object.assign(exports, { drawRobotJustice });
+
+    // The same joints, boots, sleeves and visor as a finished judicial robot.
+    // On the line the shell has no personal styling or assigned identity.
+    function drawAssemblyJudge(ctx,stage,gap){
+      const model={width:1.06,tie:'#a13d35',shell:'#cedadd',smile:.55};
+      legs(ctx,0,stage===0?gap*20:0);
+      if(stage===0){
+        rounded(ctx,-8,-39,16,19,3,'#435465');
+        for(const x of [-5,0,5])line(ctx,[[x,-37],[x,-24]],'#b3c3c7',1.3);
+        line(ctx,[[0,-35],[0,-62]],'#728797',4);
+        for(const y of [-47,-52,-57])line(ctx,[[-8,y],[8,y]],'#acc3cf',2);
+        oval(ctx,0,-42,2.4,2.4,'#80f7d0');
+        return;
+      }
+      robe(ctx,model,false,0,stage===1?17*gap:0);
+      if(stage===2){
+        ctx.save();ctx.translate(0,-gap*19);head(ctx,'assembly',model,0);ctx.restore();
+      }
+    }
+    Object.assign(exports, { drawRobotJustice, drawAssemblyJudge });
+  },
+  "js/entities/advocates.js": (exports, require) => {
+    // The fictional advocates wear the player wardrobe, with small brass-jointed
+    // helmets that carry the colors and shapes of their Information Desk portraits.
+    const { line, oval, polygon, rounded } = require("js/entities/robots.js");
+    const { shade } = require("js/engine/palette.js");
+
+    const COUNSEL = [
+      {id:'katyal', name:'Neal K. Katyal', side:'Private parties', shell:'#cd7b3d', coat:'#453943', tie:'#b32f42'},
+      {id:'sauer', name:'D. John Sauer', side:'Federal parties', shell:'#c5cde0', coat:'#26375c', tie:'#e9b759'},
+      {id:'gutman', name:'Benjamin N. Gutman', side:'State parties', shell:'#f2e4c2', coat:'#425563', tie:'#409a71'},
+    ];
+
+    const ink='#101723', brass='#deab55';
+    function helmet(ctx,{id,shell}) {
+      const dome=id==='katyal', narrow=id==='gutman', w=narrow?10:dome?14:13;
+      const shadow=shade(shell,-.45),shine=shade(shell,.26);
+      const alloy=ctx.createLinearGradient(-w,-11,w,9);
+      for(const [k,c] of [[0,shadow],[.23,shell],[.41,shine],[.62,shell],[1,shadow]])alloy.addColorStop(k,c);
+      if (dome) {
+        oval(ctx,0,0,14.7,14.7,ink);
+        oval(ctx,0,0,14,14,alloy);
+        line(ctx,[[-11,-7],[-6,-11],[0,-12],[4,-11]],'#ffe4ac',1.2);
+        line(ctx,[[-3,-13],[0,-8],[1,-2]],shadow,1);
+        for(const x of [-7,-4,5,8])oval(ctx,x,8,.8,.8,brass);
+      } else if (narrow) {
+        polygon(ctx,[[-9,-14],[6,-18],[11,-15],[10,5],[4,15],[-6,11],[-11,4]],ink);
+        polygon(ctx,[[-8,-13],[6,-17],[10,-14],[9,5],[4,14],[-5,10],[-10,4]],alloy);
+        line(ctx,[[6,-16],[2,-9],[3,-3]],brass,1.5);
+        polygon(ctx,[[9,4],[3,8],[4,13]],shadow);
+      } else {
+        const shape=[[-14,-8],[-8,-14],[8,-14],[14,-9],[13,7],[7,13],[-9,12],[-14,6]];
+        polygon(ctx,shape,ink);
+        polygon(ctx,shape.map(([x,y])=>[x*.95,y*.95]),alloy);
+        line(ctx,[[-12,-6],[-7,-12],[7,-12]],'#fffbe5',1.2);
+        polygon(ctx,[[-1,-13],[2,-13],[3,-4],[0,-4]],brass);
+        line(ctx,[[-8,6],[-7,10],[5,11]],shadow,1);
+      }
+      for(const s of [1,-1]){
+        const x=w*s;
+        oval(ctx,x,1,s===-1?3.7:2.1,6,ink);
+        oval(ctx,x,1,s===-1?3.1:1.5,5.4,brass);
+        oval(ctx,x-.2,1,1.4,3.8,'#785333');
+      }
+      const visor=w-1;
+      rounded(ctx,1-visor,-4.8,visor*2,10,3,'#594334');
+      rounded(ctx,1.4-visor,-4,visor*2-.8,8.4,2.3,'#071623');
+      line(ctx,[[3-visor,-3.2],[visor-1,-3.2]],'#55727e',.7);
+      ctx.shadowColor='#41ffcc';ctx.shadowBlur=3;
+      for(const x of [-1,1])rounded(ctx,1+x*(narrow?3.4:4.5),-2.3,2.4,5.1,1,'#85ffe2');
+      ctx.shadowBlur=0;
+      for(let i=0;i<4;i++)rounded(ctx,-1+i*1.6,6,.8,3,.3,ink);
+    }
+
+    function counselLook(id) {
+      const {coat,tie,shell}=COUNSEL.find(c=>c.id===id);
+      return {counselBot:id,suit:coat,tie,shirt:'#fff5e3',shell,
+        silhouette:id==='gutman'?'slim':id==='katyal'?'relaxed':'classic'};
+    }
+
+    function drawCounselHead(ctx,id) {
+      const def=COUNSEL.find(c=>c.id===id);
+      ctx.save();
+      rounded(ctx,-2.6,-66,5.2,6,.8,brass);
+      line(ctx,[[-2.5,-63],[2.5,-63]],ink,.75);
+      ctx.translate(.4,-71.4);
+      ctx.scale(.59,.68);
+      ctx.lineJoin='round';
+      helmet(ctx,def);
+      ctx.restore();
+    }
+    Object.assign(exports, { COUNSEL, counselLook, drawCounselHead });
   },
   "js/world/luxury.js": (exports, require) => {
     // Depot catalogue studies and the delivered objects use the same canvas art.
@@ -18920,7 +19361,7 @@
 
     function domeActivities(api){
       const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
-      const session=new Map();
+      const session=new Map(), sessionNotes=new Map();
       let dispose=null,sessionRun=null;
       function cleanup(){dispose?.();dispose=null;}
       function add(parent,tag,text,cls){
@@ -18956,9 +19397,66 @@
       const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
       const clinic=createClinic(ui);
       const lq=legalQuants(ui);
+      function currentSession(){
+        if(sessionRun===state.runId)return;
+        sessionRun=state.runId;
+        session.clear();
+        sessionNotes.clear();
+      }
+      function notes(){
+        currentSession();
+        const box=page('Law Library','PRIVATE STUDY  /  RULES & PRINCIPLES','My Notes',
+          'Each missed reply adds its rule and explanation here. Saved notes stay after you get the question right. Ungraded notes last for this session.');
+        const byId=new Map(ALL_MAIL_SCENARIOS.map(s=>[s.id,s]));
+        const groups=new Map();
+        for(const s of [...state.noteIds.map(id=>byId.get(id)),...sessionNotes.values()].reverse()){
+          if(!s)continue;
+          const area=s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label;
+          const title=area+' · '+s.rule+(s.studyOnly?' · Ungraded, this session':'');
+          if(!groups.has(title))groups.set(title,[]);
+          groups.get(title).push(s);
+        }
+        if(groups.size){
+          const search=add(box,'input');
+          search.type='search';search.placeholder='Search rules, topics or jurisdictions';
+          search.setAttribute('aria-label',search.placeholder);
+          const count=add(box,'p');count.setAttribute('role','status');
+          const rows=[];
+          for(const [title,cases] of groups){
+            const row=card(box,title);
+            for(const s of cases){
+              add(row,'p',s.explanation||s.choices.find(c=>c.grade==='correct')?.why);
+              const context=add(row,'details');
+              add(context,'summary',s.subject);
+              add(context,'p',s.body);
+              if(s.sourceUrl)link(row,'Cited source ↗',s.sourceUrl);
+            }
+            const seen=new Set();
+            for(const {shelf,rule} of cases.flatMap(s=>caseRules(s))){
+              const key=shelf.citation+' '+rule.number+' · '+rule.title;
+              if(seen.has(key))continue;
+              seen.add(key);
+              const source=add(row,'details');
+              add(source,'summary',key);add(source,'p',shelf.snapshot);add(source,'p',rule.text);
+            }
+            rows.push([row,row.textContent.toLowerCase()]);
+          }
+          search.oninput=()=>{
+            let n=0;
+            for(const [row,text] of rows){
+              row.hidden=!text.includes(search.value.trim().toLowerCase());
+              if(!row.hidden)n++;
+            }
+            count.textContent=n+(n===1?' principle':' principles');
+          };
+          search.oninput();
+        }else card(box,'No notes yet','Your first missed BarMail question will start this notebook.');
+        button(box,'Back to My Library',reports);
+      }
       function reports(){
-        if(sessionRun!==state.runId)session.clear();
+        currentSession();
         const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
+        button(box,'My Notes',notes,'primary');
         button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
         button(box,'Session practice · '+session.size,()=>report(true));
         button(box,'Class notes · The missing mugs',()=>clinic.class());
@@ -19012,7 +19510,8 @@
         button(box,'Back to report',()=>report(temporary,filter));
       }
       function remember(s,choiceIndex){
-        if(sessionRun!==state.runId){sessionRun=state.runId;session.clear();}
+        currentSession();
+        if(s.choices[choiceIndex].grade!=='correct')sessionNotes.set(s.id,s);
         if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
         else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
       }
@@ -19113,7 +19612,7 @@
           card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
       }
       const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-        production_schedule:()=>productionSchedule(ui),reports,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
       return {cleanup,remember,actions,guide,founder:lq.founder};
     }
     Object.assign(exports, { domeActivities });
@@ -26007,8 +26506,8 @@
       EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
     EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
     const school=EAST_ZONES.law_school;
-    school.props.push(fixture('projection',6,1,'class','The missing mugs · Professor Claus',8,3),
-      {type:'lectern',x:8,y:4},{type:'plant',x:2,y:1},{type:'plant',x:14,y:1});
+    school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Claus',8,3),
+      {type:'lectern',x:8,y:4},{type:'plant',x:1,y:1},{type:'plant',x:15,y:1});
     for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Claus'),level:(y-6)/2});
     school.npcs.push({id:'claus',name:'Professor Claus',x:7,y:3,talk:'class',icon:'dot',look:{claus:true}});
 
@@ -26019,15 +26518,20 @@
     jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
       line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
     jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
-      {type:'visitorchair',x:8,y:7,facing:'n'},{type:'wallclock',x:8,y:0});
+      {type:'visitorchair',x:8,y:7,facing:'n'},{type:'visitorchair',x:8,y:5,facing:'s'},
+      fixture('visiting',3,6,'prisoner_interview','Courier 17 · Client interview',4,7),
+      {type:'visitorchair',x:4,y:7,facing:'n'},{type:'visitorchair',x:4,y:5,facing:'s'},
+      {type:'wallclock',x:8,y:0});
+    jail.npcs.push({id:'courier17',name:'Courier 17',x:4,y:5,seated:true,icon:'dot',talk:'prisoner_interview',
+      look:{suit:'#ba5129',shirt:'#f9dab7',hair:2,skin:3,hairStyle:4,silhouette:'relaxed'}});
 
     for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
       const lobby=EAST_ZONES[id],defense=office==='defender';
       lobby.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=2&&y<=7?'r':'w';
       lobby.props.push({type:'entry',x:7,y:0,plate:defense?'Public Defender':'District Attorney'},
-        {type:'plant',x:1,y:1},{type:'bench',x:7,y:5});
+        {type:'plant',x:1,y:1});
       if(defense){
-        lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'floorlamp',x:1,y:6});
+        lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'mahogany',x:3,y:4},{type:'floorlamp',x:1,y:6});
       }else{
         lobby.props.push({type:'desk',x:2,y:4,screen:'n'},{type:'officechair',x:3,y:3});
         lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
@@ -26055,7 +26559,7 @@
     }
     const studio=EAST_ZONES.newsroom;
     studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
-      fixture('newswire',2,5,'earth_news','MBC · LegalQuants Newsroom and Insights',4,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
+      fixture('newswire',0,1,'earth_news','MBC · LegalQuants Newsroom and Insights',2,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
     studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
     const registry=EAST_ZONES.registry;
     registry.tile=(x,y)=>x===0||y===0?'x':'w';
@@ -26074,8 +26578,7 @@
     for(const x of [2,5,10,13])for(const y of [6,9])sales.props.push(station(x,y,'','sales'));
     EAST_ZONES.widget_legal.props.push(...['Transit','Claims'].map((name,i)=>({...fixture('worktop',4+7*i,3,'clause',name),style:'files'})),
       fixture('boardtable',6,6,'clause','§ Delivery · Read the marked shipping clause',8,8));
-    for(const [i,label] of ['CEO','CFO','CTO','CMO'].entries())
-      EAST_ZONES.widget_exec.props.push(station(i%2?11:4,i<2?3:8,label));
+    for(const x of [4,11])for(const y of [3,8])EAST_ZONES.widget_exec.props.push(station(x,y,''));
     EAST_ZONES.widget_board.props.push({type:'boardtable',x:6,y:6,ring:true},
       ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===8?'n':'s'}))));
 
@@ -26095,11 +26598,11 @@
       fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
     for(const [i,x] of [2,6,10].entries()){
       chambers.props.push({type:'assembly',x,y:2,stage:i});
-      chambers.npcs.push({id:'builder'+i,name:['Digit fitter','Optics technician','Robe fitter'][i],x,y:3,
+      chambers.npcs.push({id:'builder'+i,name:['Chassis fitter','Arm technician','Head technician'][i],x,y:3,
         look:{robotTech:true},icon:'dot',talk:'about',line:[
-          'A judge needs a steady hand. I calibrate each finger before fitting the wrist.',
-          'Two optical sensors, one for each side of the story.',
-          'One last stitch and a microphone check. Use the central terminal to propose a judge.'
+          'I’m fitting the legs. The balance test comes before the walk to the bench.',
+          'A steady hand starts at the shoulder. Watch the arm lock into place.',
+          'The head goes on last. Then we test both optical sensors. Use the central terminal to propose a judge.'
         ][i]});
     }
     chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
@@ -26119,9 +26622,9 @@
     Object.assign(exports, { marketPrices });
   },
   "js/dome-life.js": (exports, require) => {
-    const { CUSTODY_POS } = require("js/world/east.js");
     const { damagePlayer, healPlayer, playerMaxEthics } = require("js/state.js");
-    const { advanceDay, newDay, DAY_MS, LATE_COST, firmSol, MINUTE_MS, nightAt } = require("js/day.js");
+    const { advanceDay, newDay, DAWN, SOL_MS, elapsedDay, firmSol, MINUTE_MS } = require("js/day.js");
+    const { CAFE_MENU, MEAL_HEAL, diningStage } = require("js/steakhouse.js");
     const { bonuses } = require("js/data/upgrades.js");
     const { hasBoard } = require("js/data/collectibles.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
@@ -26159,22 +26662,17 @@
       return entry.loss;
     }
 
-    // The account rolls once per missed night. Keep the range inclusive and
-    // skip the roll if the player has less than 10 gold.
-    const GOLD_LOSS_CHANCE=1/3;
-    function passOut(p,rng){
-      const loss=infraction(p,'Passed out',LATE_COST);
-      const max=Math.min(200,Math.floor(p.gold));
-      const goldLoss=max>=10 && rng()<GOLD_LOSS_CHANCE ? 10+Math.floor(rng()*(max-9)) : 0;
-      if(goldLoss){
-        p.gold-=goldLoss;
-        p.incidents.at(-1).goldLoss=goldLoss;
-      }
-      return {loss,goldLoss};
-    }
-
     function clearLayers(p){
       p.apprenticeship.equipped=p.apprenticeship.equipped.filter(id=>!COSMETICS.some(c=>c.id===id&&(c.look?.formal||c.look?.tie)));
+    }
+    // Sleep is voluntary. Dawn alone never moves a player or interrupts a task.
+    function recover(p,now) {
+      const b=bonuses(p.upgrades),before=p.ethics;
+      if(p.ethics<playerMaxEthics(p)&&(!p.lastRestAt||now-p.lastRestAt>=b.restCooldownMs)){
+        healPlayer(p,b.restHeal);
+        p.lastRestAt=now;
+      }
+      return p.ethics-before;
     }
     function firmCheckpoint(p,a,ctx) {
       if(p.runId!==a.runId||p.runStatus==='ended')return {stale:true};
@@ -26182,65 +26680,62 @@
       if(sleep){requireZone(p,'apartment');if(w.guest)throw new Error('Rest at your own apartment.');}
       const first=w.first&&p.firmEpoch!==w.epoch;
       p.firmEpoch=w.epoch;
-      p.clock={day:s.day,minute:s.minute,remainder:s.elapsed%MINUTE_MS,at:ctx.now};
-      const {dawn:due,cutoff}=nightAt(w,ctx.now);
-      let late=false,loss=0,goldLoss=0,healed=0;
-      if(cutoff<w.joinedAt && due>=w.epoch)p.checkedDawn=due;
-      if(cutoff>=w.joinedAt && p.checkedDawn!==due){
-        p.checkedDawn=due;
-        if(p.restedDawn!==due){late=true;({loss,goldLoss}=passOut(p,ctx.rng));}
-      }
-      if(first||late){
+      p.clock={day:s.day,minute:s.minute,remainder:s.elapsed-(s.minute-DAWN)*MINUTE_MS,at:ctx.now};
+      if(first){
         p.atMansion=false;
-        p.zone=p.runStatus==='ended'?'jail':'apartment';
+        p.zone='apartment';p.pos={x:4,y:7};
         if(!p.visited.includes(p.zone))p.visited.push(p.zone);
-        p.pos=p.zone==='jail'?{...CUSTODY_POS}:{x:4,y:7};
-        if(late&&p.deposition&&!p.deposition.done){
-          const s=p.deposition;
-          if(s.deadline)s.remaining=Math.max(0,s.deadline-cutoff);
-          s.paused=true;s.deadline=0;
-        }
         p.docReviewStartedAt=0;p.fishing.cast=null;
       }
-      if(sleep&&!late&&s.elapsed<DAY_MS&&p.restedDawn!==s.dawn){
+      let healed=0;
+      if(sleep&&p.restedDawn!==s.dawn){
         p.restedDawn=s.dawn;
-        const b=bonuses(p.upgrades),before=p.ethics;
-        if(p.ethics<playerMaxEthics(p)&&(!p.lastRestAt||ctx.now-p.lastRestAt>=b.restCooldownMs)){
-          healPlayer(p,b.restHeal);p.lastRestAt=ctx.now;healed=p.ethics-before;
-        }
+        healed=recover(p,ctx.now);
       }
-      // A sleeping browser can receive the result of the room alarm later.
-      if(!ctx.background&&p.nightNotice){
-        if(!late && p.nightNotice.epoch===w.epoch){late=true;loss=p.nightNotice.loss;goldLoss=p.nightNotice.goldLoss||0;}
-        delete p.nightNotice;
-      }
-      return {late,loss,goldLoss,first,healed,rested:p.restedDawn===s.dawn};
+      return {first,healed,rested:p.restedDawn===s.dawn};
     }
     function checkpoint(p,a,ctx) {
       if(ctx.online&&ctx.world)return firmCheckpoint(p,a,ctx);
-      const sleep = a.type==='sleep';
-      if (p.runId!==a.runId || p.clock.day!==a.day || p.runStatus==='ended') return {stale:true};
-      if (sleep) requireZone(p,'apartment');
-      const ms = advanceDay(p.clock,a.elapsed,ctx.now,ctx.online);
-      const late = ms>=DAY_MS;
-      if (!late && !sleep) return {ms};
-      if (sleep && a.elapsed>=DAY_MS && !late) throw new Error('Waiting for the firm clock.');
-      const {loss,goldLoss}=late?passOut(p,ctx.rng):{loss:0,goldLoss:0};
-      const b=bonuses(p.upgrades), before=p.ethics;
-      if (!late && p.ethics<playerMaxEthics(p) && (!p.lastRestAt || ctx.now-p.lastRestAt>=b.restCooldownMs)) {
-        healPlayer(p,b.restHeal);
-        p.lastRestAt=ctx.now;
-      }
-      if (p.runStatus!=='ended') {
-        p.clock=newDay(p.clock.day+1,ctx.now);
-        p.atMansion=false;
-        p.zone='apartment'; p.pos={x:4,y:7};
-        p.docReviewStartedAt=0; p.fishing.cast=null;
-      }
-      return {transition:true,late,loss,goldLoss,healed:p.ethics-before};
+      const sleep=a.type==='sleep';
+      if(p.runId!==a.runId||p.clock.day!==a.day||p.runStatus==='ended')return {stale:true};
+      if(sleep)requireZone(p,'apartment');
+      const ms=advanceDay(p.clock,a.elapsed,ctx.now,ctx.online);
+      if(ms<SOL_MS&&!sleep)return {ms};
+      p.clock=newDay(p.clock.day+1,ctx.now);
+      if(!sleep)return {transition:true,healed:0};
+      p.atMansion=false;
+      p.zone='apartment';p.pos={x:4,y:7};
+      p.docReviewStartedAt=0;p.fishing.cast=null;
+      return {transition:true,healed:recover(p,ctx.now)};
+    }
+
+    // One in-game hour, including fractional minutes and across sol boundaries.
+    // The firm uses its own sol and the actual plate held by the room.
+    function cafeWait(p,elapsed=elapsedDay(p.clock),day=p.clock.day) {
+      const at=(day-1)*SOL_MS+elapsed;
+      return p.cafeAt==null ? 0 : Math.max(0, Math.ceil(Math.round((p.cafeAt+60*MINUTE_MS-at)*1000)/(MINUTE_MS*1000)));
+    }
+    function eatAtCafe(p,a,ctx){
+      requireZone(p,'steakhouse');
+      const visit=ctx.online ? ctx.world?.dinner : a.visit;
+      const dish=CAFE_MENU.find(m=>m.id===visit?.meal);
+      if(!dish || diningStage(visit,ctx.now)!=='served' || visit.delivery!==a.delivery || p.cafeDelivery===visit.delivery)
+        throw new Error('Wait for a fresh plate from Copper.');
+      const {day,elapsed}=ctx.online ? firmSol(ctx.world,ctx.now) : {day:p.clock.day,elapsed:elapsedDay(p.clock)};
+      const wait=cafeWait(p,elapsed,day);
+      if(wait)throw new Error('Come back in '+wait+' game minute'+(wait===1?'':'s')+'.');
+      const cost=dish.cost||0;
+      if(p.gold<cost)throw new Error('Green juice costs 100 gold.');
+      const before=p.ethics;
+      healPlayer(p,dish.id==='juice'?playerMaxEthics(p):MEAL_HEAL);
+      p.gold-=cost;
+      p.cafeAt=(day-1)*SOL_MS+elapsed;
+      p.cafeDelivery=visit.delivery;
+      return {healed:p.ethics-before,cost};
     }
 
     const DOME_ACTIONS = {
+      cafe_eat:eatAtCafe,
       day_checkpoint:checkpoint, sleep:checkpoint,
       review_miss(p,a) {
         requireZone(p,'law_library');
@@ -26379,7 +26874,84 @@
       }
       return {tension,progress,surge,escaped:elapsed>=12000};
     }
-    Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, GOLD_LOSS_CHANCE, DOME_ACTIONS, reelState });
+    Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, cafeWait, DOME_ACTIONS, reelState });
+  },
+  "js/steakhouse.js": (exports, require) => {
+    // Both the local room and the online room schedule the same waiter. Each visit
+    // owns two round trips from the kitchen, one for the menu and one for the plate.
+    // The internal room ID stays stable for existing saves and firm connections.
+    const MEAL_HEAL = 30;
+    const CAFE_MENU = [
+      {id:'bowl', name:'Martian harvest bowl', description:'Roasted sweet potato, quinoa, kale and tahini.'},
+      {id:'tacos', name:'Red mesa tacos', description:'Black beans, avocado and tomato salsa on corn tortillas.'},
+      {id:'tart', name:'Sunrise citrus tart', description:'Dome-grown oranges on an almond crust with coconut cream.'},
+      {id:'juice', name:'Green juice', description:'Cold-pressed kale, cucumber, lime and pear.', cost:100},
+    ];
+    const DINING_TABLES = [
+      { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
+      { id: 2, seat: { x: 9, y: 6 }, table: { x: 9, y: 5 }, service: { x: 8, y: 5 } },
+      { id: 3, seat: { x: 3, y: 9 }, table: { x: 3, y: 8 }, service: { x: 4, y: 8 } },
+      { id: 4, seat: { x: 9, y: 9 }, table: { x: 9, y: 8 }, service: { x: 8, y: 8 } },
+    ];
+    // Seat IDs 1–4 preserve existing reservations. Each table extends away
+    // from the service aisle, with a second place setting and chair.
+    const DINING_SEATS = DINING_TABLES.flatMap(booth => {
+      const dx = Math.sign(booth.table.x - booth.service.x);
+      return [booth, { ...booth, id:booth.id+4,
+        seat:{...booth.seat,x:booth.seat.x+dx},table:{...booth.table,x:booth.table.x+dx} }];
+    });
+    const KITCHEN_PASS = { x: 6, y: 3 };
+    const WALK_MS = 1600;
+    const TABLE_PAUSE_MS = 600;
+    const TRIP_MS = WALK_MS * 2 + TABLE_PAUSE_MS;
+
+    function diningStage(visit, now) {
+      if (visit.finished) return 'finished';
+      if (visit.delivery != null) return now >= visit.delivery + WALK_MS ? 'served' : 'ordered';
+      return now >= visit.greeting + WALK_MS ? 'menu' : 'seated';
+    }
+
+    function nextTrip(visits, now) {
+      return Math.max(now, ...visits.map((v) => (v.delivery ?? v.greeting) + TRIP_MS));
+    }
+
+    function diningAction(visits, pid, tableId, action, now, meal = CAFE_MENU[0].id) {
+      const visit = visits.find((entry) => entry.pid === pid);
+      if (action === 'leave') return null;
+      if (action === 'sit') {
+        if (!DINING_SEATS.some((booth) => booth.id === tableId)) throw new Error('Choose a dining booth.');
+        if (visit?.table === tableId) return visit;
+        if (visit) throw new Error('Stand up before choosing another booth.');
+        if (visits.some((entry) => entry.table === tableId)) throw new Error('That seat is occupied.');
+        return { pid, table: tableId, greeting: nextTrip(visits, now), delivery: null, finished: false };
+      }
+      if (!visit || visit.table !== tableId) throw new Error('Sit down at this booth first.');
+      const stage = diningStage(visit, now);
+      if (action === 'order' && stage === 'menu') {
+        if (!CAFE_MENU.some(item => item.id === meal)) throw new Error('Choose a dish from the cafe menu.');
+        return { ...visit, meal, delivery: nextTrip(visits, now) };
+      }
+      if (action === 'eat' && stage === 'served') return { ...visit, finished: true };
+      throw new Error('The waiter is still serving this table.');
+    }
+
+    function waiterAt(visits, now) {
+      for (const visit of visits) {
+        const booth = DINING_SEATS.find((entry) => entry.id === visit.table);
+        if (!booth) continue;
+        for (const start of [visit.greeting, visit.delivery]) {
+          if (start == null || now < start || now >= start + TRIP_MS) continue;
+          const elapsed = now - start;
+          const progress = Math.min(1, elapsed / WALK_MS, (TRIP_MS - elapsed) / WALK_MS);
+          // A right-angle aisle keeps both approaches clear of occupied furniture.
+          const x = KITCHEN_PASS.x + (booth.service.x - KITCHEN_PASS.x) * Math.max(0, 2 * progress - 1);
+          const y = KITCHEN_PASS.y + (booth.service.y - KITCHEN_PASS.y) * Math.min(1, 2 * progress);
+          return { x, y, carryingMeal: start === visit.delivery && elapsed < WALK_MS };
+        }
+      }
+      return { ...KITCHEN_PASS, carryingMeal: false };
+    }
+    Object.assign(exports, { MEAL_HEAL, CAFE_MENU, DINING_TABLES, DINING_SEATS, KITCHEN_PASS, diningStage, diningAction, waiterAt });
   },
   "js/data/upgrades.js": (exports, require) => {
     // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
@@ -26387,6 +26959,13 @@
     // (visual prop changes).
     const { COLLECTIBLES } = require("js/data/collectibles.js");
     const { painting } = require("js/data/paintings.js");
+    const { MUSIC_DEVICES } = require("js/data/soundtrack.js");
+
+    // Portable equipment never appears in the home inventory sent to guests.
+    const HEADPHONES = {
+      id: 'headphones', name: MUSIC_DEVICES.headphones.name, cost: 500,
+      desc: 'Pick a track in Settings and keep listening privately as you travel. Headphones pause in court.',
+    };
 
     const OFFICE_UPGRADES = [
       { id: 'monitor', name: 'Second Monitor', cost: 60,
@@ -26395,6 +26974,8 @@
         desc: 'Unlock the treatises at the Law Library and research from your firm desk. Search the state rules, MPRE study index, Canadian Model Code and SRA Standards. Required for Riley’s paid ethics hints.' },
       { id: 'liz_chair', name: 'New Chair for Liz Loza', cost: 250,
         desc: '+10 max Ethics. Replaces the broken chair Liz has been balancing on since 1987.' },
+      { id: 'associates_speakers', name: MUSIC_DEVICES.associates_speakers.name, cost: 250,
+        desc: 'Install a stereo on the Associates’ Floor. Choose your study music or switch it off for quiet work.' },
       { id: 'houseplants', name: 'Houseplants', cost: 500,
         desc: 'Maybe this will cheer Liz up. Adds greenery and slightly improves her mood.' },
       { id: 'espresso', name: 'Espresso Machine', cost: 1000,
@@ -26410,6 +26991,8 @@
     const APARTMENT_UPGRADES = [
       { id: 'mattress', name: 'Better Mattress', cost: 80,
         desc: '+20 max Ethics and a proper queen bed with a real headboard. A principled attorney is a well-rested attorney.' },
+      { id: 'apartment_speakers', name: MUSIC_DEVICES.apartment_speakers.name, cost: 250,
+        desc: 'Choose the music at home in The Tudor and Redacre. Guests hear your selection when they visit.' },
       { id: 'coffee', name: 'Coffee Machine', cost: 500,
         desc: 'Drink a cup to restore 2 Ethics. Clarity in a cup.' },
       { id: 'leather_couch', name:'Leather Couch', cost:400,
@@ -26432,6 +27015,7 @@
     const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE,...DEPOT_FURNITURE];
 
     function findUpgrade(id) {
+      if (id === HEADPHONES.id) return HEADPHONES;
       return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id) || painting(id);
     }
 
@@ -26446,14 +27030,15 @@
         restCooldownMs: has('kitchen') ? 120_000 : 240_000,
       };
     }
-    Object.assign(exports, { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, DEPOT_FURNITURE, HOME_FURNITURE, findUpgrade, bonuses });
+    Object.assign(exports, { HEADPHONES, OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, DEPOT_FURNITURE, HOME_FURNITURE, findUpgrade, bonuses });
   },
   "js/ui/legalquants.js": (exports, require) => {
+    const { prefs, setPref } = require("js/prefs.js");
     const { state } = require("js/state.js");
     const { CAMPUS } = require("js/data/campus.js");
-    const { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS } = require("js/data/legalquants.js");
+    const { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION } = require("js/data/legalquants.js");
 
-    function legalQuants({page,add,button,link,card,go}) {
+    function legalQuants({page,add,button,link,card,go,close,refreshStations}) {
       function lift(){
         const box=page('LQ HQ','LegalQuants  /  '+(LQ_PREVIEW?'Preview':'Members'),'Choose a floor',
           LQ_PREVIEW?'All floors are open during the preview.':'The upper floors are reserved for LegalQuants members.');
@@ -26471,6 +27056,30 @@
         link(box,name+' ↗',url);
         add(box,'small','Opens '+new URL(url).hostname+' in a new tab');
         box.querySelector('a').focus();
+      }
+      function join(){
+        const box=page('LQ HQ · Founders’ Lobby','LegalQuants  /  Academy','Join Us');
+        const grid=add(box,'div',null,'dome-grid');
+        for(const [name,copy,url] of [LQ_PROGRAMS.lq_residency,LQ_PROGRAMS.lq_foundations]){
+          const item=card(grid,name,copy);
+          link(item,'Explore '+(name==='Foundations'?name:'the Residency')+' ↗',url);
+        }
+      }
+      function plugins(){
+        const box=page('LQ Laboratory','Exhibit 04  /  September 17, 2026','Astra for Law',
+          'Explore the three plugins LegalQuants released for the launch.');
+        const plugins=[
+          ['litigation','LegalQuants Litigation','Prepare for a deposition, review discovery or check whether the cases in a brief support each claim.'],
+          ['transactional','LegalQuants Transactional','Compare contracts against a playbook, propose redlines and assemble signed documents into a closing binder.'],
+          ['companion','The LegalQuants Companion','Reflect on a recent task, assess how you worked with AI and choose a skill to practice next.'],
+        ];
+        for(const [id,name,description] of plugins){
+          const item=card(box,name,description);
+          link(item,'View '+name+' ↗','https://openai.com/business/plugins/legalquants-'+id+'/');
+        }
+        link(box,'LegalQuants launch announcement ↗','https://www.legalquants.com/newsroom/openai-for-law-plugins');
+        link(box,'Explore Astra for Law ↗','https://openai.com/index/astra-for-law/');
+        link(box,'Browse the plugin source ↗','https://github.com/LegalQuants/lq-plugin-oss');
       }
       function founder(id){
         const {name,role,bio}=FOUNDERS[id];
@@ -26543,11 +27152,73 @@
         });
         link(box,'Explore LQAI at LegalQuants ↗',LQ_AI);
       }
-      const actions={lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
+      function meeting(){
+        const box=page('LQ HQ · Conference Room','LQ-AI committee archive  /  7 AM Pacific',COMMITTEE_DATE,
+          'The holograms act out a conversation adapted from the approved public minutes. Playback changes only in this browser.');
+        const toggle=button(box,prefs.committee?'Turn simulation off':'Turn simulation on',()=>{
+          setPref('committee',!prefs.committee);
+          refreshStations();
+          close();
+        },'primary');
+        toggle.setAttribute('aria-pressed',String(prefs.committee));
+        toggle.focus({preventScroll:true});
+        add(box,'h4','Simulated discussion');
+        for(const [i,line] of DISCUSSION)card(box,['Counsel','Developer','Volunteer'][i],line);
+        link(box,'Read the public record ↗',DISCUSSION_RECORD);
+      }
+      const actions={meeting,lq_join:join,lq_plugins:plugins,lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
       for(const [action,programInfo] of Object.entries(LQ_PROGRAMS))actions[action]=()=>program(programInfo);
       return {actions,founder};
     }
     Object.assign(exports, { legalQuants });
+  },
+  "js/prefs.js": (exports, require) => {
+    // Per-browser preferences: zoom, sound levels, the name on your desk plate.
+    // Kept apart from the character save so a reset, a disbarment or the online
+    // account never touches them.
+
+    const PREFS_KEY = 'lawscape_prefs_v1';
+    const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', committee: true, voices: true, depoRules: 'federal', depoFile: 'demo' };
+
+    const ZOOM_MIN = 0.6;
+    const ZOOM_MAX = 2;
+
+    const clamp = (value, low, high, fallback) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : fallback;
+    };
+
+    function normalizePrefs(raw = {}) {
+      const source = raw && typeof raw === 'object' ? raw : {};
+      return {
+        zoom: clamp(source.zoom, ZOOM_MIN, ZOOM_MAX, DEFAULTS.zoom),
+        music: clamp(source.music, 0, 1, DEFAULTS.music),
+        // Keep the existing fan level when migrating a browser's two-slider mix.
+        ambience: clamp(source.ambience ?? source.sfx, 0, 1, DEFAULTS.sfx),
+        sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
+        muted: !!source.muted,
+        deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
+        committee: typeof source.committee==='boolean' ? source.committee : DEFAULTS.committee,
+        voices: source.voices === undefined ? DEFAULTS.voices : !!source.voices,
+        depoRules: source.depoRules === 'california' ? 'california' : 'federal',
+        depoFile: typeof source.depoFile === 'string' && /^[a-z0-9_-]{1,24}$/.test(source.depoFile) ? source.depoFile : 'demo',
+      };
+    }
+
+    function read() {
+      try { return normalizePrefs(JSON.parse(globalThis.localStorage?.getItem(PREFS_KEY) || '{}')); }
+      catch { return normalizePrefs(); }
+    }
+
+    // One shared object: callers read fields directly and write through setPref.
+    const prefs = read();
+
+    function setPref(key, value) {
+      Object.assign(prefs, normalizePrefs({ ...prefs, [key]: value }));
+      try { globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode: keep the session value */ }
+      return prefs[key];
+    }
+    Object.assign(exports, { ZOOM_MIN, ZOOM_MAX, normalizePrefs, prefs, setPref });
   },
   "js/data/legalquants.js": (exports, require) => {
     // The lobby stays public. Keep membership separate from a firm invitation,
@@ -26597,7 +27268,31 @@
       ['Insights','7 Mar 2026 · Jamie Tso','The Jane Street of Law','What could a law firm learn from a trading firm? Jamie Tso explores what changes when lawyers build the tools they work with.',JANE_STREET],
     ];
     const LQ_AI = 'https://www.legalquants.com/lqai';
-    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI });
+
+    // Original dialogue dramatizing the published, anonymous committee summary.
+    const COMMITTEE_DATE='November 29, 2026';
+    const DISCUSSION_RECORD='https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/2026-11-29-weekly/notes.md';
+    const DISCUSSION=[
+      [0,'What should a new contributor try first?'],
+      [1,'Start in Labs. A small project makes a good introduction.'],
+      [2,'Could we help people bring Word files into a matter?'],
+      [0,'Yes. Let’s start with the document ingestion proposal.'],
+      [1,'What if a firm already keeps matters in Clio or Filevine?'],
+      [2,'Try reading one matter through the official MCP server.'],
+      [0,'Read only for the first version?'],
+      [1,'Right. We can test the connection without changing a file.'],
+      [2,'I’ll ask who still wants to pick up an open task.'],
+    ];
+    const HOLOGRAMS=[
+      {x:3,y:5,facing:1,style:6},
+      {x:10,y:6,facing:-1,style:3},
+      {x:6,y:2,facing:-1,style:9},
+    ];
+    function conferenceLine(t){
+      const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];
+      return {...HOLOGRAMS[index],index,text,lift:98};
+    }
+    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
   },
   "js/ui/clinic.js": (exports, require) => {
     const { state } = require("js/state.js");
@@ -26697,17 +27392,21 @@
         button(box,'Public Defenders Office of Mars',()=>go('defenders_lobby'));
         button(box,'District Attorneys Office of Mars',()=>go('attorneys_lobby'));
       }
-      function interview(subject){
+      function interview(subject,place=8){
         const {role}=state.mineral;
         const box=page('Jail · Visiting room','PRIVATE INTERVIEW  /  '+(role||'NO FILE').toUpperCase(),'The missing mineral sample',files[role]);
         if(!role)return choose(box);
-        seat();onDispose(stand);
+        if(place===4 && role!=='defense'){
+          card(box,'Private client table','Courier 17 meets with defense counsel here. The loading assistant is available at the other table.');
+          button(box,'Stand up',close);return;
+        }
+        seat(place);onDispose(stand);
         if(!subject){
-          for(const person of subjects(role))button(box,'Speak to the '+person,()=>interview(person));
+          for(const person of subjects(role))button(box,'Speak to the '+person,()=>interview(person,person==='client'?4:8));
         }else{
           add(box,'h4',subject==='client'?'Defense client · Courier 17':'Witness · Loading assistant');
           questions.forEach((q,question)=>button(box,q,async()=>{
-            await act({type:'interview',subject,question});interview(subject);
+            await act({type:'interview',subject,question});interview(subject,place);
           }));
           if(role==='defense')button(box,'Choose another interview',()=>interview());
         }
@@ -26764,7 +27463,7 @@
         else button(box,'Visit the studio',()=>go('newsroom'));
         notes(box,role);
       }
-      return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),headlines};
+      return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),prisoner_interview:()=>interview('client',4),headlines};
     }
     Object.assign(exports, { createClinic });
   },
@@ -27236,7 +27935,7 @@
     const { caseRules } = require("js/data/collections.js");
     const { apiFetch } = require("js/online/client.js");
 
-    const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. Public flair starts off.';
+    const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. The courtrooms display a flag for each represented jurisdiction without listing applicants. Your name tag stays private until you opt in.';
     const date=ms=>new Date(ms).toLocaleDateString();
 
     async function registryDesk({page,card,add,button,link,online,onDispose}){
@@ -27247,7 +27946,7 @@
         onDispose(()=>{current=false;screen++;box.replaceChildren();});
         return box;
       }
-      const welcome=view('Are you licensed to practice law?','Verification is optional. Keep personal details out of room chat.');
+      const welcome=view('Attorney registry','Licensed to practice? Verify your jurisdiction with the State Bar of Mars. Verification is optional. Keep personal details out of room chat.');
       function instructions(){
         const email='Jkaufmann@bayith.net';
         const box=view('Verify your license by email','Email the developer at '+email+' with your jurisdiction and a link to your attorney listing on its official licensing website. The developer will verify your licensure and identity before marking that jurisdiction as verified.');
@@ -27256,8 +27955,9 @@
         add(box,'p','Review your message before sending. The game’s deletion schedule does not cover the developer’s mailbox. Please omit documents, credentials and client information.');
         if(online())button(box,'My jurisdictions and reviews',overview);
       }
-      button(welcome,'Yes',instructions,'primary');
-      button(welcome,'No',()=>view('Welcome','You’re welcome to explore the State Bar and keep playing.'));
+      if(online())button(welcome,'Verify a license',application,'primary');
+      button(welcome,'Email verification instructions',instructions);
+      if(!online())add(welcome,'p','Sign in to the online firm to submit a private application or check your status.');
       if(online())button(welcome,'My jurisdictions and reviews',overview);
       async function call(op,fields={}){
         const requestedOn=screen;
@@ -27273,11 +27973,32 @@
       function check(parent,label){
         const tag=add(parent,'label');const field=add(tag,'input');field.type='checkbox';tag.append(' '+label);return field;
       }
+      async function application(){
+        const {enabled,admin,jurisdictions,licenses}=await call('overview');
+        if(!enabled||admin)return overview();
+        const box=view('Verify a license',privacy);
+        const areas=jurisdictions.filter(j=>!licenses.some(r=>r.area===j&&['approved','pending'].includes(r.status)));
+        if(areas.length){
+          const name=input(box,'Full name as listed by the regulator',90);
+          const label=add(box,'label','Licensing jurisdiction'),area=add(label,'select');
+          add(area,'option','Choose a jurisdiction').value='';
+          for(const j of areas)add(area,'option',j);
+          const reference=input(box,'Public register link or registration number',300);
+          add(box,'p','The reviewer checks your eligibility on the official register and verifies your identity through an independent contact. A submission alone grants no privileges.');
+          const consent=check(box,'I consent to private review of this information and to the jurisdiction flag appearing in both courts upon approval.');
+          button(box,'Submit for review',async()=>{
+            await call('submit_license',{name:name.value.trim(),area:area.value,reference:reference.value.trim(),consent:consent.checked});
+            await overview();
+          },'primary');
+        }
+        button(box,'My jurisdictions and reviews',overview);
+      }
       async function overview(){
         const data=await call('overview');
         const box=view('Your jurisdictions',privacy);
         if(!data.enabled)add(box,'p','Intake is closed until the firm configures a verification officer.');
         if(data.admin)button(box,'Developer review desk',admin,'primary');
+        else if(data.enabled)button(box,'Verify a license',application,'primary');
         for(const r of data.licenses){
           const row=card(box,r.area+' · '+r.status,'Updated '+date(r.updated)+(r.expires?' · Expires '+date(r.expires):'')+(r.note?' · '+r.note:''));
           if(r.status==='approved')add(row,'p','Private approval ID · '+r.id);
@@ -28323,7 +29044,7 @@
         const data = await response.json();
         // The health document doubles as the feature list: `holmes` says whether
         // the courtroom bench is awake (the Worker holds an Anthropic key).
-        return data?.online === true ? { online: true, holmes: data.holmes === true } : false;
+        return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true } : false;
       } catch { return false; } finally { clearTimeout(timer); }
     }
 
@@ -28484,7 +29205,7 @@
       return {
         connect, close, send,
         sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
-        sendZone: (zone, x, y, inst = 0) => send('zone', { zone, x, y, inst }),
+        sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
         sendChair:(x,y)=>send('chair',{x,y}),
         sendStudent:(x,y)=>send('student',{x,y}),
         sendChat: (text) => send('chat', { text }),
@@ -28536,7 +29257,7 @@
 
     const { ZONES, tileBlocked } = require("js/world/zones.js");
     const { normalizeAppearance } = require("js/data/appearance.js");
-    const { DINING_TABLES, CAFE_MENU } = require("js/steakhouse.js");
+    const { DINING_SEATS, CAFE_MENU } = require("js/steakhouse.js");
     const { COSMETICS, WRITING_TASKS, CAPSTONE } = require("js/data/apprenticeship.js");
     const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
 
@@ -28629,7 +29350,8 @@
           const inst = raw.inst === undefined ? 0 : raw.inst;
           if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
           if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
-          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y } };
+          const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
+          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
         }
         case 'move': {
           const path = raw.path;
@@ -28655,7 +29377,7 @@
           return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
         }
         case 'dining': {
-          if (!DINING_TABLES.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
+          if (!DINING_SEATS.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
           if (raw.meal !== undefined && !CAFE_MENU.some(item => item.id === raw.meal)) return { ok: false, code: 'bad_message' };
           return { ok: true, msg: { t: 'dining', seq, table: raw.table, action: raw.action, meal: raw.meal } };
         }
@@ -28776,7 +29498,7 @@
     // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
     // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-    const { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma } = require("js/state.js");
+    const { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack } = require("js/state.js");
     const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
     const { MARS_JUSTICES } = require("js/data/mars-court.js");
     const { hallTile, SHELVES } = require("js/world/reading-hall.js");
@@ -28784,7 +29506,7 @@
     const { DC_LABELS, DC_FOOTER } = require("js/data/datacenter.js");
     const { EAST_GARDEN, EAST_DOORS, EAST_ZONES, widgetLift, correspondent } = require("js/world/east.js");
     const { AVENUE_ROAD } = require("js/world/avenue-road.js");
-    const { DINING_TABLES, KITCHEN_PASS } = require("js/steakhouse.js");
+    const { DINING_TABLES, DINING_SEATS, KITCHEN_PASS } = require("js/steakhouse.js");
     const { depositionRoles } = require("js/deposition.js");
     const { AVENUE_WIDTH, BEACH_START, beachTile, STREET_BEDS } = require("js/world/landscape.js");
     const { plantShape } = require("js/world/planting.js");
@@ -28795,6 +29517,16 @@
     // The online firm has no computer in the main office: attorneys work from
     // the Associates' Floor.
     const onlineFirm = () => persistenceMode() === 'server';
+
+    function stereo(x, y, home = false) {
+      const device = home ? 'apartment_speakers' : 'associates_speakers';
+      return {
+        type: 'speakers', device, x, y,
+        visible: () => home ? homeHas(device) : hasUpgrade(device),
+        on: () => (home ? homeSpeakerTrack() : state.listening[device]) !== 'off',
+        interact: { label: 'Speakers · Choose music', action: 'speakers', standAt: {x: x-1, y} },
+      };
+    }
 
     const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
@@ -29056,7 +29788,7 @@
           { type: 'plaque', x: 2, y: 17, short: 'THE BUILDING', title: COURT_PLAQUES.building.title, text: COURT_PLAQUES.building.text, panel: true,
             interact: { label: COURT_PLAQUES.building.title, action: 'court_plaque' } },
           { type: 'clerkcounter', x: 6, y: 17, title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
-            interact: { label: 'Information Desk — Visiting the Court', action: 'court_plaque' } },
+            interact: { label: 'Information Desk — Oral argument and visiting the Court', action: 'court_information' } },
         ],
         portals: [
           { x: 4, y: 1, label: 'Enter the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
@@ -29136,14 +29868,15 @@
           { type: 'sconce', x: 2, y: 0 }, { type: 'sconce', x: 10, y: 0 },
           { type: 'drape', x: 2, y: 0 }, { type: 'drape', x: 10, y: 0 },
           { type: 'plant', x: 1, y: 3 }, { type: 'plant', x: 11, y: 3 },
-          { type: 'grilltable', x: 1, y: 6 }, { type: 'grilltable', x: 11, y: 6 },
-          ...DINING_TABLES.flatMap((booth) => {
-            const interact = { label: `Booth ${booth.id} — Sit down for dinner`, action: 'steakhouse_booth' };
-            return [
-              { type: 'grillseat', ...booth.seat, tableId: booth.id, interact },
-              { type: 'grilltable', ...booth.table, tableId: booth.id, interact },
-            ];
-          }),
+          ...DINING_TABLES.map(booth=>({
+            type:'grilltable', x:Math.min(booth.table.x, DINING_SEATS.find(s=>s.id===booth.id+4).table.x),
+            y:booth.table.y,tableId:booth.id,
+            interact:{label:'Table '+booth.id+' · Dine at Mothership',action:'steakhouse_booth',standAt:booth.seat},
+          })),
+          ...DINING_SEATS.map(({id,seat})=>({
+            type:'grillseat', ...seat, tableId:id,facing:'n',
+            interact:{label:'Table '+((id-1)%4+1)+' · Take a seat', action:'steakhouse_booth',standAt:seat},
+          })),
         ],
         portals: [{ x: 6, y: 10, label: 'Leave Mothership Cafe — to The Judicial Dome', to: 'street', dest: { x: 38, y: 6 } }],
         npcs: [{ id: 'grill_waiter', name: 'Copper, the Robot Waiter', ...KITCHEN_PASS, look: { robotWaiter: true }, icon: 'dot', talk: 'grill_waiter' }],
@@ -29168,6 +29901,8 @@
           { type: 'barstool', x: 6, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
           { type: 'barboard', x: 11, y: 0,
             interact: { label: 'Billable Hours — High Score Board', action: 'high_scores',standAt:{x:11,y:2} } },
+          { type: 'jukebox', device: 'jukebox', x: 10, y: 1, on: () => state.listening.jukebox !== 'off',
+            interact: { label: 'Shannon’s Jukebox · Free play', action: 'jukebox', standAt: {x:10,y:2} } },
           { type: 'plant', x: 1, y: 6 },
           { type: 'plant', x: 12, y: 2 },
           { type: 'floorlamp', x: 1, y: 10 },
@@ -29216,6 +29951,7 @@
           { type: 'wallclock', x: 9, y: 0 },
           { type: 'coffeemachine', x: 1, y: 11 },
           { type: 'readingtable', x: 12, y: 11 },
+          stereo(16, 2),
           { type: 'plant', x: 1, y: 1 },
           { type: 'plant', x: 16, y: 11 },
         ],
@@ -29295,7 +30031,7 @@
           {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
             interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
           { type: 'bldg_tavern', x: 29, y: 4 },
-          { type: 'tree', x: 34, y: 5 },
+          { type: 'tree', x: 35, y: 4 },
           { type: 'bldg_steakhouse', x: 36, y: 4 },
           { type: 'bldg_library', x: 40, y: 4 },
           { type: 'tree', x: 0, y: 6 },
@@ -29404,7 +30140,7 @@
         spawn:{x:8,y:11},
         light:{pool:'173,224,239',poolAlpha:.14,dark:.38},
         tile(){return 'm';},
-        props:[widgetLift(1),{type:'worktop',x:12,y:3,plate:'Reception'},{type:'widgetboard',x:6,y:9,interact:{label:'Widget, Inc. · Preview the in-house role',action:'widget_preview',standAt:{x:7,y:10}}}], npcs:[],
+        props:[widgetLift(1),{type:'worktop',x:12,y:3},{type:'widgetboard',x:6,y:9,interact:{label:'Widget, Inc. · Preview the in-house role',action:'widget_preview',standAt:{x:7,y:10}}}], npcs:[],
         portals:[{x:8,y:12,label:'Leave Widget, Inc. — The Judicial Dome',to:'street',dest:{x:76,y:6}}],
       },
 
@@ -29517,6 +30253,7 @@
         },
         props: [
           { type:'neon', x:0, y:4, visible:()=>homeHas('neon') },
+          stereo(8, 6, true),
           { type:'degree', x:4, y:1, name:homeDiploma, visible:()=>homeHas('degree'),
             interact:{label:'Golden Law Degree',action:'degree',standAt:{x:4,y:2}} },
           { type:'aquarium', x:1, y:5, fish:homeFish, visible:()=>homeHas('aquarium'),
@@ -29571,6 +30308,7 @@
         {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
         {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
         {type:'lamptable',x:3,y:5},
+        stereo(8, 2, true),
       ],
       npcs:[{id:'butler', name:'Personal Robot Butler',x:5,y:6,talk:'butler',icon:'dot',
         look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
@@ -29587,7 +30325,7 @@
     // Which way a seat on this tile faces: 'n' means the sitter looks toward the
     // back wall (the bench, the judge), so the figure is drawn from behind.
     // Visitor chairs and gallery seats turn the sitter. Deposition chairs keep the side view.
-    const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair','clientchair']);
+    const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair','clientchair','grillseat']);
     function seatFacingAt(zone, x, y) {
       for (const prop of zone?.props || []) {
         if (!SEAT_TYPES.has(prop.type) || !prop.facing) continue;
@@ -30058,74 +30796,6 @@
     }
     Object.assign(exports, { AVENUE_ROAD, roadDrop, roadPose });
   },
-  "js/steakhouse.js": (exports, require) => {
-    // Both the local room and the online room schedule the same waiter. Each visit
-    // owns two round trips from the kitchen, one for the menu and one for the plate.
-    // The internal room ID stays stable for existing saves and firm connections.
-    const CAFE_MENU = [
-      {id:'bowl', name:'Martian harvest bowl', description:'Roasted sweet potato, quinoa, kale and tahini.'},
-      {id:'tacos', name:'Red mesa tacos', description:'Black beans, avocado and tomato salsa on corn tortillas.'},
-      {id:'tart', name:'Sunrise citrus tart', description:'Dome-grown oranges on an almond crust with coconut cream.'},
-    ];
-    const DINING_TABLES = [
-      { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
-      { id: 2, seat: { x: 9, y: 6 }, table: { x: 9, y: 5 }, service: { x: 8, y: 5 } },
-      { id: 3, seat: { x: 3, y: 9 }, table: { x: 3, y: 8 }, service: { x: 4, y: 8 } },
-      { id: 4, seat: { x: 9, y: 9 }, table: { x: 9, y: 8 }, service: { x: 8, y: 8 } },
-    ];
-    const KITCHEN_PASS = { x: 6, y: 3 };
-    const WALK_MS = 1600;
-    const TABLE_PAUSE_MS = 600;
-    const TRIP_MS = WALK_MS * 2 + TABLE_PAUSE_MS;
-
-    function diningStage(visit, now) {
-      if (visit.finished) return 'finished';
-      if (visit.delivery != null) return now >= visit.delivery + WALK_MS ? 'served' : 'ordered';
-      return now >= visit.greeting + WALK_MS ? 'menu' : 'seated';
-    }
-
-    function nextTrip(visits, now) {
-      return Math.max(now, ...visits.map((v) => (v.delivery ?? v.greeting) + TRIP_MS));
-    }
-
-    function diningAction(visits, pid, tableId, action, now, meal = CAFE_MENU[0].id) {
-      const visit = visits.find((entry) => entry.pid === pid);
-      if (action === 'leave') return null;
-      if (action === 'sit') {
-        if (!DINING_TABLES.some((booth) => booth.id === tableId)) throw new Error('Choose a dining booth.');
-        if (visit?.table === tableId) return visit;
-        if (visit) throw new Error('Stand up before choosing another booth.');
-        if (visits.some((entry) => entry.table === tableId)) throw new Error('That booth is occupied.');
-        return { pid, table: tableId, greeting: nextTrip(visits, now), delivery: null, finished: false };
-      }
-      if (!visit || visit.table !== tableId) throw new Error('Sit down at this booth first.');
-      const stage = diningStage(visit, now);
-      if (action === 'order' && stage === 'menu') {
-        if (!CAFE_MENU.some(item => item.id === meal)) throw new Error('Choose a dish from the cafe menu.');
-        return { ...visit, meal, delivery: nextTrip(visits, now) };
-      }
-      if (action === 'eat' && stage === 'served') return { ...visit, finished: true };
-      throw new Error('The waiter is still serving this table.');
-    }
-
-    function waiterAt(visits, now) {
-      for (const visit of visits) {
-        const booth = DINING_TABLES.find((entry) => entry.id === visit.table);
-        if (!booth) continue;
-        for (const start of [visit.greeting, visit.delivery]) {
-          if (start == null || now < start || now >= start + TRIP_MS) continue;
-          const elapsed = now - start;
-          const progress = Math.min(1, elapsed / WALK_MS, (TRIP_MS - elapsed) / WALK_MS);
-          // A right-angle aisle keeps both approaches clear of occupied furniture.
-          const x = KITCHEN_PASS.x + (booth.service.x - KITCHEN_PASS.x) * Math.max(0, 2 * progress - 1);
-          const y = KITCHEN_PASS.y + (booth.service.y - KITCHEN_PASS.y) * Math.min(1, 2 * progress);
-          return { x, y, carryingMeal: start === visit.delivery && elapsed < WALK_MS };
-        }
-      }
-      return { ...KITCHEN_PASS, carryingMeal: false };
-    }
-    Object.assign(exports, { CAFE_MENU, DINING_TABLES, KITCHEN_PASS, diningStage, diningAction, waiterAt });
-  },
   "js/world/landscape.js": (exports, require) => {
     // The shoreline and movement grid use the same profile. The avenue's east
     // tunnel still ends at tile 121, leaving a continuous pavement behind it.
@@ -30525,7 +31195,7 @@
     Object.assign(exports, { plantShape, growLights, fir, cropBed, beachPalm, parasol, rock });
   },
   "js/world/lq-lobby.js": (exports, require) => {
-    const { LQ_PROGRAMS, FOUNDERS } = require("js/data/legalquants.js");
+    const { LQ_PROGRAMS, FOUNDERS, HOLOGRAMS } = require("js/data/legalquants.js");
     const { goldPlaque } = require("js/world/signs.js");
     const { texture } = require("js/engine/habitat.js");
 
@@ -30536,8 +31206,8 @@
     }
 
     function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
-      const plate=action==='lq_residency'?'Residency':label;
-      return {type:'lq_desk',x,y,plate,interact:{label,action,standAt:{x:x+1,y:y+1}}};
+      const kiosk=action==='lq_assess'||action==='lq_join';
+      return {type:'lq_desk',x,y,kiosk,plate:label,interact:{label,action,standAt:{x:x+1,y:y+1}}};
     }
     const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
 
@@ -30549,9 +31219,9 @@
       props:[
         founder('jamie-tso',3,9,{x:6,y:10}),
         founder('raymond-sun',9,3,{x:10,y:6}),
+        // Face the aisle, one kiosk below each plinth, clear of the inscriptions.
         terminal(7,14,'lq_assess'),
-        terminal(14,7,'lq_residency'),
-        terminal(14,11,'lq_foundations'),
+        terminal(13,8,'lq_join','Join Us'),
       ],
       portals:[
         {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
@@ -30571,13 +31241,16 @@
       terminal(3,6,'lq_review','Tabular review'),
       terminal(6,3,'lq_playbook','Playbooks'),
       terminal(10,6,'lq_routing','Model routing'),
+      terminal(10,2,'lq_plugins','Astra for Law'),
       {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
       {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
       {type:'plant',x:12,y:1},
     ]);
 
     const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
-      {type:'boardtable',x:4,y:5,ring:true},
+      terminal(1,8,'meeting','LQ-AI archive'),
+      {type:'boardtable',x:4,y:5},
+      ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
       ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
         interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
       {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
@@ -30655,7 +31328,29 @@
       }
       ctx.restore();
     }
-    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs });
+
+    // Both displays face the entrance so the text stays horizontal under the plaques.
+    function drawLobbyKiosk(ctx,x,y,label){
+      ctx.save();ctx.translate(x,y);
+      const metal=ctx.createLinearGradient(-49,0,49,0);
+      for(const [p,c] of [[0,'#0c2421'],[.16,'#40655b'],[.53,'#142e2a'],[.85,'#2e4b46'],[1,'#081512']])metal.addColorStop(p,c);
+      function panel(w,y,h,r,color,stroke){
+        ctx.beginPath();ctx.roundRect(-w/2,y,w,h,r);ctx.fillStyle=color;ctx.fill();
+        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();}
+      }
+      ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,3,63,11,0,0,Math.PI*2);ctx.fill();
+      panel(104,-9,14,5,'#031410','#9d7940');
+      panel(94,-16,16,4,metal,'#a68a4e');
+      panel(80,-47,36,3,metal);
+      panel(68,-21,2,1,'#8ee8c8');
+      panel(122,-80,52,6,metal,'#d7b775');
+      panel(114,-76,44,3,'#061f1b','#629685');
+      ctx.textAlign='center';
+      ctx.fillStyle='#83ddc1';ctx.font='bold 9px Arial';ctx.fillText('L Q   /   A C A D E M Y',0,-61,92);
+      ctx.fillStyle='#fff4cc';ctx.font='bold 15px Arial';ctx.fillText(label,0,-41,104);
+      ctx.restore();
+    }
+    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs, drawLobbyKiosk });
   },
   "js/engine/habitat.js": (exports, require) => {
     const { windowLight } = require("js/engine/weather.js");
@@ -30666,12 +31361,14 @@
     // Load on demand so the landing page and the shared server never initialize
     // scenery. Callers keep the procedural terrain and walls while decoding.
     const art = new Map();
-    function texture(name) {
+    function texture(name,assets) {
       if (typeof Image === 'undefined') return null;
       if (!art.has(name)) {
         const img = new Image();
-        img.src = 'assets/mars/' + name + '.webp';
+        img.decoding='async';
+        img.src = assets?.[name+'.webp'] || 'assets/mars/' + name + '.webp';
         art.set(name, img);
+        img.decode?.().catch(()=>{});
       }
       const image = art.get(name);
       return image.complete && image.naturalWidth ? image : null;
@@ -30744,11 +31441,16 @@
       for (const side of [-1,1]) {
         const length = ((side===1 ? zone.w : zone.h)-1)*32;
         ctx.save(); ctx.transform(side,.5,0,1,0,16);
-        panel(ctx,side===1 ? right : left,length,H,side<0);
+        if(zone.id==='law_school'){
+          const plaster=ctx.createLinearGradient(0,-H,0,0);
+          plaster.addColorStop(0,'#9d9183');plaster.addColorStop(.6,'#d3c8ae');plaster.addColorStop(1,'#a7967c');
+          ctx.fillStyle=plaster;ctx.fillRect(0,-H,length,H);
+          ctx.fillStyle='#4c3023';ctx.fillRect(0,-35,length,35);
+        }else panel(ctx,side===1 ? right : left,length,H,side<0);
         if (zone.id === 'apartment' && side === 1) {
           drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
         }
-        if(zone.id.startsWith('widget')||zone.id==='jail'||zone.id==='law_school'){
+        if(zone.id.startsWith('widget')||zone.id==='jail'){
           ctx.save();ctx.translate(0,-H);
           windowLight(ctx,length,H,side<0);
           ctx.restore();
@@ -30943,13 +31645,13 @@
   "js/ui/day.js": (exports, require) => {
     const { now } = require("js/clock.js");
     const { sfx } = require("js/audio/music.js");
-    const { SOL_MS,firmSol,showWeather,storm,elapsedDay, timeAt, showMinute, clockText, DAY_MS } = require("js/day.js");
+    const { SOL_MS,firmSol,showWeather,storm,elapsedDay, timeAt, showMinute, clockText } = require("js/day.js");
     const { dispatch, sendClosingDay } = require("js/progress.js");
     const { state } = require("js/state.js");
 
     // Frame deltas drive animation. A separate monotonic sample drives active time.
-    function personalDay({paused,online,stop,home,end,notify,wake}) {
-      const clock=document.getElementById('dome-clock'), warning=document.getElementById('night-warning');
+    function personalDay({paused,online,stop,home,end,notify}) {
+      const clock=document.getElementById('dome-clock');
       const fade=document.getElementById('day-fade');
       let last=null, active=0, sent=0, locked=false, day=0, runId='', pending=false;
       let world=null,checking=false,lastSync=0,alerted='';
@@ -30972,24 +31674,14 @@
         }
         const text='Sol '+day+' · '+clockText(minute)+(rested?' · Rested for tonight':'');
         clock.hidden=false;
-        clock.classList.toggle('late',minute>=1500&&minute<1560&&!rested);
         if(clock.textContent!==text) clock.textContent=text;
-        warning.hidden=minute<1500||minute>=1560||rested||locked;
-        if(!warning.hidden){
-          const reading=!!paused();
-          warning.querySelector('button').hidden=reading;
-          warning.classList.toggle('reading',reading);
-        }
-        const cue=minute>=1530?'1:30 AM · Bed by 2 AM!':'Time for bed. Get home before 2 AM.';
-        if(warning.firstChild.textContent!==cue)warning.firstChild.textContent=cue;
       }
-      warning.querySelector('button').onclick=()=>{if(!locked&&!paused())home(false);};
       function reset() {
         day=state.clock.day; runId=state.runId; last=null;
         active=sent=elapsedDay(state.clock); render();
       }
       function payload(type) {
-        return {type,day,runId,elapsed:Math.min(DAY_MS,Math.floor(active))};
+        return {type,day,runId,elapsed:Math.min(SOL_MS,Math.floor(active))};
       }
       function flush(beacon=false) {
         if(locked||!day||active<=sent||state.runStatus==='ended')return;
@@ -31006,35 +31698,27 @@
           if(day===a.day && runId===a.runId)sent=elapsedDay(state.clock);
         });
       }
-      async function finish(sleep=false) {
+      async function finishSleep() {
         if(locked || !day)return;
         locked=true; last=null; stop();
-        warning.hidden=true;
-        fade.textContent=active>=DAY_MS?'2 AM · You passed out.':'Good night, Mars.';
+        fade.textContent='Good night, Mars.';
         fade.hidden=false;
-        const request=payload(sleep?'sleep':'day_checkpoint');
+        const request=payload('sleep');
         try {
           const {result}=await dispatch(request);
           if(state.runStatus==='ended')return end();
           if(state.clock.day===day) {
-            // Server accepted only part of a delayed clock sample.
             active=sent=elapsedDay(state.clock);
-            return;
-          }
-          if(result.late){
-            await home(true);
-            reset();
-            wake(result);
             return;
           }
           const message=result.healed?'+'+result.healed+' Ethics · A new day.':'A new day at The Tudor.';
           fade.textContent='6 AM · '+message;
-          await home(true);
+          await home();
           reset();
           await new Promise(resolve=>setTimeout(resolve,matchMedia('(prefers-reduced-motion: reduce)').matches?350:1050));
         } catch(error) {
           if(state.runStatus==='ended')return end();
-          if(state.clock.day!==day) {home(true);reset();}
+          if(state.clock.day!==day) {home();reset();}
           else {notify(error.message);sent=elapsedDay(state.clock);}
         } finally {
           locked=false; fade.hidden=true; last=null;
@@ -31046,9 +31730,7 @@
         try{
           const {result,ended}=await dispatch({type:rest?'sleep':'day_checkpoint',day,runId:state.runId});
           if(ended||state.runStatus==='ended')return end();
-          if(result.late){
-            stop();await home(true);wake(result);
-          }else if(rest)notify(result.rested?'Rested for tonight'+(result.healed?' · +'+result.healed+' Ethics':''):'Rest again after dawn.');
+          if(rest)notify(result.rested?'Rested for tonight'+(result.healed?' · +'+result.healed+' Ethics':''):'Rest again after dawn.');
         }catch(e){if(rest)notify(e.message);}
         finally{checking=false;}
       }
@@ -31058,26 +31740,32 @@
           if(!world)return;
           const t=now(),s=firmSol(world,t);
           day=s.day;active=s.elapsed;render();
-          if(!checking && (t-lastSync>20000||t-lastSync>500&&
-            (s.elapsed>=DAY_MS&&state.checkedDawn!==s.dawn||s.day!==state.clock.day)))sync();
+          if(!checking && (t-lastSync>20000 || t-lastSync>500 && s.day!==state.clock.day))sync();
           return;
         }
-        if(day!==state.clock.day || runId!==state.runId) {reset();home(true);}
+        if(day!==state.clock.day || runId!==state.runId)reset();
         const freeze=hide || paused();
-        if(last!==null)active=Math.min(DAY_MS,active+Math.max(0,stamp-last));
+        if(last!==null)active+=Math.max(0,stamp-last);
         const wasActive=last!==null;
         last=freeze?null:stamp;
+        // At dawn save the new sol in place. Keep any fractional frame time.
+        if(active>=SOL_MS){
+          flush(hide);
+          if(state.clock.day!==day){
+            active-=SOL_MS;
+            day=state.clock.day;
+            sent=0;
+          }
+        }
         render();
-        if(active>=DAY_MS){finish();return;}
         if(hide||freeze&&wasActive||active-sent>=5000)flush(hide);
       }
       function sleep(){
         if(online())return sync(true);
-        // Include the interval since the last animation frame, even at 1:59:59.
         tick();
-        if(!locked)return finish(true);
+        if(!locked)return finishSleep();
       }
-      return {sync,share:data=>{world=data;lastSync=0;},reset,tick,sleep,busy:()=>locked};
+      return {reading:()=>({day,elapsed:active}),sync,share:data=>{world=data;lastSync=0;},reset,tick,sleep,busy:()=>locked};
     }
     Object.assign(exports, { personalDay });
   },
@@ -31099,19 +31787,23 @@
   "js/audio/music.js": (exports, require) => {
     // Original score, synthesized in the browser. No audio files: every theme is
     // a short chord chart plus a melody line, played by a small Web Audio band
-    // (pad, bass, lead, light percussion) through a shared echo.
+    // (pad, bass, lead, light percussion) with an echo for each track.
     //
     // Browsers only allow sound after a user gesture, so nothing starts until
     // unlockAudio() runs from a click or key press.
 
     const { prefs } = require("js/prefs.js");
+    const { resolveScene } = require("js/audio/scene.js");
 
     let ctx = null;
-    let musicBus = null, sfxBus = null, echo = null;
-    let timer = null;
-    let current = null;      // { id, theme, step, nextAt, gain }
-    let wanted = 'office';
+    let musicBus = null, ambienceBus = null, sfxBus = null;
+    let current = null;
+    let headphoneBookmark = null;
+    let finishFade = null;
+    const loops = new Map();
+    let scene = resolveScene('office');
     let paused = false;      // the deposition table asks for silence
+    let recording = false;   // the arrival film and courtroom recording have their own audio
 
     const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
 
@@ -31162,28 +31854,24 @@
       },
     };
 
-    // An ambient theme has no band: `startAmbient` runs looping sources instead.
-    THEMES.datacenter = { ambient: 'hum' };
-
-    const ZONE_THEMES = {
-      tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', lq_lobby:'associates', lq_lab:'associates', lq_conference:'partner', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
-      office: 'office', conference_room: 'office',
-      corner_office: 'partner', linda_office: 'partner',
-      associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
-      apartment: 'apartment', lobby: 'apartment', hallway: 'apartment', datacenter: 'datacenter',
-    };
-
     function levels() {
       if (!ctx) return;
       const t = ctx.currentTime;
-      // Silence the entire score, including queued notes and the shared delay.
-      // The fans are room sound and remain audible with the Music slider at zero.
-      const ambient = THEMES[wanted].ambient;
-      musicBus.gain.setTargetAtTime(prefs.muted || ambient ? 0 : prefs.music * 0.5, t, ambient ? 0.006 : 0.08);
-      sfxBus.gain.setTargetAtTime(prefs.muted ? 0 : prefs.sfx * 0.8, t, 0.03);
+      // Cut even queued notes, effects and delay tails at a silence boundary.
+      function mix(bus, volume, fade) {
+        if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
+        else bus.gain.setTargetAtTime(volume, t, fade);
+      }
+      mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
+      mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
+      mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
     }
 
-    // Call after changing prefs.music / prefs.sfx / prefs.muted.
+    function setRecordingActive(value) { recording=value; levels(); }
+    function gameVoicesAllowed() { return !recording && !scene.quiet && !prefs.muted && prefs.voices; }
+    function audioScene() { return scene; }
+
+    // Call after changing the browser mix.
     function applyAudioPrefs() { levels(); }
 
     function audioContext() { return ctx; }
@@ -31197,28 +31885,32 @@
         ctx = new AudioCtor();
         const out = ctx.createDynamicsCompressor();
         out.connect(ctx.destination);
-        musicBus = ctx.createGain(); musicBus.gain.value = 0; musicBus.connect(out);
-        sfxBus = ctx.createGain(); sfxBus.gain.value = 0; sfxBus.connect(out);
-        // A soft two-tap echo stands in for a room.
-        echo = ctx.createGain(); echo.gain.value = 0.28;
-        const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
-        const feedback = ctx.createGain(); feedback.gain.value = 0.34;
-        const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
-        echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(musicBus);
+        const bus = () => {
+          const node = ctx.createGain();
+          node.gain.value = 0;
+          node.connect(out);
+          return node;
+        };
+        musicBus = bus();
+        ambienceBus = bus();
+        sfxBus = bus();
+        syncSources(scene);
         levels();
-        timer = setInterval(schedule, 60);
+        setInterval(schedule, 60);
       }
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
       return true;
     }
 
-    // Pick the theme for a zone; the change crossfades on the next scheduler tick.
-    function setMusicZone(zoneId) {
-      wanted = ZONE_THEMES[zoneId] || 'office';
+    // Re-evaluate on entry, device changes, guest updates and court phase changes.
+    function setMusicZone(zoneId, options) {
+      const previous = scene;
+      scene = resolveScene(zoneId, options);
+      if (ctx) syncSources(previous);
       levels();
+      return scene;
     }
-    // Fade the score out (and back in) without forgetting the zone's theme.
-    function setMusicPaused(on) { paused = !!on; }
+    function setMusicPaused(on) { paused = !!on; levels(); }
     function musicPaused() { return paused; }
 
     function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0.2, cutoff = 0, detune = 0 } = {}) {
@@ -31265,7 +31957,7 @@
 
     // One eighth-note step of a theme.
     function playStep(track, step, at) {
-      const { theme, gain } = track;
+      const { theme, gain, echo } = track;
       const eighth = 30 / theme.bpm;
       const bars = theme.chords.length;
       const bar = Math.floor(step / 8) % bars, beat = step % 8;
@@ -31315,42 +32007,81 @@
 
     // Air moving through the racks, with a low fan resonance. No pitched voices,
     // rhythmic modulation or reverb send.
-    function startAmbient(track) {
+    function startFans(output) {
       if (!ambientBuffer) ambientBuffer = whiteNoise(6);
       const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
       const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 520; low.Q.value = 0.7;
       const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 134; band.Q.value = 3;
       const nGain = ctx.createGain(); nGain.gain.value = 0.28;
-      src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(track.gain);
+      src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(output);
       src.start();
-      track.sources = [src];
+      return src;
+    }
+
+    // A loop factory receives its own gain node and returns a stoppable source.
+    const AMBIENT_SOURCES = { fans: startFans };
+
+    function fadeIn(output, seconds) {
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + seconds);
+      gain.connect(output);
+      return gain;
     }
 
     function startTrack(id) {
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0, ctx.currentTime);
-      const ambient = THEMES[id].ambient;
-      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + (ambient ? 0.35 : 1.6));
-      gain.connect(ambient ? sfxBus : musicBus);
-      const track = { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, sources: [] };
-      if (track.theme.ambient) startAmbient(track);
-      return track;
+      const gain = fadeIn(musicBus, 1.6);
+      // Keep the existing echo inside the track so a previous room cannot
+      // leak into a hearing or reappear when leaving a silent room.
+      const echo = ctx.createGain(); echo.gain.value = 0.28;
+      const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
+      const feedback = ctx.createGain(); feedback.gain.value = 0.34;
+      const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
+      echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(gain);
+      return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
+    }
+
+    function syncSources(previous) {
+      const crossingCourt = scene.court !== previous.court;
+      if (scene.headphonesPaused && previous.source === 'headphones' && current) {
+        headphoneBookmark = { id: current.id, step: current.step };
+      }
+      // Holding the same selection keeps the same sequencer and playhead.
+      if (crossingCourt || (current?.id ?? null) !== scene.music) {
+        finishFade?.();
+        if (current) {
+          const {gain, feedback} = current;
+          const disconnect = () => { feedback.disconnect(); gain.disconnect(); };
+          if (crossingCourt || !scene.music) disconnect();
+          else {
+            gain.gain.cancelScheduledValues(ctx.currentTime);
+            gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+            finishFade = () => { clearTimeout(timer); disconnect(); finishFade = null; };
+            const timer = setTimeout(finishFade, 4000);
+          }
+        }
+        current = scene.music && THEMES[scene.music] ? startTrack(scene.music) : null;
+        if (current && scene.source === 'headphones' && headphoneBookmark?.id === current.id) {
+          current.step = headphoneBookmark.step;
+        }
+      }
+      if (!scene.headphonesPaused) headphoneBookmark = null;
+      for (const [id, loop] of loops) {
+        if (scene.ambience.includes(id)) continue;
+        loop.source.stop();
+        loop.gain.disconnect();
+        loops.delete(id);
+      }
+      for (const id of scene.ambience) {
+        if (loops.has(id) || !AMBIENT_SOURCES[id]) continue;
+        const gain = fadeIn(ambienceBus, 0.35);
+        loops.set(id, { gain, source: AMBIENT_SOURCES[id](gain) });
+      }
     }
 
     function schedule() {
       if (!ctx || ctx.state !== 'running') return;
-      const target = paused ? null : wanted;
-      if ((current?.id || null) !== target) {
-        if (current) {
-          const old = current.gain, sources = current.sources;
-          old.gain.cancelScheduledValues(ctx.currentTime);
-          old.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-          for (const source of sources) { try { source.stop(ctx.currentTime + 4); } catch { /* already stopped */ } }
-          setTimeout(() => old.disconnect(), 4000);
-        }
-        current = target ? startTrack(target) : null;
-      }
-      if (!current || current.theme.ambient) return;
+      if (!current || paused || recording) return;
       // A background tab throttles timers; skip ahead instead of bunching notes.
       if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
       const eighth = 30 / current.theme.bpm;
@@ -31367,7 +32098,8 @@
     const lastPlayed = {};
 
     function sfx(name) {
-      if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0 || (THEMES[wanted].ambient && name!=='storm')) return;
+      if (!ctx || ctx.state !== 'running' || recording || prefs.muted || prefs.sfx <= 0) return;
+      if (scene.effects !== 'all' && scene.effects !== name) return;
       const t = ctx.currentTime;
       if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
       lastPlayed[name] = t;
@@ -31403,52 +32135,44 @@
         default: break;
       }
     }
-    Object.assign(exports, { applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
+    Object.assign(exports, { setRecordingActive, gameVoicesAllowed, audioScene, applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
   },
-  "js/prefs.js": (exports, require) => {
-    // Per-browser preferences: zoom, sound levels, the name on your desk plate.
-    // Kept apart from the character save so a reset, a disbarment or the online
-    // account never touches them.
+  "js/audio/scene.js": (exports, require) => {
+    const { AMBIENCE, PLAYABLE_TRACKS, SOUND_PROFILES, hasDevice, normalizeListening, validSelection } = require("js/data/soundtrack.js");
 
-    const PREFS_KEY = 'lawscape_prefs_v1';
-    const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', voices: true, depoRules: 'federal', depoFile: 'demo' };
-
-    const ZOOM_MIN = 0.6;
-    const ZOOM_MAX = 2;
-
-    const clamp = (value, low, high, fallback) => {
-      const n = Number(value);
-      return Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : fallback;
-    };
-
-    function normalizePrefs(raw = {}) {
-      const source = raw && typeof raw === 'object' ? raw : {};
+    // Room choices belong to the listener, except at a host's apartment. Passing
+    // null explicitly means the resident has no stereo, even if the guest owns one.
+    function resolveScene(zone, { phase, upgrades = [], listening, homeTrack } = {}) {
+      const room = SOUND_PROFILES[zone] ?? {};
+      const court = !!room.court;
+      const quiet = court && (room.court !== 'session' || phase !== 'session');
+      const choices = normalizeListening(listening, upgrades);
+      let music = room.music;
+      let source = 'room';
+      if (zone === 'apartment' && homeTrack !== undefined) {
+        if (validSelection(homeTrack)) {
+          music = homeTrack;
+          source = room.device;
+        }
+      } else if (room.device && hasDevice(upgrades, room.device)) {
+        music = choices[room.device];
+        source = room.device;
+      }
+      if (quiet) music = null;
+      // Headphones replace the score, never the room's effects or ambience.
+      const headphonesPaused = court && choices.headphones !== 'off';
+      if (!headphonesPaused && choices.headphones !== 'off') {
+        music = choices.headphones;
+        source = 'headphones';
+      }
       return {
-        zoom: clamp(source.zoom, ZOOM_MIN, ZOOM_MAX, DEFAULTS.zoom),
-        music: clamp(source.music, 0, 1, DEFAULTS.music),
-        sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
-        muted: !!source.muted,
-        deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
-        voices: source.voices === undefined ? DEFAULTS.voices : !!source.voices,
-        depoRules: source.depoRules === 'california' ? 'california' : 'federal',
-        depoFile: typeof source.depoFile === 'string' && /^[a-z0-9_-]{1,24}$/.test(source.depoFile) ? source.depoFile : 'demo',
+        source, court, quiet, headphonesPaused,
+        music: PLAYABLE_TRACKS.includes(music) ? music : null,
+        ambience: quiet ? [] : (room.ambience || []).filter(id => AMBIENCE[id] && !AMBIENCE[id].planned),
+        effects: quiet ? 'none' : room.effects || 'all',
       };
     }
-
-    function read() {
-      try { return normalizePrefs(JSON.parse(globalThis.localStorage?.getItem(PREFS_KEY) || '{}')); }
-      catch { return normalizePrefs(); }
-    }
-
-    // One shared object: callers read fields directly and write through setPref.
-    const prefs = read();
-
-    function setPref(key, value) {
-      Object.assign(prefs, normalizePrefs({ ...prefs, [key]: value }));
-      try { globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode: keep the session value */ }
-      return prefs[key];
-    }
-    Object.assign(exports, { ZOOM_MIN, ZOOM_MAX, normalizePrefs, prefs, setPref });
+    Object.assign(exports, { resolveScene });
   },
   "js/progress.js": (exports, require) => {
     // Client-side progress dispatch.
@@ -31618,7 +32342,7 @@
     const { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } = require("js/apprenticeship.js");
     const { saveCanadaDraft, commitCanadaEmail } = require("js/canada.js");
     const { orderBarDrink } = require("js/lounge.js");
-    const { setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
+    const { setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, selectMusic, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
 
     const HANDLERS = {
       ...DOME_ACTIONS,
@@ -31626,6 +32350,7 @@
       buy_hint: (p, a) => buyHint(p, a.scenarioId),
       buy_tip: (p, _a, ctx) => buyTip(p, ctx),
       buy_upgrade: (p, a, ctx) => buyUpgrade(p, a.id, ctx),
+      select_music: selectMusic,
       arrange_paintings: (p, a, ctx) => arrangePaintings(p, a.slots, ctx),
       doc_review_start: (p, _a, ctx) => docReviewStart(p, ctx),
       doc_review_cycle: (p, _a, ctx) => docReviewCycle(p, ctx),
@@ -31822,6 +32547,7 @@
     const { STREAK_HEAL } = require("js/data/ethics.js");
     const { collectible, goalsFor, tidyWishlist, ownsCollectible } = require("js/data/collectibles.js");
     const { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } = require("js/data/upgrades.js");
+    const { MUSIC_DEVICES, SOUND_PROFILES, hasDevice, validSelection } = require("js/data/soundtrack.js");
     const { painting, paintingSlots, nextPaintingSlot } = require("js/data/paintings.js");
     const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
     const { CANADA_PACK } = require("js/data/canada.js");
@@ -31893,6 +32619,7 @@
         player.streak = 0;
         disbarred = damagePlayer(player, dmg);
         // The study list keeps one entry per question: the latest wrong reply.
+        player.noteIds = [...(player.noteIds || []).filter(id => id !== scenario.id), scenario.id].slice(-MISSED_LIMIT);
         player.missed = [...player.missed.filter((entry) => entry.id !== scenario.id), { id: scenario.id, choiceIndex, at: ctx?.now ?? 0 }].slice(-MISSED_LIMIT);
       }
       if (!player.seen.includes(scenario.id)) player.seen.push(scenario.id);
@@ -31963,6 +32690,8 @@
       if (playerHasUpgrade(player, u.id)) throw new Error(`You already own ${u.name}.`);
       if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
       if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
+      if (id === 'associates_speakers' && player.zone !== 'office') throw new Error('Visit Office Upgrades in the main office.');
+      if (id === 'headphones' && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for headphones.');
       if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
       const item = collectible(id);
       if (item) {
@@ -31998,6 +32727,22 @@
         moneybagsPurchases: player.moneybagsStolen ? player.moneybagsPurchases : 0,
         escaped: player.moneybagsStolen ? Math.min(player.moneybagsPurchases, MONEYBAGS_GRACE_PURCHASES) : 0,
       };
+    }
+
+    function selectMusic(player, { device, track }, ctx) {
+      activeRun(player);
+      if (typeof device !== 'string' || !hasDevice(player.upgrades, device)) throw new Error('This music player is unavailable.');
+      if (!validSelection(track)) throw new Error('Choose a track from the catalog.');
+      const { zone, name } = MUSIC_DEVICES[device];
+      if (zone && zone !== player.zone) throw new Error(`Visit ${name} to change the music.`);
+      if (device === 'headphones' && track !== 'off' && SOUND_PROFILES[player.zone]?.court) {
+        throw new Error('Please take off your headphones in court.');
+      }
+      if (device === 'apartment_speakers' && ctx.online && !ctx.world?.atHome) {
+        throw new Error('Only the resident can change the apartment music.');
+      }
+      player.listening[device] = track;
+      return { device, track };
     }
 
     function arrangePaintings(player, slots, ctx) {
@@ -32454,7 +33199,7 @@
       }else throw new Error('Unknown deposition stage.');
       return {remaining:s.remaining,paused:s.paused};
     }
-    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, setWish, dressPet, buyUpgrade, arrangePaintings, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
+    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, setWish, dressPet, buyUpgrade, selectMusic, arrangePaintings, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
   },
   "js/paperstack.js": (exports, require) => {
     // Paper Stack — Shannon’s second arcade cabinet. Falling-block rules with the
@@ -32825,6 +33570,101 @@
     }
     Object.assign(exports, { ARCADE, rng, newArcadeRun, arcadeMeters, playerBox, stepArcade, readArcadeBest, recordArcadeScore });
   },
+  "js/ui/soundtrack.js": (exports, require) => {
+    const { audioScene, musicPaused } = require("js/audio/music.js");
+    const { MUSIC_DEVICES, PLAYABLE_TRACKS, TRACKS, hasDevice } = require("js/data/soundtrack.js");
+    const { HEADPHONES } = require("js/data/upgrades.js");
+    const { state } = require("js/state.js");
+    const { prefs } = require("js/prefs.js");
+
+    function headphoneSettings(row, open) {
+      const owned = hasDevice(state.upgrades, 'headphones');
+      const track = TRACKS[state.listening.headphones];
+      const note = !owned ? `Buy a pair at the Shipping Depot for ${HEADPHONES.cost} gold.`
+        : audioScene().headphonesPaused ? `Paused in court · ${track.title}`
+        : track ? track.title : 'Off · Choose a track to listen as you travel.';
+      row.innerHTML = `<div class="grow"><h4>Headphones</h4><p>${note}</p></div>`;
+      if (owned) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Controls';
+        button.setAttribute('aria-label', 'Headphone controls');
+        button.onclick = open;
+        row.append(button);
+      }
+    }
+
+    function showMusicDevice(device, openPanel, settings, select) {
+      const info = MUSIC_DEVICES[device];
+      if (!info || !hasDevice(state.upgrades, device) || (info.zone && info.zone !== state.zone)) return;
+      const personal = device === 'headphones', free = device === 'jukebox';
+      const body = openPanel(info.name);
+      const deck = document.createElement('section');
+      deck.className = 'record-player';
+      deck.dataset.device = device;
+      const side = personal ? 'Private listening' : free ? 'Free play' : 'Room speakers';
+      const caption = personal ? 'Choose a track to put on your headphones. Music pauses in court.'
+        : device === 'apartment_speakers' ? 'Guests hear this selection in your home.'
+        : 'Your choice stays here and only changes what you hear.';
+      deck.innerHTML = `
+        <header><div class="record-disc" aria-hidden="true"></div>
+          <div><small>${side}</small><h3>${free ? 'Shannon’s' : personal ? 'On the go' : 'High fidelity'}</h3></div>
+          <div class="record-grille" aria-hidden="true"></div>
+        </header>
+        <div class="record-display" role="status" aria-live="polite"></div>
+        <div class="record-keys" role="group" aria-label="Track selection"></div>
+        <footer><p>${caption}</p><button type="button" class="record-return"></button></footer>`;
+      body.append(deck);
+      const keys = deck.querySelector('.record-keys');
+      const status = deck.querySelector('.record-display');
+      const back = deck.querySelector('.record-return');
+      const off = personal ? 'Take off headphones' : free ? 'Stop jukebox' : 'Switch off';
+      for (const [i, id] of [...PLAYABLE_TRACKS, 'off'].entries()) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.track = id;
+        const code = String.fromCharCode(65 + Math.floor(i / 2)) + (i % 2 + 1);
+        const track = TRACKS[id];
+        button.innerHTML = `<span aria-hidden="true">${track ? code : '■'}</span>
+          <span><b>${track?.title || off}</b><small>${track?.style || (personal ? 'Return to room audio' : 'Silence the music')}</small></span>`;
+        button.onclick = () => choose(device, id);
+        keys.append(button);
+      }
+      function refresh() {
+        const { court, headphonesPaused, source } = audioScene();
+        const id = state.listening[device];
+        const title = TRACKS[id]?.title || 'Off';
+        const override = !personal && source === 'headphones';
+        const message = personal && court ? (headphonesPaused ? 'Please take off your headphones · Paused in court' : 'Headphones stay off in court')
+          : override ? 'Headphones on · Selected' : (prefs.muted || !prefs.music) ? 'Music muted · Selected'
+          : musicPaused() ? 'Paused' : id === 'off' ? side : 'Now playing';
+        status.textContent = message + '  /  ' + title;
+        for (const button of keys.children) {
+          button.setAttribute('aria-pressed', String(button.dataset.track === id));
+          button.disabled = personal && court && button.dataset.track !== 'off';
+        }
+        back.hidden = !personal && !override;
+        back.textContent = personal ? 'Settings' : 'Take off headphones';
+        back.onclick = personal ? settings : () => choose('headphones', 'off');
+      }
+      async function choose(target, id) {
+        if (deck.hasAttribute('aria-busy') || state.listening[target] === id) return;
+        deck.setAttribute('aria-busy', 'true');
+        try {
+          await select(target, id);
+          refresh();
+        } catch (error) {
+          refresh();
+          status.textContent = error.message;
+        } finally {
+          deck.removeAttribute('aria-busy');
+        }
+      }
+      refresh();
+      keys.querySelector('[aria-pressed="true"]:enabled')?.focus({preventScroll:true});
+    }
+    Object.assign(exports, { headphoneSettings, showMusicDevice });
+  },
   "js/audio/voice.js": (exports, require) => {
     // Voices for the people across the conference table, through the browser's
     // speech synthesis. No network, no audio files: whichever English voices the
@@ -32970,13 +33810,25 @@
     }
     Object.assign(exports, { voicesAvailable, rankVoice, chooseVoice, personaVoice, deliveryFor, spokenForm, sentences, speak, primeSpeech, hush, speechStatus, clearSpeechError });
   },
+  "js/data/lawyer-names.js": (exports, require) => {
+    // Synthetic combinations only. No sign-in, profile or registry data.
+    const given = ['Ari','Imani','Jules','Bea','Cameron','Gita','Ellis','Hana','Kei','Jo','Leila','Lin','Malik','Milo','Nia','Noor','Nico','Priya','Rae','Remy','Sofia','Tariq','Theo','Wren','Zuri'];
+    const family = ['Archer','Bello','Brooks','Calder','Chen','Costa','Delgado','Farah','Grant','Iyer','Kim','Larsen','Lin','March','Mensah','Moreno','Okafor','Park','Patel','Reed','Rivera','Singh','Stone','Tran','Vega','West'];
+    function nameOptions(count=6,rng=Math.random){
+      const surnames=[...family],first=[...given];
+      const take=pool=>pool.splice(Math.floor(rng()*pool.length),1)[0];
+      return Array.from({length:Math.min(count,given.length)},()=>take(first)+' '+take(surnames));
+    }
+    Object.assign(exports, { nameOptions });
+  },
   "js/online/room.js": (exports, require) => {
     // Pure room-state reducer for online presence. The browser feeds every
     // server message through `applyRoomMessage` and reacts to the returned
     // effects; nothing here touches the DOM, the canvas or the network.
 
     const { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } = require("js/online/protocol.js");
-    const { DINING_TABLES } = require("js/steakhouse.js");
+    const { DINING_SEATS } = require("js/steakhouse.js");
+    const { FLAG_CODES, FOUNDING_FLAGS } = require("js/data/court-flags.js");
     const { painting } = require("js/data/paintings.js");
 
     function newRoom() {
@@ -33009,10 +33861,15 @@
       return units;
     }
 
-    function applyRoomMessage(room, msg) {
+    function flagList(raw){
+      return [...new Set([...FOUNDING_FLAGS,...(Array.isArray(raw)?raw.filter(c=>FLAG_CODES.has(c)):[])])];
+    }
+    function applyRoomMessage(room, msg, receivedAt = performance.now()) {
       if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
       if (msg.t === 'snapshot') {
+        room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
         room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
+        room.flags=flagList(msg.flags);
         room.units = unitsOf(msg.units);
         room.soldPaintings = new Set((msg.soldPaintings || []).filter(painting));
         room.dining = msg.dining || [];
@@ -33036,6 +33893,10 @@
       const mine = room.me && String(msg.pid) === room.me.pid;
       const player = room.players[String(msg.pid)];
       switch (msg.t) {
+        case 'hearing':
+          room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
+          return [{type:'hearing'}];
+        case 'court_flags':room.flags=flagList(msg.flags);return [];
         case 'painting_sold':
           if (!painting(msg.id)) return [];
           room.soldPaintings.add(msg.id);
@@ -33057,7 +33918,7 @@
           if (!player) return [];
           const visit = room.dining.find((entry) => entry.pid === player.pid);
           if (visit) {
-            const { seat } = DINING_TABLES.find((booth) => booth.id === visit.table);
+            const { seat } = DINING_SEATS.find((booth) => booth.id === visit.table);
             Object.assign(player, seat, { activity: 'sitting', path: [] });
           } else { player.activity = null; }
           return [{ type: 'teleport', pid: player.pid }];
@@ -33173,6 +34034,735 @@
       return { count: others.length + (room.connected ? 1 : 0), others: others.length, byZone };
     }
     Object.assign(exports, { newRoom, applyRoomMessage, playersInZone, deskOccupant, roomSummary });
+  },
+  "js/data/court-flags.js": (exports, require) => {
+    const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
+
+    // Keep historic license keys (including the Canadian question banks) stable.
+    const regions={
+      'gbr-ew':['GB-ENG','GB-WLS'],'gbr-sct':['GB-SCT'],'gbr-nir':['GB'],
+      deu:['DE'],fra:['FR'],chn:['CN'],sgp:['SG'],jpn:['JP'],cym:['KY'],vgb:['VG'],
+      lux:['LU'],nld:['NL'],bel:['BE'],che:['CH'],hkg:['HK'],bra:['BR'],
+    };
+    const territories=new Set(['pr','gu','vi','mp','as']);
+    const entries=ETHICS_ATLAS.places.map(({name,code})=>[name,[(territories.has(code)?'':'US-')+code.toUpperCase()]]);
+    for(const {code,name} of ETHICS_ATLAS.guides){
+      const area=code==='gbr-ew'?'England & Wales':name.replace(/ \(Canada\)$/,'');
+      const [country,sub]=code.split('-');
+      const flags=country==='can'?['CA-'+sub.toUpperCase()]:country==='aus'?['AU','AU-'+sub.toUpperCase()]
+        :country==='are'?['AE']:regions[code];
+      entries.push([area,flags]);
+    }
+    const AREA_FLAGS=new Map(entries);
+    const FOUNDING_FLAGS=['US','CA','GB'];
+    const FLAG_CODES=new Set([...FOUNDING_FLAGS,...entries.flatMap(([,flags])=>flags)]);
+    function flagsForAreas(areas){
+      return [...new Set([...FOUNDING_FLAGS,...areas.flatMap(area=>AREA_FLAGS.get(area)||[])])];
+    }
+    Object.assign(exports, { AREA_FLAGS, FOUNDING_FLAGS, FLAG_CODES, flagsForAreas });
+  },
+  "js/data/ethics-atlas.js": (exports, require) => {
+    // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
+    const ETHICS_ATLAS = {
+      "sha": "04325aad6f991c786090f092d60a85e322c7882d",
+      "places": [
+        {
+          "name": "Alabama",
+          "code": "al",
+          "status": "Partial",
+          "path": "ethics-check-al/references/rpc.md",
+          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct"
+        },
+        {
+          "name": "Alaska",
+          "code": "ak",
+          "status": "Partial",
+          "path": "ethics-check-ak/references/rpc.md",
+          "publisher": "https://courts.alaska.gov/rules/index.htm"
+        },
+        {
+          "name": "Arizona",
+          "code": "az",
+          "status": "Partial",
+          "path": "ethics-check-az/references/rpc.md",
+          "publisher": "https://www.azcourts.gov/rules"
+        },
+        {
+          "name": "Arkansas",
+          "code": "ar",
+          "status": "Partial",
+          "path": "ethics-check-ar/references/rpc.md",
+          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do"
+        },
+        {
+          "name": "California",
+          "code": "ca",
+          "status": "Partial",
+          "path": "ethics-check-ca/references/rpc.md",
+          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
+        },
+        {
+          "name": "Colorado",
+          "code": "co",
+          "status": "Partial",
+          "path": "ethics-check-co/references/rpc.md",
+          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf"
+        },
+        {
+          "name": "Connecticut",
+          "code": "ct",
+          "status": "Partial",
+          "path": "ethics-check-ct/references/rpc.md",
+          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf"
+        },
+        {
+          "name": "Delaware",
+          "code": "de",
+          "status": "Partial",
+          "path": "ethics-check-de/references/rpc.md",
+          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568"
+        },
+        {
+          "name": "Florida",
+          "code": "fl",
+          "status": "Partial",
+          "path": "ethics-check-fl/references/rpc.md",
+          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf"
+        },
+        {
+          "name": "Georgia",
+          "code": "ga",
+          "status": "Partial",
+          "path": "ethics-check-ga/references/rpc.md",
+          "publisher": "https://www.gabar.org/handbook/"
+        },
+        {
+          "name": "Hawaiʻi",
+          "code": "hi",
+          "status": "Complete",
+          "path": "ethics-check-hi/references/rpc.md",
+          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf"
+        },
+        {
+          "name": "Idaho",
+          "code": "id",
+          "status": "Complete",
+          "path": "ethics-check-id/references/rpc.md",
+          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf"
+        },
+        {
+          "name": "Illinois",
+          "code": "il",
+          "status": "Partial",
+          "path": "ethics-check-il/references/rpc.md",
+          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules"
+        },
+        {
+          "name": "Indiana",
+          "code": "in",
+          "status": "Partial",
+          "path": "ethics-check-in/references/rpc.md",
+          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm"
+        },
+        {
+          "name": "Iowa",
+          "code": "ia",
+          "status": "Partial",
+          "path": "ethics-check-ia/references/rpc.md",
+          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings"
+        },
+        {
+          "name": "Kansas",
+          "code": "ks",
+          "status": "Partial",
+          "path": "ethics-check-ks/references/rpc.md",
+          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf"
+        },
+        {
+          "name": "Kentucky",
+          "code": "ky",
+          "status": "Partial",
+          "path": "ethics-check-ky/references/rpc.md",
+          "publisher": "https://govt.westlaw.com/kyrules/Index",
+          "unconfirmed": true
+        },
+        {
+          "name": "Louisiana",
+          "code": "la",
+          "status": "Partial",
+          "path": "ethics-check-la/references/rpc.md",
+          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf"
+        },
+        {
+          "name": "Maine",
+          "code": "me",
+          "status": "Complete",
+          "path": "ethics-check-me/references/rpc.md",
+          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf"
+        },
+        {
+          "name": "Maryland",
+          "code": "md",
+          "status": "Stub",
+          "path": "ethics-check-md/STATUS.md",
+          "publisher": "https://www.mdcourts.gov/attygrievance/rules"
+        },
+        {
+          "name": "Massachusetts",
+          "code": "ma",
+          "status": "Partial",
+          "path": "ethics-check-ma/references/rpc.md",
+          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct"
+        },
+        {
+          "name": "Michigan",
+          "code": "mi",
+          "status": "Partial",
+          "path": "ethics-check-mi/references/rpc.md",
+          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf"
+        },
+        {
+          "name": "Minnesota",
+          "code": "mn",
+          "status": "Complete",
+          "path": "ethics-check-mn/references/rpc.md",
+          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/"
+        },
+        {
+          "name": "Mississippi",
+          "code": "ms",
+          "status": "Partial",
+          "path": "ethics-check-ms/references/rpc.md",
+          "publisher": "https://courts.ms.gov/research/rules/rules.php"
+        },
+        {
+          "name": "Missouri",
+          "code": "mo",
+          "status": "Partial",
+          "path": "ethics-check-mo/references/rpc.md",
+          "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
+          "unconfirmed": true
+        },
+        {
+          "name": "Montana",
+          "code": "mt",
+          "status": "Partial",
+          "path": "ethics-check-mt/references/rpc.md",
+          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf"
+        },
+        {
+          "name": "Nebraska",
+          "code": "ne",
+          "status": "Complete",
+          "path": "ethics-check-ne/references/rpc.md",
+          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct"
+        },
+        {
+          "name": "Nevada",
+          "code": "nv",
+          "status": "Complete",
+          "path": "ethics-check-nv/references/nrpc.md",
+          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html"
+        },
+        {
+          "name": "New Hampshire",
+          "code": "nh",
+          "status": "Partial",
+          "path": "ethics-check-nh/references/rpc.md",
+          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct"
+        },
+        {
+          "name": "New Jersey",
+          "code": "nj",
+          "status": "Partial",
+          "path": "ethics-check-nj/references/rpc.md",
+          "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
+          "unconfirmed": true
+        },
+        {
+          "name": "New Mexico",
+          "code": "nm",
+          "status": "Partial",
+          "path": "ethics-check-nm/references/rpc.md",
+          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do"
+        },
+        {
+          "name": "New York",
+          "code": "ny",
+          "status": "Partial",
+          "path": "ethics-check-ny/references/rpc.md",
+          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml"
+        },
+        {
+          "name": "North Carolina",
+          "code": "nc",
+          "status": "Partial",
+          "path": "ethics-check-nc/references/rpc.md",
+          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/"
+        },
+        {
+          "name": "North Dakota",
+          "code": "nd",
+          "status": "Partial",
+          "path": "ethics-check-nd/references/rpc.md",
+          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct"
+        },
+        {
+          "name": "Ohio",
+          "code": "oh",
+          "status": "Complete",
+          "path": "ethics-check-oh/references/rpc.md",
+          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf"
+        },
+        {
+          "name": "Oklahoma",
+          "code": "ok",
+          "status": "Stub",
+          "path": "ethics-check-ok/STATUS.md",
+          "publisher": "https://www.oscn.net/"
+        },
+        {
+          "name": "Oregon",
+          "code": "or",
+          "status": "Partial",
+          "path": "ethics-check-or/references/rpc.md",
+          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf"
+        },
+        {
+          "name": "Pennsylvania",
+          "code": "pa",
+          "status": "Partial",
+          "path": "ethics-check-pa/references/rpc.md",
+          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce"
+        },
+        {
+          "name": "Rhode Island",
+          "code": "ri",
+          "status": "Partial",
+          "path": "ethics-check-ri/references/rpc.md",
+          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf"
+        },
+        {
+          "name": "South Carolina",
+          "code": "sc",
+          "status": "Stub",
+          "path": "ethics-check-sc/STATUS.md",
+          "publisher": "https://www.sccourts.org/"
+        },
+        {
+          "name": "South Dakota",
+          "code": "sd",
+          "status": "Partial",
+          "path": "ethics-check-sd/references/rpc.md",
+          "publisher": "https://sdlegislature.gov/Statutes/16-18-A"
+        },
+        {
+          "name": "Tennessee",
+          "code": "tn",
+          "status": "Partial",
+          "path": "ethics-check-tn/references/rpc.md",
+          "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
+          "unconfirmed": true
+        },
+        {
+          "name": "Texas",
+          "code": "tx",
+          "status": "Complete",
+          "path": "ethics-check-tx/references/rpc.md",
+          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf"
+        },
+        {
+          "name": "Utah",
+          "code": "ut",
+          "status": "Partial",
+          "path": "ethics-check-ut/references/rpc.md",
+          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03"
+        },
+        {
+          "name": "Vermont",
+          "code": "vt",
+          "status": "Stub",
+          "path": "ethics-check-vt/STATUS.md",
+          "publisher": "https://www.vermontjudiciary.org/"
+        },
+        {
+          "name": "Virginia",
+          "code": "va",
+          "status": "Partial",
+          "path": "ethics-check-va/references/rpc.md",
+          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf"
+        },
+        {
+          "name": "Washington",
+          "code": "wa",
+          "status": "Complete",
+          "path": "ethics-check-wa/references/rpc.md",
+          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC"
+        },
+        {
+          "name": "West Virginia",
+          "code": "wv",
+          "status": "Partial",
+          "path": "ethics-check-wv/references/rpc.md",
+          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct"
+        },
+        {
+          "name": "Wisconsin",
+          "code": "wi",
+          "status": "Partial",
+          "path": "ethics-check-wi/references/rpc.md",
+          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp"
+        },
+        {
+          "name": "Wyoming",
+          "code": "wy",
+          "status": "Partial",
+          "path": "ethics-check-wy/references/rpc.md",
+          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf"
+        },
+        {
+          "name": "District of Columbia",
+          "code": "dc",
+          "status": "Partial",
+          "path": "ethics-check-dc/references/rpc.md",
+          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct"
+        },
+        {
+          "name": "Puerto Rico",
+          "code": "pr",
+          "status": "Partial",
+          "path": "ethics-check-pr/references/rpc.md",
+          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf"
+        },
+        {
+          "name": "Guam",
+          "code": "gu",
+          "status": "Partial",
+          "path": "ethics-check-gu/references/rpc.md",
+          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf"
+        },
+        {
+          "name": "U.S. Virgin Islands",
+          "code": "vi",
+          "status": "Stub",
+          "path": "ethics-check-vi/STATUS.md",
+          "publisher": "https://www.vicourts.org/"
+        },
+        {
+          "name": "Northern Mariana Islands",
+          "code": "mp",
+          "status": "Partial",
+          "path": "ethics-check-mp/references/rpc.md",
+          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6"
+        },
+        {
+          "name": "American Samoa",
+          "code": "as",
+          "status": "Partial",
+          "path": "ethics-check-as/references/rpc.md",
+          "publisher": "https://asbar.org/court-rule/high-court-rules/"
+        }
+      ],
+      "guides": [
+        {
+          "code": "gbr-ew",
+          "name": "England and Wales (United Kingdom)",
+          "roles": [
+            "SRA solicitors and firms",
+            "BSB barristers"
+          ]
+        },
+        {
+          "code": "gbr-sct",
+          "name": "Scotland (United Kingdom)",
+          "roles": [
+            "Scottish solicitors",
+            "Faculty of Advocates members"
+          ]
+        },
+        {
+          "code": "gbr-nir",
+          "name": "Northern Ireland (United Kingdom)",
+          "roles": [
+            "Northern Ireland solicitors",
+            "Northern Ireland barristers"
+          ]
+        },
+        {
+          "code": "deu",
+          "name": "Germany",
+          "roles": [
+            "Rechtsanwältinnen und Rechtsanwälte"
+          ]
+        },
+        {
+          "code": "fra",
+          "name": "France",
+          "roles": [
+            "avocats inscrits à un barreau français"
+          ]
+        },
+        {
+          "code": "chn",
+          "name": "Mainland China",
+          "roles": [
+            "mainland 律师 and 律师事务所"
+          ]
+        },
+        {
+          "code": "sgp",
+          "name": "Singapore",
+          "roles": [
+            "Singapore legal practitioners and law practices"
+          ]
+        },
+        {
+          "code": "jpn",
+          "name": "Japan",
+          "roles": [
+            "弁護士 admitted in Japan"
+          ]
+        },
+        {
+          "code": "are-onshore",
+          "name": "United Arab Emirates (onshore)",
+          "roles": [
+            "advocates (المحامون)",
+            "legal consultants (المستشارون القانونيون)"
+          ]
+        },
+        {
+          "code": "are-difc",
+          "name": "Dubai International Financial Centre (United Arab Emirates)",
+          "roles": [
+            "DIFC Courts legal practitioners"
+          ]
+        },
+        {
+          "code": "are-adgm",
+          "name": "Abu Dhabi Global Market (United Arab Emirates)",
+          "roles": [
+            "lawyers in ADGM Courts",
+            "ADGM legal service providers"
+          ]
+        },
+        {
+          "code": "cym",
+          "name": "Cayman Islands",
+          "roles": [
+            "Cayman attorneys-at-law and recognised law entities"
+          ]
+        },
+        {
+          "code": "vgb",
+          "name": "British Virgin Islands",
+          "roles": [
+            "BVI legal practitioners"
+          ]
+        },
+        {
+          "code": "lux",
+          "name": "Luxembourg",
+          "roles": [
+            "avocats du Barreau de Luxembourg",
+            "avocats du Barreau de Diekirch"
+          ]
+        },
+        {
+          "code": "nld",
+          "name": "Netherlands",
+          "roles": [
+            "Nederlandse advocaten"
+          ]
+        },
+        {
+          "code": "bel",
+          "name": "Belgium",
+          "roles": [
+            "avocats under the OBFG (AVOCATS.BE)",
+            "advocaten under the Orde van Vlaamse Balies"
+          ]
+        },
+        {
+          "code": "che",
+          "name": "Switzerland",
+          "roles": [
+            "lawyers under the BGFA / LLCA"
+          ]
+        },
+        {
+          "code": "hkg",
+          "name": "Hong Kong (SAR of China)",
+          "roles": [
+            "Hong Kong solicitors",
+            "Hong Kong barristers"
+          ]
+        },
+        {
+          "code": "aus-act",
+          "name": "Australian Capital Territory (Australia)",
+          "roles": [
+            "Australian Capital Territory solicitors",
+            "Australian Capital Territory barristers"
+          ]
+        },
+        {
+          "code": "aus-nsw",
+          "name": "New South Wales (Australia)",
+          "roles": [
+            "New South Wales solicitors",
+            "New South Wales barristers"
+          ]
+        },
+        {
+          "code": "aus-nt",
+          "name": "Northern Territory (Australia)",
+          "roles": [
+            "Northern Territory solicitors",
+            "Northern Territory barristers"
+          ]
+        },
+        {
+          "code": "aus-qld",
+          "name": "Queensland (Australia)",
+          "roles": [
+            "Queensland solicitors",
+            "Queensland barristers"
+          ]
+        },
+        {
+          "code": "aus-sa",
+          "name": "South Australia (Australia)",
+          "roles": [
+            "South Australia solicitors",
+            "South Australia barristers"
+          ]
+        },
+        {
+          "code": "aus-tas",
+          "name": "Tasmania (Australia)",
+          "roles": [
+            "Tasmania solicitors",
+            "Tasmania barristers"
+          ]
+        },
+        {
+          "code": "aus-vic",
+          "name": "Victoria (Australia)",
+          "roles": [
+            "Victoria solicitors",
+            "Victoria barristers"
+          ]
+        },
+        {
+          "code": "aus-wa",
+          "name": "Western Australia (Australia)",
+          "roles": [
+            "Western Australia solicitors",
+            "Western Australia barristers"
+          ]
+        },
+        {
+          "code": "can-ab",
+          "name": "Alberta (Canada)",
+          "roles": [
+            "Alberta lawyers"
+          ]
+        },
+        {
+          "code": "can-bc",
+          "name": "British Columbia (Canada)",
+          "roles": [
+            "British Columbia lawyers"
+          ]
+        },
+        {
+          "code": "can-mb",
+          "name": "Manitoba (Canada)",
+          "roles": [
+            "Manitoba lawyers"
+          ]
+        },
+        {
+          "code": "can-nb",
+          "name": "New Brunswick (Canada)",
+          "roles": [
+            "New Brunswick lawyers"
+          ]
+        },
+        {
+          "code": "can-nl",
+          "name": "Newfoundland and Labrador (Canada)",
+          "roles": [
+            "Newfoundland and Labrador lawyers"
+          ]
+        },
+        {
+          "code": "can-ns",
+          "name": "Nova Scotia (Canada)",
+          "roles": [
+            "Nova Scotia lawyers"
+          ]
+        },
+        {
+          "code": "can-nt",
+          "name": "Northwest Territories (Canada)",
+          "roles": [
+            "Northwest Territories lawyers"
+          ]
+        },
+        {
+          "code": "can-nu",
+          "name": "Nunavut (Canada)",
+          "roles": [
+            "Nunavut lawyers"
+          ]
+        },
+        {
+          "code": "can-on",
+          "name": "Ontario (Canada)",
+          "roles": [
+            "Ontario lawyers"
+          ]
+        },
+        {
+          "code": "can-pe",
+          "name": "Prince Edward Island (Canada)",
+          "roles": [
+            "Prince Edward Island lawyers"
+          ]
+        },
+        {
+          "code": "can-qc",
+          "name": "Québec (Canada)",
+          "roles": [
+            "avocats du Québec"
+          ]
+        },
+        {
+          "code": "can-sk",
+          "name": "Saskatchewan (Canada)",
+          "roles": [
+            "Saskatchewan lawyers"
+          ]
+        },
+        {
+          "code": "can-yt",
+          "name": "Yukon (Canada)",
+          "roles": [
+            "Yukon lawyers"
+          ]
+        },
+        {
+          "code": "bra",
+          "name": "Brazil",
+          "roles": [
+            "advocacia and OAB disciplinary matters"
+          ]
+        }
+      ]
+    };
+    Object.assign(exports, { ETHICS_ATLAS });
   },
   "js/classroom.js": (exports, require) => {
     // The professor responds to key ideas, never scores free text or stores answers.
@@ -33688,7 +35278,6 @@
         if ((isOpen() || writingEmbedded) && (view === 'journal' || (view === 'writing' && (!selected || delivered.some((a) => a.taskId === selected))))) render();
         // Re-enable dependent actions without discarding text entered while waiting.
         body.querySelectorAll('[data-action="review"], #writing-form button[type="submit"]').forEach((el) => { el.disabled = false; });
-        $('quest-status').textContent = 'Partner reply received · Open Journal';
       }
       let settling = false;
       function tick(nowMs = now()) {
@@ -33700,7 +35289,6 @@
           dispatch({ type: 'settle' }, { persist: true }).catch(() => {}).finally(() => { settling = false; });
           return;
         }
-        $('quest-status').textContent = pending ? 'Partner reviewing your reply…' : `First firm day · ${returnedTasks(state).length}/6 replies · Open Journal`;
       }
       return { open, close, isOpen, tick, embedWriting, releaseWriting, handleDelivered };
     }
@@ -33885,7 +35473,72 @@
     };
     Object.assign(exports, { GLOBAL_CURRICULUM });
   },
+  "js/world/facades.js": (exports, require) => {
+    const { texture } = require("js/engine/habitat.js");
+
+    // Sprite crops and the two bottom corners of each street-facing wall,
+    // in 480-unit atlas coordinates. Height is measured in world pixels.
+    const fronts = {
+      law_school: ['east',4,3,536,496,28,478,435,486,332],
+      jail: ['east',548,56,1020,490,560,481,925,481,145],
+      defenders_lobby: ['east',1040,65,1528,500,1058,482,1434,483,156],
+      attorneys_lobby: ['east',9,580,515,1005,34,989,421,991,164],
+      newsroom: ['east',529,504,1008,1003,544,986,929,986,356],
+      registry: ['east',1033,503,1510,1009,1056,993,1424,993,177],
+      tower:          ['civic',    4,  1,231,244,  10,198,201,241,357],
+      tudor:          ['civic',  241,  4,479,243, 247,200,438,241,248],
+      court_plaza:    ['civic',    0,248,237,479,   2,442,192,475,199],
+      district_court: ['civic',  240,250,479,478, 245,432,443,472,208],
+      tavern:         ['market',   3,  0,231,243,  10,201,185,241,212],
+      steakhouse:     ['market', 247,  6,479,244, 254,202,412,240,170],
+      library:        ['market',   3,244,235,479,   8,439,187,474,215],
+      barber:         ['market', 246,245,477,479, 253,440,426,479,161],
+      lqhq:           ['orbital',  4, 17,232,238,   7,192,189,230,272],
+      datacenter:     ['orbital',242, 25,476,238, 246,196,421,234,222],
+      tailor:         ['orbital',  1,270,230,459,   9,421,180,457,108],
+      depot:          ['orbital',239,265,478,454, 243,413,431,449,126],
+    };
+
+    function paintFacade(ctx, key, x, y, tiles) {
+      const spec=fronts[key];
+      if (!spec) return false;
+      const [file,left,top,right,bottom,x1,y1,x2,y2,height]=spec;
+      const sheet=texture(file);
+      if (!sheet) return false;
+      // Use the open lot west of the law office for its entrance wing.
+      const extension = key==='tower' ? 1.4*32 : 0;
+      const w=tiles*32+extension, sx=w/(x2-x1), sy=height/(y1-top);
+      // Keep columns vertical as we line up the threshold with the sidewalk.
+      const slope=(w/2-(y2-y1)*sy)/(x2-x1);
+      ctx.save();
+      ctx.translate(x-32-extension,y-extension/2);
+      ctx.fillStyle='#21141d50';ctx.beginPath();
+      ctx.moveTo(0,0);ctx.lineTo(w,w/2);ctx.lineTo(w+47,w/2-24);
+      ctx.lineTo(w+67,w/2-16);ctx.lineTo(w+8,w/2+9);ctx.lineTo(-4,5);ctx.fill();
+      ctx.transform(sx,slope,0,sy,0,0);
+      const r=sheet.width/(file==='east'?1536:480), s=sheet.height/(file==='east'?1024:480);
+      ctx.drawImage(sheet,left*r,top*s,(right-left)*r,(bottom-top)*s,
+        left-x1,top-y1,right-left,bottom-top);
+      ctx.restore();
+      return true;
+    }
+
+    // Test the projected, sloping front wall rather than a rectangle around a
+    // doorway. A pointer on the sidewalk still selects the walking surface.
+    function facadeAt(renderer,buildings,mx,my){
+      for(const {key,prop,width,door} of buildings){
+        const anchor=renderer.worldToScreen(prop.x,prop.y+(key==='widget'?2:0));
+        const x=(mx-anchor.x)/(renderer.viewScale*renderer.aspect)+32;
+        const y=(my-anchor.y)/renderer.viewScale+16;
+        const height=fronts[key]?.[9] || 370;
+        if(x>=(key==='tower'?-44:0)&&x<=width*32&&y<=x*.5+2&&y>=x*.5-height)return door;
+      }
+      return null;
+    }
+    Object.assign(exports, { paintFacade, facadeAt });
+  },
   "js/engine/interiors.js": (exports, require) => {
+    const { CAMPUS } = require("js/data/campus.js");
     const { windowLight } = require("js/engine/weather.js");
     const { dusk, viewMinute, DAWN } = require("js/day.js");
     const { texture, drawPaintings } = require("js/engine/habitat.js");
@@ -34032,7 +35685,23 @@
       ctx.font='bold 19px Georgia';ctx.fillText('WIDGET, INC.',0,64);
       ctx.restore();
     }
-    Object.assign(exports, { INTERIORS, wakeAtSunrise, paintInterior });
+
+    // Warm only destinations that the player is about to use. The arrival
+    // sequence and hover time overlap the network and decode work.
+    const warmed=new Set();
+    function warmRoom(id){
+      if(!CAMPUS[id]||warmed.has(id)||globalThis.navigator?.connection?.saveData)return;
+      warmed.add(id);
+      const files=id==='street'?['ground','civic','market','orbital','east','garden','orchard','port','widget']
+        : INTERIORS[id]?[INTERIORS[id].file]
+        : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
+      if(id==='apartment')files.push('sunrise','tudorbed');
+      if(id==='hallway')files.push('room-lobby');
+      if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
+      if(id==='defenders_lobby')files.push('chesterfield');
+      for(const name of new Set(files))if(name)texture(name);
+    }
+    Object.assign(exports, { INTERIORS, wakeAtSunrise, paintInterior, warmRoom });
   },
   "js/world/hours-wall.js": (exports, require) => {
     // Draw and hit-test the same left wall plane. The board sits above the
@@ -37570,709 +39239,6 @@
     ];
     Object.assign(exports, { STUDY_CASES });
   },
-  "js/data/ethics-atlas.js": (exports, require) => {
-    // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
-    const ETHICS_ATLAS = {
-      "sha": "04325aad6f991c786090f092d60a85e322c7882d",
-      "places": [
-        {
-          "name": "Alabama",
-          "code": "al",
-          "status": "Partial",
-          "path": "ethics-check-al/references/rpc.md",
-          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct"
-        },
-        {
-          "name": "Alaska",
-          "code": "ak",
-          "status": "Partial",
-          "path": "ethics-check-ak/references/rpc.md",
-          "publisher": "https://courts.alaska.gov/rules/index.htm"
-        },
-        {
-          "name": "Arizona",
-          "code": "az",
-          "status": "Partial",
-          "path": "ethics-check-az/references/rpc.md",
-          "publisher": "https://www.azcourts.gov/rules"
-        },
-        {
-          "name": "Arkansas",
-          "code": "ar",
-          "status": "Partial",
-          "path": "ethics-check-ar/references/rpc.md",
-          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do"
-        },
-        {
-          "name": "California",
-          "code": "ca",
-          "status": "Partial",
-          "path": "ethics-check-ca/references/rpc.md",
-          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
-        },
-        {
-          "name": "Colorado",
-          "code": "co",
-          "status": "Partial",
-          "path": "ethics-check-co/references/rpc.md",
-          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf"
-        },
-        {
-          "name": "Connecticut",
-          "code": "ct",
-          "status": "Partial",
-          "path": "ethics-check-ct/references/rpc.md",
-          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf"
-        },
-        {
-          "name": "Delaware",
-          "code": "de",
-          "status": "Partial",
-          "path": "ethics-check-de/references/rpc.md",
-          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568"
-        },
-        {
-          "name": "Florida",
-          "code": "fl",
-          "status": "Partial",
-          "path": "ethics-check-fl/references/rpc.md",
-          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf"
-        },
-        {
-          "name": "Georgia",
-          "code": "ga",
-          "status": "Partial",
-          "path": "ethics-check-ga/references/rpc.md",
-          "publisher": "https://www.gabar.org/handbook/"
-        },
-        {
-          "name": "Hawaiʻi",
-          "code": "hi",
-          "status": "Complete",
-          "path": "ethics-check-hi/references/rpc.md",
-          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf"
-        },
-        {
-          "name": "Idaho",
-          "code": "id",
-          "status": "Complete",
-          "path": "ethics-check-id/references/rpc.md",
-          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf"
-        },
-        {
-          "name": "Illinois",
-          "code": "il",
-          "status": "Partial",
-          "path": "ethics-check-il/references/rpc.md",
-          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules"
-        },
-        {
-          "name": "Indiana",
-          "code": "in",
-          "status": "Partial",
-          "path": "ethics-check-in/references/rpc.md",
-          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm"
-        },
-        {
-          "name": "Iowa",
-          "code": "ia",
-          "status": "Partial",
-          "path": "ethics-check-ia/references/rpc.md",
-          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings"
-        },
-        {
-          "name": "Kansas",
-          "code": "ks",
-          "status": "Partial",
-          "path": "ethics-check-ks/references/rpc.md",
-          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf"
-        },
-        {
-          "name": "Kentucky",
-          "code": "ky",
-          "status": "Partial",
-          "path": "ethics-check-ky/references/rpc.md",
-          "publisher": "https://govt.westlaw.com/kyrules/Index",
-          "unconfirmed": true
-        },
-        {
-          "name": "Louisiana",
-          "code": "la",
-          "status": "Partial",
-          "path": "ethics-check-la/references/rpc.md",
-          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf"
-        },
-        {
-          "name": "Maine",
-          "code": "me",
-          "status": "Complete",
-          "path": "ethics-check-me/references/rpc.md",
-          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf"
-        },
-        {
-          "name": "Maryland",
-          "code": "md",
-          "status": "Stub",
-          "path": "ethics-check-md/STATUS.md",
-          "publisher": "https://www.mdcourts.gov/attygrievance/rules"
-        },
-        {
-          "name": "Massachusetts",
-          "code": "ma",
-          "status": "Partial",
-          "path": "ethics-check-ma/references/rpc.md",
-          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct"
-        },
-        {
-          "name": "Michigan",
-          "code": "mi",
-          "status": "Partial",
-          "path": "ethics-check-mi/references/rpc.md",
-          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf"
-        },
-        {
-          "name": "Minnesota",
-          "code": "mn",
-          "status": "Complete",
-          "path": "ethics-check-mn/references/rpc.md",
-          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/"
-        },
-        {
-          "name": "Mississippi",
-          "code": "ms",
-          "status": "Partial",
-          "path": "ethics-check-ms/references/rpc.md",
-          "publisher": "https://courts.ms.gov/research/rules/rules.php"
-        },
-        {
-          "name": "Missouri",
-          "code": "mo",
-          "status": "Partial",
-          "path": "ethics-check-mo/references/rpc.md",
-          "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
-          "unconfirmed": true
-        },
-        {
-          "name": "Montana",
-          "code": "mt",
-          "status": "Partial",
-          "path": "ethics-check-mt/references/rpc.md",
-          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf"
-        },
-        {
-          "name": "Nebraska",
-          "code": "ne",
-          "status": "Complete",
-          "path": "ethics-check-ne/references/rpc.md",
-          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct"
-        },
-        {
-          "name": "Nevada",
-          "code": "nv",
-          "status": "Complete",
-          "path": "ethics-check-nv/references/nrpc.md",
-          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html"
-        },
-        {
-          "name": "New Hampshire",
-          "code": "nh",
-          "status": "Partial",
-          "path": "ethics-check-nh/references/rpc.md",
-          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct"
-        },
-        {
-          "name": "New Jersey",
-          "code": "nj",
-          "status": "Partial",
-          "path": "ethics-check-nj/references/rpc.md",
-          "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
-          "unconfirmed": true
-        },
-        {
-          "name": "New Mexico",
-          "code": "nm",
-          "status": "Partial",
-          "path": "ethics-check-nm/references/rpc.md",
-          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do"
-        },
-        {
-          "name": "New York",
-          "code": "ny",
-          "status": "Partial",
-          "path": "ethics-check-ny/references/rpc.md",
-          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml"
-        },
-        {
-          "name": "North Carolina",
-          "code": "nc",
-          "status": "Partial",
-          "path": "ethics-check-nc/references/rpc.md",
-          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/"
-        },
-        {
-          "name": "North Dakota",
-          "code": "nd",
-          "status": "Partial",
-          "path": "ethics-check-nd/references/rpc.md",
-          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct"
-        },
-        {
-          "name": "Ohio",
-          "code": "oh",
-          "status": "Complete",
-          "path": "ethics-check-oh/references/rpc.md",
-          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf"
-        },
-        {
-          "name": "Oklahoma",
-          "code": "ok",
-          "status": "Stub",
-          "path": "ethics-check-ok/STATUS.md",
-          "publisher": "https://www.oscn.net/"
-        },
-        {
-          "name": "Oregon",
-          "code": "or",
-          "status": "Partial",
-          "path": "ethics-check-or/references/rpc.md",
-          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf"
-        },
-        {
-          "name": "Pennsylvania",
-          "code": "pa",
-          "status": "Partial",
-          "path": "ethics-check-pa/references/rpc.md",
-          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce"
-        },
-        {
-          "name": "Rhode Island",
-          "code": "ri",
-          "status": "Partial",
-          "path": "ethics-check-ri/references/rpc.md",
-          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf"
-        },
-        {
-          "name": "South Carolina",
-          "code": "sc",
-          "status": "Stub",
-          "path": "ethics-check-sc/STATUS.md",
-          "publisher": "https://www.sccourts.org/"
-        },
-        {
-          "name": "South Dakota",
-          "code": "sd",
-          "status": "Partial",
-          "path": "ethics-check-sd/references/rpc.md",
-          "publisher": "https://sdlegislature.gov/Statutes/16-18-A"
-        },
-        {
-          "name": "Tennessee",
-          "code": "tn",
-          "status": "Partial",
-          "path": "ethics-check-tn/references/rpc.md",
-          "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
-          "unconfirmed": true
-        },
-        {
-          "name": "Texas",
-          "code": "tx",
-          "status": "Complete",
-          "path": "ethics-check-tx/references/rpc.md",
-          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf"
-        },
-        {
-          "name": "Utah",
-          "code": "ut",
-          "status": "Partial",
-          "path": "ethics-check-ut/references/rpc.md",
-          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03"
-        },
-        {
-          "name": "Vermont",
-          "code": "vt",
-          "status": "Stub",
-          "path": "ethics-check-vt/STATUS.md",
-          "publisher": "https://www.vermontjudiciary.org/"
-        },
-        {
-          "name": "Virginia",
-          "code": "va",
-          "status": "Partial",
-          "path": "ethics-check-va/references/rpc.md",
-          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf"
-        },
-        {
-          "name": "Washington",
-          "code": "wa",
-          "status": "Complete",
-          "path": "ethics-check-wa/references/rpc.md",
-          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC"
-        },
-        {
-          "name": "West Virginia",
-          "code": "wv",
-          "status": "Partial",
-          "path": "ethics-check-wv/references/rpc.md",
-          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct"
-        },
-        {
-          "name": "Wisconsin",
-          "code": "wi",
-          "status": "Partial",
-          "path": "ethics-check-wi/references/rpc.md",
-          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp"
-        },
-        {
-          "name": "Wyoming",
-          "code": "wy",
-          "status": "Partial",
-          "path": "ethics-check-wy/references/rpc.md",
-          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf"
-        },
-        {
-          "name": "District of Columbia",
-          "code": "dc",
-          "status": "Partial",
-          "path": "ethics-check-dc/references/rpc.md",
-          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct"
-        },
-        {
-          "name": "Puerto Rico",
-          "code": "pr",
-          "status": "Partial",
-          "path": "ethics-check-pr/references/rpc.md",
-          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf"
-        },
-        {
-          "name": "Guam",
-          "code": "gu",
-          "status": "Partial",
-          "path": "ethics-check-gu/references/rpc.md",
-          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf"
-        },
-        {
-          "name": "U.S. Virgin Islands",
-          "code": "vi",
-          "status": "Stub",
-          "path": "ethics-check-vi/STATUS.md",
-          "publisher": "https://www.vicourts.org/"
-        },
-        {
-          "name": "Northern Mariana Islands",
-          "code": "mp",
-          "status": "Partial",
-          "path": "ethics-check-mp/references/rpc.md",
-          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6"
-        },
-        {
-          "name": "American Samoa",
-          "code": "as",
-          "status": "Partial",
-          "path": "ethics-check-as/references/rpc.md",
-          "publisher": "https://asbar.org/court-rule/high-court-rules/"
-        }
-      ],
-      "guides": [
-        {
-          "code": "gbr-ew",
-          "name": "England and Wales (United Kingdom)",
-          "roles": [
-            "SRA solicitors and firms",
-            "BSB barristers"
-          ]
-        },
-        {
-          "code": "gbr-sct",
-          "name": "Scotland (United Kingdom)",
-          "roles": [
-            "Scottish solicitors",
-            "Faculty of Advocates members"
-          ]
-        },
-        {
-          "code": "gbr-nir",
-          "name": "Northern Ireland (United Kingdom)",
-          "roles": [
-            "Northern Ireland solicitors",
-            "Northern Ireland barristers"
-          ]
-        },
-        {
-          "code": "deu",
-          "name": "Germany",
-          "roles": [
-            "Rechtsanwältinnen und Rechtsanwälte"
-          ]
-        },
-        {
-          "code": "fra",
-          "name": "France",
-          "roles": [
-            "avocats inscrits à un barreau français"
-          ]
-        },
-        {
-          "code": "chn",
-          "name": "Mainland China",
-          "roles": [
-            "mainland 律师 and 律师事务所"
-          ]
-        },
-        {
-          "code": "sgp",
-          "name": "Singapore",
-          "roles": [
-            "Singapore legal practitioners and law practices"
-          ]
-        },
-        {
-          "code": "jpn",
-          "name": "Japan",
-          "roles": [
-            "弁護士 admitted in Japan"
-          ]
-        },
-        {
-          "code": "are-onshore",
-          "name": "United Arab Emirates (onshore)",
-          "roles": [
-            "advocates (المحامون)",
-            "legal consultants (المستشارون القانونيون)"
-          ]
-        },
-        {
-          "code": "are-difc",
-          "name": "Dubai International Financial Centre (United Arab Emirates)",
-          "roles": [
-            "DIFC Courts legal practitioners"
-          ]
-        },
-        {
-          "code": "are-adgm",
-          "name": "Abu Dhabi Global Market (United Arab Emirates)",
-          "roles": [
-            "lawyers in ADGM Courts",
-            "ADGM legal service providers"
-          ]
-        },
-        {
-          "code": "cym",
-          "name": "Cayman Islands",
-          "roles": [
-            "Cayman attorneys-at-law and recognised law entities"
-          ]
-        },
-        {
-          "code": "vgb",
-          "name": "British Virgin Islands",
-          "roles": [
-            "BVI legal practitioners"
-          ]
-        },
-        {
-          "code": "lux",
-          "name": "Luxembourg",
-          "roles": [
-            "avocats du Barreau de Luxembourg",
-            "avocats du Barreau de Diekirch"
-          ]
-        },
-        {
-          "code": "nld",
-          "name": "Netherlands",
-          "roles": [
-            "Nederlandse advocaten"
-          ]
-        },
-        {
-          "code": "bel",
-          "name": "Belgium",
-          "roles": [
-            "avocats under the OBFG (AVOCATS.BE)",
-            "advocaten under the Orde van Vlaamse Balies"
-          ]
-        },
-        {
-          "code": "che",
-          "name": "Switzerland",
-          "roles": [
-            "lawyers under the BGFA / LLCA"
-          ]
-        },
-        {
-          "code": "hkg",
-          "name": "Hong Kong (SAR of China)",
-          "roles": [
-            "Hong Kong solicitors",
-            "Hong Kong barristers"
-          ]
-        },
-        {
-          "code": "aus-act",
-          "name": "Australian Capital Territory (Australia)",
-          "roles": [
-            "Australian Capital Territory solicitors",
-            "Australian Capital Territory barristers"
-          ]
-        },
-        {
-          "code": "aus-nsw",
-          "name": "New South Wales (Australia)",
-          "roles": [
-            "New South Wales solicitors",
-            "New South Wales barristers"
-          ]
-        },
-        {
-          "code": "aus-nt",
-          "name": "Northern Territory (Australia)",
-          "roles": [
-            "Northern Territory solicitors",
-            "Northern Territory barristers"
-          ]
-        },
-        {
-          "code": "aus-qld",
-          "name": "Queensland (Australia)",
-          "roles": [
-            "Queensland solicitors",
-            "Queensland barristers"
-          ]
-        },
-        {
-          "code": "aus-sa",
-          "name": "South Australia (Australia)",
-          "roles": [
-            "South Australia solicitors",
-            "South Australia barristers"
-          ]
-        },
-        {
-          "code": "aus-tas",
-          "name": "Tasmania (Australia)",
-          "roles": [
-            "Tasmania solicitors",
-            "Tasmania barristers"
-          ]
-        },
-        {
-          "code": "aus-vic",
-          "name": "Victoria (Australia)",
-          "roles": [
-            "Victoria solicitors",
-            "Victoria barristers"
-          ]
-        },
-        {
-          "code": "aus-wa",
-          "name": "Western Australia (Australia)",
-          "roles": [
-            "Western Australia solicitors",
-            "Western Australia barristers"
-          ]
-        },
-        {
-          "code": "can-ab",
-          "name": "Alberta (Canada)",
-          "roles": [
-            "Alberta lawyers"
-          ]
-        },
-        {
-          "code": "can-bc",
-          "name": "British Columbia (Canada)",
-          "roles": [
-            "British Columbia lawyers"
-          ]
-        },
-        {
-          "code": "can-mb",
-          "name": "Manitoba (Canada)",
-          "roles": [
-            "Manitoba lawyers"
-          ]
-        },
-        {
-          "code": "can-nb",
-          "name": "New Brunswick (Canada)",
-          "roles": [
-            "New Brunswick lawyers"
-          ]
-        },
-        {
-          "code": "can-nl",
-          "name": "Newfoundland and Labrador (Canada)",
-          "roles": [
-            "Newfoundland and Labrador lawyers"
-          ]
-        },
-        {
-          "code": "can-ns",
-          "name": "Nova Scotia (Canada)",
-          "roles": [
-            "Nova Scotia lawyers"
-          ]
-        },
-        {
-          "code": "can-nt",
-          "name": "Northwest Territories (Canada)",
-          "roles": [
-            "Northwest Territories lawyers"
-          ]
-        },
-        {
-          "code": "can-nu",
-          "name": "Nunavut (Canada)",
-          "roles": [
-            "Nunavut lawyers"
-          ]
-        },
-        {
-          "code": "can-on",
-          "name": "Ontario (Canada)",
-          "roles": [
-            "Ontario lawyers"
-          ]
-        },
-        {
-          "code": "can-pe",
-          "name": "Prince Edward Island (Canada)",
-          "roles": [
-            "Prince Edward Island lawyers"
-          ]
-        },
-        {
-          "code": "can-qc",
-          "name": "Québec (Canada)",
-          "roles": [
-            "avocats du Québec"
-          ]
-        },
-        {
-          "code": "can-sk",
-          "name": "Saskatchewan (Canada)",
-          "roles": [
-            "Saskatchewan lawyers"
-          ]
-        },
-        {
-          "code": "can-yt",
-          "name": "Yukon (Canada)",
-          "roles": [
-            "Yukon lawyers"
-          ]
-        },
-        {
-          "code": "bra",
-          "name": "Brazil",
-          "roles": [
-            "advocacia and OAB disciplinary matters"
-          ]
-        }
-      ]
-    };
-    Object.assign(exports, { ETHICS_ATLAS });
-  },
   "js/ui/bench.js": (exports, require) => {
     const { Actor } = require("js/entities/actor.js");
     const { COURT_LABELS } = require("js/data/mars-court.js");
@@ -38392,305 +39358,5386 @@
     }
     Object.assign(exports, { showBench });
   },
-  "js/ui/widget.js": (exports, require) => {
-    // A self-contained two-slip preview. No access to the attorney, save or network.
-    const slips = [
-      {
-        label: 'Loading slip', quantity: '120 crates', note: 'Phone request only', release: false,
-        prompt: 'The last van to Mothership Cafe leaves in two minutes. The contract requires signed changes. Can Dispatch ship?',
-        hold: 'Good catch. The café meant 120 mugs. You just stopped 1,200 from leaving the dock.',
-        send: 'The phone call changed the quantity without a signature. Compare the units on both slips.',
-      },
-      {
-        label: 'Revised slip', quantity: '120 mugs', note: 'Recount complete', release: true,
-        prompt: 'Dispatch now lists individual mugs. The driver is waiting at the tunnel. Can the van go?',
-        hold: 'Check the packing note. Each of the 12 crates contains 10 mugs.',
-        send: 'Cleared for delivery. All 120 mugs match the signed order. The café saved you the first cup.',
-      },
+  "js/ui/oral-argument.js": (exports, require) => {
+    // An invented rule and a closed record. The player can argue either side.
+    // Each response gets specific feedback, with the answers kept off the ledger.
+    const record = 'Tram Rule 8 permits a refund when “a cancellation by the operator prevents the passenger from reaching the booked destination that sol.” The last train to Crater End was cancelled. A free replacement rover stopped 2 km away. The passenger could not safely walk outside the dome. The transit board denied a refund.';
+    const rounds = [
+      [
+        ['Counsel for the passenger, why was the board wrong?',
+          ['Every cancellation earns a refund.', 'Read the rest of Rule 8. You still need to show that the passenger could not reach Crater End.'],
+          ['No safe route led from the substitute stop to Crater End that sol.', 'You tied the missing two kilometres to the booked destination.',true],
+          ['The rover charged a second fare.', 'The parties agree the rover was free. Stay with the record.']],
+        ['Does your reading rule out every replacement service?',
+          ['No. A safe connection to the booked stop that sol would defeat this claim.', 'That draws a line between a substitute route and a different destination.',true],
+          ['Yes. The ticket was for a train.', 'Rule 8 speaks of reaching a destination. It says nothing about the type of vehicle.'],
+          ['The board has never offered one before.', 'We have no evidence about other trips.']],
+        ['The operator says the passenger could have arranged a private ride. Your reply?',
+          ['Private rides on Mars are illegal.', 'Nothing in the record or Rule 8 says that.'],
+          ['It should pay for a new rover.', 'That skips the question about another available route.'],
+          ['There is no evidence of an available ride before the sol ended.', 'You acknowledged the theory and identified the gap in the record.',true]],
+        ['What precise order do you seek?',
+          ['Close the entire tram line.', 'That goes well beyond one refund decision.'],
+          ['Set aside the denial and return the claim to the board under Rule 8.', 'You respected the board’s discretion. The rule permits a refund.',true],
+          ['Refund every ticket sold that sol.', 'The record concerns a single passenger.']],
+      ],
+      [
+        ['Counsel for the transit board, what supports the denial?',
+          ['Rule 8 permits a refund. It leaves the decision to the board.', 'You found the discretionary wording. Be ready to address the facts too.',true],
+          ['The passenger got to Crater End.', 'The record ends two kilometres short of that stop.'],
+          ['The train was on time.', 'The cancellation is stipulated.']],
+        ['Is a stop outside the dome the same as the booked destination?',
+          ['Yes, two kilometres always counts.', 'There is no distance exception in the rule.'],
+          ['The passenger could simply walk.', 'The parties agree that walk was unsafe.'],
+          ['No. Even if the condition is met, the rule still gives the board discretion.', 'You conceded a difficult fact without giving away your reading of the rule.',true]],
+        ['If discretion is enough, what work does “prevents” do?',
+          ['None. Ignore it.', 'An interpretation that accounts for the whole rule is more persuasive.'],
+          ['It limits which passengers the board can consider for a refund.', 'You separated eligibility from the decision whether to pay.',true],
+          ['It requires proof the operator intended to strand the passenger.', 'Where does the rule require intent?']],
+        ['If we disagree with you, what is the narrowest alternative?',
+          ['Return this claim for reconsideration without ordering payment.', 'That gives the passenger another review while preserving the word “permits.”',true],
+          ['Make the passenger pay twice.', 'Rule 8 contains no penalty.'],
+          ['Rewrite the rule for every route.', 'This case concerns one decision, and the board writes its own rules.']],
+      ],
     ];
 
-    function openWidgetPreview(openPanel) {
-      const body = openPanel('Widget, Inc.');
-      body.closest('#panel-inner').classList.add('campus-panel');
-      body.innerHTML = `
-        <section class="widget-preview">
-          <div class="widget-banner">
-            <span>Coming soon</span>
-            <h3>In-house counsel</h3>
-            <p>Try a call from Dispatch.</p>
-          </div>
-          <div class="widget-case">
-            <small>Career preview &nbsp; / &nbsp; Order 018</small>
-            <h3>The last van to Mothership</h3>
-            <p class="widget-prompt"></p>
-            <div class="widget-slips">
-              <div><small>Signed order</small><b>12 crates</b>10 mugs per crate</div>
-              <div><small></small><b></b><span></span></div>
+    function oralArgument(show) {
+      const title = 'Vale v. Dome Transit · Practice argument';
+      const brief = () => show({ name:title, text:record, choices:[
+        { label:'Argue for the passenger', fn:()=>question(0,0,[]) },
+        { label:'Defend the board', fn:()=>question(1,0,[]) },
+        { label:'Leave the lectern' },
+      ] });
+      function question(side,index,review) {
+        const [text,...replies] = rounds[side][index];
+        const next = index + 1;
+        const choices = replies.map(([label,feedback,strong]) => ({label,fn:()=>{
+          const answers = [...review,!!strong];
+          const last = next === rounds[side].length;
+          show({name:strong?'Bench · Point taken':'Bench · A concern', text:feedback, choices:[
+            {label:last?'Finish argument':'Next question', fn:()=>last ? debrief(side,answers) : question(side,next,answers)},
+            ...(!strong?[{label:'Try that answer again',fn:()=>question(side,index,review)}]:[]),
+          ]});
+        }}));
+        choices.push({label:'Read Rule 8 and the record',fn:()=>show({name:title,text:record,
+          choices:[{label:'Back to the question',fn:()=>question(side,index,review)}]})});
+        show({name:'Supreme Court of Mars · '+next+' / 4',text,choices});
+      }
+      function debrief(side,answers) {
+        const revisit = ['the opening','the hard fact','the other side’s argument','the requested order'].filter((_,i)=>!answers[i]);
+        const feedback = revisit.length ? 'Revisit '+revisit.join(', ')+'.' : 'You addressed the text, the facts and the limits of your proposed order.';
+        show({name:'Argument concluded · '+(4-revisit.length)+'/4 persuasive replies',
+          text:feedback+' This fictional exercise leaves your gold and Ethics unchanged.',
+          choices:[{label:'Argue the other side',fn:()=>question(1-side,0,[])},{label:'Read the case again',fn:brief},{label:'Leave the lectern'}]});
+      }
+      brief();
+    }
+    Object.assign(exports, { oralArgument });
+  },
+  "js/ui/argument.js": (exports, require) => {
+    const { argumentRecording } = require("js/audio/argument.js");
+    const { PROCESSION_MS } = require("js/data/gallery.js");
+    const { ARGUMENT_CHAPTERS, ARGUMENT_CUES, ARGUMENT_SECONDS, ARGUMENT_SPEAKERS, argumentCueAt, argumentTime } = require("js/data/argument.js");
+    const { COUNSEL } = require("js/entities/advocates.js");
+    const { argumentGallery } = require("js/world/argument-gallery.js");
+
+    const title = 'Learning Resources, Inc. <i>v.</i> Trump';
+    const companion = 'With Trump v. V.O.S. Selections, Inc. · Nos. 24-1287 &amp; 25-250';
+    const sources = `<a href="https://www.supremecourt.gov/oral_arguments/audio/2025/24-1287" target="_blank" rel="noopener">U.S. Supreme Court audio ↗</a>
+      <a href="https://www.supremecourt.gov/oral_arguments/argument_transcripts/2025/24-1287_2260.pdf#page=5" target="_blank" rel="noopener">Official transcript ↗</a>`;
+    const assetPath = file => 'assets/mars/learning-resources/' + file;
+
+    // The standalone copy and the game use the same entrance and hearing.
+    function openArgumentDesk(options) {
+      const {runId, online=false, muted=false, asset=assetPath, onStart, onClose, onVisit, onPractice, direct}=options;
+      if (document.querySelector('.argument[open]')) return;
+      const dialog=document.createElement('dialog');
+      dialog.className='argument';
+      dialog.setAttribute('aria-labelledby','argument-heading');
+      const bookmark='lawscape:24-1287:full-v1:'+runId;
+      let resume=0, dispose, started=false;
+      try { resume=Number(localStorage.getItem(bookmark)); } catch { /* optional */ }
+      const saved=!online && resume>0 && resume<ARGUMENT_SECONDS-1;
+      const startLabel=saved?'Resume at '+argumentTime(resume):'Yes, start the argument';
+      const firmLabel=options.session?.()?'Join the argument in progress':'Yes, start the argument';
+      dialog.innerHTML=`
+        <section class="arg-offer">
+          <div class="arg-rubric">Great Hall &nbsp; / &nbsp; Information Desk</div>
+          <h1 id="argument-heading" tabindex="-1" autofocus>${title}</h1>
+          <p class="arg-meta">${companion}</p>
+          <div class="arg-cast"></div>
+          <div class="arg-invite">
+            <div class="arg-rubric">November 5, 2025 &nbsp; · &nbsp; Full oral argument &nbsp; · &nbsp; 2 hr 39 min</div>
+            <h2>Attend the oral argument?</h2>
+            <p>Take a seat in the gallery. Hear the original Supreme Court recording and follow the transcript through all three arguments and the federal rebuttal.</p>
+            ${online?'<p class="arg-notice">You’ll sit together in the firm’s courtroom. Everyone hears the same moment.</p>':''}
+            <div class="arg-choices">
+              <button type="button" class="arg-primary" data-start>${online?firmLabel:startLabel}</button>
+              ${saved?'<button type="button" data-restart>Start over</button>':''}
+              ${onPractice?'<button type="button" data-practice>Start oral argument · Mars practice</button>':''}
+              <button type="button" data-visit>Visiting the Court</button>
+              <button type="button" data-close>Not now</button>
             </div>
-            <p class="widget-reply" role="status"></p>
-            <div class="widget-actions"></div>
-            <p class="widget-note">Preview only. Your firm, gold and Ethics stay the same.</p>
           </div>
         </section>`;
-      const find = selector => body.querySelector(selector);
-      const actions = find('.widget-actions');
-      const reply = find('.widget-reply');
-      function button(label, run) {
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.textContent = label;
-        el.onclick = run;
-        return el;
+      const get=sel=>dialog.querySelector(sel);
+      for(const {id,name,side} of COUNSEL) {
+        const figure=document.createElement('figure');
+        const image=new Image();
+        image.alt='';
+        image.src=asset(id+'.webp');
+        figure.innerHTML='<figcaption>'+name+'<small>'+side+'</small></figcaption>';
+        figure.prepend(image);
+        get('.arg-cast').append(figure);
       }
-
-      function show(index) {
-        const slip = slips[index];
-        find('.widget-prompt').textContent = slip.prompt;
-        find('.widget-slips div:last-child small').textContent = slip.label;
-        find('.widget-slips div:last-child b').textContent = slip.quantity;
-        find('.widget-slips div:last-child span').textContent = slip.note;
-        reply.textContent = '';
-        function decide(release) {
-          const correct = release === slip.release;
-          reply.textContent = release ? slip.send : slip.hold;
-          reply.classList.toggle('resolved', correct);
-          if (!correct) actions.replaceChildren(button('Check again', () => show(index)));
-          else if (index + 1 < slips.length) actions.replaceChildren(button('Read revised slip', () => show(index + 1)));
-          else actions.replaceChildren(
-            button('Back to the lobby', () => document.getElementById('panel-close').click()),
-            button('Play again', () => show(0)),
-          );
-          actions.firstElementChild.focus();
-        }
-        actions.replaceChildren(button('Hold the van', () => decide(false)), button('Release the van', () => decide(true)));
-        body.scrollTop = 0;
-        actions.firstElementChild.focus({ preventScroll: true });
+      function close(next,forced=false) {
+        if (!dialog.isConnected) return;
+        dispose?.();
+        dialog.close();
+        dialog.remove();
+        onClose(started,forced);
+        next?.();
       }
-      show(0);
+      function start(at) {
+        if (started || !dialog.open) return;
+        started=true;
+        onStart?.();
+        dialog.classList.add('arg-playing');
+        dispose=mountPlayer(dialog,options,asset,muted,at,bookmark,()=>close());
+      }
+      get('[data-start]').onclick=()=>start(saved?resume:0);
+      if(saved) get('[data-restart]').onclick=()=>start(0);
+      get('[data-close]').onclick=()=>close();
+      if(onPractice) get('[data-practice]').onclick=()=>close(onPractice);
+      get('[data-visit]').onclick=()=>close(onVisit);
+      dialog.oncancel=event=>{event.preventDefault();close();};
+      dialog.onkeydown=event=>event.stopPropagation();
+      document.body.append(dialog);
+      dialog.showModal();
+      dialog.scrollTop=0;
+      if(direct)start(0);
+      return () => close(null,true);
     }
-    Object.assign(exports, { openWidgetPreview });
-  },
-  "js/ui/paintings.js": (exports, require) => {
-    const { state } = require("js/state.js");
-    const { PAINTINGS, PAINTING_PRICE, POSITIONS, painting, hangPainting, nextPaintingSlot } = require("js/data/paintings.js");
 
-    // The Depot uses the same frames as the apartment. Only the server's room
-    // snapshot and sale notices can change the online catalog's stock.
-    function showPaintings(openPanel, { shop, online, act, purchased, back, toast }) {
-      const body = openPanel(shop ? 'Shipping Depot · Paintings' : 'The Tudor · Paintings');
-      body.closest('#panel-inner').classList.add('campus-panel');
-      const root = document.createElement('section');
-      root.className = 'tudor-art';
-      body.append(root);
-      const owns = work => state.upgrades.includes(work.id);
-      const picture = work => '<img loading="lazy" alt="" src="assets/mars/paintings/' + work.slug + '.webp">';
-      const caption = work => work.artist + ' · ' + work.year;
-      let pending = null, scroll = 0, target = -1;
-      const add = (parent, tag, cls, text) => {
-        const el = document.createElement(tag);
-        el.className = cls;
-        if (text) el.textContent = text;
-        parent.append(el);
-        return el;
+    function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
+      const {online}=options;
+      dialog.innerHTML=`
+        <header class="arg-head">
+          <div>
+            <div class="arg-rubric">Supreme Court of Mars &nbsp; / &nbsp; November 5, 2025</div>
+            <h1 id="argument-heading">${title}</h1>
+            <p class="arg-meta">${companion}</p>
+          </div>
+          <div class="arg-exit"><span data-sol hidden></span><button type="button" data-leave>${online?'Leave courtroom':'Return to desk'}</button></div>
+        </header>
+        <div class="arg-layout">
+          <section class="arg-stage" aria-label="Courtroom">
+            <div class="arg-scene">
+              <canvas role="img" aria-label="The Supreme Court of Mars. Walk with counsel, then sit in the public gallery facing the nine robot justices."></canvas>
+              <div class="arg-views" aria-label="Camera view" hidden>
+                <button type="button" data-view="room" aria-pressed="true">Courtroom</button>
+                <button type="button" data-view="bench" aria-pressed="false">Bench</button>
+                <button type="button" data-view="gallery" aria-pressed="false">Gallery</button>
+              </div>
+              <div data-audience hidden></div>
+            </div>
+            <div class="arg-caption">
+              <div class="arg-rubric"><span data-speaker></span><span data-source></span></div>
+              <p data-words></p>
+            </div>
+            <div class="arg-controls">
+              <div class="arg-progress">
+                <time>0:00</time>
+                <input aria-label="Argument position" type="range" min="0" max="${ARGUMENT_SECONDS}" step="0.001" value="0">
+                <span>${argumentTime(ARGUMENT_SECONDS)}</span>
+              </div>
+              <div class="arg-transport">
+                <button type="button" data-play class="arg-primary">Play</button>
+                <button type="button" data-step="-10" aria-label="Back 10 seconds">−10s</button>
+                <button type="button" data-step="10" aria-label="Forward 10 seconds">+10s</button>
+                <button type="button" data-mute>Mute</button>
+                <input type="range" aria-label="Recording volume" min="0" max="1" step=".05" value="1">
+                <select aria-label="Playback speed">${[.75,1,1.25,1.5,2].map(n=>'<option value="'+n+'"'+(n===1?' selected':'')+'>'+n+'×</option>').join('')}</select>
+              </div>
+              <p data-error role="alert" hidden>Audio unavailable. Select Retry or open the Court recording below.</p>
+            </div>
+            <footer>${sources}<span>LawScape reconstruction</span></footer>
+          </section>
+          <section class="arg-script" aria-label="Synchronized transcript">
+            <header><h2>Transcript</h2><button type="button" data-follow aria-pressed="true">Following</button></header>
+            <select data-chapter aria-label="Argument section" disabled>
+              ${ARGUMENT_CHAPTERS.map(({label,counsel,start},index)=>`<option value="${index}">${argumentTime(start)} · ${label} · ${counsel[0].toUpperCase()+counsel.slice(1)}</option>`).join('')}
+            </select>
+            <input type="search" aria-label="Search transcript" placeholder="Find words or a speaker">
+            <div class="arg-lines" tabindex="0" role="region" aria-label="Select a line to seek"></div>
+            <small>Heritage Reporting Corporation · pp. 4–191</small>
+          </section>
+        </div>`;
+      const get=sel=>dialog.querySelector(sel);
+      const chapter=get('[data-chapter]');
+      const play=get('[data-play]'), scrub=get('.arg-progress input'), time=get('time');
+      const speaker=get('[data-speaker]'), words=get('[data-words]'), source=get('[data-source]');
+      const list=get('.arg-lines'), search=get('[type=search]'), follow=get('[data-follow]');
+      const mute=get('[data-mute]'), volume=get('.arg-transport input'), error=get('[data-error]');
+      const gallery=argumentGallery(get('canvas'),{...options,failed:leave});
+      const cameras=get('.arg-views'),audience=get('[data-audience]'),sol=get('[data-sol]');
+      for(const button of dialog.querySelectorAll('[data-view]'))button.onclick=()=>{
+        gallery.setView(button.dataset.view);
+        animateUntil=performance.now()+800;
+        for(const other of cameras.children)other.setAttribute('aria-pressed',String(other===button));
       };
-      const button = (parent, cls, label, click) => {
-        const el = add(parent, 'button', cls, label);
-        el.type = 'button';
-        el.onclick = click;
-        return el;
-      };
-      const destination = () => {
-        const slot = nextPaintingSlot(state.paintingSlots);
-        return slot < 0 ? 'Wall full. Your next purchase goes into storage.' :
-          'Your next purchase hangs in the ' + POSITIONS[slot].toLowerCase() + ' position.';
-      };
-
-      function refresh() {
-        if (!root.isConnected) return;
-        const stock = root.querySelector('.art-stock');
-        if (stock) {
-          const available = PAINTINGS.filter(work => !owns(work) && !online?.room.soldPaintings.has(work.id)).length;
-          stock.textContent = state.gold.toLocaleString() + ' gold · ' + available + ' available';
-          root.querySelector('.art-destination').textContent = available ? destination() : 'No paintings left for sale.';
-        }
-        for (const btn of root.querySelectorAll('[data-buy-art]')) {
-          const work = painting(btn.dataset.buyArt);
-          const sold = online?.room.soldPaintings.has(work.id);
-          const onWall = state.paintingSlots.indexOf(work.id);
-          const label = pending === work.id ? 'Purchasing…' :
-            onWall >= 0 ? 'On wall · ' + POSITIONS[onWall] : owns(work) ? 'Owned' :
-            sold ? 'Sold out' : 'Buy · ' + work.cost + ' gold';
-          btn.textContent = label;
-          btn.setAttribute('aria-label', label + ' · ' + work.name);
-          btn.disabled = !!pending || owns(work) || !!sold || state.gold < work.cost;
-          btn.classList.toggle('art-owned', owns(work));
-          btn.classList.toggle('art-sold', !!sold && !owns(work));
-        }
+      let waiting=true,liveSeconds=0,animateUntil=0,lastRender=-Infinity,notice='',lastAudioCheck=0;
+      const transport=[...dialog.querySelectorAll('[data-step],.arg-progress input,.arg-transport select')];
+      for (const control of transport) {
+        control.disabled=true;
+        if(online && control!==scrub)control.hidden=true;
       }
-
-      function offer(parent, work) {
-        const btn = button(parent, 'art-buy', '', async () => {
-          if (pending) return;
-          pending = work.id;
-          refresh();
-          try {
-            const { result } = await act({ type: 'buy_upgrade', id: work.id });
-            purchased(work, result);
-          } catch { /* act shows the account's message */ }
-          finally { pending = null; refresh(); }
-        });
-        btn.dataset.buyArt = work.id;
+      if(online)list.setAttribute('aria-label','Shared transcript');
+      play.textContent=online?'Entering…':'Skip walk';
+      play.disabled=!!online;
+      const audio=argumentRecording(asset,muted,()=>sync(true),()=>{error.hidden=false;});
+      let frame=0, active, following=true, closed=false, lastSaved=-1;
+      const rows=new Map();
+      const empty=document.createElement('p');
+      empty.textContent='No matching lines.';
+      empty.hidden=true;
+      for(const cue of ARGUMENT_CUES) {
+        const row=document.createElement('button');
+        row.type='button';
+        row.innerHTML='<b>'+argumentTime(cue.start)+' &nbsp; '+ARGUMENT_SPEAKERS[cue.speaker]+'</b>';
+        row.append(' '+cue.text);
+        if(online)row.disabled=true;
+        else row.onclick=()=>seek(cue.start);
+        rows.set(cue,row);
+        list.append(row);
       }
-
-      async function arrange(id, index) {
-        if (pending) return;
-        pending = 'arrange';
-        const slots = hangPainting(state.paintingSlots, id, index);
-        root.setAttribute('aria-busy', 'true');
+      list.append(empty);
+      function center() {
+        const row=rows.get(active);
+        if(row && !row.hidden) list.scrollTop=row.offsetTop-(list.clientHeight-row.offsetHeight)/2;
+      }
+      function track(value) {
+        following=value;
+        follow.setAttribute('aria-pressed',String(value));
+        follow.textContent=value?'Following':'Follow';
+        if(value) center();
+      }
+      function filter() {
+        const query=search.value.trim().toLowerCase();
+        let count=0;
+        for(const row of rows.values()) {
+          row.hidden=!row.textContent.toLowerCase().includes(query);
+          if(!row.hidden) count++;
+        }
+        empty.hidden=!!count;
+        list.scrollTop=0;
+        track(!query);
+      }
+      search.oninput=filter;
+      follow.onclick=()=>{
+        if(following) track(false);
+        else {search.value='';filter();}
+      };
+      for(const type of ['wheel','touchmove','keydown']) list.addEventListener(type,()=>track(false),{passive:true});
+      list.onpointerdown=e=>{if(e.target===list) track(false);};
+      function savePosition() {
+        if(online || waiting || (audio.readyState===0 && !audio.ended)) return;
         try {
-          await act({ type: 'arrange_paintings', slots });
-          target = -1;
-          if (root.isConnected) {
-            list();
-            root.querySelectorAll('.art-slot')[index].focus({ preventScroll: true });
-            toast(id ? painting(id).name + ' · ' + POSITIONS[index] : 'Returned to storage.');
-          }
-        } catch { /* Keep the old display on rejection. */ }
-        finally { pending = null; root.removeAttribute('aria-busy'); }
+          if(audio.ended || audio.currentTime<1 || audio.currentTime>=ARGUMENT_SECONDS-1) localStorage.removeItem(bookmark);
+          else localStorage.setItem(bookmark,String(audio.currentTime));
+        } catch { /* Playback still works without browser storage. */ }
       }
-
-      function inspect(work) {
-        if (pending) return;
-        if (target !== -1) return arrange(work.id, target);
-        scroll = body.scrollTop;
-        root.replaceChildren();
-        const header = add(root, 'div', 'art-bar');
-        const exit = button(header, 'art-back', shop ? '‹ All paintings' : '‹ My collection', () => {
-          list();
-          body.scrollTop = scroll;
-          root.querySelector('[data-work="' + work.id + '"]')?.focus({ preventScroll: true });
-        });
-        if (shop) add(header, 'b', 'art-stock');
-        const detail = add(root, 'article', 'art-detail');
-        const hero = add(detail, 'div', 'art-hero');
-        hero.innerHTML = picture(work);
-        hero.firstChild.alt = work.name;
-        const info = add(detail, 'div', 'art-info');
-        add(info, 'small', '', work.medium || 'Painting');
-        add(info, 'h2', '', work.name);
-        add(info, 'p', 'art-credit', caption(work));
-        add(info, 'p', '', work.desc);
-        if (shop) {
-          add(info, 'p', 'art-destination');
-          offer(info, work);
-          refresh();
-        } else {
-          const slot = state.paintingSlots.indexOf(work.id);
-          add(info, 'h3', '', slot < 0 ? 'Hang on the wall' : 'On wall · ' + POSITIONS[slot]);
-          POSITIONS.forEach((position, index) => {
-            if (index === slot) return;
-            const other = painting(state.paintingSlots[index]);
-            const label = !other ? 'Empty' : (slot < 0 ? 'Replace ' : 'Swap with ') + other.name;
-            const choice = button(info, 'art-choice', position, () => arrange(work.id, index));
-            choice.dataset.place = index;
-            add(choice, 'span', '', label);
-          });
-          if (slot >= 0) button(info, 'art-remove', 'Take down', () => arrange(null, slot));
+      function sync(force=false) {
+        if (closed || waiting) return;
+        // Caption exactly what is coming out of this device. When a browser has
+        // blocked or stalled sound the captions can still follow the firm.
+        const silent=audio.paused || audio.seeking || audio.readyState<2;
+        const seconds=Math.min(ARGUMENT_SECONDS,online && silent?liveSeconds:audio.currentTime);
+        const done=audio.ended || seconds>=ARGUMENT_SECONDS;
+        const cue=done?null:argumentCueAt(seconds);
+        if(cue!==active || force) {
+          rows.get(active)?.removeAttribute('aria-current');
+          active=cue;
+          rows.get(cue)?.setAttribute('aria-current','true');
+          if(following) center();
+          speaker.textContent=done?'Argument complete':cue?ARGUMENT_SPEAKERS[cue.speaker]:'';
+          words.textContent=done?'The case has been submitted. Thank you for attending.':cue?.text||'';
+          source.textContent=cue?'Tr. '+cue.source:'';
         }
-        body.scrollTop = 0;
-        exit.focus({ preventScroll: true });
+        if(Math.abs(scrub.valueAsNumber-seconds)>.02 || force)scrub.value=seconds;
+        const clock=argumentTime(seconds);
+        if(force || time.textContent!==clock) {
+          time.textContent=clock;
+          scrub.setAttribute('aria-valuetext',clock+' of '+argumentTime(ARGUMENT_SECONDS));
+          const section=ARGUMENT_CHAPTERS.findLastIndex(c=>seconds>=c.start);
+          if(chapter.selectedIndex!==section)chapter.selectedIndex=section;
+        }
+        const loading=!audio.paused && audio.readyState<2;
+        const label=online && done?'Finished':!error.hidden?'Retry':online?(audio.paused?'Listen live':loading?'Loading…':'Live'):done?'Replay':audio.paused?'Play':'Pause';
+        if(!online && loading!==!!play.title)play.title=loading?'Loading recording…':'';
+        const disabled=!!online && (done || (!audio.paused && error.hidden));
+        if(play.disabled!==disabled)play.disabled=disabled;
+        if(play.textContent!==label) play.textContent=label;
+        const interval=Math.floor(seconds/5);
+        if(lastSaved!==interval) {lastSaved=interval;savePosition();}
       }
-
-      function selectable(el, work) {
-        el.dataset.work = work.id;
-        el.onclick = () => inspect(work);
-        if (shop) return;
-        el.draggable = true;
-        el.querySelector('img').draggable = false;
-        el.ondragstart = event => {
-          event.dataTransfer.setData('application/x-tudor', work.id);
-          event.dataTransfer.effectAllowed = 'move';
-          if (body.scrollTop) requestAnimationFrame(() => { body.scrollTop = 0; });
-        };
-      }
-
-      function wall(owned) {
-        const slots = state.paintingSlots;
-        const count = slots.filter(Boolean).length;
-        const bar = add(root, 'div', 'art-bar');
-        add(bar, 'b', '', count + ' of 3 on display');
-        add(bar, 'span', '', (owned.length - count) + ' in storage');
-        const rail = add(root, 'div', 'art-wall');
-        slots.forEach((id, index) => {
-          const work = painting(id);
-          const slot = button(rail, 'art-slot', '', () => {
-            target = target === index ? -1 : index;
-            list();
-            root.querySelectorAll('.art-slot')[index].focus({ preventScroll: true });
-          });
-          slot.setAttribute('aria-label', POSITIONS[index] + ' · ' + (work?.name || 'Empty'));
-          slot.innerHTML = (work ? picture(work) : '<span>' + (target === index ? '×' : '+') + '</span>') +
-            '<b>' + POSITIONS[index] + '</b>';
-          if (work) selectable(slot, work);
-          else {
-            slot.disabled = !owned.length;
-            slot.setAttribute('aria-pressed', String(target === index));
-          }
-          slot.ondragover = event => {
-            if (event.dataTransfer.types.includes('application/x-tudor')) {
-              event.preventDefault();
-              slot.classList.add('art-over');
+      function paint(now) {
+        if(closed)return;
+        frame=requestAnimationFrame(paint);
+        // The shared clock keeps moving during buffering and local muting.
+        if(now-lastRender>=(waiting?16:now<animateUntil?32:105)){
+          lastRender=now;
+          const localTime=options.clockLabel?.();
+          if(localTime && sol.textContent!==localTime){sol.textContent=localTime;sol.hidden=false;}
+          const scene=gallery.render(now,active?.speaker,waiting?at:audio.currentTime);
+          if(scene.moving)animateUntil=now+250;
+          cameras.hidden=get('canvas').dataset.phase==='hall';
+          if(scene.waiting && waiting) {
+            if(scene.notice!==notice){
+              notice=scene.notice;
+              speaker.textContent=cameras.hidden?'Great Hall':'All rise';
+              words.textContent=notice;
+              source.textContent='Before argument';
             }
-          };
-          slot.ondragleave = () => slot.classList.remove('art-over');
-          slot.ondrop = event => {
-            event.preventDefault();
-            slot.classList.remove('art-over');
-            const work = painting(event.dataTransfer.getData('application/x-tudor'));
-            if (work && owns(work) && work.id !== id) arrange(work.id, index);
-          };
-        });
-        add(root, 'p', 'art-hint', !owned.length ?
-          'Find your first painting at Shipping Depot → Shop catalog → Paintings. Each costs ' + PAINTING_PRICE + ' gold.' :
-          target >= 0 ? 'Choose a painting for the ' + POSITIONS[target].toLowerCase() + ' position. Select × to cancel.' :
-          'Select a painting to inspect, move or take it down. You can also drag it to a position.');
-      }
-
-      function list() {
-        root.replaceChildren();
-        let items = PAINTINGS;
-        if (shop) {
-          const bar = add(root, 'div', 'art-bar');
-          button(bar, 'art-back', '‹ Shop catalog', back);
-          add(bar, 'b', 'art-stock');
-          const hints = add(root, 'div', 'art-hint');
-          add(hints, 'span', 'art-destination');
-          if (online) add(hints, 'span', '', ' One copy per work across the entire firm.');
-        } else {
-          const owned = PAINTINGS.filter(owns);
-          wall(owned);
-          items = owned.filter(work => !state.paintingSlots.includes(work.id));
-          if (items.length) add(root, 'h3', '', 'In storage');
+            return;
+          }
+          if(online && scene.seconds!==undefined)liveSeconds=Math.max(0,scene.seconds);
+          if(online) {
+            const people=scene.names?'With '+scene.names:'';
+            if(audience.textContent!==people)audience.textContent=people;
+            audience.hidden=!people;
+          }
+          if(waiting){
+            waiting=false;
+            chapter.disabled=!!online;
+            for(const control of transport)control.disabled=!!online;
+            if(online)audio.currentTime=liveSeconds;
+            if(!document.hidden)listen();
+            sync(true);
+          }
+          if(online && !audio.paused && now-lastAudioCheck>500){
+            lastAudioCheck=now;
+            if(liveSeconds<ARGUMENT_SECONDS-.4 && !audio.seeking && Math.abs(audio.currentTime-liveSeconds)>.15)audio.currentTime=liveSeconds;
+          }
         }
-        const grid = add(root, 'div', 'art-grid');
-        for (const work of items) {
-          const card = add(grid, 'article', 'art-card');
-          const view = button(card, 'art-preview', '', null);
-          view.setAttribute('aria-label', 'View ' + work.name);
-          add(view, 'span', 'art-picture').innerHTML = picture(work);
-          add(view, 'b', '', work.name);
-          add(view, 'small', '', caption(work));
-          selectable(view, work);
-          if (shop) offer(card, work);
-        }
-        refresh();
-        body.scrollTop = 0;
+        sync();
       }
-
-      list();
-      return refresh;
+      function seek(seconds) {
+        if(waiting || online)return;
+        animateUntil=performance.now()+300;
+        audio.currentTime=Math.max(0,Math.min(ARGUMENT_SECONDS,seconds));
+        sync(true);
+      }
+      function listen() {
+        const retry=!error.hidden;
+        error.hidden=true;
+        if(online){
+          if(liveSeconds>=ARGUMENT_SECONDS)return;
+          audio.currentTime=liveSeconds;
+        } else if(audio.ended) seek(0);
+        audio.play(retry);
+        sync(true);
+      }
+      function soundLabel() {
+        mute.textContent=audio.muted?'Unmute':'Mute';
+        volume.value=audio.muted?0:audio.volume;
+      }
+      function pauseOnHide() {
+        if(document.hidden) {audio.pause();savePosition();}
+        else if(online && !waiting) {lastRender=-Infinity;listen();}
+      }
+      function stop() {
+        if(closed) return;
+        closed=true;
+        savePosition();
+        audio.pause();
+        cancelAnimationFrame(frame);
+        gallery.stop();
+        document.removeEventListener('visibilitychange',pauseOnHide);
+        audio.dispose();
+      }
+      get('[data-leave]').onclick=leave;
+      play.onclick=()=>waiting?gallery.skip():(audio.paused || !error.hidden ? listen() : audio.pause());
+      for(const step of dialog.querySelectorAll('[data-step]')) step.onclick=()=>seek(audio.currentTime+Number(step.dataset.step));
+      scrub.oninput=()=>seek(Number(scrub.value));
+      chapter.onchange=()=>{
+        search.value='';filter();
+        seek(ARGUMENT_CHAPTERS[chapter.selectedIndex].start);
+      };
+      get('.arg-transport select').onchange=e=>{audio.playbackRate=Number(e.target.value);};
+      mute.onclick=()=>{audio.muted=!audio.muted; if(!audio.volume)audio.volume=1;soundLabel();};
+      volume.oninput=()=>{audio.volume=Number(volume.value);audio.muted=!audio.volume;soundLabel();};
+      dialog.onkeydown=e=>{
+        e.stopPropagation();
+        if(e.target.matches('input,select') || e.metaKey || e.altKey || e.ctrlKey) return;
+        if(e.key.toLowerCase()==='m') mute.click();
+        if(e.key==='ArrowLeft'||e.key==='ArrowRight') {e.preventDefault();seek(audio.currentTime+(e.key==='ArrowLeft'?-10:10));}
+      };
+      document.addEventListener('visibilitychange',pauseOnHide);
+      const current=options.session?.();
+      audio.currentTime=current?Math.max(0,(current.now-current.startedAt-PROCESSION_MS)/1000):at;
+      soundLabel();
+      sync(true);
+      dialog.scrollTop=0;
+      play.focus({preventScroll:true});
+      frame=requestAnimationFrame(paint);
+      return stop;
     }
-    Object.assign(exports, { showPaintings });
+    Object.assign(exports, { openArgumentDesk });
+  },
+  "js/audio/argument.js": (exports, require) => {
+    const { RECORDING_SECONDS } = require("js/data/gallery.js");
+
+    // Boundaries of untranscoded MP3 packets, chosen inside quiet intervals.
+    // These are delivery units, independent of both speakers and chapters.
+    const RECORDING_PARTS = [
+      0, 771.624, 1635.36, 2418.792, 3233.688, 3961.248,
+      4787.976, 5526.624, 6340.776, 7125, 7995.672, 8776.536,
+    ].map((start,i)=>({start,file:'part-'+String(i).padStart(2,'0')+'.mp3'}));
+
+    function recordingPartAt(seconds) {
+      return RECORDING_PARTS.findLastIndex(part=>part.start<=seconds);
+    }
+
+    // A single media element owns the playback clock. Keep only the current
+    // part and the next in memory. Some static hosts ignore byte ranges, so use
+    // a local object URL for each HTTP response to keep all positions seekable.
+    function argumentRecording(asset,muted,changed,failed) {
+      const media=new Audio(), cache=new Map();
+      let index=-1, pending=null, playing=false, disposed=false, generation=0;
+      media.preload='auto';
+      media.muted=muted;
+      const last=RECORDING_PARTS.length-1;
+      const start=()=>RECORDING_PARTS[index]?.start||0;
+      function release(key) {
+        const item=cache.get(key);
+        item.abort.abort();
+        if(item.url)URL.revokeObjectURL(item.url);
+        cache.delete(key);
+      }
+      function source(key) {
+        if(cache.has(key))return cache.get(key).promise;
+        const src=asset(RECORDING_PARTS[key].file);
+        if(!/^https?:$/.test(location.protocol)||src.startsWith('data:'))return Promise.resolve(src);
+        const item={abort:new AbortController()};
+        item.promise=fetch(src,{signal:item.abort.signal}).then(response=>{
+          if(!response.ok)throw new Error('Recording unavailable');
+          return response.blob();
+        }).then(blob=>{
+          if(item.abort.signal.aborted)return;
+          item.url=URL.createObjectURL(blob);
+          return item.url;
+        }).catch(error=>{
+          if(cache.get(key)===item)release(key);
+          throw error;
+        });
+        cache.set(key,item);
+        return item.promise;
+      }
+      function fail(error) {
+        if(disposed||error?.name==='AbortError')return;
+        playing=false;
+        media.pause();
+        if(error?.name!=='NotAllowedError')failed();
+        changed();
+      }
+      function begin() {
+        if(!playing||pending!==null||disposed)return;
+        const token=generation;
+        media.play().catch(error=>{if(generation===token)fail(error);});
+      }
+      function seek(value,force=false) {
+        const seconds=Math.max(0,Math.min(value,RECORDING_SECONDS));
+        const next=recordingPartAt(seconds);
+        if(!force && next===index) {
+          if(pending!==null)pending=seconds;
+          else media.currentTime=seconds-start();
+          return;
+        }
+        const token=++generation;
+        index=next;
+        pending=seconds;
+        media.pause();
+        for(const key of cache.keys())if(key!==next&&key!==next+1)release(key);
+        source(index).then(src=>{
+          if(disposed||generation!==token)return;
+          media.src=src;
+          media.playbackRate=media.defaultPlaybackRate;
+          media.currentTime=pending-start();
+          pending=null;
+          begin();
+          changed();
+        }).catch(error=>{if(generation===token)fail(error);});
+      }
+      media.ontimeupdate=()=>{
+        const next=RECORDING_PARTS[index+1];
+        if(playing && pending===null && next && next.start-start()-media.currentTime<25 && !cache.has(index+1)){
+          // Speculative failure must not stop the currently playing recording.
+          source(index+1).catch(()=>{});
+        }
+      };
+      media.onended=()=>{
+        if(disposed || pending!==null || !media.ended)return;
+        if(index<last)seek(RECORDING_PARTS[index+1].start);
+        else {playing=false;changed();}
+      };
+      media.onerror=()=>{if(media.error && pending===null)fail(media.error);};
+      media.onplay=media.onpause=media.onseeked=()=>{if(!disposed)changed();};
+      return {
+        get currentTime(){
+          if(pending!==null)return pending;
+          if(index===last && media.ended)return RECORDING_SECONDS;
+          // A seek landing a fraction of a millisecond early still selects
+          // the requested caption when the player is paused.
+          return Math.round((start()+media.currentTime)*1000)/1000;
+        },
+        set currentTime(seconds){seek(seconds);},
+        get paused(){return !playing;},
+        get ended(){return this.currentTime>=RECORDING_SECONDS;},
+        get seeking(){return pending!==null||media.seeking;},
+        get readyState(){return pending===null?media.readyState:0;},
+        get muted(){return media.muted;}, set muted(value){media.muted=value;},
+        get volume(){return media.volume;}, set volume(value){media.volume=value;},
+        set playbackRate(rate){media.defaultPlaybackRate=media.playbackRate=rate;},
+        play(retry=false) {
+          playing=true;
+          if(retry||media.error)seek(this.currentTime,true);
+          else begin();
+        },
+        pause(){playing=false;media.pause();},
+        dispose() {
+          disposed=true;
+          playing=false;
+          media.pause();
+          media.removeAttribute('src');
+          media.load();
+          for(const key of cache.keys())release(key);
+        },
+      };
+    }
+    Object.assign(exports, { RECORDING_PARTS, recordingPartAt, argumentRecording });
+  },
+  "js/data/gallery.js": (exports, require) => {
+    // The server needs the runtime, but never loads the printed transcript.
+    const RECORDING_SECONDS = 9543.049;
+
+    // Everyone occupies the same block, from the aisle inward. Each north-facing
+    // bench is two tiles wide. Preserve occupied seats as people come and go.
+    const GALLERY_SEATS = [17,19].flatMap(y => [10,9,8,7,6].map(x => ({x,y})));
+    const PROCESSION_MS = 5400;
+    const HEARING_MS = PROCESSION_MS + Math.round(RECORDING_SECONDS * 1000);
+    function freeGallerySeat(occupied) {
+      const used = new Set(occupied);
+      if (!used.size) return 0;
+      const adjacent = GALLERY_SEATS.findIndex(({x,y},index) => !used.has(index) &&
+        GALLERY_SEATS.some((seat,i) => used.has(i) && seat.y===y && Math.abs(seat.x-x)===1));
+      return adjacent < 0 ? GALLERY_SEATS.findIndex((_,index) => !used.has(index)) : adjacent;
+    }
+    Object.assign(exports, { RECORDING_SECONDS, GALLERY_SEATS, PROCESSION_MS, HEARING_MS, freeGallerySeat });
+  },
+  "js/data/argument.js": (exports, require) => {
+    // Learning Resources (24-1287) and V.O.S. Selections (25-250), November 5, 2025.
+    // Phrases follow printed pages 4–191 of 24-1287_2260.pdf, including false starts.
+    // Timings are aligned to the recording. Speakers and text come from the record.
+    const { ARGUMENT_RECORD } = require("js/data/argument-record.js");
+    const { RECORDING_SECONDS } = require("js/data/gallery.js");
+
+    const ARGUMENT_SECONDS = RECORDING_SECONDS;
+    const ARGUMENT_SPEAKERS = {
+      roberts: 'Chief Justice Roberts', thomas: 'Justice Thomas',
+      alito: 'Justice Alito', sotomayor: 'Justice Sotomayor', kagan: 'Justice Kagan',
+      gorsuch: 'Justice Gorsuch', kavanaugh: 'Justice Kavanaugh',
+      barrett: 'Justice Barrett', jackson: 'Justice Jackson',
+      sauer: 'D. John Sauer', katyal: 'Neal K. Katyal', gutman: 'Benjamin N. Gutman',
+      room: 'Courtroom',
+    };
+
+    // Start on the Chief Justice's handoff. These are changes of counsel, not
+    // speaker changes. A question or interruption never clears the lectern.
+    const ARGUMENT_CHAPTERS = [
+      {start:0,       counsel:'sauer',  label:'Federal parties', ready:12.32},
+      {start:4512.10, counsel:'katyal', label:'Private parties', ready:4520.98},
+      {start:7904.18, counsel:'gutman', label:'State parties',   ready:7914.60},
+      {start:9297.10, counsel:'sauer',  label:'Rebuttal',        ready:9301.24},
+    ];
+    const SUBMISSION_START = 9540.76;
+
+    const ARGUMENT_CUES = ARGUMENT_RECORD.map(([start,end,speaker,source,text,turn]) =>
+      ({start,end,speaker,source,text,turn}));
+
+    function argumentCueAt(seconds) {
+      let lo=0, hi=ARGUMENT_CUES.length;
+      while(lo<hi) {
+        const mid=(lo+hi)>>>1;
+        if(ARGUMENT_CUES[mid].start<=seconds)lo=mid+1;
+        else hi=mid;
+      }
+      const cue=ARGUMENT_CUES[lo-1];
+      return cue && seconds<cue.end ? cue : undefined;
+    }
+
+    function argumentTime(seconds) {
+      const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds/60)%60;
+      const pad=n=>String(n).padStart(2,'0');
+      return (hours?hours+':'+pad(minutes):String(minutes))+':'+pad(Math.floor(seconds%60));
+    }
+    Object.assign(exports, { ARGUMENT_SECONDS, ARGUMENT_SPEAKERS, ARGUMENT_CHAPTERS, SUBMISSION_START, ARGUMENT_CUES, argumentCueAt, argumentTime });
+  },
+  "js/data/argument-record.js": (exports, require) => {
+    // Official printed text in reading order. Each row contains the recording start and end
+    // in seconds, speaker, printed page and line range, caption and 1-based turn (null for laughter).
+    const ARGUMENT_RECORD = [
+      [0.8,4.53,"roberts","4:3–4","We will hear argument this morning in Case 24-1287,",1],
+      [4.53,8.8,"roberts","4:4–6","Learning Resources versus Trump, and the consolidated case.",1],
+      [8.8,9.8,"roberts","4:7","General Sauer.",1],
+      [12.32,14.48,"sauer","4:10–11","Mr. Chief Justice, and may it please the Court:",2],
+      [15.22,17.34,"sauer","4:12","On April 2, President Trump determined",2],
+      [17.34,19.34,"sauer","4:13","that our exploding trade deficits had brought",2],
+      [19.34,22.78,"sauer","4:14–15","us to the brink of an economic and national security catastrophe.",2],
+      [23.38,25.56,"sauer","4:15–16","He further pronounced that the traffic of fentanyl",2],
+      [25.56,27.88,"sauer","4:16–17","and other opioids into our country",2],
+      [27.88,29.62,"sauer","4:17–18","has created a public health crisis,",2],
+      [29.62,32.3,"sauer","4:18–19","taking hundreds of thousands of American lives.",2],
+      [33.2,34.34,"sauer","4:20","President Trump has declared that",2],
+      [34.34,37.26,"sauer","4:21–22","these emergencies are country-killing and not sustainable,",2],
+      [37.26,38.56,"sauer","4:22","that they threaten the bedrock of",2],
+      [38.56,40.6,"sauer","4:23","our national and economic security,",2],
+      [40.6,42.86,"sauer","4:23–24","and that fixing them will make America a strong,",2],
+      [42.86,45.36,"sauer","4:25–5:1","financially viable, and a respected country again.",2],
+      [46.8,48.66,"sauer","5:2","Due to IEEPA tariffs, President Trump",2],
+      [48.66,50.94,"sauer","5:3–4","has negotiated agreements worth trillions of dollars",2],
+      [50.94,54.36,"sauer","5:4–5","with major trading partners, including most recently China.",2],
+      [54.86,56.56,"sauer","5:5–6","Unwinding those agreements, he warns,",2],
+      [56.56,58.84,"sauer","5:6–7","would expose us to ruthless trade retaliation",2],
+      [58.84,60.76,"sauer","5:7–8","by far more aggressive countries",2],
+      [60.76,62.74,"sauer","5:8–9","and drive America from strength to failure,",2],
+      [62.74,65.84,"sauer","5:9–10","with ruinous economic and national security consequences.",2],
+      [68.46,69.96,"sauer","5:11","In Dames & Moore against Regan,",2],
+      [69.96,73.26,"sauer","5:11–13","this Court held that IEEPA's sweeping and unqualified language",2],
+      [73.26,76.7,"sauer","5:13–14","grants the President's actions the strongest presumption of validity",2],
+      [76.7,79.3,"sauer","5:15–16","and the widest latitude of judicial interpretation.",2],
+      [79.96,81.76,"sauer","5:16–17","Yet plaintiffs argue that tariffs,",2],
+      [81.76,84.06,"sauer","5:17–18","IEEPA's least blunt and most nimble tool,",2],
+      [84.06,86.34,"sauer","5:18","are virtually the only tool that Congress",2],
+      [86.34,89.36,"sauer","5:19–20","did not grant the President to deal with foreign emergencies.",2],
+      [90.62,91.98,"sauer","5:21","That is wrong.",2],
+      [91.98,95,"sauer","5:21–22","The phrase \"regulate importation\" plainly embraces tariffs,",2],
+      [95,99,"sauer","5:22–24","which are among the most traditional and direct methods of regulating importation.",2],
+      [99,103.1,"sauer","5:24–6:1","And plaintiffs concede that IEEPA authorizes quotas and other tariff equivalents.",2],
+      [104.34,107,"sauer","6:2–3","The major questions doctrine does not apply here.",2],
+      [107,110.08,"sauer","6:3–4","IEEPA confers major powers to address major problems",2],
+      [110.08,112.42,"sauer","6:4–5","on the President, who is perhaps the most major actor",2],
+      [112.42,114.5,"sauer","6:5–6","in the realm of foreign affairs.",2],
+      [115.12,117.98,"sauer","6:6–7","And the nondelegation doctrine casts no doubt on IEEPA",2],
+      [117.98,120.5,"sauer","6:7–9","because Congress may assign the President broad authority",2],
+      [120.5,122.46,"sauer","6:9–10","regarding the conduct of foreign affairs,",2],
+      [122.46,125.84,"sauer","6:10–11","where he enjoys his own inherent Article II powers.",2],
+      [125.84,127.5,"sauer","6:12","I welcome the Court's questions.",2],
+      [128.62,131.06,"thomas","6:13–14","Would you spend a few minutes",3],
+      [131.06,134.54,"thomas","6:14–15","on why exactly the major question doctrine",3],
+      [134.54,137.5,"thomas","6:15–16","doesn't apply to the President in this case?",3],
+      [137.5,141.14,"sauer","6:17–19","Yes, Justice Thomas. And I may make two or three points on that front.",4],
+      [141.14,144.08,"sauer","6:20–21","First of all, though the major questions doctrine",4],
+      [144.08,145.86,"sauer","6:21–22","may apply to the President in other contexts,",4],
+      [145.86,147.7,"sauer","6:22–23","specifically in the foreign affairs context,",4],
+      [147.7,150.84,"sauer","6:23–24","where he has his own inherent Article II authority,",4],
+      [150.84,153.38,"sauer","6:24–25","it's a particularly poor fit to apply the major questions doctrine,",4],
+      [153.38,155.12,"sauer","6:25–7:1","and that's for at least two reasons.",4],
+      [155.12,158.08,"sauer","7:2–3","First of all, just as a matter of kind of common-sense interpretation,",4],
+      [158.08,162.14,"sauer","7:3–5","one would expect Congress to confer major powers on the President",4],
+      [162.14,164.1,"sauer","7:5","to address major, you know, sort of",4],
+      [164.1,166.54,"sauer","7:6","foreign -- international crises, so to speak,",4],
+      [166.54,169.56,"sauer","7:7–8","in foreign-arising emergencies, that that's just sort of",4],
+      [169.56,171.92,"sauer","7:8–9","a natural, common-sense thing you expect Congress to do.",4],
+      [171.92,173.7,"sauer","7:10–11","And, in fact, you know, Justice Jackson",4],
+      [173.7,175.88,"sauer","7:11–12","in his Youngstown opinion addressed this very situation",4],
+      [175.88,177.92,"sauer","7:12","at pages 652 and 653",4],
+      [177.92,180,"sauer","7:12–13","when he says this is the system within",4],
+      [180.1,182.1,"sauer","7:13–14","our -- or this is the procedure within our constitutional",4],
+      [182.1,185.22,"sauer","7:15–16","system that we have developed to strike the balance,",4],
+      [185.22,188.14,"sauer","7:16–17","you know, what Dames & Moore described as the \"never-ending tension\"",4],
+      [188.14,191.46,"sauer","7:17–18","between the -- the need for the executive to address --",4],
+      [191.46,193.3,"sauer","7:18–19","have robust powers to address emergencies",4],
+      [193.3,195.72,"sauer","7:19–20","and to subject it to checks and balances.",4],
+      [195.72,198.36,"sauer","7:21–22","What our constitutional system has devised to address",4],
+      [198.36,200.86,"sauer","7:22–23","that particular problem, that never-ending tension,",4],
+      [200.86,203.78,"sauer","7:23–25","is the system where Congress confers broad and megissary powers in --",4],
+      [203.78,206.48,"sauer","7:25–8:1","in advance and subjects them to ongoing political oversight,",4],
+      [206.48,208.94,"sauer","8:1–3","which is exactly what you see in IEEPA. So that's one reason,",4],
+      [208.94,211.14,"sauer","8:3–4","one reason just as a matter of common-sense interpretation",4],
+      [211.14,215.18,"sauer","8:4–6","you would expect Congress to grant major powers to the President,",4],
+      [215.18,218.18,"sauer","8:6–7","who has his own broad range of major authority,",4],
+      [218.18,220.6,"sauer","8:7–8","Article -- inherent Article II authority in this context.",4],
+      [220.6,221.74,"sauer","8:9–10","And that is by just by the second point, which is --",4],
+      [221.74,222.9,"kagan","8:11–12","Can I interrupt you, General, there?",5],
+      [222.9,224.92,"kagan","8:12–13","And I -- I know that you have a second question,",5],
+      [224.92,227.08,"kagan","8:13–14","and I -- I want to let you get to that.",5],
+      [227.08,230.54,"kagan","8:14–15","But just on that first reason, it seemed to depend a lot",5],
+      [230.54,233.82,"kagan","8:15–16","on the President's inherent Article II powers.",5],
+      [233.82,236.12,"kagan","8:16–17","And I'm wondering what exactly -- which --",5],
+      [236.12,239.72,"kagan","8:17–18","which powers you're speaking of there, because tariffs,",5],
+      [239.72,242.56,"kagan","8:18–19","one would naturally think, is -- are --",5],
+      [242.56,245.66,"kagan","8:19–20","are the power to impose taxes,",5],
+      [245.66,248.06,"kagan","8:20–21","the power to regulate foreign commerce.",5],
+      [248.06,251.44,"kagan","8:21–22","These are not things that are thought of as Article II powers.",5],
+      [251.44,254.2,"kagan","8:22–23","They are quintessential Article I powers.",5],
+      [254.2,258.52,"kagan","8:24–25","So what kind of Article II powers are you relying on",5],
+      [258.52,262.78,"kagan","8:25–9:1","when you gave the answer about major questions to Justice Thomas?",5],
+      [262.78,265.0,"sauer","9:2–3","I -- I would refer to what the Court said, for example, in Egan,",6],
+      [265.0,267.92,"sauer","9:4–5","Department of Navy against Egan. That's a generally accepted view",6],
+      [267.92,270.92,"sauer","9:5–6","that the President has broad authority in the foreign affairs realm.",6],
+      [270.92,273.82,"sauer","9:7–8","Now there's been debates about exactly how far it goes and how to draw",6],
+      [273.82,277.36,"sauer","9:8–10","the boundary between the President and Congress, but Egan, Garamendi,",6],
+      [277.36,280.6,"sauer","9:10–11","other cases, Curtiss-Wright, the Court has recognized the President has",6],
+      [280.6,283.6,"sauer","9:11–13","broad inherent authority to address foreign situations,",6],
+      [283.6,287.1,"sauer","9:13–14","foreign affairs, foreign policy, including foreign-arising emergencies.",6],
+      [287.1,288.78,"sauer","9:15","Now we don't contend that he has --",6],
+      [288.78,291.88,"sauer","9:15–17","he has at least in peacetime inherent tariffing authority.",6],
+      [291.88,295.12,"sauer","9:17–18","What we have here is two layers. There's the layer, the bedrock,",6],
+      [295.12,297.62,"sauer","9:18–20","of the President's, you know, inherent Article II powers,",6],
+      [297.62,301.3,"sauer","9:20–21","and layered on top of that is a sweeping delegation of --",6],
+      [301.3,304.58,"sauer","9:21–23","of authority from Congress. When you put those two things together,",6],
+      [304.58,306.62,"sauer","9:23–24","Congress has said you have inherent powers to address",6],
+      [306.62,308.86,"sauer","9:24–25","international emergencies, and we're conferring you --",6],
+      [308.86,311.6,"sauer","9:25–10:1","on you the tools, including Article I tools, like,",6],
+      [311.6,313.26,"sauer","10:1–2","for example, the power to regulate foreign commerce.",6],
+      [313.26,315.34,"sauer","10:3–4","And I want to make a very important distinction here.",6],
+      [315.34,319.0,"sauer","10:4–5","We don't contend that what's being exercised here is the power to tax.",6],
+      [319.0,320.94,"sauer","10:5–6","It's the power to regulate foreign commerce.",6],
+      [320.94,324.54,"sauer","10:6–8","These are regulatory tariffs. They are not revenue-raising tariffs.",6],
+      [324.54,326.94,"sauer","10:8–9","The fact that they raise revenue is only incidental.",6],
+      [326.94,330.08,"sauer","10:9–10","The tariffs would be most effective, so to speak, if no --",6],
+      [330.08,331.58,"sauer","10:11","no -- no person ever paid them.",6],
+      [331.58,333.38,"sauer","10:11–12","They -- they achieve their goals if they -- and so forth.",6],
+      [333.38,337.2,"roberts","10:13–15","Counsel, you -- you've already mentioned Dames & Moore three --",7],
+      [337.2,339.82,"roberts","10:15–16","three times, which surprises me a little because",7],
+      [339.82,342.56,"roberts","10:16–17","the Court in Dames & Moore went out of its way",7],
+      [342.56,345.48,"roberts","10:17–18","to say that it was issuing a very narrow decision",7],
+      [345.48,349.42,"roberts","10:18–20","that it pretty much expected to apply only in this case. Just a few",7],
+      [349.42,353.48,"roberts","10:20–21","quotes. It said: \"Decisions in this area have been rare, episodic,",7],
+      [353.48,357.32,"roberts","10:21–22","and afford little precedential value for subsequent cases.\"",7],
+      [358.18,360.98,"roberts","10:23–24","Again: \"We lay down no general guidelines covering",7],
+      [360.98,364.64,"roberts","10:24–25","other situations not involved here and confine the opinion",7],
+      [364.64,368.06,"roberts","10:25–11:1","only to the very questions necessary to a decision of this case.\"",7],
+      [368.8,370.56,"roberts","11:1–2","And, at the end of the opinion, it said: \"Finally,",7],
+      [370.56,374.32,"roberts","11:2–4","we re-emphasize the narrowness of our decision.\" Now",7],
+      [376.64,378.7,"roberts","11:4–5","this -- at issue in Dames & Moore was",7],
+      [378.7,381.74,"roberts","11:5–6","a different provision of IEEPA, not at issue here,",7],
+      [381.74,384.5,"roberts","11:6–7","and certainly did not concern tariffs.",7],
+      [384.5,387.6,"roberts","11:7–8","So I don't quite understand how you can get as much out of Dames as --",7],
+      [387.6,389.3,"roberts","11:8–9","Dames & Moore as you're trying to get.",7],
+      [390.14,392.6,"sauer","11:10–12","Maybe I can put it this way. We don't dispute that Dames & Moore is,",8],
+      [392.6,395.76,"sauer","11:12–13","as you state, a narrow opinion. However, it -- it --",8],
+      [395.76,398.26,"sauer","11:13–14","it addressed certain principles that we think are equally",8],
+      [398.26,400.98,"sauer","11:14–15","applicable here, for example, the interpretive principle.",8],
+      [400.98,402.4,"sauer","11:16–17","Dames & Moore held -- and, again, it was --",8],
+      [402.4,405.44,"sauer","11:17–18","it was the power to nullify and void, not the power to regulate,",8],
+      [405.44,408.08,"sauer","11:18–19","but it's in the very same sentence in the very same statute,",8],
+      [408.08,410.36,"sauer","11:19–21","and the Court quoted the First Circuit opinion and said, look, this is",8],
+      [410.36,413.76,"sauer","11:21–22","sweeping and unqualified language, which it didn't disagree with.",8],
+      [413.76,416.1,"sauer","11:23–24","And then it said this particular provision,",8],
+      [416.1,418.32,"sauer","11:24–25","where Congress has given these broad verbs, I mean,",8],
+      [418.32,420.02,"sauer","11:25–12:1","\"regulate\" is a capacious verb, admittedly,",8],
+      [420.02,422.16,"sauer","12:1–2","so are \"nullify,\" so are \"void,\" so are, frankly,",8],
+      [422.16,425.14,"sauer","12:2–3","all the other verbs there in -- in the -- the language in IEEPA.",8],
+      [425.14,426.96,"sauer","12:4–5","The way the Court thought about it is we're looking at this",8],
+      [426.96,429.82,"sauer","12:5–6","through the lens of Justice Jackson's opinion in Youngstown.",8],
+      [429.82,432.32,"sauer","12:6–7","And the Court held specifically that these",8],
+      [432.32,435.52,"sauer","12:7–8","verbs placed the President in Youngstown Zone 1.",8],
+      [435.52,438.1,"sauer","12:9–10","They -- the Court held that -- that he's subject -- subject",8],
+      [438.1,441.14,"sauer","12:10–11","to the widest latitude of judicial interpretation, that he received --",8],
+      [441.14,441.6,"sotomayor","12:12","Counsel --",9],
+      [441.6,443.04,"sauer","12:13–14","-- the strongest presumption of validity.",10],
+      [444.08,446.06,"sotomayor","12:15–16","-- I just don't understand this argument.",11],
+      [447.34,448.92,"sotomayor","12:16","It's not an article.",11],
+      [448.92,453.2,"sotomayor","12:17–18","It's a congressional power, not a presidential power, to tax.",11],
+      [453.2,455.3,"sotomayor","12:18–19","And you want to say tariffs are not taxes,",11],
+      [455.3,457.5,"sotomayor","12:19","but that's exactly what they are.",11],
+      [457.5,460.6,"sotomayor","12:20–21","They're generating money from American citizens, revenue.",11],
+      [460.6,464.58,"sotomayor","12:22–23","And you say it's incidental to the regulatory purpose.",11],
+      [465.8,469.64,"sotomayor","12:23–24","But I don't see how a quota is equivalent",11],
+      [470.18,474.92,"sotomayor","12:24–25","to revenue-raising. A quota sets a limit to what you can import in,",11],
+      [474.92,477.16,"sotomayor","13:1","but it doesn't generate revenue.",11],
+      [478.42,482.76,"sotomayor","13:2–3","I -- I -- I don't understand this argument that it's equivalent",11],
+      [482.76,486.28,"sotomayor","13:3–4","or that foreign powers or even an emergency",11],
+      [487.16,490.3,"sotomayor","13:4–5","can do away with the major questions doctrine.",11],
+      [491.52,494.04,"sotomayor","13:6–7","Didn't we in the Biden case recently say",11],
+      [494.04,497.46,"sotomayor","13:7–8","an emergency can't make clear what's ambiguous?",11],
+      [499.02,500.52,"sauer","13:9–10","As to that point, I believe",12],
+      [502.06,503.84,"sauer","13:10–11","the Court has never applied the major questions",12],
+      [503.84,505.62,"sauer","13:11–12","doctrine in the foreign policy context.",12],
+      [505.62,506.02,"sotomayor","13:13","But we have --",13],
+      [506.02,507.74,"sauer","13:14–16","But that's the emergency context, not the foreign policy context.",14],
+      [507.74,511.16,"sotomayor","13:17–18","Counsel, we have never applied it to foreign affairs,",15],
+      [511.16,513.9,"sotomayor","13:18–19","but this is a tariff, this is a tax.",15],
+      [513.9,517.3,"sauer","13:20–21","It is a -- it is a -- if I may, it's a foreign-facing",16],
+      [517.3,519.72,"sauer","13:21–23","regulation of foreign commerce. That's a regulatory tariff --",16],
+      [519.72,520.68,"sotomayor","13:24–25","Commerce -- everything --",17],
+      [520.68,522.08,"sauer","14:1–2","-- distinct from a tax.",18],
+      [522.08,525.94,"sotomayor","14:3–5","So Biden could have declared a national emergency in global warming",19],
+      [526.74,529.54,"sotomayor","14:5","and then gotten his student forgiveness",19],
+      [531.12,534.44,"sotomayor","14:6","to not be a major questions doctrine?",19],
+      [534.44,536.12,"sauer","14:7–8","I don't think he could have gotten student loan forgiveness.",20],
+      [536.12,536.64,"sotomayor","14:9–10","Why? It's global --",21],
+      [536.64,538.0,"sauer","14:11–12","But perhaps he could have -- he could have said --",22],
+      [538.0,541.36,"sotomayor","14:13–14","It's foreign -- it's foreign-facing. We need --",23],
+      [542.56,546.94,"sotomayor","14:14–15","we need all of these things to -- to face --",23],
+      [550.44,553.76,"sotomayor","14:15–16","to tax fossil fuel or to do something else.",23],
+      [553.76,556.8,"sotomayor","14:16–17","That's all Biden would have had to do with any of his programs?",23],
+      [557.38,559.14,"sauer","14:18–19","Let me put it this way if I may.",24],
+      [559.14,562.96,"sotomayor","14:20–21","Is just declare some foreign-facing purpose?",25],
+      [563.82,566.72,"sauer","14:22–23","If I may, maybe I can articulate it this way.",26],
+      [566.72,570.76,"sauer","14:23–24","The power to impose tariffs is a core application",26],
+      [570.76,573.26,"sauer","14:24–25","of the power to regulate foreign commerce, which is what",26],
+      [573.26,576.22,"sauer","14:25–15:2","the phrase \"regulate importation\" in IEEPA naturally evokes --",26],
+      [576.22,576.58,"sotomayor","15:3","Why is it --",27],
+      [576.58,577.52,"sauer","15:4–5","-- not the power to tax. What's --",28],
+      [577.52,581.66,"sotomayor","15:6–7","Why -- could you tell me why it is that when Congress intended",29],
+      [582.62,587.42,"sotomayor","15:8–9","to permit a president to regulate by imposing tariffs,",29],
+      [587.42,589.44,"sotomayor","15:9–10","it's always used \"tariff\" and \"regulate\"?",29],
+      [590.14,592.82,"sotomayor","15:11","I have about 16 laws in the past that",29],
+      [593.54,596.88,"sotomayor","15:12–13","when Congress intended \"regulate\" to mean taxing,",29],
+      [596.88,599.38,"sotomayor","15:13","that it used taxes simultaneously.",29],
+      [601.48,601.84,"sauer","15:14","This Court --",30],
+      [601.84,602.7,"sotomayor","15:15–16","But it didn't here.",31],
+      [602.7,605.26,"sauer","15:17–19","Respectfully, this Court came to the opposite conclusion, if I may,",32],
+      [605.26,607.6,"sauer","15:19–20","in Algonquin, where the phrase was not impose duties from the --",32],
+      [607.6,610.94,"sotomayor","15:21–22","Well, but that was -- we did something in Algonquin.",33],
+      [610.94,613.04,"sotomayor","15:22–23","It was in the duties section,",33],
+      [614.24,616.52,"sotomayor","15:23","unlike here. It was",33],
+      [618.32,623.3,"sotomayor","15:24","paired with questions about decreasing tariffs",33],
+      [623.3,625.38,"sotomayor","15:25","and increasing tariffs.",33],
+      [626.92,631.86,"sotomayor","15:25–16:2","So it's a very different statute than the one at -- at issue here.",33],
+      [631.86,633.92,"sauer","16:3–4","But the governing language -- admittedly, the reference is",34],
+      [633.92,637.28,"sauer","16:4–6","to duties in Section 232(a). 232(c) does not refer to them.",34],
+      [637.28,639.86,"sauer","16:6–7","And the Court didn't refer to 232(a) at all or the phrases",34],
+      [639.86,642.22,"sauer","16:7–9","\"duties\" or \"tariffs\" in its analysis. What it held was",34],
+      [642.22,645.48,"sauer","16:9–11","the phrase \"adjust imports,\" which includes a verb that's narrower --",34],
+      [645.48,646.24,"sotomayor","16:12–13","But it was in the context --",35],
+      [646.24,647.5,"sauer","16:14–15","-- the word \"regulate\" here naturally encompasses --",36],
+      [647.5,650.24,"sotomayor","16:16–17","-- it was in context of activities that had",37],
+      [650.24,653.26,"sotomayor","16:17–18","to do with raising and lowering duties.",37],
+      [653.26,657.9,"sotomayor","16:19–20","Here, the noun -- the verbs that accompany \"regulate\"",37],
+      [658.6,663.2,"sotomayor","16:20–21","have nothing to do with raising revenues in the form of taxes.",37],
+      [663.2,666.38,"jackson","16:22–23","And, counsel, Algonquin wasn't a textualist opinion.",38],
+      [666.38,669.78,"jackson","16:23–25","Do you agree with that? In other words, the analysis",38],
+      [669.78,672.84,"jackson","16:25–17:2","that the Court was using there was really keyed to the legislative",38],
+      [672.84,675.8,"jackson","17:2–3","history of that statute, and it wasn't as though",38],
+      [675.8,678.66,"jackson","17:3–4","we were doing an interpretation of the word \"adjust.\"",38],
+      [678.66,680.92,"sauer","17:5–7","I -- I -- I disagree with that. I think you read the opinion, first,",39],
+      [680.92,683.56,"sauer","17:7–8","it talks about plain meaning, then it talks about statutory context,",39],
+      [683.56,685.12,"sauer","17:8–9","and then it goes on to legislative history.",39],
+      [685.12,689.4,"sauer","17:9–11","So it was all three of those. And the conclusion it came to, it --",39],
+      [689.4,692.1,"sauer","17:12–13","it -- it directly addressed and rejected the argument that the D.C.",39],
+      [692.1,693.84,"sauer","17:13–14","Circuit had accepted in that case,",39],
+      [693.84,696.4,"sauer","17:14–15","which is that when Congress wants to delegate the authority to tariff,",39],
+      [696.4,699.4,"sauer","17:15–17","it uses a consistently explicit and well-defined approach,",39],
+      [699.4,702.74,"sauer","17:17–18","which is to use these magic words, tariff, tax, imposed, and so forth.",39],
+      [702.74,703.44,"jackson","17:19–20","All right. Let me -- let me --",40],
+      [703.44,705.0,"sauer","17:21–22","And the Court said, no, we --",41],
+      [705.0,707.0,"sauer","17:22–23","Congress is not bound to use that particular",41],
+      [707.0,709.52,"sauer","17:23–24","formulation when it wants to confer this power.",41],
+      [709.52,710.98,"jackson","17:25","Let me ask you about",42],
+      [711.88,714.18,"jackson","18:1","the premise of your argument, which you --",42],
+      [714.18,718.32,"jackson","18:1–3","you sort of started at the beginning saying that one would expect",42],
+      [718.32,720.58,"jackson","18:3–4","for Congress to give the President",42],
+      [721.18,724.34,"jackson","18:4–5","broad leeway in this kind of foreign affairs context.",42],
+      [725.06,728.54,"jackson","18:6–7","And I guess I'm wondering whether you also don't have to contend",42],
+      [728.54,731.64,"jackson","18:7–8","with the actual purpose of IEEPA",42],
+      [732.26,735.82,"jackson","18:8–9","in making this argument because, as I understand it, that the --",42],
+      [735.82,739.0,"jackson","18:9–10","IEEPA was designed and -- and intended to limit",42],
+      [740.18,741.0,"jackson","18:11","presidential",42],
+      [741.88,747.02,"jackson","18:11–12","authority, that Congress was concerned about how presidents had been",42],
+      [747.86,751.5,"jackson","18:12–14","using the authority under the predecessor statute, TWEA,",42],
+      [752.08,756.7,"jackson","18:14–15","and it's pretty clear that Congress was trying to constrain",42],
+      [756.7,759.12,"jackson","18:15–16","the emergency powers of the President in IEEPA.",42],
+      [759.12,762.78,"jackson","18:17–18","So it seems a little inconsistent to say that we have to interpret",42],
+      [762.78,766.42,"jackson","18:18–20","a statute that was designed to constrain presidential authority",42],
+      [766.42,768.68,"jackson","18:20–21","consistent with an understanding that Congress wanted",42],
+      [768.68,771.06,"jackson","18:21–22","the President to have essentially unlimited",42],
+      [772.0,772.36,"jackson","18:22","authority.",42],
+      [772.36,774.86,"sauer","18:23–24","I disagree with that because what Congress actually did as --",43],
+      [774.86,776.74,"jackson","18:25–19:1","What part do you disagree with? I'm sorry.",44],
+      [776.74,778.46,"sauer","19:2–3","Well, I disagree with the notion that they were trying",45],
+      [778.46,781.16,"sauer","19:3–4","to constrain the breadth of the actions the President may",45],
+      [781.16,783.54,"sauer","19:5–6","take when it comes to this particularly narrow domain,",45],
+      [783.54,785.16,"sauer","19:6–7","which is, you know, various regulations of transactions",45],
+      [785.16,786.26,"sauer","19:7–8","over how many of which foreigners have interest.",45],
+      [786.26,787.96,"jackson","19:9–10","But how -- how can you disagree with that? I mean --",46],
+      [787.96,788.32,"sauer","19:11","Because --",47],
+      [788.32,789.74,"jackson","19:12–13","-- the -- the history is what it is, and --",48],
+      [789.74,792.3,"sauer","19:14–15","Because they made a series of changes to IEEPA --",49],
+      [792.3,792.66,"jackson","19:16","Yes.",50],
+      [792.66,794.96,"sauer","19:17–18","-- that relate to the -- the triggering conditions,",51],
+      [794.96,797.16,"sauer","19:18–19","so to speak, and the procedures that apply,",51],
+      [797.16,799.1,"sauer","19:19–20","but they did not change the language in I -- in TWEA --",51],
+      [799.1,799.8,"jackson","19:21–22","Right, but what was the --",52],
+      [799.8,800.24,"sauer","19:23","-- at all. So --",53],
+      [800.24,802.6,"jackson","19:24–25","-- what was the intent of --",54],
+      [802.6,805.84,"jackson","19:25–20:1","of Congress in changing the language?",54],
+      [805.84,808.92,"jackson","20:1–2","Wasn't it to constrain presidential authority in this area?",54],
+      [808.92,810.92,"sauer","20:3–4","To constrain it in the triggering conditions",55],
+      [810.92,812.74,"sauer","20:4–5","and the procedures that apply in this --",55],
+      [812.74,813.52,"jackson","20:6–7","No, those -- the triggering --",56],
+      [813.52,814.24,"sauer","20:8–9","-- context, but -- but --",57],
+      [814.24,818.24,"jackson","20:10–12","The triggering conditions and procedures that apply are a means",58],
+      [818.24,820.62,"jackson","20:12–13","to constrain. That is how they went around --",58],
+      [820.62,823.1,"jackson","20:13–14","about constraining. But my point is",58],
+      [823.1,826.98,"jackson","20:14–15","that Congress enacted this legislation with the intent",58],
+      [826.98,831.36,"jackson","20:15–17","of preventing the President from having unlimited powers in this area,",58],
+      [831.36,834.12,"jackson","20:17–18","and you're asking us to now interpret that statute",58],
+      [834.12,836.5,"jackson","20:18–19","consistent with an understanding that Congress wanted",58],
+      [836.5,839.36,"jackson","20:19–20","to allow the President to do",58],
+      [839.9,841.92,"jackson","20:20–21","pretty much whatever he wanted in this area.",58],
+      [841.92,844.18,"sauer","20:22–23","Congress took the language from TWEA",59],
+      [844.18,846.66,"sauer","20:23–24","and enacted the very same language and, most importantly here,",59],
+      [846.66,850.26,"sauer","20:24–25","the very same phrase, \"regulate importation,\" in IEEPA,",59],
+      [850.26,852.22,"sauer","21:1–2","and, therefore, the natural inference is Congress",59],
+      [852.22,854.42,"sauer","21:2–3","did not intend to change the scope of authority,",59],
+      [854.42,856.66,"sauer","21:3–4","the powers, the tools the President can exercise to --",59],
+      [856.66,857.76,"jackson","21:5–6","Did any President under TWEA --",60],
+      [857.76,858.74,"sauer","21:7–8","-- address foreign emergencies.",61],
+      [858.74,863.46,"jackson","21:9–10","-- did any President under TWEA use that language to impose tariffs?",62],
+      [863.46,865.46,"sauer","21:11–12","Well, yes, President Nixon's 1971 tariffs --",63],
+      [865.46,865.84,"jackson","21:13","Not a tariff.",64],
+      [865.84,866.32,"sauer","21:14","-- were visibly --",65],
+      [866.32,869.22,"jackson","21:15–16","That wasn't a tariff. It was a licensing",66],
+      [869.22,872.76,"jackson","21:16–17","agreement during wartime. It was a specific thing.",66],
+      [873.48,875.18,"jackson","21:17–18","A tariff I'm -- I'm talking about.",66],
+      [875.18,877.66,"sauer","21:19–20","I'm -- I'm referring to President Nixon's 1971 tariffs --",67],
+      [877.66,880.38,"jackson","21:21–23","Oh, President -- I'm sorry. Excuse me, yes. I thought you meant Lincoln.",68],
+      [880.38,882.82,"sauer","21:24–25","That was -- not only that, but then it was upheld",69],
+      [882.82,885.7,"sauer","21:25–22:1","by the court of appeals with exclusive jurisdiction",69],
+      [885.7,886.78,"sauer","22:1–2","under this very phrase, \"regulate\" --",69],
+      [886.78,887.14,"jackson","22:3","But can I --",70],
+      [887.14,887.5,"sauer","22:4","-- \"importation.\"",71],
+      [887.5,889.7,"jackson","22:5–7","-- back you up just a second? I'm sorry. You're talking so quickly.",72],
+      [889.7,890.78,"sauer","22:8","Sorry.",73],
+      [890.78,893.7,"jackson","22:9–10","President Nixon did not rely on TWEA",74],
+      [893.7,895.66,"jackson","22:10–11","initially to impose the tariffs. Is that correct?",74],
+      [895.66,896.32,"sauer","22:12–13","I don't think that's -- I --",75],
+      [896.32,899.78,"jackson","22:14–16","I understood that was just a litigating position that he took once",76],
+      [899.78,902.04,"jackson","22:16–17","it was challenged. That was not his initial --",76],
+      [902.04,905.32,"sauer","22:18–19","I wouldn't put it that way because he has a broad invocation,",77],
+      [905.32,907.96,"sauer","22:19–21","you know, I'm invoking a whole range of statutes, something like that,",77],
+      [907.96,911.0,"sauer","22:21–22","in Proclamation 4074, and I think the understanding is",77],
+      [911.0,913.74,"sauer","22:22–23","he didn't want to kind of spook our allies by invoking",77],
+      [913.74,916.56,"sauer","22:23–25","the Trading With the Enemies Act by specifically invoking it.",77],
+      [916.56,918.62,"sauer","22:25–23:1","But, in litigation, it was defended on that ground.",77],
+      [918.62,920.06,"sauer","23:1–2","So the Department of Justice defended it",77],
+      [920.06,922.2,"sauer","23:2–3","as an exercise of TWEA and did so successfully.",77],
+      [922.2,924.88,"kavanaugh","23:4–5","What's the significance of the Nixon",78],
+      [924.88,928.18,"kavanaugh","23:5–6","example and precedent here? Because I think figuring that out is",78],
+      [928.18,931.08,"kavanaugh","23:7–8","real important to deciding this case correctly. So --",78],
+      [931.08,934.02,"sauer","23:9–10","Well, there's one obvious very powerful takeaway from it,",79],
+      [934.02,936.5,"sauer","23:10–11","which is that this very two-word phrase,",79],
+      [936.5,938.68,"sauer","23:11–12","\"regulate importation,\" that we say",79],
+      [938.68,941.14,"sauer","23:12–13","it carries with it the authority to tariff,",79],
+      [941.14,943.1,"sauer","23:13–14","impose regulatory tariffs at the border,",79],
+      [943.1,945.0,"sauer","23:14–15","forward-facing tariffs at the bora --",79],
+      [945.0,947.2,"sauer","23:15–16","border, and we say that's a core application of --",79],
+      [947.2,950.58,"sauer","23:16–17","of the phrase \"regulate importation,\"",79],
+      [950.58,954.9,"sauer","23:17–18","had been interpreted two years before Congress re-enacted that language",79],
+      [954.9,958.92,"sauer","23:18–20","in IEEPA, had been interpreted to carry with it the authority to --",79],
+      [959.56,962.36,"sauer","23:20–22","authority to impose tariffs. So this Court said in Algonquin,",79],
+      [962.36,963.84,"sauer","23:22–23","for example, with respect to President Nixon's --",79],
+      [963.84,965.14,"kavanaugh","23:24–25","Well, what -- what -- just back on the Nixon,",80],
+      [965.14,968.28,"kavanaugh","23:25–24:1","what was the scope of the Nixon tariffs?",80],
+      [968.28,971.52,"sauer","24:2–4","Ten -- he imposed a 10 percent tariff kind of across the board to all",81],
+      [971.52,974.88,"sauer","24:4–5","our major trading partners to address a balance-of-payments deficit,",81],
+      [974.88,978.58,"sauer","24:5–7","where he was trying to bring all the major industrial nations",81],
+      [979.44,982.76,"sauer","24:7–8","to the -- to the -- to the negotiating table, which he successfully did,",81],
+      [982.76,985.16,"sauer","24:8–10","for the imposition of the tariffs, and they negotiated the Smithsonian",81],
+      [985.16,987.88,"sauer","24:10–11","agreement in about five months, after which he lifted the tariff.",81],
+      [987.88,991.66,"sauer","24:12–13","So the tariff there was used as here, in part as leverage",81],
+      [991.66,994.18,"sauer","24:13–14","to get our trading partners to the negotiating table,",81],
+      [994.18,997.16,"sauer","24:14–16","and it was subsequently upheld by the Federal Circuit, the CCPA,",81],
+      [997.16,999.54,"sauer","24:16–17","the Federal Circuit's predecessor that had exclusive jurisdiction",81],
+      [999.54,1003.18,"sauer","24:17–18","over that question, to include the power to tariff.",81],
+      [1003.18,1005.74,"sauer","24:18–19","And then, two years later, Congress took that same phrase",81],
+      [1005.74,1009.72,"sauer","24:19–21","and re-enacted it in IEEPA after carefully studying the problem",81],
+      [1009.72,1012.72,"sauer","24:21–22","of presidential emergency powers and being deeply concerned about,",81],
+      [1012.72,1016.72,"sauer","24:22–24","you know, excessive or abusive exercise of that power. So that whole --",81],
+      [1016.72,1019.04,"sauer","24:24–25","that whole sort of process gives sort of strong",81],
+      [1019.6,1021.32,"sauer","24:25–25:1","sort of confirmation that this phrase \"regulate",81],
+      [1021.32,1023.58,"sauer","25:2–3","importation\" carries with it the power to tariff.",81],
+      [1023.58,1025.36,"sauer","25:4–5","Now, of course, that's not our leading argument.",81],
+      [1025.36,1028.1,"sauer","25:5–6","Our lead argument on interpretation is there's a --",81],
+      [1028.1,1031.26,"sauer","25:6–7","a -- a pedigree, historical pedigree, of regulating",81],
+      [1031.26,1034.6,"sauer","25:7–8","imports specifically where the power to tariff is just the --",81],
+      [1034.6,1037.64,"sauer","25:8–9","sort of a core application of that, a quintessential",81],
+      [1037.64,1039.8,"sauer","25:10–11","exercise of that power. And that goes back to Gibbons against",81],
+      [1039.8,1042.72,"sauer","25:11–12","Ogden and Justice Story's treatise and runs all the way through",81],
+      [1042.72,1045.14,"sauer","25:12–14","cases like McGoldrick and Board of Trustees and Gulf Oil.",81],
+      [1045.14,1046.8,"barrett","25:15–16","General Sauer, can I just ask you a question?",82],
+      [1046.8,1050.32,"barrett","25:16–17","Can you point to any other place in the Code or any other",82],
+      [1050.32,1053.44,"barrett","25:17–18","time in history where that phrase together, \"regulate",82],
+      [1053.44,1057.28,"barrett","25:19–20","importation,\" has been used to confer tariff-imposing authority?",82],
+      [1057.28,1059.88,"sauer","25:21–22","Well, as to \"regulate importation\"?",83],
+      [1059.88,1061.94,"sauer","25:22–23","That was held in TWEA. So, obviously -- and that's --",83],
+      [1061.94,1064.74,"barrett","25:24–25","Okay. Okay. So an intermediate appellate court held it in TWEA,",84],
+      [1064.74,1067.66,"barrett","26:1–2","but you just told Justice Kavanaugh that wasn't your lead argument,",84],
+      [1067.66,1070.02,"barrett","26:2–3","that your lead argument was this long history",84],
+      [1070.02,1073.14,"barrett","26:3–4","of the phrase \"regulate importation\" being understood",84],
+      [1073.14,1075.52,"barrett","26:4–6","to include tariff authority. So my question is,",84],
+      [1075.52,1079.12,"barrett","26:6–8","has there ever been another instance in which a statute has conferred --",84],
+      [1079.12,1081.12,"barrett","26:8–9","used that language to confer the power?",84],
+      [1081.12,1081.52,"sauer","26:10","Well -- yes. Yeah.",85],
+      [1081.52,1082.62,"barrett","26:11–12","Putting aside Yoshida.",86],
+      [1082.62,1085.48,"sauer","26:13–14","I mean, obviously, other statutory example is just imports.",87],
+      [1085.48,1087.5,"sauer","26:14–15","The cases we rely on are cases where, for example,",87],
+      [1087.5,1089.46,"sauer","26:16–17","in Gibbons against Ogden and Justice Story's treatise there --",87],
+      [1089.46,1091.34,"barrett","26:18–19","But that just shows the word can be used that way.",88],
+      [1091.34,1095.34,"barrett","26:19–21","None of those cases talked about it as conferring tariff authority.",88],
+      [1096.62,1099.4,"barrett","26:21–22","I understood you to be citing McGoldrick and Gibbons",88],
+      [1099.4,1102.36,"barrett","26:22–23","and those cases just to show that it's possible to say",88],
+      [1102.36,1105.72,"barrett","26:23–24","that \"regulating commerce\" includes the power to tariff.",88],
+      [1105.72,1107.52,"sauer","26:25–27:1","I think -- I think our argument goes a bit further",89],
+      [1107.52,1109.34,"sauer","27:1–2","than that as an interpretive matter because,",89],
+      [1109.34,1111.12,"sauer","27:2–3","if you look at that history, the history of delegating --",89],
+      [1111.12,1113.32,"sotomayor","27:4–5","Could you just answer the Justice's question?",90],
+      [1114.52,1117.64,"barrett","27:6–8","Can you identify any statute that used that phrase to confer tariffs?",91],
+      [1117.64,1120.6,"sauer","27:9–10","Yeah, the only two statutes I can identify now are TWEA",92],
+      [1120.6,1123.52,"sauer","27:10–12","as interpreted in Yoshida and then closely related,",92],
+      [1123.52,1127.9,"sauer","27:12–13","not \"regulate importation\" but \"adjust imports,\" in Section 232 in --",92],
+      [1127.9,1130.82,"barrett","27:14–16","Well, I think \"adjust imports\" is differently. So the answer is",93],
+      [1130.82,1134.86,"barrett","27:16–17","the contested application in TWEA and then now in IEEPA?",93],
+      [1135.62,1137.08,"sauer","27:18–19","And -- and, of course, I mean, those are --",94],
+      [1137.08,1138.5,"sauer","27:19–20","there's a sort of direct line there --",94],
+      [1138.5,1140.04,"barrett","27:21–22","Yeah, I -- I understand that. But okay. Thank you.",95],
+      [1140.04,1142.74,"sauer","27:23–24","Yes. And then -- but then, more fundamentally, we rely",96],
+      [1142.74,1146.0,"sauer","27:24–28:1","on historical sources to show there's this long historical pedigree",96],
+      [1146.0,1148.48,"sauer","28:1–2","of raw delegations of the foreign commerce power,",96],
+      [1148.48,1150.5,"sauer","28:2–3","not the power to tax that we're not asserting here.",96],
+      [1150.5,1153.26,"sauer","28:3–4","Delegations of the foreign commerce power to the President",96],
+      [1154.12,1156.48,"sauer","28:4–5","going back to Gibbons against Ogden, all the way through",96],
+      [1156.48,1159.96,"sauer","28:6–7","McGoldrick and Board of Trustees, where this Court and --",96],
+      [1159.96,1162.82,"sauer","28:7–8","and founding-era sources say the power to -- in other words,",96],
+      [1162.82,1165.18,"sauer","28:8–9","the power to tariff is kind of this natural --",96],
+      [1165.18,1166.8,"sauer","28:9–10","you know, as everyone knows, that includes --",96],
+      [1166.8,1167.68,"barrett","28:11–12","Let me just ask you one other question --",97],
+      [1167.68,1168.4,"sauer","28:13–14","-- the power to regulate commerce.",98],
+      [1168.4,1170.12,"barrett","28:15–16","-- about the -- the plain text, General Sauer.",99],
+      [1170.12,1174.62,"barrett","28:16–17","So you've referred to the other verbs in IEEPA as capacious.",99],
+      [1174.62,1177.16,"barrett","28:18–19","Would you really describe them as capacious? Because, to me,",99],
+      [1177.16,1180.7,"barrett","28:19–20","things like \"nullify\" and \"void\" have definite meanings.",99],
+      [1180.7,1183.18,"barrett","28:21–22","I agree with you that \"regulate\" is a broader term.",99],
+      [1183.18,1185.32,"barrett","28:22–23","But those words, I think, are powerful.",99],
+      [1185.32,1187.34,"barrett","28:23","They give -- they pack a punch.",99],
+      [1187.34,1189.7,"barrett","28:23–24","But I wouldn't describe them as \"capacious\"",99],
+      [1189.7,1191.6,"barrett","28:24–25","in the sense that they have a wide range of meanings.",99],
+      [1191.6,1193.72,"barrett","29:1–2","So can you describe what you mean by \"capacious\"?",99],
+      [1193.72,1196.02,"sauer","29:3–5","Let me put it this way: You look at all nine verbs together and you're",100],
+      [1196.02,1199.3,"sauer","29:5–6","looking at a spectrum of powers from the most sort of negative,",100],
+      [1199.3,1202.9,"sauer","29:6–7","\"nullify,\" \"block,\" \"prohibit,\" \"void,\" to the most affirmative,",100],
+      [1202.9,1206.14,"sauer","29:8–9","\"direct,\" \"compel,\" and then also powers in between that are",100],
+      [1206.14,1208.92,"sauer","29:9–10","more intermediate, \"regulate,\" \"investigate,\" and so forth.",100],
+      [1208.92,1212.84,"sauer","29:10–12","So the natural common-sense inference from that grammatical structure is",100],
+      [1212.84,1215.08,"sauer","29:12–13","the intention of Congress to sort of cover the waterfront,",100],
+      [1215.08,1215.7,"sauer","29:13–14","to grant the power all --",100],
+      [1215.7,1217.08,"kagan","29:15–16","Well, possible, General, possible,",101],
+      [1217.08,1220.16,"kagan","29:16–17","except Congress did take out a whole bunch of verbs.",101],
+      [1220.7,1224.66,"kagan","29:17–19","It took out \"confiscate,\" \"vest,\" \"hold,\" \"use,\" \"administer,\"",101],
+      [1224.66,1228.72,"kagan","29:19–20","\"liquidate,\" \"sell,\" which were in the prior statute.",101],
+      [1228.72,1232.92,"kagan","29:21–22","And -- and -- and, crucially, what it doesn't have here",101],
+      [1232.92,1235.66,"kagan","29:22–23","is anything that refers to raising revenue.",101],
+      [1235.66,1237.38,"kagan","29:23","So it has a lot of verbs.",101],
+      [1237.38,1241.08,"kagan","29:23–25","It has a lot of actions that can be taken under this statute.",101],
+      [1241.08,1243.54,"kagan","29:25–30:1","It just doesn't have the one you want.",101],
+      [1243.54,1246.02,"sauer","30:2–4","Well, I would say the -- the notion that all these other verbs are --",102],
+      [1246.02,1249.06,"sauer","30:4–5","are sort of not revenue-raising, like \"block\" and \"prohibit,\"",102],
+      [1249.06,1252.22,"sauer","30:5–6","I think that that argument is unconvincing for two reasons.",102],
+      [1252.22,1253.54,"sauer","30:6–7","One, of course, is that we don't --",102],
+      [1253.54,1256.34,"sauer","30:7–8","we're not saying it confers a revenue-raising power.",102],
+      [1256.34,1258.38,"sauer","30:8–9","We're saying it confers a regulatory power.",102],
+      [1258.38,1260.5,"sauer","30:9–10","And that's a crucial distinction. But also --",102],
+      [1260.5,1263.92,"kagan","30:11–12","Yes, but if I can just stop you there, regulatory power, I mean,",103],
+      [1263.92,1265.8,"kagan","30:12–13","yes, it says \"regulate,\" but is --",103],
+      [1265.8,1268.72,"kagan","30:13–14","I'll broaden out Justice Barrett's question:",103],
+      [1268.72,1273.56,"kagan","30:14–16","Is there any place that you can find in the entire Code where \"regulate\"",103],
+      [1273.56,1278.68,"kagan","30:16–17","used just as \"regulate\" includes taxing power?",103],
+      [1278.68,1281.64,"sauer","30:18–19","We don't assert that. We say it includes tariffing power",104],
+      [1281.64,1283.08,"sauer","30:19–20","when it's combined with \"importation.\"",104],
+      [1283.08,1284.2,"sauer","30:20–21","And that's just the most natural way to --",104],
+      [1284.2,1287.22,"kagan","30:22–23","Right. Because the natural understanding of \"regulate,\" even --",105],
+      [1287.22,1290.64,"kagan","30:24–25","even though, in fact, we can regulate through taxes,",105],
+      [1290.64,1294.6,"kagan","30:25–31:1","but when the Code uses \"regulate,\" we don't typically understand it",105],
+      [1294.6,1299.26,"kagan","31:1–3","to refer to duties or taxes or tariffs or anything of the kind.",105],
+      [1299.26,1302.0,"kagan","31:4–5","And then, if you look at the flip side of this",105],
+      [1302.0,1306.06,"kagan","31:5–6","and you look at all the tariff statutes that Congress has passed,",105],
+      [1306.06,1309.5,"kagan","31:6–7","I -- I mean, they use language about revenue-raising,",105],
+      [1309.5,1311.42,"kagan","31:7–8","tariffs and duties and taxes,",105],
+      [1311.98,1316.18,"kagan","31:8–9","all the language that does not appear in the statute you rely on.",105],
+      [1317.44,1319.12,"sauer","31:10–11","Start with sort of grammatical structure of the statute,",106],
+      [1319.12,1320.32,"sauer","31:11–12","then refer to the other statutes.",106],
+      [1320.32,1324.24,"sauer","31:12–14","\"Regulate importation,\" you put those two words in combination,",106],
+      [1324.24,1326.06,"sauer","31:14–15","that's -- the inference from that is, you know,",106],
+      [1326.06,1328.02,"sauer","31:15–16","the founders discussed with this sort of, like,",106],
+      [1328.02,1330.62,"sauer","31:16–17","you know, \"as everyone knows\" attitude, \"regulate importation\" then,",106],
+      [1330.62,1333.62,"sauer","31:17–19","one of the most natural applications of that is the power to tariff.",106],
+      [1333.62,1336.4,"sauer","31:19–20","So, when Congress confers the power to regulate imports,",106],
+      [1337.0,1339.94,"sauer","31:20–21","it is naturally conferring the power to tariff,",106],
+      [1339.94,1341.98,"sauer","31:21–22","which it has delegated to the executive branch,",106],
+      [1341.98,1343.78,"sauer","31:22–24","you know, again and again and again going back to the country's origins.",106],
+      [1343.78,1346.28,"sotomayor","31:25–32:1","I'm sorry, counsel, it doesn't say \"regulate tariffs.\"",107],
+      [1346.28,1350.82,"sotomayor","32:1–2","It says \"regulate importations and exportations.\"",107],
+      [1351.46,1353.66,"sotomayor","32:3","You agree that they can't put tariffs --",107],
+      [1353.66,1355.52,"sotomayor","32:3–4","taxes on exportations constitutionally?",107],
+      [1355.52,1357.7,"sauer","32:5–6","From the state. Yeah, we agree to that, yes.",108],
+      [1357.7,1361.12,"sotomayor","32:7–8","All right. So why should we think that it's natural then to think",109],
+      [1361.86,1365.88,"sotomayor","32:9–10","that \"regulate importation\" includes taxing importations?",109],
+      [1365.88,1367.0,"sauer","32:11","Because that is how --",110],
+      [1367.0,1369.08,"sotomayor","32:12–13","It's in the conjunctive,",111],
+      [1369.08,1371.86,"sotomayor","32:13","\"importations and exportations.\"",111],
+      [1371.86,1375.76,"sotomayor","32:14–15","If they can't do it with respect to import -- exportations,",111],
+      [1376.36,1380.82,"sotomayor","32:15–16","why are we permitting them to do it with respect to importations?",111],
+      [1380.82,1384.02,"sauer","32:17–18","Because, as this Court has recognized going back to Gibbons",112],
+      [1384.02,1386.52,"sauer","32:18–20","against Ogden and going through McGoldrick and Board of Trustees --",112],
+      [1386.52,1387.36,"sotomayor","32:21","We're going --",113],
+      [1387.36,1387.72,"sauer","32:22","-- the phrase --",114],
+      [1387.72,1388.08,"sotomayor","32:23","Assume --",115],
+      [1388.08,1392.18,"sauer","32:24–33:1","When you're regulating imports, tariffing is a core application of that.",116],
+      [1392.18,1395.02,"sauer","33:1–2","So, in other -- if you're saying go regulate trading in securities --",116],
+      [1395.02,1395.78,"sotomayor","33:3–4","So why is it that Congress --",117],
+      [1395.78,1397.12,"sauer","33:5–6","-- that wouldn't come with a tariffing connotation.",118],
+      [1397.12,1399.04,"sotomayor","33:7–8","-- why is it that Congress has always",119],
+      [1399.04,1401.32,"sotomayor","33:8–9","used \"regulate\" and \"tax\" together in the Code?",119],
+      [1402.5,1406.32,"sotomayor","33:9–10","Are you telling us that with respect to its use of \"regulate\"",119],
+      [1406.32,1409.42,"sotomayor","33:10–11","in other statutes, the taxing",119],
+      [1410.42,1413.64,"sotomayor","33:11–12","reference is superfluous? They didn't need to do that?",119],
+      [1414.18,1415.0,"sauer","33:13","I'm",120],
+      [1416.18,1419.36,"sauer","33:13–15","not sure what -- what other statutes use \"regulate\" and \"tax\" together,",120],
+      [1419.36,1422.16,"sauer","33:15–16","but this statute has a specific historical pedigree",120],
+      [1422.16,1425.16,"sauer","33:16–17","going back to its enactment during World War I in 1917",120],
+      [1425.16,1427.94,"sauer","33:17–18","where the phrase \"regulate importation\" is evoking",120],
+      [1427.94,1430.58,"sauer","33:18–19","an inherent power to tariff that became established",120],
+      [1430.58,1432.76,"sauer","33:19–20","in the 19th century with -- in cases like, you know,",120],
+      [1432.76,1434.56,"sauer","33:21–22","Hamilton against Dillin and so forth. And that history is,",120],
+      [1434.56,1437.24,"sauer","33:22–23","I think, set forth in Professor Bamzai's amicus brief.",120],
+      [1437.24,1437.72,"roberts","33:24","Counsel --",121],
+      [1437.72,1438.54,"kavanaugh","33:25","What about --",122],
+      [1438.94,1441.94,"roberts","34:1–2","-- some time ago you dismissed the applicability",123],
+      [1441.94,1445.18,"roberts","34:2–3","of the major questions doctrine, and I -- I want --",123],
+      [1445.18,1448.3,"roberts","34:4–5","want you to explain that a little bit more. I mean, it seems",123],
+      [1449.0,1452.12,"roberts","34:5–6","that it might be directly applicable. You have",123],
+      [1452.12,1454.74,"roberts","34:6–7","a -- a -- a claimed source in IEEPA that had",123],
+      [1454.74,1457.34,"roberts","34:7–8","never before been used to justify tariffs.",123],
+      [1458.5,1460.74,"roberts","34:8–9","No one has argued that it does",123],
+      [1461.44,1464.52,"roberts","34:9","until this -- this particular case.",123],
+      [1464.52,1467.94,"roberts","34:10–11","Congress uses tariffs in other provisions but --",123],
+      [1467.94,1469.76,"roberts","34:11","but -- but not here. And yet --",123],
+      [1470.76,1473.32,"roberts","34:11–12","and correct me on this if I'm not right about it --",123],
+      [1473.32,1476.86,"roberts","34:13","the justification is being used for a power to",123],
+      [1477.64,1481.52,"roberts","34:14","impose tariffs on any product from any country",123],
+      [1482.36,1485.26,"roberts","34:15","for -- in any amount for any length of time.",123],
+      [1485.26,1488.06,"roberts","34:16–17","That seems like -- I'm not suggesting it's not there,",123],
+      [1488.06,1490.92,"roberts","34:17–18","but it does seem like that's major authority,",123],
+      [1490.92,1493.42,"roberts","34:18","and the basis for the claim",123],
+      [1494.1,1497.52,"roberts","34:19–20","seems to be a misfit. So why doesn't it apply again?",123],
+      [1497.52,1499.54,"sauer","34:21–22","Well, we agree that it's a major power,",124],
+      [1499.54,1501.62,"sauer","34:22–23","but it's in the context of a statute that is",124],
+      [1502.22,1505.2,"sauer","34:23–24","explicitly conferring major powers, that the point of the statute",124],
+      [1505.2,1508.06,"sauer","34:24–25","is to confer major powers to address major questions,",124],
+      [1508.06,1509.86,"sauer","35:1–2","which are emergencies. So it would be unusual to say --",124],
+      [1509.86,1512.32,"sauer","35:2–3","look at the statute and say we're not going to find a major power here.",124],
+      [1512.32,1516.78,"roberts","35:4–6","Well, but the exercise of the power is to impose tariffs, right?",125],
+      [1516.78,1519.34,"roberts","35:6–7","And the statute doesn't use the word \"tariffs.\"",125],
+      [1519.34,1521.68,"sauer","35:8–9","But it uses the word \"regulate importation.\"",126],
+      [1521.68,1525.62,"sauer","35:9–10","And, historically, a core central application of that,",126],
+      [1525.62,1528.08,"sauer","35:10–11","a big piece of that, has always been to tariff.",126],
+      [1528.08,1530.18,"sauer","35:11–12","If you had asked the founders how do you regulate imports,",126],
+      [1530.18,1531.6,"sauer","35:13–14","they would say, of course, we tariff. That's what we do.",126],
+      [1531.6,1533.24,"sauer","35:14–15","So it would be very unusual to say we're giving",126],
+      [1533.24,1535.84,"sauer","35:15–16","you the power to regulate importation to --",126],
+      [1535.84,1537.78,"sauer","35:16–17","and say but you cannot impose regulatory tariffs.",126],
+      [1537.78,1539.44,"sauer","35:17–18","That would be almost a -- a contradiction.",126],
+      [1539.44,1541.56,"sauer","35:18–19","And all the historical sources we cite in our brief,",126],
+      [1541.56,1543.8,"sauer","35:19–20","you know, relate to that particular historical pedigree.",126],
+      [1543.8,1545.22,"sauer","35:21","And, as I was referring to earlier,",126],
+      [1545.22,1548.12,"sauer","35:22–23","there's a specific pedigree of \"regulate importation\" here",126],
+      [1548.12,1551.3,"sauer","35:23–24","in the specific context of the Presidents Polk and Lincoln",126],
+      [1551.3,1555.06,"sauer","35:24–36:1","and President McKinley asserting the authority to impose tariffs",126],
+      [1555.06,1558.56,"sauer","36:1–2","in wartime that was then codified in TWEA and then recodified",126],
+      [1558.56,1562.02,"sauer","36:2–3","for peacetime in TWEA in 1933 and then carried over into IEEPA.",126],
+      [1562.02,1564.6,"sauer","36:3–5","So there's that as well. But, more importantly,",126],
+      [1564.6,1566.74,"sauer","36:5–7","if you look at the sort of triggering conditions that members of this",126],
+      [1566.74,1570.16,"sauer","36:7–8","Court have identified for the major questions doctrine,",126],
+      [1570.16,1572.0,"sauer","36:8–9","there's a series of them and we think they really do --",126],
+      [1572.0,1573.06,"sauer","36:9–10","all of them don't apply here.",126],
+      [1573.06,1575.26,"sauer","36:10–11","For example, the notion that the power is unheralded.",126],
+      [1575.9,1577.58,"sauer","36:11–12","You refer to the fact that IEEPA's never been",126],
+      [1577.58,1580.46,"sauer","36:12–13","asserted to invoke tariffs. But, of course,",126],
+      [1580.46,1583.0,"sauer","36:13–14","the immediately predecessor statute that -- that --",126],
+      [1583.0,1585.52,"sauer","36:14–16","the tariffs that President Nixon imposed on that were upheld",126],
+      [1585.52,1587.88,"sauer","36:16–17","under this very language. So this -- I would say this is --",126],
+      [1587.88,1589.7,"sauer","36:17–18","and it was recodified in IEEPA two years later.",126],
+      [1589.7,1591.88,"sauer","36:19–20","So this is kind of the opposite of unheralded power.",126],
+      [1591.88,1594.88,"sauer","36:20–21","It's also heralded because there's this longstanding delegation --",126],
+      [1595.48,1598.22,"sauer","36:22–23","tradition of very broad delegations of the foreign commerce",126],
+      [1598.22,1600.18,"sauer","36:23–24","power going back to the founding, going back to 1790 --",126],
+      [1600.18,1602.06,"roberts","36:25–37:1","But your foreign commerce part -- but -- but, I mean,",127],
+      [1602.06,1605.4,"roberts","37:2–3","and I think this is a question for the other side as well, it's two --",127],
+      [1605.4,1609.74,"roberts","37:3–5","two-facing. Yes, of course, tariffs and dealings with foreign powers,",127],
+      [1609.74,1613.76,"roberts","37:5–6","but the vehicle is imposition of taxes on --",127],
+      [1613.76,1617.58,"roberts","37:6–7","on Americans, and that has always been the core power of Congress.",127],
+      [1617.58,1621.26,"roberts","37:8–9","So, to have the President's foreign affairs power trump that -- that",127],
+      [1623.26,1625.48,"roberts","37:9–10","basic power for Congress",127],
+      [1626.24,1627.8,"roberts","37:10","seems to me to kind of at least",127],
+      [1629.58,1632.22,"roberts","37:11","neutralize between the two",127],
+      [1632.22,1634.7,"roberts","37:11–12","powers, the executive power and the legislative",127],
+      [1635.52,1636.18,"roberts","37:12","power.",127],
+      [1636.18,1637.82,"sauer","37:13–14","Let me say two things in response to that. First,",128],
+      [1637.82,1640.22,"sauer","37:14–16","the notion that these are -- the taxes are all borne by Americans,",128],
+      [1640.22,1642.06,"sauer","37:16","they're not borne by foreign --",128],
+      [1642.6,1645.54,"sauer","37:17–18","foreign producers who are -- whose goods are imported is --",128],
+      [1645.54,1647.0,"sauer","37:18","is empirically -- that's not --",128],
+      [1647.0,1649.42,"sauer","37:19–20","there's no basis for that in the record. It's actually a mix what --",128],
+      [1649.42,1652.98,"roberts","37:21–22","Well, who pays the tariffs? If a tariff is imposed on --",129],
+      [1652.98,1653.34,"sauer","37:23","They're --",130],
+      [1653.34,1654.24,"roberts","37:24–25","-- automobiles,",131],
+      [1655.52,1656.38,"roberts","37:25","who pays them?",131],
+      [1656.38,1658.14,"sauer","38:1–2","There's a -- typically, there would be a,",132],
+      [1658.14,1659.54,"sauer","38:2–3","regardless who the importer of record is,",132],
+      [1659.54,1661.48,"sauer","38:3–4","there would be a contract that would go along the sort",132],
+      [1661.48,1663.6,"sauer","38:4–5","of line of transfer that would allocate the --",132],
+      [1663.6,1666.76,"sauer","38:5–7","the tariff and there would be different -- sometimes the foreign --",132],
+      [1666.76,1668.08,"sauer","38:7–8","the foreign producer would pay them.",132],
+      [1668.08,1670.14,"sauer","38:8–9","Sometimes the importer would bear the cost.",132],
+      [1670.14,1672.32,"sauer","38:9–10","The importer could be an American, could be a foreign company.",132],
+      [1672.32,1673.6,"sauer","38:11","A lot of times, it's a --",132],
+      [1673.6,1676.52,"sauer","38:11–13","a wholly-owned American subsidiary of a foreign corporation.",132],
+      [1676.52,1679.18,"sauer","38:13–14","So it gets allocated. The empirical estimates range from, like,",132],
+      [1679.18,1681.82,"sauer","38:15–16","30 percent to 80 percent of, like, how much is borne by Americans.",132],
+      [1681.82,1683.8,"roberts","38:17–18","I mean, it's been suggested that the tariffs are",133],
+      [1683.8,1686.84,"roberts","38:18–19","responsible for significant reduction in our deficit.",133],
+      [1686.84,1689.36,"roberts","38:19–20","I would say that's raising revenue domestically.",133],
+      [1689.36,1691.7,"sauer","38:21–22","There -- there certainly is incidental and collateral effect",134],
+      [1691.7,1694.4,"sauer","38:23–24","of the tariffs that they do raise revenue, but it's very important",134],
+      [1694.4,1697.32,"sauer","38:24–25","that they are regulatory tariffs, not revenue-raising tariffs.",134],
+      [1697.32,1700.56,"sauer","39:1–2","And the way you can see this, I think, if you look at this policy,",134],
+      [1700.56,1703.08,"sauer","39:2–3","this policy is by far the most effective",134],
+      [1703.08,1705.88,"sauer","39:3–4","if nobody ever pays the tariffs. And I cite two policies, right?",134],
+      [1705.88,1708.18,"sauer","39:5–6","So, if you look at the trade deficit emergency,",134],
+      [1708.18,1710.98,"sauer","39:6–7","if nobody ever pays the tariffs and instead Americans direct",134],
+      [1710.98,1713.94,"sauer","39:7–8","their consumption towards American producers and stimulate",134],
+      [1713.94,1716.74,"sauer","39:8–10","the rebuilding of our hollowed-out manufacturing base,",134],
+      [1716.74,1718.86,"sauer","39:10–11","then the policy is by far the most effective.",134],
+      [1718.86,1720.48,"sauer","39:11–12","So a tariff, a regulatory tariff that --",134],
+      [1720.48,1723.86,"sotomayor","39:13–14","So why not -- why not do what the statute permits,",135],
+      [1724.7,1727.12,"sotomayor","39:14–15","bar importation of products altogether?",135],
+      [1728.3,1729.46,"sotomayor","39:15–16","That would be the most",135],
+      [1731.48,1732.22,"sotomayor","39:16","effective way to do it.",135],
+      [1732.22,1732.94,"sauer","39:17–18","What -- the question whether this --",136],
+      [1732.94,1736.06,"sotomayor","39:19–21","You follow the statute, the statute says the President can do that.",137],
+      [1736.68,1739.94,"sotomayor","39:21–22","What it doesn't say is the President can raise revenue.",137],
+      [1741.72,1744.62,"sauer","39:23–24","What it says, that he can regulate importation, and going back --",138],
+      [1744.62,1744.98,"sotomayor","39:25","Regulate it by --",139],
+      [1744.98,1745.68,"sauer","40:1–2","-- for hundreds of years,",140],
+      [1745.68,1747.26,"sauer","40:2–3","the way you regulate imports is through tariffs.",140],
+      [1747.26,1748.18,"sotomayor","40:4–5","-- quotas, pausing it,",141],
+      [1749.86,1752.86,"sotomayor","40:5","subjecting some countries and not others to",141],
+      [1753.38,1757.44,"sotomayor","40:6","importation bans. It has a lot of verbs,",141],
+      [1758.04,1761.08,"sotomayor","40:6–7","but none of them include generating revenue",141],
+      [1762.54,1765.0,"sotomayor","40:7–8","as a side effect or directly.",141],
+      [1766.96,1769.44,"sauer","40:9–10","Let me -- let me address that verb point if I may because",142],
+      [1769.44,1771.78,"sauer","40:10–12","think about the canonical example, a statute that refers",142],
+      [1771.78,1775.56,"sauer","40:12–13","to a list of swords, knives, daggers, dirks, and pikes.",142],
+      [1775.56,1777.76,"sauer","40:13–14","There, you look at those -- that -- that list of things and you say,",142],
+      [1777.76,1780.86,"sauer","40:15–16","uh-huh, those are all weapons, therefore, a pike is a spear,",142],
+      [1780.86,1783.84,"sauer","40:16–17","not -- not a fish in that particular context.",142],
+      [1783.84,1785.0,"sauer","40:18","Now look at this list of verbs,",142],
+      [1785.0,1787.88,"sauer","40:19–20","\"block,\" \"prohibit,\" \"compel,\" \"direct,\" and so forth.",142],
+      [1787.88,1789.86,"sauer","40:20–21","You don't look at that naturally as an ordinary reader and say,",142],
+      [1789.86,1791.16,"sauer","40:21–22","oh, look, they're all not revenue-raising.",142],
+      [1791.16,1795.46,"sauer","40:22–23","What you say is they're all very broad, powerful, you know --",142],
+      [1795.46,1795.82,"jackson","40:24","General --",143],
+      [1795.82,1796.6,"sauer","40:25–41:1","-- actions that you can take.",144],
+      [1796.6,1799.5,"jackson","41:2–3","-- General, the -- the verbs that are in the statute are actually",145],
+      [1799.5,1803.0,"jackson","41:4–5","doing something. I mean, they're in the statute for a reason,",145],
+      [1803.0,1807.4,"jackson","41:5–6","and, as I understand it, Congress actually explained to us in",145],
+      [1808.22,1811.66,"jackson","41:6–7","its Senate report and House report when it enacted",145],
+      [1811.66,1815.66,"jackson","41:7–8","the 1941 amendments to TWEA what it was doing.",145],
+      [1815.66,1818.84,"jackson","41:9–10","It said that what we are doing is authorizing the President,",145],
+      [1818.84,1822.72,"jackson","41:10–11","in the Senate report, \"to control or freeze",145],
+      [1822.72,1826.38,"jackson","41:11–13","property transactions where a foreign interest is involved.\"",145],
+      [1826.38,1830.36,"jackson","41:13–14","There's similar language about controlling, freezing control,",145],
+      [1830.36,1834.2,"jackson","41:14–16","in the House report. So I -- I appreciate that generally",145],
+      [1834.2,1836.6,"jackson","41:17–18","you can look at these words and you can imagine that they",145],
+      [1836.6,1839.74,"jackson","41:18–19","mean certain things, but, here, we have evidence",145],
+      [1839.74,1842.86,"jackson","41:19–20","that Congress was actually trying to do a particular thing",145],
+      [1842.86,1846.72,"jackson","41:20–22","with respect to the authority that it was presenting to the President,",145],
+      [1846.72,1849.3,"jackson","41:22–23","and that thing was not raising revenue.",145],
+      [1850.94,1853.84,"sauer","41:24–25","I think that what Congress -- the powers that Congress was",146],
+      [1853.84,1856.14,"sauer","42:1–2","conferring on the President are best understood through the plain",146],
+      [1856.14,1858.32,"sauer","42:2–3","text of the statute, which includes \"regulate importation.\"",146],
+      [1858.32,1860.7,"jackson","42:4–5","No, I know, but some of us care about the legislative history.",147],
+      [1860.7,1864.42,"jackson","42:5–7","And so the plain text of the statute has certain verbs in it.",147],
+      [1864.42,1867.46,"jackson","42:7–8","It also has \"regulate commerce,\" as you say.",147],
+      [1868.68,1871.5,"jackson","42:9–10","And when I look at the legislative history,",147],
+      [1871.5,1874.56,"jackson","42:10–11","it appears as though Congress was trying to give the President",147],
+      [1874.56,1877.78,"jackson","42:11–12","the authority to \"control or freeze property",147],
+      [1877.78,1880.38,"jackson","42:12–13","transactions where a foreign interest is involved.\"",147],
+      [1880.38,1882.6,"jackson","42:13–14","And in the TWEA context, that makes perfect sense",147],
+      [1882.6,1885.8,"jackson","42:14–15","because we're talking about a wartime dynamic,",147],
+      [1885.8,1889.14,"jackson","42:15–17","and -- and what is happening is the President needs the authority",147],
+      [1889.14,1892.98,"jackson","42:17–18","to prevent trading with the enemy in the midst of a war.",147],
+      [1892.98,1895.9,"jackson","42:18–19","And that seems to be the focus of the statute.",147],
+      [1895.9,1898.96,"jackson","42:20–21","So I guess I'm concerned about just sort of taking",147],
+      [1898.96,1902.86,"jackson","42:21–22","a particular word here and there and saying that the general",147],
+      [1902.86,1906.22,"jackson","42:22–23","view of it might include raising revenue when,",147],
+      [1906.22,1908.98,"jackson","42:23–24","in fact, it looks as though the aim of this",147],
+      [1908.98,1912.6,"jackson","42:24–25","was really to give the President a certain kind of authority,",147],
+      [1912.6,1915.2,"jackson","42:25–43:1","to freeze the assets of -- of the enemy.",147],
+      [1915.2,1916.66,"sauer","43:2–3","And let me say two things in response.",148],
+      [1916.66,1920.36,"sauer","43:3–4","First, as the notion that this is a revenue-raising tactic",148],
+      [1920.36,1923.48,"sauer","43:4–6","or -- or power, it is not. We are asserting a regulatory power.",148],
+      [1923.48,1926.0,"sauer","43:6–7","It's a delegation of the power to regulate foreign commerce.",148],
+      [1926.0,1929.76,"sauer","43:8–9","The way to control imports traditionally has been to tariff them.",148],
+      [1929.76,1931.0,"sauer","43:9–10","They say, well, you can impose quotas.",148],
+      [1931.0,1932.8,"sauer","43:10–11","Well, quotas are essentially economically,",148],
+      [1932.8,1934.86,"sauer","43:11–12","you know, economically equivalent to tariffs,",148],
+      [1934.86,1937.36,"sauer","43:12–14","so the question is why would you be able to quota under regulate but not",148],
+      [1937.36,1940.14,"sauer","43:14–15","tariff under regulate when the tariffs are themselves regulatory.",148],
+      [1940.14,1942.0,"sauer","43:16–17","And let me turn back to the question I was give --",148],
+      [1942.0,1943.1,"sauer","43:17–18","the response I was giving to the Chief Justice --",148],
+      [1943.1,1943.62,"jackson","43:19–20","Could -- could the answer be --",149],
+      [1943.62,1944.06,"sauer","43:21","-- to illustrate that.",150],
+      [1944.06,1945.38,"jackson","43:22–23","-- could -- could the answer be that in",151],
+      [1945.92,1949.52,"jackson","43:23–24","other places where Congress wants that particular",151],
+      [1949.52,1952.16,"jackson","43:24–25","form of regulation to be used,",151],
+      [1952.16,1956.46,"jackson","43:25–44:1","they say impose duties. They say you can tax,",151],
+      [1957.64,1960.14,"jackson","44:1–2","Mr. President. Here, they don't say that.",151],
+      [1960.98,1962.06,"sauer","44:3–4","I'd say two things in response to that.",152],
+      [1962.06,1965.44,"sauer","44:4–5","That's the very argument that this Court rejected in Algonquin,",152],
+      [1965.44,1967.56,"sauer","44:5–6","that the fact that these other specific statutes --",152],
+      [1967.56,1968.26,"jackson","44:7–8","If we disagree with you about --",153],
+      [1968.26,1969.58,"sauer","44:9–10","-- do you say in a certain way you have to use it this way.",154],
+      [1969.58,1972.68,"jackson","44:11–12","If we disagree with you that Algonquin is a similar context,",155],
+      [1972.68,1974.7,"jackson","44:12–13","do you have another statute or another circumstance?",155],
+      [1974.7,1976.84,"sauer","44:14–16","And, again, not to say I will not do it again, but -- but, obviously --",156],
+      [1976.84,1977.2,"jackson","44:17","Yes.",157],
+      [1977.2,1980.28,"sauer","44:18–19","-- we -- we -- we discussed the phrase \"adjust imports.\"",158],
+      [1980.28,1982.34,"sauer","44:19–21","And they said, oh, the natural way to do that is to tariff them.",158],
+      [1982.34,1985.58,"sauer","44:21–22","And they -- it specifically said it makes no sense at all to --",158],
+      [1985.58,1988.1,"sauer","44:22–23","to authorize quotas, which was conceded",158],
+      [1988.1,1990.58,"sauer","44:23–24","that that statute did authorize but not tariffs",158],
+      [1990.58,1992.42,"sauer","44:24–25","because those are equivalent to the exactly same division here.",158],
+      [1992.42,1994.64,"barrett","45:1–2","But it said \"adjust by any means necessary,\"",159],
+      [1994.64,1997.48,"barrett","45:2–3","which kind of beefs up the \"adjust.\"",159],
+      [1997.48,1998.82,"barrett","45:4–5","And also -- and -- and this is actually,",159],
+      [1998.82,2000.48,"barrett","45:5–6","I just don't know the answer to this question,",159],
+      [2000.48,2003.82,"barrett","45:6–7","so maybe you can help and maybe the other side can help as well --",159],
+      [2003.82,2007.22,"barrett","45:7–8","Algonquin was very careful to always call it a license",159],
+      [2007.22,2010.34,"barrett","45:8–11","and a licensing fee. And in the oral argument, that came up too,",159],
+      [2010.34,2012.44,"barrett","45:11–12","the distinction between a tariff and a licensing fee,",159],
+      [2012.44,2015.66,"barrett","45:12–13","and I can understand how in some contexts it would be very difficult,",159],
+      [2015.66,2017.4,"barrett","45:13–14","you would press on it and you would say, well,",159],
+      [2017.4,2019.58,"barrett","45:14–15","if this license fee is raising revenue,",159],
+      [2020.42,2022.8,"barrett","45:15–16","then it -- it actually functions as a tariff,",159],
+      [2022.8,2025.24,"barrett","45:16–18","but what is the significance of that? Because,",159],
+      [2025.24,2028.26,"barrett","45:18–19","in IEEPA, it also says -- it refers",159],
+      [2028.26,2031.58,"barrett","45:19–20","particularly to licenses and it says you can license.",159],
+      [2031.58,2036.3,"barrett","45:20–21","And license would be a way of giving permission.",159],
+      [2036.9,2039.58,"barrett","45:21–22","That's actually the -- the language also used",159],
+      [2040.18,2043.0,"barrett","45:22–23","in -- in the Civil War one and -- and what is it? Dillin?",159],
+      [2043.0,2043.6,"sauer","45:24–25","Hamilton against Dillin.",160],
+      [2043.6,2043.96,"barrett","46:1","Yeah.",161],
+      [2043.96,2044.78,"sauer","46:2–3","Exactly. Yes, it does.",162],
+      [2045.56,2048.62,"barrett","46:4–6","It was a license. It was a license fee. And that's a way to grant",163],
+      [2048.62,2051.36,"barrett","46:6–7","permission that you wouldn't otherwise have to --",163],
+      [2051.36,2054.06,"barrett","46:7–8","to trade and import and let it through. So tell me -- tell me what",163],
+      [2054.06,2056.78,"barrett","46:8–10","the distinction is between licenses and fees and if it matters.",163],
+      [2056.78,2059.98,"sauer","46:11–12","It's hard for me to see one because what President Lincoln said is,",164],
+      [2059.98,2062.88,"sauer","46:13–14","okay, we're going to allow imports from hostile foreign powers,",164],
+      [2062.88,2066.78,"sauer","46:14–16","basically, rebellious confederate states, of cotton subject to a license",164],
+      [2066.78,2068.62,"sauer","46:16–17","and -- but you've got to pay 4 cents a pound on cotton.",164],
+      [2068.62,2071.42,"sauer","46:17–18","When you do it, that's the condition. And -- and -- and that is --",164],
+      [2071.42,2073.86,"sauer","46:18–20","is -- is so nearly equivalent to a tariff that says you can bring",164],
+      [2073.86,2076.34,"sauer","46:20–21","these goods into our country, but you've got to pay a ad valorem --",164],
+      [2076.34,2080.08,"sauer","46:21–22","you know, ad valorem assessment on it.",164],
+      [2080.08,2082.46,"sauer","46:23","And so -- and -- and, of course,",164],
+      [2082.46,2085.04,"sauer","46:23–25","they have in their briefs conceded that quotas apply,",164],
+      [2085.04,2087.6,"sauer","46:25–47:1","that licensing may apply. There is the language",164],
+      [2087.6,2089.9,"sauer","47:1–2","in the beginning of 1701 that talks about instruments,",164],
+      [2090.42,2091.38,"sauer","47:2","you know, or other methods.",164],
+      [2091.38,2092.28,"sauer","47:3–4","Instruments, licenses, or other methods to do --",164],
+      [2092.28,2095.16,"barrett","47:5–7","But, if that were true, why couldn't you just call this a license?",165],
+      [2095.16,2097.92,"barrett","47:7–8","And it's -- it's also true that in the cotton example,",165],
+      [2097.92,2101.76,"barrett","47:8–10","the Court said \"the exaction itself was not properly a tax but a bonus",165],
+      [2101.76,2105.72,"barrett","47:10–11","required as a condition precedent for engaging in the trade.\"",165],
+      [2106.38,2109.98,"barrett","47:11–13","So it seems like it was a little squirrely about how it was proceeding.",165],
+      [2109.98,2112.22,"barrett","47:13–14","And if -- if -- if there really is no distinction,",165],
+      [2112.22,2114.1,"barrett","47:14–15","why couldn't you just call it a license here?",165],
+      [2114.1,2116.08,"sauer","47:16–17","Very briefly, the other two cases, you know,",166],
+      [2116.08,2119.18,"sauer","47:17–19","the Polk case and then the President McKinley case, talk about duties,",166],
+      [2119.18,2121.64,"sauer","47:19–20","so I -- I -- I see an equivalence there, Mr. Chief Justice.",166],
+      [2121.64,2125.78,"roberts","47:21–23","Thank you, counsel. Justice Thomas, anything further?",167],
+      [2125.78,2128.3,"thomas","47:24–25","The other side is going to argue,",168],
+      [2128.88,2131.38,"thomas","47:25–48:1","make an argue on delegation, I believe.",168],
+      [2131.38,2134.72,"thomas","48:1–2","Would you anticipate that and give us your understanding of --",168],
+      [2134.72,2136.54,"thomas","48:2–3","of the delegation argument?",168],
+      [2137.46,2138.5,"sauer","48:4","Yes, Justice Thomas.",169],
+      [2138.5,2140.94,"sauer","48:5–6","I'd say a couple things in response to that. First of all,",169],
+      [2142.12,2145.36,"sauer","48:6–7","this Court has stated that the nondelegation doctrine does",169],
+      [2145.36,2148.56,"sauer","48:7–8","not apply with anything like the same force in -- in --",169],
+      [2148.56,2151.32,"sauer","48:8–10","as it does in the domestic context in the foreign context.",169],
+      [2151.32,2153.62,"sauer","48:10–11","And that again, to cite Dames & Moore again,",169],
+      [2153.62,2155.46,"sauer","48:11","Dames & Moore cites Youngstown.",169],
+      [2155.46,2158.76,"sauer","48:11–13","In Youngstown in Footnote 2 of Chief -- Justice Jackson's opinion,",169],
+      [2158.76,2161.36,"sauer","48:13–14","he goes into detail about this. He addresses Curtiss-Wright.",169],
+      [2161.36,2163.66,"sauer","48:14–15","He says there's a lot of broad dicta in Curtiss-Wright.",169],
+      [2163.66,2166.46,"sauer","48:16–17","But the holding of Curtiss-Wright, the ratio decidendi,",169],
+      [2166.46,2168.82,"sauer","48:17–18","is that the non -- the domestic nondelegation doctrine does",169],
+      [2168.82,2171.5,"sauer","48:18–19","not apply with the same force in the -- in the foreign context.",169],
+      [2171.5,2173.3,"sauer","48:20–21","And then he -- and he used that phrase, \"does not apply.\"",169],
+      [2173.3,2175.76,"sauer","48:21–22","He says the strict limitations on delegation that apply,",169],
+      [2175.76,2177.38,"sauer","48:22–23","you know, in the internal context does --",169],
+      [2177.38,2180.0,"sauer","48:23–24","do not apply in the external context.",169],
+      [2180.0,2182.52,"sauer","48:25–49:1","And so we rely on that line of cases and for the reason",169],
+      [2182.52,2184.82,"sauer","49:1–2","I talked about earlier, where we talk about a situation where",169],
+      [2184.82,2187.34,"sauer","49:2–4","the President has his own inherent authority to address foreign-arising",169],
+      [2187.34,2190.44,"sauer","49:4–5","emergencies and Congress is conferring tools on him",169],
+      [2190.44,2193.2,"sauer","49:5–6","that expand his ability, his capacity to do so,",169],
+      [2193.2,2194.92,"sauer","49:6–7","we are in the area of Youngstown Zone",169],
+      [2196.18,2196.54,"sauer","49:7","1.",169],
+      [2196.54,2199.7,"thomas","49:8–9","A few times you have alluded to the history",170],
+      [2199.7,2203.4,"thomas","49:9–10","as being important in interpreting this statute",170],
+      [2204.1,2207.66,"thomas","49:10–11","and also that this language comes from",170],
+      [2208.32,2212.42,"thomas","49:11–12","the Trading With the Enemies Act and that has its own pedigree.",170],
+      [2213.42,2216.46,"thomas","49:13–14","Could you just sketch out this direct line that you",170],
+      [2216.46,2219.8,"thomas","49:14–15","were alluding to as a basis for interpreting",170],
+      [2220.62,2224.48,"thomas","49:15–16","the current emergency statute as you would like it interpreted?",170],
+      [2224.48,2226.3,"sauer","49:17–18","Yes, Justice Thomas. And turning back to the response",171],
+      [2226.3,2228.4,"sauer","49:18–19","I was giving to Justice Barrett earlier, there is --",171],
+      [2228.4,2231.52,"sauer","49:19–21","I think it's very well set out in Professor Bamzai's amicus brief.",171],
+      [2231.52,2234.3,"sauer","49:21–22","There is this history of presidents",171],
+      [2234.3,2236.66,"sauer","49:22–23","using a tariffing power or a tariff-equivalent power,",171],
+      [2236.66,2238.58,"sauer","49:23–24","very, very close to tariffing power,",171],
+      [2238.58,2241.94,"sauer","49:24–25","in wartime to tariff trading with enemies.",171],
+      [2241.94,2244.92,"sauer","49:25–50:1","And that -- when the Trading with the Enemy Act was enacted",171],
+      [2244.92,2247.56,"sauer","50:1–2","in 1917, it was deliberately evoking that,",171],
+      [2247.56,2250.3,"sauer","50:2–3","and when it brings in the power to regulate importation,",171],
+      [2250.3,2253.08,"sauer","50:3–4","it's essentially codifying for --",171],
+      [2253.08,2255.98,"sauer","50:4–5","an inherent power the President's already recognized to have.",171],
+      [2255.98,2259.16,"sauer","50:6–7","And then, in 1933, when that power is expanded to an area",171],
+      [2259.16,2262.0,"sauer","50:7–8","where he wouldn't inherently have it, the peacetime context,",171],
+      [2262.0,2264.16,"sauer","50:8–10","that codification, the meaning of that remains the same.",171],
+      [2264.16,2267.78,"sauer","50:10–11","The \"regulate importation\" language that's brought in from TWEA and then",171],
+      [2267.78,2272.24,"sauer","50:11–13","ultimately to IEEPA in 1977 is carrying with it that connotation.",171],
+      [2272.24,2274.86,"sauer","50:13–14","And that's reinforced by all the cases we've cited in our brief where",171],
+      [2274.86,2277.56,"sauer","50:14–16","there's been extremely broad delegations of the power to tariff",171],
+      [2277.56,2281.02,"sauer","50:16–17","specifically and the power to regulate foreign commerce more generally,",171],
+      [2281.02,2282.54,"sauer","50:17–18","going back to the time of the founding,",171],
+      [2282.54,2284.27,"sauer","50:18–19","which ties to your question about nondelegation.",171],
+      [2284.29,2285.04,"thomas","50:20","That's it, Chief.",172],
+      [2285.96,2287.17,"roberts","50:21","Justice Alito?",173],
+      [2290.58,2292.4,"alito","50:22–23","The Court of -- the -- the CCPA",174],
+      [2293.58,2297.64,"alito","50:23–24","said several -- said things in Yoshida that are helpful",174],
+      [2297.64,2301.56,"alito","50:24–25","to your position, but it also said some other things.",174],
+      [2302.24,2304.34,"alito","50:25","It said that future",174],
+      [2304.94,2308.16,"alito","51:1–2","surcharges \"must, of course, comply with Section 122",174],
+      [2308.86,2312.74,"alito","51:2","of the Trade Act of 1974.\" And it",174],
+      [2312.74,2316.58,"alito","51:3","said that the Trading With the Enemy Act",174],
+      [2316.58,2320.12,"alito","51:3–5","did not authorize the President to \"fix rates of duty",174],
+      [2320.12,2324.82,"alito","51:5–7","at will without regard to statutory rates prescribed by Congress.\" So",174],
+      [2326.3,2330.44,"alito","51:7–8","do you think that Congress -- to the extent Congress had",174],
+      [2330.44,2332.9,"alito","51:8–9","that decision in mind and relied on it,",174],
+      [2332.9,2335.68,"alito","51:9–10","do you think it also relied on those statements in",174],
+      [2336.68,2337.04,"alito","51:10","the opinion?",174],
+      [2337.04,2338.8,"sauer","51:11–12","Not in the same way because those statements are",175],
+      [2338.8,2340.9,"sauer","51:12–13","read into other provisions of TWEA that Congress did",175],
+      [2340.9,2343.08,"sauer","51:13–14","not enact in IEEPA that may still be there in TWEA,",175],
+      [2343.08,2345.76,"sauer","51:14–17","but those are limitations that it wouldn't make sense to do. And --",175],
+      [2345.76,2348.06,"sauer","51:17–18","and -- and I think the significance of Yoshida is at a higher level.",175],
+      [2348.06,2351.02,"sauer","51:19–20","Keep in mind that their principal position is no tariffs at all.",175],
+      [2351.02,2353.92,"sauer","51:20–21","\"Regulate importation\" just doesn't carry a connotation",175],
+      [2353.92,2356.16,"sauer","51:21–23","of the power to tariff. And we say we've got historical sources",175],
+      [2356.16,2358.86,"sauer","51:23–24","going back to Gibbons against Ogden that say the opposite.",175],
+      [2358.86,2361.3,"sauer","51:24–25","But, more fundamentally, everyone knew",175],
+      [2361.3,2363.76,"sauer","51:25–52:2","that at the time IEEPA was enacted that it regulated importation.",175],
+      [2363.76,2366.86,"sauer","52:2–3","It just very visibly and very prominently had been upheld",175],
+      [2366.86,2369.38,"sauer","52:3–4","to include a very -- a -- a -- a sweeping global",175],
+      [2371.96,2372.32,"sauer","52:4","tariff.",175],
+      [2372.32,2372.68,"alito","52:5","Thank you.",176],
+      [2372.68,2373.04,"roberts","52:6–7","Justice Sotomayor?",177],
+      [2373.04,2375.32,"sotomayor","52:8–9","I'd like to go back to Justice Barrett's question",178],
+      [2375.32,2378.02,"sotomayor","52:9–10","on the word \"license\" as used in IEEPA.",178],
+      [2378.02,2381.28,"sotomayor","52:10–11","It's not used as a verb. It's used as a noun.",178],
+      [2382.28,2387.68,"sotomayor","52:11–13","By -- \"The President may under such regulations as he may prescribe",178],
+      [2387.68,2391.34,"sotomayor","52:13–14","by means of instructions, licenses, or otherwise\"",178],
+      [2392.24,2394.72,"sotomayor","52:14–15","then do what the verbs permit him to do.",178],
+      [2394.72,2398.22,"sotomayor","52:15","By license, he can nullify, void,",178],
+      [2398.22,2401.12,"sotomayor","52:16–17","prevent, or prohibit any acquisition, et cetera.",178],
+      [2401.72,2404.24,"sotomayor","52:18–19","So \"license\" is not being used as a verb,",178],
+      [2404.24,2407.24,"sotomayor","52:19–20","that through licensing he can raise revenue.",178],
+      [2408.14,2411.84,"sotomayor","52:20–21","He can only use licenses to accomplish the verbs.",178],
+      [2413.68,2418.14,"sotomayor","52:21–22","So I don't understand how we can treat licensing as equivalent",178],
+      [2420.34,2421.62,"sotomayor","52:22–23","to revenue-raising",178],
+      [2422.86,2427.88,"sotomayor","52:23–24","as used in IEEPA. The license is only to accomplish what (b) permits.",178],
+      [2427.88,2429.96,"sauer","52:25–53:1","In Hamilton against Dillin, licenses --",179],
+      [2430.6,2432.24,"sauer","53:1–2","once you had the license, then you had to pay the fees, the --",179],
+      [2432.24,2432.6,"sotomayor","53:3","But that's --",180],
+      [2432.6,2433.06,"sauer","53:4–5","-- license fees to get it in,",181],
+      [2433.06,2434.0,"sauer","53:5–6","and those are economical government tariffs.",181],
+      [2434.0,2435.2,"sotomayor","53:7–8","-- but that's the point I'm making,",182],
+      [2435.2,2438.16,"sotomayor","53:8–9","which is that the only use of \"license\" here is a noun.",182],
+      [2438.16,2439.18,"sauer","53:10","But you --",183],
+      [2439.18,2443.94,"sotomayor","53:11–13","You can license to accomplish the powers that (b) gives the President.",184],
+      [2443.94,2446.62,"sauer","53:14–15","Let me be clear. We rely on the phrase \"regulate importation.\"",185],
+      [2446.62,2448.06,"sauer","53:16","We're not saying that the Executive Order --",185],
+      [2448.06,2450.88,"sotomayor","53:17–19","Exactly. You're not relying on \"licenses\" for that reason, correct?",186],
+      [2450.88,2452.96,"sauer","53:20–21","No. I only cite that language, that introductory language about,",187],
+      [2452.96,2454.66,"sauer","53:21–23","you know, instruments, licenses, and otherwise, as --",187],
+      [2454.66,2456.2,"sotomayor","53:24–25","That you -- you can't rely on it when you --",188],
+      [2456.2,2458.16,"sauer","54:1–2","-- another layer of breadth in this particular statute.",189],
+      [2458.16,2459.9,"sotomayor","54:3–4","Counsel, would you listen to my question?",190],
+      [2459.9,2463.58,"sotomayor","54:4–5","You're not relying on \"license\" for the reason I just said,",190],
+      [2463.58,2466.9,"sotomayor","54:5–6","because it is a noun, not the verb.",190],
+      [2466.9,2469.66,"sotomayor","54:6–7","You're relying on \"regulate,\" correct?",190],
+      [2469.66,2471.48,"sauer","54:8–9","Yes, we're relying on \"regulate importation\" --",191],
+      [2471.48,2475.04,"sotomayor","54:10–11","All right. And despite the fact that no other president",192],
+      [2475.8,2477.32,"sotomayor","54:11–12","in the history of IEEPA",192],
+      [2478.06,2480.7,"sotomayor","54:12–13","has ever used -- has ever imported --",192],
+      [2481.62,2484.64,"sotomayor","54:13–14","used tariffs as a power under IEEPA?",192],
+      [2484.64,2486.9,"sauer","54:15–16","Well, President Nixon did so under TWEA.",193],
+      [2486.9,2490.92,"sotomayor","54:17–19","Under a predecessor, and we have all the limitations of that. All",194],
+      [2491.74,2493.8,"sotomayor","54:19–20","right. Number two,",194],
+      [2493.8,2497.5,"sotomayor","54:20–21","whenever Congress intends to -- to permit taxing",194],
+      [2498.24,2502.14,"sotomayor","54:21–22","and regulate, it uses the word \"tax and regulate\"",194],
+      [2502.14,2503.84,"sotomayor","54:22–23","in every other statute, correct?",194],
+      [2504.8,2507.28,"sauer","54:24–25","I -- I don't concede that. I mean, two very visible examples,",195],
+      [2507.28,2509.68,"sauer","55:1–2","again, are TWEA and Section 122, as we talked about earlier.",195],
+      [2509.68,2511.28,"sotomayor","55:3–4","We're -- we're -- we're back to the --",196],
+      [2511.28,2513.52,"sotomayor","55:4–5","the question here. Okay. Thank you, counsel.",196],
+      [2514.06,2515.28,"roberts","55:6–7","Justice Sotomayor?",197],
+      [2515.72,2517.01,"kagan","55:8–9","No, she's on Justice Sotomayor.",198],
+      [2517.01,2517.46,"sotomayor","55:10","Yeah.",199],
+      [2517.46,2520.52,"room","55:11","(Laughter.)",null],
+      [2520.52,2521.52,"kagan","55:12","She just finished.",200],
+      [2521.52,2522.5,"room","55:13","(Laughter.)",null],
+      [2522.5,2523.38,"roberts","55:14","Justice Kagan?",201],
+      [2525.78,2526.49,"kagan","55:15","General Sauer --",202],
+      [2526.49,2527.7,"sotomayor","55:16–17","And they're friends?",203],
+      [2529.86,2532.3,"kagan","55:18–19","-- I want to take you back to Justice Thomas's question about",204],
+      [2532.3,2535.1,"kagan","55:20–21","nondelegation, and if I understood your answer correctly,",204],
+      [2535.1,2538.56,"kagan","55:21–22","it was really similar to the answer that you started off with when",204],
+      [2538.56,2541.78,"kagan","55:22–24","you talked with Justice Thomas about the major questions doctrine,",204],
+      [2541.78,2545.6,"kagan","55:24–25","which is sort of everything's different because the President has",204],
+      [2545.6,2550.06,"kagan","55:25–56:2","independent constitutional powers in this area. And so that -- if --",204],
+      [2550.06,2553.82,"kagan","56:2–3","if -- if one does not think that with respect to tariffs,",204],
+      [2553.82,2557.14,"kagan","56:3–4","if one thinks that a tariff is a -- is a taxing power,",204],
+      [2557.14,2561.4,"kagan","56:5–6","is a regulation of foreign commerce that is really",204],
+      [2561.4,2564.16,"kagan","56:6–7","delegated by the Constitution to Congress,",204],
+      [2564.7,2568.78,"kagan","56:7–8","that argument does not -- does not sound so well.",204],
+      [2568.78,2571.34,"kagan","56:9–10","And, in fact, when you look at J.W. Hampton,",204],
+      [2571.34,2576.34,"kagan","56:10–11","which gives rise to the nondelegation test that we usually use,",204],
+      [2576.34,2579.2,"kagan","56:11–12","J.W. Hampton is a tariffs case,",204],
+      [2579.2,2583.28,"kagan","56:12–13","and the Court did not say, oh, we need some special new principle here,",204],
+      [2583.28,2587.48,"kagan","56:13–15","some stricter rule, because we're dealing with tariffs in which",204],
+      [2587.48,2591.68,"kagan","56:15–16","presidents are directly concerned as a matter of foreign relations.",204],
+      [2591.68,2595.78,"kagan","56:16–18","It enunciated the test we use for all nondelegations.",204],
+      [2595.78,2598.22,"kagan","56:18–19","So how does that fit with your theory?",204],
+      [2598.22,2600.12,"sauer","56:20–21","Eight years later in Curtiss-Wright,",205],
+      [2600.12,2603.12,"sauer","56:21–22","the Court held the nondelegation doctrine for domestic affairs",205],
+      [2603.12,2605.46,"sauer","56:23–24","does not apply with the same force as it does in foreign affairs.",205],
+      [2605.46,2607.14,"kagan","56:25–57:1","But not with respect to tariffs.",206],
+      [2607.14,2610.12,"kagan","57:1–2","Not with respect to quintessential taxing powers,",206],
+      [2610.12,2613.0,"kagan","57:2–3","which are given by the Constitution to Congress.",206],
+      [2613.0,2615.78,"sauer","57:4–5","I think Justices of this Court have recognized in their opinions",207],
+      [2615.78,2619.84,"sauer","57:6–7","that one of the reasons that the nondelegation doctrine -- you know,",207],
+      [2619.84,2622.5,"sauer","57:7–8","that intelligible principle test hasn't packed as much punch",207],
+      [2622.5,2624.7,"sauer","57:8–10","as Justice Kavanaugh said in one of his opinions as it might otherwise",207],
+      [2624.7,2627.66,"sauer","57:10–11","have done is it did arise in the foreign affairs context",207],
+      [2627.66,2629.66,"sauer","57:11–12","because there, the Court has historically been very,",207],
+      [2629.66,2631.64,"sauer","57:12–13","very comfortable with very broad delegations.",207],
+      [2631.64,2633.94,"sauer","57:14–15","Chicago and Southern Air Lines and other cases of the 1930s.",207],
+      [2633.94,2637.12,"sauer","57:15–16","Shortly after, J.W. Hampton talked about the very large",207],
+      [2637.12,2640.04,"sauer","57:16–17","delegations of the foreign commerce power being very effective.",207],
+      [2640.04,2642.38,"sauer","57:18–19","And, of course, this goes back to the very dawn of the Republic.",207],
+      [2642.38,2645.28,"sauer","57:19–20","In 1790, for example, Congress conferred on President",207],
+      [2645.28,2648.12,"sauer","57:21–22","Washington basically the entire Indian commerce power.",207],
+      [2648.12,2650.66,"sauer","57:22–23","He said go, you know, get licenses, right,",207],
+      [2650.66,2652.5,"sauer","57:23–24","to do commerce with the Indians, and they'll be subject",207],
+      [2652.5,2655.32,"sauer","57:24–25","to whatever rules and regulations President Washington can make.",207],
+      [2655.32,2659.34,"sauer","58:1–2","So I do think there is a -- a -- a profound consistency between",207],
+      [2660.14,2662.14,"sauer","58:2–3","the announcement of the intelligible principle test in J.W.",207],
+      [2662.14,2665.44,"sauer","58:4–5","Hampton and then the subsequent recognition by this Court",207],
+      [2665.44,2668.42,"sauer","58:5–6","in Curtiss-Wright that the nondelegation doctrine doesn't apply --",207],
+      [2668.42,2668.78,"kagan","58:7","In --",208],
+      [2668.78,2669.78,"sauer","58:8–9","-- with the same force in this context.",209],
+      [2669.78,2674.3,"kagan","58:10–11","In Consumers' Research just last year, we had a tax before us,",210],
+      [2674.3,2677.02,"kagan","58:11–12","and the question was, was this a delegation issue?",210],
+      [2677.02,2679.46,"kagan","58:12–13","It was, of course, a much smaller tax",210],
+      [2680.9,2681.72,"kagan","58:13","which",210],
+      [2683.22,2685.56,"kagan","58:13–14","dealt with many fewer taxpayers.",210],
+      [2686.2,2690.38,"kagan","58:14–16","Notwithstanding that, we said, if there's no ceiling on this tax,",210],
+      [2690.38,2693.88,"kagan","58:16–17","we sort of assumed that if there were no ceiling on this tax,",210],
+      [2693.88,2697.48,"kagan","58:17–18","it would raise a delegation problem. And the --",210],
+      [2697.48,2700.3,"kagan","58:18–19","most of the opinion was given over to showing",210],
+      [2700.3,2702.74,"kagan","58:19–20","that there, in fact, was a ceiling on the tax,",210],
+      [2702.74,2705.64,"kagan","58:20–21","not a quantitative one but a qualitative one.",210],
+      [2706.74,2709.64,"kagan","58:22–23","But how does your argument fit with the idea",210],
+      [2709.64,2714.08,"kagan","58:23–24","that a tax with no ceiling, a tax that can be anything,",210],
+      [2714.08,2717.36,"kagan","58:24–25","that here the President wants, there an agency wants,",210],
+      [2717.36,2719.24,"kagan","58:25–59:1","would raise a pretty deep",210],
+      [2720.06,2721.58,"kagan","59:1","delegation problem?",210],
+      [2721.58,2723.04,"sauer","59:2–3","First of all, I can't say enough,",211],
+      [2723.04,2725.76,"sauer","59:3–4","it is a regulate -- regulatory tariff, not a tax,",211],
+      [2725.76,2728.18,"sauer","59:4–5","and that, I think, ties to my response to that,",211],
+      [2728.18,2730.58,"sauer","59:5–6","which is that this is a totally different context.",211],
+      [2730.58,2733.32,"sauer","59:6–7","This is IEEPA, a statute that Congress carefully",211],
+      [2733.32,2735.98,"sauer","59:7–8","crafted to grant the President admittedly broad",211],
+      [2735.98,2738.72,"sauer","59:8–9","powers to address foreign-arising emergencies.",211],
+      [2738.72,2740.92,"sauer","59:9–10","It's outward-facing to foreign affairs,",211],
+      [2740.92,2743.46,"sauer","59:10–12","where there's the broadest level of deference to the political",211],
+      [2743.46,2745.82,"sauer","59:12–13","branches that this Court has recognized in many cases.",211],
+      [2745.82,2748.26,"sauer","59:14–15","And it imposed not a floor or a limit on the amount",211],
+      [2748.26,2750.74,"sauer","59:15–16","of the tariffs that could be imposed, very naturally because,",211],
+      [2750.74,2752.8,"sauer","59:16–17","for example, as this Court said in Loving, quoting,",211],
+      [2752.8,2755.5,"sauer","59:17–19","you know, Alexander Hamilton and Federalist Number 23,",211],
+      [2755.5,2759.72,"sauer","59:19–20","it's impossible to foresee either what exigencies may arise",211],
+      [2759.72,2761.64,"sauer","59:20–21","or what tools may be needed to address those exigencies,",211],
+      [2761.64,2764.06,"sauer","59:21–23","the means that may be required to address those exigencies.",211],
+      [2764.06,2766.38,"sauer","59:23–24","Instead, Congress granted very broad powers,",211],
+      [2766.38,2768.84,"sauer","59:24–25","but they're confined to a particular domain.",211],
+      [2768.84,2772.9,"sauer","59:25–60:1","This domain is any property in which any foreign government or any",211],
+      [2772.9,2774.74,"sauer","60:1–2","national thereof has any interest.",211],
+      [2774.74,2777.4,"sauer","60:3–4","So the -- the -- the sort of discipline if one were to apply --",211],
+      [2777.4,2779.38,"sauer","60:4–6","we -- we say you shouldn't -- but, if you were to apply the --",211],
+      [2780.02,2781.78,"sauer","60:6","the -- the nondelegation doctrine,",211],
+      [2781.78,2784.56,"sauer","60:6–8","the domestic-facing nondelegation doctrine in this context,",211],
+      [2784.56,2786.86,"sauer","60:8–9","there is a significant limitation there --",211],
+      [2786.86,2787.22,"kagan","60:10","Yeah. So the last --",212],
+      [2787.22,2788.12,"sauer","60:11–12","-- where you have a lot of powers that some --",213],
+      [2788.12,2791.56,"kagan","60:13–15","-- my last question really does have to do with that point, which is",214],
+      [2791.56,2795.86,"kagan","60:15–16","how or whether this is confined because, if you look at Title 19,",214],
+      [2795.86,2799.5,"kagan","60:16–17","which is loaded with tariffs and duties of various kinds,",214],
+      [2800.68,2803.12,"kagan","60:17–18","all of them have real constraints on them.",214],
+      [2803.12,2806.84,"kagan","60:18–19","They are, you know, you can't go over X percent",214],
+      [2806.84,2810.56,"kagan","60:19–21","or it can't last more than one year. And, of course,",214],
+      [2811.28,2815.16,"kagan","60:21–22","the way you interpret this statute, it has none of those constraints.",214],
+      [2815.16,2818.26,"kagan","60:23","And the question arises why it is that any",214],
+      [2819.12,2823.16,"kagan","60:24–25","president ever would look to the tariffs in Title 19",214],
+      [2823.16,2826.2,"kagan","60:25","if sub silentio, if you will,",214],
+      [2826.2,2828.28,"kagan","60:25–61:1","this statute gives the President",214],
+      [2828.28,2831.42,"kagan","61:1–2","the opportunity to blow past those limits.",214],
+      [2832.54,2834.42,"sauer","61:3–4","This statute has its own constraints.",215],
+      [2834.42,2836.56,"sauer","61:4–5","They are constraints that are appropriate for the context,",215],
+      [2836.56,2838.62,"sauer","61:5–6","which is internationally arising emergencies.",215],
+      [2838.62,2841.56,"sauer","61:6–7","They are carefully crafted by Congress to address that.",215],
+      [2841.56,2844.42,"sauer","61:8–9","And they are, admittedly, different. They're in Section 1701.",215],
+      [2844.42,2846.92,"sauer","61:10–11","The President has to make a formal declaration of a national emergency,",215],
+      [2846.92,2849.24,"sauer","61:11–12","which subjects him to particularly",215],
+      [2849.84,2852.32,"sauer","61:12–13","intensive oversight by Congress, repeat -- you know,",215],
+      [2852.32,2855.3,"sauer","61:14","natural lapsing, repeated review, reports,",215],
+      [2855.3,2857.48,"sauer","61:14–16","and so forth. It says you have to consult with Congress to the --",215],
+      [2857.48,2858.2,"sauer","61:16","the maximum extent possible.",215],
+      [2858.2,2861.22,"kagan","61:17–18","I mean, you yourself think that the declaration of emergency",216],
+      [2861.22,2864.36,"kagan","61:18–20","is unreviewable. And even if it's not unreviewable,",216],
+      [2864.36,2867.36,"kagan","61:20–21","it's, of course, the kind of determination that this Court",216],
+      [2867.36,2870.86,"kagan","61:21–23","would grant considerable deference to the -- to the President on.",216],
+      [2870.86,2872.96,"kagan","61:23–24","So that doesn't seem like much of a constraint.",216],
+      [2872.96,2873.62,"sauer","61:25","But it is a --",217],
+      [2873.62,2876.28,"kagan","62:1–2","And, in fact, you know, we've had cases recently",218],
+      [2876.28,2878.38,"kagan","62:2–3","which deals with the President's emergency powers,",218],
+      [2878.38,2880.44,"kagan","62:3–4","and it turns out we're in emergencies, everything,",218],
+      [2880.44,2883.3,"kagan","62:4–5","all the time about, like, half the world.",218],
+      [2883.3,2885.7,"sauer","62:6–7","Well, this particular emergency is particularly existential,",219],
+      [2885.7,2888.22,"sauer","62:7–8","as Executive Order 14257 says, and, of course,",219],
+      [2888.22,2891.74,"sauer","62:8–10","no one disputes the existential nature of the fentanyl crisis, which,",219],
+      [2891.74,2894.98,"sauer","62:10–11","you know, we had a -- a agreement last week to create progress on,",219],
+      [2894.98,2897.4,"sauer","62:12–13","which illustrates the effectiveness of the tariffs tool here.",219],
+      [2897.4,2899.88,"sauer","62:14–15","But the point I would make in response to that is those are --",219],
+      [2899.88,2902.36,"sauer","62:15–16","even if there's limited judicial review, which is very",219],
+      [2902.36,2904.8,"sauer","62:16–18","natural in the foreign affairs context, this Court has always --",219],
+      [2905.46,2907.56,"sauer","62:18–19","always granted the -- the President the --",219],
+      [2907.56,2910.3,"sauer","62:19–20","the presumption that he's acting in good faith. There are real hurdles.",219],
+      [2910.3,2911.96,"sauer","62:20–21","They are very significant. It's got to be an unusual,",219],
+      [2911.96,2914.68,"sauer","62:22–23","extraordinary threat that arises in whole or substantial part",219],
+      [2914.68,2917.78,"sauer","62:23–24","outside the United States, so it's entirely foreign-facing,",219],
+      [2917.78,2920.62,"sauer","62:24–25","to the national security, economy, or, you",219],
+      [2920.62,2922.36,"sauer","62:25–63:1","know, foreign policy of the United States.",219],
+      [2922.36,2925.28,"sauer","63:1–3","So there -- there are those. Then there's, you know, 1701(b),",219],
+      [2926.06,2927.7,"sauer","63:3–4","which talks about how it can be used for this and --",219],
+      [2927.7,2929.18,"sauer","63:5","and for no other purpose.",219],
+      [2929.18,2932.08,"sauer","63:5–6","Then there are limitations in Section 1702(b).",219],
+      [2932.08,2934.68,"sauer","63:6–8","Then there is the limitations I referred to earlier about what he can",219],
+      [2934.68,2937.48,"sauer","63:8–9","actually do. He can do a heck of a lot but only when he's dealing",219],
+      [2937.48,2940.52,"sauer","63:9–11","with property in which foreigners have an interest, and that's a pretty",219],
+      [2940.52,2943.44,"sauer","63:11–12","narrow domain. That's -- that's quite a silo, so to speak.",219],
+      [2943.44,2945.04,"sauer","63:13–14","And, then, of course, overarching it all,",219],
+      [2945.04,2947.12,"sauer","63:14–15","there is congressional oversight. And you may say congressional",219],
+      [2947.12,2950.16,"sauer","63:15–16","oversight may not have much bite, but Congress didn't think so.",219],
+      [2950.16,2954.0,"sauer","63:17–18","Congress crafted this compromise. It balanced the never-ending tension.",219],
+      [2954.0,2956.7,"sauer","63:19–20","When it -- when it drafted IEEPA, it had its eyes open,",219],
+      [2956.7,2958.22,"sauer","63:20–21","as -- as the -- the dissent below says,",219],
+      [2958.22,2962.44,"sauer","63:21–22","its eyes open looking at the problem of sweeping emergency powers",219],
+      [2962.44,2965.46,"sauer","63:22–24","for an executive who may use them in a way that's excessive",219],
+      [2965.46,2967.28,"sauer","63:24–25","versus the need to address unforeseeable emergencies.",219],
+      [2967.28,2968.14,"kagan","64:1","Thank you, General.",220],
+      [2968.68,2969.66,"roberts","64:2–3","Justice Gorsuch?",221],
+      [2970.72,2972.44,"gorsuch","64:4–5","General, just a few questions following up",222],
+      [2972.44,2974.74,"gorsuch","64:5–6","on the major questions discussions you've had.",222],
+      [2976.2,2979.68,"gorsuch","64:7–8","You say that we shouldn't be so concerned in the area",222],
+      [2979.68,2983.72,"gorsuch","64:8–9","of foreign affairs because of the President's inherent powers.",222],
+      [2983.72,2985.88,"gorsuch","64:10","That's the gist of it, I -- as I understand it,",222],
+      [2985.88,2989.34,"gorsuch","64:11–13","why we should disregard both major questions and nondelegation. So",222],
+      [2990.48,2994.2,"gorsuch","64:13–14","could Congress delegate to the President the power to",222],
+      [2994.2,2998.18,"gorsuch","64:14–15","regulate commerce with foreign nations as he sees fit --",222],
+      [2998.18,2998.54,"sauer","64:16","We don't --",223],
+      [2998.54,3001.58,"gorsuch","64:17–18","-- to lay and collect duties as he sees fit?",224],
+      [3001.58,3003.66,"sauer","64:19–20","We -- we don't -- we don't assert that here.",225],
+      [3003.66,3005.92,"sauer","64:20–21","That would be a much harder case. Now, in 1790 --",225],
+      [3005.92,3008.3,"gorsuch","64:22–23","Isn't that the logic of your -- of your view, though?",226],
+      [3008.3,3010.22,"sauer","64:24–25","I don't think so, because we're dealing with a statute",227],
+      [3010.22,3011.98,"sauer","64:25–65:1","that was a carefully crafted compromise.",227],
+      [3011.98,3014.42,"sauer","65:1–2","It does have all the limitations that I just talked about.",227],
+      [3014.42,3015.64,"gorsuch","65:3–4","But you're saying we shouldn't look --",228],
+      [3015.64,3016.72,"sauer","65:5–6","He has broad powers in this very narrow silo.",229],
+      [3016.72,3017.64,"gorsuch","65:7–8","-- we shouldn't be concerned with -- yeah --",230],
+      [3017.64,3020.32,"gorsuch","65:8–9","I want you to explain to me how you draw the line,",230],
+      [3020.32,3022.3,"gorsuch","65:9–10","because you say we shouldn't be concerned because this is",230],
+      [3022.3,3025.58,"gorsuch","65:10–12","foreign affairs and the President has inherent authority and so",230],
+      [3026.38,3029.9,"gorsuch","65:12–13","delegation off the books more or less.",230],
+      [3029.9,3030.54,"sauer","65:14–15","Or at least -- much less --",231],
+      [3030.54,3033.6,"gorsuch","65:16–18","And if that's true, what would -- what would prohibit Congress from just",232],
+      [3033.6,3036.76,"gorsuch","65:18–19","abdicating all responsibility to regulate foreign commerce,",232],
+      [3036.76,3040.22,"gorsuch","65:19–20","for that matter, declare war, to the President?",232],
+      [3040.98,3043.04,"sauer","65:21–22","We don't contend that he could do that. If it did --",233],
+      [3043.04,3043.66,"gorsuch","65:23","Why not?",234],
+      [3043.66,3045.12,"sauer","65:24–25","Well, because we're dealing with a statute,",235],
+      [3045.12,3046.54,"sauer","65:25–66:1","again, that has a whole list of limitations.",235],
+      [3046.54,3047.92,"gorsuch","66:2–3","I'm not asking about the statute. General,",236],
+      [3047.92,3050.6,"gorsuch","66:3–4","I'm not asking about the statute. I'm asking for your theory",236],
+      [3051.14,3055.42,"gorsuch","66:4–6","of the Constitution and why the major questions and nondelegation,",236],
+      [3055.42,3056.9,"gorsuch","66:6–7","what bite it would have in that case.",236],
+      [3056.9,3059.76,"sauer","66:8–10","Yes. I would say, by then, you would move from the area where there's",237],
+      [3059.76,3062.1,"sauer","66:10–11","enormous deference to the President in actually both the political",237],
+      [3062.1,3064.58,"sauer","66:11–12","branches, where, here, there's inherent authority, and to pile",237],
+      [3064.58,3066.26,"sauer","66:13–14","it on top of that there's a broad delegation of the duty and --",237],
+      [3066.26,3068.5,"gorsuch","66:15–16","You're saying there's inherent authority in foreign affairs,",238],
+      [3068.5,3071.24,"gorsuch","66:17–18","all foreign affairs, so regulate commerce, duties and --",238],
+      [3072.06,3074.1,"gorsuch","66:18–19","and -- and -- and tariffs and war.",238],
+      [3074.8,3077.28,"gorsuch","66:19–20","It's inherent authority all the way down, you say.",238],
+      [3077.28,3080.08,"gorsuch","66:20–21","Fine. Congress decides tomorrow,",238],
+      [3080.08,3081.96,"gorsuch","66:21–22","well, we're tired of this legislating business.",238],
+      [3081.96,3084.34,"gorsuch","66:22–23","We're just going to hand it all off to the President.",238],
+      [3084.94,3087.34,"gorsuch","66:24–25","What would stop Congress from doing that?",238],
+      [3087.34,3090.52,"sauer","67:1–3","That would be different than a situation where there are metes",239],
+      [3090.52,3093.18,"sauer","67:3–4","and bounds, so to speak. It would be a wholesale abdication.",239],
+      [3093.18,3096.1,"gorsuch","67:5–6","You say we -- we -- we are not here to judge metes and bounds",240],
+      [3096.1,3098.3,"gorsuch","67:6–8","when the foreign affairs. That's what I'm struggling with.",240],
+      [3098.3,3100.32,"gorsuch","67:8–9","You -- you'd have to have some test.",240],
+      [3100.32,3103.0,"gorsuch","67:9–10","And if it isn't the intelligible principle test",240],
+      [3103.0,3105.6,"gorsuch","67:10–11","or something more -- with more bite than that,",240],
+      [3105.6,3108.18,"gorsuch","67:11–12","you're saying it's something less. Well, what is that less?",240],
+      [3108.18,3111.26,"sauer","67:13–15","I think what the Court has said in its opinions is just that it applies",241],
+      [3111.26,3115.2,"sauer","67:15–16","with much less force, more limited application in this context.",241],
+      [3115.2,3117.68,"sauer","67:17–18","So perhaps the right to approach it is a very, very deferential",241],
+      [3117.68,3120.24,"sauer","67:18–19","application of the intelligible -- intelligible principle test,",241],
+      [3120.24,3122.18,"sauer","67:20–21","that -- that sort of wholesale abdication of -- don't like to --",241],
+      [3122.18,3123.94,"gorsuch","67:22–23","All right. So now you're admitting that there is",242],
+      [3123.94,3126.64,"gorsuch","67:23–24","some nondelegation principle at play here and,",242],
+      [3126.64,3128.5,"gorsuch","67:25–68:1","therefore, major questions as well, is that right?",242],
+      [3128.5,3130.92,"sauer","68:2–3","If so, very limited, you know, very, very deferential --",243],
+      [3130.92,3131.28,"gorsuch","68:4","Okay.",244],
+      [3131.28,3133.26,"sauer","68:5–6","-- and limited is what -- and, again, the phrase",245],
+      [3133.26,3135.6,"sauer","68:6–8","that Justice Jackson used is it just does not apply, at least --",245],
+      [3135.6,3137.18,"gorsuch","68:9–10","I know, but that's where you started off,",246],
+      [3137.18,3140.04,"gorsuch","68:10–11","and now you've retreated from that as I understand it.",246],
+      [3140.04,3142.42,"sauer","68:12–13","Well, I think we would as our frontline position assert",247],
+      [3142.42,3144.18,"sauer","68:13–14","a stronger position, but if the Court doesn't accept it,",247],
+      [3144.18,3146.12,"sauer","68:15–16","then, if there is a highly deferential version --",247],
+      [3146.12,3147.98,"gorsuch","68:17–18","Can you give me a reason to accept it, though?",248],
+      [3147.98,3149.92,"gorsuch","68:18–19","That's what I'm struggling and waiting for.",248],
+      [3149.92,3152.12,"gorsuch","68:19–20","What's the reason to accept the notion that Congress",248],
+      [3152.12,3154.36,"gorsuch","68:20–21","can hand off the power to declare war to the President?",248],
+      [3155.54,3157.16,"sauer","68:22–23","Well, we don't contend that. Again, that would be --",249],
+      [3157.16,3159.14,"gorsuch","68:24–25","Well, you -- you do. You say it's unreviewable,",250],
+      [3159.14,3161.5,"gorsuch","68:25–69:1","that there's no manageable standard, nothing to be done.",250],
+      [3161.5,3163.4,"gorsuch","69:1–2","And now you're -- I -- I -- I think you --",250],
+      [3163.4,3165.82,"gorsuch","69:2–3","I -- tell me if I'm wrong. You've backed off that",250],
+      [3166.84,3167.92,"gorsuch","69:4","position.",250],
+      [3167.92,3168.72,"sauer","69:5–6","Maybe that's fair to say.",251],
+      [3168.72,3169.17,"gorsuch","69:7–8","Okay. All right. Thank you.",252],
+      [3169.17,3169.53,"room","69:9","(Laughter.)",null],
+      [3169.53,3170.9,"sauer","69:10–11","Because that would be, I think, an abdication.",253],
+      [3170.9,3173.3,"sauer","69:11–12","That would really be an abdication, not a delegation.",253],
+      [3173.3,3175.94,"gorsuch","69:13–14","I'm delighted to hear that, you know. Okay.",254],
+      [3177.0,3180.9,"gorsuch","69:14–16","All right. And then I wanted to return to something Justice Sotomayor",254],
+      [3180.9,3183.74,"gorsuch","69:16–17","asked under this statute, okay, so now we're in this statute.",254],
+      [3183.74,3185.9,"gorsuch","69:18","It's a major questions question,",254],
+      [3185.9,3188.76,"gorsuch","69:18–20","though. Could the President impose a 50 percent tariff on",254],
+      [3189.62,3193.8,"gorsuch","69:20–21","gas-powered cars and auto parts to deal with the unusual",254],
+      [3193.8,3197.62,"gorsuch","69:21–23","and extraordinary threat from abroad of climate change?",254],
+      [3197.62,3200.5,"sauer","69:24–25","It's very likely that that could be done. That would be very likely.",255],
+      [3200.5,3202.92,"gorsuch","70:1–2","I -- I think that has to be the logic of your view.",256],
+      [3202.92,3203.98,"sauer","70:3–4","I think -- yeah. In other words, I mean, obviously,",257],
+      [3203.98,3205.46,"sauer","70:4–5","this Administration would say that's a hoax,",257],
+      [3205.46,3207.56,"sauer","70:5–6","it's not a real crisis, but -- but, obviously --",257],
+      [3207.56,3208.66,"gorsuch","70:7","I'm sure you would.",258],
+      [3208.66,3210.26,"sauer","70:8–9","Yes, but that would be a question for Congress",259],
+      [3210.26,3211.8,"sauer","70:9–10","under our interpretation, not for the courts.",259],
+      [3211.8,3213.38,"gorsuch","70:11–12","All right. And then,",260],
+      [3214.96,3216.82,"gorsuch","70:12","on -- on this inherent authority idea,",260],
+      [3217.92,3220.82,"gorsuch","70:13–14","does -- I -- I take -- I understand the President's inherent",260],
+      [3220.82,3224.16,"gorsuch","70:14–15","authority in wartime and a lot of your examples of regulating",260],
+      [3224.16,3227.2,"gorsuch","70:15–17","commerce and maybe your best one, Hamilton during the Civil War,",260],
+      [3227.9,3229.42,"gorsuch","70:17","they -- they occurred during wartime,",260],
+      [3229.42,3231.24,"gorsuch","70:17–18","when the President's commander-in-chief power",260],
+      [3232.04,3233.5,"gorsuch","70:18–19","is clearly in play.",260],
+      [3234.34,3238.8,"gorsuch","70:20–21","Does the President have inherent authority over tariffs in peacetime?",260],
+      [3239.58,3241.24,"sauer","70:22–23","No, we do not contend that.",261],
+      [3241.24,3241.6,"gorsuch","70:24","Okay.",262],
+      [3241.6,3243.8,"sauer","70:25–71:1","And, in fact, and I -- I -- I'd cite, if I may,",263],
+      [3243.8,3245.94,"sauer","71:1–2","I'd point the Court to two cases. They're Loving against",263],
+      [3245.94,3248.84,"sauer","71:2–3","United States and then Mazurie that's cited in Loving.",263],
+      [3248.84,3251.66,"sauer","71:4–5","Those are situations -- for example, Loving against United States,",263],
+      [3251.66,3254.04,"sauer","71:5–6","the President had broad Article II inherent authority.",263],
+      [3254.04,3255.98,"sauer","71:6–7","There was the commander-in-chief power.",263],
+      [3255.98,3258.88,"sauer","71:7–8","But this Court held he does not have inherent authority to do",263],
+      [3258.88,3261.72,"sauer","71:9–10","the power that was delegated to him, right, which was the power to,",263],
+      [3261.72,3263.58,"sauer","71:10–11","you know, identify aggravators that make you",263],
+      [3263.58,3265.5,"sauer","71:11–12","eligible for the death penalty in -- in court-martial",263],
+      [3266.1,3267.34,"sauer","71:12–13","trials. And -- and yet this Court said, well,",263],
+      [3267.34,3269.52,"sauer","71:14–15","we're not going to see a delegation problem here,",263],
+      [3269.52,3272.3,"sauer","71:15–16","even though it's really a wholesale delegation, which would otherwise be",263],
+      [3272.3,3274.48,"sauer","71:17–18","legislative authority. It would be kind of like a --",263],
+      [3274.48,3277.06,"sauer","71:18–19","a small version of what your hypothetical would be, an abdication.",263],
+      [3277.06,3278.9,"sauer","71:20–21","But, because you're in a foreign affairs context",263],
+      [3278.9,3280.96,"sauer","71:21–22","or there commander-in-chief, a military context,",263],
+      [3280.96,3283.24,"sauer","71:22–23","where the President has his own delegation of authority,",263],
+      [3283.24,3285.04,"sauer","71:23–24","he doesn't have the power to do this,",263],
+      [3285.04,3287.0,"sauer","71:24–25","but, because of his background inherent authority,",263],
+      [3287.0,3289.48,"sauer","71:25–72:1","the Court said this is a situation where we're not going",263],
+      [3289.48,3291.54,"sauer","72:1–3","to see a delegation problem when there clearly would",263],
+      [3291.54,3293.82,"sauer","72:3–4","have been a delegation problem in the domestic context.",263],
+      [3293.82,3295.52,"sauer","72:4–5","And those cases, I think, are powerful here.",263],
+      [3295.52,3297.54,"gorsuch","72:6–7","General, if I can cut through those words,",264],
+      [3298.24,3300.76,"gorsuch","72:7–8","I think you're saying that, no, the President doesn't",264],
+      [3300.76,3303.82,"gorsuch","72:8–9","have inherent authority over tariffs in peacetime.",264],
+      [3303.82,3304.54,"sauer","72:10–11","Absolutely. That is --",265],
+      [3304.54,3304.9,"gorsuch","72:12","Okay.",266],
+      [3304.9,3305.58,"sauer","72:13–14","We -- we do not assert that.",267],
+      [3305.58,3307.94,"sauer","72:14–15","We say that Congress can delegate that to him.",267],
+      [3307.94,3311.02,"sauer","72:15–16","And when Congress does so, as it does when it uses the frayed --",267],
+      [3311.02,3312.3,"sauer","72:16–17","phrase \"regulate importation\" --",267],
+      [3312.3,3315.08,"gorsuch","72:18–19","No, I -- I -- I -- I -- I -- I follow all -- all -- all of that.",268],
+      [3315.08,3316.7,"sauer","72:20–21","Yes. I agree with that. I agree.",269],
+      [3316.7,3320.54,"gorsuch","72:22–23","Okay. You emphasize that Congress can always take back its powers.",270],
+      [3320.54,3322.6,"gorsuch","72:24","That -- you mentioned that a couple of times.",270],
+      [3323.38,3327.1,"gorsuch","72:25–73:1","But don't we have a serious retrieval problem here because,",270],
+      [3327.1,3329.16,"gorsuch","73:1","once Congress delegates",270],
+      [3329.16,3331.8,"gorsuch","73:2–3","by a bare majority and the President signs it -- and, of course,",270],
+      [3331.8,3334.44,"gorsuch","73:3–4","every president will sign a law that gives him more authority --",270],
+      [3336.04,3339.66,"gorsuch","73:4–5","Congress can't take that back without a super majority.",270],
+      [3339.66,3343.04,"gorsuch","73:6–7","And even -- you know, even then, it's going to be veto-proof.",270],
+      [3343.04,3345.32,"gorsuch","73:7–8","What president's ever going to give that power back?",270],
+      [3345.32,3347.46,"gorsuch","73:8","A pretty rare president.",270],
+      [3348.34,3350.88,"gorsuch","73:9–10","So what -- what -- how -- how should that inform",270],
+      [3350.88,3352.74,"gorsuch","73:10–11","our view of delegations and major questions?",270],
+      [3352.74,3353.56,"sauer","73:12","I",271],
+      [3353.94,3355.8,"sauer","73:12–13","would look at the balance that Congress struck because",271],
+      [3355.8,3357.8,"sauer","73:13–15","what Congress did, initially, it had a two-House legislative",271],
+      [3357.8,3359.58,"sauer","73:15–16","veto that was held unconstitutional in Chadha --",271],
+      [3359.58,3360.7,"gorsuch","73:17–18","And we struck that down, yeah.",272],
+      [3360.7,3362.84,"sauer","73:19–20","-- and then Congress went back to the statute and amended it.",273],
+      [3362.84,3363.2,"gorsuch","73:21","Yeah.",274],
+      [3363.2,3365.6,"sauer","73:22–23","It took out the legislative veto and left in the joint",275],
+      [3365.6,3368.1,"sauer","73:24–25","resolution but still left the President with all those powers.",275],
+      [3368.1,3370.12,"gorsuch","74:1–2","I'll spot you -- that's what they -- that's Congress did?",276],
+      [3370.12,3370.62,"sauer","74:3","Yes.",277],
+      [3370.62,3372.76,"gorsuch","74:4–5","Fair enough. As a practical matter, in the real world,",278],
+      [3372.76,3375.1,"gorsuch","74:5–6","it can never get that power back.",278],
+      [3376.32,3378.34,"sauer","74:7–8","I disagree because, in January of 2023,",279],
+      [3378.34,3381.76,"sauer","74:8–9","Congress voted to terminate one of the biggest IEEPA emergencies ever,",279],
+      [3381.76,3384.44,"sauer","74:9–11","the COVID emergency, and the President went along with that.",279],
+      [3384.44,3386.8,"sauer","74:12–13","So what the statute reflects is there's going to be the ability",279],
+      [3386.8,3389.96,"sauer","74:13–15","for a sort of political consensus against a declared emergency.",279],
+      [3389.96,3391.0,"sauer","74:15–16","Nevertheless, that's a political discipline.",279],
+      [3391.0,3392.92,"gorsuch","74:17–18","But what happens when the President simply vetoes",280],
+      [3392.92,3394.84,"gorsuch","74:18–19","legislation to try to take these",280],
+      [3395.6,3396.0,"gorsuch","74:19","powers back?",280],
+      [3396.0,3397.94,"sauer","74:20–21","Well, he has the authority to veto legislation",281],
+      [3397.94,3399.4,"sauer","74:21–22","to terminate a national emergency, for example.",281],
+      [3399.4,3401.66,"sauer","74:22–23","I mean, he retains the powers in the background because",281],
+      [3401.66,3404.12,"sauer","74:24–25","IEEPA is still on the books, but if he declares an emergency",281],
+      [3404.12,3406.66,"sauer","74:25–75:1","and Congress doesn't like it and passes a joint resolution,",281],
+      [3406.66,3408.34,"sauer","75:1–2","yes, he can absolutely veto that. Congress was --",281],
+      [3408.34,3410.06,"gorsuch","75:3–4","Yeah. So Congress, as a practical matter,",282],
+      [3410.06,3413.3,"gorsuch","75:4–5","can't get this power back once it's handed it over to the President.",282],
+      [3413.3,3415.72,"gorsuch","75:6","It's a one-way ratchet toward the",282],
+      [3416.56,3420.08,"gorsuch","75:6–7","gradual but continual accretion of power in the executive",282],
+      [3420.08,3421.86,"gorsuch","75:8–9","branch and away from the people's elected representatives.",282],
+      [3422.8,3423.5,"sauer","75:10","I disagree with that.",283],
+      [3423.5,3426.68,"sauer","75:11–12","And the recent historical counterexample of Congress's termination",283],
+      [3426.68,3429.16,"sauer","75:12–13","of the COVID emergency demonstrates that political --",283],
+      [3429.16,3431.7,"sauer","75:13–14","the political oversight that's baked into the statute's --",283],
+      [3431.7,3432.5,"gorsuch","75:15–16","With the President's assent.",284],
+      [3432.5,3432.98,"sauer","75:17","-- meaningful fold.",285],
+      [3432.98,3435.12,"gorsuch","75:18–19","With the President's assent. In fact, you know --",286],
+      [3435.12,3437.36,"sauer","75:20–21","Once he lost it by a veto-proof majority in the Senate,",287],
+      [3437.36,3438.44,"sauer","75:21–22","I think the position is moot.",287],
+      [3438.44,3438.8,"gorsuch","75:23","Yeah. Yeah. Right?",288],
+      [3438.8,3441.02,"sauer","75:24–25","I think he realized -- and that's -- that's the political process",289],
+      [3441.02,3442.92,"sauer","76:1–2","working. There was a little consensus against it to coalesce.",289],
+      [3442.92,3445.58,"gorsuch","76:3–4","Yeah. It takes a super-majority, a veto-proof majority to get it",290],
+      [3446.38,3447.96,"gorsuch","76:5","back. Yeah. Okay.",290],
+      [3448.82,3452.14,"gorsuch","76:6–7","One other question. Do you think tariffs are always foreign",290],
+      [3454.52,3454.88,"gorsuch","76:7","affairs?",290],
+      [3454.88,3457.54,"sauer","76:8–10","I do think they would -- I can't think of a situation where they're",291],
+      [3457.54,3459.6,"sauer","76:10–11","not foreign-facing if you're talking about tariffs on imports.",291],
+      [3459.6,3459.96,"gorsuch","76:12","Mm-hmm.",292],
+      [3459.96,3462.8,"sauer","76:13–15","I mean, maybe there are other tariff contexts that I'm not aware of,",293],
+      [3462.8,3466.2,"sauer","76:15–17","but, yes, they typically would involve a foreign affairs thing. However,",293],
+      [3466.2,3469.28,"sauer","76:17–18","as in Gibbons against Ogden, if they are revenue-raising tariffs,",293],
+      [3469.28,3471.1,"sauer","76:18–19","they would not raise the same sort of, like,",293],
+      [3471.1,3473.84,"sauer","76:19–20","foreign affairs issues as regulatory tariffs,",293],
+      [3473.84,3476.44,"sauer","76:20–22","which are imposed not for the purpose of raising revenue but",293],
+      [3476.44,3478.64,"sauer","76:22–23","to induce foreign powers to change their behaviors and --",293],
+      [3478.64,3481.4,"gorsuch","76:24–25","So revenue-raising tariffs are not foreign affairs,",294],
+      [3481.4,3483.72,"gorsuch","76:25–77:1","but regulatory tariffs are?",294],
+      [3483.72,3486.42,"sauer","77:2–3","I don't think a -- a revenue-raising tariff would be foreign affairs",295],
+      [3486.42,3488.76,"sauer","77:4–5","to the same degree at least. I think it has a foreign application,",295],
+      [3488.76,3490.96,"sauer","77:5–6","obviously, but I don't think it would raise the same issues.",295],
+      [3490.96,3492.32,"gorsuch","77:7–8","Okay. Thank you, General.",296],
+      [3492.98,3493.9,"roberts","77:9–10","Justice Kavanaugh?",297],
+      [3494.42,3498.02,"kavanaugh","77:11–12","Figuring out what \"regulate importation\" means is --",298],
+      [3498.02,3501.82,"kavanaugh","77:12–13","is obviously central here, and for major question purposes,",298],
+      [3502.62,3506.98,"kavanaugh","77:14–15","I think the way we think about that kind of question is, does the",298],
+      [3508.56,3511.48,"kavanaugh","77:15–16","specific authority, power,",298],
+      [3511.48,3515.92,"kavanaugh","77:16–17","major power now asserted pursuant to that general",298],
+      [3515.92,3519.88,"kavanaugh","77:17–18","statutory authorization, was that the kind of power",298],
+      [3520.84,3523.06,"kavanaugh","77:18–19","that would have been understood",298],
+      [3524.02,3528.74,"kavanaugh","77:19–20","by people, by Congress at the time the general statute was passed,",298],
+      [3528.74,3531.0,"kavanaugh","77:20–21","as distinct from being a novel",298],
+      [3531.74,3535.44,"kavanaugh","77:21–22","kind of use of that general authority to do something different?",298],
+      [3535.44,3538.38,"kavanaugh","77:23","\"Unheralded\" is the word in our cases. Okay.",298],
+      [3539.74,3544.26,"kavanaugh","77:24–25","One problem you have is that presidents since IEEPA have not done this.",298],
+      [3544.26,3546.88,"kavanaugh","78:1","Your primary answer or one of your many",298],
+      [3546.88,3549.96,"kavanaugh","78:1–2","answers to that is the Nixon example,",298],
+      [3549.96,3552.66,"kavanaugh","78:2–3","and that's a good example for you because Nixon relied",298],
+      [3552.66,3555.98,"kavanaugh","78:3–5","on \"regulate importation\" to impose a worldwide tariff.",298],
+      [3555.98,3559.56,"kavanaugh","78:5–6","Good example. What is our understanding",298],
+      [3559.56,3562.96,"kavanaugh","78:6–7","of Congress in 1977 vis- -vis",298],
+      [3562.96,3567.64,"kavanaugh","78:7–8","that Nixon example when Congress re-enacts or enacts",298],
+      [3567.64,3570.94,"kavanaugh","78:8–9","the \"regulate importation\" language into IEEPA?",298],
+      [3571.98,3575.38,"sauer","78:10–11","Congress at that time was fully aware that a",299],
+      [3575.38,3577.6,"sauer","78:11–12","court of appeals with exclusive jurisdiction had interpreted",299],
+      [3577.6,3580.4,"sauer","78:12–13","that very phrase very visibly, very prominently,",299],
+      [3580.4,3584.04,"sauer","78:13–15","to include the power to tariff and then re-enacted it without change.",299],
+      [3584.04,3587.26,"sauer","78:15–16","The Court addressed a -- a kind of lesser situation in Algonquin",299],
+      [3587.26,3590.84,"sauer","78:16–18","when it came to Section 122, and the Court said President Nixon --",299],
+      [3590.84,3593.6,"sauer","78:18–19","the Court said President Nixon interpreted this to include a --",299],
+      [3593.6,3596.04,"sauer","78:19–20","a tariffing power, a tariffing-like power.",299],
+      [3596.04,3598.38,"sauer","78:20–22","And then Congress a few months later re-enacted the language without",299],
+      [3598.38,3601.0,"sauer","78:22–23","change, and that's powerful evidence of congressional acquiescence.",299],
+      [3601.0,3603.4,"sauer","78:24–25","So that immediately historical background is very powerful.",299],
+      [3603.4,3606.8,"sauer","78:25–79:2","And it's buttressed, of course, by sources going back to the founding,",299],
+      [3606.8,3609.24,"sauer","79:2–3","where we say the phrase \"regulate importation,\"",299],
+      [3609.24,3612.42,"sauer","79:3–4","a quintessential application of that is the power to tariff.",299],
+      [3612.42,3613.78,"sauer","79:4–5","That's how you regulate imports, is from --",299],
+      [3613.78,3616.16,"kavanaugh","79:6–7","Why -- this may require some speculation on your part,",300],
+      [3616.16,3620.26,"kavanaugh","79:7–8","economic philosophy, et cetera, but I'll ask it.",300],
+      [3620.26,3621.82,"kavanaugh","79:8–9","Why do you think Presidents",300],
+      [3622.68,3625.72,"kavanaugh","79:9–10","Clinton, Bush, Obama have not",300],
+      [3626.86,3631.26,"kavanaugh","79:10–11","used IEEPA to impose tariffs on -- because there have",300],
+      [3631.8,3635.3,"kavanaugh","79:11–12","been trade disputes and, certainly, you know, President Bush,",300],
+      [3635.3,3637.1,"kavanaugh","79:12–13","steel imports and the like.",300],
+      [3637.1,3639.18,"kavanaugh","79:13–14","Why do you think IEEPA has not been used?",300],
+      [3639.18,3641.18,"sauer","79:15–16","If you look at those 69 emergencies, in fact,",301],
+      [3641.18,3643.32,"sauer","79:16–17","you go through them one at a time, which we had our team do --",301],
+      [3643.32,3644.04,"kavanaugh","79:18","Mm-hmm.",302],
+      [3644.04,3645.6,"sauer","79:19–20","-- it's really hard to find one where you look",303],
+      [3645.6,3648.52,"sauer","79:20–21","at that emergency and you say, oh, tariffs is the natural",303],
+      [3648.52,3650.62,"sauer","79:21–22","tool that you would use to address that emergency.",303],
+      [3650.62,3653.28,"sauer","79:22–23","So, for example, the blood diamond emergency,",303],
+      [3653.28,3655.18,"sauer","79:23–24","you know, tariffing these sort of,",303],
+      [3655.18,3657.7,"sauer","79:24–80:1","you know, criminal organizations in Africa that are financing",303],
+      [3657.7,3660.08,"sauer","80:1–2","terrorism through the sale of diamonds, you don't really tariff them.",303],
+      [3660.08,3663.04,"sauer","80:2–3","Or you take, you know, the Iranian hostage crisis,",303],
+      [3663.04,3665.16,"sauer","80:4–5","President Carter didn't say, oh, you seized all of our,",303],
+      [3665.16,3667.16,"sauer","80:5–6","you know, embassy personnel, you're holding them hostage,",303],
+      [3667.16,3669.04,"sauer","80:6–7","we're going to tariff you. Right? And if you go through",303],
+      [3669.04,3670.6,"sauer","80:7–8","those emergencies, there are two emergencies, though,",303],
+      [3670.6,3674.64,"sauer","80:9–10","where tariffs are the obvious natural tool for a president to use.",303],
+      [3674.64,3677.5,"sauer","80:10–11","One is the Nixon balance-of-payments deficit problem,",303],
+      [3677.5,3680.3,"sauer","80:11–12","and the other is these -- this particular emergency.",303],
+      [3680.3,3682.08,"sauer","80:13–14","And also, there's political reasons. And they weren't just solved.",303],
+      [3682.08,3682.64,"kavanaugh","80:15–16","But I think the question --",304],
+      [3682.64,3684.6,"sauer","80:17–18","I think that it's no question that President Trump is",305],
+      [3684.6,3687.3,"sauer","80:18–19","by far the most comfortable with the tariffing --",305],
+      [3687.3,3691.04,"sauer","80:19–21","tariffs as a tool both of, you know, economic and foreign policy",305],
+      [3691.04,3693.4,"sauer","80:21–22","than many of the others, other presidents may have been.",305],
+      [3693.4,3695.66,"sauer","80:22–23","I mean, there are presidents like President Bush who,",305],
+      [3695.66,3697.4,"sauer","80:23–24","you know, probably wouldn't have naturally,",305],
+      [3697.4,3699.66,"sauer","80:24–25","you know, selected that particular tool or method.",305],
+      [3699.66,3702.5,"sauer","81:1–2","But, if you go through all 69 of those intervening emergencies,",305],
+      [3702.5,3704.72,"sauer","81:2–3","what they have not done at least is they have not identified",305],
+      [3704.72,3706.92,"sauer","81:3–5","where they say, oh, here's one where tariffs would have been",305],
+      [3706.92,3709.52,"sauer","81:5–6","the obvious tool, but the president didn't use it.",305],
+      [3710.92,3713.14,"kavanaugh","81:7–8","Yeah. Algonquin, as you've mentioned many times,",306],
+      [3713.14,3715.24,"kavanaugh","81:8–9","is obviously very important here",306],
+      [3715.24,3718.26,"kavanaugh","81:9–10","for us to understand exactly what's going on in Algonquin.",306],
+      [3718.26,3721.88,"kavanaugh","81:10–11","The phrase there is different, \"adjust imports.\"",306],
+      [3721.88,3724.54,"kavanaugh","81:12–13","And they -- they really, the other side, your friend on the other side,",306],
+      [3724.54,3728.24,"kavanaugh","81:13–15","really relies on the difference in language. And I just want you to --",306],
+      [3728.24,3733.24,"kavanaugh","81:15–16","to give your best answer to why \"regulate importation\"",306],
+      [3734.16,3736.68,"kavanaugh","81:17","encompasses tariffs",306],
+      [3738.86,3742.0,"kavanaugh","81:17–18","when \"adjust\" -- we -- we held that \"adjust imports\" would --",306],
+      [3742.0,3744.24,"kavanaugh","81:18–19","would encompass monetary exactions.",306],
+      [3745.1,3746.16,"sauer","81:20–21","Sure. Three answers if I may.",307],
+      [3746.16,3746.76,"kavanaugh","81:22","Mm-hmm.",308],
+      [3746.76,3748.56,"sauer","81:23–24","\"Adjust\" is narrower than \"regulate.\"",309],
+      [3749.3,3750.24,"sauer","81:24","And so, therefore --",309],
+      [3750.24,3750.6,"kavanaugh","81:25","So --",310],
+      [3750.6,3751.38,"sauer","82:1–2","-- the greater includes the lesser.",311],
+      [3751.38,3752.14,"kavanaugh","82:3","-- it follows --",312],
+      [3752.14,3755.1,"sauer","82:4–5","Second answer, \"adjust\" is the --",313],
+      [3755.1,3758.28,"sauer","82:5–6","is the second Black's Law Dictionary definition of \"regulate.\"",313],
+      [3758.28,3761.62,"sauer","82:6–8","The Black's Law -- the original plain-meaning dictionary definition",313],
+      [3761.62,3765.58,"sauer","82:8–9","says adjust by rule, mode, or -- rule, method, or established mode.",313],
+      [3765.58,3768.6,"sauer","82:10","So there's just a plain meaning link there.",313],
+      [3768.6,3771.72,"sauer","82:11–12","\"Regulate\" -- \"adjust\" is a form of -- is a kind of regulation.",313],
+      [3771.72,3773.68,"sauer","82:13","And then I think far more importantly,",313],
+      [3773.68,3776.06,"sauer","82:14–15","\"regulate importation,\" I can't emphasize enough,",313],
+      [3776.06,3778.14,"sauer","82:15–16","going back to the time of the founding --",313],
+      [3778.14,3780.64,"sauer","82:16–17","going back to the time of the founding has been understood --",313],
+      [3780.64,3783.54,"sauer","82:17–18","that the manner in which you regulate importation,",313],
+      [3783.54,3785.76,"sauer","82:18–19","the natural way to do that is to tariff.",313],
+      [3785.76,3787.52,"sauer","82:20–21","So it would be textually astonishing given",313],
+      [3787.52,3789.86,"sauer","82:21–22","that historical pedigree going back to Gibbons,",313],
+      [3789.86,3792.08,"sauer","82:22–23","going back to, you know, Madison's letter to Cabell,",313],
+      [3792.08,3794.04,"sauer","82:23–24","and all the historical sources cited in our briefs,",313],
+      [3794.04,3795.9,"sauer","82:24–25","it would be kind of astonishing to say, hey,",313],
+      [3795.9,3798.16,"sauer","82:25–83:1","President, you can regulate imports, but --",313],
+      [3798.16,3800.12,"sauer","83:1–2","we're not saying this explicitly, but you do not have",313],
+      [3800.12,3803.4,"sauer","83:2–3","the power to tariff when the -- the tariffing is the --",313],
+      [3803.4,3806.4,"sauer","83:3–5","in many ways, the quintessential way of regulating importation.",313],
+      [3806.4,3808.88,"sauer","83:5–6","So -- so that historical pedigree,",313],
+      [3808.88,3812.04,"sauer","83:6–7","you know, sort of gives freighted meaning to that two-word phrase.",313],
+      [3812.84,3816.72,"kavanaugh","83:8–9","And, last, you had some discussion about license fee",314],
+      [3816.72,3820.36,"kavanaugh","83:9–11","versus tariffs, if there's a distinction. I mean, the counsel in --",314],
+      [3821.48,3824.08,"kavanaugh","83:11–12","in the oral argument in Algonquin said they're all",314],
+      [3824.08,3827.48,"kavanaugh","83:12–13","moneys exacted on imports, so, in that sense, it certainly is a tariff",314],
+      [3827.48,3831.12,"kavanaugh","83:13–15","and hence all the incidents and the economic effect of a tariff.",314],
+      [3831.12,3834.72,"kavanaugh","83:16–17","But we can't rely on what the counsel said in Algonquin.",314],
+      [3834.72,3838.24,"kavanaugh","83:17–18","You know, isn't there a -- a difference",314],
+      [3839.38,3842.52,"kavanaugh","83:18–19","of sorts at least between a tariff and a license fee?",314],
+      [3842.52,3844.6,"kavanaugh","83:19–20","You answered this, I think, briefly before,",314],
+      [3844.6,3846.9,"kavanaugh","83:20–21","but I want to make sure because I think this could be an important",314],
+      [3846.9,3850.7,"kavanaugh","83:21–23","point because I want to know Algonquin to decide this case. So --",314],
+      [3850.7,3851.06,"sauer","83:24","Yeah. I --",315],
+      [3851.06,3851.88,"kavanaugh","83:25–84:1","-- give your best shot on that.",316],
+      [3851.88,3855.2,"sauer","84:2–4","-- I agree that there is maybe a minor -- there's a formal distinction.",317],
+      [3855.2,3855.72,"kavanaugh","84:5","Mm-hmm.",318],
+      [3855.72,3858.82,"sauer","84:6–8","But, as a practical matter, I think what counsel was probably arguing",319],
+      [3858.82,3861.6,"sauer","84:8–9","there is that there really isn't much of an important distinction.",319],
+      [3861.6,3864.78,"sauer","84:9–11","And I -- I would point to the passage in Algonquin where the Court says,",319],
+      [3864.78,3867.98,"sauer","84:11–12","look, they've conceded that this includes the power to quota,",319],
+      [3867.98,3869.8,"sauer","84:12–13","and since quotas are a quantitative method,",319],
+      [3869.8,3872.8,"sauer","84:13–15","it would make no sense for Congress not to grant the qualitative method.",319],
+      [3872.8,3874.74,"sauer","84:15–16","And all the more so here if there's a concession,",319],
+      [3874.74,3876.32,"sauer","84:16–17","as they do in some of the red briefs, concede that --",319],
+      [3876.32,3878.76,"kavanaugh","84:18–19","You know, at one time, the Court said monetary methods,",320],
+      [3878.76,3882.04,"kavanaugh","84:19–21","i.e., license fees, and the next page said monetary exactions,",320],
+      [3882.04,3883.04,"kavanaugh","84:21","i.e., license fees and duties.",320],
+      [3883.04,3885.72,"sauer","84:22–23","Yeah. No, and I think the Court bought the argument correctly --",321],
+      [3885.72,3886.7,"kavanaugh","84:24–25","It's important to be consistent.",322],
+      [3886.7,3889.46,"sauer","85:1–3","-- that there's -- there's really not a lot of daylight between those",323],
+      [3889.46,3891.66,"sauer","85:3–4","two. As a practical matter, certainly, almost no daylight.",323],
+      [3891.66,3893.28,"sauer","85:4–5","And so then the question, as the Court said --",323],
+      [3893.28,3896.04,"kavanaugh","85:6–7","When you say almost no daylight, just --",324],
+      [3897.1,3898.92,"sauer","85:8–9","-- I mean, I would say that they're -- that they're economic",325],
+      [3898.92,3901.42,"sauer","85:10–11","equivalents. Legally, they're pretty much the same.",325],
+      [3901.42,3903.86,"sauer","85:11–12","So I really don't see a big distinction there.",325],
+      [3903.86,3906.94,"sauer","85:12–13","And, of course, the -- the -- the logic of Algonquin was",325],
+      [3906.94,3911.08,"sauer","85:13–14","you have a -- you know, quantitative methods are -- quotas are allowed.",325],
+      [3911.08,3912.98,"sauer","85:15–16","Therefore, it would make no sense at all to interpret this not",325],
+      [3912.98,3916.38,"sauer","85:16–17","to include the qualitative or the -- the monetary exaction methods.",325],
+      [3916.38,3918.66,"sauer","85:18–19","Well, if -- if we're talking about a distinction between \"regulate",325],
+      [3918.66,3921.34,"sauer","85:19–20","importation\" including licenses that could come with fees",325],
+      [3921.34,3924.6,"sauer","85:21–22","but not tariffs, that logic applies all the more so --",325],
+      [3924.6,3924.96,"kavanaugh","85:23","Thank you.",326],
+      [3924.96,3926.06,"sauer","85:24","-- it makes no sense.",327],
+      [3926.06,3926.88,"roberts","85:25–86:1","Justice Barrett?",328],
+      [3927.48,3929.46,"barrett","86:2–3","Well, I think, in Algonquin, there was a formal",329],
+      [3929.46,3931.86,"barrett","86:3–4","distinction that mattered because, at that oral argument,",329],
+      [3931.86,3936.18,"barrett","86:5–6","counsel pointed out that the Uniformity Clause would",329],
+      [3936.18,3938.6,"barrett","86:6–7","kick in, and the constitutional uniformity requirement",329],
+      [3938.6,3941.36,"barrett","86:7–8","would apply to tariffs if it was that way,",329],
+      [3941.36,3944.04,"barrett","86:8–9","and speculated that the reason that the government may",329],
+      [3944.04,3947.3,"barrett","86:9–10","have set it up as a licensing scheme with licensing fees",329],
+      [3947.3,3950.88,"barrett","86:10–13","was to avoid that. So I do think there are some distinctions, but",329],
+      [3950.88,3953.38,"barrett","86:13–14","keeping that in mind, if you say that there really is,",329],
+      [3953.38,3956.04,"barrett","86:14–15","as a practical matter, no difference, this is kind",329],
+      [3956.04,3958.6,"barrett","86:15–17","of what I'm hung up on in \"license\" that maybe you can help.",329],
+      [3959.24,3960.9,"barrett","86:18","So, in IEEPA,",329],
+      [3961.6,3964.9,"barrett","86:18–19","Justice Sotomayor is right, \"license\" is used as a noun,",329],
+      [3964.9,3966.98,"barrett","86:19–20","but it's one of the means necessary.",329],
+      [3966.98,3971.0,"barrett","86:20–21","So, in Algonquin, it was \"by any means necessary adjust.\"",329],
+      [3971.0,3973.54,"barrett","86:21–22","Here, the statute says \"the President may",329],
+      [3973.54,3976.3,"barrett","86:22–23","under such regulations as he may prescribe",329],
+      [3976.3,3980.52,"barrett","86:23–24","by means of instructions, licenses, or otherwise\"",329],
+      [3981.1,3984.04,"barrett","86:24–25","regulate importation, which is the key part for our",329],
+      [3984.68,3987.72,"barrett","87:1–3","purposes. So the means it specifies are instructions,",329],
+      [3987.72,3989.56,"barrett","87:3","licenses, or otherwise.",329],
+      [3990.16,3994.42,"barrett","87:3–5","So I think it would -- I -- I mean, one argument might be",329],
+      [3994.42,3997.08,"barrett","87:5–6","that it would have been natural for Congress to put",329],
+      [3997.72,4001.92,"barrett","87:6–7","the President may by means of instructions, licenses,",329],
+      [4001.92,4005.6,"barrett","87:7–8","tariffs, or otherwise, with an ejusdem generis thing,",329],
+      [4005.6,4009.74,"barrett","87:8–9","I think you have to rely on the \"or otherwise\" picking up more,",329],
+      [4009.74,4012.68,"barrett","87:10–11","or, if there really is no practical difference between licenses",329],
+      [4012.68,4015.02,"barrett","87:11–12","and tariffs, why aren't you making the argument",329],
+      [4015.02,4018.84,"barrett","87:12–13","or why didn't the President structure this as a licensing fee scheme?",329],
+      [4020.02,4022.6,"barrett","87:14–15","How do I understand that language, or -- or am I just",329],
+      [4022.6,4024.88,"barrett","87:15–16","misunderstanding it and this language is totally irrelevant?",329],
+      [4024.88,4027.58,"sauer","87:17–18","I think that -- I -- I -- I -- here is the way I'd respond to that.",330],
+      [4027.58,4030.38,"sauer","87:19–20","I think that language powerfully reinforces our position",330],
+      [4030.38,4033.84,"sauer","87:20–21","as the way you've laid it out right there because, first of all,",330],
+      [4033.84,4036.56,"sauer","87:21–22","\"regulate importation\" we say,",330],
+      [4036.56,4039.28,"sauer","87:22–23","and based on extensive historical pedigree,",330],
+      [4039.28,4042.0,"sauer","87:23–25","the core application of that is tariffing. To -- to list tariffing",330],
+      [4042.0,4044.66,"sauer","87:25–88:2","again would have been essentially redundant and unnecessary,",330],
+      [4044.66,4047.6,"sauer","88:2–3","especially if you look at the specific historical background of TWEA,",330],
+      [4047.6,4050.72,"sauer","88:3–5","where TWEA was enacting a tariffing power or a licensing-like power,",330],
+      [4051.5,4054.3,"sauer","88:5–7","you know, that was described as again duties and tariffs equivalently.",330],
+      [4054.3,4055.74,"barrett","88:8–9","Okay. But I -- I -- I don't understand",331],
+      [4055.74,4057.82,"barrett","88:9–10","because I think you have to put together",331],
+      [4058.86,4062.84,"barrett","88:10–11","(a)(1) and then (b). So I think what you would be saying is",331],
+      [4062.84,4067.32,"barrett","88:11–12","he may prescribe by means of tariffs tariffs.",331],
+      [4067.32,4070.44,"sauer","88:13–14","I think what you're saying is by means of instruments,",332],
+      [4070.44,4071.46,"sauer","88:14–15","licenses, or otherwise.",332],
+      [4071.46,4073.56,"barrett","88:16–17","By instructions, licenses, or otherwise?",333],
+      [4073.56,4075.76,"sauer","88:18–20","Yeah, instructions. Sorry. Yeah, instructions, licenses, or otherwise.",334],
+      [4075.76,4076.24,"barrett","88:21–22","Impose tariffs? Okay.",335],
+      [4076.24,4078.0,"sauer","88:23–24","That otherwise, I mean,",336],
+      [4078.0,4080.88,"sauer","88:24–25","if you say instructions, licenses, or otherwise,",336],
+      [4080.88,4083.44,"sauer","88:25–89:1","and we're asserting a power that's very, very similar to licensing --",336],
+      [4083.44,4084.68,"barrett","89:2","The licensing?",337],
+      [4084.68,4086.44,"sauer","89:3–4","-- \"otherwise\" naturally carry -- carries that with it.",338],
+      [4086.44,4087.56,"sauer","89:4–5","But that's not our principal position.",338],
+      [4087.56,4089.68,"sauer","89:5–7","Our principal position is \"regulate importation\" means that. Right?",338],
+      [4089.68,4090.04,"barrett","89:8","Okay.",339],
+      [4090.04,4092.62,"sauer","89:9–10","And so you don't need to say it again. However, if --",340],
+      [4092.62,4094.96,"sauer","89:10–11","if -- Congress has authorized them to do it by licenses",340],
+      [4094.96,4096.88,"sauer","89:11–12","that could come with fees that are economically",340],
+      [4096.88,4098.24,"sauer","89:13–14","equivalent to tariffs and then says otherwise --",340],
+      [4098.24,4099.86,"barrett","89:15–16","Then tariffs would be the neighbor.",341],
+      [4099.86,4101.66,"sauer","89:17–18","-- you know, that just reinforces the same conclusion",342],
+      [4101.66,4103.16,"sauer","89:18–19","that we get by using the phrase \"regulate\" --",342],
+      [4103.16,4105.7,"barrett","89:20–21","Okay. Then a question just to follow up on Justice Gorsuch's",343],
+      [4105.7,4108.82,"barrett","89:22–23","thing about how could Congress ever get this delegation back,",343],
+      [4108.82,4110.88,"barrett","89:23–24","you said, well, listen, you point to the --",343],
+      [4110.88,4114.14,"barrett","89:24–25","Congress's ability to terminate emergencies, which it's done.",343],
+      [4114.14,4117.22,"barrett","90:1–2","But, if Congress ever wanted to get the tariffing power back,",343],
+      [4118.14,4121.06,"barrett","90:2–3","it would have to have a veto-proof majority because,",343],
+      [4121.06,4124.38,"barrett","90:3–5","regardless of the emergency, so if Congress wanted to reject the --",343],
+      [4124.38,4127.3,"barrett","90:5–6","let's say that we adopt your interpretation of the statute.",343],
+      [4127.3,4130.28,"barrett","90:7–8","If Congress said, whoa, we don't like that,",343],
+      [4130.28,4132.54,"barrett","90:8–9","that gives a president too much authority under IEEPA,",343],
+      [4132.54,4134.96,"barrett","90:9–10","it's going to have a very hard time",343],
+      [4134.96,4137.96,"barrett","90:10–11","pulling the tariff power out of IEEPA, correct?",343],
+      [4138.86,4139.94,"sauer","90:12–13","Well, I don't know if it would be a hard time.",344],
+      [4139.94,4141.18,"sauer","90:13–14","Certainly, we'd have to have a statutory amendment --",344],
+      [4141.18,4141.6,"barrett","90:15","Well, veto-proof --",345],
+      [4141.6,4143.94,"sauer","90:16–17","-- which would be the true of any case this Court definitively",346],
+      [4143.94,4146.08,"sauer","90:18–19","interprets the statute, yes, I -- I think that --",346],
+      [4146.08,4147.28,"sauer","90:19–20","that the Court -- Congress would have to pass a statutory --",346],
+      [4147.28,4149.64,"barrett","90:21–22","But -- but definitively interpreting a statute that grants",347],
+      [4149.64,4153.24,"barrett","90:23","presidential power makes it particularly hard",347],
+      [4153.24,4155.86,"barrett","90:24–25","to get the President to not want to veto something,",347],
+      [4155.86,4157.54,"barrett","90:25–91:1","which, as Justice was pointing out --",347],
+      [4157.54,4160.06,"barrett","91:1–2","Justice Gorsuch was pointing out, has him lose power.",347],
+      [4161.76,4163.66,"barrett","91:3–4","All right. I want to ask you a question about unusual",347],
+      [4163.66,4166.56,"barrett","91:4–5","and extraordinary threat, which we have not talked about yet,",347],
+      [4166.56,4169.1,"barrett","91:5–7","and I specifically want to talk about the reciprocal tariffs.",347],
+      [4169.98,4173.6,"barrett","91:8–9","These are imposed on -- I mean, these are kind of across the board.",347],
+      [4173.6,4177.3,"barrett","91:9–10","And so is it your contention that every country",347],
+      [4177.3,4181.06,"barrett","91:10–12","needed to be tariffed because of threats to the defense and industrial",347],
+      [4181.76,4184.4,"barrett","91:12","base? I mean, it -- Spain, France?",347],
+      [4184.4,4187.62,"barrett","91:13–14","I mean, I could see it with some countries, but explain to me",347],
+      [4187.62,4190.18,"barrett","91:14–15","why as many countries needed to be subject",347],
+      [4190.18,4193.54,"barrett","91:15–16","to the reciprocal tariff policy as are.",347],
+      [4193.54,4196.64,"sauer","91:17–18","Yeah. Executive Order 14257 spells out",348],
+      [4196.64,4200.38,"sauer","91:18–19","the nature of the emergency and basically says that there's this --",348],
+      [4200.38,4203.2,"sauer","91:19–20","this sort of lack of reciprocity, this asymmetric",348],
+      [4204.1,4206.76,"sauer","91:21–22","treatment, you know, our trade with respect to foreign countries,",348],
+      [4206.76,4209.78,"sauer","91:22–23","trade that does run across the board is a global problem.",348],
+      [4209.78,4211.48,"sauer","91:24","I think that puts in context",348],
+      [4211.48,4213.44,"sauer","91:24–92:1","the argument they make that this power to tariff is so broad",348],
+      [4213.44,4215.34,"sauer","92:1–2","because you're applying it to every country in the world.",348],
+      [4215.34,4217.62,"sauer","92:2–3","That conflates the nature of the tool,",348],
+      [4217.62,4219.52,"sauer","92:3–4","tariffing, which they're challenging here,",348],
+      [4219.52,4222.44,"sauer","92:4–6","with the nature of the declared emergency, which they haven't disputed.",348],
+      [4222.44,4225.42,"sauer","92:7–8","They haven't disputed, for example, that the President has correctly",348],
+      [4225.42,4228.22,"sauer","92:8–9","identified that virtually every major trading partner",348],
+      [4228.22,4230.86,"sauer","92:9–10","has this longstanding sort of asymmetric",348],
+      [4230.86,4233.26,"sauer","92:10–11","unfair treatment of -- of our trade.",348],
+      [4233.26,4235.96,"sauer","92:12–13","So the -- the argument this power is so broad, this power is so",348],
+      [4235.96,4238.96,"sauer","92:13–14","broad is really based on a conflation of two different things.",348],
+      [4238.96,4241.78,"sauer","92:15–16","One is the power, right? Imagine this. Imagine that, for example,",348],
+      [4241.78,4244.74,"sauer","92:16–17","President Reagan had wanted to convince South Africa",348],
+      [4244.74,4248.08,"sauer","92:17–19","to change its apartheid policies and he imposed tariffs on them.",348],
+      [4248.08,4250.12,"sauer","92:20–21","No one would bat an eyelash and say, well, that's too broad,",348],
+      [4250.12,4253.34,"sauer","92:21–22","that's too broad, that can't be in IEEPA. The power to tariff is a --",348],
+      [4253.34,4255.56,"sauer","92:23–24","sort of fits naturally with all those powers to block,",348],
+      [4255.56,4257.4,"sauer","92:24–25","prohibit, and seize and so forth. What they're saying,",348],
+      [4257.4,4259.84,"sauer","92:25–93:1","and this so broad, because the emergency is so broad,",348],
+      [4259.84,4262.34,"sauer","93:1–3","but, of course, that's a presidential determination that --",348],
+      [4262.34,4265.0,"sauer","93:3–4","and -- and there's all kinds of basis for it. And also keep in",348],
+      [4265.0,4267.78,"sauer","93:4–6","mind that the emergency is not like just the asymmetric treatment.",348],
+      [4267.78,4270.52,"sauer","93:6–7","It's the impact of the asymmetric, the underlying conditions,",348],
+      [4270.52,4272.62,"sauer","93:7–8","the hollowing out of our manufacturing base,",348],
+      [4272.62,4274.08,"sauer","93:8–9","you -- you -- you know, the -- the -- the vulnerability",348],
+      [4274.86,4278.1,"sauer","93:9–10","of our supply chains, and, of course, the -- the --",348],
+      [4278.1,4279.9,"sauer","93:10–12","our defense and industrial base's vulnerability of key",348],
+      [4281.14,4281.5,"sauer","93:12","inputs.",348],
+      [4281.5,4281.94,"roberts","93:13–14","Justice Jackson?",349],
+      [4281.94,4283.44,"jackson","93:15–16","So, as I understand your response to",350],
+      [4284.3,4287.04,"jackson","93:16–17","Justice Barrett in that last question, you're saying that the",350],
+      [4287.78,4291.08,"jackson","93:17–19","power to tariff fits naturally with the power to block and seize.",350],
+      [4291.08,4295.38,"jackson","93:19–21","That was your example. But I guess I'm trying to understand then",350],
+      [4295.38,4298.08,"jackson","93:21–22","your argument from the text of the actual statute",350],
+      [4298.78,4300.9,"jackson","93:22","because the statute,",350],
+      [4300.9,4303.52,"jackson","93:22–23","unlike what you suggested to Justice Kagan,",350],
+      [4304.04,4308.36,"jackson","93:23–24","is focused on the actual actions that the President can take.",350],
+      [4308.36,4310.78,"jackson","93:24–94:1","In response to Justice Kagan, I understood you to say",350],
+      [4310.78,4313.44,"jackson","94:1","that Congress was giving the President",350],
+      [4313.44,4317.64,"jackson","94:2–3","broad authority to act and it was within a particular domain,",350],
+      [4317.64,4321.22,"jackson","94:3–4","which is the domain of emergencies with respect to foreign power,",350],
+      [4321.22,4324.04,"jackson","94:4–6","but the President could basically do a lot of things.",350],
+      [4324.04,4326.22,"jackson","94:7","But, what I read the statute,",350],
+      [4326.22,4329.28,"jackson","94:7–8","it is telling the President exactly what he can do,",350],
+      [4329.28,4333.34,"jackson","94:9–10","investigate, block during the pendency of an investigation,",350],
+      [4333.34,4337.66,"jackson","94:10–11","regulate, direct, and compel, nullify, void, prevent, or prohibit.",350],
+      [4338.26,4342.08,"jackson","94:12–13","And I guess what is a little concerning to me is that your argument",350],
+      [4342.08,4344.84,"jackson","94:13–14","suggests that we should see the word \"impose\" --",350],
+      [4344.84,4347.14,"jackson","94:14–15","the phrase \"impose tariffs\"",350],
+      [4347.14,4350.38,"jackson","94:15–16","in that same series of things that the President could do.",350],
+      [4350.38,4352.32,"jackson","94:16–17","We don't see that word, and, instead,",350],
+      [4352.32,4356.1,"jackson","94:17–18","you take \"regulate\" and say that must mean that.",350],
+      [4356.1,4358.42,"jackson","94:19–20","So I guess I'm getting back to Justice Barrett's",350],
+      [4358.42,4362.38,"jackson","94:20–21","maybe original question, which was where else in",350],
+      [4362.38,4366.6,"jackson","94:21–22","the Code has Congress used the word \"regulate\"",350],
+      [4366.6,4370.04,"jackson","94:22","to sub in for \"impose tariffs\"?",350],
+      [4370.04,4372.94,"sauer","94:23–24","TWEA. And then this Court's opinions, of course,",351],
+      [4372.94,4376.42,"sauer","94:24–95:1","have used \"regulate\" and \"import\" or have -- point out that duties",351],
+      [4376.42,4378.9,"sauer","95:1–2","are the natural way to regulate foreign commerce. But yet the Court's --",351],
+      [4378.9,4380.92,"jackson","95:3–4","But you're saying we should not have expected to see",352],
+      [4380.92,4383.38,"jackson","95:4–5","the same level of granularity with respect",352],
+      [4383.38,4387.3,"jackson","95:5–6","to the President's authority to impose tariffs",352],
+      [4387.3,4390.16,"jackson","95:6–7","as we see here, investigate, block,",352],
+      [4390.82,4392.88,"jackson","95:7–8","direct and compel, nullify, et cetera.",352],
+      [4392.88,4395.44,"sauer","95:9–10","I think it would be very unusual for Congress to spell out",353],
+      [4395.44,4397.68,"sauer","95:10–11","all the ways that you can regulate in that.",353],
+      [4397.68,4400.5,"jackson","95:12–14","So \"regulate\" becomes a big catch-all. The rest of the other things --",354],
+      [4400.5,4401.78,"sauer","95:15–16","It's -- well, I mean, we have a concession",355],
+      [4401.78,4403.38,"sauer","95:16–17","of that from the other side that \"regulate\" at least",355],
+      [4403.38,4405.96,"sauer","95:17–18","includes qualitative methods, quantitative methods,",355],
+      [4406.6,4409.58,"sauer","95:19–20","quotas, you know, licenses. They concede that \"regulate\" --",355],
+      [4409.58,4412.06,"sauer","95:21–22","there's a lot in \"regulate\" that's not spelled out there.",355],
+      [4412.06,4413.72,"sauer","95:22–23","And our point is you don't need to spell out tariffs",355],
+      [4413.72,4415.66,"sauer","95:23–24","because that's like of all of them the most natural,",355],
+      [4415.66,4417.3,"sauer","95:24–25","the most quintessential method of regulating imports.",355],
+      [4417.3,4421.54,"jackson","96:1–3","And yet -- and -- and -- and yet many, many presidents have not used",356],
+      [4421.54,4423.5,"jackson","96:3","regulate in this way to impose tariffs.",356],
+      [4423.5,4423.86,"sauer","96:4","But --",357],
+      [4423.86,4425.7,"jackson","96:5–6","I understand you point to President Nixon.",358],
+      [4425.7,4429.64,"jackson","96:6–7","We have licenses from Lincoln. But no one else.",358],
+      [4429.64,4431.88,"sauer","96:8–9","As I said to Justice Kavanaugh, presidents who are faced",359],
+      [4431.88,4435.28,"sauer","96:9–10","with international crises to which tariffing",359],
+      [4435.28,4438.32,"sauer","96:10–12","is the natural response -- that's President Nixon and President Trump --",359],
+      [4438.32,4440.36,"sauer","96:12–13","have invoked this authority. And also, frankly,",359],
+      [4440.36,4443.32,"sauer","96:13–14","President Trump invoked this authority in May of 2019 as well.",359],
+      [4443.32,4443.98,"jackson","96:15–16","Can I ask you one question --",360],
+      [4443.98,4445.98,"sauer","96:17–19","So it's more historically attested than they -- than they concede.",361],
+      [4445.98,4448.08,"jackson","96:20–21","Let me just ask one more question about",362],
+      [4449.34,4450.16,"jackson","96:21","the",362],
+      [4451.14,4455.06,"jackson","96:21–22","unusual threat. So, in your conversation with Justice Gorsuch",362],
+      [4455.06,4457.3,"jackson","96:22–23","that we had, the climate change tariff hypo",362],
+      [4457.86,4461.1,"jackson","96:23–24","and you indicated that there would be challengers",362],
+      [4461.74,4464.4,"jackson","96:24–25","to the notion that that was an --",362],
+      [4464.4,4467.22,"jackson","96:25–97:1","a unusual and extraordinary threat, and I'm just wondering,",362],
+      [4467.22,4469.96,"jackson","97:2–3","under your position, would they be able to make a legal challenge?",362],
+      [4469.96,4473.9,"jackson","97:3–4","Are you saying the Court would not be able to review that concern?",362],
+      [4473.9,4475.12,"sauer","97:5–6","On that particular hypothetical,",363],
+      [4475.12,4477.04,"sauer","97:6–7","I think I said that would be a question for Congress.",363],
+      [4477.04,4478.04,"jackson","97:8","So not a -- a court?",364],
+      [4478.04,4479.76,"sauer","97:9–10","Yeah. I don't -- in other words, that wouldn't be the sort of thing",365],
+      [4479.76,4482.34,"sauer","97:11–12","the courts are going to weigh into, is this really an emergency.",365],
+      [4482.94,4485.72,"sauer","97:12–13","You know, that would not be -- probably very unlikely.",365],
+      [4485.72,4487.94,"sauer","97:13–15","That would be a situation where at least the -- there would be very,",365],
+      [4487.94,4490.48,"sauer","97:15–16","very, very deferential judicial review of that kind",365],
+      [4490.48,4491.74,"sauer","97:16–17","of determination, a legal dispute, but --",365],
+      [4491.74,4493.9,"jackson","97:18–19","No, I'm asking you -- right. Those are two different things.",366],
+      [4493.9,4496.82,"jackson","97:20–21","Is there no judicial review or is there deferential judicial review?",366],
+      [4496.82,4498.2,"sauer","97:22–23","Our front line -- I mean, Trump against Hawaii,",367],
+      [4498.2,4500.76,"sauer","97:23–25","our front-line position is that it falls within Dalton against Specter,",367],
+      [4500.76,4502.38,"sauer","97:25–98:1","it's committed at the President's discretion",367],
+      [4502.38,4504.6,"sauer","98:1–2","when he makes his determination of a national emergency,",367],
+      [4504.6,4507.62,"sauer","98:2–3","but the Court doesn't have to decide that because whatever",367],
+      [4507.62,4510.5,"sauer","98:3–5","review is very, very deferential and it's easily satisfied here.",367],
+      [4510.5,4511.32,"jackson","98:6","Thank you.",368],
+      [4512.1,4513.0,"roberts","98:7–8","Thank you, counsel.",369],
+      [4519.0,4519.98,"roberts","98:9","Mr. Katyal.",369],
+      [4520.98,4523.6,"katyal","98:12–13","Thank you, Mr. Chief Justice, and may it please the Court:",370],
+      [4523.6,4526.84,"katyal","98:14–15","Tariffs are taxes. They take dollars from Americans'",370],
+      [4526.84,4529.26,"katyal","98:15–16","pockets and deposit them in the U.S. Treasury.",370],
+      [4529.26,4533.32,"katyal","98:16–17","Our founders gave that taxing power to Congress alone.",370],
+      [4533.88,4536.52,"katyal","98:17–18","Yet, here, the President bypassed Congress and imposed",370],
+      [4536.52,4539.88,"katyal","98:18–19","one of the largest tax increases in our lifetimes.",370],
+      [4539.88,4542.58,"katyal","98:20–21","Many doctrines explain why this is illegal,",370],
+      [4542.58,4545.34,"katyal","98:21–22","like the presumption that Congress speaks clearly when it",370],
+      [4545.34,4549.44,"katyal","98:22–23","imposes taxes and duties and the major questions doctrine.",370],
+      [4549.44,4551.84,"katyal","98:24","But it comes down to common sense.",370],
+      [4551.84,4554.74,"katyal","98:25","It's simply implausible that in enacting IEEPA",370],
+      [4554.74,4558.16,"katyal","99:1–2","Congress handed the President the power to overhaul the entire",370],
+      [4558.16,4561.56,"katyal","99:2–3","tariff system and the American economy in the process,",370],
+      [4561.56,4564.8,"katyal","99:3–4","allowing him to set and reset tariffs on any and every",370],
+      [4564.8,4568.32,"katyal","99:5–6","product from any and every country at any and all times.",370],
+      [4568.32,4570.82,"katyal","99:7–8","And, as Justices Gorsuch and Barrett just said,",370],
+      [4570.82,4572.56,"katyal","99:8","this is a one-way ratchet.",370],
+      [4572.56,4576.4,"katyal","99:8–10","We will never get this power back if the government wins this case.",370],
+      [4576.4,4579.32,"katyal","99:10–11","What president wouldn't veto legislation",370],
+      [4579.32,4582.78,"katyal","99:11–12","to rein this power in and pull out the tariff power?",370],
+      [4582.78,4585.06,"katyal","99:13","IEEPA is a sanction statute.",370],
+      [4585.06,4588.6,"katyal","99:13–15","It's not a tax statute where Congress gave away the store.",370],
+      [4588.6,4591.78,"katyal","99:15–16","Congress knows exactly how to delegate its tariff powers.",370],
+      [4591.78,4596.0,"katyal","99:16–17","Every time for 238 years, it's done so explicitly,",370],
+      [4596.0,4600.3,"katyal","99:17–18","always with real limits. IEEPA looks nothing like those laws.",370],
+      [4600.3,4603.78,"katyal","99:19–20","It uses \"regulate,\" which Congress has used hundreds of times,",370],
+      [4603.78,4605.76,"katyal","99:20–21","never once to include tariffs.",370],
+      [4605.76,4609.02,"katyal","99:21–22","And it lacks the limits of every other tariff statute.",370],
+      [4609.02,4612.74,"katyal","99:22–23","And that is why, even though presidents have used IEEPA to impose",370],
+      [4612.74,4615.48,"katyal","99:24","economic sanctions thousands of times,",370],
+      [4615.48,4618.26,"katyal","99:24–25","no president in IEEPA's 50-year lifetime",370],
+      [4618.26,4620.52,"katyal","99:25–100:1","has ever tried to impose tariffs.",370],
+      [4620.52,4623.84,"katyal","100:2–3","And the President bypassed statutes that do address tariffs,",370],
+      [4623.84,4627.72,"katyal","100:3–4","like Section 122 for large and serious trade deficits,",370],
+      [4627.72,4629.94,"katyal","100:4–5","but that imposes a clear guardrail,",370],
+      [4629.94,4633.06,"katyal","100:5–6","15 percent cap, 150-day limit.",370],
+      [4633.06,4636.1,"katyal","100:7–8","This is Youngstown at its lowest lebb -- ebb.",370],
+      [4636.1,4639.4,"katyal","100:8–9","If the government wins, another president could declare a climate",370],
+      [4639.4,4643.16,"katyal","100:9–10","emergency and impose huge tariffs without fines or --",370],
+      [4643.16,4646.0,"katyal","100:10–11","without floors or ceilings, as Justice Gorsuch said.",370],
+      [4646.0,4649.7,"katyal","100:12–13","My friend's answer? This administration would declare it a hoax.",370],
+      [4649.7,4652.8,"katyal","100:13–14","The next president may not quite say that.",370],
+      [4652.8,4656.3,"katyal","100:14–15","This is an open-ended power to junk the tariff laws",370],
+      [4656.3,4659.98,"katyal","100:15–16","and is certainly not conveyed by the -- by the word \"regulate.\"",370],
+      [4659.98,4661.62,"katyal","100:17","I welcome the Court's questions.",370],
+      [4662.98,4666.44,"thomas","100:18–19","Wouldn't your argument also apply to embargoes?",371],
+      [4666.44,4670.6,"katyal","100:20–21","So -- and this is the argument in the -- in the fine dissent below.",372],
+      [4670.6,4673.76,"katyal","100:22–23","And I think there are three answers to that, Justice Thomas.",372],
+      [4673.76,4675.92,"katyal","100:24","The first is revenue-raising.",372],
+      [4675.92,4680.22,"katyal","100:25–101:1","Embargoes stop the shipment. Tariffs start the tax bill.",372],
+      [4680.22,4683.1,"katyal","101:1–2","They are first and foremost ways of regulating revenue,",372],
+      [4683.1,4684.8,"katyal","101:2–3","as some of your own opinions said.",372],
+      [4684.8,4687.16,"katyal","101:3–4","This is the way we actually chiefly got revenue",372],
+      [4687.16,4690.28,"katyal","101:4–5","for the first hundred years of our republic.",372],
+      [4690.28,4693.6,"katyal","101:5–6","Tariffs are constitutionally special because our",372],
+      [4693.6,4697.34,"katyal","101:6–7","founders feared revenue-raising, unlike embargoes.",372],
+      [4697.34,4700.0,"katyal","101:7–8","You know, there was no Boston embargo party,",372],
+      [4700.0,4702.58,"katyal","101:8–9","but there was certainly a Boston tea party.",372],
+      [4702.58,4706.02,"katyal","101:10–11","The second thing, textually, in the statute,",372],
+      [4706.02,4708.8,"katyal","101:11–12","it's different. \"Regulate\" appears in a cluster of verbs,",372],
+      [4708.8,4712.04,"katyal","101:12–14","as was said before, \"investigate,\" \"block,\" \"nullify,\" and the like.",372],
+      [4712.04,4714.04,"katyal","101:14","They describe embargo-like controls,",372],
+      [4714.04,4716.32,"katyal","101:15","\"prevent\" and \"prohibit,\" for example.",372],
+      [4716.32,4718.88,"katyal","101:15–16","The -- but they don't describe revenue exactions.",372],
+      [4718.88,4722.46,"katyal","101:17–18","That's Justice Kagan's point. The one verb that's missing here",372],
+      [4722.46,4726.52,"katyal","101:18–19","is anything about raising revenue whatsoever.",372],
+      [4726.52,4728.98,"katyal","101:20–21","Another point, congressional displacement.",372],
+      [4728.98,4731.82,"katyal","101:21–22","Today, there's a whole host of statutes",372],
+      [4731.82,4734.54,"katyal","101:22","in the tariff architecture of Title 19",372],
+      [4734.54,4737.88,"katyal","101:23","which both expressly confer the power to tariff",372],
+      [4737.88,4740.52,"katyal","101:24","and always impose clear limits.",372],
+      [4740.52,4743.68,"katyal","101:24–102:1","Embargoes by the President -- embargoes don't have any of that.",372],
+      [4743.68,4745.86,"katyal","102:1","They don't set aside that whole thing.",372],
+      [4745.86,4748.84,"katyal","102:2–3","If you look at the Learning Resources brief at page 5,",372],
+      [4748.84,4751.32,"katyal","102:3–4","it goes through these statutes in detail.",372],
+      [4751.32,4755.06,"katyal","102:4–5","Section 122 expressly says \"duties\" and then limits it,",372],
+      [4755.06,4758.34,"katyal","102:5–6","15 percent, 150 days. Section 201,",372],
+      [4758.34,4762.46,"katyal","102:6–7","any duty on the imported article, but it requires ITC findings.",372],
+      [4762.46,4766.28,"katyal","102:7–9","Section 301, impose duties. That's the language of the statute,",372],
+      [4766.28,4768.64,"katyal","102:9–10","but all sorts of procedural restrictions.",372],
+      [4768.64,4771.92,"katyal","102:10–12","Section 338, the same. I can go through this and I could start,",372],
+      [4771.92,4775.16,"katyal","102:12–13","by the way, Justice Thomas, with the statutes at the founding,",372],
+      [4775.16,4779.14,"katyal","102:13–15","all of which expressly said the word \"tariff\" or an equivalent.",372],
+      [4779.76,4783.12,"thomas","102:16–17","Let's go back to your nondelegation point.",373],
+      [4784.0,4785.42,"thomas","102:17","It would seem that",373],
+      [4786.24,4787.3,"thomas","102:17–18","if it's -- if --",373],
+      [4788.22,4791.3,"thomas","102:18–19","if the power, tariff power, cannot be delegated,",373],
+      [4791.3,4795.26,"thomas","102:19–20","your argument on nondelegation would also have to apply",373],
+      [4795.26,4797.7,"thomas","102:20–21","to embargoes and to quotas.",373],
+      [4797.7,4799.72,"katyal","102:22–23","No, Your Honor, because I think tariffs,",374],
+      [4799.72,4803.34,"katyal","102:23–24","because they're uniquely revenue-raising, impose special,",374],
+      [4803.34,4806.58,"katyal","102:24–25","unique concerns that go back to our founding.",374],
+      [4806.58,4809.1,"katyal","102:25–103:1","And so I don't think that they apply to embargoes.",374],
+      [4809.1,4812.2,"katyal","103:2–3","And, indeed, the history of this is very -- very clear,",374],
+      [4812.2,4815.3,"katyal","103:3–4","that as you just heard my friend say, in 1790,",374],
+      [4815.3,4819.56,"katyal","103:4–6","George Washington was delegated massive embargo power from the Congress.",374],
+      [4819.56,4820.96,"katyal","103:6","But what did Congress not do?",374],
+      [4820.96,4823.16,"katyal","103:6–7","And this is why the example cuts the other way.",374],
+      [4823.16,4826.16,"katyal","103:8–9","They never gave the President any sort of delegation",374],
+      [4826.16,4827.96,"katyal","103:9","of tariff authority at the time.",374],
+      [4827.96,4830.54,"katyal","103:10–11","Our point is not you can't delegate tariff authority.",374],
+      [4830.54,4834.08,"katyal","103:11–12","It's simply that you've got to do so with intelligible principles.",374],
+      [4834.08,4837.74,"katyal","103:12–14","And what you just heard my friend say is every single limit",374],
+      [4837.74,4841.16,"katyal","103:14–15","in IEEPA is one that is not judicially enforceable,",374],
+      [4841.16,4843.34,"katyal","103:15–16","there's no limit whatsoever,",374],
+      [4843.34,4845.14,"katyal","103:16–17","and, indeed, the main limit that was in there --",374],
+      [4845.14,4847.38,"katyal","103:17–18","he calls this some compromise position --",374],
+      [4847.38,4851.06,"katyal","103:18–19","the only compromise in 1977 was the legislative veto.",374],
+      [4851.06,4853.02,"katyal","103:19–20","And, as this case comes to the Court,",374],
+      [4853.02,4855.78,"katyal","103:20–21","that's no longer in the statute at all. So --",374],
+      [4855.78,4859.7,"roberts","103:22–23","Counsel, you -- yes, sure, the tariffs are a --",375],
+      [4859.7,4861.92,"roberts","103:23–24","a tax and that's a core power of Congress.",375],
+      [4861.92,4864.86,"roberts","103:24–25","But they're a foreign-facing tax, right,",375],
+      [4864.86,4868.52,"roberts","103:25–104:2","and that -- foreign affair is a core power of the executive.",375],
+      [4869.04,4871.82,"roberts","104:2–3","And I don't think you can dismiss the consequences.",375],
+      [4871.82,4875.7,"roberts","104:3–4","I mean, we didn't stay this case. And one thing is",375],
+      [4875.7,4879.08,"roberts","104:4–5","quite clear, is that the foreign-facing tariffs --",375],
+      [4879.08,4880.54,"roberts","104:5–6","tariffs have in several situations been quite --",375],
+      [4880.54,4881.22,"katyal","104:7","Right, and we are --",376],
+      [4881.22,4881.6,"roberts","104:8","I'm sorry.",377],
+      [4881.6,4883.32,"katyal","104:9","Oh, sorry. I'm sorry.",378],
+      [4883.32,4888.22,"roberts","104:10–12","Were quite effective in achieving a particular objective. So I -- I --",379],
+      [4888.8,4890.36,"roberts","104:12–13","I don't think you can just separate it.",379],
+      [4890.36,4893.64,"roberts","104:13–14","When you say, well, this is a tax, Congress's power,",379],
+      [4893.64,4896.68,"roberts","104:14–15","it implicates very directly the President's foreign affairs power.",379],
+      [4896.68,4898.48,"katyal","104:16–17","Yeah. Mr. Chief Justice, we're not --",380],
+      [4898.48,4900.46,"katyal","104:17–18","we don't disagree with a large part of that.",380],
+      [4900.46,4903.16,"katyal","104:18–19","We think, instead of thinking about foreign versus domestic,",380],
+      [4903.16,4907.18,"katyal","104:19–21","the better way of thinking about it is Article I versus Article II.",380],
+      [4907.18,4911.92,"katyal","104:21–22","And, as my friend finally conceded to Justice Gorsuch, there is no",380],
+      [4911.92,4915.3,"katyal","104:22–24","Article II power here at least when we're talking about peacetime. So --",380],
+      [4915.3,4917.14,"roberts","104:25–105:1","Well, you don't agree with a large part.",381],
+      [4917.14,4919.0,"roberts","105:1–2","What's the little part that you do disagree with?",381],
+      [4919.0,4921.3,"katyal","105:3–4","So we -- we -- we agree -- we agree with the idea",382],
+      [4921.3,4924.24,"katyal","105:4–5","that tariffs have foreign policy implications, absolutely.",382],
+      [4924.24,4927.32,"katyal","105:6–7","Our founders recognized that. That's in the Federalist Papers.",382],
+      [4927.32,4930.38,"katyal","105:7–8","But, nonetheless, they exclusively committed",382],
+      [4930.38,4933.58,"katyal","105:8–9","that power to the Congress in Article I,",382],
+      [4933.58,4935.9,"katyal","105:9–10","Section 8, and gave it as its first power.",382],
+      [4935.9,4939.38,"katyal","105:10–11","So, when you hear my friend cite cases like Egan and Garamendi,",382],
+      [4939.38,4942.86,"katyal","105:11–13","they just don't apply to this specific unique situation",382],
+      [4942.86,4945.08,"katyal","105:13–14","in which Congress is given that power.",382],
+      [4945.08,4947.08,"katyal","105:15–16","And if you were tempted by this, I think --",382],
+      [4947.08,4949.48,"katyal","105:16–17","I think the best place to look is Youngstown",382],
+      [4949.48,4952.16,"katyal","105:17–18","because what Justice Jackson said -- and I was surprised",382],
+      [4952.16,4955.92,"katyal","105:18–19","that he quoted pages 652 because what Justice Jackson said is,",382],
+      [4955.92,4958.76,"katyal","105:20","\"Emergency powers tend to kindle emergencies,",382],
+      [4958.76,4962.46,"katyal","105:21–22","so it's essential the public may know the extent and limitations",382],
+      [4962.46,4965.74,"katyal","105:22–23","of the powers that can be asserted and persons affected",382],
+      [4965.74,4969.62,"katyal","105:23–25","may be informed from the statute of its rights and duties.\"",382],
+      [4969.62,4971.82,"katyal","106:1–2","And Justice Jackson went on to say there",382],
+      [4971.82,4974.94,"katyal","106:2–3","that it's notable our founders didn't give the --",382],
+      [4975.58,4979.42,"katyal","106:3–4","didn't give the president revenue-raising power even in a time of war.",382],
+      [4979.42,4982.62,"kavanaugh","106:5–6","Can I just get a clarification of your answer, which is",383],
+      [4983.46,4987.5,"kavanaugh","106:6–8","you agree, if the word \"tariff\" were in the statute, that would be",383],
+      [4987.5,4990.24,"kavanaugh","106:8–9","acceptable and constitutionally permissible, correct?",383],
+      [4990.24,4992.32,"katyal","106:10–11","No. Well, it -- it would be --",384],
+      [4992.32,4995.16,"katyal","106:11","it'd be constitutionally permissible.",384],
+      [4995.16,4998.86,"katyal","106:12–13","The question would then be is the open-ended assertion",384],
+      [4998.86,5001.08,"katyal","106:13–14","of power here because every other tariff statute has limitations.",384],
+      [5001.08,5002.28,"kavanaugh","106:15–16","Right. I -- oh I get as applied to this case.",385],
+      [5002.28,5005.24,"kavanaugh","106:16–17","But the general point is, yes, Congress --",385],
+      [5005.24,5007.92,"kavanaugh","106:17–18","you say it's assigned to Congress. But Congress can",385],
+      [5008.56,5012.32,"kavanaugh","106:18–19","grant authority to presidents to impose tariffs --",385],
+      [5012.32,5012.88,"katyal","106:20","Absolutely.",386],
+      [5012.88,5014.36,"kavanaugh","106:21–22","-- as a general proposition.",387],
+      [5014.9,5015.26,"katyal","106:23","Absolutely.",388],
+      [5015.26,5018.92,"kavanaugh","106:24–107:1","Okay. So we have to figure out then what \"regulate importation\" means.",389],
+      [5018.92,5020.66,"kavanaugh","107:1","And you've heard my questions.",389],
+      [5020.66,5023.94,"kavanaugh","107:1–2","If -- if this statute came out of nowhere in 1977,",389],
+      [5024.52,5026.68,"kavanaugh","107:2–3","I think your case would be, you know,",389],
+      [5028.22,5030.12,"kavanaugh","107:3–4","obviously stronger. We have to figure out,",389],
+      [5030.12,5032.56,"kavanaugh","107:4–5","at least I want to figure out, what the Nixon",389],
+      [5032.56,5036.0,"kavanaugh","107:5–6","precedent stands for and what Algonquin stands for.",389],
+      [5036.0,5038.88,"kavanaugh","107:7–8","On the Nixon precedent, the question is, I think,",389],
+      [5038.88,5041.92,"kavanaugh","107:8–9","was Congress aware of that? Meaning that when they used",389],
+      [5041.92,5045.7,"kavanaugh","107:9–11","\"regulate importation\" and it's now being used to encompass tariffs,",389],
+      [5045.7,5049.78,"kavanaugh","107:11–12","that's not unheralded because Congress was well aware -- you",389],
+      [5049.78,5052.3,"kavanaugh","107:12–13","know, President Nixon announced those tariffs",389],
+      [5052.3,5056.14,"kavanaugh","107:13–14","in a nationwide prime-time speech, 10 percent",389],
+      [5057.2,5059.16,"kavanaugh","107:14–15","across the board in August 1971.",389],
+      [5059.16,5062.68,"kavanaugh","107:15–16","It was not some kind of little piece of paper.",389],
+      [5062.68,5064.82,"kavanaugh","107:16–18","So it was well-known. The question then is,",389],
+      [5064.82,5067.02,"kavanaugh","107:18–19","was Congress -- why didn't they change the language?",389],
+      [5067.02,5069.32,"kavanaugh","107:19–20","Why didn't they say \"regulate\" but not \"tariffs\"?",389],
+      [5069.32,5072.34,"kavanaugh","107:21–22","That's kind of the -- the difficult question from the Nixon",389],
+      [5072.34,5074.96,"kavanaugh","107:22–23","precedent that I'll give you an opportunity to answer.",389],
+      [5074.96,5078.42,"katyal","107:24–108:1","Thank you, Justice Kavanaugh. So five answers on the Nixon precedent.",390],
+      [5078.42,5080.8,"katyal","108:1","First, there is no evidence",390],
+      [5080.8,5083.16,"katyal","108:1–2","that Congress thought it was ratifying Yoshida.",390],
+      [5083.16,5085.78,"katyal","108:2–4","It was a single court of appeals case, not even a circuit --",390],
+      [5085.78,5088.38,"kavanaugh","108:5–6","It's -- it's not so -- my question -- I never mentioned Yoshida.",391],
+      [5088.38,5090.8,"kavanaugh","108:7","It's the use by the President",391],
+      [5090.8,5093.42,"kavanaugh","108:7–8","of that power under \"regulate import\" -- \"importation.\"",391],
+      [5093.42,5095.2,"katyal","108:9–10","Oh. If we're just talking about that,",392],
+      [5095.2,5099.02,"katyal","108:10–11","President Nixon did not rely on the statute whatsoever.",392],
+      [5099.02,5101.7,"katyal","108:11–13","And that's very clear. In fact, we have a Marshall McLuhan",392],
+      [5101.7,5104.8,"katyal","108:13–14","moment here because you have before you Alan Wolff,",392],
+      [5104.8,5107.24,"katyal","108:14–15","the person who was there in the room with Nixon,",392],
+      [5107.24,5110.72,"katyal","108:15–16","saying Nixon totally disagreed that this statute applied.",392],
+      [5110.72,5111.08,"kavanaugh","108:17","Okay.",393],
+      [5111.08,5112.72,"katyal","108:18–19","So, if we're just talking about Nixon,",394],
+      [5112.72,5114.58,"katyal","108:19–20","I don't think it can get the government where it wants to go.",394],
+      [5114.58,5115.96,"kavanaugh","108:21–23","The -- the -- the example. Go to your other four. Your other four?",395],
+      [5115.96,5118.56,"katyal","108:24–25","Yeah. So I think the only way it does any work",396],
+      [5118.56,5121.5,"katyal","108:25–109:1","is if the President -- is through the --",396],
+      [5121.5,5123.58,"katyal","109:1–2","the vehicle of Yoshida. And that's what I take it --",396],
+      [5123.58,5124.16,"kavanaugh","109:3","Okay.",397],
+      [5124.16,5127.28,"katyal","109:4–5","-- the government is arguing. And with respect to that,",398],
+      [5127.28,5130.52,"katyal","109:5–7","this cert-denied intermediate court of appeals decision I don't",398],
+      [5130.52,5134.76,"katyal","109:7–8","think can come close to overcoming the clear, plain text.",398],
+      [5134.76,5137.68,"katyal","109:8–10","The word \"regulate\" is -- words \"regulate importation\" --",398],
+      [5137.68,5140.36,"katyal","109:10–11","the word \"regulate\" has never been used. It's been --",398],
+      [5140.36,5143.22,"katyal","109:11–12","it's the -- Congress uses the term 1499 times.",398],
+      [5143.22,5145.58,"katyal","109:12–13","We got about that number of hits when we looked at it,",398],
+      [5145.58,5147.38,"katyal","109:13–14","and maybe there's some double-counting.",398],
+      [5147.38,5150.52,"katyal","109:14–15","But it is never used even once",398],
+      [5150.52,5153.12,"katyal","109:15–16","to impose taxes or revenue-raising.",398],
+      [5153.12,5156.12,"katyal","109:16–17","And that was the question that Justice Barrett was asking.",398],
+      [5156.12,5157.9,"katyal","109:17–18","And so I don't think that this intermediate",398],
+      [5157.9,5160.64,"katyal","109:18–19","court of appeals decision will get you there.",398],
+      [5160.64,5164.86,"katyal","109:20–21","And then, even if you thought that Congress knew about Yoshida",398],
+      [5165.6,5167.0,"katyal","109:21–22","and even if you thought they liked it,",398],
+      [5167.0,5169.48,"katyal","109:22–23","which there's absolutely zero evidence of,",398],
+      [5169.48,5172.26,"katyal","109:23–24","I don't think that helps the government for reasons that Justice Alito",398],
+      [5172.26,5175.4,"katyal","109:24–25","was pointing to because Yoshida said three things:",398],
+      [5175.4,5179.08,"katyal","110:1–2","(a) TWEA doesn't give the unlimited authority that the government",398],
+      [5179.08,5182.5,"katyal","110:2–3","is seeking here; (b) they were only upholding the --",398],
+      [5182.5,5185.1,"katyal","110:3–4","the limited specific assertion of authority",398],
+      [5185.1,5189.04,"katyal","110:4–5","that President Nixon sought there; and, third, going forward,",398],
+      [5189.04,5192.74,"katyal","110:5–6","the solution they said in Footnote 33 was to use",398],
+      [5192.74,5197.14,"katyal","110:7","Section 122 of the 1974 Trade Act, 15 percent,",398],
+      [5197.14,5200.58,"katyal","110:8–10","150 days. So we have no problem with the President doing that.",398],
+      [5200.58,5202.1,"katyal","110:10–11","It's just that this President",398],
+      [5202.1,5204.82,"katyal","110:11–12","has torn up the entire tariff architecture.",398],
+      [5204.82,5208.72,"katyal","110:12–13","You know, for example, he's tariffing Switzerland, one of our allies,",398],
+      [5208.72,5212.36,"katyal","110:13–14","which we have a trade surplus, 39 percent.",398],
+      [5212.36,5215.2,"katyal","110:14–15","That is just not something that any president has",398],
+      [5215.2,5217.78,"katyal","110:15–16","ever had the power to do in our history.",398],
+      [5217.78,5220.94,"katyal","110:16–17","And the idea that Congress, by implication,",398],
+      [5220.94,5224.94,"katyal","110:17–18","did this in 1977 and handed him all this power,",398],
+      [5224.94,5226.22,"katyal","110:18–19","I think, is really difficult.",398],
+      [5226.22,5226.58,"kavanaugh","110:20","Just --",399],
+      [5226.58,5226.94,"alito","110:21","Mr. --",400],
+      [5226.94,5227.3,"kavanaugh","110:22–23","-- to ask the other --",401],
+      [5227.3,5227.66,"alito","110:24","-- Katyal --",402],
+      [5227.66,5228.02,"kavanaugh","110:25","Go ahead.",403],
+      [5228.02,5228.38,"sotomayor","111:1","Mr. --",404],
+      [5228.38,5229.22,"roberts","111:2","Justice Alito?",405],
+      [5230.74,5234.48,"alito","111:3–4","Let's start with just the bare statutory language.",406],
+      [5234.48,5236.92,"alito","111:4–5","You have arguments about structure.",406],
+      [5236.92,5239.0,"alito","111:5–6","You have arguments about history.",406],
+      [5239.92,5240.74,"alito","111:6","They're",406],
+      [5241.72,5243.96,"alito","111:6–7","strong arguments, but let's just start",406],
+      [5244.54,5248.76,"alito","111:7–8","with the bare statutory language: \"regulate importation.\"",406],
+      [5249.44,5251.74,"alito","111:9","If we disregard all of the rest,",406],
+      [5251.74,5255.74,"alito","111:9–11","would you dispute that that would include the imposition of a fee?",406],
+      [5256.48,5260.0,"katyal","111:12–13","So, if it's a revenue, yeah, we do dispute that, absolutely.",407],
+      [5260.0,5262.26,"alito","111:14–15","What if there were a statute that said -- I mean,",408],
+      [5262.26,5265.68,"alito","111:15–17","suppose that there's a particular national park that's very crowded,",408],
+      [5265.68,5269.3,"alito","111:17–18","and Congress passes a statute that says the National Park Service",408],
+      [5269.3,5271.34,"alito","111:18–19","may regulate admission to the park.",408],
+      [5271.34,5275.08,"alito","111:19–20","Would you say, well, that does not allow them to impose a fee?",408],
+      [5275.08,5277.66,"katyal","111:21–22","So, you know, Your Honor, sometimes we think of fees",409],
+      [5277.66,5280.12,"katyal","111:22–23","as not revenue-raising but rather capturing",409],
+      [5280.12,5283.18,"katyal","111:23–24","the cost of government services, in your example,",409],
+      [5283.18,5285.88,"katyal","111:24–25","the going to the park. That may -- you know,",409],
+      [5285.88,5288.06,"katyal","111:25–112:2","those kinds of cases, which I think we've struggled with --",409],
+      [5288.06,5290.72,"alito","112:3–4","Suppose it goes beyond the -- the -- the cost of --",410],
+      [5291.66,5292.8,"alito","112:4–5","of running the park.",410],
+      [5293.74,5296.3,"alito","112:5–6","Congress just wants to control admission to the park,",410],
+      [5296.3,5300.26,"alito","112:6–7","regulate admission. Wouldn't that include the imposition of a fee?",410],
+      [5300.26,5303.48,"katyal","112:8–9","So, if -- if it doesn't raise revenue, then --",411],
+      [5303.48,5307.02,"katyal","112:9–10","and it's not about that, then I think that's fine. If it does --",411],
+      [5307.02,5308.56,"alito","112:11–12","It -- it raises revenue. That's the --",412],
+      [5308.56,5309.62,"katyal","112:13–14","-- then I think it's a tougher --",413],
+      [5309.62,5311.6,"alito","112:15–17","-- that's the hypothetical. That wouldn't -- that wouldn't apply?",414],
+      [5311.6,5314.04,"katyal","112:18–19","Yeah. Yeah. So I think -- I think in that circumstance",415],
+      [5314.04,5316.78,"katyal","112:19–20","that it wouldn't be a regulation in context",415],
+      [5317.36,5319.06,"katyal","112:20–21","and wouldn't be permitted. That is,",415],
+      [5319.06,5321.5,"katyal","112:21–22","at least in the context of tariffs and trade,",415],
+      [5321.5,5322.96,"katyal","112:22–23","we know, Justice Alito, from the founding on --",415],
+      [5322.96,5325.16,"alito","112:24–25","Okay. Well, that -- that gets into your other arguments.",416],
+      [5325.16,5328.96,"alito","112:25–113:1","We start out with the bare statutory language, and",416],
+      [5330.84,5332.64,"alito","113:2","that's -- that was what my question was about.",416],
+      [5332.64,5336.9,"alito","113:3–4","Do you think all tariffs are revenue-raising? Suppose that",416],
+      [5337.74,5340.22,"alito","113:4–5","instead of imposing these --",416],
+      [5340.98,5343.62,"alito","113:5–6","these across-the-board tariffs,",416],
+      [5344.54,5345.78,"alito","113:6","suppose that",416],
+      [5346.7,5348.4,"alito","113:6","an executive order",416],
+      [5348.4,5351.98,"alito","113:7","imposed a tariff on one particular country",416],
+      [5353.36,5358.98,"alito","113:7–9","and provided that this would take effect in 90 days.",416],
+      [5358.98,5362.26,"alito","113:9","And suppose that within those 90 days",416],
+      [5362.88,5366.28,"alito","113:9–11","an agreement is reached with that country so that no tariff --",416],
+      [5366.28,5368.78,"alito","113:11","no -- no tariff is ever collected.",416],
+      [5368.78,5370.92,"alito","113:12–13","Would that be a revenue-raising tariff?",416],
+      [5370.92,5372.86,"katyal","113:14–15","I take it the initial point was --",417],
+      [5372.86,5375.6,"katyal","113:15–16","of and on its face it is revenue-raising,",417],
+      [5375.6,5378.58,"katyal","113:16–17","that that's what it's for, and so I think that would.",417],
+      [5378.58,5380.54,"katyal","113:18–19","And, look, I don't doubt that there are edge cases.",417],
+      [5380.54,5383.02,"katyal","113:19–20","That is what this Court confronted just recently in",417],
+      [5383.02,5385.56,"katyal","113:20–21","FCC versus Consumer Research. And you said,",417],
+      [5385.56,5389.16,"katyal","113:21–22","look, what is a tax is sometimes very hard, what is revenue-raising.",417],
+      [5389.16,5391.04,"katyal","113:23","This is obviously revenue-raising.",417],
+      [5391.04,5395.64,"katyal","113:24–25","Their own brief to the Court says it's going to raise $4 trillion.",417],
+      [5395.64,5399.36,"katyal","114:1–2","And, Justice Alito, you in your Consumers Research dissent",417],
+      [5399.36,5401.68,"katyal","114:2–3","or Justice Gorsuch's dissent that you joined",417],
+      [5401.68,5404.82,"katyal","114:3–4","said taxation is special and different",417],
+      [5404.82,5408.14,"katyal","114:4–5","and it is the most powerful thing the government does.",417],
+      [5408.14,5410.34,"katyal","114:6","And the idea that Congress,",417],
+      [5410.34,5413.86,"katyal","114:6–8","when they know exactly how to write tariff and tax statutes,",417],
+      [5413.86,5417.34,"katyal","114:8–9","gave this power by implication through the word \"regulate\"",417],
+      [5417.34,5419.2,"katyal","114:9–10","I think is very, very hard to --",417],
+      [5419.2,5421.88,"alito","114:11–12","Well, you -- you cite many different",418],
+      [5421.88,5424.64,"alito","114:12–13","statutory provisions that impose tariffs,",418],
+      [5425.46,5428.5,"alito","114:13–14","and -- and you have a point if that's the relevant universe.",418],
+      [5428.5,5431.46,"alito","114:15","What if the relevant universe is",418],
+      [5431.46,5436.1,"alito","114:16–17","tariffs that are imposed in emergency situations?",418],
+      [5436.72,5438.58,"katyal","114:18–19","Yes. So I think it cuts the other way.",419],
+      [5438.58,5440.96,"katyal","114:19–20","So, you know, as Justice Jackson said, it's --",419],
+      [5440.96,5442.88,"katyal","114:20–21","when you're in an emergency situation,",419],
+      [5442.88,5446.02,"katyal","114:21–22","the statutes actually have to speak with more precision.",419],
+      [5446.02,5450.76,"katyal","114:22–23","The public needs to know because emergencies beget emergencies.",419],
+      [5450.76,5454.0,"katyal","114:24–25","And I would say the best way of understanding what Congress",419],
+      [5454.0,5457.6,"katyal","114:25–115:1","does in emergencies is to look at their emergency statutes.",419],
+      [5457.6,5460.28,"katyal","115:1–2","Not one has ever given the President",419],
+      [5460.28,5462.86,"katyal","115:2–3","a taxation power or a tariff power.",419],
+      [5462.86,5466.42,"katyal","115:3–4","We've had all sorts of emergencies for 238 years.",419],
+      [5466.42,5468.22,"katyal","115:4–5","No president has ever said,",419],
+      [5468.22,5471.6,"katyal","115:5–6","oh, the way to deal with that is I need to have a tariff authority.",419],
+      [5471.6,5475.9,"katyal","115:7–8","And, as Justice Sotomayor said, IEEPA gives already a quota power.",419],
+      [5475.9,5479.78,"katyal","115:8–10","So you can get what the foreign policy piece of it is through that.",419],
+      [5479.78,5482.4,"katyal","115:11–12","I'd also say, Justice Alito, Dames & Moore,",419],
+      [5482.4,5485.12,"katyal","115:12–13","which the Chief Justice referred to earlier,",419],
+      [5485.12,5488.42,"katyal","115:13–14","I think is really important here because the Solicitor General",419],
+      [5488.42,5492.26,"katyal","115:14–15","in that case made a similar argument to what you just heard",419],
+      [5492.26,5494.14,"katyal","115:15–16","on -- on the claims provisions.",419],
+      [5494.14,5498.16,"katyal","115:16–18","He said it falls within \"regulate.\" \"Regulate\" is a capacious term.",419],
+      [5498.16,5501.94,"katyal","115:18–19","He said, Justice Alito, what you said, this is an emergency situation.",419],
+      [5501.94,5505.14,"katyal","115:19–20","And he said you've got to defer to the President on a major",419],
+      [5505.14,5508.46,"katyal","115:21–22","issue of national security about this very statute.",419],
+      [5508.46,5509.9,"katyal","115:22","And what did the Court do?",419],
+      [5509.9,5513.66,"katyal","115:22–24","It rejected those arguments and said IEEPA doesn't cover this --",419],
+      [5513.66,5515.22,"alito","115:25–116:1","You say that this is not --",420],
+      [5515.76,5519.42,"alito","116:1–2","this case does not -- these executive orders do not",420],
+      [5519.42,5523.5,"alito","116:2–4","address an unusual and extraordinary threat. I understand that argument.",420],
+      [5524.3,5525.7,"alito","116:5","Suppose that",420],
+      [5527.3,5529.72,"alito","116:5–6","the facts were that it was in --",420],
+      [5529.72,5533.78,"alito","116:6–7","suppose that there was an imminent threat of war,",420],
+      [5534.7,5537.5,"alito","116:7–8","not a declared war but an imminent threat of war",420],
+      [5537.5,5540.3,"alito","116:8–9","with a very powerful enemy",420],
+      [5540.3,5543.38,"alito","116:9–10","whose economy was heavily dependent on U.S. trade.",420],
+      [5544.12,5548.78,"alito","116:11–12","Could a president under this provision impose a tariff",420],
+      [5548.78,5552.72,"alito","116:12–13","as a way of trying to stave off that war, or would you say,",420],
+      [5552.72,5555.0,"alito","116:13–14","no, the president lacks that power under this provision?",420],
+      [5555.0,5558.68,"katyal","116:15–16","Couldn't do tariff but could do quota, embargo, all of those things.",421],
+      [5558.68,5560.4,"alito","116:17–18","Could do all those things, but he --",422],
+      [5560.4,5561.96,"alito","116:18–19","the President could not impose a tariff.",422],
+      [5561.96,5562.34,"katyal","116:20","Because there's a --",423],
+      [5562.34,5563.8,"alito","116:21–22","That's the one thing he couldn't do.",424],
+      [5563.8,5568.04,"katyal","116:23–24","There's a category shift between a tariff and the other eight powers",425],
+      [5568.04,5570.16,"katyal","116:24–25","in IEEPA because it is revenue-raising.",425],
+      [5570.16,5572.98,"katyal","116:25–117:2","So it's not a difference in degree or something like that.",425],
+      [5572.98,5574.96,"katyal","117:3–4","That's why, you know, I don't doubt tomorrow --",425],
+      [5574.96,5576.88,"alito","117:5–6","I mean even if the purpose of this had nothing",426],
+      [5576.88,5579.4,"alito","117:6–7","whatsoever to do with raising one penny.",426],
+      [5579.4,5579.76,"katyal","117:8","I --",427],
+      [5579.76,5582.48,"alito","117:9–10","The President didn't want to raise one penny. The President wanted",428],
+      [5582.48,5585.56,"alito","117:11–12","to deter aggression that would bring the United States into war.",428],
+      [5585.56,5585.92,"katyal","117:13","Just --",429],
+      [5585.92,5587.16,"alito","117:14–15","You would say no, can't do that?",430],
+      [5587.16,5590.04,"katyal","117:16–17","Yeah, Justice Alito, I think you've said many times the purpose isn't",431],
+      [5590.04,5593.14,"katyal","117:18–19","what you look at. You look to actually what the government is doing.",431],
+      [5593.14,5595.26,"katyal","117:20–21","And if you disagree, if you think we're --",431],
+      [5595.26,5597.94,"katyal","117:21–22","you know, if you think -- or, excuse me, if -- if --",431],
+      [5597.94,5601.44,"katyal","117:22–23","if you ruled for us and the President says, I need this power,",431],
+      [5601.44,5604.02,"katyal","117:23–24","he could go across the street to Congress tomorrow",431],
+      [5604.02,5607.52,"katyal","117:24–25","and get it by a simple majority through reconciliation.",431],
+      [5607.52,5609.24,"katyal","118:1","But, if you vote for them,",431],
+      [5609.9,5613.66,"katyal","118:1–3","this power, as Justice Gorsuch said, as Justice Barrett said,",431],
+      [5613.66,5616.16,"katyal","118:3–4","is going to be stuck with us forever. The power to --",431],
+      [5616.16,5616.58,"gorsuch","118:5–6","Mr. Katyal, I want --",432],
+      [5616.58,5617.26,"kavanaugh","118:7–8","Can I ask you -- go ahead.",433],
+      [5617.26,5622.48,"gorsuch","118:9–10","Okay. I -- I just wanted to give you a chance to address",434],
+      [5622.48,5626.1,"gorsuch","118:10–12","kind of the other argument that's been submerged here textually,",434],
+      [5626.1,5627.88,"gorsuch","118:12","again, just bare text for a moment,",434],
+      [5628.92,5632.42,"gorsuch","118:13–15","okay? We've been focused on \"regulate importation,\" but,",434],
+      [5632.42,5636.64,"gorsuch","118:15–16","actually, the statute says the President may by means of",434],
+      [5637.16,5640.92,"gorsuch","118:16–17","licenses or otherwise regulate importation.",434],
+      [5641.7,5645.04,"gorsuch","118:18–19","And we've had some discussion today about the fact that",434],
+      [5646.14,5649.16,"gorsuch","118:19–20","maybe the President could simply recharacterize these",434],
+      [5649.16,5653.12,"gorsuch","118:20–21","tariffs as licenses or rejigger the -- the --",434],
+      [5654.32,5656.68,"gorsuch","118:21–22","the scheme so that they are licenses.",434],
+      [5656.68,5659.04,"gorsuch","118:23–24","We've also heard the suggestion that otherwise,",434],
+      [5659.94,5663.0,"gorsuch","118:24–25","you know, licenses and -- and -- and tariffs are very similar,",434],
+      [5663.0,5666.62,"gorsuch","118:25–119:1","so \"otherwise\" might encompass tariffs there. Thoughts?",434],
+      [5666.62,5668.48,"katyal","119:2–3","Yeah, a few thoughts, Justice Gorsuch.",435],
+      [5668.48,5671.84,"katyal","119:4–5","First is the SG is not even making that argument,",435],
+      [5671.84,5674.64,"katyal","119:5–6","and I think they're not making it for a number of reasons.",435],
+      [5674.64,5676.82,"katyal","119:7–8","One is that there's a strong presumption",435],
+      [5676.82,5678.7,"katyal","119:8","against reading statutes this way.",435],
+      [5678.7,5681.48,"katyal","119:9","In the unique tax and duties context,",435],
+      [5681.48,5685.18,"katyal","119:9–11","Hartranft is one of those cases which says, if there's doubt,",435],
+      [5685.18,5688.38,"katyal","119:11–12","you don't read the statute to confer such powers.",435],
+      [5688.38,5691.24,"katyal","119:13–14","Second, if you were to do that, it's open-ended.",435],
+      [5691.24,5693.08,"katyal","119:14–15","It allows -- and this is your hypothetical --",435],
+      [5693.08,5697.6,"katyal","119:15–16","it allows under the word \"license\" them to tariff the world,",435],
+      [5697.6,5698.8,"katyal","119:16–17","you know, and -- and --",435],
+      [5698.8,5701.72,"gorsuch","119:18–19","It seems like you're putting a major questions thumb",436],
+      [5701.72,5705.58,"gorsuch","119:19–21","or an interpretive lens thumb on the plain text there. Is that fair?",436],
+      [5705.58,5708.14,"katyal","119:22–23","I think it's -- I think you could call it major questions.",437],
+      [5708.14,5711.26,"katyal","119:23–25","I just think it's like Justice Barrett said in Nebraska versus Biden",437],
+      [5711.26,5715.28,"katyal","119:25–120:1","the most natural way of understanding what this statute is about.",437],
+      [5715.28,5718.44,"katyal","120:2–3","We're talking about, under the government's reading, a statute",437],
+      [5718.44,5721.92,"katyal","120:3–5","that gives the power to the President to junk the entire tariff --",437],
+      [5721.92,5724.38,"gorsuch","120:6–7","No, I -- I -- I understand that, but you're not disputing",438],
+      [5724.38,5727.18,"gorsuch","120:8","\"licenses or otherwise\" means what it says.",438],
+      [5727.18,5729.04,"gorsuch","120:9–10","You're -- you're -- you're saying that we should",438],
+      [5729.04,5731.6,"gorsuch","120:10–11","interpret that narrowly for particular reasons.",438],
+      [5731.6,5734.24,"katyal","120:12–13","So I think -- well, I think I am disputing it as well.",439],
+      [5734.24,5737.4,"katyal","120:13–15","I think the licenses is something Justice Sotomayor was saying",439],
+      [5737.4,5740.68,"katyal","120:15–16","don't expand the power. They are not verbs.",439],
+      [5740.68,5742.94,"katyal","120:16–17","And so it is limited to the nine verbs there.",439],
+      [5742.94,5743.52,"gorsuch","120:18–19","No, I understand that.",440],
+      [5743.52,5745.0,"katyal","120:20–21","And so \"regulate,\" I don't think --",441],
+      [5745.0,5745.38,"gorsuch","120:22","Thank you.",442],
+      [5745.38,5746.16,"katyal","120:23","Yeah.",443],
+      [5746.16,5748.4,"roberts","120:24–121:1","Thank you, counsel. Justice Thomas, anything further?",444],
+      [5750.28,5754.18,"thomas","121:2–3","I'd like to just revisit the point that Justice Alito was making",445],
+      [5755.16,5757.18,"thomas","121:4","with a similar question.",445],
+      [5758.82,5763.5,"thomas","121:5–6","If one of our major trading partners, for example, China,",445],
+      [5764.5,5767.14,"thomas","121:6–7","held a U.S. citizen hostage,",445],
+      [5768.56,5771.92,"thomas","121:7–8","could the President, short of embargoing",445],
+      [5771.92,5775.34,"thomas","121:8–9","or setting quotas, say the most effective way",445],
+      [5775.34,5779.0,"thomas","121:9–10","to gain leverage is to impose a tariff",445],
+      [5779.0,5782.72,"thomas","121:10–11","for the purpose of leveraging his position",445],
+      [5782.72,5785.58,"thomas","121:11","to recover our hostage?",445],
+      [5785.58,5787.96,"katyal","121:12–13","No, Your Honor. So tariffs are different because they're",446],
+      [5787.96,5791.12,"katyal","121:14–15","revenue-raising, and they're -- and I think it goes to the point",446],
+      [5791.12,5794.24,"katyal","121:15–16","I was saying to you in our very first colloquy, which is quotas,",446],
+      [5794.24,5796.84,"katyal","121:17–18","embargoes, and stuff are different for a different reason,",446],
+      [5796.84,5800.2,"katyal","121:18–19","which is there's no -- there is a tariff architecture",446],
+      [5800.2,5803.04,"katyal","121:19–20","around Title 19, in Title 19,",446],
+      [5803.04,5806.84,"katyal","121:20–21","that a tariff would -- like in your hypothetical, would supersede.",446],
+      [5806.84,5810.34,"katyal","121:22–23","And, here, the President is seeking the power to set aside",446],
+      [5810.34,5814.38,"katyal","121:23–25","all of our trade treaties unilaterally under the word \"regulate.\"",446],
+      [5814.38,5816.56,"katyal","121:25–122:1","I just don't think it can bear that weight.",446],
+      [5819.2,5819.56,"thomas","122:2","That's it.",447],
+      [5819.56,5820.38,"roberts","122:3","Justice Alito?",448],
+      [5820.66,5821.56,"alito","122:4","You mentioned",449],
+      [5822.4,5826.42,"alito","122:4–6","other tariff provisions that you think would be rendered",449],
+      [5827.28,5831.32,"alito","122:6–7","redundant if we adopted the government's interpretation",449],
+      [5831.32,5835.02,"alito","122:7–8","of IEEPA. One that you didn't mention,",449],
+      [5835.02,5837.48,"alito","122:8–9","which is discussed in an amicus brief,",449],
+      [5837.48,5841.44,"alito","122:9–10","is Section 338 of the Tariff Act of 1930.",449],
+      [5841.44,5845.9,"alito","122:11–12","Why doesn't the plain language of that provision, which does",449],
+      [5846.44,5849.68,"alito","122:12–13","speak specifically about duties,",449],
+      [5851.3,5854.22,"alito","122:13","provide a basis for all or virtually",449],
+      [5854.22,5856.34,"alito","122:14","all of the tariffs that are at issue here?",449],
+      [5856.34,5858.14,"katyal","122:15–16","Yeah. The government's never made that argument,",450],
+      [5858.14,5860.92,"katyal","122:16–17","Justice Alito, and I think for very good reason,",450],
+      [5860.92,5864.32,"katyal","122:17–18","because it only applies to MFN violations,",450],
+      [5864.32,5867.7,"katyal","122:18–20","which are not at issue here. You can only tariff if the President",450],
+      [5867.7,5871.4,"katyal","122:20–21","\"finds as a fact that a country satisfies two conditions,",450],
+      [5871.4,5873.96,"katyal","122:21–22","including that it discriminates against the United States.\"",450],
+      [5873.96,5877.6,"katyal","122:23–24","There are all sorts of hosts of other reasons why Section 338",450],
+      [5877.6,5880.7,"katyal","122:24–25","may have lapsed and that's why no president has ever used it.",450],
+      [5880.7,5881.3,"katyal","122:25–123:1","But, look, we are --",450],
+      [5881.3,5883.76,"alito","123:2–3","What is the -- what is the argument that it's lapsed?",451],
+      [5883.76,5885.46,"alito","123:3–4","It's -- it's regrettable -- I mean,",451],
+      [5885.46,5889.32,"alito","123:4–5","we put this case on a very expedited schedule and, therefore,",451],
+      [5889.32,5890.98,"alito","123:5–6","there are limitations on what -- and",451],
+      [5891.8,5896.42,"alito","123:6–8","the parties' ability to answer each other's arguments or arguments that",451],
+      [5897.32,5900.88,"alito","123:8–10","are made by amici. The -- the amicus brief says that it hasn't lapsed.",451],
+      [5900.88,5904.28,"alito","123:10–11","There are articles that say it hasn't lapsed.",451],
+      [5904.28,5905.96,"alito","123:11","What is your argument --",451],
+      [5905.96,5908.34,"alito","123:11–12","what is the basis for your argument that it lapsed?",451],
+      [5908.34,5909.56,"katyal","123:13–14","So two things, Justice Alito.",452],
+      [5909.56,5913.34,"katyal","123:14–15","Sections 252 and 301 have been understood by many",452],
+      [5913.34,5916.82,"katyal","123:15–16","to have superseded Section 338. And, second,",452],
+      [5916.82,5919.54,"katyal","123:16–17","I don't think you have to get into this issue at all. We're not here",452],
+      [5919.54,5922.78,"katyal","123:18–19","saying that the government doesn't have a 330 -- 338 power.",452],
+      [5922.78,5926.14,"katyal","123:19–20","That's something that can be decided by other courts at other times.",452],
+      [5926.14,5928.86,"katyal","123:21–22","As these folks come to the Court, as the government comes to the Court",452],
+      [5928.86,5932.82,"katyal","123:22–24","today, they're citing one statute and one statute only, IEEPA,",452],
+      [5932.82,5936.02,"katyal","123:24–25","and we submit to you it doesn't come even close",452],
+      [5936.02,5938.74,"katyal","123:25–124:1","to authorizing these worldwide tariffs that they're seeking today.",452],
+      [5938.74,5940.88,"alito","124:2–3","Well, what if the President tomorrow",453],
+      [5941.88,5942.86,"alito","124:3","were to say,",453],
+      [5943.8,5947.52,"alito","124:3–5","I'm reissuing these executives orders and -- and I'm invoking,",453],
+      [5947.52,5949.06,"alito","124:5","in addition to other authorities,",453],
+      [5949.06,5952.64,"alito","124:6","Section 338 of the Tariff Act of 1930?",453],
+      [5953.28,5955.32,"katyal","124:7–8","So I think, at that point, we'd have that case.",454],
+      [5955.32,5958.98,"katyal","124:8–9","I mean, I'm not here to say that 338 does or doesn't do",454],
+      [5958.98,5961.58,"katyal","124:9–11","one thing. I'm responding to the government's argument,",454],
+      [5961.58,5964.58,"katyal","124:11–12","which is the invocation of IEEPA and IEEPA alone.",454],
+      [5964.58,5967.2,"katyal","124:13–14","But perhaps that point, Justice Alito, may give them some comfort --",454],
+      [5967.2,5970.28,"alito","124:15–16","So then, I -- I -- I mean, I understand party presentation and --",455],
+      [5970.28,5974.52,"alito","124:17–18","and all of that and not being a court of first view,",455],
+      [5974.52,5977.14,"alito","124:18–19","but, in these circumstances, if that were to happen",455],
+      [5977.9,5982.6,"alito","124:19–20","and it might be a realistic possibility, you think, well, okay,",455],
+      [5982.6,5986.32,"alito","124:20–22","then the government would continue to try to collect these tariffs and",455],
+      [5987.64,5989.62,"alito","124:22–23","the plaintiffs here would have to go back",455],
+      [5989.62,5992.86,"alito","124:23–24","to the Court of International Trade or the district court",455],
+      [5992.86,5995.68,"alito","124:24–25","and challenge it again, and it would have to progress",455],
+      [5995.68,5998.48,"alito","124:25–125:1","through those lower courts and come back to us when,",455],
+      [5998.48,6002.14,"alito","125:1–3","a year from now, six months from now, while the tariffs",455],
+      [6002.14,6005.9,"alito","125:3–4","continue to be collected and the amount that's at stake",455],
+      [6006.92,6009.8,"alito","125:4–5","mounts into the billions? I mean,",455],
+      [6009.8,6012.5,"alito","125:5–6","what are we at now? A hundred billion? We get up to --",455],
+      [6012.5,6015.0,"alito","125:6–7","up to a trillion? That's what you're suggesting?",455],
+      [6015.0,6017.44,"katyal","125:8–9","So -- so, Justice Alito, I think a few things.",456],
+      [6017.44,6019.28,"katyal","125:9–10","One is I think it's rich for the government",456],
+      [6019.28,6021.9,"katyal","125:10–11","to be making this argument about the refunds",456],
+      [6021.9,6025.48,"katyal","125:11–12","undermining us because they opposed a preliminary injunction",456],
+      [6025.48,6028.76,"katyal","125:12–14","in this case by saying, oh, don't worry, we'll give the refunds later",456],
+      [6028.76,6032.4,"katyal","125:14–15","and they sought a stay in the Federal Circuit on exactly that ground,",456],
+      [6032.4,6035.08,"katyal","125:15–17","which was you don't need to do -- you don't need to implement",456],
+      [6035.08,6038.58,"katyal","125:17–18","the Federal Circuit's decision because we'll give the refunds later on.",456],
+      [6038.58,6040.28,"katyal","125:18–20","And now they're suggesting that the reason it's too late --",456],
+      [6040.28,6042.84,"alito","125:21–22","Well, that really wasn't -- that wasn't my question, Mr. Katyal.",457],
+      [6042.84,6045.98,"alito","125:23–24","The question was whether it would make more sense for us",457],
+      [6045.98,6049.04,"alito","125:24–25","to address that if that is a possible justification",457],
+      [6049.04,6051.94,"alito","125:25–126:1","for these tariffs, for us to address that now --",457],
+      [6051.94,6052.34,"katyal","126:2","I --",458],
+      [6052.34,6054.94,"alito","126:3–4","-- and get it over with rather than having",459],
+      [6054.94,6058.98,"alito","126:4–5","this continue for who knows how long while it goes through the --",459],
+      [6058.98,6060.92,"alito","126:6","through the procedures in the lower courts.",459],
+      [6060.92,6064.44,"katyal","126:7–9","Justice Alito, I think that is forfeit -- forfeited nine ways to Sunday.",460],
+      [6064.44,6068.08,"katyal","126:9–10","This amicus brief has been filed in every single stage of this case.",460],
+      [6068.08,6070.08,"katyal","126:10–11","The government's never embraced that argument.",460],
+      [6070.08,6072.82,"katyal","126:11–12","For them to be able to do so now, I think, is --",460],
+      [6072.82,6076.2,"katyal","126:12–14","is way, way too late. But I do think, if you ruled,",460],
+      [6076.2,6079.12,"katyal","126:14–15","as we're suggesting you do, against the government,",460],
+      [6079.12,6081.96,"katyal","126:15–16","they can go and try and seek to use other authorities,",460],
+      [6081.96,6085.52,"katyal","126:16–17","whether it's 338, Section 122, et cetera.",460],
+      [6085.52,6088.14,"katyal","126:17–18","Those are the ways prescribed by the Congress.",460],
+      [6088.14,6090.48,"katyal","126:19–20","And, as Justice Kavanaugh was saying earlier,",460],
+      [6090.48,6092.88,"katyal","126:20","every other president has used",460],
+      [6092.88,6096.92,"katyal","126:20–22","all this suite of other authorities, 201 for steel, for --",460],
+      [6096.92,6100.82,"katyal","126:22–23","for autos and things like that; 301 for countries like China.",460],
+      [6100.82,6103.82,"katyal","126:23–24","This President has come along and said something different,",460],
+      [6103.82,6106.74,"katyal","126:24–127:1","and with all due respect, we don't think IEEPA allows him",460],
+      [6106.74,6109.98,"katyal","127:1–2","to do this junking of the worldwide tariff architecture.",460],
+      [6109.98,6113.54,"alito","127:3–4","And what was the view -- what were the views",461],
+      [6113.54,6117.24,"alito","127:4–5","of President Trump's immediate predecessors",461],
+      [6117.24,6121.38,"alito","127:5–6","on the question of imposing tariffs or allowing free trade?",461],
+      [6121.38,6124.16,"alito","127:7","What was their policy view on that question?",461],
+      [6124.16,6127.68,"katyal","127:8–9","There's been a variety of different views about that, but,",462],
+      [6127.68,6130.84,"katyal","127:9–10","you know, the executive or -- my friend said, well,",462],
+      [6130.84,6135.08,"katyal","127:10–12","prior presidents had no occasion to use the tariff power,",462],
+      [6135.08,6138.94,"katyal","127:12–13","which is belied by the very executive order he's defending here,",462],
+      [6138.94,6142.5,"katyal","127:13–14","which says that the trade deficits have been large and persistent",462],
+      [6142.5,6145.72,"katyal","127:15","every single quarter since 1976.",462],
+      [6145.72,6149.06,"katyal","127:15–16","And we've had trade wars. President Reagan initiated,",462],
+      [6149.06,6151.7,"katyal","127:16–18","you know, different ones and the use of different authorities.",462],
+      [6151.7,6154.72,"katyal","127:18–19","But never once did a president try and seek",462],
+      [6154.72,6158.64,"katyal","127:19–20","IEEPA as the basis to rewrite the entire tariff code.",462],
+      [6160.44,6162.82,"alito","127:21–22","I found it interesting to hear you make the",463],
+      [6163.58,6166.54,"alito","127:22–23","nondelegation argument, Mr. Katyal. I --",463],
+      [6166.54,6169.12,"alito","127:23–24","I wonder if you ever thought that your legacy",463],
+      [6169.12,6171.88,"alito","127:24–25","as a constitutional advocate would be",463],
+      [6172.7,6176.62,"alito","127:25–128:1","the man who revived the nondelegation argument.",463],
+      [6176.62,6177.18,"room","128:2","(Laughter.)",null],
+      [6177.18,6179.0,"katyal","128:3","Heck, yes, Justice Alito.",464],
+      [6179.0,6181.98,"katyal","128:4–5","I think Justice Gorsuch nailed it on the head when saying",464],
+      [6181.98,6184.82,"katyal","128:5–6","that when you're dealing with a statute that --",464],
+      [6184.82,6187.68,"katyal","128:6–7","that is this open-ended, unlike anything we've",464],
+      [6187.68,6190.82,"katyal","128:7–8","ever seen to give the President this kind of power,",464],
+      [6190.82,6193.08,"katyal","128:8–9","yes, this isn't just delegation running riot;",464],
+      [6193.08,6194.7,"katyal","128:9–10","this is delegation that's a legislative abdication.",464],
+      [6194.7,6196.92,"alito","128:11–12","I mean, wouldn't you -- wouldn't you agree",465],
+      [6196.92,6200.98,"alito","128:12–13","that statutes that confer on the President real",465],
+      [6200.98,6204.72,"alito","128:13–14","emergency powers are often phrased much more broadly",465],
+      [6205.34,6206.34,"alito","128:14–15","than other statutes?",465],
+      [6206.34,6207.04,"katyal","128:16","I don't --",466],
+      [6207.04,6209.16,"alito","128:17–18","Isn't that the very nature of an emergency?",467],
+      [6209.16,6211.7,"alito","128:18–19","I know you dispute the fact that this is a real emergency.",467],
+      [6211.7,6214.46,"alito","128:19–20","Maybe it's not. But isn't it the very nature",467],
+      [6214.46,6218.78,"alito","128:20–22","of an emergency provision that it's going to be more open-ended?",467],
+      [6219.42,6222.8,"katyal","128:23–24","So, Justice Alito, we think it actually cuts the other way,",468],
+      [6222.8,6225.76,"katyal","128:24–129:1","as I was saying earlier. That's what Justice Jackson said.",468],
+      [6225.76,6228.6,"katyal","129:1–2","And, you know, you already confronted that in Dames & Moore",468],
+      [6228.6,6231.96,"katyal","129:2–3","and said it's not that open-ended even though it's an emergency.",468],
+      [6231.96,6235.66,"katyal","129:4–5","And, by the way, other emergency statutes have very serious limits.",468],
+      [6235.66,6238.56,"katyal","129:5–6","Section 122 is literally about President",468],
+      [6238.56,6241.58,"katyal","129:6–7","Nixon's proclamation of an emergency.",468],
+      [6241.58,6244.9,"katyal","129:7–8","That's what it's about. And it's limited 15 percent, 150 days.",468],
+      [6244.9,6247.24,"alito","129:9–10","I mean what about the authorization for the use",469],
+      [6247.24,6251.12,"alito","129:10–11","of military force in 2001, which gave the President",469],
+      [6251.12,6254.14,"alito","129:11–12","the power to use all appropriate force? Now",469],
+      [6255.06,6256.66,"alito","129:12–13","that's pretty open-ended.",469],
+      [6257.42,6260.92,"alito","129:13–14","You -- would you apply the same -- the same",469],
+      [6262.2,6265.48,"alito","129:14–15","nondelegation argument there that you do here?",469],
+      [6265.48,6268.02,"katyal","129:16–17","Of course not because there, you have shared powers",470],
+      [6268.02,6270.66,"katyal","129:17–18","between the President and Article I and Article II powers.",470],
+      [6270.66,6271.78,"katyal","129:19","That's what I was saying to the Chief Justice.",470],
+      [6271.78,6274.76,"alito","129:20–21","Well, it gets into the question of whether it was delegated or not,",471],
+      [6274.76,6276.88,"alito","129:22","what was the scope of the delegation.",471],
+      [6276.88,6279.18,"katyal","129:23–24","Absolutely. But -- but there, you know, it's military.",472],
+      [6279.18,6281.56,"katyal","129:24–25","There's a whole unique history behind that.",472],
+      [6281.56,6284.68,"katyal","129:25–130:2","But, here, you're talking about something that is exclusively",472],
+      [6284.68,6287.52,"katyal","130:2","committed to Congress in Article I.",472],
+      [6287.52,6290.8,"katyal","130:3–4","And there, yes, when you have delegations, I would say,",472],
+      [6290.8,6294.04,"katyal","130:4–5","Justice Alito, even when you have delegations in some military cases,",472],
+      [6294.04,6296.84,"katyal","130:5–7","in emergency statutes, they have all sorts of limits.",472],
+      [6296.84,6298.7,"katyal","130:7","So say -- so 10 U.S.C.",472],
+      [6298.7,6303.36,"katyal","130:7–9","2808 says that in a declaration of war or a national emergency,",472],
+      [6303.36,6306.58,"katyal","130:9–10","the President can \"undertake military construction",472],
+      [6306.58,6308.63,"katyal","130:10–11","necessary to support emergency use of the armed forces\" --",472],
+      [6308.63,6309.54,"alito","130:12–13","All right. Thank -- thank you very much. Thank you.",473],
+      [6309.54,6310.48,"katyal","130:14","-- but it has limits.",474],
+      [6311.36,6313.02,"roberts","130:15–16","Justice Sotomayor?",475],
+      [6313.02,6316.2,"sotomayor","130:17–18","I'm fascinated that the two instances",476],
+      [6316.96,6320.64,"sotomayor","130:18–19","where presidents have used their war powers",476],
+      [6321.78,6325.64,"sotomayor","130:19–20","to impose a tariff, Lincoln and Nixon,",476],
+      [6326.44,6330.64,"sotomayor","130:20–21","that Congress found it necessary to ratify their actions",476],
+      [6331.24,6335.4,"sotomayor","130:21–22","and that the court in both those cases, the intermediate",476],
+      [6336.56,6340.24,"sotomayor","130:23","court of appeals in Nixon and our own Court,",476],
+      [6342.8,6347.06,"sotomayor","130:24–25","included that as part of their reasoning as justifying",476],
+      [6347.7,6350.88,"sotomayor","130:25–131:1","the use of war power in that situation.",476],
+      [6350.88,6352.14,"sotomayor","131:2","So I'm a little",476],
+      [6353.02,6356.38,"sotomayor","131:2–3","concerned why the fact that this Act,",476],
+      [6356.38,6358.6,"sotomayor","131:3","a domestic Act on an emergency,",476],
+      [6359.26,6362.86,"sotomayor","131:4–5","that uses a word, a general word, like \"regulate\"",476],
+      [6362.86,6365.62,"sotomayor","131:5","should take on a war powers meaning",476],
+      [6366.5,6368.8,"sotomayor","131:6","when, in every other situation,",476],
+      [6368.8,6371.18,"sotomayor","131:6–7","whenever Congress intended domestic tax --",476],
+      [6371.7,6374.36,"sotomayor","131:7–8","taxation, it said \"tax\" and \"regulate.\"",476],
+      [6374.36,6376.16,"katyal","131:9–10","Oh, Justice Sotomayor, I wish I had an hour",477],
+      [6376.16,6378.3,"katyal","131:10–11","to talk about this with you because this is just --",477],
+      [6378.3,6381.48,"katyal","131:11–12","this argument by the government, advanced in their reply brief,",477],
+      [6381.48,6383.7,"katyal","131:12–13","is wrong, you know, every which way. So --",477],
+      [6383.7,6384.7,"sotomayor","131:14–15","I'm saying that's another --",478],
+      [6384.7,6388.16,"sotomayor","131:15–16","that's your sixth way of differentiating Yoshida, correct?",478],
+      [6388.16,6388.52,"katyal","131:17","So --",479],
+      [6388.52,6390.12,"sotomayor","131:18–19","That was a war powers case, TWEA --",480],
+      [6390.12,6393.56,"katyal","131:20–21","So it's a -- it's a war powers case. It's about conquered territory.",481],
+      [6393.56,6397.32,"katyal","131:22–23","It has nothing to do whatsoever with domestic tariffs.",481],
+      [6398.14,6400.74,"katyal","131:23–24","And absolutely, you're right in saying",481],
+      [6400.74,6403.1,"katyal","131:24–25","that the way that court even in those cases,",481],
+      [6403.1,6405.94,"katyal","131:25–132:1","even at the height of the government's power, war powers,",481],
+      [6405.94,6407.94,"katyal","132:1–2","they said Congress had to ratify it.",481],
+      [6407.94,6409.44,"katyal","132:2–3","And that's what at page 96 it was --",481],
+      [6409.44,6410.68,"sotomayor","132:4–5","And that hasn't happened here.",482],
+      [6410.68,6412.8,"katyal","132:6–7","And that has not happened here, not even close.",483],
+      [6412.8,6415.3,"sotomayor","132:8–9","Well, it might not with Congress closed,",484],
+      [6415.3,6417.44,"sotomayor","132:9–10","but -- they can't even think about it right now.",484],
+      [6417.44,6418.02,"room","132:11","(Laughter.)",null],
+      [6418.02,6421.72,"sotomayor","132:12–14","I -- I'm going to assume, and maybe he can shake his head yes or no,",485],
+      [6421.72,6425.06,"sotomayor","132:14","that Justice Kavanaugh will ask you to",485],
+      [6425.76,6429.8,"sotomayor","132:14–16","go to Algonquin, which you didn't answer, and he's shaking his head,",485],
+      [6429.8,6431.81,"sotomayor","132:16–17","so I'll let him do that part, okay?",485],
+      [6431.81,6432.17,"room","132:18","(Laughter.)",null],
+      [6432.17,6434.7,"katyal","132:19–20","Excellent. Algonquin, Your Honor, is, you know, under --",486],
+      [6434.7,6435.51,"sotomayor","132:21–22","No, I'll let him do it.",487],
+      [6435.51,6435.87,"room","132:23","(Laughter.)",null],
+      [6435.87,6436.78,"katyal","132:24","Oh. Oh, sorry.",488],
+      [6438.74,6439.1,"sotomayor","132:25","He can --",489],
+      [6439.1,6439.54,"roberts","133:1","We'll --",490],
+      [6439.54,6442.06,"sotomayor","133:2–4","It was his question, but I want to make sure you get to it.",491],
+      [6442.06,6444.62,"roberts","133:5–6","We'll hear from Justice Kagan first.",492],
+      [6445.38,6447.0,"kagan","133:7–8","I have one specific question,",493],
+      [6447.0,6449.54,"kagan","133:8–9","one more general question. The specific question is,",493],
+      [6450.7,6452.66,"kagan","133:9–10","does it matter in the way we think",493],
+      [6452.66,6456.26,"kagan","133:10–11","about IEEPA what Congress thought it was doing in IEEPA, what --",493],
+      [6456.26,6459.42,"kagan","133:11–12","what IEEPA, in fact, did, that at the time",493],
+      [6459.42,6462.8,"kagan","133:12–13","Congress thought it had available to it a legislative veto?",493],
+      [6463.94,6467.96,"katyal","133:14–15","I do think it's relevant at least for delegation purposes because,",494],
+      [6467.96,6470.94,"katyal","133:15–16","you know, as this case comes to the Court,",494],
+      [6470.94,6474.56,"katyal","133:16–18","the one check that was in there, the so-called compromise,",494],
+      [6474.56,6477.5,"katyal","133:18–19","is a legislative veto which now no longer exists.",494],
+      [6477.5,6480.54,"katyal","133:19–20","And that's why I said to Justice Alito this statute now",494],
+      [6480.54,6483.38,"katyal","133:20–21","looks unlike any other statute with respect to tariffs.",494],
+      [6483.38,6485.54,"kagan","133:22–23","I -- I guess I'm wondering whether, though, it cuts against",495],
+      [6485.54,6488.36,"kagan","133:23–25","you as well that Congress thought it had a legislative veto,",495],
+      [6488.36,6492.32,"kagan","133:25–134:1","so it didn't put in a variety of checks that it might have put in",495],
+      [6493.08,6496.04,"kagan","134:1–2","had it not thought it had a legislative veto, and,",495],
+      [6496.04,6498.7,"kagan","134:2–3","you know, that's just tough luck on Congress now.",495],
+      [6498.7,6500.62,"katyal","134:4–5","Yeah, I don't think so. I mean, Justice Kagan,",496],
+      [6500.62,6503.76,"katyal","134:5–6","I think that's a very tough common-sense argument to make because",496],
+      [6503.76,6506.66,"katyal","134:7","every single delegation of tariffs --",496],
+      [6506.66,6509.94,"katyal","134:7–8","tariff power statute from Congress to the president",496],
+      [6509.94,6512.68,"katyal","134:9","always has limits and including, you know,",496],
+      [6512.68,6515.96,"katyal","134:10","Section 122 passed just right before IEEPA,",496],
+      [6515.96,6519.48,"katyal","134:10–12","had in the case of the exact problem that this executive",496],
+      [6519.48,6522.02,"katyal","134:12–13","order is dealing with, large and serious trade deficits,",496],
+      [6522.02,6524.84,"katyal","134:13–14","it said the way to deal with it is 15 percent,",496],
+      [6524.84,6528.66,"katyal","134:14–16","150 days. The idea that three years later they just said,",496],
+      [6528.66,6532.12,"katyal","134:16–17","oh, no, junk the rule book, I think is very difficult,",496],
+      [6532.12,6535.66,"katyal","134:17–18","and no Congress, I think, would rely just on the legislative veto",496],
+      [6535.66,6538.12,"katyal","134:18–19","for such -- a thing of such momentous importance.",496],
+      [6538.12,6542.54,"katyal","134:20–21","As you said to my colleague earlier, why would any president look to --",496],
+      [6542.54,6546.08,"katyal","134:21–22","look to all of the different tariff statutes in Title 19",496],
+      [6546.08,6549.62,"katyal","134:22–24","if you can just IEEPA them all, French Revolution them all.",496],
+      [6550.46,6554.9,"kagan","134:25–135:1","General Sauer rests a lot on the President's inherent authority.",497],
+      [6554.9,6558.16,"kagan","135:1–3","And I want to make sure I understand your answer to the Chief",497],
+      [6558.16,6561.6,"kagan","135:3–4","Justice and to Justice Alito as to where you think",497],
+      [6561.6,6565.42,"kagan","135:4–5","that authority exists in a way that actually would affect",497],
+      [6565.42,6568.72,"kagan","135:5–6","our interpretation of a statute and where you think it doesn't",497],
+      [6568.72,6571.66,"kagan","135:6–7","and why this falls into the second category",497],
+      [6571.66,6574.78,"kagan","135:7–8","given that in General Sauer's view,",497],
+      [6575.3,6579.18,"kagan","135:8–9","this is obviously what the Chief Justice called foreign-facing.",497],
+      [6579.18,6580.94,"katyal","135:10–11","Yeah. So it may be foreign-facing,",498],
+      [6580.94,6584.96,"katyal","135:11–12","but there is still no Article II power whatsoever. There is",498],
+      [6584.96,6589.04,"katyal","135:12–14","no citation whatsoever in the government's brief to any notion",498],
+      [6589.04,6592.4,"katyal","135:14–15","that the President has Article II tariff authority.",498],
+      [6592.4,6596.44,"katyal","135:16–17","Now, look, I will say in wartime, conquered territory, maybe.",498],
+      [6596.44,6599.04,"katyal","135:17–18","But this is not a -- this is not a wartime",498],
+      [6599.04,6601.8,"katyal","135:18–19","or conquered territory statute. This is --",498],
+      [6601.8,6605.72,"katyal","135:19–20","or use of the statute, they are tariffing the entire world",498],
+      [6605.72,6608.82,"katyal","135:20–21","in peacetime and they are doing it and asserting",498],
+      [6608.82,6611.98,"katyal","135:21–23","a power that no president in our history has ever had.",498],
+      [6611.98,6614.58,"katyal","135:23–24","Even Justice Kavanaugh's example of Nixon,",498],
+      [6614.58,6618.52,"katyal","135:24–25","really far more limited, didn't blow past Congress's limits,",498],
+      [6618.52,6622.26,"katyal","135:25–136:1","as was said in Yoshida. This is a whole different animal.",498],
+      [6622.26,6625.64,"katyal","136:2–3","And maybe Congress has that power, as I agree with Justice Gorsuch.",498],
+      [6625.64,6627.46,"katyal","136:3–4","I don't think that it does.",498],
+      [6627.46,6630.22,"katyal","136:4–5","But, boy, they've got to say so really clearly.",498],
+      [6630.22,6632.78,"katyal","136:5–6","And, here, there's nothing like that in the text of",498],
+      [6634.02,6634.38,"katyal","136:6","IEEPA.",498],
+      [6634.38,6634.74,"kagan","136:7","Thank you.",499],
+      [6634.74,6635.1,"roberts","136:8–9","Justice Gorsuch?",500],
+      [6635.1,6635.92,"gorsuch","136:10","Well,",501],
+      [6636.44,6639.36,"gorsuch","136:10–12","I don't know if I agree with what you say I say, but, at any rate --",501],
+      [6639.36,6641.86,"room","136:13","(Laughter.)",null],
+      [6641.86,6643.6,"gorsuch","136:14–15","-- back -- back to the plain language.",502],
+      [6644.34,6646.46,"gorsuch","136:15–16","And -- and just stick with me for a moment.",502],
+      [6646.46,6649.06,"gorsuch","136:16–17","You know, with the -- the -- the -- the Constitution says",502],
+      [6649.06,6651.66,"gorsuch","136:17–18","that Congress gets to regulate commerce,",502],
+      [6652.24,6655.16,"gorsuch","136:18–19","and everybody understood that that meant",502],
+      [6655.16,6659.04,"gorsuch","136:19–20","it included the power to tariff. Story, Madison,",502],
+      [6660.44,6664.04,"gorsuch","136:20–22","okay? So that -- that's sort of a -- a problem, right?",502],
+      [6664.04,6665.56,"gorsuch","136:22","\"Regulate\" is a capacious",502],
+      [6666.34,6668.82,"gorsuch","136:23–24","verb. And -- and then you've got the \"otherwise\"",502],
+      [6668.82,6671.78,"gorsuch","136:24–25","language as well, which we've sort of discussed.",502],
+      [6672.36,6674.04,"gorsuch","137:1","And just on the plain language,",502],
+      [6674.04,6676.58,"gorsuch","137:1–2","forget about the backdrop of major, do -- do",502],
+      [6676.58,6680.28,"gorsuch","137:2–4","you need major questions to win? I kind of -- I kind of think you might.",502],
+      [6680.28,6682.34,"katyal","137:5–6","No, I don't think so. I mean, if we did, we would --",503],
+      [6682.34,6684.98,"katyal","137:6–8","I think we'd win for reasons expressed. But I don't think so at all.",503],
+      [6684.98,6687.46,"katyal","137:8","So, Justice Gorsuch, our position is not",503],
+      [6687.46,6689.86,"katyal","137:9","that \"regulate\" can never mean tax or tariff.",503],
+      [6689.86,6690.22,"gorsuch","137:10","Okay.",504],
+      [6690.22,6692.8,"katyal","137:11–12","Our brief at page 15 gives you an example.",505],
+      [6692.8,6696.92,"katyal","137:12–13","A president may regulate cars coming into the city and then,",505],
+      [6696.92,6699.68,"katyal","137:13–14","if it adds by charging tolls or something like that,",505],
+      [6699.68,6701.88,"katyal","137:15","absolutely. In context, it does.",505],
+      [6701.88,6703.96,"katyal","137:16","Here, the context you're referring to,",505],
+      [6704.5,6707.92,"katyal","137:17","Story and so on, says nothing about this case.",505],
+      [6707.92,6712.62,"katyal","137:18–19","That is the constitutional context about Congress's use of power.",505],
+      [6712.62,6716.34,"gorsuch","137:20–21","But it's part of how we understand language is used, and --",506],
+      [6716.34,6718.58,"gorsuch","137:21–22","and it's relevant for that purpose.",506],
+      [6718.58,6721.18,"gorsuch","137:22–23","And -- and then, when you've got licenses,",506],
+      [6721.18,6724.74,"gorsuch","137:23–24","which are economically the same thing as -- would you",506],
+      [6724.74,6727.54,"gorsuch","137:25–138:1","agree they're basically economically the same thing as tariffs?",506],
+      [6727.54,6729.08,"katyal","138:2–3","Sometimes they can be revenue-raising in the same way.",507],
+      [6729.08,6733.02,"gorsuch","138:4–6","Okay. So you've got something that's economically identical to a tariff",508],
+      [6733.02,6734.12,"gorsuch","138:6","authorized by this statute.",508],
+      [6734.12,6734.94,"katyal","138:7","So --",509],
+      [6735.0,6736.08,"gorsuch","138:8–9","Where does that leave you --",510],
+      [6736.08,6736.56,"katyal","138:10","So let me --",511],
+      [6736.56,6737.4,"gorsuch","138:11–12","-- as a matter of plain language?",512],
+      [6737.4,6740.2,"katyal","138:13–14","-- let me take the question in two parts. One is about the --",513],
+      [6740.2,6743.24,"katyal","138:14–16","the word \"regulate\" and the other is about licensing.",513],
+      [6743.24,6745.38,"katyal","138:17","With respect to the word \"regulate,\"",513],
+      [6745.38,6747.58,"katyal","138:18","when it's used in the constitutional sense,",513],
+      [6747.58,6751.26,"katyal","138:19–20","it's very different than the sense in IEEPA that my friend is asserting.",513],
+      [6751.26,6755.04,"katyal","138:20–22","When we're asserting IEEPA, we're talking about a statute that is",513],
+      [6755.04,6757.92,"katyal","138:22","granting the President massive powers.",513],
+      [6757.92,6760.96,"katyal","138:23–24","And so the relevant context that I think you look at in",513],
+      [6760.96,6764.9,"katyal","138:24–25","asking the question what did Congress mean in 1977,",513],
+      [6764.9,6767.86,"katyal","138:25–139:1","the best context, the most natural context is",513],
+      [6767.86,6770.92,"katyal","139:1–2","what does Congress say every time they grant the President such power.",513],
+      [6770.92,6772.42,"gorsuch","139:3–4","I understand that. I understand.",514],
+      [6772.42,6775.04,"katyal","139:5–6","And then there's just one other point on this.",515],
+      [6775.04,6777.86,"katyal","139:6–7","Constitutions are read totally differently.",515],
+      [6777.86,6780.92,"katyal","139:7–8","Story and Madison are talking about the constitutional phrase,",515],
+      [6780.92,6783.0,"katyal","139:8–9","and as Chief Justice Marshall said in McCulloch --",515],
+      [6783.0,6783.36,"gorsuch","139:10","Yeah.",516],
+      [6783.36,6786.46,"katyal","139:11–12","-- a constitution we're expounding the prolixity of a legal code",517],
+      [6786.46,6788.82,"katyal","139:12–13","is the opposite of the way you read the Constitution.",517],
+      [6788.82,6790.64,"gorsuch","139:14–15","Yeah. I -- I -- I do follow that argument.",518],
+      [6790.64,6791.0,"katyal","139:16","Okay.",519],
+      [6791.0,6791.42,"gorsuch","139:17","Okay.",520],
+      [6791.42,6791.78,"katyal","139:18","And --",521],
+      [6791.78,6792.78,"gorsuch","139:19–20","What -- what about \"otherwise\" again?",522],
+      [6792.78,6795.22,"gorsuch","139:20–21","I just really want to make sure I understand, you --",522],
+      [6795.22,6796.86,"gorsuch","139:21–22","you say that there's -- there's a good reason why",522],
+      [6796.86,6798.48,"gorsuch","139:22–23","the Solicitor General didn't make that argument.",522],
+      [6798.48,6800.6,"gorsuch","139:24–25","I'll be curious to see what he has to say about that,",522],
+      [6801.7,6804.56,"gorsuch","139:25–140:1","but, you know, what's your best reasoning of why other --",522],
+      [6804.56,6806.14,"gorsuch","140:1–2","the \"otherwise\" language doesn't capture this?",522],
+      [6806.14,6810.18,"katyal","140:3–5","Because it's only a mechanism to implement the nine powers. And that --",523],
+      [6810.18,6814.16,"katyal","140:5–6","that license sometimes can be revenue-raising and sometimes not.",523],
+      [6814.16,6814.52,"gorsuch","140:7","Yeah.",524],
+      [6814.52,6815.0,"katyal","140:8","And so --",525],
+      [6815.0,6817.52,"gorsuch","140:9–10","So, if licenses can be revenue-raising",526],
+      [6817.52,6821.46,"gorsuch","140:10–11","and you can do this otherwise through revenue-raising things,",526],
+      [6821.46,6822.46,"gorsuch","140:11–12","why wouldn't that capture tariffs?",526],
+      [6822.46,6825.68,"katyal","140:13–14","So because I think, again, our point to you is that --",527],
+      [6825.68,6828.1,"katyal","140:14–15","that Congress -- that license -- if --",527],
+      [6828.1,6831.34,"katyal","140:15–17","that there's two kinds of -- two -- licenses come in two flavors.",527],
+      [6831.34,6833.74,"katyal","140:17","If the -- if an executive order",527],
+      [6833.74,6836.78,"katyal","140:17–19","is asserting a license fee to recoup the cost of government",527],
+      [6836.78,6840.04,"katyal","140:19–20","services or something like that, as I was saying to Justice Alito,",527],
+      [6840.04,6842.68,"katyal","140:20–21","that doesn't look different than the other verbs.",527],
+      [6842.68,6846.06,"katyal","140:21–23","That's not revenue-raising. It doesn't implicate the founders' concern.",527],
+      [6846.06,6849.9,"katyal","140:23–24","It doesn't implicate the concerns you wrote about in Consumers' Research",527],
+      [6849.9,6852.04,"katyal","140:25","about the fear of the government --",527],
+      [6852.04,6854.28,"gorsuch","141:1–2","Well, you're not answering my question, though, Mr. Katyal.",528],
+      [6854.28,6857.58,"gorsuch","141:2–4","I'm talking about just the plain text here. And you're moving",528],
+      [6858.12,6860.7,"gorsuch","141:4–5","to a major questions or a nondelegation. That's --",528],
+      [6860.7,6863.48,"gorsuch","141:5–6","that's the move you're making, which I think, you",528],
+      [6864.3,6865.88,"gorsuch","141:6–7","know, fine, we can consider that.",528],
+      [6865.88,6868.1,"gorsuch","141:7–8","I'm just talking about on the text, okay?",528],
+      [6868.1,6870.38,"gorsuch","141:8–9","It says by means of licenses or otherwise.",528],
+      [6870.38,6874.02,"gorsuch","141:9–11","You've conceded that licenses are economically equivalent to tariffs.",528],
+      [6874.02,6877.44,"gorsuch","141:11–12","And the statute says by means of licenses or otherwise",528],
+      [6879.64,6880.0,"gorsuch","141:12","regulate.",528],
+      [6880.0,6882.72,"katyal","141:13–14","Right. It's only a means, and we looked at the history --",529],
+      [6882.72,6883.82,"gorsuch","141:15","Yeah, it's a means.",530],
+      [6883.82,6884.18,"katyal","141:16","Yeah.",531],
+      [6884.18,6887.32,"gorsuch","141:17–18","Why isn't tariffs a permissible means on -- on the statute?",532],
+      [6887.32,6889.32,"katyal","141:19–20","Because, again, it has to be related",533],
+      [6889.32,6890.7,"katyal","141:20–21","to the nine powers that are given there.",533],
+      [6890.7,6893.46,"gorsuch","141:22–24","Well, a license can be. We all have -- we have to acknowledge that.",534],
+      [6893.46,6895.62,"gorsuch","141:24–25","And you've said a license can raise revenue and you've",534],
+      [6895.62,6898.8,"gorsuch","141:25–142:1","said a license is equivalent to a tariff economically.",534],
+      [6898.8,6900.96,"gorsuch","142:1–2","So what about otherwise?",534],
+      [6900.96,6902.62,"katyal","142:3–4","Justice -- Justice Gorsuch, if the --",535],
+      [6902.62,6905.68,"katyal","142:4–5","if the license where the otherwise is raising revenue,",535],
+      [6905.68,6909.08,"katyal","142:5–6","then it is a difference in kind from the other verbs,",535],
+      [6909.08,6910.38,"katyal","142:6–7","and we looked at the history of licenses --",535],
+      [6910.38,6911.1,"gorsuch","142:8–9","These aren't verbs either.",536],
+      [6911.1,6913.6,"katyal","142:10–11","-- under TWEA and we were not able to find",537],
+      [6913.6,6915.98,"katyal","142:11–12","any involving licenses or license",537],
+      [6917.06,6917.42,"katyal","142:12","fees.",537],
+      [6917.42,6920.3,"gorsuch","142:13–14","Okay. Last question, a little further afield.",538],
+      [6921.06,6923.36,"gorsuch","142:14–15","The parties discuss a little bit",538],
+      [6923.36,6926.5,"gorsuch","142:15–16","the analogy to the Foreign Commerce Clause. Of course,",538],
+      [6926.5,6929.16,"gorsuch","142:16–17","next to it is the Indian Commerce Clause.",538],
+      [6929.16,6932.56,"gorsuch","142:18–19","And delegations there were very broad initially",538],
+      [6933.6,6935.4,"gorsuch","142:19","and -- and involved licenses once",538],
+      [6936.36,6940.08,"gorsuch","142:20–21","again. And -- and why -- why shouldn't that inform",538],
+      [6940.08,6943.2,"gorsuch","142:21–22","our understanding of the Foreign Commerce Clause?",538],
+      [6943.2,6946.08,"katyal","142:23–24","I don't know that I have a position on that. It",539],
+      [6947.28,6949.08,"katyal","142:24–25","maybe is a little too afield for me to --",539],
+      [6949.08,6951.88,"gorsuch","143:1–2","Well, if the President has broad authority",540],
+      [6951.88,6954.22,"gorsuch","143:2–3","in one part of the Commerce Clause,",540],
+      [6954.22,6956.18,"gorsuch","143:3–4","why wouldn't he in -- in the next-door neighbor?",540],
+      [6956.18,6958.84,"katyal","143:5–6","Oh, I see, because, here, Congress has specifically",541],
+      [6958.84,6961.9,"katyal","143:6–7","been given the exclusive power over tariffs.",541],
+      [6961.9,6963.86,"katyal","143:7–8","And so, if they were to part with it,",541],
+      [6963.86,6965.72,"katyal","143:8–9","I think, as this Court has said in J.W.",541],
+      [6965.72,6967.26,"katyal","143:9–10","Hampton, which is a tariffs case --",541],
+      [6967.26,6969.78,"gorsuch","143:11–13","So you'd say -- you'd say the same principle would apply with tariffs",542],
+      [6969.78,6972.54,"gorsuch","143:13–14","with the Indian Commerce Clause? It is a tariff-specific argument?",542],
+      [6972.54,6975.52,"katyal","143:15–16","I think it's -- at least the intelligible principles",543],
+      [6975.52,6978.3,"katyal","143:16–17","is what this Court has used for tariffs specifically,",543],
+      [6978.3,6980.52,"katyal","143:17–18","and we think that's the way you should look at this.",543],
+      [6980.52,6982.48,"katyal","143:18–19","And then, under intelligible principles,",543],
+      [6982.48,6985.84,"katyal","143:19–21","this is miles away from any delegation we have ever seen.",543],
+      [6985.84,6986.62,"gorsuch","143:22","Thank you.",544],
+      [6987.42,6988.7,"roberts","143:23–24","Justice Kavanaugh?",545],
+      [6988.7,6991.56,"kavanaugh","143:25–144:1","Just on the Nixon point, because you said, I think,",546],
+      [6991.56,6994.44,"kavanaugh","144:1–2","that the current tariffs are unprecedented,",546],
+      [6994.44,6997.08,"kavanaugh","144:2–3","I mean, that was a 10 percent worldwide",546],
+      [6997.08,7000.1,"kavanaugh","144:3–4","tax on every import into the United States, I believe.",546],
+      [7000.1,7002.3,"kavanaugh","144:4–5","I mean, we don't need -- I just think that's a fact.",546],
+      [7002.3,7003.52,"kavanaugh","144:5–6","You have arguments about that,",546],
+      [7003.52,7006.54,"kavanaugh","144:6–7","you made good arguments about that, but I just wanted that",546],
+      [7007.52,7010.64,"kavanaugh","144:8","point to be -- to be clear.",546],
+      [7010.64,7012.0,"kavanaugh","144:9","On -- on Algonquin,",546],
+      [7012.62,7015.62,"kavanaugh","144:9–10","to pick up on Justice Sotomayor's kind assist --",546],
+      [7015.62,7018.14,"room","144:11","(Laughter.)",null],
+      [7018.14,7020.22,"kavanaugh","144:12–13","-- your argument here is that the statute has",547],
+      [7020.22,7022.54,"kavanaugh","144:13–14","to use the word \"tariffs,\" I think, basically.",547],
+      [7023.78,7028.06,"kavanaugh","144:14–15","And we went through Nixon and Yoshida, but then Algonquin,",547],
+      [7028.06,7031.82,"kavanaugh","144:16–17","the statute for 232 does not use the word \"tariffs.\"",547],
+      [7032.46,7034.6,"kavanaugh","144:17","It uses \"adjust imports.\"",547],
+      [7035.36,7037.6,"kavanaugh","144:18","And President Ford had imposed, again,",547],
+      [7037.6,7041.04,"kavanaugh","144:19","a pretty significant tariff on oil imports.",547],
+      [7041.04,7043.78,"kavanaugh","144:19–20","It was challenged. It got to this Court.",547],
+      [7043.78,7046.64,"kavanaugh","144:20–22","The attorneys standing where you are stood up and said \"the",547],
+      [7046.64,7050.0,"kavanaugh","144:22–23","license fee now before the Court involves the broadest exercise",547],
+      [7050.0,7053.2,"kavanaugh","144:23–24","of the tariff power in the history of the American republic.",547],
+      [7053.2,7056.68,"kavanaugh","144:25–145:1","In fact, we would have to go back to George the III's stamp tax",547],
+      [7056.68,7060.46,"kavanaugh","145:1–2","to determine as broad an executive power as claimed in this case.",547],
+      [7060.46,7062.44,"kavanaugh","145:2–3","The statute is the simple one.",547],
+      [7062.44,7066.12,"kavanaugh","145:3–4","It does not mention the tariff on its face.\"",547],
+      [7066.12,7070.4,"kavanaugh","145:5–6","The argument there was the word \"tariff\" was not mentioned, it",547],
+      [7070.4,7072.22,"kavanaugh","145:6–7","used \"adjust imports.\"",547],
+      [7072.22,7076.06,"kavanaugh","145:7–8","The Court, obviously 9-0, rejects that argument,",547],
+      [7076.06,7079.24,"kavanaugh","145:8–9","in part because, as others have -- have pointed out,",547],
+      [7079.24,7080.58,"kavanaugh","145:9–10","the Court does a lot of questioning, well,",547],
+      [7080.58,7083.62,"kavanaugh","145:10–11","what's the difference between a quota and a tariff",547],
+      [7084.2,7087.36,"kavanaugh","145:11–13","and what's the difference between an embargo and a tariff? And so,",547],
+      [7088.3,7091.58,"kavanaugh","145:13–14","when -- when the Court writes the opinion, it says,",547],
+      [7091.58,7095.66,"kavanaugh","145:14–15","\"We find no support in the language of the statute,\" the language,",547],
+      [7096.3,7099.22,"kavanaugh","145:16–17","\"for respondents' contention that the authorization of the President",547],
+      [7099.22,7102.24,"kavanaugh","145:17–18","to 'adjust' imports should be read to encompass only",547],
+      [7102.24,7105.9,"kavanaugh","145:19–20","quantitative methods -- i.e., quotas -- as opposed to monetary",547],
+      [7106.42,7110.48,"kavanaugh","145:20–21","methods -- i.e., license fees -- if affecting such adjustments.\"",547],
+      [7110.48,7114.38,"kavanaugh","145:22–23","So, on your basic point that you need the word \"tariff,\"",547],
+      [7114.38,7117.9,"kavanaugh","145:23–24","Algonquin says you don't need the word \"tariff.\"",547],
+      [7117.9,7121.82,"kavanaugh","145:24–25","And that was President Ford's oil imports. It's 9-0.",547],
+      [7122.34,7124.28,"kavanaugh","145:25–146:1","The oral argument goes through this.",547],
+      [7125.22,7126.08,"kavanaugh","146:1","Your answer?",547],
+      [7126.08,7128.9,"katyal","146:2–3","There's a lot there, Justice Kavanaugh, so please bear with me.",548],
+      [7128.9,7130.58,"katyal","146:4","First, I'd like to just clear --",548],
+      [7130.58,7131.04,"kavanaugh","146:5","I will.",549],
+      [7131.04,7134.44,"katyal","146:6–8","-- clarify what our position is generally and then deal with Algonquin.",550],
+      [7134.44,7136.6,"katyal","146:9–10","Our position is not that you have to use",550],
+      [7136.6,7139.14,"katyal","146:10","the word \"tariff\" or any other magic word.",550],
+      [7139.14,7142.46,"katyal","146:11–12","It's true that Congress has used a specialized vocabulary",550],
+      [7142.46,7146.0,"katyal","146:12–13","since the founding, since 1790, using words like \"tariffs\"",550],
+      [7146.0,7148.8,"katyal","146:13–14","or \"duties,\" but as I was saying earlier to Justice Gorsuch,",550],
+      [7148.8,7152.18,"katyal","146:14–16","you could even use the word \"regulate,\" as page 15 of our brief says,",550],
+      [7152.18,7154.46,"katyal","146:16–17","or you could even imagine something that says,",550],
+      [7154.46,7157.96,"katyal","146:17–18","\"the President may regulate importation by requiring",550],
+      [7157.96,7161.64,"katyal","146:18–20","importers to pay 10 percent of the value of goods to the Treasury.\"",550],
+      [7161.64,7164.34,"katyal","146:20–21","So I don't think you have to use any particular word.",550],
+      [7164.34,7167.24,"katyal","146:22–23","The question is, in context, is it -- does it --",550],
+      [7167.24,7169.16,"kavanaugh","146:24–25","But Algonquin didn't have anything like that, but keep going.",551],
+      [7169.16,7171.34,"katyal","147:1–2","So Algonquin does have, I think,",552],
+      [7171.34,7175.1,"katyal","147:2–3","a context that's miles apart from what the --",552],
+      [7175.1,7177.7,"katyal","147:3–4","what the government is seeking here to do with IEEPA.",552],
+      [7177.7,7180.68,"katyal","147:4–5","So, first of all, it is a common-sense statute.",552],
+      [7180.68,7182.24,"katyal","147:5–6","I understand there's some rhetoric by --",552],
+      [7182.24,7183.5,"katyal","147:6–7","a common-sense reading of the statute.",552],
+      [7183.5,7185.86,"katyal","147:7–8","I know there's some rhetoric by the lawyer who stood here",552],
+      [7185.86,7188.54,"katyal","147:8–9","before, which is, of course, forgivable,",552],
+      [7189.26,7192.64,"katyal","147:9–10","but it was a statute about one product,",552],
+      [7192.64,7196.88,"katyal","147:10–11","232, article by article. It's one product.",552],
+      [7196.88,7201.16,"katyal","147:11–12","This is a billion products or even more that the government is seeking.",552],
+      [7201.16,7205.44,"katyal","147:13–14","Algonquin was expressly a trade statute. It was the 1962 Trade Act.",552],
+      [7205.44,7209.18,"katyal","147:14–16","It's everything this case isn't. Algonquin had a specific",552],
+      [7209.18,7212.24,"katyal","147:16–17","reference to the word \"duties\" in a separate provision.",552],
+      [7212.24,7214.7,"katyal","147:18","Algonquin had a legislative history",552],
+      [7214.7,7218.4,"katyal","147:19","that was clear as day that the President was --",552],
+      [7218.4,7220.66,"katyal","147:20–21","the President was given this power. And I understand this",552],
+      [7220.66,7223.24,"katyal","147:21–22","Court today doesn't look to the legislative history,",552],
+      [7223.24,7227.3,"katyal","147:22–23","but the way Algonquin got to where it was was by saying",552],
+      [7227.3,7230.44,"katyal","147:23–24","the legislative history, the chief sponsor of the act --",552],
+      [7230.44,7231.9,"kavanaugh","147:25–148:1","I think I'll disagree with you on that.",553],
+      [7231.9,7233.7,"kavanaugh","148:1–2","It does a plain text and then says,",553],
+      [7233.7,7236.6,"kavanaugh","148:2–3","is there anything in the legislative history to defeat the plain text?",553],
+      [7236.6,7238.58,"kavanaugh","148:4","So I disagree pretty strongly with you on that,",553],
+      [7238.58,7240.56,"kavanaugh","148:5","but it doesn't defeat your point. Keep going.",553],
+      [7240.56,7244.56,"katyal","148:6–7","Okay. So I'd also say, and maybe the most important point,",554],
+      [7244.56,7247.5,"katyal","148:7–8","232 -- our point -- our argument is not just that you have",554],
+      [7247.5,7251.12,"katyal","148:9–10","to specifically authorize a tariff with some sort of word",554],
+      [7251.12,7254.24,"katyal","148:10–11","but also that one way of understanding",554],
+      [7254.24,7257.44,"katyal","148:11–12","whether Congress is delegating its awesome",554],
+      [7257.44,7259.98,"katyal","148:12–13","tariff power, its awesome taxing power is to ask",554],
+      [7259.98,7262.78,"katyal","148:13–14","are there limits to what Congress has put in.",554],
+      [7262.78,7265.02,"katyal","148:15","And in Algonquin, in Section 232,",554],
+      [7265.02,7269.0,"katyal","148:15–17","the Court points to and goes painstakingly through all the limits.",554],
+      [7269.0,7271.74,"katyal","148:17–18","The first words of the decision are all about how",554],
+      [7271.74,7275.22,"katyal","148:18–19","constrained the statute is. It's a reticulated scheme.",554],
+      [7275.22,7278.04,"katyal","148:19–21","The cabinet secretaries have to make certain findings.",554],
+      [7278.04,7281.48,"katyal","148:21–22","There are specific statutory factors Congress says",554],
+      [7281.48,7284.36,"katyal","148:22–23","the President must look at before acting.",554],
+      [7284.36,7287.84,"katyal","148:23–24","There are public hearings. There are limited remedies",554],
+      [7287.84,7290.98,"katyal","148:24–25","\"to the extent necessary.\" All of that is in the statute.",554],
+      [7290.98,7293.3,"katyal","148:25–149:1","All of that is in the Algonquin opinion.",554],
+      [7293.3,7296.02,"katyal","149:1–2","None of it is in IEEPA. That's the problem.",554],
+      [7296.02,7299.98,"katyal","149:3–4","And that's why just like Dames & Moore, the Algonquin case said",554],
+      [7299.98,7303.64,"katyal","149:4–5","this is a very limited decision limited just to the facts.",554],
+      [7303.64,7304.46,"kavanaugh","149:6","Thank you.",555],
+      [7305.12,7305.86,"roberts","149:7–8","Justice Barrett?",556],
+      [7305.86,7308.12,"barrett","149:9–10","So this license thing is important to me.",557],
+      [7308.12,7312.26,"barrett","149:10–11","And do you agree that pursuant to IEEPA,",557],
+      [7313.16,7315.42,"barrett","149:11–12","the President could impose --",557],
+      [7315.42,7318.72,"barrett","149:12–13","could regulate commerce by imposing a license",557],
+      [7319.68,7320.04,"barrett","149:13","fee?",557],
+      [7320.04,7321.32,"katyal","149:14–15","Sorry. Could you say that again?",558],
+      [7321.32,7324.7,"barrett","149:16–17","Could the President regulate commerce under IEEPA",559],
+      [7324.7,7326.36,"barrett","149:17–18","by using a licensing fee?",559],
+      [7326.36,7329.08,"katyal","149:19–20","Not a fee. So I should have said this earlier,",560],
+      [7329.08,7332.74,"katyal","149:20–21","but license is different from a licensing fee.",560],
+      [7332.74,7336.06,"katyal","149:21–22","IEEPA and TWEA authorize licenses,",560],
+      [7336.06,7338.06,"katyal","149:22","not license fees.",560],
+      [7338.06,7341.12,"katyal","149:22–23","And no president has ever charged, to my knowledge,",560],
+      [7341.12,7344.48,"katyal","149:24","fees under those two statutes for the licenses.",560],
+      [7344.48,7347.22,"katyal","149:25","So fee is impermissible. License is okay.",560],
+      [7347.22,7351.38,"barrett","150:1–2","Fee is permissible if they cover the cost of the scheme?",561],
+      [7351.38,7354.28,"katyal","150:3–4","Might be. Might be, I mean, but -- but, once they start",562],
+      [7354.28,7357.42,"katyal","150:5–6","revenue-raising, you implicate the most serious concerns --",562],
+      [7357.42,7360.46,"barrett","150:7–9","But I thought you conceded to Justice Gorsuch there was no difference",563],
+      [7360.46,7363.68,"barrett","150:9–10","between a tariff and a licensing fee functionally.",563],
+      [7363.68,7367.44,"katyal","150:11–12","If -- if the licensing fee is just to -- I didn't concede that.",564],
+      [7367.44,7367.8,"barrett","150:13","Okay.",565],
+      [7367.8,7369.98,"katyal","150:14–15","So, if the licensing fee is just",566],
+      [7369.98,7372.38,"katyal","150:15–16","to recoup the cost to government services,",566],
+      [7372.38,7375.34,"katyal","150:16–17","I think that may be okay. I don't think you need to get into it.",566],
+      [7375.34,7379.08,"katyal","150:17–18","Here, the government is asserting a power which they say",566],
+      [7379.08,7382.44,"katyal","150:19","in their briefs to you raises $4 trillion.",566],
+      [7382.44,7384.3,"barrett","150:20","So you understand",567],
+      [7384.3,7388.32,"barrett","150:21–22","the statute to permit licensing in the sense of permission,",567],
+      [7388.32,7391.5,"barrett","150:22–23","like we will not allow you to trade with us,",567],
+      [7391.5,7395.52,"barrett","150:23–24","we will not allow your goods to be imported unless we license it?",567],
+      [7395.52,7397.72,"katyal","150:25–151:1","Absolutely. And, Justice Barrett, I think, like,",568],
+      [7397.72,7399.32,"katyal","151:1–2","just the natural reading,",568],
+      [7399.32,7402.26,"katyal","151:2–3","if you're to look at the word \"licenses\" and think, wow,",568],
+      [7402.26,7405.32,"katyal","151:3–4","Congress smuggled this incredible power",568],
+      [7405.32,7409.18,"katyal","151:4–6","to do all of these different things that the government is doing here,",568],
+      [7409.18,7412.14,"katyal","151:6–7","39 percent taxes on some countries and others",568],
+      [7412.82,7414.26,"katyal","151:7–8","through the word \"license,\" that's a tough one.",568],
+      [7414.26,7415.88,"barrett","151:9–10","Can you license exportation?",569],
+      [7416.68,7419.54,"katyal","151:11–12","I don't think so for the reason that, you know, it would be --",570],
+      [7419.54,7421.04,"barrett","151:13–14","Well, right now -- I actually looked into this.",571],
+      [7421.04,7421.4,"katyal","151:15","Well, it depends.",572],
+      [7421.4,7423.76,"barrett","151:16–17","I mean, I think you -- maybe not licensing fees.",573],
+      [7423.76,7424.28,"katyal","151:18","Fees, exactly.",574],
+      [7424.28,7426.2,"barrett","151:19–20","But could you license exportation like saying",575],
+      [7426.2,7428.08,"barrett","151:20–21","we're not going to allow certain products that have",575],
+      [7428.08,7430.92,"barrett","151:21–22","national security implications to be exported?",575],
+      [7430.92,7431.28,"katyal","151:23","Yes.",576],
+      [7431.28,7433.24,"barrett","151:24–25","So licensing could be used in that sense --",577],
+      [7433.24,7433.6,"katyal","152:1","Correct.",578],
+      [7433.6,7434.66,"barrett","152:2–3","-- not as a revenue-raising measure?",579],
+      [7434.66,7435.02,"katyal","152:4","Yes.",580],
+      [7435.02,7438.9,"barrett","152:5–6","Okay. So you went back and forth with Justice Gorsuch about the",581],
+      [7439.74,7441.68,"barrett","152:7–8","implications of the President's authority over foreign",581],
+      [7441.68,7444.5,"barrett","152:8–9","affairs and whether the major questions doctrine applies.",581],
+      [7445.04,7446.44,"barrett","152:9","You say that in IEEPA,",581],
+      [7447.44,7449.68,"barrett","152:9–10","the President war -- President's war powers",581],
+      [7449.68,7452.58,"barrett","152:10–11","are not implicated and that was part of the reason why",581],
+      [7452.58,7455.38,"barrett","152:12–13","you say that we should think of this differently than some",581],
+      [7455.38,7458.5,"barrett","152:13–14","of the historical examples where the commander-in-chief power,",581],
+      [7458.5,7460.36,"barrett","152:15","war powers, were implicated.",581],
+      [7460.9,7464.62,"barrett","152:16–17","But the same language appears in the Trading With the Enemies Act",581],
+      [7464.62,7467.16,"barrett","152:17–18","in which war powers would be implicated.",581],
+      [7467.16,7469.02,"barrett","152:18–19","So do you think that language should be -- and,",581],
+      [7469.02,7471.5,"barrett","152:19–20","of course, that is what President Nixon relied on.",581],
+      [7471.5,7474.64,"barrett","152:21–22","So do you think that the language would be interpreted differently",581],
+      [7474.64,7477.64,"barrett","152:22–23","in that context even though the commander-in-chief",581],
+      [7477.64,7479.68,"barrett","152:24","power and the war power would be implicated?",581],
+      [7479.68,7481.72,"katyal","152:25–153:1","A hundred percent I think it would be interpreted differently.",582],
+      [7481.72,7482.56,"katyal","153:1–2","Justice Jackson in the --",582],
+      [7482.56,7484.06,"barrett","153:3–4","The same \"regulate commerce\" language?",583],
+      [7484.06,7486.7,"katyal","153:5–6","Yes, because, once you're talking about -- once you're",584],
+      [7486.7,7490.0,"katyal","153:6–7","carrying over wartime precedents to peacetime for reasons --",584],
+      [7490.0,7492.92,"barrett","153:8–10","Okay. I don't understand that then because everybody agrees the language",585],
+      [7492.92,7496.42,"barrett","153:10–11","came -- in IEEPA, came from the Trading With the Enemy Act.",585],
+      [7496.42,7499.18,"barrett","153:11–13","So you're saying it has one meaning in the Trading With the Enemy Act",585],
+      [7499.18,7501.98,"barrett","153:13–14","and a different meaning in IEEPA, that same \"regulate commerce\"?",585],
+      [7501.98,7504.72,"katyal","153:15–16","No. I think that the conquered territory language and all",586],
+      [7504.72,7507.5,"katyal","153:16–17","of that may go to the President's Article II powers,",586],
+      [7507.5,7510.5,"katyal","153:18","his inherent powers in conquered territory,",586],
+      [7510.5,7513.32,"katyal","153:18–20","but I don't think it gets the government where they need to go.",586],
+      [7513.32,7516.5,"katyal","153:21–22","The CAC brief and the brief by Professor Paul Steven",586],
+      [7516.5,7520.02,"katyal","153:22–23","goes through and explains why, in 1933,",586],
+      [7520.02,7522.94,"katyal","153:23–24","when Congress decided to bring these",586],
+      [7522.94,7526.9,"katyal","153:24–25","concepts into peacetime, it severed the wartime roots.",586],
+      [7526.9,7528.68,"katyal","153:25–154:1","And there's a extensive legislative history --",586],
+      [7528.68,7532.1,"barrett","154:2–3","Okay. I understand that. But I thought that was about --",587],
+      [7532.1,7535.08,"barrett","154:3–4","maybe I'm -- maybe I'm just not tracking. I mean,",587],
+      [7535.08,7538.14,"barrett","154:4–6","I think there's been some discussion of whether the President would have",587],
+      [7538.14,7543.22,"barrett","154:6–7","inherent Article II authority in wartime to impose tariffs",587],
+      [7543.78,7545.94,"barrett","154:7–8","to this end. Is that what you're talking about?",587],
+      [7545.94,7547.76,"barrett","154:8–9","Are you actually talking about a statute",587],
+      [7547.76,7550.38,"barrett","154:9–10","that said regulate importation in wartime?",587],
+      [7550.38,7550.92,"katyal","154:11","Right.",588],
+      [7550.92,7552.18,"barrett","154:12–13","And you think it could have",589],
+      [7552.86,7555.34,"barrett","154:13–14","the tariff power conferred through that language",589],
+      [7555.34,7557.82,"barrett","154:14–15","in a war-making statute but not in IEEPA?",589],
+      [7557.82,7559.94,"katyal","154:16–17","No, I don't think it confers it in either place.",590],
+      [7559.94,7562.18,"katyal","154:17–18","I think the President in the -- it's located,",590],
+      [7562.18,7565.28,"katyal","154:18–20","the President's power in conquered territory is not in",590],
+      [7565.28,7567.76,"katyal","154:20–21","the Trading With Enemies Act or anything like that but rather in --",590],
+      [7567.76,7569.42,"barrett","154:22–23","Okay. So it's inherent constitutional power --",591],
+      [7569.42,7569.78,"katyal","154:24","Exactly.",592],
+      [7569.78,7571.54,"barrett","154:25–155:1","-- coming from the law of war. Okay.",593],
+      [7571.54,7573.44,"barrett","155:2","And then, if -- if you win,",593],
+      [7574.0,7575.78,"barrett","155:2–3","tell me how the reimbursement process would work.",593],
+      [7575.78,7576.98,"barrett","155:4","Would it be a complete mess? I mean,",593],
+      [7576.98,7579.68,"barrett","155:4–6","you're saying before the government promised reimbursement.",593],
+      [7579.68,7583.58,"barrett","155:6–7","And -- and now you're saying, we don't, oh well, that's rich.",593],
+      [7583.58,7586.16,"barrett","155:7–9","But how would this work? It seems to me like it could be a mess.",593],
+      [7586.16,7588.38,"katyal","155:10–11","So the first thing I'd say is that just underscores just",594],
+      [7588.38,7591.14,"katyal","155:11–12","how major a question this is, the very fact that you are",594],
+      [7591.14,7594.3,"katyal","155:13–14","dealing with this with quotas, there's no refund process",594],
+      [7594.3,7598.14,"katyal","155:14–15","to the tunes of billions of dollars or embargoes, but there is here.",594],
+      [7598.14,7600.52,"katyal","155:16–17","But, for our case, the way it would work is,",594],
+      [7600.52,7602.78,"katyal","155:17–18","in this case, the government's stipulated",594],
+      [7602.78,7605.34,"katyal","155:18–19","for the five plaintiffs that they would get their refunds.",594],
+      [7605.34,7607.16,"katyal","155:19–20","So, for us, that's how it would work.",594],
+      [7607.16,7609.42,"katyal","155:21–22","Your question, I take it, is about everyone else where",594],
+      [7609.42,7611.8,"katyal","155:22–23","you don't have a class action or anything like that.",594],
+      [7611.8,7614.44,"katyal","155:24–25","With respect to everyone else, there's a whole",594],
+      [7614.44,7618.66,"katyal","155:25–156:1","specialized body of trade law. And 19 U.S.C.",594],
+      [7618.66,7622.7,"katyal","156:1–2","1514 outlines all these administrative procedures.",594],
+      [7622.7,7624.1,"katyal","156:2","It's a very complicated thing.",594],
+      [7624.1,7626.18,"katyal","156:3","There's got to be an administrative protest.",594],
+      [7626.18,7629.36,"katyal","156:4–5","There was a Harbor Management case earlier that this",594],
+      [7629.36,7632.28,"katyal","156:5–6","Court was involved with in United States Shoe in which,",594],
+      [7632.28,7634.48,"katyal","156:6–7","you know, the refund process took a long time.",594],
+      [7634.48,7638.52,"katyal","156:7–8","There were any number of claims and equitable relief and other things.",594],
+      [7638.52,7639.26,"barrett","156:9","So a mess?",595],
+      [7639.26,7640.76,"katyal","156:10–11","So it's difficult, absolutely.",596],
+      [7640.76,7641.28,"barrett","156:12","Okay.",597],
+      [7641.28,7643.16,"katyal","156:13–14","We don't -- we don't deny that it's difficult,",598],
+      [7643.16,7646.9,"katyal","156:14–15","but I think what this Court has said in -- in --",598],
+      [7646.9,7649.46,"katyal","156:15–16","in the McKesson case in 1990 is a serious",598],
+      [7649.46,7652.38,"katyal","156:16–17","economic dislocation isn't a reason to do something.",598],
+      [7652.38,7655.6,"katyal","156:18–19","Northern Pipeline, you guys stayed your decision for a while",598],
+      [7655.6,7658.76,"katyal","156:19–20","in order to let the congressional process unfold.",598],
+      [7658.76,7662.0,"katyal","156:20–21","There may be a congressional process here as well.",598],
+      [7662.0,7665.56,"katyal","156:22–23","You know, your -- you know, it may be able to also be that this Court",598],
+      [7665.56,7668.86,"katyal","156:23–25","could limit its decision to prospective relief under the John Q.",598],
+      [7668.86,7670.78,"katyal","156:25–157:1","Hammons case. So there's lots of possibilities.",598],
+      [7671.66,7672.8,"roberts","157:2–3","Justice Jackson?",599],
+      [7672.8,7677.42,"jackson","157:4–5","So I think I read Algonquin differently than Justice Kavanaugh.",600],
+      [7678.62,7681.06,"jackson","157:6","When I look at its analysis,",600],
+      [7681.06,7684.56,"jackson","157:6–7","it absolutely does a textual review, but then it says,",600],
+      [7684.56,7689.64,"jackson","157:7–9","\"Turning from Section 232's language to its legislative history,",600],
+      [7689.64,7692.66,"jackson","157:9–10","again, there is much to suggest that the President's authority",600],
+      [7692.66,7696.56,"jackson","157:10–12","extends to the imposition of monetary exactions.\" And",600],
+      [7697.88,7700.96,"jackson","157:12–13","I appreciate that perhaps that factor",600],
+      [7701.6,7705.7,"jackson","157:13–14","is no longer in vogue, but did you look into the legislative",600],
+      [7705.7,7708.9,"jackson","157:14–15","history here to determine whether there is anything",600],
+      [7708.9,7712.5,"jackson","157:15–16","that supports the conclusion that Congress actually intended",600],
+      [7712.5,7715.3,"jackson","157:16–17","for this IEEPA statute to allow",600],
+      [7715.3,7718.78,"jackson","157:17–18","or authorize the President to impose these tariffs?",600],
+      [7718.78,7721.26,"katyal","157:19–20","I did, and, I -- if I blinked, I would miss it",601],
+      [7721.26,7724.1,"katyal","157:20–21","because it was virtually nothing. And, in fact,",601],
+      [7724.1,7727.28,"katyal","157:21–22","both page -- page 2 of both the House and Senate report",601],
+      [7727.28,7731.3,"katyal","157:23–24","outline all of the powers that are given under IEEPA, and --",601],
+      [7732.12,7734.14,"katyal","157:24–25","and -- and none -- and none of them have \"tariff.\"",601],
+      [7734.14,7736.94,"katyal","157:25–158:1","There's one brief mention of \"tariff\"",601],
+      [7737.5,7740.28,"katyal","158:1–2","in the legislative history, but nothing else.",601],
+      [7740.28,7743.08,"katyal","158:3–4","And, by the way, IEEPA passed by voice vote.",601],
+      [7743.08,7745.1,"katyal","158:4–5","It was, you know, there was -- not controversial.",601],
+      [7745.1,7747.74,"katyal","158:5–6","We don't deny IEEPA is a big, major statute,",601],
+      [7747.74,7750.66,"katyal","158:6–7","but the question is, did it authorize tariffs?",601],
+      [7750.66,7753.36,"katyal","158:7–8","One of the most contested things since our founding,",601],
+      [7753.36,7754.1,"katyal","158:8–9","we've had battle after battle --",601],
+      [7754.1,7755.92,"jackson","158:10–12","And you say there's nothing in the legislative history to suggest it?",602],
+      [7755.92,7756.36,"katyal","158:13","Zilch. Yeah.",603],
+      [7756.36,7758.68,"jackson","158:14–15","Now, to the extent that Congress did",604],
+      [7759.78,7763.84,"jackson","158:15–16","authorize the President to do something, that those verbs are there,",604],
+      [7763.84,7766.52,"jackson","158:16–18","that the Congress was giving the President some authority,",604],
+      [7767.42,7770.22,"jackson","158:18–19","do you see a theme connecting those verbs?",604],
+      [7770.22,7774.12,"jackson","158:19–20","What was Congress trying to do? And let me just say that I see in",604],
+      [7774.12,7777.7,"jackson","158:20–22","the Senate report, which I mentioned earlier, that Congress says",604],
+      [7777.7,7780.24,"jackson","158:22–23","that it was trying to give the President the authority to",604],
+      [7781.02,7783.9,"jackson","158:23–24","\"control or freeze property transactions",604],
+      [7783.9,7786.22,"jackson","158:24–25","where a foreign interest is involved.\"",604],
+      [7786.22,7789.0,"jackson","158:25–159:1","And that seems to dovetail with the verbs that are",604],
+      [7789.0,7791.3,"jackson","159:1–2","being used in the statute. But -- but what's your view",604],
+      [7791.3,7793.86,"jackson","159:2–3","of what Congress was trying to do with this legislation?",604],
+      [7793.86,7797.8,"katyal","159:4–5","Yeah. That's exactly right. They're responding to all sorts of --",605],
+      [7797.8,7801.04,"katyal","159:6–7","of foreign policy emergencies and foreign threats,",605],
+      [7801.04,7804.36,"katyal","159:7–8","and they're giving the President economic sanctions power.",605],
+      [7804.36,7807.92,"jackson","159:9–10","So what does the word \"regulate importation\"",606],
+      [7807.92,7810.1,"jackson","159:10–11","do in -- under that framework?",606],
+      [7810.1,7812.98,"jackson","159:11–12","If we understand that Congress was trying to give this kind",606],
+      [7812.98,7816.5,"jackson","159:12–13","of embargo authority in the time of an emergency,",606],
+      [7816.5,7820.06,"jackson","159:13–15","when it says \"regulate importation,\" what -- what was it envisioning?",606],
+      [7820.06,7823.96,"katyal","159:16–17","It was envisioning all the things that the presidents since 1977,",607],
+      [7823.96,7827.44,"katyal","159:18–19","going back to Justice Kavanaugh's question, have used it for.",607],
+      [7827.44,7831.1,"katyal","159:20–21","So they've used it for quotas, like limitations on the number of goods.",607],
+      [7831.1,7833.86,"katyal","159:21–23","They've used it for screening and reporting requirements,",607],
+      [7833.86,7838.62,"katyal","159:23–24","like Executive Order 12284 about reporting property of the shah.",607],
+      [7838.62,7842.14,"katyal","159:24–160:1","And they've used it for standards, like domestic safety standards,",607],
+      [7842.14,7844.6,"katyal","160:1–2","environmental standards, labor requirements.",607],
+      [7844.6,7846.24,"katyal","160:2","They've used it for embargoes.",607],
+      [7846.8,7851.08,"katyal","160:3–4","So all of those are things that I think Congress had in mind in IEEPA.",607],
+      [7851.08,7853.74,"katyal","160:4–5","And I think the proof of this, that it's not this",607],
+      [7853.74,7857.18,"katyal","160:6–7","massive statute that allows the government to do anything,",607],
+      [7857.18,7861.4,"katyal","160:7–8","is Dames & Moore itself, because this Court rejected the idea",607],
+      [7861.4,7864.6,"katyal","160:8–9","that \"regulate\" includes the claims",607],
+      [7864.6,7867.06,"katyal","160:9–10","extinguishment that was at issue in that case.",607],
+      [7867.06,7870.66,"katyal","160:10–12","It's a much more limited statute. And, Justice Jackson,",607],
+      [7870.66,7875.16,"katyal","160:12–14","there was a predecessor Justice Jackson who said -- who said,",607],
+      [7875.16,7878.58,"katyal","160:14–15","you know, that, \"For all its defects, delays, and inconveniences,",607],
+      [7878.58,7882.46,"katyal","160:15–17","men have discovered no technique for long preserving free government",607],
+      [7882.46,7885.12,"katyal","160:17–18","except that the Executive be under the law",607],
+      [7885.12,7888.32,"katyal","160:18–19","and that the law be made by parliamentary deliberations.",607],
+      [7888.32,7891.24,"katyal","160:19–20","Such institutions may be destined to pass away,",607],
+      [7891.24,7893.78,"katyal","160:20–21","but it is the duty of [this] Court to be last,",607],
+      [7893.78,7895.7,"katyal","160:21–22","not first, to give [it] up.\"",607],
+      [7895.7,7898.62,"katyal","160:23–24","And I take it my friend's argument on the other side",607],
+      [7898.62,7902.88,"katyal","160:24–25","is in deep tension with Youngstown and that canonical principle.",607],
+      [7902.88,7903.7,"jackson","161:1","Thank you.",608],
+      [7904.18,7905.1,"roberts","161:2–3","Thank you, counsel.",609],
+      [7913.0,7913.82,"roberts","161:4","Mr. Gutman.",609],
+      [7914.6,7916.9,"gutman","161:7–8","Mr. Chief Justice, and may it please the Court:",610],
+      [7916.9,7920.54,"gutman","161:9–10","I'd like to begin by picking up with the exchanges with Justice Barrett",610],
+      [7920.54,7924.06,"gutman","161:10–11","and Justice Gorsuch about licenses and license fees",610],
+      [7925.0,7926.76,"gutman","161:11–12","because I think we ended on the right note,",610],
+      [7926.76,7929.48,"gutman","161:12–13","but I just wanted to make sure that our -- that at least",610],
+      [7929.48,7931.58,"gutman","161:14","my client's position is clear on this.",610],
+      [7931.58,7933.84,"gutman","161:15–16","Licenses are different from license fees,",610],
+      [7934.42,7937.2,"gutman","161:16","and I am not aware of any history",610],
+      [7937.2,7940.6,"gutman","161:16–17","in the five decades that IEEPA has been in force",610],
+      [7940.6,7944.44,"gutman","161:17–18","of any fees charged for the licenses",610],
+      [7944.44,7947.12,"gutman","161:18–20","under this statute. This is a statute that --",610],
+      [7947.12,7949.52,"gutman","161:20–21","licenses can be used, for example,",610],
+      [7949.52,7953.4,"gutman","161:21–22","the President might ban certain transactions with a foreign country",610],
+      [7953.4,7957.28,"gutman","161:22–24","but then grant licenses to do them for humanitarian reasons,",610],
+      [7957.28,7960.46,"gutman","161:24–25","but, as far as I'm aware, there's never been a fee charged for that.",610],
+      [7960.46,7962.88,"gutman","162:1–2","And I do welcome the Court's questions,",610],
+      [7963.54,7965.0,"gutman","162:2–3","but I think that's -- I just want to make --",610],
+      [7965.0,7965.36,"gorsuch","162:4","Well --",611],
+      [7965.36,7965.94,"gutman","162:5","-- absolutely clear --",612],
+      [7965.94,7969.06,"gorsuch","162:6–7","-- I think the question is what does \"or otherwise\" do?",613],
+      [7969.06,7972.84,"gutman","162:8–9","Well, \"or otherwise\" could be things like instructions",614],
+      [7972.84,7975.82,"gutman","162:9–10","or licenses, but, again, it's -- it's fundamentally --",614],
+      [7976.48,7979.0,"gutman","162:11–12","having something that is a revenue-raising measure or even that is",614],
+      [7979.0,7982.82,"gutman","162:12–13","just an exaction of some sort is a fun -- is fundamentally",614],
+      [7982.82,7985.66,"gutman","162:14","categorically different from what we understand",614],
+      [7985.66,7988.62,"gutman","162:15–16","instructions and licenses to be involved, just like",614],
+      [7989.64,7991.7,"gutman","162:16–17","we -- we think \"regulate\" doesn't carry the --",614],
+      [7991.7,7994.4,"gutman","162:17–18","the financial connotation given the other verbs there.",614],
+      [7996.14,7998.52,"gutman","162:19–20","If -- if I could turn to some of the 19th century",614],
+      [7998.52,8001.2,"gutman","162:20–21","history that we were discussing as well because I think",614],
+      [8002.14,8004.24,"gutman","162:21–23","there may be a little bit more to add there. The --",614],
+      [8006.06,8009.06,"gutman","162:23–24","the -- the 19th century cases about the President's inherent",614],
+      [8009.06,8012.8,"gutman","162:24–25","Article II authority to -- with respect to --",614],
+      [8012.8,8016.9,"gutman","162:25–163:1","in a wartime with respect to importation is --",614],
+      [8016.9,8020.36,"gutman","163:1–2","is not the power to impose tariffs",614],
+      [8020.36,8023.02,"gutman","163:2–3","on imports coming into the United -- the United States.",614],
+      [8023.02,8025.36,"gutman","163:4–5","That is not what any of those cases were about.",614],
+      [8025.36,8027.7,"gutman","163:5–6","They were about the President's power,",614],
+      [8028.4,8032.76,"gutman","163:6–7","you know, at -- in a wartime as an occupying military force",614],
+      [8032.76,8035.3,"gutman","163:7–8","to impose tariffs in occupied territory,",614],
+      [8035.3,8038.42,"gutman","163:8–9","in Mexico, in the Philippines, in California.",614],
+      [8039.52,8043.04,"gutman","163:10–11","The Civil War case might be the closest case, but even there,",614],
+      [8043.04,8045.78,"gutman","163:11–12","what we were talking about were essentially --",614],
+      [8045.78,8049.56,"gutman","163:12–14","there were -- there were licensing fees, but they were export fees.",614],
+      [8049.56,8054.56,"gutman","163:14–15","They were fees that were being imposed on the exportation of cotton",614],
+      [8054.56,8057.54,"gutman","163:15–16","from the occupied South",614],
+      [8058.74,8062.16,"gutman","163:16–18","into the North. And so I don't think any of that provides",614],
+      [8062.16,8065.38,"gutman","163:18–19","authority for this general notion that there is a background",614],
+      [8065.38,8067.54,"gutman","163:19–20","principle that the President, even in wartime,",614],
+      [8067.54,8070.84,"gutman","163:20–21","has an Article II authority to impose tariffs,",614],
+      [8070.84,8073.2,"gutman","163:21–22","certainly without the consent of Congress.",614],
+      [8073.2,8074.02,"barrett","163:23","Counsel,",615],
+      [8075.08,8078.72,"barrett","163:23–24","you agree, I assume, given all the verbs in this list,",615],
+      [8078.72,8083.78,"barrett","163:25–164:1","that the President could do something like just shut down all trade",615],
+      [8083.78,8087.58,"barrett","164:1–2","between us and, say, you know, China, right?",615],
+      [8088.82,8090.26,"gutman","164:3–4","Yes. I mean, there are other limitations in --",616],
+      [8090.26,8090.62,"barrett","164:5","Okay. So --",617],
+      [8090.62,8090.98,"gutman","164:6","-- the statute. Yes.",618],
+      [8090.98,8093.52,"barrett","164:7–9","-- doesn't it seem -- and -- and I think this is one of the --",619],
+      [8093.52,8095.2,"barrett","164:9","the points that Algonquin makes,",619],
+      [8095.2,8097.84,"barrett","164:9–11","and I think it's a point that Justice Kavanaugh was making --",619],
+      [8097.84,8100.62,"barrett","164:11–12","doesn't it seem then -- I mean, I don't want to use the phrase",619],
+      [8100.62,8102.8,"barrett","164:12–13","\"lesser power\" or \"lesser included measure,\" but",619],
+      [8102.8,8105.44,"barrett","164:13–14","doesn't it seem like it would make sense then",619],
+      [8105.44,8108.3,"barrett","164:14–16","that Congress would want the President to use something that was less,",619],
+      [8108.3,8111.7,"barrett","164:16–17","you know, weaker medicine than completely shutting down trade",619],
+      [8111.7,8114.96,"barrett","164:17–18","as leverage to try to get a foreign nation to do something?",619],
+      [8114.96,8118.18,"gutman","164:19–20","And the President can in the form of, for example, quotas.",620],
+      [8118.18,8120.34,"gutman","164:20–21","But what makes an embargo",620],
+      [8120.34,8122.78,"gutman","164:21–22","or quotas fundamentally different from tariffs,",620],
+      [8123.56,8126.08,"gutman","164:22–23","as my -- as my friend has already explained,",620],
+      [8126.08,8128.46,"gutman","164:23–24","is the revenue-raising aspect of that.",620],
+      [8128.46,8131.42,"gutman","164:24–25","That makes it a far more significant power.",620],
+      [8131.42,8135.2,"gutman","164:25–165:1","It creates additional danger of -- of overuse.",620],
+      [8135.2,8138.58,"gutman","165:2–3","And I think the other point, as Justice Jackson was pointing out,",620],
+      [8138.58,8141.38,"gutman","165:3–4","is that it -- it cedes control",620],
+      [8141.38,8144.52,"gutman","165:4–5","over whether the transaction occurs from the government",620],
+      [8144.52,8146.98,"gutman","165:5–6","to the individuals engaging in this transaction.",620],
+      [8146.98,8149.0,"gutman","165:7–8","And that -- that is not what IEEPA is intending --",620],
+      [8149.0,8150.86,"barrett","165:9–10","Well, what makes something revenue-raising?",621],
+      [8150.86,8153.6,"barrett","165:10–11","I mean, fees raise money --",621],
+      [8153.6,8153.96,"gutman","165:12","Yes.",622],
+      [8153.96,8156.72,"barrett","165:13–15","-- and unless they're going to be kind of one-to-one this is exactly",623],
+      [8156.72,8159.5,"barrett","165:15–16","what it costs, I mean, it -- it might raise some surplus.",623],
+      [8159.5,8163.22,"barrett","165:16–17","It might raise some extra. So is it the purpose,",623],
+      [8163.22,8166.76,"barrett","165:17–18","if the purpose of the fee or the tariff is to raise money --",623],
+      [8166.76,8167.7,"gutman","165:19","I don't think --",624],
+      [8167.7,8169.4,"barrett","165:20–21","-- is it the purpose that makes it revenue-raising,",625],
+      [8169.4,8172.74,"barrett","165:21–23","or is it just the fact of surplus created that goes to the Treasury?",625],
+      [8172.74,8174.04,"barrett","165:23","Like, how do we decide this?",625],
+      [8174.04,8176.72,"gutman","165:24–25","Yes, I think it's the effect. And, to be clear, I --",626],
+      [8176.72,8179.32,"gutman","165:25–166:2","I think there's -- there's -- there would be a serious difficulty",626],
+      [8179.32,8183.44,"gutman","166:2–3","with interpreting any of these words even to allow revenue-neutral",626],
+      [8184.16,8186.96,"gutman","166:3–4","exactions here because none of them involve -- none of them --",626],
+      [8186.96,8190.42,"gutman","166:5–6","and, again, as far as I'm aware, IEEPA has never been used in that way.",626],
+      [8190.42,8191.02,"gutman","166:7","But I don't think there's --",626],
+      [8191.02,8192.46,"barrett","166:8–9","Not even a processing fee?",627],
+      [8192.46,8196.04,"gutman","166:10–11","I -- I'm not aware of any use of -- of that sort of --",628],
+      [8197.0,8200.66,"gutman","166:11–13","under IEEPA, but -- but even if -- even if that is permissible, it --",628],
+      [8200.66,8202.8,"gutman","166:13–14","I think that's permissible precisely because it is --",628],
+      [8202.8,8205.04,"gutman","166:14–15","it doesn't have the effect of raising revenue.",628],
+      [8205.04,8205.4,"jackson","166:16","Can you --",629],
+      [8205.4,8209.84,"kavanaugh","166:17–18","Mr. Katyal referred to common sense several times.",630],
+      [8209.84,8212.68,"kavanaugh","166:18–20","And I want to pick up on Justice Barrett's question because",630],
+      [8212.68,8215.8,"kavanaugh","166:20–21","your interpretation of the statute, as she pointed out,",630],
+      [8215.8,8219.3,"kavanaugh","166:21–22","would allow the President to shut down all trade",630],
+      [8219.88,8222.04,"kavanaugh","166:22–23","with every other country in the world",630],
+      [8222.04,8225.76,"kavanaugh","166:23","or to impose some significant quota",630],
+      [8225.76,8230.5,"kavanaugh","166:24–25","on imports from every other country in the world",630],
+      [8230.5,8234.98,"kavanaugh","166:25","but would not allow a 1 percent tariff.",630],
+      [8236.08,8237.46,"kavanaugh","167:1","And that leaves,",630],
+      [8238.14,8241.94,"kavanaugh","167:1–2","in the government's words in its brief, an odd donut hole",630],
+      [8241.94,8246.1,"kavanaugh","167:2–3","in the statute. Why would a rational Congress say:",630],
+      [8246.1,8249.52,"kavanaugh","167:4–5","Yeah, we're going to give the President the power to shut down trade.",630],
+      [8249.52,8250.92,"kavanaugh","167:5–6","I mean, think about the effects.",630],
+      [8250.92,8253.04,"kavanaugh","167:6–7","But you're admitting that power's in there.",630],
+      [8253.58,8253.94,"gutman","167:8","Yeah.",631],
+      [8253.94,8256.06,"kavanaugh","167:9–10","But -- but can't do a",632],
+      [8256.86,8257.9,"kavanaugh","167:10","1 percent tariff.",632],
+      [8258.7,8259.52,"kavanaugh","167:10","That",632],
+      [8260.06,8263.26,"kavanaugh","167:10–11","doesn't seem -- but I want to get your answer --",632],
+      [8264.14,8266.6,"kavanaugh","167:11–12","to have a lot of common sense behind it.",632],
+      [8266.6,8268.68,"gutman","167:13–14","I -- I think it absolutely does because it's a fundamentally",633],
+      [8268.68,8270.72,"gutman","167:15–16","different power. It's -- it's not a donut hole;",633],
+      [8270.72,8272.38,"gutman","167:16","it's -- it's a different kind of pastry.",633],
+      [8272.38,8272.78,"room","167:17","(Laughter.)",null],
+      [8272.78,8276.38,"kavanaugh","167:18–19","And on that -- on that power -- that's a good one.",634],
+      [8277.52,8279.46,"kavanaugh","167:20","On that power, though,",634],
+      [8279.46,8281.82,"kavanaugh","167:20–21","and you've said this many times and Mr. Katyal too,",634],
+      [8281.82,8284.42,"kavanaugh","167:21–22","and I -- and, look, I get this, obviously.",634],
+      [8284.42,8288.8,"kavanaugh","167:22–23","But the Court has repeatedly said a tariff",634],
+      [8288.8,8293.58,"kavanaugh","167:23–24","on foreign imports is an exercise of the commerce power,",634],
+      [8293.58,8296.32,"kavanaugh","167:25","not of the taxation power.",634],
+      [8296.32,8299.76,"kavanaugh","167:25–168:1","And I'm repeating some -- but John Marshall said that and Joseph",634],
+      [8299.76,8303.3,"kavanaugh","168:2–3","Story and Chief Justice Hughes in the 1933 case, and",634],
+      [8303.92,8307.64,"kavanaugh","168:3–4","we've said that quite a bit of time, which seems to at least",634],
+      [8307.64,8310.64,"kavanaugh","168:4–5","undermine a bit your point that it's an entirely",634],
+      [8310.64,8313.58,"kavanaugh","168:5–6","different power because, if it is foreign commerce power,",634],
+      [8313.58,8316.28,"kavanaugh","168:6–8","it's the same power that Justice Barrett was talking about",634],
+      [8316.28,8319.2,"kavanaugh","168:8–9","of just embargoing trade with the entire world,",634],
+      [8319.2,8321.26,"kavanaugh","168:9","which you admit is in this statute.",634],
+      [8321.26,8323.48,"gutman","168:10–11","Well, there are a couple of points in there, and --",635],
+      [8323.48,8325.68,"gutman","168:11–12","and I'll try to get to all of them, but,",635],
+      [8326.44,8329.0,"gutman","168:12–13","I mean, I think all of us agree that context is what matters here --",635],
+      [8329.0,8329.72,"kavanaugh","168:14","Mm-hmm.",636],
+      [8329.72,8333.22,"gutman","168:15–16","-- and that you certainly could use the word \"regulate\"",637],
+      [8333.22,8335.6,"gutman","168:16–17","to -- to talk about a tariffing power,",637],
+      [8335.6,8338.22,"gutman","168:17–18","like you could use it to talk about a taxing power. I",637],
+      [8338.22,8341.58,"gutman","168:18–19","mean, we impose taxes for regulatory purposes as well.",637],
+      [8342.2,8344.7,"gutman","168:20–21","But the -- the -- the federal government hasn't",637],
+      [8344.7,8347.78,"gutman","168:21–22","identified a single other federal statute",637],
+      [8347.78,8351.56,"gutman","168:22–23","that uses the term \"regulate\" to authorize tariffs or taxes.",637],
+      [8351.56,8354.4,"gutman","168:23–24","That is just a different kind of power.",637],
+      [8354.4,8357.76,"jackson","168:25–169:1","And I thought your point in response to Justice Kavanaugh,",638],
+      [8357.76,8360.66,"jackson","169:1–2","it's a different kind of power because",638],
+      [8360.66,8363.34,"jackson","169:2–3","the power that's being authorized by this statute",638],
+      [8363.34,8367.1,"jackson","169:3–4","is the power to control or freeze trade.",638],
+      [8367.1,8367.66,"gutman","169:5","That's exact --",639],
+      [8367.66,8369.98,"jackson","169:6–7","That's what Congress was getting at.",640],
+      [8369.98,8374.88,"jackson","169:7–8","And so, if that's true, then we have to read \"regulate\" in that context.",640],
+      [8374.88,8377.1,"gutman","169:9–10","That's exactly right. And I think the reason,",641],
+      [8377.1,8379.84,"gutman","169:10–11","getting back to common sense, as to why a --",641],
+      [8379.84,8383.38,"gutman","169:11–12","a legislature might authorize that is that you might not fear",641],
+      [8383.38,8386.64,"gutman","169:12–14","abuse of that power in the same way that you would be concerned about",641],
+      [8386.64,8391.26,"gutman","169:14–15","abuse of a power to impose unlimited taxes with no --",641],
+      [8391.26,8392.64,"gutman","169:15–16","with -- with sort of no controlling principle.",641],
+      [8392.64,8393.16,"kavanaugh","169:17–18","Well, I'll just press --",642],
+      [8393.16,8393.78,"kagan","169:19","Well, why is that?",643],
+      [8393.78,8394.14,"kavanaugh","169:20","Yeah.",644],
+      [8394.14,8397.24,"kagan","169:21–22","Because, I mean, there is a sort of commonsensical intuition",645],
+      [8397.24,8400.6,"kagan","169:22–23","that one is, in -- in Justice Kavanaugh's example,",645],
+      [8400.6,8403.04,"kagan","169:23–24","that one is greater and one is lesser.",645],
+      [8403.04,8405.76,"kagan","169:24–25","So why -- why is that not right?",645],
+      [8405.76,8408.46,"gutman","170:1–2","Because, to be blunt about it, there's nothing -- one of them",646],
+      [8408.46,8411.16,"gutman","170:3–4","there's something in it for the government and one of them there isn't.",646],
+      [8412.2,8414.22,"gutman","170:4–5","Actions that bring in revenue",646],
+      [8414.98,8416.94,"gutman","170:5","from -- from the pockets of taxpayers",646],
+      [8416.94,8419.84,"gutman","170:6–7","to the Treasury pose a different set of concerns.",646],
+      [8419.84,8422.36,"gutman","170:7–8","Our framers were very concerned about that.",646],
+      [8422.36,8425.16,"kagan","170:9–10","A -- a different set of concerns how? Why?",647],
+      [8425.16,8429.14,"gutman","170:11–12","Because they bring in revenue and because that -- that creates a --",648],
+      [8429.14,8431.2,"kagan","170:13–14","Well, that seems a little tautological. Like --",649],
+      [8431.2,8431.56,"gutman","170:15","Well --",650],
+      [8431.56,8435.44,"kagan","170:16–17","-- why is it that the revenue-raisers are in a different category?",651],
+      [8435.44,8438.1,"gutman","170:18–19","Because, if -- look, if -- if there -- if there is some sort",652],
+      [8438.1,8441.44,"gutman","170:19–21","of international emergency and the -- the -- the --",652],
+      [8441.44,8444.16,"gutman","170:21–22","the appropriate way to deal with it is to make sure that no",652],
+      [8444.16,8447.16,"gutman","170:22–23","more than a thousand of this product comes into this country",652],
+      [8447.68,8449.54,"gutman","170:23–24","at -- at a particular time,",652],
+      [8450.62,8453.0,"gutman","170:24–25","this statute gives the President the power to ensure",652],
+      [8453.0,8456.04,"gutman","170:25–171:1","that exactly no more than 1,000 come in at this time.",652],
+      [8456.04,8458.68,"gutman","171:2–3","Setting a -- setting a tariff doesn't ensure",652],
+      [8458.68,8460.94,"gutman","171:3–4","that only 1,000 will come into this country.",652],
+      [8460.94,8464.28,"gutman","171:4–5","It -- it cedes control over whether the transaction occurs.",652],
+      [8464.28,8466.4,"gutman","171:5–6","And what it does is it -- is it then,",652],
+      [8467.28,8471.58,"gutman","171:6–7","you know, adds revenue to the Treasury.",652],
+      [8471.58,8474.82,"gutman","171:7–8","And that is -- that is, again, something that our framers thought was",652],
+      [8474.82,8478.04,"gutman","171:9–10","extremely important and -- and a -- a core Article I --",652],
+      [8478.04,8479.7,"barrett","171:11–12","Except -- but Algonquin --",653],
+      [8479.7,8481.7,"barrett","171:12–13","I mean, this kind of goes back to Justice Kavanaugh's point.",653],
+      [8481.7,8486.06,"barrett","171:13–14","Algonquin rejects the idea that it was impermissible to use",653],
+      [8486.06,8489.04,"barrett","171:14–16","the fees, and we can call them, you know, license fees",653],
+      [8489.04,8492.52,"barrett","171:16–17","that functioned as tariffs or duties in that case, whatever.",653],
+      [8492.52,8495.28,"barrett","171:17–18","But Algonquin said that Congress could use",653],
+      [8495.28,8499.0,"barrett","171:18–19","the exaction of money to control quantity.",653],
+      [8499.0,8501.3,"barrett","171:20–21","And I -- I hear what you're saying is, like, well, you can control",653],
+      [8501.3,8504.42,"barrett","171:21–22","quantity by numbers by imposing hard limits but not by money,",653],
+      [8504.42,8507.46,"barrett","171:22–23","but that's not what Algonquin said. So I guess --",653],
+      [8507.46,8508.18,"gutman","171:24","Well, no --",654],
+      [8508.18,8508.88,"barrett","171:25","-- why? Why?",655],
+      [8508.88,8512.34,"gutman","172:1–2","Well, I -- and I -- and I don't mean to suggest that you can't use",656],
+      [8512.34,8514.56,"gutman","172:3","exactions to control quantity. What --",656],
+      [8515.12,8518.06,"gutman","172:3–4","I think Algonquin just shows the importance of context.",656],
+      [8518.7,8522.76,"gutman","172:5–6","It might be perfectly natural to read a phrase like \"adjust imports\"",656],
+      [8523.28,8525.54,"gutman","172:6–7","in the context of a statute that talks about tariffs,",656],
+      [8525.54,8528.44,"gutman","172:7–9","in the context of the Trade -- of the Trade Expansion Act",656],
+      [8528.44,8530.8,"gutman","172:9–10","that has all sorts of provisions about tariffs",656],
+      [8530.8,8533.4,"gutman","172:10–11","and about the President adjusting tariff rates.",656],
+      [8533.4,8537.28,"gutman","172:11–12","It might be perfectly natural in that context to read a phrase like",656],
+      [8537.28,8540.52,"gutman","172:12–14","\"adjust the imports\" to be referring to changing tariff rates.",656],
+      [8540.52,8544.62,"gutman","172:15–16","It's just as unnatural to read a phrase like \"regulate importation\"",656],
+      [8545.18,8548.7,"gutman","172:16–18","to discuss that when the statute has nothing to do with tariffs",656],
+      [8548.7,8550.78,"gutman","172:18–19","and doesn't otherwise mention tariffs at all.",656],
+      [8550.78,8551.14,"jackson","172:20","And Algonquin --",657],
+      [8551.14,8553.54,"barrett","172:21–22","Do you think imposing tariffs is a big -- I mean, sorry,",658],
+      [8553.54,8556.38,"barrett","172:22–24","do you think that just blocking all trade is a bigger deal",658],
+      [8556.38,8558.86,"barrett","172:24–25","than imposing a 1 percent tariff across the board?",658],
+      [8558.86,8562.62,"gutman","173:1–3","I think it would be a huge deal. It is just a different kind of deal.",659],
+      [8562.62,8562.98,"jackson","173:4","Algonquin --",660],
+      [8562.98,8563.34,"kavanaugh","173:5","And about the --",661],
+      [8563.34,8565.02,"jackson","173:6–7","-- was not a constitutional case, right?",662],
+      [8565.02,8565.38,"gutman","173:8","Correct.",663],
+      [8565.38,8567.04,"jackson","173:9–10","It was a statutory interpretation case.",664],
+      [8567.04,8567.44,"gutman","173:11","Correct.",665],
+      [8567.44,8571.24,"jackson","173:12–13","And so the question there was simply was Congress actually",666],
+      [8571.24,8574.86,"jackson","173:13–15","trying to give or did Congress in that statute give the President",666],
+      [8574.86,8579.2,"jackson","173:15–16","the authority to impose these kinds of exactions.",666],
+      [8579.2,8581.74,"jackson","173:16–17","And the Court looked at the text and it looked at the",666],
+      [8582.28,8585.08,"jackson","173:17–18","legislative history in which there was a number",666],
+      [8585.08,8588.3,"jackson","173:18–20","of clues that Congress had actually intended to do that, right?",666],
+      [8588.3,8591.16,"gutman","173:21–22","Yes, yes. And it looked not just at the text of those",667],
+      [8591.16,8593.78,"gutman","173:22–23","specific words, the -- but -- but also the context",667],
+      [8593.78,8596.4,"gutman","173:23–24","of what else was in the statute and the fact that the --",667],
+      [8596.4,8599.62,"gutman","173:25–174:1","some of the factors that the President was supposed to be considering.",667],
+      [8599.62,8600.62,"kavanaugh","174:2–3","But -- keep going. Sorry.",668],
+      [8600.62,8603.2,"jackson","174:4–5","And -- and it would make perfect sense, I think,",669],
+      [8603.2,8605.22,"jackson","174:5–6","in a time of emergency for the --",669],
+      [8605.22,8608.62,"jackson","174:6–7","many of the reasons that General Sauer pointed out that Congress",669],
+      [8608.62,8612.56,"jackson","174:7–9","would want the President to have the kind of authority that is",669],
+      [8613.24,8616.0,"jackson","174:9–10","imposed when you are embargoing things,",669],
+      [8616.0,8618.3,"jackson","174:10–11","when you are stopping the trade, when you are",669],
+      [8618.88,8622.06,"jackson","174:11–12","saying, you know, for emergency reasons we're not letting",669],
+      [8622.06,8625.12,"jackson","174:12–14","any of this product come in. I mean, sure, that's a big deal,",669],
+      [8625.12,8628.82,"jackson","174:14–16","but the nature of it makes sense in terms of an emergency.",669],
+      [8628.82,8631.62,"jackson","174:16–17","I think what you're saying is that the idea that the government",669],
+      [8631.62,8634.96,"jackson","174:17–18","would use its authority to be raising revenues",669],
+      [8634.96,8638.92,"jackson","174:18–19","in this situation is a different kind of power.",669],
+      [8638.92,8640.96,"gutman","174:20–21","Exactly. This is about -- this is a statute about",670],
+      [8640.96,8643.86,"gutman","174:21–22","giving the President control over assets,",670],
+      [8643.86,8646.1,"gutman","174:22–23","over transactions, over access to banking.",670],
+      [8646.1,8647.2,"jackson","174:24–25","And tariffs don't do that.",671],
+      [8647.2,8647.8,"gutman","175:1","That's exactly right.",672],
+      [8647.8,8649.24,"jackson","175:2–3","You said something about tariffs not --",673],
+      [8649.24,8651.22,"jackson","175:3–4","tariffs, in fact, cede control --",673],
+      [8651.22,8651.64,"gutman","175:5","Exactly right.",674],
+      [8651.64,8654.4,"jackson","175:6–7","-- over those sorts of things. So they sort of undermine the goals",675],
+      [8654.4,8657.14,"jackson","175:8–9","and the purposes of this kind of statute. Is that right?",675],
+      [8657.14,8658.1,"gutman","175:10–11","Yes, that's exactly right.",676],
+      [8658.1,8658.46,"alito","175:12","From --",677],
+      [8658.46,8658.82,"kavanaugh","175:13","Can I ask --",678],
+      [8658.82,8659.64,"alito","175:14–15","-- from what you've said --",679],
+      [8659.64,8660.16,"kavanaugh","175:16","Go ahead.",680],
+      [8660.16,8661.62,"alito","175:17–18","From what you've said, it seems --",681],
+      [8662.64,8665.98,"alito","175:18–19","and you said this -- that the reason for drawing a distinction",681],
+      [8666.82,8669.8,"alito","175:19–20","between tariffs and an embargo",681],
+      [8670.82,8674.98,"alito","175:20–21","is the suspicion that tariffs will be used to raise money and,",681],
+      [8674.98,8678.9,"alito","175:22","therefore, to circumvent Congress's power",681],
+      [8678.9,8682.1,"alito","175:22–23","to control taxes. So it's a question of",681],
+      [8683.06,8685.76,"alito","175:23–24","the risk that's involved. Am I right?",681],
+      [8685.76,8686.12,"gutman","175:25","Yes.",682],
+      [8686.12,8687.42,"alito","176:1–2","That's what it boils down to?",683],
+      [8687.42,8689.6,"gutman","176:3–4","Yes. Well, and it's a question of understanding what",684],
+      [8689.6,8691.36,"gutman","176:4–5","Congress would have thought it -- what -- what --",684],
+      [8691.36,8694.06,"gutman","176:5–6","what powers Congress would have thought it was conferring.",684],
+      [8694.86,8698.1,"gutman","176:7–8","Would Congress have understood the phrase \"regulate\" --",684],
+      [8698.1,8700.4,"alito","176:9–10","Well, the question is why would Congress say",685],
+      [8700.4,8703.4,"alito","176:10–11","you can impose a quota, you can impose a ban,",685],
+      [8703.4,8707.2,"alito","176:11–12","but you can't impose a tariff? And your answer, I gather,",685],
+      [8707.2,8709.86,"alito","176:12–13","is because, when a tariff is imposed, we're --",685],
+      [8709.86,8712.18,"alito","176:13–14","we're suspect about what's going on.",685],
+      [8712.72,8714.34,"alito","176:14–15","We're suspicious about what's going on.",685],
+      [8714.34,8716.04,"alito","176:15–16","We think that what the government is trying --",685],
+      [8716.04,8718.8,"alito","176:16–17","what the executive is trying to do is to --",685],
+      [8718.8,8722.36,"alito","176:17–18","is to raise revenue, and that's our -- that's our business,",685],
+      [8722.36,8724.04,"alito","176:19","right? That's what it has to be.",685],
+      [8724.04,8725.22,"gutman","176:20","Yes, and",686],
+      [8726.12,8727.8,"gutman","176:20–21","every -- we -- we know that every other time",686],
+      [8727.8,8729.42,"gutman","176:21–22","that Congress has authorized the President --",686],
+      [8729.42,8731.58,"alito","176:23–24","No. Well, that's a -- you're getting into a different argument.",687],
+      [8731.58,8733.52,"alito","176:24–25","Then would you say the same thing",687],
+      [8733.52,8736.9,"alito","176:25–177:1","if the measure is really about an emergency?",687],
+      [8736.9,8737.52,"gutman","177:2","Yes.",688],
+      [8737.52,8741.98,"alito","177:3–4","An undisputed emergency and a really dire emergency.",689],
+      [8742.56,8742.92,"gutman","177:5","Yes. I --",690],
+      [8742.92,8745.0,"alito","177:6–7","There, would you have the same suspicion?",691],
+      [8745.56,8748.44,"gutman","177:8–9","Yeah, it -- the -- the -- yes, absolutely.",692],
+      [8748.44,8752.02,"gutman","177:9–10","And, again, I'll -- I'll refer back to Justice Jackson's concurrence",692],
+      [8752.02,8755.36,"gutman","177:10–12","in Youngstown that emergency powers tend to breed emergencies.",692],
+      [8756.2,8758.72,"gutman","177:12–13","Look, Biden versus Nebraska, I think, is --",692],
+      [8758.72,8759.84,"gutman","177:13","you know, says very clearly --",692],
+      [8759.84,8761.62,"alito","177:14–15","Well, I -- I really don't think you're answering the question.",693],
+      [8761.62,8765.62,"alito","177:15–17","The question is, would you have the same suspicion when it is perfectly",693],
+      [8766.34,8768.92,"alito","177:17–18","apparent from context that what",693],
+      [8768.92,8773.32,"alito","177:18–19","the President is trying to do is to achieve a goal",693],
+      [8773.32,8775.62,"alito","177:19","other than the raising of money?",693],
+      [8777.18,8779.66,"gutman","177:20–21","I think what I'm trying to say is that you --",694],
+      [8779.66,8782.26,"gutman","177:21–22","you have to read the statute the way that Congress",694],
+      [8782.26,8784.28,"gutman","177:22–23","would have understood it when it was enacted,",694],
+      [8784.28,8786.68,"gutman","177:23–24","not how it is used in any particular case.",694],
+      [8786.68,8789.86,"gutman","177:25–178:1","It may be used for very good reasons in a particular case,",694],
+      [8789.86,8792.76,"gutman","178:1–2","but the question is, would Congress have understood itself",694],
+      [8792.76,8795.12,"gutman","178:2–3","to be ceding this power with no limits,",694],
+      [8795.12,8797.86,"gutman","178:3–4","unlike every other tariffing statute, with no limits --",694],
+      [8797.86,8799.26,"alito","178:5–6","All right. I -- I know -- I know that point.",695],
+      [8799.26,8801.72,"alito","178:6–7","Let me ask you an unrelated question.",695],
+      [8802.5,8807.58,"alito","178:7–8","Mr. Katyal listed some of the things that presidents have done",695],
+      [8807.58,8812.06,"alito","178:8–9","under IEEPA, such as screening --",695],
+      [8812.94,8815.12,"alito","178:9","screening imports.",695],
+      [8820.92,8824.22,"alito","178:10","Do any of the other verbs in IEEPA",695],
+      [8825.02,8828.72,"alito","178:11–12","talk about screen -- could -- could screening of imports",695],
+      [8828.72,8831.56,"alito","178:12–13","be done under any of the other verbs in",695],
+      [8832.76,8833.12,"alito","178:13","IEEPA?",695],
+      [8833.12,8834.42,"gutman","178:14–15","I think maybe, but it would have been --",696],
+      [8834.42,8835.36,"alito","178:16","Which one?",697],
+      [8835.36,8838.4,"gutman","178:17–18","Prevent. And -- and so I think the question would be could you --",698],
+      [8838.4,8840.02,"alito","178:19–20","Screening is preventing?",699],
+      [8840.02,8842.22,"gutman","178:21–22","Well, it -- I think it depends what you're screening for.",700],
+      [8842.22,8843.58,"gutman","178:22–23","But, if you were -- if --",700],
+      [8843.58,8845.48,"alito","178:24–25","Okay. How about imposing",701],
+      [8846.62,8849.6,"alito","178:25–179:1","domestic safe -- requirements that promote --",701],
+      [8849.6,8852.52,"alito","179:1–2","that are needed to safeguard domestic safety?",701],
+      [8853.64,8857.3,"alito","179:2–3","Any -- any -- any other provision besides \"regulate,\"",701],
+      [8857.3,8859.7,"alito","179:3–4","any other verb besides \"regulate\" that would --",701],
+      [8859.7,8861.54,"gutman","179:5–6","Well, again, I think, if we're talking about",702],
+      [8862.5,8864.8,"gutman","179:6–7","potentially blocking some property from coming",702],
+      [8864.8,8867.66,"gutman","179:7–8","into this country because of safety concern,",702],
+      [8867.66,8869.58,"gutman","179:8–9","it might be that prevent would have gotten you there.",702],
+      [8869.58,8871.28,"gutman","179:10","What I think \"regulate\" does is it --",702],
+      [8871.28,8874.76,"gutman","179:11–12","is it clarifies and amplifies that -- that you don't just --",702],
+      [8874.76,8877.0,"gutman","179:12–13","you know, it -- it can be nuanced in that way.",702],
+      [8877.0,8879.8,"gutman","179:13–14","It can say we will let this come -- this come in if it has certain",702],
+      [8879.8,8882.66,"gutman","179:14–16","safety requirements, if certain features have been disabled,",702],
+      [8882.66,8884.7,"gutman","179:16–17","something like that. And I think -- so I think",702],
+      [8884.7,8888.94,"gutman","179:17–19","\"regulate\" harmonizes with prevent, investigate during the pendency,",702],
+      [8890.26,8893.6,"gutman","179:19–20","block during the pendency of an investigation, those sorts of verbs.",702],
+      [8893.6,8896.66,"kavanaugh","179:21–22","On the context point, the context of this statute,",703],
+      [8896.66,8898.42,"kavanaugh","179:22–23","what a Congress would have understood,",703],
+      [8899.04,8900.68,"kavanaugh","179:23–24","it's an emergency statute,",703],
+      [8901.86,8905.62,"kavanaugh","179:24–25","and, presumably, Congress wants to give the President",703],
+      [8905.62,8909.06,"kavanaugh","179:25–180:1","tools to respond to the emergency in an appropriate way.",703],
+      [8910.04,8914.48,"kavanaugh","180:2","And it seems odd to imagine a --",703],
+      [8914.48,8917.68,"kavanaugh","180:2–4","a meeting in the Oval Office where the President's told,",703],
+      [8917.68,8921.52,"kavanaugh","180:4–5","well, we have a problem with -- I won't name a country -- but Country",703],
+      [8922.32,8927.46,"kavanaugh","180:5–6","X and you can stop all trade with that country.",703],
+      [8928.02,8930.0,"kavanaugh","180:7","I mean, I'm not sure that's a, you",703],
+      [8930.86,8933.18,"kavanaugh","180:8–9","know, wise policy to give that much, but it's there, right?",703],
+      [8933.18,8934.68,"kavanaugh","180:9","You agree it's in this statute.",703],
+      [8934.68,8935.62,"gutman","180:10","Yeah.",704],
+      [8935.62,8938.68,"kavanaugh","180:11–12","But -- and the President says, well, that's too extreme.",705],
+      [8938.68,8941.56,"kavanaugh","180:12–13","I want to calibrate my response to deal with this",705],
+      [8942.14,8945.12,"kavanaugh","180:14–15","and maybe a -- a -- you know, a tariff of some kind.",705],
+      [8945.12,8947.02,"kavanaugh","180:15","Like, well, you can't do that.",705],
+      [8947.02,8951.7,"kavanaugh","180:15–17","So you're forcing the President to respond to an emergency,",705],
+      [8951.7,8954.98,"kavanaugh","180:17–18","and, you know, Justice Alito has raised the point about, you",705],
+      [8954.98,8958.48,"kavanaugh","180:18–19","know, a real emergency. And you're taking away",705],
+      [8959.34,8962.26,"kavanaugh","180:19–21","the President's suite of tools when the one is much more",705],
+      [8962.26,8965.82,"kavanaugh","180:21–22","extreme that is authorized. That just seems a bit unusual.",705],
+      [8967.46,8971.5,"kavanaugh","180:23–24","You know, think about India right now, the tariff on India,",705],
+      [8971.5,8975.74,"kavanaugh","180:24–25","right? That's designed to help settle the Russia-Ukraine war",705],
+      [8976.44,8979.94,"kavanaugh","180:25–181:2","as I understand it. Is -- yeah. Don't pretend to be an expert.",705],
+      [8979.94,8981.7,"kavanaugh","181:2","But, if that's gone,",705],
+      [8982.34,8985.32,"kavanaugh","181:2–3","you know, that's a tool that's designed,",705],
+      [8985.32,8987.34,"kavanaugh","181:3–4","talk about foreign-facing, the most serious",705],
+      [8987.34,8989.1,"kavanaugh","181:4–5","crisis in the world, and that's --",705],
+      [8989.82,8992.66,"kavanaugh","181:5–7","that's out -- out the window. So I just think it's",705],
+      [8993.32,8996.06,"kavanaugh","181:7–8","just contextually emergency, it's just a bit",705],
+      [8996.06,8999.1,"kavanaugh","181:8–9","unusual to read it that way, but I -- I -- I take your response,",705],
+      [8999.1,9001.76,"kavanaugh","181:10–11","taxation's different and you've got to stick with that line.",705],
+      [9001.76,9004.6,"gutman","181:12–13","I -- no, and I don't think it's just that because -- I -- I mean,",706],
+      [9004.6,9007.62,"gutman","181:13–15","I do think it's that, but it -- but it's also that there are a --",706],
+      [9007.62,9011.54,"gutman","181:15–16","a range of tools that are more calibrated that the President can do.",706],
+      [9011.54,9013.76,"gutman","181:16–17","It doesn't have to be a complete embargo.",706],
+      [9013.76,9016.4,"gutman","181:17–19","It could be limits on particular kinds of products.",706],
+      [9016.4,9018.28,"gutman","181:19–20","It could be quantity, quality limits.",706],
+      [9018.28,9020.52,"kavanaugh","181:21–22","I get it. But, in the history of trade --",707],
+      [9020.52,9023.46,"kavanaugh","181:22–23","trade efforts to respond and push back,",707],
+      [9024.02,9025.22,"kavanaugh","181:23–24","you're taking one away. I --",707],
+      [9025.22,9026.72,"gutman","181:25–182:1","Well, and the President -- and there are many",708],
+      [9026.72,9028.68,"gutman","182:1–2","other statutes that might apply depending on --",708],
+      [9028.68,9029.06,"kavanaugh","182:3","I get that.",709],
+      [9029.06,9029.9,"gutman","182:4–5","-- the exact circumstances --",710],
+      [9029.9,9030.26,"kavanaugh","182:6","Fair -- that's --",711],
+      [9030.26,9031.7,"gutman","182:7","-- 201, 301, 232.",712],
+      [9031.7,9032.06,"sotomayor","182:8","Counsel --",713],
+      [9032.06,9032.42,"kavanaugh","182:9–10","-- that's a good point.",714],
+      [9032.42,9035.26,"sotomayor","182:11–12","-- I think what we're forgetting here is",715],
+      [9035.26,9039.24,"sotomayor","182:12–13","a very fundamental point, which is the Constitution is structured",715],
+      [9040.12,9044.54,"sotomayor","182:14–15","so that if I'm going to be asked to pay for something as a citizen,",715],
+      [9045.2,9048.82,"sotomayor","182:15–16","that it's through a bill that is generated through Congress",715],
+      [9048.82,9052.44,"sotomayor","182:16–17","and the President has the power to veto it or not.",715],
+      [9052.44,9055.98,"sotomayor","182:18–19","But I'm not going to be taxed unless both houses,",715],
+      [9056.9,9060.5,"sotomayor","182:19–20","the executive and the legislature, have made that choice, correct?",715],
+      [9060.5,9061.82,"gutman","182:21–22","That's exactly right. So --",716],
+      [9061.82,9063.9,"sotomayor","182:23–24","And so there is something --",717],
+      [9063.9,9067.38,"sotomayor","182:24–25","it's not just the taxing power qua taxing power.",717],
+      [9068.06,9070.82,"sotomayor","182:25–183:1","The question is, do we permit the President",717],
+      [9071.58,9075.14,"sotomayor","183:1","to use the taxing power to effect",717],
+      [9075.14,9076.8,"sotomayor","183:2","his personal choices",717],
+      [9077.96,9080.9,"sotomayor","183:2–3","of what is good policy for me to pay for?",717],
+      [9081.48,9083.1,"gutman","183:4–5","That's exactly right. The question is who decides.",718],
+      [9083.1,9086.96,"sotomayor","183:6–7","It hasn't -- who decides and under what circumstances.",719],
+      [9087.74,9089.94,"sotomayor","183:7–8","Now, with respect to this, I",719],
+      [9090.88,9094.58,"sotomayor","183:8–9","mean, I -- I'm not even going to the pretext argument, okay?",719],
+      [9095.3,9099.44,"sotomayor","183:9–10","But the President threatened to impose a 10 percent tax",719],
+      [9099.44,9103.68,"sotomayor","183:11–12","on Canada for an ad it ran on tariffs during the World Series.",719],
+      [9104.32,9107.12,"sotomayor","183:12–13","He imposed a 40 percent tax on Brazil",719],
+      [9108.02,9112.66,"sotomayor","183:13–14","because its Supreme Court permitted the prosecution",719],
+      [9112.66,9115.52,"sotomayor","183:14–15","of one of its former presidents for criminal activity.",719],
+      [9117.12,9120.02,"sotomayor","183:16–17","The point is those may be good policies,",719],
+      [9121.02,9126.1,"sotomayor","183:17–18","but does a statute that gives, without limit,",719],
+      [9127.06,9131.24,"sotomayor","183:18–19","the power to a president to impose this kind of tax,",719],
+      [9132.0,9134.04,"sotomayor","183:19–20","does it require more than the word \"regulate\"?",719],
+      [9134.92,9135.28,"gutman","183:21","Exactly.",720],
+      [9135.28,9136.1,"sotomayor","183:22","That's your point.",721],
+      [9136.1,9136.92,"gutman","183:23","Yes.",722],
+      [9137.72,9138.7,"roberts","183:24–25","Thank you, counsel.",723],
+      [9139.94,9144.38,"roberts","184:1–2","Did Mr. Katyal say anything this morning with which you disagree?",723],
+      [9144.38,9147.58,"gutman","184:3–4","No. I think we cleared up any maybe potential disagreement",724],
+      [9147.58,9149.46,"gutman","184:4–6","about licensing fees, but I think we all agree on that.",724],
+      [9149.46,9150.3,"roberts","184:7–8","Okay. Justice Thomas?",725],
+      [9150.3,9151.08,"thomas","184:9","No.",726],
+      [9151.08,9151.9,"roberts","184:10","Justice?",727],
+      [9153.72,9154.54,"roberts","184:11","Anything further?",727],
+      [9155.32,9155.68,"roberts","184:12","Justice Kagan?",727],
+      [9155.68,9156.5,"gorsuch","184:13","Briefly.",728],
+      [9156.96,9157.4,"roberts","184:14–15","Justice Gorsuch?",729],
+      [9157.4,9158.98,"gorsuch","184:16","Thank you, Chief.",730],
+      [9158.98,9161.2,"gorsuch","184:17–18","So I just want to follow up on Justice Sotomayor's",730],
+      [9161.2,9164.28,"gorsuch","184:18–19","question at the end of a long morning -- afternoon.",730],
+      [9165.94,9168.38,"gorsuch","184:20–21","It does seem to me, tell me if I'm wrong,",730],
+      [9168.96,9171.56,"gorsuch","184:21–22","that a really key part of the context here,",730],
+      [9171.56,9174.02,"gorsuch","184:22","if not the dispositive one for you,",730],
+      [9174.72,9179.3,"gorsuch","184:22–24","is the constitutional assignment of the taxing power to Congress.",730],
+      [9179.92,9183.52,"gorsuch","184:24–25","The power to reach into the pockets of the American people",730],
+      [9183.52,9186.08,"gorsuch","184:25–185:1","is just different and it's been different",730],
+      [9186.08,9189.08,"gorsuch","185:1–2","since the founding and the navigation acts",730],
+      [9189.08,9192.68,"gorsuch","185:2–3","that were part of the spark of the American Revolution,",730],
+      [9192.68,9197.3,"gorsuch","185:3–5","where Parliament asserted the power to tax to regulate commerce.",730],
+      [9197.3,9199.08,"gorsuch","185:5–6","Some of those were revenue-raising.",730],
+      [9199.08,9202.54,"gorsuch","185:6–8","Some of them didn't raise a lot of revenue. We had a lot of",730],
+      [9203.86,9206.28,"gorsuch","185:8–9","pirates in America at the time.",730],
+      [9207.1,9211.64,"gorsuch","185:9–10","And -- and Americans thought even Parliament couldn't do that,",730],
+      [9211.64,9215.12,"gorsuch","185:10–12","that that had to be done locally through our elected representatives.",730],
+      [9215.12,9218.16,"gorsuch","185:13","Isn't that really the major questions,",730],
+      [9218.16,9220.36,"gorsuch","185:14–15","nondelegation now, whatever you want to describe it,",730],
+      [9220.36,9222.78,"gorsuch","185:15–16","isn't that what's really animating your argument today?",730],
+      [9223.6,9226.34,"gutman","185:17–18","I think it's a huge piece of what's animating our argument. Thank you.",731],
+      [9228.54,9229.36,"roberts","185:19–20","Justice Kavanaugh?",732],
+      [9231.36,9232.6,"roberts","185:21–22","Justice Barrett? Justice Jackson?",732],
+      [9232.6,9235.14,"jackson","185:23–24","Can I just invite you briefly to address",733],
+      [9235.14,9237.66,"jackson","185:24–25","your kind of second-tier arguments?",733],
+      [9238.48,9240.6,"jackson","186:1","Assuming that the President can impose",733],
+      [9240.6,9242.76,"jackson","186:2","these sorts of taxes -- or tariffs,",733],
+      [9243.56,9246.62,"jackson","186:2–3","why do you think, for example, that the trafficking",733],
+      [9247.56,9250.9,"jackson","186:3–4","tariff here does not deal with the drug-trafficking",733],
+      [9250.9,9253.94,"jackson","186:5","emergency for the purpose of this analysis?",733],
+      [9254.54,9256.38,"gutman","186:6–7","So it doesn't deal with it because it's not",734],
+      [9256.38,9259.0,"gutman","186:7–8","a sanction imposed against traffickers.",734],
+      [9259.8,9262.08,"gutman","186:8","It is a -- say it is --",734],
+      [9262.08,9265.72,"gutman","186:8–10","if you think of it as a sanction, it is a sanction imposed against",734],
+      [9265.72,9267.46,"gutman","186:10–11","people importing lawful goods in the hope --",734],
+      [9267.46,9269.1,"jackson","186:12–13","But doesn't that indirect --",735],
+      [9269.1,9270.96,"jackson","186:13–14","that happens all the time, right? I mean, all the --",735],
+      [9270.96,9271.32,"gutman","186:15","I -- I --",736],
+      [9271.32,9273.1,"jackson","186:16–17","-- other authorities indirectly",737],
+      [9273.92,9276.6,"jackson","186:17–18","provide leverage on countries in this way.",737],
+      [9276.6,9278.84,"gutman","186:19–20","I don't think so. I think that they are --",738],
+      [9278.84,9283.24,"gutman","186:20–21","that the history of -- of IEEPA and even of TWEA",738],
+      [9283.24,9286.02,"gutman","186:21–22","is imposing sanctions directly on the wrongdoers.",738],
+      [9286.02,9290.54,"gutman","186:22–24","These are statutes about providing sanction authority against -- against",738],
+      [9291.38,9293.3,"gutman","186:24–25","international actors whose behavior we want to change,",738],
+      [9294.12,9295.16,"gutman","186:25","and that's not what tariffs do.",738],
+      [9295.16,9296.26,"jackson","187:1–2","All right. Thank you.",739],
+      [9297.1,9298.04,"roberts","187:3–4","Thank you, counsel.",740],
+      [9298.58,9300.24,"roberts","187:5","Rebuttal, General Sauer?",740],
+      [9301.24,9303.36,"sauer","187:8–10","Thank you, Mr. Chief Justice. Just three points.",741],
+      [9303.36,9305.06,"sauer","187:10–11","One an interpretive point.",741],
+      [9305.06,9307.78,"sauer","187:11–12","The statutory language here is \"regulate importation\" and,",741],
+      [9307.78,9311.68,"sauer","187:12–13","again, \"by means of instruments, licenses, or otherwise.\"",741],
+      [9311.68,9314.02,"sauer","187:14","Their argument is that that phrase",741],
+      [9314.02,9317.96,"sauer","187:14–16","carries with it a whole host of unemunerated forms of regulation,",741],
+      [9317.96,9319.52,"sauer","187:16","including quotas, licenses,",741],
+      [9319.52,9322.1,"sauer","187:17–18","licenses apparently that come with fees as long as they're not --",741],
+      [9322.1,9324.44,"sauer","187:18–19","as long as they're sort of profit-neutral fees,",741],
+      [9324.44,9325.54,"sauer","187:19–20","environmental restrictions,",741],
+      [9325.54,9328.24,"sauer","187:20–21","qualitative restrictions, reports and so forth.",741],
+      [9328.24,9331.36,"sauer","187:22–23","It's just that the one form of regulation that they would not",741],
+      [9331.36,9334.6,"sauer","187:23–25","include is tariff regulation, which, of course, is the quintessential",741],
+      [9334.6,9337.96,"sauer","187:25–188:1","most historically tested method of regulating imports.",741],
+      [9337.96,9340.88,"sauer","188:1–2","And so that -- that -- that -- that additional phrase about, you know,",741],
+      [9341.54,9344.06,"sauer","188:3–4","\"by means of instruments, licenses, or otherwise\"",741],
+      [9344.06,9346.36,"sauer","188:4–5","really sort of reinforces the plain meaning,",741],
+      [9346.36,9349.46,"sauer","188:5–6","the ordinary natural meaning of \"regulated importation\" here.",741],
+      [9349.46,9351.72,"sauer","188:7–8","So, when it comes just to the plain text of the statute,",741],
+      [9352.24,9354.58,"sauer","188:8–9","their argument is a donut-type argument,",741],
+      [9354.58,9357.38,"sauer","188:9–10","and it's not an argument that does justice to the statute's plain",741],
+      [9358.1,9360.84,"sauer","188:10–12","text. On the nondelegation point, Justice Gorsuch, you alluded",741],
+      [9360.84,9363.82,"sauer","188:12–13","to the founding or a delegations of the Indian commerce power,",741],
+      [9363.82,9367.36,"sauer","188:13–15","and I just remind the Court that in 1790, in July of 1790,",741],
+      [9367.36,9370.56,"sauer","188:15–16","Congress passed a statute that essentially delegated to President",741],
+      [9370.56,9374.4,"sauer","188:16–18","Washington essentially the entire scope of the Indian commerce power.",741],
+      [9374.4,9377.56,"sauer","188:19–20","He said you can do commerce with Indians if you have a license",741],
+      [9378.16,9380.64,"sauer","188:20–21","that you had to pay a fee for, but -- and that --",741],
+      [9380.64,9382.8,"sauer","188:21–22","that will be subject to such rules and regulations",741],
+      [9382.8,9385.34,"sauer","188:22–23","as the President makes with no further guidance.",741],
+      [9385.34,9388.14,"sauer","188:24–25","So, when it comes to this foreign-facing, there, it's obviously",741],
+      [9388.14,9390.64,"sauer","188:25–189:2","analogous because the Indian tribes are not foreign sovereigns,",741],
+      [9390.64,9393.96,"sauer","189:2–3","but this foreign-facing situation, we have a very",741],
+      [9393.96,9396.44,"sauer","189:3–4","sort of deep and profound historical pedigree",741],
+      [9396.44,9400.82,"sauer","189:4–5","through broad delegations of the regulation of commerce, right,",741],
+      [9400.82,9404.1,"sauer","189:5–7","the foreign commerce power in that case, the Indian commerce power.",741],
+      [9404.1,9408.22,"sauer","189:8–9","And that ties, I think, to what I -- I take to be the main theme",741],
+      [9408.22,9409.62,"sauer","189:9–10","of the arguments on the other side.",741],
+      [9409.62,9412.54,"sauer","189:10–11","And I think that Mr. Katyal started by saying tariffs are taxes.",741],
+      [9413.1,9415.66,"sauer","189:11–13","And I want to complete the answer I think I was giving to the Chief",741],
+      [9415.66,9419.3,"sauer","189:13–14","Justice when I got interrupted, is if you look at these,",741],
+      [9419.3,9422.44,"sauer","189:14–15","these tariffs, these policies,",741],
+      [9422.44,9424.64,"sauer","189:15–16","it is clear that these policies are",741],
+      [9424.64,9427.58,"sauer","189:16–17","most effective if nobody ever pays the tariff.",741],
+      [9427.58,9430.8,"sauer","189:17–18","If it never raises a dime of revenue, these are",741],
+      [9431.32,9433.72,"sauer","189:18–19","the most effective use of these -- of this particular policy.",741],
+      [9433.72,9436.2,"sauer","189:20–21","And I said there's two buckets there. One is,",741],
+      [9436.2,9439.1,"sauer","189:21–22","first of all, when it comes to the trade deficit emergency,",741],
+      [9439.1,9440.4,"sauer","189:22–23","if no one ever pays the tariff, but,",741],
+      [9440.4,9442.28,"sauer","189:23–24","instead, they direct their consumption",741],
+      [9442.28,9445.58,"sauer","189:24–25","domestically and spur the creation or the rebuilding of our --",741],
+      [9445.58,9448.5,"sauer","189:25–190:1","of our hollowed-out manufacturing base,",741],
+      [9448.5,9450.52,"sauer","190:1–2","that directly addresses the crisis.",741],
+      [9450.52,9453.1,"sauer","190:2–3","It's more effective if no one ever pays the tariff.",741],
+      [9453.1,9454.28,"sauer","190:3–4","That's the point of it, really.",741],
+      [9454.28,9456.04,"sauer","190:4–5","You know, that's a fundamental point of it.",741],
+      [9456.04,9458.58,"sauer","190:5–6","And that's one piece of these. And then, as to both of them,",741],
+      [9458.58,9461.74,"sauer","190:6–7","as to both of the declared emergencies, the tariffs",741],
+      [9461.74,9464.52,"sauer","190:8","are an incentive, a pressure point, leverage,",741],
+      [9464.52,9466.86,"sauer","190:9–10","bargaining chip, as the Court said in Dames & Moore,",741],
+      [9466.86,9469.52,"sauer","190:10–11","to get countries to change their behavior",741],
+      [9469.52,9471.98,"sauer","190:11–12","to address the foreign-arising emergencies.",741],
+      [9471.98,9474.7,"sauer","190:12–13","So, if you look, for example, to take a historical example,",741],
+      [9474.7,9476.46,"sauer","190:13–14","last week's trade deal with China,",741],
+      [9476.46,9479.0,"sauer","190:14–15","it unlocked access to rare earth minerals, which,",741],
+      [9479.0,9481.8,"sauer","190:15–16","of course, have a critical national security aspect to them,",741],
+      [9481.8,9484.18,"sauer","190:16–17","and it got China for the very first time",741],
+      [9484.18,9487.94,"sauer","190:17–18","to change its policy with respect to fentanyl precursors,",741],
+      [9487.94,9490.06,"sauer","190:19","which is a crucial piece of that.",741],
+      [9490.06,9493.16,"sauer","190:20–21","That -- those tariffs, if no one ever collects them,",741],
+      [9493.16,9496.0,"sauer","190:21–22","but the threat of imposing those tariffs gets China",741],
+      [9496.0,9498.2,"sauer","190:22–23","and our other trading partners across the world",741],
+      [9498.2,9501.16,"sauer","190:23–24","to change their behaviors in a way that addresses this,",741],
+      [9501.16,9503.52,"sauer","190:24–25","then that's the most effective use of the policy.",741],
+      [9503.52,9506.98,"sauer","191:1–2","So they're clearly regulatory tariffs, not taxes.",741],
+      [9506.98,9510.34,"sauer","191:2–3","They are not -- they're not an exercise of the power to tax.",741],
+      [9510.34,9514.14,"sauer","191:3–4","They are the exercise of the power to regulate foreign commerce.",741],
+      [9514.14,9515.62,"sauer","191:4–5","And that's why the statute says \"regulate.\"",741],
+      [9515.62,9517.42,"sauer","191:5–6","It doesn't say \"tax.\" It says \"regulate.\"",741],
+      [9518.16,9520.64,"sauer","191:7–8","And -- and for that reason, we are squarely within the tradition that I",741],
+      [9520.64,9524.78,"sauer","191:8–10","was talking about before of very broad, historically very broad,",741],
+      [9524.78,9527.38,"sauer","191:10–11","delegations of the power to regulate foreign commerce",741],
+      [9527.38,9530.62,"sauer","191:11–13","to the President because he has inherent Article II authority",741],
+      [9530.62,9533.8,"sauer","191:13–14","in the area of -- of -- of -- of foreign affairs, although not that.",741],
+      [9533.8,9536.0,"sauer","191:14–16","It has to be delegated to him. Otherwise, the delegate --",741],
+      [9536.0,9538.42,"sauer","191:16–17","delegation would be superfluous. And for all those reasons,",741],
+      [9538.42,9540.24,"sauer","191:17–18","we ask the Court to reverse both the decisions below.",741],
+      [9540.76,9541.62,"roberts","191:19–20","Thank you, counsel.",742],
+      [9541.62,9543.049,"roberts","191:21","The case is submitted.",742],
+    ];
+    Object.assign(exports, { ARGUMENT_RECORD });
+  },
+  "js/world/argument-gallery.js": (exports, require) => {
+    const { WorldRenderer } = require("js/engine/renderer.js");
+    const { gridToScreen } = require("js/engine/iso.js");
+    const { texture } = require("js/engine/habitat.js");
+    const { counselLook } = require("js/entities/advocates.js");
+    const { ARGUMENT_CHAPTERS, SUBMISSION_START } = require("js/data/argument.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { rounded, polygon } = require("js/entities/robots.js");
+    const { GALLERY_SEATS, PROCESSION_MS } = require("js/data/gallery.js");
+    const { chairRow } = require("js/data/mars-court.js");
+    const { ZONES } = require("js/world/zones.js");
+
+    // The actual game zones and their depth-sorted props. The scheduled recess
+    // controller and the rotating practice light stay outside the recording.
+    const hall=ZONES.great_hall;
+    const room={...ZONES.courtroom,props:ZONES.courtroom.props.map(p=>
+      p.type==='scotusbench'?{...p,getCourt:undefined}:p.type==='lectern'?{...p,hearing:true}:p)};
+    const bench=room.props.find(p=>p.type==='scotusbench');
+    const entrance=[12,20];
+    const lectern=[12,5.62];
+    const routes={
+      sauer:[[12,17],lectern],
+      katyal:[[12,18.5],[12,8],[10,8],[10,7]],
+      gutman:[entrance,[12,8],[14,8],[14,7]],
+    };
+    // The path to each chair goes behind the counsel tables via the center aisle.
+    // Only the transitions between argument sections require a change of advocate.
+    const aisles=Object.fromEntries(Object.entries({sauer:9,katyal:10,gutman:14}).map(([id,x])=>{
+      const out=[lectern,[12,8],[x,8],[x,7]];
+      return [id,{out,back:[...out].reverse(),length:9-lectern[1]+Math.abs(x-12)}];
+    }));
+
+    function stageCounsel(actor,id,seconds,reduced=false) {
+      const {out,back,length}=aisles[id];
+      actor.recordingTime=seconds;
+      for(let i=0;i<ARGUMENT_CHAPTERS.length;i++){
+        const chapter=ARGUMENT_CHAPTERS[i];
+        if(id!==chapter.counsel)continue;
+        const exit=ARGUMENT_CHAPTERS[i+1]?.start??SUBMISSION_START;
+        // The first walk is part of the procession. Keep time for a stand-up
+        // before walking, a moment at the lectern and a sit-down on return.
+        const approach=chapter.ready-.23;
+        const rise=approach-length/2.45-.32;
+        if(i && seconds<rise)continue;
+        if(i && seconds<approach) {
+          if(reduced)break;
+          if(seconds<rise+.32){
+            followRoute(actor,out,10,1,true);
+            actor.seatProgress=1-ease(clamp((seconds-rise)/.32));
+            if(id==='gutman')actor.facing=-1;
+          } else followRoute(actor,back,seconds-rise-.32,2.45);
+          return 'approaching';
+        }
+        if(seconds<exit+.12) {
+          followRoute(actor,back,10,1);
+          return 'lectern';
+        }
+        const speed=exit===SUBMISSION_START?3.5:2.6;
+        if(!reduced && seconds<exit+.12+length/speed+.32) {
+          followRoute(actor,out,seconds-exit-.12,speed,true);
+          if(!actor.walking && id==='gutman')actor.facing=-1;
+          return 'returning';
+        }
+      }
+      followRoute(actor,out,10,1,true);
+      if(id==='gutman')actor.facing=-1;
+      return 'seated';
+    }
+
+    const visitors=[
+      {look:{suit:'#476e79',skin:3,hairStyle:6,hair:4,tie:'#e0b06c'},x:14},
+      {look:{suit:'#814443',skin:1,hairStyle:3,hair:2,tie:'#f6ca74'},x:15},
+    ];
+
+    function audiencePath(seat) {
+      const {x,y}=GALLERY_SEATS[seat];
+      return [entrance,[12,y+1],[x,y+1],[x,y]];
+    }
+
+    // Evaluate a path at an absolute time. A spectator joining partway through
+    // sees the same gestures and destinations, even after a suspended tab.
+    function followRoute(actor,route,seconds,speed,sit=false) {
+      let distance=Math.max(0,seconds)*speed;
+      for(let i=1;i<route.length;i++){
+        const [x,y]=route[i-1], [u,v]=route[i];
+        const length=Math.hypot(u-x,v-y);
+        if(distance<length) {
+          actor.x=x+(u-x)*distance/length;
+          actor.y=y+(v-y)*distance/length;
+          actor.facing=u-x>v-y?1:-1;
+          actor.activity=null;
+          if(actor.path[0]?.x!==u||actor.path[0]?.y!==v)actor.setPath([{x:u,y:v}]);
+          return false;
+        }
+        distance-=length;
+      }
+      actor.stop();
+      [actor.x,actor.y]=route.at(-1);
+      actor.activity=sit?'sitting':null;
+      actor.seatProgress=sit?ease(clamp(distance/(.32*speed))):1;
+      actor.facing=1;
+      return true;
+    }
+
+    function person(look) {
+      return {def:{},actor:new Actor(12,20,look)};
+    }
+    function tag(view,at,text,lift,color,below=false) {
+      const {ctx,dpr,viewScale,canvas}=view;
+      const point=view.worldToScreen(at.x,at.y);
+      const y=point.y-lift*viewScale+(below?14:-15);
+      if(y<8||y>canvas.clientHeight-6||point.x<0||point.x>canvas.clientWidth)return;
+      ctx.save();
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      const size=canvas.clientWidth<520?10:12;
+      ctx.font='bold '+size+'px Arial';
+      ctx.textAlign='center';
+      const width=Math.ceil(ctx.measureText(text).width)+18;
+      const x=Math.max(width/2+1,Math.min(canvas.clientWidth-width/2-1,point.x));
+      ctx.shadowColor='#18101aea';ctx.shadowBlur=6;
+      rounded(ctx,x-width/2,y-10,width,19,5,'#0a1e2a');
+      ctx.shadowBlur=0;
+      const sign=below?-1:1;
+      polygon(ctx,[[x-5,y+sign*9],[x+5,y+sign*9],[x,y+sign*14]],color);
+      ctx.fillStyle=color;
+      ctx.fillText(text,x,y+size*.32);
+      ctx.restore();
+    }
+
+    const clamp=n=>Math.max(0,Math.min(1,n));
+    const ease=n=>n*n*(3-2*n);
+    function argumentGallery(canvas,options) {
+      const {assets,online,player=new Actor(5,17,{skin:2,hairStyle:5,suit:'#255165',tie:'#f1c579'}),direct}=options;
+      const framing={assets};
+      const view=new WorldRenderer(canvas,framing);
+      const reduced=!!view.reducedMotion?.matches;
+      for(const file of ['room-great_hall','room-courtroom','pillar','walnutdesk'])texture(file,assets);
+      const lawyers=Object.entries(routes).map(([id,path],i)=>({
+        ...person(counselLook(id)),id,path,hall:[[4,11+i*2],[4,1]]
+      }));
+      const observers=visitors.map(v=>({...person(v.look),path:[entrance,[12,18],[v.x,18],[v.x,17]]}));
+      const officials=room.npcs.map(n=>({def:n,actor:new Actor(n.x,n.y,typeof n.look==='function'?n.look():n.look)}));
+      const hallPath=[[player.x,player.y],[4,player.y],[4,1]];
+      const walkSeconds=(Math.abs(player.x-4)+Math.abs(player.y-1))/5.6;
+      const start=performance.now();
+      let entered=!!direct,requested=!!direct,entryTime=direct?start:null,skip=reduced&&!online,mode='room';
+      let lastTime=0,previousScene,joined=false,lastRoster='',lastSession;
+      const local={seat:0,pid:'local',enteredAt:0};
+      const seatedMessage='You are seated in the public gallery.';
+      function frame(delta,scene,target) {
+        const mix=reduced||scene!==previousScene?1:1-Math.exp(-delta*7);
+        for(const key of ['x','y','width','height'])framing[key]=mix===1?target[key]:framing[key]+mix*(target[key]-framing[key]);
+        previousScene=scene;
+      }
+      function render(now,speaker,position=0) {
+        const dt=Math.max(0,now-lastTime)/1000;
+        lastTime=now;
+        const elapsed=(now-start)/1000;
+        if(!requested && (reduced || skip || elapsed>=walkSeconds)){
+          requested=true;
+          Promise.resolve(options.enterCourt?.()).then(ok=>{
+            if(ok===false) { options.failed?.(); return; }
+            entryTime=performance.now();
+            entered=true;
+          }).catch(()=>options.failed?.());
+        }
+        const live=options.session?.();
+        if(!entered || (online&&!live&&!lastSession)){
+          const visible=[];
+          if(!requested){
+            for(const l of lawyers)if(!followRoute(l.actor,l.hall,elapsed,6))visible.push(l);
+            followRoute(player,hallPath,elapsed,5.6);
+          }
+          const focus=gridToScreen(player.x,player.y);
+          frame(dt,'hall',{x:focus.x+35,y:focus.y-88,width:684,height:365});
+          view.render(hall,player,visible,null,now/1000);
+          tag(view,player,'You',0,'#ffda87',true);
+          if(canvas.dataset.phase!=='hall')canvas.dataset.phase='hall';
+          return {waiting:true,notice:requested?'Opening the courtroom doors…':'You follow counsel through the Great Hall.'};
+        }
+        if(live)lastSession=live;
+        const session=live||lastSession;
+        const clock=online?session.now+(now-session.receivedAt):now-entryTime;
+        const offset=online?clock-session.startedAt:skip?PROCESSION_MS:clock;
+        const elapsedRoom=reduced?10:offset/1000;
+        const audience=online?session.seats:[local];
+        const own=online?audience.find(entry=>entry.pid===options.pid):local;
+        if(!own)return {waiting:true,notice:'Taking your seat…'};
+        const stage=[...officials];
+        const seconds=online?(offset-PROCESSION_MS)/1000:position;
+        let atLectern='', moving=false;
+        for(const l of lawyers){
+          if(offset<PROCESSION_MS) {
+            followRoute(l.actor,l.path,elapsedRoom,3.35,l.id!=='sauer');
+            if(!l.actor.walking && l.id==='gutman')l.actor.facing=-1;
+          } else {
+            const pose=stageCounsel(l.actor,l.id,seconds,reduced);
+            if(pose==='lectern')atLectern=l.id;
+            if(pose==='approaching'||pose==='returning')moving=true;
+          }
+          stage.push(l);
+        }
+        if(canvas.dataset.lectern!==atLectern)canvas.dataset.lectern=atLectern;
+        for(const [i,n] of observers.entries()){
+          const since=elapsedRoom-1.08-i*.5;
+          if(since>=0){
+            followRoute(n.actor,n.path,since,3.25,true);
+            stage.push(n);
+          }
+        }
+        const others=[];
+        for(const entry of audience) {
+          const me=entry===own;
+          const guest=me?{actor:player,name:'You'}:options.remote?.(entry.pid);
+          if(!guest)continue;
+          const since=entry.enteredAt===session?.startedAt || !online ? elapsedRoom-.55 : (clock-entry.enteredAt)/1000;
+          const path=audiencePath(entry.seat);
+          const settled=followRoute(guest.actor,path,reduced?10:since,3.25,true);
+          if(!settled || guest.actor.seatProgress<1)moving=true;
+          if(me)joined=settled;
+          else if(since>=0)others.push(guest);
+        }
+        const posse=others.map(r=>r.name).join(', ');
+        if(posse!==lastRoster) {
+          canvas.dataset.neighbors=posse;
+          lastRoster=posse;
+        }
+        // The camera follows the procession into the real room, then holds the
+        // dais, lectern and the viewer's bench together. Close-ups are optional.
+        const pull=ease(clamp((elapsedRoom-.35)/3.65));
+        const gallery=gridToScreen(player.x,player.y);
+        const seatsWide=audience.some(p=>p.seat>=3);
+        const wide=seatsWide?{x:50,y:254,width:1060,height:553}:{x:130,y:246,width:864,height:504};
+        const target=mode==='bench'?{x:269,y:174,width:620,height:369}
+          :mode==='gallery'?{x:gallery.x+40,y:gallery.y-50,width:458,height:267}
+          :{x:-79+(wide.x+79)*pull,y:404+(wide.y-404)*pull,width:556+(wide.width-556)*pull,height:320+(wide.height-320)*pull};
+        frame(dt,'courtroom',target);
+        view.flags=options.flags?.();
+        view.render(room,player,stage,null,now/1000,others);
+        if(!player.walking||elapsedRoom>.4)tag(view,player,'You',-3,'#ffdc8b',true);
+        for(const r of others)if(!r.actor.walking && (others.length<3 || mode==='gallery')){
+          tag(view,r.actor,r.name.split(' ')[0].slice(0,12),70,'#f4dfa9');
+        }
+        const counsel=lawyers.find(l=>l.id===speaker);
+        if(counsel)tag(view,counsel.actor,speaker[0].toUpperCase()+speaker.slice(1),86,'#88ffda');
+        else if(speaker && speaker!=='room'){
+          const i=bench.seats.findIndex(c=>c.surname.toLowerCase()===speaker);
+          if(i>=0)tag(view,{x:bench.x+i,y:bench.y+chairRow(i)},bench.seats[i].surname,104,'#88ffda');
+        }
+        const phase=offset<PROCESSION_MS?'entering':'hearing';
+        if(canvas.dataset.phase!==phase)canvas.dataset.phase=phase;
+        if(canvas.dataset.seat!==String(own.seat))canvas.dataset.seat=String(own.seat);
+        const status=joined?'sitting':'walking';
+        if(canvas.dataset.activity!==status)canvas.dataset.activity=status;
+        return {waiting:offset<PROCESSION_MS, moving, seconds:(offset-PROCESSION_MS)/1000,
+          notice:joined?seatedMessage+' Counsel are taking their places.':'You walk down the aisle to the gallery behind the brass rail.',
+          names:posse,seat:own.seat,seated:joined};
+      }
+      return {
+        render, setView(value){mode=value;}, skip(){if(!online)skip=true;},
+        stop(){
+          player.stop();player.activity=null;player.backView=false;player.seatProgress=1;
+          if(entered)Object.assign(player,room.spawn);
+        }
+      };
+    }
+    Object.assign(exports, { stageCounsel, audiencePath, followRoute, argumentGallery });
+  },
+  "js/engine/renderer.js": (exports, require) => {
+    // World renderer: ground diamonds, back walls, then a single depth-sorted
+    // pass of props + actors (painter's algorithm). Also owns the camera.
+
+    const { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } = require("js/engine/iso.js");
+    const { PAL, shade, litGradient } = require("js/engine/palette.js");
+    const { atmosphere } = require("js/engine/weather.js");
+    const { dusk } = require("js/day.js");
+    const { landscapeFloor, BEACH_START } = require("js/world/landscape.js");
+    const { courtFlags, districtStandards } = require("js/world/court-flags.js");
+    const { prefs } = require("js/prefs.js");
+    const { conferenceLine } = require("js/data/legalquants.js");
+    const { growLights } = require("js/world/planting.js");
+    const { drawLQStairs, drawLQLanding } = require("js/world/lq-lobby.js");
+    const { PROPS, shadow } = require("js/world/props.js");
+    const { drawRamp, drawTunnel } = require("js/world/tunnels.js");
+    const { seatFacingAt } = require("js/world/zones.js");
+    const { STREET_ASPECT, marsDome, frameDome, drawMarsSurface, drawDomeBase, drawDomeGlass } = require("js/engine/mars-dome.js");
+    const { terrace, poolDepth } = require("js/world/luxury.js");
+    const { boardWake } = require("js/entities/regalia.js");
+    const { INTERIORS, paintInterior } = require("js/engine/interiors.js");
+    const { texture, landscape, elevation, flooring, frameInterior } = require("js/engine/habitat.js");
+
+    const TILE_COLORS = {
+      '.': PAL.grass,
+      ',': PAL.grassDark,
+      '#': PAL.stone,
+      'm': PAL.marble,
+      'M': PAL.marbleDark,
+      'w': PAL.wood,
+      'r': PAL.burgundy,
+      'g': '#5e7a68',
+      'p': '#b3ada0',   // street pavement
+      'a': '#3b4048',   // street asphalt
+      'c': '#3b4048',   // crosswalk (painted in drawFloorDetail)
+      'd': '#cdbd98',   // gravel park path
+      'o': '#3f7f9c',   // pond
+      'P': '#d9d3c4',   // plaza paving (the Supreme Court forecourt)
+      'f': '#2e3440',   // raised data-center floor
+      't': '#333b48',   // perforated cold-aisle grate
+    };
+
+    const WALL_COLORS = {
+      wood: '#7a6248',
+      marble: PAL.marbleDark,
+      green: PAL.archiveGreen,
+      burgundy: '#5d3540',
+      navy: PAL.navy,
+      steel: '#3b4452',
+      graphite: '#23282f',
+    };
+
+    // Painter's depth for a figure. Someone seated on furniture (the couch, a desk
+    // chair) stands on a tile inside that prop's footprint; the prop's own depth is
+    // measured from its far corner, so it would otherwise draw over the figure.
+    // A figure seated on a north-facing seat (a gallery bench) shows its back.
+    function facesAway(zone, actor) {
+      return ['sitting', 'watching', 'reviewing'].includes(actor.activity) && seatFacingAt(zone, actor.x, actor.y) === 'n';
+    }
+
+    function actorDepth(zone, actor) {
+      let depth = actor.x + actor.y;
+      const tx = Math.round(actor.x), ty = Math.round(actor.y);
+      for (const prop of zone.props) {
+        if (prop.visible && !prop.visible()) continue;
+        const def = PROPS[prop.type];
+        if (!def || !def.solid) continue;
+        const propDepth = (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1;
+        if (tx >= prop.x && tx < prop.x + def.w && ty >= prop.y && ty < prop.y + def.h) {
+          // The occupant belongs behind the front grille, unlike a seated actor.
+          if (prop.type !== 'cell') depth = Math.max(depth, propDepth + 0.05);
+        } else if (def.w >= 3 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
+          // Wide furniture (the Justices' bench, the back bar) is sorted by its far
+          // corner, which lies deeper than a figure standing right in front of its
+          // near columns; that figure must still draw over it.
+          depth = Math.max(depth, propDepth + 0.05);
+        }
+      }
+      return depth;
+    }
+
+    class WorldRenderer {
+      constructor(canvas, presentation = null) {
+        this.presentation = presentation;
+        this.canvas = canvas;
+        this.ctx = canvas.getContext('2d');
+        this.cam = { x: 0, y: 0 };
+        this.zoom = 1;
+        this.streetZoom = 1;
+        this.zoomMotion = null;
+        this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+        this.viewScale = 1;
+        this.aspect = 1;
+        this.focus = null;      // smoothed world point the camera looks at
+        this.focusZone = null;
+        this.lastT = 0;
+        this.resize();
+        // A temporary presentation canvas sizes itself on render and can be
+        // removed at the end of a hearing without leaving a window listener.
+        if (!presentation) window.addEventListener('resize', () => this.resize());
+      }
+
+      resize() {
+        const dpr = window.devicePixelRatio || 1;
+        this.canvas.width = Math.round(this.canvas.clientWidth * dpr);
+        this.canvas.height = Math.round(this.canvas.clientHeight * dpr);
+        this.dpr = dpr;
+      }
+
+      setZoom(value) {
+        const target = Math.max(0.6, Math.min(2, Math.round(value * 100) / 100));
+        if (target === this.zoom) return target;
+        // Start from the visible frame even if a wheel or pinch is still moving.
+        if (this.focusZone === 'street' && !this.directory && !this.reducedMotion?.matches) {
+          this.zoomMotion = {
+            from: this.streetZoom, start: performance.now()/1000,
+            duration: .09 + Math.min(.25, Math.abs(this.streetZoom-target)*.62),
+          };
+        }
+        this.zoom = target;
+        return this.zoom;
+      }
+
+      // World space -> device pixels: screen = (world + cam) * zoom.
+      applyWorldTransform(ctx = this.ctx) {
+        const k = this.dpr * this.viewScale;
+        ctx.setTransform(k*this.aspect, 0, 0, k, this.cam.x*k*this.aspect, this.cam.y*k);
+      }
+
+      // Mouse (CSS px) -> fractional grid coords, using the current camera.
+      screenToWorld(mx, my) {
+        return screenToGrid(mx / (this.viewScale*this.aspect) - this.cam.x, my / this.viewScale - this.cam.y);
+      }
+
+      // Grid coords -> CSS px on the canvas (for DOM overlays such as speech bubbles).
+      worldToScreen(gx, gy) {
+        const s = gridToScreen(gx, gy);
+        return { x: (s.x + this.cam.x) * this.viewScale * this.aspect, y: (s.y + this.cam.y) * this.viewScale };
+      }
+
+      spritePoint({ x, y }) {
+        const s=gridToScreen(x,y);
+        s.x *= this.aspect;
+        return s;
+      }
+
+      render(zone, player, npcs, hover, t, remotes = [], extras = []) {
+        const { ctx } = this;
+        const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+        if (this.canvas.width !== Math.round(w * (window.devicePixelRatio || 1)) || this.canvas.height !== Math.round(h*this.dpr)) this.resize();
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+        // The camera eases toward the player and snaps on a zone change.
+        const pp = gridToScreen(player.x, player.y);
+        const dt = Math.min(0.1, Math.max(0, t - this.lastT));
+        this.lastT = t;
+        const showingArchive=zone.id==='lq_conference' && prefs.committee;
+        if(!showingArchive)this.archiveStart=null;
+        else this.archiveStart??=t;
+        const archiveTime=showingArchive && !this.reducedMotion?.matches ? t-this.archiveStart : 0;
+        if (!this.focus || this.focusZone !== zone.id || Math.hypot(pp.x - this.focus.x, pp.y - this.focus.y) > 420) {
+          this.focus = { x: pp.x, y: pp.y };
+          this.focusZone = zone.id;
+        } else {
+          const k = 1 - Math.exp(-dt * 9);
+          this.focus.x += (pp.x - this.focus.x) * k;
+          this.focus.y += (pp.y - this.focus.y) * k;
+        }
+        const dome = zone.traffic ? marsDome(zone) : null;
+        if (!dome || this.directory || this.reducedMotion?.matches) this.zoomMotion = null;
+        this.streetZoom = this.zoom;
+        if (this.zoomMotion) {
+          const {from,start,duration} = this.zoomMotion;
+          const p = Math.max(0, (t-start)/duration);
+          if (p >= 1) this.zoomMotion = null;
+          else this.streetZoom = from + (this.zoom-from)*p*p*(3-2*p);
+        }
+        const street = dome && frameDome(dome.bounds,this.focus,this.streetZoom,w,h,this.directory);
+        this.aspect = street ? STREET_ASPECT : 1;
+        this.viewScale = street ? street.scale : this.zoom;
+        this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
+        this.cam.y = street ? street.y : h/(2*this.zoom)-this.focus.y+40;
+        const interior = !zone.mansion && INTERIORS[zone.id];
+        const backdrop = interior && texture(interior.file,this.presentation?.assets);
+        if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
+        if (this.presentation) {
+          const {x,y,width,height}=this.presentation;
+          this.viewScale=Math.min(w/width,h/height);
+          this.cam.x=w/(2*this.viewScale)-x;
+          this.cam.y=h/(2*this.viewScale)-y;
+        }
+        // Keep the bubble and the speaker clear of the dialogue choices. On short
+        // landscape screens the choices occupy the right half of the viewport.
+        const speaker = this.bubbles?.find(b => b.speaker);
+        if (speaker && zone.id === 'courtroom') {
+          const at = this.worldToScreen(speaker.x, speaker.y);
+          const tip = at.y - speaker.lift * this.viewScale;
+          const side = h <= 550 && w >= 480;
+          const x = side ? w * .26 : Math.max(105, Math.min(w - 105, at.x));
+          const top = h <= 660 ? 102 : w <= 740 ? 298 : 224;
+          const y = side ? Math.max(102, h * .41) : Math.max(top, Math.min(tip, h - 205 - 96 * this.viewScale));
+          this.cam.x += (x - at.x) / this.viewScale;
+          this.cam.y += (y - tip) / this.viewScale;
+        }
+        if (street) {
+          drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
+        } else if (backdrop) {
+          ctx.fillStyle='#030304';
+          ctx.fillRect(0,0,w,h);
+        } else this.drawBackdrop(zone,w,h);
+        this.applyWorldTransform();
+        if (street) {
+          drawDomeBase(ctx,dome,street.pull);
+          // The paved district starts at grid row five. Let its raised edge cast
+          // a short shadow in the same direction as the pressure ring.
+          ctx.save();
+          ctx.transform(TILE_W/2,TILE_H/2,-TILE_W/2,TILE_H/2,0,0);
+          for (const spread of [.62,.38,.16]) {
+            ctx.fillStyle = '#210b072e';
+            ctx.fillRect(.05-spread,4.7-spread,zone.w+2*spread,zone.h-5+2*spread);
+          }
+          ctx.restore();
+        }
+
+        const left = -this.cam.x, right = left + w/(this.viewScale*this.aspect);
+        const top = -this.cam.y, bottom = top + h/this.viewScale;
+        let furnished = !!backdrop;
+        if (backdrop) {
+          paintInterior(ctx,backdrop,interior);
+        } else {
+          // Skip tile detail outside the canvas at walking zoom.
+          for (let y = 0; y < zone.h; y++) {
+            // Intersect this isometric row with the viewport before asking for
+            // terrain. Keep a half-tile margin for diamonds touching the edge.
+            const start = Math.max(0, Math.ceil(left*2/TILE_W + y - 1), Math.ceil(top*2/TILE_H - y - 1));
+            const end = Math.min(street ? BEACH_START-1 : zone.w-1,
+              Math.floor(right*2/TILE_W + y + 1), Math.floor(bottom*2/TILE_H - y + 1));
+            for (let x = start; x <= end; x++) {
+              const ch = zone.tile(x, y);
+              if (ch === 'x') continue;
+              const s = gridToScreen(x, y);
+              const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
+              const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
+              diamondPath(ctx, s.x, s.y);
+              // tiny per-tile variation keeps large floors from looking flat
+              ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
+              ctx.fill();
+              if (!roadTile) this.drawFloorDetail(zone, ch, x, y, s, c, t);
+            }
+          }
+
+          if (zone.traffic) {
+            this.drawRoad(zone);
+            landscapeFloor(ctx,left,right,this.reducedMotion?.matches?0:t);
+            // Late-afternoon light along the avenue, with long shadows cast across the park.
+            ctx.save();
+            for (const prop of zone.props) {
+              if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
+              const at = gridToScreen(prop.x,prop.y);
+              if(at.x<left-180 || at.x>right+60 || at.y<top-80 || at.y>bottom+50)continue;
+              const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
+              ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
+              ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
+              if (prop.type==='tree') {
+                ctx.fillStyle='#28180e47';
+                ctx.beginPath();ctx.ellipse(at.x+r*1.26,at.y+r*.34,37,16,.27,0,2*Math.PI);ctx.fill();
+              }
+            }
+            ctx.restore();
+          }
+          this.drawFloorEdge(zone);
+          if (zone.walls) flooring(ctx,zone);
+          this.drawRoomLight(zone, t);
+          if (zone.mansion) {
+            terrace(ctx,this.reducedMotion?.matches ? 0 : t);
+            furnished = true;
+          } else furnished = zone.walls && elevation(ctx,zone);
+        }
+
+        if(zone.id==='courtroom')courtFlags(ctx,this.flags,t,this.presentation?.assets);
+        if(zone.id==='district_court')districtStandards(ctx,this.flags,t,this.presentation?.assets);
+        // ---- hover highlight (under the target) ----
+        if (hover && hover.tiles) {
+          ctx.strokeStyle = PAL.brassLight;
+          ctx.lineWidth = 2.5;
+          for (const tile of hover.tiles) {
+            const s = gridToScreen(tile.x, tile.y);
+            diamondPath(ctx, s.x, s.y);
+            ctx.stroke();
+          }
+        }
+
+        if (street) {
+          ctx.save();ctx.scale(1/this.aspect,1);
+          boardWake(ctx,player,t,this.aspect);
+          for (const remote of remotes) boardWake(ctx,remote.actor,t,this.aspect);
+          ctx.restore();
+        }
+
+        // ---- depth-sorted drawables ----
+        const drawables = [];
+
+        if (zone.walls && !furnished) {
+          const wallColor = WALL_COLORS[zone.walls] || PAL.stone;
+          for (let x = 0; x < zone.w; x++) {
+            drawables.push({ depth: x - 0.6, kind: 'wall', x, y: 0, color: wallColor });
+          }
+          for (let y = 1; y < zone.h; y++) {
+            drawables.push({ depth: y - 0.6, kind: 'wall', x: 0, y, color: wallColor });
+          }
+        }
+
+        // Portal glows sit above the backdrops (so a building's steps never hide
+        // its own door) and below everything that stands on the floor.
+        if(!this.presentation)drawables.push({ depth: -50, kind: 'portals' });
+
+        for (const prop of zone.props) {
+          if (prop.type==='committee' && !showingArchive) continue;
+          if ((backdrop && interior.fixtures.has(prop.type)) || (furnished && prop.type === 'wallwindow')) continue;
+          if (prop.visible && !prop.visible()) continue;
+          const def = PROPS[prop.type];
+          if (!def) continue;
+          if(street){
+            const {x,y}=gridToScreen(prop.x,prop.y);
+            // Rooflines can reach well above the camera. Cull buildings only
+            // horizontally, leaving space for their wings and projecting signs.
+            if(def.backdrop){
+              if(x+def.w*TILE_W/2<left-180 || x>right+200)continue;
+            }else if(x<left-180||x>right+180||y<top-90||y>bottom+260)continue;
+          }
+          drawables.push({
+            // Buildings line the back row: always behind everything, left to right.
+            depth: def.backdrop ? -100 + prop.x * 0.01 : (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1,
+            kind: 'prop', prop, def,
+          });
+          if(this.presentation && def.drawBack && prop.facing==='n') {
+            drawables.push({depth:prop.x+def.w-1+prop.y+.12,kind:'backrest',prop,def});
+          }
+        }
+
+        for (const npc of npcs) {
+          if (npc.def.visible && !npc.def.visible()) continue;
+          drawables.push({ depth: actorDepth(zone, npc.actor), kind: 'npc', npc });
+        }
+        for (const remote of remotes) {
+          drawables.push({ depth: actorDepth(zone, remote.actor), kind: 'remote', remote });
+        }
+        drawables.push({ depth: actorDepth(zone, player), kind: 'player' });
+        if (zone.traffic) {
+          // We see into the west opening and over the roof of the east one.
+          const { road } = zone.traffic;
+          drawables.push({ depth: road.westGate + road.mid - 1.25, kind: 'tunnel', west: true },
+            { depth: road.eastGate + road.mid + 2.5, kind: 'tunnel', west: false });
+        }
+        for (const extra of extras) drawables.push({ depth: extra.depth, kind: 'extra', extra });
+
+        drawables.sort((a, b) => a.depth - b.depth);
+
+        for (const d of drawables) {
+          // Keep people and freestanding props upright and at their original
+          // proportions. Only the footprint and architecture use the wider lens.
+          const sprite = street && (d.kind==='player' || d.kind==='npc' || d.kind==='remote' || d.extra?.sprite ||
+            (d.kind==='prop' && !d.def.backdrop));
+          if (sprite) { ctx.save(); ctx.scale(1/this.aspect,1); }
+          if (d.kind === 'wall') {
+            this.drawWall(d, zone);
+          } else if (d.kind === 'portals') {
+            this.drawPortals(zone, t);
+          } else if (d.kind === 'prop') {
+            const s = gridToScreen(d.prop.x, d.prop.y);
+            if (sprite) s.x *= this.aspect;
+            if (!d.def.noShadow) {
+              if (backdrop && d.def.solid) {
+                ctx.save();
+                ctx.globalAlpha=.54;
+                shadow(ctx,s.x+6,s.y+5,d.def.w,d.def.h);
+                ctx.restore();
+              }
+              shadow(ctx, s.x, s.y, d.def.w, d.def.h);
+            }
+            const shape=d.prop.growth;
+            if(shape){
+              const anchorX=s.x+16*(d.def.w-d.def.h),anchorY=s.y+8*(d.def.w+d.def.h-2);
+              ctx.save();ctx.translate(anchorX,anchorY);
+              ctx.transform(shape.width,0,shape.lean,shape.height,0,0);
+              ctx.translate(-anchorX,-anchorY);
+            }
+            d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t);
+            if(shape)ctx.restore();
+            if(street)growLights(ctx,s.x,s.y,d.prop);
+          } else if (d.kind === 'backrest') {
+            const s=gridToScreen(d.prop.x,d.prop.y);
+            d.def.drawBack(ctx,s.x,s.y);
+          } else if (d.kind === 'npc') {
+            const s = this.spritePoint(d.npc.actor);
+            d.npc.actor.backView = facesAway(zone, d.npc.actor);
+            d.npc.actor.draw(ctx, s.x, s.y, t, false);
+            if(!this.presentation)this.drawIndicator(d.npc.def, s, t);
+          } else if (d.kind === 'tunnel') {
+            drawTunnel(ctx, zone.traffic.road, d.west);
+          } else if (d.kind === 'extra') {
+            d.extra.draw(ctx, t, this.aspect);
+          } else if (d.kind === 'remote') {
+            const s = this.spritePoint(d.remote.actor);
+            d.remote.actor.backView = facesAway(zone, d.remote.actor);
+            this.drawAttorney(zone,d.remote.actor,s,t);
+          } else {
+            const s = this.spritePoint(player);
+            player.backView = facesAway(zone, player);
+            if (backdrop && player.activity!=='sitting') {
+              ctx.save();
+              ctx.shadowBlur=9; ctx.shadowColor='#65ffc8';
+              ctx.strokeStyle='#9bffd9'; ctx.lineWidth=1.8;
+              ctx.beginPath(); ctx.ellipse(s.x,s.y,21+Math.sin(t*3),10,0,0,Math.PI*2); ctx.stroke();
+              ctx.restore();
+            }
+            this.drawAttorney(zone,player,s,t);
+          }
+          if (sprite) ctx.restore();
+        }
+
+        if (street) drawDomeGlass(ctx, dome, street.pull);
+        if(street){
+          ctx.save();ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
+          atmosphere(ctx,w,h,t,!!this.reducedMotion?.matches);ctx.restore();
+        }
+        if(street && dusk()){
+          ctx.save();ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
+          const sky=ctx.createLinearGradient(0,0,0,h);
+          sky.addColorStop(0,'#192352');sky.addColorStop(.4,'#86483d');sky.addColorStop(1,'#101e4a');
+          ctx.fillStyle=sky;ctx.globalAlpha=.41*dusk();ctx.fillRect(0,0,w,h);ctx.restore();
+          for(const light of zone.props){
+            if(!['lamppost','gardenlight'].includes(light.type))continue;
+            const {x,y}=gridToScreen(light.x,light.y);
+            const v=y-(light.type==='lamppost'?72:20);
+            const glow=ctx.createRadialGradient(x,v,0,x,v,48);
+            glow.addColorStop(0,'#ffda91b0');glow.addColorStop(1,'#ff9c2d00');
+            ctx.save();ctx.globalAlpha=dusk();ctx.fillStyle=glow;ctx.fillRect(x-48,v-48,96,96);ctx.restore();
+          }
+        }
+        ctx.scale(1/this.aspect,1);
+
+        // Name tags last, so another attorney's name is never hidden behind furniture.
+        if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+        if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
+        if(showingArchive)this.drawBubble(conferenceLine(archiveTime),0);
+        for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
+
+        // Screen-space finish: a soft vignette pulls the eye to the room.
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.78);
+        vg.addColorStop(0, 'rgba(6,8,14,0)');
+        vg.addColorStop(1, zone.outdoor ? 'rgba(6,8,14,0.42)' : 'rgba(6,8,14,0.5)');
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, w, h);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
+
+      // Portal glow tiles with a floating chevron.
+      drawPortals(zone, t) {
+        const { ctx } = this;
+        for (const portal of zone.portals) {
+          if (zone.id==='lq_lobby' && portal.to==='lq_hq') {drawLQStairs(ctx);continue;}
+          const s = gridToScreen(portal.x, portal.y);
+          if(portal.lift)drawLQLanding(ctx,s.x,s.y);
+          const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
+          diamondPath(ctx, s.x, s.y);
+          ctx.fillStyle = `rgba(217,182,86,${pulse})`;
+          ctx.fill();
+          ctx.strokeStyle = PAL.brass;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = PAL.brassLight;
+          const cy = s.y - 16 - Math.sin(t * 2.2) * 3;
+          ctx.beginPath();
+          ctx.moveTo(s.x - 6, cy);
+          ctx.lineTo(s.x + 6, cy);
+          ctx.lineTo(s.x, cy + 7);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      drawAttorney(zone, actor, s, t) {
+        const deep=poolDepth(zone,actor), ctx=this.ctx;
+        if(!deep) return actor.draw(ctx,s.x,s.y,t,true);
+        ctx.save();
+        ctx.beginPath();ctx.rect(s.x-46,s.y-108,92,110);ctx.clip();
+        actor.draw(ctx,s.x,s.y+deep*(53+Math.sin(t*3)*1.7),t,true);
+        ctx.restore();
+        ctx.save();ctx.strokeStyle='#c4fffa';ctx.lineWidth=1.2;ctx.globalAlpha=deep*.8;
+        ctx.beginPath();ctx.ellipse(s.x,s.y+1,16+Math.cos(t*4),3,0,0,Math.PI*2);ctx.stroke();
+        ctx.restore();
+      }
+
+      // Fall back to the studio light while textures load.
+      drawBackdrop(zone, w, h) {
+        const { ctx } = this;
+        if (landscape(ctx,w,h)) return;
+        const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
+        g.addColorStop(0, zone.light?.backdrop?.[0] ?? '#2a2533');
+        g.addColorStop(1, zone.light?.backdrop?.[1] ?? '#0f0d14');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // The floor is a slab with thickness: its two camera-facing edges get a lit
+      // side, which makes each room read as a built set instead of a flat decal.
+      drawFloorEdge(zone) {
+        const { ctx } = this;
+        const depth = zone.outdoor ? 10 : 19;
+        const filled = (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x';
+        for (let y = 0; y < zone.h; y++) {
+          for (let x = 0; x < zone.w; x++) {
+            if (!filled(x, y)) continue;
+            const s = gridToScreen(x, y);
+            const S = { x: s.x, y: s.y + TILE_H / 2 }, E = { x: s.x + TILE_W / 2, y: s.y }, W = { x: s.x - TILE_W / 2, y: s.y };
+            const base = zone.outdoor ? '#875337' : '#8d6241';
+            if (!filled(x, y + 1)) {
+              ctx.fillStyle = litGradient(ctx, 0, W.y, 0, S.y + depth, base, -0.2, -0.42);
+              ctx.beginPath(); ctx.moveTo(W.x, W.y); ctx.lineTo(S.x, S.y); ctx.lineTo(S.x, S.y + depth); ctx.lineTo(W.x, W.y + depth); ctx.closePath(); ctx.fill();
+            }
+            if (!filled(x + 1, y)) {
+              ctx.fillStyle = litGradient(ctx, 0, E.y, 0, S.y + depth, base, -0.3, -0.5);
+              ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(E.x, E.y); ctx.lineTo(E.x, E.y + depth); ctx.lineTo(S.x, S.y + depth); ctx.closePath(); ctx.fill();
+            }
+          }
+        }
+      }
+
+      // Indoor light: darkness gathered where floor meets wall, a warm pool
+      // from the ceiling in the middle, and daylight spilling in below each window.
+      // `zone.light` overrides the defaults: `dark` (wall shadow alpha), `pool`
+      // ('r,g,b') and `poolAlpha` for the centre pool.
+      drawRoomLight(zone, t) {
+        if (zone.outdoor || !zone.walls) return;
+        const { ctx } = this;
+        const L = zone.light || {}, dark = L.dark ?? 0.42, pool = L.pool ?? '255,226,170', poolAlpha = L.poolAlpha ?? 0.16;
+        const N = gridToScreen(0.5, 0.5), E = gridToScreen(zone.w - 0.5, 0.5);
+        const S = gridToScreen(zone.w - 0.5, zone.h - 0.5), W = gridToScreen(0.5, zone.h - 0.5);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(N.x, N.y - TILE_H / 2); ctx.lineTo(E.x + TILE_W / 2, E.y); ctx.lineTo(S.x, S.y + TILE_H / 2); ctx.lineTo(W.x - TILE_W / 2, W.y);
+        ctx.closePath(); ctx.clip();
+        // Tile space covering the whole room: 32 units per tile, origin at the back corner.
+        const o = gridToScreen(0.5, 0.5);
+        ctx.transform(1, 0.5, -1, 0.5, o.x, o.y - TILE_H / 2);
+        const fw = (zone.w - 1) * 32, fh = (zone.h - 1) * 32;
+        let g = ctx.createLinearGradient(0, 0, 0, 58);
+        g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, fw, 58);
+        g = ctx.createLinearGradient(0, 0, 58, 0);
+        g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 58, fh);
+        const cx = fw / 2, cy = fh / 2, r = Math.max(fw, fh) * 0.62;
+        g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        g.addColorStop(0, `rgba(${pool},${poolAlpha})`); g.addColorStop(1, `rgba(${pool},0)`);
+        ctx.fillStyle = g; ctx.fillRect(0, 0, fw, fh);
+        for (const prop of zone.props) {
+          if (prop.visible && !prop.visible()) continue;
+          if (prop.type === 'serverrack') {
+            // Rack LEDs throw a little blue onto the floor in front of them.
+            const rx = (prop.x - 0.5) * 32 + 16, ry = (prop.y - 0.5) * 32 + 40;
+            g = ctx.createRadialGradient(rx, ry, 0, rx, ry, 40);
+            g.addColorStop(0, 'rgba(90,160,255,0.07)'); g.addColorStop(1, 'rgba(90,160,255,0)');
+            ctx.fillStyle = g; ctx.fillRect(rx - 40, ry - 40, 80, 80);
+            continue;
+          }
+          if (prop.type !== 'wallwindow') continue;
+          // Windows sit on the back wall (y = 0); light falls forward and slightly east.
+          const x0 = (prop.x - 0.5) * 32 + 4;
+          g = ctx.createLinearGradient(0, 0, 0, 150);
+          g.addColorStop(0, 'rgba(255,238,200,'+(.3*(1-dusk()))+')'); g.addColorStop(1, 'rgba(255,238,200,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 26, 0); ctx.lineTo(x0 + 66, 150); ctx.lineTo(x0 + 22, 150); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Speech bubbles stay at reading size regardless of the room zoom.
+      drawBubble(bubble, t) {
+        const { ctx } = this;
+        const at = this.spritePoint(bubble), k = 1 / this.viewScale;
+        const words = String(bubble.text).split(' '), rows = [];
+        ctx.save();
+        const font = bubble.speaker ? '12px Verdana, sans-serif' : '11px Verdana, sans-serif';
+        ctx.font = font;
+        const limit = bubble.speaker ? 4 : 3;
+        let row = '';
+        for (const word of words) {
+          const next = row ? `${row} ${word}` : word;
+          if (ctx.measureText(next).width > 170 && row) { rows.push(row); row = word; } else row = next;
+          if (rows.length === limit) break;
+        }
+        if (row && rows.length < limit) rows.push(row);
+        else if (rows.length === limit) rows[limit-1] = `${rows.at(-1).slice(0, 26)}…`;
+        const textWidth = Math.max(...rows.map((text) => ctx.measureText(text).width));
+        const labelHeight = bubble.speaker ? 17 : 0;
+        if (bubble.speaker) ctx.font = 'bold 12px Verdana, sans-serif';
+        const width = Math.max(textWidth, bubble.speaker ? ctx.measureText(bubble.speaker).width : 0) + 16;
+        const height = rows.length * 14 + 10 + labelHeight;
+        const sway = bubble.speaker ? 0 : Math.sin(t * 2) * 1.2;
+        ctx.translate(at.x, at.y - (bubble.lift || 96) + sway);
+        ctx.scale(k, k);
+        ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2;
+        const tail = bubble.speaker ? 12 : 8;
+        ctx.beginPath(); ctx.roundRect(-width / 2, -height - tail, width, height, 7); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-5, -tail-.6); ctx.lineTo(0, 0); ctx.lineTo(6, -tail-.6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.fillRect(-5.6, -tail-2.4, 12.4, 2.6);
+        ctx.translate(0, 8 - tail);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+        if (bubble.speaker) {
+          ctx.fillStyle = PAL.burgundy;
+          ctx.fillText(bubble.speaker, 0, -height + 8);
+        }
+        ctx.font = font;
+        ctx.fillStyle = PAL.ink;
+        rows.forEach((text, i) => ctx.fillText(text, 0, -height + 8 + labelHeight + i * 14));
+        ctx.restore();
+      }
+
+      // Parchment tag above another player's head: display name plus status line.
+      drawNameTag(remote, at, actor, zone) {
+        const { ctx } = this;
+        // Tags keep one size on screen at every zoom level.
+        const k = 1 / this.viewScale;
+        ctx.save();
+        const lift = actor?.riding ? 103 : 92;
+        ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
+        ctx.scale(k, k);
+        const s = { x: 0, y: 92 };
+        const name = String(remote.name || 'Attorney');
+        const label = String(remote.label || '');
+        ctx.font = 'bold 11px Verdana, sans-serif';
+        const nameWidth = ctx.measureText(name).width;
+        ctx.font = '10px Verdana, sans-serif';
+        const labelWidth = label ? ctx.measureText(label).width : 0;
+        const flair=remote.record?.flair||remote.flair||[];
+        const rows=[];
+        for(const text of flair){
+          const size=ctx.measureText(text).width+10;
+          if(!rows.length||rows.at(-1).size+size>172)rows.push({size:0,tags:[]});
+          const row=rows.at(-1);row.size+=size;row.tags.push({text,size});
+        }
+        const width=Math.max(nameWidth,labelWidth,...rows.map(r=>r.size))+12;
+        const height=(label?30:18)+rows.length*15;
+        const x = s.x - width / 2, y = s.y - 92 - height;
+        ctx.fillStyle = 'rgba(243,233,210,0.92)';
+        ctx.strokeStyle = PAL.ink;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(x, y, width, height, 3); ctx.fill(); ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = PAL.ink;
+        ctx.font = 'bold 11px Verdana, sans-serif';
+        ctx.fillText(name, s.x, y + 13);
+        ctx.font='10px Verdana, sans-serif';
+        for(const [i,row] of rows.entries()){
+          let left=-row.size/2;
+          for(const {text,size} of row.tags){
+            ctx.fillStyle='#244642';ctx.fillRect(left+1,y+16+i*15,size-2,13);
+            ctx.fillStyle='#c4ffec';ctx.fillText(text,left+size/2,y+26+i*15);left+=size;
+          }
+        }
+        if (label) {
+          ctx.fillStyle = '#52635a';
+          ctx.font = '10px Verdana, sans-serif';
+          ctx.fillText(label, s.x, y + 25 + rows.length*15);
+        }
+        ctx.textAlign = 'start';
+        ctx.restore();
+      }
+
+      drawRoad(zone) {
+        const { ctx } = this, { road } = zone.traffic;
+        const start = road.westGate + road.ramp, end = road.eastGate - road.ramp;
+        ctx.save();
+        ctx.transform(32,16,-32,16,0,0);
+        for (const [width, color] of [[2.48,'#aabecc'], [2.32,'#43505b'], [2.13,'#3a424a']]) {
+          ctx.fillStyle = color;
+          ctx.fillRect(start, road.mid-width/2, end-start, width);
+        }
+        ctx.fillStyle = '#c8b780';
+        for (let x=start+0.5; x<end-0.5; x+=2) ctx.fillRect(x,road.mid-0.03,0.70,0.065);
+        ctx.fillStyle = '#e3e1d4';
+        for (const {x0,x1,y0,y1} of zone.crossings) {
+          for (let x=x0-0.4; x<x1+0.4; x+=0.3) ctx.fillRect(x,y0-0.5,0.14,y1-y0+1);
+        }
+        ctx.restore();
+        drawRamp(ctx, road, true);
+        drawRamp(ctx, road, false);
+      }
+
+      // Surface detail in tile space: x runs along +u, y along +v, 32 units per tile.
+      drawFloorDetail(zone, ch, x, y, s, base, t = 0) {
+        const { ctx } = this;
+        ctx.save();
+        ctx.transform(1, 0.5, -1, 0.5, s.x, s.y - TILE_H / 2);
+        if (zone.outdoor) {
+          const garden = texture('garden');
+          const patch = ch==='.'||ch===',' ? 0 : ch==='p'||ch==='P' ? 1 : ch==='o'?2:ch==='d'?3:null;
+          if (garden && patch!==null) {
+            const w=garden.width/2,h=garden.height/2,n=patch===2?5:8;
+            ctx.globalAlpha=[.69,.51,.85,.68][patch];
+            ctx.drawImage(garden,(patch%2)*w+5+(x%n)*(w-10)/n,Math.floor(patch/2)*h+5+(y%n)*(h-10)/n,
+              (w-10)/n,(h-10)/n,0,0,32.4,32.4);
+            ctx.globalAlpha=1;
+          }
+        }
+        if (ch === 'p') {
+          // Paving slabs with seams, and a kerb edge where the pavement meets the road.
+          ctx.fillStyle = 'rgba(0,0,0,0.12)';
+          ctx.fillRect(0, 15.5, 32, 0.8); ctx.fillRect(15.5, 0, 0.8, 32);
+          if (y + 1 < zone.h && ['a', 'c'].includes(zone.tile(x, y + 1))) { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 28, 32, 4); }
+          if (y > 0 && ['a', 'c'].includes(zone.tile(x, y - 1))) { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, 32, 4); }
+        } else if (ch === 'a' || ch === 'c') {
+          ctx.fillStyle = 'rgba(0,0,0,0.18)';
+          for (let i = 0; i < 3; i++) ctx.fillRect((x * 13 + y * 7 + i * 11) % 30, (x * 5 + i * 9) % 30, 1.5, 1.5);
+          // Wet-look sheen: the road picks up a little of the dusk sky.
+          ctx.fillStyle = 'rgba(190,150,170,0.05)'; ctx.fillRect(0, 8, 32, 10);
+          const roadAbove = y > 0 && ['a', 'c'].includes(zone.tile(x, y - 1)), roadBelow = y + 1 < zone.h && ['a', 'c'].includes(zone.tile(x, y + 1));
+          if (ch === 'c') { ctx.fillStyle = 'rgba(240,236,220,0.85)'; for (let i = 3; i < 32; i += 10) ctx.fillRect(i, 0, 5.5, 32); }
+          else {
+            if (roadAbove && !roadBelow) { /* far lane edge */ }
+            if (roadBelow && !roadAbove && x % 2 === 0) { ctx.fillStyle = '#d9c98a'; ctx.fillRect(4, 30.4, 18, 1.6); }
+            // Glowing guide strips for the driverless cars.
+            if (!roadAbove) { ctx.fillStyle = 'rgba(120,230,255,0.35)'; ctx.fillRect(0, 2.5, 32, 0.9); }
+            if (!roadBelow) { ctx.fillStyle = 'rgba(120,230,255,0.35)'; ctx.fillRect(0, 28.6, 32, 0.9); }
+          }
+        } else if (ch === '.' || ch === ',') {
+          for (let i = 0; i < 7; i++) {
+            const gx = (x * 17 + y * 29 + i * 13) % 30, gy = (x * 23 + y * 11 + i * 7) % 30;
+            ctx.fillStyle = i % 2 ? 'rgba(170,210,130,0.28)' : 'rgba(30,70,40,0.25)';
+            ctx.fillRect(gx, gy, 1, 2.6);
+          }
+        } else if (ch === 'd') {
+          for (let i = 0; i < 8; i++) {
+            ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.3)' : 'rgba(110,90,60,0.3)';
+            ctx.fillRect((x * 19 + y * 7 + i * 11) % 30, (x * 5 + y * 13 + i * 17) % 30, 1.6, 1.6);
+          }
+        } else if (ch === 'o') {
+          const shimmer = ctx.createLinearGradient(0, 0, 32, 32);
+          shimmer.addColorStop(0, 'rgba(180,225,240,0.28)'); shimmer.addColorStop(1, 'rgba(20,50,80,0.25)');
+          ctx.fillStyle = shimmer; ctx.fillRect(0, 0, 32, 32);
+          ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 0.7;
+          const k = (t * 0.6 + ((x * 3 + y * 5) % 7) / 7) % 1;
+          ctx.beginPath(); ctx.moveTo(4 + k * 10, 10 + ((x + y) % 3) * 6); ctx.lineTo(16 + k * 10, 10 + ((x + y) % 3) * 6); ctx.stroke();
+          if ((x * 5 + y * 3) % 6 === 0) { ctx.fillStyle = '#5b9560'; ctx.beginPath(); ctx.arc(20, 22, 4, 0.4, Math.PI * 2); ctx.lineTo(20, 22); ctx.fill(); }
+        } else if (ch === 'P') {
+          // Plaza paving: staggered marble slabs with a faint seam.
+          ctx.fillStyle = 'rgba(60,50,40,0.14)';
+          ctx.fillRect(0, 15.5, 32, 0.8);
+          const off = (y % 2) * 8;
+          ctx.fillRect(7.5 + off, 0, 0.8, 16); ctx.fillRect(23.5 + off - (off ? 16 : 0), 16, 0.8, 16);
+          if ((x * 5 + y * 3) % 7 === 0) { ctx.fillStyle = 'rgba(0,0,0,0.05)'; ctx.fillRect(0, 0, 32, 16); }
+        } else if (ch === 'f') {
+          // Raised floor tiles: a seam cross, four corner screws and a cool sheen.
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(0, 15.5, 32, 0.8); ctx.fillRect(15.5, 0, 0.8, 32);
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          for (const [sx, sy] of [[2, 2], [13, 2], [2, 13], [13, 13], [18, 18], [29, 18], [18, 29], [29, 29]]) ctx.fillRect(sx, sy, 1.2, 1.2);
+          ctx.fillStyle = 'rgba(90,150,255,0.04)'; ctx.fillRect(0, 0, 32, 16);
+        } else if (ch === 't') {
+          // Perforated grate in the cold aisle: chilled air rises through the dots.
+          ctx.fillStyle = 'rgba(90,150,255,0.08)'; ctx.fillRect(0, 0, 32, 32);
+          ctx.fillStyle = 'rgba(140,190,255,0.35)';
+          for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) ctx.fillRect(3 + i * 5, 3 + j * 5, 1.6, 1.6);
+          // Hazard tape where the aisle meets the plain floor.
+          const plain = (tx, ty) => ty >= 0 && ty < zone.h && zone.tile(tx, ty) === 'f';
+          for (const [edge, top] of [[plain(x, y - 1), true], [plain(x, y + 1), false]]) {
+            if (!edge) continue;
+            for (let i = 0; i < 32; i += 4) { ctx.fillStyle = (i / 4) % 2 ? '#1a1a1a' : '#e0c43a'; ctx.fillRect(i, top ? 0 : 30, 4, 2); }
+          }
+        } else if (ch === 'w') {
+          // Four boards per tile, each with its own tone, seams and staggered end joints.
+          for (let row = 0; row < 4; row++) {
+            const n = (x * 7 + y * 13 + row * 5) % 7;
+            ctx.fillStyle = shade(base, (n - 3) * 0.012);
+            ctx.fillRect(0, row * 8, 32, 8);
+            ctx.fillStyle = 'rgba(255,230,190,0.05)';
+            ctx.fillRect(0, row * 8 + 2 + (n % 3), 32, 0.6);
+            ctx.fillStyle = 'rgba(30,16,8,0.32)';
+            ctx.fillRect(0, row * 8 + 7.4, 32, 0.6);
+            const joint = ((x * 11 + y * 5 + row * 19) % 4) * 8 + 4;
+            ctx.fillRect(joint, row * 8, 0.6, 8);
+          }
+        } else if (ch === 'r') {
+          // Rug: pile texture, a border wherever the rug meets bare floor, and a medallion motif.
+          const rug = (tx, ty) => tx >= 0 && ty >= 0 && tx < zone.w && ty < zone.h && zone.tile(tx, ty) === 'r';
+          ctx.fillStyle = 'rgba(0,0,0,0.06)';
+          for (let i = 0; i < 32; i += 3) ctx.fillRect(0, i, 32, 0.5);
+          const edges = { top: !rug(x, y - 1), bottom: !rug(x, y + 1), left: !rug(x - 1, y), right: !rug(x + 1, y) };
+          const band = (bx, by, bw, bh, color) => { ctx.fillStyle = color; ctx.fillRect(bx, by, bw, bh); };
+          const dark = shade(base, -0.16), gold = 'rgba(217,182,86,0.75)';
+          if (edges.left) { band(0, 0, 5, 32, dark); band(5.5, 0, 1, 32, gold); }
+          if (edges.right) { band(27, 0, 5, 32, dark); band(26, 0, 1, 32, gold); }
+          if (edges.top) { band(0, 0, 32, 5, dark); band(edges.left ? 5.5 : 0, 5.5, 32 - (edges.left ? 5.5 : 0) - (edges.right ? 5.5 : 0), 1, gold); }
+          if (edges.bottom) { band(0, 27, 32, 5, dark); band(edges.left ? 5.5 : 0, 25.5, 32 - (edges.left ? 5.5 : 0) - (edges.right ? 5.5 : 0), 1, gold); }
+          ctx.fillStyle = shade(base, 0.07);
+          ctx.beginPath(); ctx.moveTo(16, 10); ctx.lineTo(22, 16); ctx.lineTo(16, 22); ctx.lineTo(10, 16); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(217,182,86,0.35)';
+          ctx.fillRect(15.3, 15.3, 1.4, 1.4);
+        } else if (ch === 'm' || ch === 'M') {
+          ctx.strokeStyle = 'rgba(120,110,95,0.18)';
+          ctx.lineWidth = 0.5;
+          if ((x * 3 + y * 7) % 4 === 0) {
+            ctx.beginPath(); ctx.moveTo(2, 6 + (x % 3) * 6); ctx.bezierCurveTo(10, 2, 18, 22, 30, 14 + (y % 3) * 4); ctx.stroke();
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+          ctx.beginPath(); ctx.moveTo(0.5, 31.5); ctx.lineTo(0.5, 0.5); ctx.lineTo(31.5, 0.5); ctx.stroke();
+        }
+        ctx.restore();
+        if (!['w','r','o','.',',','d'].includes(ch)) {
+          diamondPath(ctx, s.x, s.y);
+          ctx.strokeStyle = 'rgba(20,20,30,0.08)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+
+      drawWall(d, zone) {
+        const { ctx } = this;
+        const s = gridToScreen(d.x, d.y);
+        const zc = 78;
+        const half = TILE_W / 2, hh = TILE_H / 2;
+        const N = { x: s.x, y: s.y - hh }, E = { x: s.x + half, y: s.y },
+              S = { x: s.x, y: s.y + hh }, W = { x: s.x - half, y: s.y };
+        const quad = (a, b, z0, z1, color) => {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y - z1); ctx.lineTo(b.x, b.y - z1);
+          ctx.lineTo(b.x, b.y - z0); ctx.lineTo(a.x, a.y - z0);
+          ctx.closePath(); ctx.fill();
+        };
+        const left = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.02, -0.14);
+        const right = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.14, -0.27);
+        quad(W, S, 0, zc, left);
+        quad(S, E, 0, zc, right);
+        ctx.fillStyle = shade(d.color, 0.05);
+        ctx.beginPath();
+        ctx.moveTo(N.x, N.y - zc); ctx.lineTo(E.x, E.y - zc);
+        ctx.lineTo(S.x, S.y - zc); ctx.lineTo(W.x, W.y - zc);
+        ctx.closePath(); ctx.fill();
+
+        // Millwork on the face that looks into the room: baseboard, wainscot
+        // panels, chair rail and crown molding.
+        const faces = [];
+        if (d.y === 0) faces.push([W, S, d.color, -0.08]);
+        if (d.x === 0 && d.y > 0) faces.push([S, E, d.color, -0.2]);
+        if (d.x === 0 && d.y === zone.h - 1) faces.push([W, S, d.color, -0.08]);
+        for (const [a, b, color, tone] of faces) {
+          const t = (amt) => shade(color, tone + amt);
+          const lerp = (k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+          quad(a, b, 0, 7, t(-0.24));
+          quad(a, b, 7, 8, t(0.06));
+          quad(a, b, 8, 30, t(-0.06));
+          const p0 = lerp(0.12), p1 = lerp(0.88);
+          quad(p0, p1, 12, 26, t(-0.1));
+          quad(p0, p1, 25, 26, t(0.04));
+          quad(p0, p1, 12, 13, t(-0.16));
+          quad(a, b, 30, 33, t(0.08));
+          quad(a, b, 29, 30, t(-0.22));
+          quad(a, b, 70, 71, t(-0.18));
+          quad(a, b, 71, 78, t(0.07));
+          quad(a, b, 77, 78, t(0.14));
+        }
+      }
+
+      // Overhead icon: gold § = task giver, parchment dot = dialogue.
+      drawIndicator(def, s, t) {
+        const { ctx } = this;
+        if (!def.icon) return;
+        const y = s.y - 91 - Math.sin(t * 2.5) * 3;
+        if (def.icon === 'task') {
+          ctx.fillStyle = PAL.brass;
+          ctx.beginPath(); ctx.arc(s.x, y, 9, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = PAL.parchment;
+          ctx.font = 'bold 13px Georgia';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('§', s.x, y + 1);
+        } else {
+          ctx.fillStyle = PAL.parchment;
+          ctx.beginPath(); ctx.arc(s.x, y, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = PAL.ink;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.textBaseline = 'alphabetic';
+      }
+    }
+    Object.assign(exports, { actorDepth, WorldRenderer });
+  },
+  "js/engine/iso.js": (exports, require) => {
+    // Isometric projection math. 2:1 diamond tiles, 64x32 px.
+    const TILE_W = 64;
+    const TILE_H = 32;
+    const HW = TILE_W / 2, HH = TILE_H / 2;
+
+    // Grid coords (can be fractional for smooth movement) -> screen coords of the
+    // tile's diamond center, before camera translation.
+    function gridToScreen(gx, gy) {
+      return { x: (gx - gy) * HW, y: (gx + gy) * HH };
+    }
+
+    // Inverse: screen point (already camera-adjusted) -> fractional grid coords.
+    function screenToGrid(sx, sy) {
+      return { gx: (sx / HW + sy / HH) / 2, gy: (sy / HH - sx / HW) / 2 };
+    }
+
+    // Painter's-algorithm sort key: things further "down-screen" draw later.
+    function depthOf(gx, gy) {
+      return gx + gy;
+    }
+
+    // Trace the diamond outline of the tile whose center is at (cx, cy).
+    function diamondPath(ctx, cx, cy, w = TILE_W, h = TILE_H) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - h / 2);
+      ctx.lineTo(cx + w / 2, cy);
+      ctx.lineTo(cx, cy + h / 2);
+      ctx.lineTo(cx - w / 2, cy);
+      ctx.closePath();
+    }
+    Object.assign(exports, { TILE_W, TILE_H, gridToScreen, screenToGrid, depthOf, diamondPath });
+  },
+  "js/world/court-flags.js": (exports, require) => {
+    const { FLAG_CODES, FOUNDING_FLAGS } = require("js/data/court-flags.js");
+
+    const images=new Map();
+    function flagImage(code,assets){
+      if(!FLAG_CODES.has(code)||typeof Image==='undefined')return null;
+      if(!images.has(code)){
+        const img=new Image();
+        img.decoding='async';
+        img.src=assets?.['flags/'+code+'.png'] || 'assets/mars/flags/'+code+'.png';
+        images.set(code,img);
+      }
+      const image=images.get(code);
+      return image.complete && image.naturalWidth ? image : null;
+    }
+
+    // Keep the three national standards in place. Cycle larger collections
+    // through the adjacent frames, without taking floor space from the gallery.
+    function displayedFlags(flags,t){
+      const extra=flags.slice(3);
+      const page=Math.floor(t/10)%Math.max(1,Math.ceil(extra.length/3));
+      return [...FOUNDING_FLAGS,...extra.slice(page*3,page*3+3)];
+    }
+
+    function courtFlags(ctx,flags=FOUNDING_FLAGS,t=0,assets){
+      const visible=displayedFlags(flags,t);
+      // Reserve the same wall space on a short last page. Six standards
+      // fit below the clock at normal zoom without covering the cornice.
+      const step=94, slots=Math.min(6,Math.max(3,flags.length));
+      const scale=Math.min(1,4.6/slots), half=step*scale*slots/2;
+      ctx.save();
+      ctx.transform(scale,-.5*scale,0,scale,-374-half,-42.5+half*.5+(1-scale)*25);
+      for(const code of visible){
+        const img=flagImage(code,assets);
+        if(img){
+          const w=80,h=49;
+          ctx.fillStyle='#29160c';ctx.fillRect(-4,-4,w+8,h+8);
+          ctx.strokeStyle='#eec587';ctx.lineWidth=2.2;ctx.strokeRect(-2,-2,w+4,h+4);
+          ctx.drawImage(img,0,0,w,h);
+          const light=ctx.createLinearGradient(0,0,w,0);
+          for(const [x,c] of [[0,'#2b0c0450'],[.22,'#fffaee14'],[.46,'#35110138'],[.72,'#fff7d622'],[1,'#32170044']])light.addColorStop(x,c);
+          ctx.fillStyle=light;ctx.fillRect(0,0,w,h);
+        }
+        ctx.translate(step,0);
+      }
+      ctx.restore();
+    }
+
+    // The District Court painting already includes a US standard at (833,366)
+    // on its 1040px guide. Continue that row along the wall beside the judge.
+    function districtStandards(ctx,flags=FOUNDING_FLAGS,t=0,assets){
+      const positions=[-1,-2,1,-3,2];
+      for(const [i,code] of displayedFlags(flags,t).slice(1).entries()){
+        const image=flagImage(code,assets);
+        if(!image)continue;
+        const offset=positions[i]*43;
+        ctx.save();ctx.translate(607+offset,337+offset/2);
+        const brass=ctx.createLinearGradient(-13,0,13,0);
+        ['#5e2b0c','#dda045','#fff3aa','#a36220','#4d2109'].forEach((c,j)=>brass.addColorStop(j/4,c));
+        function ellipse(x,y,w,h,fill){
+          ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,w,h,0,0,Math.PI*2);ctx.fill();
+        }
+        ellipse(2,2,19,7,'#240a0477');
+        ellipse(0,0,14,6,'#431e08');
+        ellipse(0,-2,13,5,brass);
+        ellipse(0,-5,8,4,brass);
+        ctx.fillStyle='#764217';ctx.fillRect(-2,-109,4,104);
+        ctx.fillStyle='#ffcf75';ctx.fillRect(-1,-109,1.4,104);
+        ellipse(0,-111,3.6,5,brass);
+
+        // Pleated, vertically hung fabric with a gilt hem.
+        ctx.beginPath();ctx.moveTo(-6,-104);ctx.lineTo(13,-104);
+        ctx.bezierCurveTo(16,-80,10,-55,15,-32);
+        ctx.quadraticCurveTo(10,-27,6,-31);
+        ctx.quadraticCurveTo(2,-34,-1,-30);
+        ctx.lineTo(-10,-34);ctx.bezierCurveTo(-6,-57,-10,-76,-6,-104);
+        ctx.closePath();ctx.lineWidth=2;ctx.strokeStyle='#c2904e';ctx.stroke();ctx.clip();
+        ctx.save();ctx.translate(15,-104);ctx.rotate(Math.PI/2);
+        ctx.drawImage(image,0,0,76,25);ctx.restore();
+        const silk=ctx.createLinearGradient(-10,0,15,0);
+        for(const [p,c] of [[0,'#210a0499'],[.18,'#ffd99933'],[.34,'#22080380'],[.59,'#fff8e122'],[.74,'#2a100d88'],[1,'#ffddaa33']])silk.addColorStop(p,c);
+        ctx.fillStyle=silk;ctx.fillRect(-10,-104,26,77);
+        ctx.restore();
+      }
+    }
+    Object.assign(exports, { courtFlags, districtStandards });
   },
   "js/world/props.js": (exports, require) => {
     // Isometric furniture and actors are drawn over the textured habitat.
@@ -38704,7 +44751,7 @@
     const { LQ_STORIES } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawJudgeChair, drawSleepingJudge } = require("js/entities/robots.js");
-    const { drawRobotJustice } = require("js/entities/justices.js");
+    const { drawRobotJustice, drawAssemblyJudge } = require("js/entities/justices.js");
     const { chairRow } = require("js/data/mars-court.js");
     const { texture } = require("js/engine/habitat.js");
     const { drawScreen } = require("js/world/exhibits.js");
@@ -38712,7 +44759,8 @@
     const { drawDartboard } = require("js/ui/darts.js");
     const { fir, cropBed, beachPalm, parasol, rock } = require("js/world/planting.js");
     const { goldPlaque } = require("js/world/signs.js");
-    const { FOUNDER } = require("js/world/lq-lobby.js");
+    const { projectionGuest } = require("js/world/holograms.js");
+    const { FOUNDER, drawLobbyKiosk } = require("js/world/lq-lobby.js");
     const { BUILDINGS } = require("js/world/buildings.js");
     // Screen offset of a point (u, v) tiles away from the anchor tile center.
     function p(ox, oy, u, v) {
@@ -39124,9 +45172,46 @@
       ellipse(ctx,x,y-14,r-6,r*.48-4,mint?'#8dffd7':'#f8c473',1);
     }
 
+    // Reuse the lobby's brass double doors and walnut frame in the same
+    // sloping plane, preserving the residents' plates and functioning bell.
+    function tudorDoorHit(renderer,prop,mx,my){
+      const pt=renderer.worldToScreen(prop.x,.5);
+      const dx=(mx-pt.x)/renderer.viewScale;
+      const dy=(my-pt.y)/renderer.viewScale-dx*.5;
+      return Math.abs(dx)<32 && dy<=7 && dy>=-119;
+    }
+    function tudorDoor(ctx,x,y,prop){
+      const atlas=texture('room-lobby'),lift=prop.type==='elevator';
+      face(ctx,x,y,0,.5,0,()=>{
+        if(atlas){
+          ctx.save();
+          ctx.beginPath();ctx.rect(-26,-87,52,88);ctx.clip();
+          ctx.transform(.62,-.285,0,.62,-26,-87);
+          ctx.drawImage(atlas,907,381,84,181,0,0,84,181);
+          ctx.restore();
+        }else{
+          ctx.fillStyle='#412415';ctx.fillRect(-26,-87,52,87);
+          for(const u of [-19,1]){ctx.fillStyle='#d5a252';ctx.fillRect(u,-78,18,77);}
+        }
+        if(lift){
+          ctx.fillStyle='#27170e';ctx.beginPath();ctx.arc(0,-87,10,Math.PI,2*Math.PI);ctx.fill();
+          ctx.strokeStyle='#e7b863';ctx.lineWidth=1;ctx.stroke();
+          stroke(ctx,[[0,-87],[5,-94]],'#ffeaa3',1);
+          goldPlaque(ctx,0,-108,36,12,'LIFT',7);
+        }else{
+          const [unit,...rest]=String(prop.plate||'').split('|');
+          const lines=(rest.join(' ')||'Vacant').match(/.{1,14}(?:\s|$)|.{1,14}/g);
+          const h=10+lines.length*7;
+          goldPlaque(ctx,0,-91-h/2,61,h,[unit||'—',...lines.map(s=>s.trim())],6.2);
+        }
+        ctx.fillStyle='#d7a657';ctx.fillRect(27,-49,5,10);
+        ellipse(ctx,29.5,-44,1.7,1.7,prop.mine||lift?'#93edc1':'#36241d');
+      });
+    }
+
     function leatherSofa(ctx,x,y,mirror) {
       const img=texture('chesterfield');
-      ctx.save();ctx.translate(x,y);if(mirror)ctx.scale(-1,1);
+      ctx.save();ctx.translate(x,y);if(mirror)ctx.transform(-1,.22,0,1,0,0);
       if (img) ctx.drawImage(img,-65,-64,130,90);
       else {
         box(ctx,0,0,-1.5,-.46,3,.92,22,'#8f4829');
@@ -39168,6 +45253,57 @@
 
     const PROPS = {
       founder:FOUNDER,
+      // A curved walnut cabinet, a glowing horseshoe and paper title strips.
+      jukebox: {w:1,h:1,solid:true,hitTest:cabinetHit(-24,24,-91,11),draw(ctx,x,y,prop) {
+        const lit = prop.on();
+        ctx.save();
+        ctx.translate(x,y);
+        ctx.fillStyle='#10080ab0';ctx.beginPath();ctx.ellipse(0,2,28,10,0,0,Math.PI*2);ctx.fill();
+        ctx.transform(1,.16,0,1,-4,6);
+        for (const [dx,dy,w,color] of [[7,-7,41,'#37181a'],[3,-4,42,'#804024'],[0,0,42,'#471f18']]) {
+          roundRect(ctx,dx-w/2,dy-89,w,89,[w/2,w/2,3,3],color);
+        }
+        ctx.save();
+        if(lit){ctx.shadowColor='#ff9946';ctx.shadowBlur=8;}
+        roundRect(ctx,-19,-87,38,82,[19,19,2,2],lit?'#ffbb57':'#986534');
+        ctx.restore();
+        roundRect(ctx,-16,-84,32,78,[16,16,2,2],'#932f30');
+        roundRect(ctx,-14,-82,28,73,[14,14,2,2],lit?'#8ae6d3':'#59736c');
+        roundRect(ctx,-12,-80,24,70,[12,12,1,1],'#241920');
+        for(const [r,color] of [[9,'#795043'],[7,'#17181d'],[3,'#ff7045'],[1,'#fff1bb']]){
+          ctx.fillStyle=color;ctx.beginPath();ctx.arc(0,-68,r,0,Math.PI*2);ctx.fill();
+        }
+        roundRect(ctx,-17,-59,34,18,2,'#462523');
+        for(const side of [-14,1])for(let i=0;i<4;i++){
+          ctx.fillStyle=i%2?'#ffbd9c':'#fff4ce';ctx.fillRect(side,-57+i*3.5,13,2.6);
+        }
+        roundRect(ctx,-20,-42,40,4,1,'#f8ce82');
+        for(let i=-3;i<=3;i++)roundRect(ctx,i*3-0.8,-34,1.6,22-Math.abs(i)*2,1,'#d7a768');
+        roundRect(ctx,-21,-7,42,4,1,'#d18f54');
+        ctx.restore();
+      }},
+      speakers: {w:1,h:1,solid:true,hitTest:cabinetHit(-28,28,-50,12),draw(ctx,x,y,prop) {
+        const light = prop.on() ? '#93f9d0' : '#6e6056';
+        ctx.save();ctx.translate(x,y);
+        ctx.fillStyle='#100c12a0';ctx.beginPath();ctx.ellipse(0,1,30,9,0,0,Math.PI*2);ctx.fill();
+        ctx.transform(1,.16,0,1,-3,5);
+        roundRect(ctx,-12,-25,25,24,2,'#3e2823');
+        roundRect(ctx,-10,-22,20,13,1,'#c7ad85');
+        roundRect(ctx,-9,-20,18,7,1,'#191f22');
+        ctx.fillStyle=light;ctx.fillRect(-7,-18,14,2);
+        for(const dx of [-18,18]){
+          roundRect(ctx,dx-4,-50,18,45,2,'#4c271b');
+          roundRect(ctx,dx-9,-46,18,46,2,'#a66134');
+          roundRect(ctx,dx-7.5,-44,15,42,1,'#211e21');
+          for (const [dy,r] of [[-35,4],[-18,7]]) {
+            for(const [k,color] of [[1,'#c99f6a'],[.87,'#070c12'],[.69,'#454348'],[.35,'#141519']]){
+              ctx.fillStyle=color;ctx.beginPath();ctx.arc(dx,dy,r*k,0,2*Math.PI);ctx.fill();
+            }
+          }
+          ctx.fillStyle=light;ctx.fillRect(dx-2,-7,4,1.5);
+        }
+        ctx.restore();
+      }},
       dartboard: {w:1,h:2,solid:true,draw(ctx,x,y){
         faceU(ctx,x,y,0,.5,68,()=>{
           ctx.scale(.68,.68);
@@ -39225,6 +45361,23 @@
       hourswall: { w:1,h:10,solid:false,noShadow:true,backdrop:true,draw:drawHoursWall },
       chesterfield: { w:3,h:1,solid:true, draw(ctx,x,y){ leatherSofa(ctx,x+32,y+16,false); } },
       chesterfield_side: { w:1,h:3,solid:true, draw(ctx,x,y){ leatherSofa(ctx,x-32,y+16,true); } },
+      mahogany:{w:1,h:2,solid:true,draw(ctx,x,y){
+        for(const a of [-.32,.32])for(const b of [-.34,1.34]){
+          box(ctx,x,y,a-.065,b-.065,.13,.13,15,'#4d2019');
+          box(ctx,x,y,a-.07,b-.07,.14,.14,2,'#bc8853',2);
+        }
+        box(ctx,x,y,-.45,-.44,.9,1.88,4,'#55231a',14);
+        box(ctx,x,y,-.49,-.48,.98,1.96,2,'#8b4930',18);
+        box(ctx,x,y,-.45,-.44,.9,1.88,1,'#c99a65',20);
+        box(ctx,x,y,-.43,-.42,.86,1.84,1,'#68291d',21);
+        surface(ctx,x,y,-.41,-.4,22,()=>{
+          for(let i=0;i<13;i++)stroke(ctx,[[i*2,0],[i*2+Math.sin(i),26],[i*2,57]],i%2?'#e8a77932':'#1c0a083b',.6);
+          ctx.fillStyle='#251916';ctx.fillRect(6,7,17,21);
+          ctx.fillStyle='#e8d3a2';ctx.fillRect(6,5,17,21);
+          ctx.fillStyle='#2d4840';ctx.fillRect(6,4,17,20);
+          ctx.strokeStyle='#ddb478';ctx.strokeRect(8,6,13,16);
+        });
+      }},
       lamptable: {w:1,h:1,solid:true,draw(ctx,x,y){
         table(ctx,x,y,1,1,'#794524',23);
         box(ctx,x,y,-.44,-.44,.88,.88,2,'#d8a666',27);
@@ -39306,9 +45459,22 @@
         face(ctx,x,y,-.45,-.28,38,()=>{
           ctx.fillStyle='#08191dec';ctx.fillRect(0,-34,60,34);
           ctx.strokeStyle='#7dfcce';ctx.lineWidth=1;ctx.strokeRect(0,-34,60,34);
-          ellipse(ctx,17,-17,12,12,'#5be7b4',1);
-          ellipse(ctx,17,-17,12,4,'#5be7b4',.6);
-          ellipse(ctx,17,-17,6+4*Math.sin(t),12,'#5be7b4',.6);
+          if(prop.interact?.action==='lq_plugins'){
+            // Three linked cards, one per launch plugin.
+            for(let i=0;i<3;i++){
+              ctx.fillStyle='#11332c';ctx.fillRect(5+5*i,-28+4*i,14,14);
+              ctx.strokeRect(5+5*i,-28+4*i,14,14);
+            }
+            ctx.fillStyle='#b5ffe4';ctx.fillRect(19,-14,6,2);ctx.fillRect(21,-16,2,6);
+          }else if(prop.interact?.action==='meeting'){
+            ellipse(ctx,17,-17,12,12,'#5be7b4',1);
+            ctx.fillStyle='#d1fff1';ctx.beginPath();
+            ctx.moveTo(14,-23);ctx.lineTo(23,-17);ctx.lineTo(14,-11);ctx.fill();
+          }else{
+            ellipse(ctx,17,-17,12,12,'#5be7b4',1);
+            ellipse(ctx,17,-17,12,4,'#5be7b4',.6);
+            ellipse(ctx,17,-17,6+4*Math.sin(t),12,'#5be7b4',.6);
+          }
           for (let i=0;i<6;i++) {
             ctx.fillStyle=i===0?'#bbffd9':'#43c99e';ctx.fillRect(34,-28+4*i,i===0?15:18-6*Math.sin(i*5+t),1.1);
           }
@@ -39325,6 +45491,7 @@
           ctx.fillStyle='#63fabe';for(let j=0;j<4;j++)ctx.fillRect(2,2+2*j,12-j,1);
         });
       }},
+      committee:{w:1,h:1,solid:false,noShadow:true,draw:projectionGuest},
       hologram: {w:3,h:3,solid:true,draw(ctx,x,y,prop,t){
         y+=32;plinth(ctx,x,y,62,true);plinth(ctx,x,y-14,49,true);
         lightPool(ctx,x,y-40,88,'#23feac');
@@ -39369,35 +45536,41 @@
       grillseat: {
         w: 1, h: 1, solid: false,
         draw(ctx, ox, oy) {
-          box(ctx,ox,oy,-.52,-.4,1.06,.8,12,'#5a3225');
-          box(ctx,ox,oy,-.53,-.41,1.08,.8,7,'#3e735c',12);
-          box(ctx,ox,oy,-.54,.28,1.09,.18,29,'#295243',10);
-          face(ctx,ox,oy,-.5,.47,16,() => {
-            ctx.strokeStyle='#72917a'; ctx.lineWidth=1;
-            for(let x=2;x<33;x+=5){ctx.beginPath();ctx.moveTo(x,-19);ctx.lineTo(x,-3);ctx.stroke();}
+          for(const a of [-.3,.26])for(const b of [-.29,.23])box(ctx,ox,oy,a,b,.08,.08,14,'#522c1f');
+          box(ctx,ox,oy,-.4,-.38,.8,.75,5,'#603522',13);
+          box(ctx,ox,oy,-.38,-.37,.76,.7,4,'#497f68',18);
+          for(const a of [-.38,.29])box(ctx,ox,oy,a,.26,.09,.09,27,'#71402a',17);
+          box(ctx,ox,oy,-.37,.27,.74,.1,16,'#285043',28);
+          box(ctx,ox,oy,-.4,.25,.8,.13,2,'#a66239',44);
+          face(ctx,ox,oy,-.32,.38,29,()=>{
+            ctx.strokeStyle='#70967a';ctx.lineWidth=.65;ctx.strokeRect(1,-13,18,12);
           });
         },
       },
       grilltable: {
-        w: 1, h: 1, solid: true,
-        draw(ctx, ox, oy, prop) {
-          box(ctx,ox,oy,-.2,-.17,.4,.34,28,'#573428');
-          box(ctx,ox,oy,-.53,-.43,1.06,.86,5,'#e7d9c4',27);
-          box(ctx,ox,oy,-.55,-.45,1.1,.9,2,'#f5ead8',32);
-          const lamp=p(ox,oy,-.29,-.28);
-          ctx.fillStyle='#b58c4b';ctx.fillRect(lamp.x-1,lamp.y-47,2,13);
-          ctx.fillStyle='#dfb272';ctx.beginPath();ctx.moveTo(lamp.x-3,lamp.y-52);
-          ctx.lineTo(lamp.x+3,lamp.y-52);ctx.lineTo(lamp.x+7,lamp.y-43);ctx.lineTo(lamp.x-7,lamp.y-43);ctx.fill();
-          const at=p(ox,oy,.08,.15);
-          ctx.fillStyle='#c6aa73';ctx.beginPath();ctx.ellipse(at.x,at.y-35,12,6,0,0,Math.PI*2);ctx.fill();
-          ctx.fillStyle='#fff9ea';ctx.beginPath();ctx.ellipse(at.x,at.y-36,11.2,5.4,0,0,Math.PI*2);ctx.fill();
-          if (prop.served) {
-            const colors = prop.meal==='tart' ? ['#eea138','#fbd986','#ffeed4']
-              : prop.meal==='tacos' ? ['#e4a04f','#528b32','#b03a1b'] : ['#78a44e','#e67d36','#f2da9b'];
-            for (let i=0;i<14;i++) ellipse(ctx,at.x+Math.cos(i*2.4)*Math.sqrt(i)*2,at.y-38+Math.sin(i*2.4)*Math.sqrt(i),2,1.3,colors[i%3]);
+        w: 2, h: 1, solid: true,
+        draw(ctx,x,y,prop) {
+          for(const u of [0,1])box(ctx,x,y,u-.14,-.16,.28,.32,29,'#503022');
+          box(ctx,x,y,-.56,-.53,2.12,1.06,5,'#93522d',27);
+          box(ctx,x,y,-.58,-.55,2.16,1.1,2,'#fcf0d6',32);
+          box(ctx,x,y,-.57,-.44,2.14,.21,.5,'#437b66',34);
+          for(const i of [0,1]){
+            const at=p(x,y,i,.11), meal=prop.plates?.[i];
+            ellipse(ctx,at.x,at.y-35,13,6.5,'#bc9b67');
+            ellipse(ctx,at.x,at.y-36,12,5.8,'#fffcf3');
+            ellipse(ctx,at.x,at.y-36,9,4.5,'#ede3cb');
+            if(meal==='juice'){
+              ctx.fillStyle='#5d983a';ctx.fillRect(at.x-5,at.y-52,10,16);
+              ellipse(ctx,at.x,at.y-52,5,2,'#cdea8b');
+              stroke(ctx,[[at.x,at.y-51],[at.x+3,at.y-60],[at.x+6,at.y-61]],'#eee4be',1.5);
+            }else if(meal){
+              const colors=meal==='tart'?['#eea138','#fbd986','#ffeed4']:meal==='tacos'?['#e4a04f','#528b32','#b03a1b']:['#78a44e','#e67d36','#f2da9b'];
+              for(let j=0;j<14;j++)ellipse(ctx,at.x+Math.cos(j*2.4)*Math.sqrt(j)*2,at.y-38+Math.sin(j*2.4)*Math.sqrt(j),2,1.3,colors[j%3]);
+            }
           }
-          const tent=p(ox,oy,.35,-.22); ctx.fillStyle='#e5cd96';ctx.fillRect(tent.x-3,tent.y-44,7,8);
-          ctx.fillStyle='#53392b';ctx.font='bold 6px Georgia';if (prop.tableId) ctx.fillText(String(prop.tableId),tent.x-1.5,tent.y-38);
+          const lamp=p(x,y,.48,-.34);
+          ctx.fillStyle='#bd9049';ctx.fillRect(lamp.x-1,lamp.y-51,2,17);
+          ellipse(ctx,lamp.x,lamp.y-51,6,5,'#ffe7a8');glow(ctx,lamp.x,lamp.y-51,12,'255,196,93',.55);
         },
       },
       jurypartition: {
@@ -39572,6 +45745,14 @@
       // the back wall (benches facing the judge, chairs facing a desk).
       bench: {
         w:2,h:1,solid:true,
+        // On the public side of the brass rail the bench back is nearer the
+        // camera than its occupants. Draw it after the seated figures.
+        drawBack(ctx,ox,oy) {
+          box(ctx,ox,oy,-.43,.29,1.95,.1,31,'#775435',9);
+          for(const z of [24,34])box(ctx,ox,oy,-.43,.29,1.95,.12,8,'#a07b52',z);
+          for(const u of [-.42,1.40])box(ctx,ox,oy,u,.27,.1,.15,43,'#6b4c34');
+          face(ctx,ox,oy,-.38,.42,0,()=>{for(const y of [-27,-37])stroke(ctx,[[2,y],[55,y]],'#dfc18a44',.7);});
+        },
         draw(ctx,ox,oy,prop) {
           const n=prop?.facing==='n';
           for(const u of [-.3,1.2])box(ctx,ox,oy,u,-.12,.12,.5,17,'#594531');
@@ -39933,51 +46114,8 @@
           for(const u of [-.3,.26]) box(ctx,ox,oy,u,-.26,.05,.5,2.4,'#aab3b5',38);
         },
       },
-      // Apartment door on the back wall, with a brass plate for the tenant's name.
-      aptdoor: {
-        w: 1, h: 1, solid: false, noShadow: true,
-        draw(ctx, ox, oy, prop) {
-          face(ctx, ox, oy, 0, .5, 0, () => {
-            ctx.scale(1.62,1.33);
-            ctx.fillStyle = '#2a1a12'; ctx.fillRect(-15, -62, 30, 62);
-            const g = ctx.createLinearGradient(-12, 0, 12, 0);
-            g.addColorStop(0, prop?.mine ? '#3d5f4c' : '#5c3626'); g.addColorStop(1, prop?.mine ? '#2c4638' : '#43261a');
-            ctx.fillStyle = g; ctx.fillRect(-12, -59, 24, 59);
-            ctx.strokeStyle = '#00000055'; ctx.lineWidth = .7;
-            for (const [x, y, w, h] of [[-9, -55, 8, 20], [1, -55, 8, 20], [-9, -31, 8, 26], [1, -31, 8, 26]]) ctx.strokeRect(x, y, w, h);
-            ctx.fillStyle = PAL.brassLight; ctx.beginPath(); ctx.arc(8, -27, 1.6, 0, Math.PI * 2); ctx.fill();
-            // Doorbell beside the frame.
-            ctx.fillStyle = '#c9b06a'; ctx.fillRect(17, -34, 3.4, 5); ctx.fillStyle = '#3a2a1c'; ctx.beginPath(); ctx.arc(18.7, -31.5, .9, 0, Math.PI * 2); ctx.fill();
-            const [unit,...rest]=String(prop.plate||'').split('|');
-            const name=rest.join(' ')||'Vacant',lines=name.match(/.{1,14}(?:\s|$)|.{1,14}/g)||[name];
-            const height=lines.length*6+10;
-            goldPlaque(ctx,0,-62-height/2,50,height,[unit||'—',...lines.map(s=>s.trim())],5.3);
-          });
-        },
-      },
-      // Brass lift doors with a floor indicator.
-      elevator: {
-        w: 1, h: 1, solid: false, noShadow: true,
-        draw(ctx, ox, oy, prop, t = 0) {
-          face(ctx, ox, oy, 0, .5, 0, () => {
-            ctx.fillStyle = '#3a2f22'; ctx.fillRect(-17, -66, 34, 66);
-            for (const x of [-14, .5]) {
-              const g = ctx.createLinearGradient(x, 0, x + 13.5, 0);
-              g.addColorStop(0, '#d9b656'); g.addColorStop(.5, '#f0d88a'); g.addColorStop(1, '#a8842c');
-              ctx.fillStyle = g; ctx.fillRect(x, -58, 13.5, 58);
-              ctx.strokeStyle = '#7a5f1e'; ctx.lineWidth = .5; ctx.strokeRect(x + 2, -54, 9.5, 22); ctx.strokeRect(x + 2, -28, 9.5, 24);
-            }
-            ctx.fillStyle = '#17120c'; ctx.fillRect(-.6, -58, 1.2, 58);
-            // Indicator arc with a slowly sweeping needle.
-            ctx.fillStyle = '#17120c'; ctx.beginPath(); ctx.arc(0, -66, 9, Math.PI, 0); ctx.fill();
-            ctx.strokeStyle = '#d9b656'; ctx.lineWidth = .7; ctx.beginPath(); ctx.arc(0, -66, 7, Math.PI, 0); ctx.stroke();
-            const a = Math.PI + (0.5 + 0.5 * Math.sin(t * 0.4)) * Math.PI;
-            ctx.beginPath(); ctx.moveTo(0, -66); ctx.lineTo(Math.cos(a) * 6, -66 + Math.sin(a) * 6); ctx.stroke();
-            ctx.fillStyle = '#c9b06a'; ctx.fillRect(19, -36, 3.6, 8);
-            ctx.fillStyle = '#7fe0b0'; ctx.beginPath(); ctx.arc(20.8, -34, .9, 0, Math.PI * 2); ctx.fill();
-          });
-        },
-      },
+      aptdoor: {w:1,h:1,solid:false,noShadow:true,draw:tudorDoor,hitTest:tudorDoorHit},
+      elevator: {w:1,h:1,solid:false,noShadow:true,draw:tudorDoor,hitTest:tudorDoorHit},
       // A bank of ten brass mailboxes, one per apartment.
       mailboxes: {
         w: 2, h: 1, solid: false, noShadow: true,
@@ -40511,7 +46649,7 @@
           box(ctx,ox,oy,-.26,-.3,.52,.52,5,'#7a5640',34);
           papers(ctx,ox,oy,-.14,-.18,40);
           const c=p(ox,oy,.1,-.1);stroke(ctx,[[c.x,c.y-39],[c.x,c.y-54],[c.x-4,c.y-58]],'#34413f',1.2);roundRect(ctx,c.x-6,c.y-59,5,2,1,'#1b292c');
-          const phase=Math.floor(t/5)%3;
+          const phase=prop.hearing?0:Math.floor(t/5)%3;
           face(ctx,ox,oy,-.14,.12,4,()=>{roundRect(ctx,1,-24,7,5,.8,'#2b2420');ctx.fillStyle=phase===1?'#fff6d0':'#5a5752';ctx.fillRect(2,-23,2.2,3);ctx.fillStyle=phase===2?'#ff5a4a':'#5a3a38';ctx.fillRect(5,-23,2.2,3);});
         },
       },
@@ -40984,18 +47122,17 @@
       plant: {
         w: 1, h: 1, solid: true,
         draw(ctx, ox, oy, prop) {
-          // Terracotta planter with a leafy fiddle-leaf fig.
-          const c = p(ox, oy, 0, 0);
-          ctx.fillStyle = '#9b5132'; ctx.beginPath();
-          ctx.moveTo(c.x - 9, c.y - 15); ctx.lineTo(c.x + 9, c.y - 15); ctx.lineTo(c.x + 7, c.y); ctx.lineTo(c.x - 7, c.y); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = '#b8653f'; ctx.beginPath(); ctx.moveTo(c.x - 9, c.y - 15); ctx.lineTo(c.x, c.y - 15); ctx.lineTo(c.x, c.y); ctx.lineTo(c.x - 7, c.y); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = '#7e3f26'; ctx.beginPath(); ctx.ellipse(c.x, c.y, 7, 2.6, 0, 0, Math.PI); ctx.fill();
-          ctx.fillStyle = '#c87650'; ctx.beginPath(); ctx.ellipse(c.x, c.y - 15, 10, 4, 0, 0, Math.PI*2); ctx.fill();
-          ctx.fillStyle = '#3b2a1f'; ctx.beginPath(); ctx.ellipse(c.x, c.y - 15, 8, 3, 0, 0, Math.PI*2); ctx.fill();
-          stroke(ctx, [[c.x, c.y - 15], [c.x + 1, c.y - 30], [c.x - 1, c.y - 44]], '#5a4430', 1.4);
-          const seed = (prop.x * 7 + prop.y * 3) % 5;
-          const leaves = [[-3,-22,13,-2.6],[2,-24,12,-.5],[-2,-30,12,-2.4],[1,-32,13,-.7],[-1,-38,11,-2.2],[0,-41,11,-1],[-1,-45,9,-1.7],[-4,-27,10,-3],[3,-28,10,-.2]];
-          leaves.forEach(([x, y, len, a], i) => leaf(ctx, c.x + x, c.y + y, len, a + (seed - 2) * .05, ['#3f6b47','#4f7f55','#335c3c'][(i + seed) % 3]));
+          const seed=(prop.x*11+prop.y*3)%6;
+          const pot=ctx.createLinearGradient(ox-13,oy,ox+13,oy);
+          for(const [k,c] of [[0,'#552819'],[.23,'#be7142'],[.45,'#d48c58'],[.79,'#8a4127'],[1,'#401f17']])pot.addColorStop(k,c);
+          ellipse(ctx,ox,oy,10,4,'#321d18');
+          quad(ctx,ox-13,oy-20,ox+13,oy-20,ox+10,oy,ox-10,oy);
+          ctx.fillStyle=pot;ctx.fill();
+          ellipse(ctx,ox,oy,10,3,pot);ellipse(ctx,ox,oy-18,13.5,5,pot);
+          ellipse(ctx,ox,oy-20,14,5.5,'#da915c');ellipse(ctx,ox,oy-20,12.5,4.5,'#32261d');
+          if(texture('tropics'))PROPS.tropical.draw(ctx,ox,oy-18,{size:seed%2?74:82,variant:seed});
+          else for(let i=0;i<12;i++)leaf(ctx,ox,oy-20,25+i*1.6,-.35-i*.21,i%2?'#4f8341':'#376340');
+          ctx.save();ctx.beginPath();ctx.ellipse(ox,oy-19,14,5,0,0,Math.PI);ctx.lineWidth=2.4;ctx.strokeStyle=pot;ctx.stroke();ctx.restore();
         },
       },
       floorlamp: {
@@ -41138,6 +47275,21 @@
       w:1,h:1,solid:true,draw(ctx,x,y){cutout(ctx,x,y,i+1,[113,78][i]);}
     };
 
+    function wrapCopy(ctx,copy,x,y,w,step){
+      let row='';
+      for(const word of copy.split(' ')){
+        if(row && ctx.measureText(row+' '+word).width>w){ctx.fillText(row,x,y);row='';y+=step;}
+        row+=(row?' ':'')+word;
+      }
+      ctx.fillText(row,x,y);return y+step;
+    }
+    function wallDisplayHit(u,v,w,lift,h,left){
+      return (renderer,prop,mx,my)=>{
+        const pt=renderer.worldToScreen(prop.x+u,prop.y+v);
+        const x=(mx-pt.x)/renderer.viewScale,y=(my-pt.y)/renderer.viewScale+lift+(left?.5:-.5)*x;
+        return x>=-5&&x<=w+5&&y>=-h-5&&y<=4;
+      };
+    }
     function furniture(w,h,draw){return {w,h,solid:true,draw};}
     function oak(ctx,x,y,w,h){
       for(const u of [0,w-.25])box(ctx,x,y,u-.32,-.27,.14,h-.4,27,'#674936');
@@ -41159,18 +47311,29 @@
           box(ctx,x,y,u-.44,-.48,.9,.36,4,'#d2a669',25+rise);
         }
       }),
-      projection:furniture(5,1,(ctx,x,y)=>{
-        face(ctx,x,y,-.4,0,32,()=>{
-          ctx.fillStyle='#263747';ctx.fillRect(0,-99,155,99);ctx.fillStyle='#fbf0d8';ctx.fillRect(4,-95,147,90);
-          ctx.fillStyle='#203752';ctx.font='bold 11px Georgia';ctx.fillText('The missing mugs',13,-77);
-          ctx.font='10px Verdana';ctx.fillText('Earth   →   Mars    × 120',13,-55);
-          ctx.fillStyle='#803c2e';ctx.fillText('Ship by carrier from Earth.',9,-35,135);
-          ctx.fillText('Deliver to the Mars dock.',9,-17,135);
-        });
-      }),
+      projection:{
+        w:13,h:1,solid:false,noShadow:true,
+        draw(ctx,x,y){
+          face(ctx,x,y,-.33,-.49,39,()=>{
+            const screen=ctx.createRadialGradient(200,-110,6,200,-100,225);
+            screen.addColorStop(0,'#fffef3');screen.addColorStop(1,'#c3d2d8');
+            ctx.fillStyle='#141f2a';ctx.fillRect(-6,-194,413,197);
+            ctx.fillStyle=screen;ctx.fillRect(0,-187,401,184);
+            ctx.fillStyle='#214456';ctx.font='bold 11px Verdana';ctx.fillText('UNIVERSITY OF MARS    /    SALES    •    01',21,-163);
+            ctx.font='bold 31px Georgia';ctx.fillText('The missing mugs',20,-124);
+            ctx.font='16px Verdana';ctx.fillText('Earth    →    Mars     /     120 pieces',22,-94);
+            ctx.fillStyle='#975135';ctx.fillRect(21,-81,355,2);
+            ctx.fillStyle='#132b3a';ctx.font='18px Georgia';ctx.fillText('A    Ship by carrier from Earth.',22,-52);
+            ctx.fillText('B    Deliver to the Mars dock.',22,-22);
+            ctx.fillStyle='#53575a';ctx.fillRect(-12,-202,426,9);
+          });
+        },
+        hitTest:wallDisplayHit(-.33,-.49,401,39,202,false),
+      },
       lq_desk:{
         ...PROPS.discovery,
         draw(ctx,x,y,prop,t){
+          if(prop.kiosk)return drawLobbyKiosk(ctx,x+32,y+8,prop.plate);
           // Broader than the observatory console so the longer names remain legible.
           ctx.save();ctx.translate(x+16,y+8);ctx.scale(1.32,1.12);
           PROPS.discovery.draw(ctx,-16,-8,prop,t);
@@ -41178,6 +47341,10 @@
         },
         hitTest(renderer,prop,mx,my){
           const pt=renderer.worldToScreen(prop.x+.5,prop.y);
+          if(prop.kiosk){
+            const y=(my-pt.y)/renderer.viewScale;
+            return y>=-86 && y<12 && Math.abs((mx-pt.x)/renderer.viewScale-16)<60;
+          }
           const dx=(mx-pt.x)/(renderer.viewScale*1.32),dy=(my-pt.y)/(renderer.viewScale*1.12);
           // Remove the perspective slope to follow the display down to its nameplate.
           return dy>=-94+dx*.5&&dy<17+dx*.5&&Math.abs(dx-4)<(dy<-42?39:51);
@@ -41225,28 +47392,35 @@
         });
       }),
       newswire:{
-        ...furniture(4,1,(ctx,x,y,prop,t)=>{
-          oak(ctx,x,y,4,1);
+        w:1,h:11,solid:false,noShadow:true,
+        draw(ctx,x,y,prop,t){
           const fixed=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-          const [section,,title]=LQ_STORIES[fixed?0:Math.floor(t/7)%LQ_STORIES.length];
-          ctx.save();ctx.translate(x+48,y-56);
-          ctx.fillStyle='#091928';ctx.fillRect(-85,-45,170,91);
-          ctx.strokeStyle='#61b5dc';ctx.strokeRect(-85,-45,170,91);
-          ctx.fillStyle='#a92739';ctx.fillRect(-84,-44,168,20);
-          ctx.fillStyle='#fff';ctx.font='bold 11px Verdana';ctx.fillText('MBC   /   '+section.toUpperCase(),-75,-30);
-          ctx.font='bold 13px Georgia';
-          const words=title.split(' ');let line='',v=-6;
-          for(const word of words){
-            if(ctx.measureText(line+word).width>152){ctx.fillText(line,-75,v);v+=15;line='';}
-            line+=word+' ';
-          }
-          ctx.fillText(line,-75,v);ctx.fillStyle='#88dafa';ctx.font='10px Verdana';ctx.fillText('LEGALQUANTS    ›',-75,40);
-          ctx.restore();
-        }),
-        hitTest(renderer,prop,mx,my){
-          const pt=renderer.worldToScreen(prop.x,prop.y),dy=(my-pt.y)/renderer.viewScale;
-          return dy>=-101&&dy<=49&&Math.abs((mx-pt.x)/renderer.viewScale-48)<85;
+          const index=fixed?0:Math.floor(t/9)%LQ_STORIES.length;
+          const [section,date,title,summary]=LQ_STORIES[index];
+          faceU(ctx,x,y,.52,10.85,26,()=>{
+            ctx.translate(0,-194);
+            ctx.fillStyle='#080f18';ctx.fillRect(-6,-6,352,206);
+            const g=ctx.createLinearGradient(0,0,340,194);
+            g.addColorStop(0,'#183c59');g.addColorStop(1,'#06141e');
+            ctx.fillStyle=g;ctx.fillRect(0,0,340,194);
+            ctx.fillStyle='#b92239';ctx.fillRect(0,0,340,31);
+            ctx.fillStyle='#fff';ctx.font='bold 17px Verdana';ctx.fillText('MBC',12,22);
+            ctx.font='bold 12px Verdana';ctx.fillText('LEGALQUANTS    /    '+section.toUpperCase(),75,21);
+            ctx.textAlign='right';ctx.fillText((index+1)+' / '+LQ_STORIES.length,329,21);ctx.textAlign='left';
+            ctx.save();
+            ctx.beginPath();ctx.rect(0,32,340,162);ctx.clip();
+            if(!fixed)ctx.translate(0,160*Math.max(0,1-t%9/.43)**3);
+            ctx.fillStyle='#f4fdff';ctx.font='bold 20px Georgia';
+            const bottom=wrapCopy(ctx,title,14,59,314,22);
+            ctx.fillStyle='#b7d8e7';ctx.font='12px Verdana';
+            wrapCopy(ctx,summary,14,bottom+4,312,15);
+            ctx.restore();
+            ctx.fillStyle='#62e8c6';ctx.font='bold 10px Verdana';ctx.fillText(date.toUpperCase(),14,181);
+            ctx.textAlign='right';ctx.fillText('OPEN STORY  ›',325,181);
+            ctx.fillRect(0,191,340*(fixed?1:(t%9)/9),3);
+          });
         },
+        hitTest:wallDisplayHit(.52,10.85,340,26,194,true),
       },
       newsdesk:furniture(4,1,(ctx,x,y,prop)=>{
         box(ctx,x,y,-.4,-.4,3.8,.85,34,'#254059');box(ctx,x,y,-.45,-.45,3.9,.95,4,'#9ec6d6',34);
@@ -41450,23 +47624,17 @@
         const stage=prop.stage,v=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:t;
         box(ctx,x,y,-.48,-.45,3,.94,17,'#394657');
         box(ctx,x,y,-.48,-.45,3,.94,2,'#87e7e0',17);
-        const u=x+34,b=y-4;
-        ctx.save();ctx.translate(u,b);
-        const bob=Math.sin(v*1.8+stage*2);
-        for(const d of [-1,1])stroke(ctx,[[d*8,0],[d*9,-28],[d*17,-52],[d*25,-33+bob*3]],'#91adbb',7);
-        ctx.fillStyle='#718b9b';ctx.fillRect(-12,-58,24,37);
-        if(stage===2){
-          ctx.fillStyle='#12121b';ctx.beginPath();ctx.moveTo(-21,-58);ctx.lineTo(21,-58);ctx.lineTo(30,-5);ctx.lineTo(-29,-5);ctx.fill();
-          stroke(ctx,[[-8,-56],[0,-40],[8,-56]],'#fff1d3',5);
-          stroke(ctx,[[23,-2],[21,-32],[10,-51]],'#151b21',3);
-          ellipse(ctx,10,-51,4,6,bob>0?'#51eabc':'#878686');
-        }
-        ctx.fillStyle='#c9d6df';ctx.fillRect(-17,-86,34,28);ctx.fillStyle='#233948';ctx.fillRect(-14,-81,28,15);
-        if(stage)for(const d of [-1,1])ellipse(ctx,d*7,-74,3,stage===2&&bob<-.7?1:4,'#8afaff');
-        const target=stage===0?[-24,-35]:stage===1?[-10,-74]:[19,-36];
-        const elbow=[-48+bob*5,-88+stage*9],tip=[target[0]-5+bob*6,target[1]+bob*3];
-        stroke(ctx,[[-43,-14],elbow,tip],'#e7ac56',6);ellipse(ctx,...elbow,6,6,'#ffe7bc');
-        if(bob>.55)glow(ctx,...tip,15,'140,255,250',.8);
+        const progress=Math.min(1,Math.max(0,(Math.sin(v*1.6-stage*1.8)+.65)*.8));
+        const gap=1-progress;
+        ctx.save();ctx.translate(x+32,y-5);ctx.scale(1.4,1.4);
+        const [u,b]=[[5+gap*20,-11],[14+gap*17,-48],[0,-78-gap*19]][stage];
+        const base=[34,-4],joint=[40,-46+gap*6],wrist=[u+5,b-6];
+        stroke(ctx,[base,joint,wrist],'#172736',7);
+        stroke(ctx,[base,joint,wrist],'#d89938',4);
+        for(const j of [base,joint,wrist]){ellipse(ctx,...j,4,4,'#3d535a');ellipse(ctx,...j,2,2,'#b5eee2');}
+        drawAssemblyJudge(ctx,stage,gap);
+        stroke(ctx,[[u+6,b-6],[u+1,b-6],[u-2,b-3]],'#abc4ce',1.8);
+        if(progress>.96)glow(ctx,u,b,11,'99,255,216',.9);
         ctx.restore();
         face(ctx,x,y,-.5,.48,18,()=>{ctx.fillStyle='#9eeaff12';ctx.fillRect(0,-110,96,110);ctx.strokeStyle='#c5f7ff7a';ctx.strokeRect(0,-110,96,110);});
       }),
@@ -41619,6 +47787,44 @@
       dialog.showModal();
     }
     Object.assign(exports, { selection, onScreen, drawScreen, showScreen });
+  },
+  "js/world/holograms.js": (exports, require) => {
+    const { Actor } = require("js/entities/actor.js");
+    const { conferenceLine } = require("js/data/legalquants.js");
+
+    // Render the actual human silhouettes once into transparent phosphor
+    // plates. Keep all six physical conference chairs available to visitors.
+    const silhouettes=[];
+    function silhouette(prop){
+      if(silhouettes[prop.index])return silhouettes[prop.index];
+      const sheet=document.createElement('canvas');
+      sheet.width=120;sheet.height=220;
+      const c=sheet.getContext('2d');c.scale(2,2);
+      const visitor=new Actor(0,0,{suit:'#268769',shirt:'#b5ffe4',tie:'#176551',skin:1,hair:1,hairStyle:prop.style,gender:prop.index===1?'female':'male'});
+      visitor.facing=prop.facing;
+      visitor.draw(c,30,100,0);
+      c.globalCompositeOperation='source-atop';
+      c.fillStyle='#00f99989';c.fillRect(0,0,60,100);
+      for(let y=8;y<101;y+=2){c.fillStyle='#caffef96';c.fillRect(0,y,60,.45);}
+      silhouettes[prop.index]=sheet;
+      return sheet;
+    }
+    function projectionGuest(ctx,x,y,prop,t){
+      const fixed=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const time=fixed?0:t, speaking=conferenceLine(time).index===prop.index;
+      ctx.save();ctx.translate(x,y);
+      ctx.fillStyle='#123c35';ctx.strokeStyle='#73ffba';ctx.lineWidth=1.7;
+      ctx.beginPath();ctx.ellipse(0,0,19,8,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+      const beam=ctx.createLinearGradient(0,0,0,-110);
+      beam.addColorStop(0,'#41ffe56e');beam.addColorStop(1,'#00ff8510');
+      ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(-14,0);ctx.lineTo(-24,-103);
+      ctx.lineTo(24,-103);ctx.lineTo(14,0);ctx.fill();
+      ctx.globalAlpha=speaking ? .96 : .76;
+      ctx.shadowBlur=speaking?13:6;ctx.shadowColor='#5dffaf';
+      if(typeof document!=='undefined')ctx.drawImage(silhouette(prop),-33,-115+Math.sin(time*1.5+prop.index)*1.4,66,121);
+      ctx.restore();
+    }
+    Object.assign(exports, { projectionGuest });
   },
   "js/world/buildings.js": (exports, require) => {
     // The Judicial Dome's buildings. Each one is drawn in code on two planes — the
@@ -42915,948 +49121,6 @@
     }
     Object.assign(exports, { DOOR_H, STOREY, LQ_GREEN, BUILDINGS });
   },
-  "js/world/facades.js": (exports, require) => {
-    const { texture } = require("js/engine/habitat.js");
-
-    // Sprite crops and the two bottom corners of each street-facing wall,
-    // in 480-unit atlas coordinates. Height is measured in world pixels.
-    const fronts = {
-      law_school: ['east',4,3,536,496,28,478,435,486,332],
-      jail: ['east',548,56,1020,490,560,481,925,481,145],
-      defenders_lobby: ['east',1040,65,1528,500,1058,482,1434,483,156],
-      attorneys_lobby: ['east',9,580,515,1005,34,989,421,991,164],
-      newsroom: ['east',529,504,1008,1003,544,986,929,986,356],
-      registry: ['east',1033,503,1510,1009,1056,993,1424,993,177],
-      tower:          ['civic',    4,  1,231,244,  10,198,201,241,357],
-      tudor:          ['civic',  241,  4,479,243, 247,200,438,241,248],
-      court_plaza:    ['civic',    0,248,237,479,   2,442,192,475,199],
-      district_court: ['civic',  240,250,479,478, 245,432,443,472,208],
-      tavern:         ['market',   3,  0,231,243,  10,201,185,241,212],
-      steakhouse:     ['market', 247,  6,479,244, 254,202,412,240,170],
-      library:        ['market',   3,244,235,479,   8,439,187,474,215],
-      barber:         ['market', 246,245,477,479, 253,440,426,479,161],
-      lqhq:           ['orbital',  4, 17,232,238,   7,192,189,230,272],
-      datacenter:     ['orbital',242, 25,476,238, 246,196,421,234,222],
-      tailor:         ['orbital',  1,270,230,459,   9,421,180,457,108],
-      depot:          ['orbital',239,265,478,454, 243,413,431,449,126],
-    };
-
-    function paintFacade(ctx, key, x, y, tiles) {
-      const spec=fronts[key];
-      if (!spec) return false;
-      const [file,left,top,right,bottom,x1,y1,x2,y2,height]=spec;
-      const sheet=texture(file);
-      if (!sheet) return false;
-      // Use the open lot west of the law office for its entrance wing.
-      const extension = key==='tower' ? 1.4*32 : 0;
-      const w=tiles*32+extension, sx=w/(x2-x1), sy=height/(y1-top);
-      // Keep columns vertical as we line up the threshold with the sidewalk.
-      const slope=(w/2-(y2-y1)*sy)/(x2-x1);
-      ctx.save();
-      ctx.translate(x-32-extension,y-extension/2);
-      ctx.fillStyle='#21141d50';ctx.beginPath();
-      ctx.moveTo(0,0);ctx.lineTo(w,w/2);ctx.lineTo(w+47,w/2-24);
-      ctx.lineTo(w+67,w/2-16);ctx.lineTo(w+8,w/2+9);ctx.lineTo(-4,5);ctx.fill();
-      ctx.transform(sx,slope,0,sy,0,0);
-      const r=sheet.width/(file==='east'?1536:480), s=sheet.height/(file==='east'?1024:480);
-      ctx.drawImage(sheet,left*r,top*s,(right-left)*r,(bottom-top)*s,
-        left-x1,top-y1,right-left,bottom-top);
-      ctx.restore();
-      return true;
-    }
-    Object.assign(exports, { paintFacade });
-  },
-  "js/engine/iso.js": (exports, require) => {
-    // Isometric projection math. 2:1 diamond tiles, 64x32 px.
-    const TILE_W = 64;
-    const TILE_H = 32;
-    const HW = TILE_W / 2, HH = TILE_H / 2;
-
-    // Grid coords (can be fractional for smooth movement) -> screen coords of the
-    // tile's diamond center, before camera translation.
-    function gridToScreen(gx, gy) {
-      return { x: (gx - gy) * HW, y: (gx + gy) * HH };
-    }
-
-    // Inverse: screen point (already camera-adjusted) -> fractional grid coords.
-    function screenToGrid(sx, sy) {
-      return { gx: (sx / HW + sy / HH) / 2, gy: (sy / HH - sx / HW) / 2 };
-    }
-
-    // Painter's-algorithm sort key: things further "down-screen" draw later.
-    function depthOf(gx, gy) {
-      return gx + gy;
-    }
-
-    // Trace the diamond outline of the tile whose center is at (cx, cy).
-    function diamondPath(ctx, cx, cy, w = TILE_W, h = TILE_H) {
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - h / 2);
-      ctx.lineTo(cx + w / 2, cy);
-      ctx.lineTo(cx, cy + h / 2);
-      ctx.lineTo(cx - w / 2, cy);
-      ctx.closePath();
-    }
-    Object.assign(exports, { TILE_W, TILE_H, gridToScreen, screenToGrid, depthOf, diamondPath });
-  },
-  "js/engine/renderer.js": (exports, require) => {
-    // World renderer: ground diamonds, back walls, then a single depth-sorted
-    // pass of props + actors (painter's algorithm). Also owns the camera.
-
-    const { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } = require("js/engine/iso.js");
-    const { PAL, shade, litGradient } = require("js/engine/palette.js");
-    const { atmosphere } = require("js/engine/weather.js");
-    const { dusk } = require("js/day.js");
-    const { landscapeFloor, BEACH_START } = require("js/world/landscape.js");
-    const { growLights } = require("js/world/planting.js");
-    const { drawLQStairs, drawLQLanding } = require("js/world/lq-lobby.js");
-    const { PROPS, shadow } = require("js/world/props.js");
-    const { drawRamp, drawTunnel } = require("js/world/tunnels.js");
-    const { seatFacingAt } = require("js/world/zones.js");
-    const { STREET_ASPECT, marsDome, frameDome, drawMarsSurface, drawDomeBase, drawDomeGlass } = require("js/engine/mars-dome.js");
-    const { terrace, poolDepth } = require("js/world/luxury.js");
-    const { boardWake } = require("js/entities/regalia.js");
-    const { INTERIORS, paintInterior } = require("js/engine/interiors.js");
-    const { texture, landscape, elevation, flooring, frameInterior } = require("js/engine/habitat.js");
-
-    const TILE_COLORS = {
-      '.': PAL.grass,
-      ',': PAL.grassDark,
-      '#': PAL.stone,
-      'm': PAL.marble,
-      'M': PAL.marbleDark,
-      'w': PAL.wood,
-      'r': PAL.burgundy,
-      'g': '#5e7a68',
-      'p': '#b3ada0',   // street pavement
-      'a': '#3b4048',   // street asphalt
-      'c': '#3b4048',   // crosswalk (painted in drawFloorDetail)
-      'd': '#cdbd98',   // gravel park path
-      'o': '#3f7f9c',   // pond
-      'P': '#d9d3c4',   // plaza paving (the Supreme Court forecourt)
-      'f': '#2e3440',   // raised data-center floor
-      't': '#333b48',   // perforated cold-aisle grate
-    };
-
-    const WALL_COLORS = {
-      wood: '#7a6248',
-      marble: PAL.marbleDark,
-      green: PAL.archiveGreen,
-      burgundy: '#5d3540',
-      navy: PAL.navy,
-      steel: '#3b4452',
-      graphite: '#23282f',
-    };
-
-    // Painter's depth for a figure. Someone seated on furniture (the couch, a desk
-    // chair) stands on a tile inside that prop's footprint; the prop's own depth is
-    // measured from its far corner, so it would otherwise draw over the figure.
-    // A figure seated on a north-facing seat (a gallery bench) shows its back.
-    function facesAway(zone, actor) {
-      return ['sitting', 'watching', 'reviewing'].includes(actor.activity) && seatFacingAt(zone, actor.x, actor.y) === 'n';
-    }
-
-    function actorDepth(zone, actor) {
-      let depth = actor.x + actor.y;
-      const tx = Math.round(actor.x), ty = Math.round(actor.y);
-      for (const prop of zone.props) {
-        if (prop.visible && !prop.visible()) continue;
-        const def = PROPS[prop.type];
-        if (!def || !def.solid) continue;
-        const propDepth = (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1;
-        if (tx >= prop.x && tx < prop.x + def.w && ty >= prop.y && ty < prop.y + def.h) {
-          // The occupant belongs behind the front grille, unlike a seated actor.
-          if (prop.type !== 'cell') depth = Math.max(depth, propDepth + 0.05);
-        } else if (def.w >= 3 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
-          // Wide furniture (the Justices' bench, the back bar) is sorted by its far
-          // corner, which lies deeper than a figure standing right in front of its
-          // near columns; that figure must still draw over it.
-          depth = Math.max(depth, propDepth + 0.05);
-        }
-      }
-      return depth;
-    }
-
-    class WorldRenderer {
-      constructor(canvas) {
-        this.canvas = canvas;
-        this.ctx = canvas.getContext('2d');
-        this.cam = { x: 0, y: 0 };
-        this.zoom = 1;
-        this.streetZoom = 1;
-        this.zoomMotion = null;
-        this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-        this.viewScale = 1;
-        this.aspect = 1;
-        this.focus = null;      // smoothed world point the camera looks at
-        this.focusZone = null;
-        this.lastT = 0;
-        this.resize();
-        window.addEventListener('resize', () => this.resize());
-      }
-
-      resize() {
-        const dpr = window.devicePixelRatio || 1;
-        this.canvas.width = Math.round(this.canvas.clientWidth * dpr);
-        this.canvas.height = Math.round(this.canvas.clientHeight * dpr);
-        this.dpr = dpr;
-      }
-
-      setZoom(value) {
-        const target = Math.max(0.6, Math.min(2, Math.round(value * 100) / 100));
-        if (target === this.zoom) return target;
-        // Start from the visible frame even if a wheel or pinch is still moving.
-        if (this.focusZone === 'street' && !this.directory && !this.reducedMotion?.matches) {
-          this.zoomMotion = {
-            from: this.streetZoom, start: performance.now()/1000,
-            duration: .09 + Math.min(.25, Math.abs(this.streetZoom-target)*.62),
-          };
-        }
-        this.zoom = target;
-        return this.zoom;
-      }
-
-      // World space -> device pixels: screen = (world + cam) * zoom.
-      applyWorldTransform(ctx = this.ctx) {
-        const k = this.dpr * this.viewScale;
-        ctx.setTransform(k*this.aspect, 0, 0, k, this.cam.x*k*this.aspect, this.cam.y*k);
-      }
-
-      // Mouse (CSS px) -> fractional grid coords, using the current camera.
-      screenToWorld(mx, my) {
-        return screenToGrid(mx / (this.viewScale*this.aspect) - this.cam.x, my / this.viewScale - this.cam.y);
-      }
-
-      // Grid coords -> CSS px on the canvas (for DOM overlays such as speech bubbles).
-      worldToScreen(gx, gy) {
-        const s = gridToScreen(gx, gy);
-        return { x: (s.x + this.cam.x) * this.viewScale * this.aspect, y: (s.y + this.cam.y) * this.viewScale };
-      }
-
-      spritePoint({ x, y }) {
-        const s=gridToScreen(x,y);
-        s.x *= this.aspect;
-        return s;
-      }
-
-      render(zone, player, npcs, hover, t, remotes = [], extras = []) {
-        const { ctx } = this;
-        const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-        if (this.canvas.width !== Math.round(w * (window.devicePixelRatio || 1)) || this.canvas.height !== Math.round(h*this.dpr)) this.resize();
-        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-
-        // The camera eases toward the player and snaps on a zone change.
-        const pp = gridToScreen(player.x, player.y);
-        const dt = Math.min(0.1, Math.max(0, t - this.lastT));
-        this.lastT = t;
-        if (!this.focus || this.focusZone !== zone.id || Math.hypot(pp.x - this.focus.x, pp.y - this.focus.y) > 420) {
-          this.focus = { x: pp.x, y: pp.y };
-          this.focusZone = zone.id;
-        } else {
-          const k = 1 - Math.exp(-dt * 9);
-          this.focus.x += (pp.x - this.focus.x) * k;
-          this.focus.y += (pp.y - this.focus.y) * k;
-        }
-        const dome = zone.traffic ? marsDome(zone) : null;
-        if (!dome || this.directory || this.reducedMotion?.matches) this.zoomMotion = null;
-        this.streetZoom = this.zoom;
-        if (this.zoomMotion) {
-          const {from,start,duration} = this.zoomMotion;
-          const p = Math.max(0, (t-start)/duration);
-          if (p >= 1) this.zoomMotion = null;
-          else this.streetZoom = from + (this.zoom-from)*p*p*(3-2*p);
-        }
-        const street = dome && frameDome(dome.bounds,this.focus,this.streetZoom,w,h,this.directory);
-        this.aspect = street ? STREET_ASPECT : 1;
-        this.viewScale = street ? street.scale : this.zoom;
-        this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
-        this.cam.y = street ? street.y : h/(2*this.zoom)-this.focus.y+40;
-        const interior = !zone.mansion && INTERIORS[zone.id];
-        const backdrop = interior && texture(interior.file);
-        if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
-        // Keep the bubble and the speaker clear of the dialogue choices. On short
-        // landscape screens the choices occupy the right half of the viewport.
-        const speaker = this.bubbles?.find(b => b.speaker);
-        if (speaker && zone.id === 'courtroom') {
-          const at = this.worldToScreen(speaker.x, speaker.y);
-          const tip = at.y - speaker.lift * this.viewScale;
-          const side = h <= 550 && w >= 480;
-          const x = side ? w * .26 : Math.max(105, Math.min(w - 105, at.x));
-          const top = h <= 660 ? 102 : w <= 740 ? 298 : 224;
-          const y = side ? Math.max(102, h * .41) : Math.max(top, Math.min(tip, h - 205 - 96 * this.viewScale));
-          this.cam.x += (x - at.x) / this.viewScale;
-          this.cam.y += (y - tip) / this.viewScale;
-        }
-        if (street) {
-          drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
-        } else if (backdrop) {
-          ctx.fillStyle='#030304';
-          ctx.fillRect(0,0,w,h);
-        } else this.drawBackdrop(zone,w,h);
-        this.applyWorldTransform();
-        if (street) {
-          drawDomeBase(ctx,dome,street.pull);
-          // The paved district starts at grid row five. Let its raised edge cast
-          // a short shadow in the same direction as the pressure ring.
-          ctx.save();
-          ctx.transform(TILE_W/2,TILE_H/2,-TILE_W/2,TILE_H/2,0,0);
-          for (const spread of [.62,.38,.16]) {
-            ctx.fillStyle = '#210b072e';
-            ctx.fillRect(.05-spread,4.7-spread,zone.w+2*spread,zone.h-5+2*spread);
-          }
-          ctx.restore();
-        }
-
-        const left = -this.cam.x, right = left + w/(this.viewScale*this.aspect);
-        const top = -this.cam.y, bottom = top + h/this.viewScale;
-        let furnished = !!backdrop;
-        if (backdrop) {
-          paintInterior(ctx,backdrop,interior);
-        } else {
-          // Skip tile detail outside the canvas at walking zoom.
-          for (let y = 0; y < zone.h; y++) {
-            for (let x = 0; x < zone.w; x++) {
-              const ch = zone.tile(x, y);
-              if (ch === 'x'||(street && x>=BEACH_START)) continue;
-              const s = gridToScreen(x, y);
-              if (s.x < left-32 || s.x > right+32 || s.y < top-16 || s.y > bottom+16) continue;
-              const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
-              const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
-              diamondPath(ctx, s.x, s.y);
-              // tiny per-tile variation keeps large floors from looking flat
-              ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
-              ctx.fill();
-              if (!roadTile) this.drawFloorDetail(zone, ch, x, y, s, c, t);
-            }
-          }
-
-          if (zone.traffic) {
-            this.drawRoad(zone);
-            landscapeFloor(ctx,left,right,this.reducedMotion?.matches?0:t);
-            // Late-afternoon light along the avenue, with long shadows cast across the park.
-            ctx.save();
-            for (const prop of zone.props) {
-              if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
-              const at = gridToScreen(prop.x,prop.y);
-              const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
-              ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
-              ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
-              if (prop.type==='tree') {
-                ctx.fillStyle='#28180e47';
-                ctx.beginPath();ctx.ellipse(at.x+r*1.26,at.y+r*.34,37,16,.27,0,2*Math.PI);ctx.fill();
-              }
-            }
-            ctx.restore();
-          }
-          this.drawFloorEdge(zone);
-          if (zone.walls) flooring(ctx,zone);
-          this.drawRoomLight(zone, t);
-          if (zone.mansion) {
-            terrace(ctx,this.reducedMotion?.matches ? 0 : t);
-            furnished = true;
-          } else furnished = zone.walls && elevation(ctx,zone);
-        }
-
-        // ---- hover highlight (under the target) ----
-        if (hover && hover.tiles) {
-          ctx.strokeStyle = PAL.brassLight;
-          ctx.lineWidth = 2.5;
-          for (const tile of hover.tiles) {
-            const s = gridToScreen(tile.x, tile.y);
-            diamondPath(ctx, s.x, s.y);
-            ctx.stroke();
-          }
-        }
-
-        if (street) {
-          ctx.save();ctx.scale(1/this.aspect,1);
-          boardWake(ctx,player,t,this.aspect);
-          for (const remote of remotes) boardWake(ctx,remote.actor,t,this.aspect);
-          ctx.restore();
-        }
-
-        // ---- depth-sorted drawables ----
-        const drawables = [];
-
-        if (zone.walls && !furnished) {
-          const wallColor = WALL_COLORS[zone.walls] || PAL.stone;
-          for (let x = 0; x < zone.w; x++) {
-            drawables.push({ depth: x - 0.6, kind: 'wall', x, y: 0, color: wallColor });
-          }
-          for (let y = 1; y < zone.h; y++) {
-            drawables.push({ depth: y - 0.6, kind: 'wall', x: 0, y, color: wallColor });
-          }
-        }
-
-        // Portal glows sit above the backdrops (so a building's steps never hide
-        // its own door) and below everything that stands on the floor.
-        drawables.push({ depth: -50, kind: 'portals' });
-
-        for (const prop of zone.props) {
-          if ((backdrop && interior.fixtures.has(prop.type)) || (furnished && prop.type === 'wallwindow')) continue;
-          if (prop.visible && !prop.visible()) continue;
-          const def = PROPS[prop.type];
-          if (!def) continue;
-          if(street && !def.backdrop){
-            const {x,y}=gridToScreen(prop.x,prop.y);
-            if(x<left-180||x>right+180||y<top-90||y>bottom+260)continue;
-          }
-          drawables.push({
-            // Buildings line the back row: always behind everything, left to right.
-            depth: def.backdrop ? -100 + prop.x * 0.01 : (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1,
-            kind: 'prop', prop, def,
-          });
-        }
-
-        for (const npc of npcs) {
-          if (npc.def.visible && !npc.def.visible()) continue;
-          drawables.push({ depth: actorDepth(zone, npc.actor), kind: 'npc', npc });
-        }
-        for (const remote of remotes) {
-          drawables.push({ depth: actorDepth(zone, remote.actor), kind: 'remote', remote });
-        }
-        drawables.push({ depth: actorDepth(zone, player), kind: 'player' });
-        if (zone.traffic) {
-          // We see into the west opening and over the roof of the east one.
-          const { road } = zone.traffic;
-          drawables.push({ depth: road.westGate + road.mid - 1.25, kind: 'tunnel', west: true },
-            { depth: road.eastGate + road.mid + 2.5, kind: 'tunnel', west: false });
-        }
-        for (const extra of extras) drawables.push({ depth: extra.depth, kind: 'extra', extra });
-
-        drawables.sort((a, b) => a.depth - b.depth);
-
-        for (const d of drawables) {
-          // Keep people and freestanding props upright and at their original
-          // proportions. Only the footprint and architecture use the wider lens.
-          const sprite = street && (d.kind==='player' || d.kind==='npc' || d.kind==='remote' || d.extra?.sprite ||
-            (d.kind==='prop' && !d.def.backdrop));
-          if (sprite) { ctx.save(); ctx.scale(1/this.aspect,1); }
-          if (d.kind === 'wall') {
-            this.drawWall(d, zone);
-          } else if (d.kind === 'portals') {
-            this.drawPortals(zone, t);
-          } else if (d.kind === 'prop') {
-            const s = gridToScreen(d.prop.x, d.prop.y);
-            if (sprite) s.x *= this.aspect;
-            if (!d.def.noShadow) {
-              if (backdrop && d.def.solid) {
-                ctx.save();
-                ctx.globalAlpha=.54;
-                shadow(ctx,s.x+6,s.y+5,d.def.w,d.def.h);
-                ctx.restore();
-              }
-              shadow(ctx, s.x, s.y, d.def.w, d.def.h);
-            }
-            const shape=d.prop.growth;
-            if(shape){
-              const anchorX=s.x+16*(d.def.w-d.def.h),anchorY=s.y+8*(d.def.w+d.def.h-2);
-              ctx.save();ctx.translate(anchorX,anchorY);
-              ctx.transform(shape.width,0,shape.lean,shape.height,0,0);
-              ctx.translate(-anchorX,-anchorY);
-            }
-            d.def.draw(ctx, s.x, s.y, d.prop, t);
-            if(shape)ctx.restore();
-            if(street)growLights(ctx,s.x,s.y,d.prop);
-          } else if (d.kind === 'npc') {
-            const s = this.spritePoint(d.npc.actor);
-            d.npc.actor.backView = facesAway(zone, d.npc.actor);
-            d.npc.actor.draw(ctx, s.x, s.y, t, false);
-            this.drawIndicator(d.npc.def, s, t);
-          } else if (d.kind === 'tunnel') {
-            drawTunnel(ctx, zone.traffic.road, d.west);
-          } else if (d.kind === 'extra') {
-            d.extra.draw(ctx, t, this.aspect);
-          } else if (d.kind === 'remote') {
-            const s = this.spritePoint(d.remote.actor);
-            d.remote.actor.backView = facesAway(zone, d.remote.actor);
-            this.drawAttorney(zone,d.remote.actor,s,t);
-          } else {
-            const s = this.spritePoint(player);
-            player.backView = facesAway(zone, player);
-            if (backdrop && player.activity!=='sitting') {
-              ctx.save();
-              ctx.shadowBlur=9; ctx.shadowColor='#65ffc8';
-              ctx.strokeStyle='#9bffd9'; ctx.lineWidth=1.8;
-              ctx.beginPath(); ctx.ellipse(s.x,s.y,21+Math.sin(t*3),10,0,0,Math.PI*2); ctx.stroke();
-              ctx.restore();
-            }
-            this.drawAttorney(zone,player,s,t);
-          }
-          if (sprite) ctx.restore();
-        }
-
-        if (street) drawDomeGlass(ctx, dome, street.pull);
-        if(street){
-          ctx.save();ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
-          atmosphere(ctx,w,h,t,!!this.reducedMotion?.matches);ctx.restore();
-        }
-        if(street && dusk()){
-          ctx.save();ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
-          const sky=ctx.createLinearGradient(0,0,0,h);
-          sky.addColorStop(0,'#192352');sky.addColorStop(.4,'#86483d');sky.addColorStop(1,'#101e4a');
-          ctx.fillStyle=sky;ctx.globalAlpha=.41*dusk();ctx.fillRect(0,0,w,h);ctx.restore();
-          for(const light of zone.props){
-            if(!['lamppost','gardenlight'].includes(light.type))continue;
-            const {x,y}=gridToScreen(light.x,light.y);
-            const v=y-(light.type==='lamppost'?72:20);
-            const glow=ctx.createRadialGradient(x,v,0,x,v,48);
-            glow.addColorStop(0,'#ffda91b0');glow.addColorStop(1,'#ff9c2d00');
-            ctx.save();ctx.globalAlpha=dusk();ctx.fillStyle=glow;ctx.fillRect(x-48,v-48,96,96);ctx.restore();
-          }
-        }
-        ctx.scale(1/this.aspect,1);
-
-        // Name tags last, so another attorney's name is never hidden behind furniture.
-        if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
-        for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
-        for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
-
-        // Screen-space finish: a soft vignette pulls the eye to the room.
-        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.78);
-        vg.addColorStop(0, 'rgba(6,8,14,0)');
-        vg.addColorStop(1, zone.outdoor ? 'rgba(6,8,14,0.42)' : 'rgba(6,8,14,0.5)');
-        ctx.fillStyle = vg;
-        ctx.fillRect(0, 0, w, h);
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-      }
-
-      // Portal glow tiles with a floating chevron.
-      drawPortals(zone, t) {
-        const { ctx } = this;
-        for (const portal of zone.portals) {
-          if (zone.id==='lq_lobby' && portal.to==='lq_hq') {drawLQStairs(ctx);continue;}
-          const s = gridToScreen(portal.x, portal.y);
-          if(portal.lift)drawLQLanding(ctx,s.x,s.y);
-          const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
-          diamondPath(ctx, s.x, s.y);
-          ctx.fillStyle = `rgba(217,182,86,${pulse})`;
-          ctx.fill();
-          ctx.strokeStyle = PAL.brass;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          ctx.fillStyle = PAL.brassLight;
-          const cy = s.y - 16 - Math.sin(t * 2.2) * 3;
-          ctx.beginPath();
-          ctx.moveTo(s.x - 6, cy);
-          ctx.lineTo(s.x + 6, cy);
-          ctx.lineTo(s.x, cy + 7);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-
-      drawAttorney(zone, actor, s, t) {
-        const deep=poolDepth(zone,actor), ctx=this.ctx;
-        if(!deep) return actor.draw(ctx,s.x,s.y,t,true);
-        ctx.save();
-        ctx.beginPath();ctx.rect(s.x-46,s.y-108,92,110);ctx.clip();
-        actor.draw(ctx,s.x,s.y+deep*(53+Math.sin(t*3)*1.7),t,true);
-        ctx.restore();
-        ctx.save();ctx.strokeStyle='#c4fffa';ctx.lineWidth=1.2;ctx.globalAlpha=deep*.8;
-        ctx.beginPath();ctx.ellipse(s.x,s.y+1,16+Math.cos(t*4),3,0,0,Math.PI*2);ctx.stroke();
-        ctx.restore();
-      }
-
-      // Fall back to the studio light while textures load.
-      drawBackdrop(zone, w, h) {
-        const { ctx } = this;
-        if (landscape(ctx,w,h)) return;
-        const g = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, Math.max(w, h) * 0.75);
-        g.addColorStop(0, zone.light?.backdrop?.[0] ?? '#2a2533');
-        g.addColorStop(1, zone.light?.backdrop?.[1] ?? '#0f0d14');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
-      }
-
-      // The floor is a slab with thickness: its two camera-facing edges get a lit
-      // side, which makes each room read as a built set instead of a flat decal.
-      drawFloorEdge(zone) {
-        const { ctx } = this;
-        const depth = zone.outdoor ? 10 : 19;
-        const filled = (x, y) => x >= 0 && y >= 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x';
-        for (let y = 0; y < zone.h; y++) {
-          for (let x = 0; x < zone.w; x++) {
-            if (!filled(x, y)) continue;
-            const s = gridToScreen(x, y);
-            const S = { x: s.x, y: s.y + TILE_H / 2 }, E = { x: s.x + TILE_W / 2, y: s.y }, W = { x: s.x - TILE_W / 2, y: s.y };
-            const base = zone.outdoor ? '#875337' : '#8d6241';
-            if (!filled(x, y + 1)) {
-              ctx.fillStyle = litGradient(ctx, 0, W.y, 0, S.y + depth, base, -0.2, -0.42);
-              ctx.beginPath(); ctx.moveTo(W.x, W.y); ctx.lineTo(S.x, S.y); ctx.lineTo(S.x, S.y + depth); ctx.lineTo(W.x, W.y + depth); ctx.closePath(); ctx.fill();
-            }
-            if (!filled(x + 1, y)) {
-              ctx.fillStyle = litGradient(ctx, 0, E.y, 0, S.y + depth, base, -0.3, -0.5);
-              ctx.beginPath(); ctx.moveTo(S.x, S.y); ctx.lineTo(E.x, E.y); ctx.lineTo(E.x, E.y + depth); ctx.lineTo(S.x, S.y + depth); ctx.closePath(); ctx.fill();
-            }
-          }
-        }
-      }
-
-      // Indoor light: darkness gathered where floor meets wall, a warm pool
-      // from the ceiling in the middle, and daylight spilling in below each window.
-      // `zone.light` overrides the defaults: `dark` (wall shadow alpha), `pool`
-      // ('r,g,b') and `poolAlpha` for the centre pool.
-      drawRoomLight(zone, t) {
-        if (zone.outdoor || !zone.walls) return;
-        const { ctx } = this;
-        const L = zone.light || {}, dark = L.dark ?? 0.42, pool = L.pool ?? '255,226,170', poolAlpha = L.poolAlpha ?? 0.16;
-        const N = gridToScreen(0.5, 0.5), E = gridToScreen(zone.w - 0.5, 0.5);
-        const S = gridToScreen(zone.w - 0.5, zone.h - 0.5), W = gridToScreen(0.5, zone.h - 0.5);
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(N.x, N.y - TILE_H / 2); ctx.lineTo(E.x + TILE_W / 2, E.y); ctx.lineTo(S.x, S.y + TILE_H / 2); ctx.lineTo(W.x - TILE_W / 2, W.y);
-        ctx.closePath(); ctx.clip();
-        // Tile space covering the whole room: 32 units per tile, origin at the back corner.
-        const o = gridToScreen(0.5, 0.5);
-        ctx.transform(1, 0.5, -1, 0.5, o.x, o.y - TILE_H / 2);
-        const fw = (zone.w - 1) * 32, fh = (zone.h - 1) * 32;
-        let g = ctx.createLinearGradient(0, 0, 0, 58);
-        g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, fw, 58);
-        g = ctx.createLinearGradient(0, 0, 58, 0);
-        g.addColorStop(0, `rgba(8,6,14,${dark})`); g.addColorStop(1, 'rgba(8,6,14,0)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, 58, fh);
-        const cx = fw / 2, cy = fh / 2, r = Math.max(fw, fh) * 0.62;
-        g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-        g.addColorStop(0, `rgba(${pool},${poolAlpha})`); g.addColorStop(1, `rgba(${pool},0)`);
-        ctx.fillStyle = g; ctx.fillRect(0, 0, fw, fh);
-        for (const prop of zone.props) {
-          if (prop.visible && !prop.visible()) continue;
-          if (prop.type === 'serverrack') {
-            // Rack LEDs throw a little blue onto the floor in front of them.
-            const rx = (prop.x - 0.5) * 32 + 16, ry = (prop.y - 0.5) * 32 + 40;
-            g = ctx.createRadialGradient(rx, ry, 0, rx, ry, 40);
-            g.addColorStop(0, 'rgba(90,160,255,0.07)'); g.addColorStop(1, 'rgba(90,160,255,0)');
-            ctx.fillStyle = g; ctx.fillRect(rx - 40, ry - 40, 80, 80);
-            continue;
-          }
-          if (prop.type !== 'wallwindow') continue;
-          // Windows sit on the back wall (y = 0); light falls forward and slightly east.
-          const x0 = (prop.x - 0.5) * 32 + 4;
-          g = ctx.createLinearGradient(0, 0, 0, 150);
-          g.addColorStop(0, 'rgba(255,238,200,'+(.3*(1-dusk()))+')'); g.addColorStop(1, 'rgba(255,238,200,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 26, 0); ctx.lineTo(x0 + 66, 150); ctx.lineTo(x0 + 22, 150); ctx.closePath(); ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Speech bubbles stay at reading size regardless of the room zoom.
-      drawBubble(bubble, t) {
-        const { ctx } = this;
-        const at = this.spritePoint(bubble), k = 1 / this.viewScale;
-        const words = String(bubble.text).split(' '), rows = [];
-        ctx.save();
-        const font = bubble.speaker ? '12px Verdana, sans-serif' : '11px Verdana, sans-serif';
-        ctx.font = font;
-        const limit = bubble.speaker ? 4 : 3;
-        let row = '';
-        for (const word of words) {
-          const next = row ? `${row} ${word}` : word;
-          if (ctx.measureText(next).width > 170 && row) { rows.push(row); row = word; } else row = next;
-          if (rows.length === limit) break;
-        }
-        if (row && rows.length < limit) rows.push(row);
-        else if (rows.length === limit) rows[limit-1] = `${rows.at(-1).slice(0, 26)}…`;
-        const textWidth = Math.max(...rows.map((text) => ctx.measureText(text).width));
-        const labelHeight = bubble.speaker ? 17 : 0;
-        if (bubble.speaker) ctx.font = 'bold 12px Verdana, sans-serif';
-        const width = Math.max(textWidth, bubble.speaker ? ctx.measureText(bubble.speaker).width : 0) + 16;
-        const height = rows.length * 14 + 10 + labelHeight;
-        const sway = bubble.speaker ? 0 : Math.sin(t * 2) * 1.2;
-        ctx.translate(at.x, at.y - (bubble.lift || 96) + sway);
-        ctx.scale(k, k);
-        ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2;
-        const tail = bubble.speaker ? 12 : 8;
-        ctx.beginPath(); ctx.roundRect(-width / 2, -height - tail, width, height, 7); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(-5, -tail-.6); ctx.lineTo(0, 0); ctx.lineTo(6, -tail-.6); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.fillRect(-5.6, -tail-2.4, 12.4, 2.6);
-        ctx.translate(0, 8 - tail);
-        ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-        if (bubble.speaker) {
-          ctx.fillStyle = PAL.burgundy;
-          ctx.fillText(bubble.speaker, 0, -height + 8);
-        }
-        ctx.font = font;
-        ctx.fillStyle = PAL.ink;
-        rows.forEach((text, i) => ctx.fillText(text, 0, -height + 8 + labelHeight + i * 14));
-        ctx.restore();
-      }
-
-      // Parchment tag above another player's head: display name plus status line.
-      drawNameTag(remote, at, actor, zone) {
-        const { ctx } = this;
-        // Tags keep one size on screen at every zoom level.
-        const k = 1 / this.viewScale;
-        ctx.save();
-        const lift = actor?.riding ? 103 : 92;
-        ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
-        ctx.scale(k, k);
-        const s = { x: 0, y: 92 };
-        const name = String(remote.name || 'Attorney');
-        const label = String(remote.label || '');
-        ctx.font = 'bold 11px Verdana, sans-serif';
-        const nameWidth = ctx.measureText(name).width;
-        ctx.font = '10px Verdana, sans-serif';
-        const labelWidth = label ? ctx.measureText(label).width : 0;
-        const flair=remote.record?.flair||remote.flair||[];
-        const rows=[];
-        for(const text of flair){
-          const size=ctx.measureText(text).width+10;
-          if(!rows.length||rows.at(-1).size+size>172)rows.push({size:0,tags:[]});
-          const row=rows.at(-1);row.size+=size;row.tags.push({text,size});
-        }
-        const width=Math.max(nameWidth,labelWidth,...rows.map(r=>r.size))+12;
-        const height=(label?30:18)+rows.length*15;
-        const x = s.x - width / 2, y = s.y - 92 - height;
-        ctx.fillStyle = 'rgba(243,233,210,0.92)';
-        ctx.strokeStyle = PAL.ink;
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.roundRect(x, y, width, height, 3); ctx.fill(); ctx.stroke();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'alphabetic';
-        ctx.fillStyle = PAL.ink;
-        ctx.font = 'bold 11px Verdana, sans-serif';
-        ctx.fillText(name, s.x, y + 13);
-        ctx.font='10px Verdana, sans-serif';
-        for(const [i,row] of rows.entries()){
-          let left=-row.size/2;
-          for(const {text,size} of row.tags){
-            ctx.fillStyle='#244642';ctx.fillRect(left+1,y+16+i*15,size-2,13);
-            ctx.fillStyle='#c4ffec';ctx.fillText(text,left+size/2,y+26+i*15);left+=size;
-          }
-        }
-        if (label) {
-          ctx.fillStyle = '#52635a';
-          ctx.font = '10px Verdana, sans-serif';
-          ctx.fillText(label, s.x, y + 25 + rows.length*15);
-        }
-        ctx.textAlign = 'start';
-        ctx.restore();
-      }
-
-      drawRoad(zone) {
-        const { ctx } = this, { road } = zone.traffic;
-        const start = road.westGate + road.ramp, end = road.eastGate - road.ramp;
-        ctx.save();
-        ctx.transform(32,16,-32,16,0,0);
-        for (const [width, color] of [[2.48,'#aabecc'], [2.32,'#43505b'], [2.13,'#3a424a']]) {
-          ctx.fillStyle = color;
-          ctx.fillRect(start, road.mid-width/2, end-start, width);
-        }
-        ctx.fillStyle = '#c8b780';
-        for (let x=start+0.5; x<end-0.5; x+=2) ctx.fillRect(x,road.mid-0.03,0.70,0.065);
-        ctx.fillStyle = '#e3e1d4';
-        for (const {x0,x1,y0,y1} of zone.crossings) {
-          for (let x=x0-0.4; x<x1+0.4; x+=0.3) ctx.fillRect(x,y0-0.5,0.14,y1-y0+1);
-        }
-        ctx.restore();
-        drawRamp(ctx, road, true);
-        drawRamp(ctx, road, false);
-      }
-
-      // Surface detail in tile space: x runs along +u, y along +v, 32 units per tile.
-      drawFloorDetail(zone, ch, x, y, s, base, t = 0) {
-        const { ctx } = this;
-        ctx.save();
-        ctx.transform(1, 0.5, -1, 0.5, s.x, s.y - TILE_H / 2);
-        if (zone.outdoor) {
-          const garden = texture('garden');
-          const patch = ch==='.'||ch===',' ? 0 : ch==='p'||ch==='P' ? 1 : ch==='o'?2:ch==='d'?3:null;
-          if (garden && patch!==null) {
-            const w=garden.width/2,h=garden.height/2,n=patch===2?5:8;
-            ctx.globalAlpha=[.69,.51,.85,.68][patch];
-            ctx.drawImage(garden,(patch%2)*w+5+(x%n)*(w-10)/n,Math.floor(patch/2)*h+5+(y%n)*(h-10)/n,
-              (w-10)/n,(h-10)/n,0,0,32.4,32.4);
-            ctx.globalAlpha=1;
-          }
-        }
-        if (ch === 'p') {
-          // Paving slabs with seams, and a kerb edge where the pavement meets the road.
-          ctx.fillStyle = 'rgba(0,0,0,0.12)';
-          ctx.fillRect(0, 15.5, 32, 0.8); ctx.fillRect(15.5, 0, 0.8, 32);
-          if (y + 1 < zone.h && ['a', 'c'].includes(zone.tile(x, y + 1))) { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 28, 32, 4); }
-          if (y > 0 && ['a', 'c'].includes(zone.tile(x, y - 1))) { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, 32, 4); }
-        } else if (ch === 'a' || ch === 'c') {
-          ctx.fillStyle = 'rgba(0,0,0,0.18)';
-          for (let i = 0; i < 3; i++) ctx.fillRect((x * 13 + y * 7 + i * 11) % 30, (x * 5 + i * 9) % 30, 1.5, 1.5);
-          // Wet-look sheen: the road picks up a little of the dusk sky.
-          ctx.fillStyle = 'rgba(190,150,170,0.05)'; ctx.fillRect(0, 8, 32, 10);
-          const roadAbove = y > 0 && ['a', 'c'].includes(zone.tile(x, y - 1)), roadBelow = y + 1 < zone.h && ['a', 'c'].includes(zone.tile(x, y + 1));
-          if (ch === 'c') { ctx.fillStyle = 'rgba(240,236,220,0.85)'; for (let i = 3; i < 32; i += 10) ctx.fillRect(i, 0, 5.5, 32); }
-          else {
-            if (roadAbove && !roadBelow) { /* far lane edge */ }
-            if (roadBelow && !roadAbove && x % 2 === 0) { ctx.fillStyle = '#d9c98a'; ctx.fillRect(4, 30.4, 18, 1.6); }
-            // Glowing guide strips for the driverless cars.
-            if (!roadAbove) { ctx.fillStyle = 'rgba(120,230,255,0.35)'; ctx.fillRect(0, 2.5, 32, 0.9); }
-            if (!roadBelow) { ctx.fillStyle = 'rgba(120,230,255,0.35)'; ctx.fillRect(0, 28.6, 32, 0.9); }
-          }
-        } else if (ch === '.' || ch === ',') {
-          for (let i = 0; i < 7; i++) {
-            const gx = (x * 17 + y * 29 + i * 13) % 30, gy = (x * 23 + y * 11 + i * 7) % 30;
-            ctx.fillStyle = i % 2 ? 'rgba(170,210,130,0.28)' : 'rgba(30,70,40,0.25)';
-            ctx.fillRect(gx, gy, 1, 2.6);
-          }
-        } else if (ch === 'd') {
-          for (let i = 0; i < 8; i++) {
-            ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.3)' : 'rgba(110,90,60,0.3)';
-            ctx.fillRect((x * 19 + y * 7 + i * 11) % 30, (x * 5 + y * 13 + i * 17) % 30, 1.6, 1.6);
-          }
-        } else if (ch === 'o') {
-          const shimmer = ctx.createLinearGradient(0, 0, 32, 32);
-          shimmer.addColorStop(0, 'rgba(180,225,240,0.28)'); shimmer.addColorStop(1, 'rgba(20,50,80,0.25)');
-          ctx.fillStyle = shimmer; ctx.fillRect(0, 0, 32, 32);
-          ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 0.7;
-          const k = (t * 0.6 + ((x * 3 + y * 5) % 7) / 7) % 1;
-          ctx.beginPath(); ctx.moveTo(4 + k * 10, 10 + ((x + y) % 3) * 6); ctx.lineTo(16 + k * 10, 10 + ((x + y) % 3) * 6); ctx.stroke();
-          if ((x * 5 + y * 3) % 6 === 0) { ctx.fillStyle = '#5b9560'; ctx.beginPath(); ctx.arc(20, 22, 4, 0.4, Math.PI * 2); ctx.lineTo(20, 22); ctx.fill(); }
-        } else if (ch === 'P') {
-          // Plaza paving: staggered marble slabs with a faint seam.
-          ctx.fillStyle = 'rgba(60,50,40,0.14)';
-          ctx.fillRect(0, 15.5, 32, 0.8);
-          const off = (y % 2) * 8;
-          ctx.fillRect(7.5 + off, 0, 0.8, 16); ctx.fillRect(23.5 + off - (off ? 16 : 0), 16, 0.8, 16);
-          if ((x * 5 + y * 3) % 7 === 0) { ctx.fillStyle = 'rgba(0,0,0,0.05)'; ctx.fillRect(0, 0, 32, 16); }
-        } else if (ch === 'f') {
-          // Raised floor tiles: a seam cross, four corner screws and a cool sheen.
-          ctx.fillStyle = 'rgba(0,0,0,0.35)';
-          ctx.fillRect(0, 15.5, 32, 0.8); ctx.fillRect(15.5, 0, 0.8, 32);
-          ctx.fillStyle = 'rgba(255,255,255,0.12)';
-          for (const [sx, sy] of [[2, 2], [13, 2], [2, 13], [13, 13], [18, 18], [29, 18], [18, 29], [29, 29]]) ctx.fillRect(sx, sy, 1.2, 1.2);
-          ctx.fillStyle = 'rgba(90,150,255,0.04)'; ctx.fillRect(0, 0, 32, 16);
-        } else if (ch === 't') {
-          // Perforated grate in the cold aisle: chilled air rises through the dots.
-          ctx.fillStyle = 'rgba(90,150,255,0.08)'; ctx.fillRect(0, 0, 32, 32);
-          ctx.fillStyle = 'rgba(140,190,255,0.35)';
-          for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) ctx.fillRect(3 + i * 5, 3 + j * 5, 1.6, 1.6);
-          // Hazard tape where the aisle meets the plain floor.
-          const plain = (tx, ty) => ty >= 0 && ty < zone.h && zone.tile(tx, ty) === 'f';
-          for (const [edge, top] of [[plain(x, y - 1), true], [plain(x, y + 1), false]]) {
-            if (!edge) continue;
-            for (let i = 0; i < 32; i += 4) { ctx.fillStyle = (i / 4) % 2 ? '#1a1a1a' : '#e0c43a'; ctx.fillRect(i, top ? 0 : 30, 4, 2); }
-          }
-        } else if (ch === 'w') {
-          // Four boards per tile, each with its own tone, seams and staggered end joints.
-          for (let row = 0; row < 4; row++) {
-            const n = (x * 7 + y * 13 + row * 5) % 7;
-            ctx.fillStyle = shade(base, (n - 3) * 0.012);
-            ctx.fillRect(0, row * 8, 32, 8);
-            ctx.fillStyle = 'rgba(255,230,190,0.05)';
-            ctx.fillRect(0, row * 8 + 2 + (n % 3), 32, 0.6);
-            ctx.fillStyle = 'rgba(30,16,8,0.32)';
-            ctx.fillRect(0, row * 8 + 7.4, 32, 0.6);
-            const joint = ((x * 11 + y * 5 + row * 19) % 4) * 8 + 4;
-            ctx.fillRect(joint, row * 8, 0.6, 8);
-          }
-        } else if (ch === 'r') {
-          // Rug: pile texture, a border wherever the rug meets bare floor, and a medallion motif.
-          const rug = (tx, ty) => tx >= 0 && ty >= 0 && tx < zone.w && ty < zone.h && zone.tile(tx, ty) === 'r';
-          ctx.fillStyle = 'rgba(0,0,0,0.06)';
-          for (let i = 0; i < 32; i += 3) ctx.fillRect(0, i, 32, 0.5);
-          const edges = { top: !rug(x, y - 1), bottom: !rug(x, y + 1), left: !rug(x - 1, y), right: !rug(x + 1, y) };
-          const band = (bx, by, bw, bh, color) => { ctx.fillStyle = color; ctx.fillRect(bx, by, bw, bh); };
-          const dark = shade(base, -0.16), gold = 'rgba(217,182,86,0.75)';
-          if (edges.left) { band(0, 0, 5, 32, dark); band(5.5, 0, 1, 32, gold); }
-          if (edges.right) { band(27, 0, 5, 32, dark); band(26, 0, 1, 32, gold); }
-          if (edges.top) { band(0, 0, 32, 5, dark); band(edges.left ? 5.5 : 0, 5.5, 32 - (edges.left ? 5.5 : 0) - (edges.right ? 5.5 : 0), 1, gold); }
-          if (edges.bottom) { band(0, 27, 32, 5, dark); band(edges.left ? 5.5 : 0, 25.5, 32 - (edges.left ? 5.5 : 0) - (edges.right ? 5.5 : 0), 1, gold); }
-          ctx.fillStyle = shade(base, 0.07);
-          ctx.beginPath(); ctx.moveTo(16, 10); ctx.lineTo(22, 16); ctx.lineTo(16, 22); ctx.lineTo(10, 16); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = 'rgba(217,182,86,0.35)';
-          ctx.fillRect(15.3, 15.3, 1.4, 1.4);
-        } else if (ch === 'm' || ch === 'M') {
-          ctx.strokeStyle = 'rgba(120,110,95,0.18)';
-          ctx.lineWidth = 0.5;
-          if ((x * 3 + y * 7) % 4 === 0) {
-            ctx.beginPath(); ctx.moveTo(2, 6 + (x % 3) * 6); ctx.bezierCurveTo(10, 2, 18, 22, 30, 14 + (y % 3) * 4); ctx.stroke();
-          }
-          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-          ctx.beginPath(); ctx.moveTo(0.5, 31.5); ctx.lineTo(0.5, 0.5); ctx.lineTo(31.5, 0.5); ctx.stroke();
-        }
-        ctx.restore();
-        if (!['w','r','o','.',',','d'].includes(ch)) {
-          diamondPath(ctx, s.x, s.y);
-          ctx.strokeStyle = 'rgba(20,20,30,0.08)';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-      }
-
-      drawWall(d, zone) {
-        const { ctx } = this;
-        const s = gridToScreen(d.x, d.y);
-        const zc = 78;
-        const half = TILE_W / 2, hh = TILE_H / 2;
-        const N = { x: s.x, y: s.y - hh }, E = { x: s.x + half, y: s.y },
-              S = { x: s.x, y: s.y + hh }, W = { x: s.x - half, y: s.y };
-        const quad = (a, b, z0, z1, color) => {
-          ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y - z1); ctx.lineTo(b.x, b.y - z1);
-          ctx.lineTo(b.x, b.y - z0); ctx.lineTo(a.x, a.y - z0);
-          ctx.closePath(); ctx.fill();
-        };
-        const left = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.02, -0.14);
-        const right = litGradient(ctx, 0, S.y - zc, 0, S.y, d.color, -0.14, -0.27);
-        quad(W, S, 0, zc, left);
-        quad(S, E, 0, zc, right);
-        ctx.fillStyle = shade(d.color, 0.05);
-        ctx.beginPath();
-        ctx.moveTo(N.x, N.y - zc); ctx.lineTo(E.x, E.y - zc);
-        ctx.lineTo(S.x, S.y - zc); ctx.lineTo(W.x, W.y - zc);
-        ctx.closePath(); ctx.fill();
-
-        // Millwork on the face that looks into the room: baseboard, wainscot
-        // panels, chair rail and crown molding.
-        const faces = [];
-        if (d.y === 0) faces.push([W, S, d.color, -0.08]);
-        if (d.x === 0 && d.y > 0) faces.push([S, E, d.color, -0.2]);
-        if (d.x === 0 && d.y === zone.h - 1) faces.push([W, S, d.color, -0.08]);
-        for (const [a, b, color, tone] of faces) {
-          const t = (amt) => shade(color, tone + amt);
-          const lerp = (k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
-          quad(a, b, 0, 7, t(-0.24));
-          quad(a, b, 7, 8, t(0.06));
-          quad(a, b, 8, 30, t(-0.06));
-          const p0 = lerp(0.12), p1 = lerp(0.88);
-          quad(p0, p1, 12, 26, t(-0.1));
-          quad(p0, p1, 25, 26, t(0.04));
-          quad(p0, p1, 12, 13, t(-0.16));
-          quad(a, b, 30, 33, t(0.08));
-          quad(a, b, 29, 30, t(-0.22));
-          quad(a, b, 70, 71, t(-0.18));
-          quad(a, b, 71, 78, t(0.07));
-          quad(a, b, 77, 78, t(0.14));
-        }
-      }
-
-      // Overhead icon: gold § = task giver, parchment dot = dialogue.
-      drawIndicator(def, s, t) {
-        const { ctx } = this;
-        if (!def.icon) return;
-        const y = s.y - 91 - Math.sin(t * 2.5) * 3;
-        if (def.icon === 'task') {
-          ctx.fillStyle = PAL.brass;
-          ctx.beginPath(); ctx.arc(s.x, y, 9, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = PAL.parchment;
-          ctx.font = 'bold 13px Georgia';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('§', s.x, y + 1);
-        } else {
-          ctx.fillStyle = PAL.parchment;
-          ctx.beginPath(); ctx.arc(s.x, y, 4, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = PAL.ink;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-        ctx.textBaseline = 'alphabetic';
-      }
-    }
-    Object.assign(exports, { actorDepth, WorldRenderer });
-  },
   "js/world/tunnels.js": (exports, require) => {
     const { gridToScreen } = require("js/engine/iso.js");
 
@@ -44237,6 +49501,306 @@
     }
     Object.assign(exports, { STREET_ASPECT, frameDome, drawMarsSurface, marsDome, drawDomeBase, drawDomeGlass });
   },
+  "js/ui/widget.js": (exports, require) => {
+    // A self-contained two-slip preview. No access to the attorney, save or network.
+    const slips = [
+      {
+        label: 'Loading slip', quantity: '120 crates', note: 'Phone request only', release: false,
+        prompt: 'The last van to Mothership Cafe leaves in two minutes. The contract requires signed changes. Can Dispatch ship?',
+        hold: 'Good catch. The café meant 120 mugs. You just stopped 1,200 from leaving the dock.',
+        send: 'The phone call changed the quantity without a signature. Compare the units on both slips.',
+      },
+      {
+        label: 'Revised slip', quantity: '120 mugs', note: 'Recount complete', release: true,
+        prompt: 'Dispatch now lists individual mugs. The driver is waiting at the tunnel. Can the van go?',
+        hold: 'Check the packing note. Each of the 12 crates contains 10 mugs.',
+        send: 'Cleared for delivery. All 120 mugs match the signed order. The café saved you the first cup.',
+      },
+    ];
+
+    function openWidgetPreview(openPanel) {
+      const body = openPanel('Widget, Inc.');
+      body.closest('#panel-inner').classList.add('campus-panel');
+      body.innerHTML = `
+        <section class="widget-preview">
+          <div class="widget-banner">
+            <span>Coming soon</span>
+            <h3>In-house counsel</h3>
+            <p>Try a call from Dispatch.</p>
+          </div>
+          <div class="widget-case">
+            <small>Career preview &nbsp; / &nbsp; Order 018</small>
+            <h3>The last van to Mothership</h3>
+            <p class="widget-prompt"></p>
+            <div class="widget-slips">
+              <div><small>Signed order</small><b>12 crates</b>10 mugs per crate</div>
+              <div><small></small><b></b><span></span></div>
+            </div>
+            <p class="widget-reply" role="status"></p>
+            <div class="widget-actions"></div>
+            <p class="widget-note">Preview only. Your firm, gold and Ethics stay the same.</p>
+          </div>
+        </section>`;
+      const find = selector => body.querySelector(selector);
+      const actions = find('.widget-actions');
+      const reply = find('.widget-reply');
+      function button(label, run) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.textContent = label;
+        el.onclick = run;
+        return el;
+      }
+
+      function show(index) {
+        const slip = slips[index];
+        find('.widget-prompt').textContent = slip.prompt;
+        find('.widget-slips div:last-child small').textContent = slip.label;
+        find('.widget-slips div:last-child b').textContent = slip.quantity;
+        find('.widget-slips div:last-child span').textContent = slip.note;
+        reply.textContent = '';
+        function decide(release) {
+          const correct = release === slip.release;
+          reply.textContent = release ? slip.send : slip.hold;
+          reply.classList.toggle('resolved', correct);
+          if (!correct) actions.replaceChildren(button('Check again', () => show(index)));
+          else if (index + 1 < slips.length) actions.replaceChildren(button('Read revised slip', () => show(index + 1)));
+          else actions.replaceChildren(
+            button('Back to the lobby', () => document.getElementById('panel-close').click()),
+            button('Play again', () => show(0)),
+          );
+          actions.firstElementChild.focus();
+        }
+        actions.replaceChildren(button('Hold the van', () => decide(false)), button('Release the van', () => decide(true)));
+        body.scrollTop = 0;
+        actions.firstElementChild.focus({ preventScroll: true });
+      }
+      show(0);
+    }
+    Object.assign(exports, { openWidgetPreview });
+  },
+  "js/ui/paintings.js": (exports, require) => {
+    const { state } = require("js/state.js");
+    const { PAINTINGS, PAINTING_PRICE, POSITIONS, painting, hangPainting, nextPaintingSlot } = require("js/data/paintings.js");
+
+    // The Depot uses the same frames as the apartment. Only the server's room
+    // snapshot and sale notices can change the online catalog's stock.
+    function showPaintings(openPanel, { shop, online, act, purchased, back, toast }) {
+      const body = openPanel(shop ? 'Shipping Depot · Paintings' : 'The Tudor · Paintings');
+      body.closest('#panel-inner').classList.add('campus-panel');
+      const root = document.createElement('section');
+      root.className = 'tudor-art';
+      body.append(root);
+      const owns = work => state.upgrades.includes(work.id);
+      const picture = work => '<img loading="lazy" alt="" src="assets/mars/paintings/' + work.slug + '.webp">';
+      const caption = work => work.artist + ' · ' + work.year;
+      let pending = null, scroll = 0, target = -1;
+      const add = (parent, tag, cls, text) => {
+        const el = document.createElement(tag);
+        el.className = cls;
+        if (text) el.textContent = text;
+        parent.append(el);
+        return el;
+      };
+      const button = (parent, cls, label, click) => {
+        const el = add(parent, 'button', cls, label);
+        el.type = 'button';
+        el.onclick = click;
+        return el;
+      };
+      const destination = () => {
+        const slot = nextPaintingSlot(state.paintingSlots);
+        return slot < 0 ? 'Wall full. Your next purchase goes into storage.' :
+          'Your next purchase hangs in the ' + POSITIONS[slot].toLowerCase() + ' position.';
+      };
+
+      function refresh() {
+        if (!root.isConnected) return;
+        const stock = root.querySelector('.art-stock');
+        if (stock) {
+          const available = PAINTINGS.filter(work => !owns(work) && !online?.room.soldPaintings.has(work.id)).length;
+          stock.textContent = state.gold.toLocaleString() + ' gold · ' + available + ' available';
+          root.querySelector('.art-destination').textContent = available ? destination() : 'No paintings left for sale.';
+        }
+        for (const btn of root.querySelectorAll('[data-buy-art]')) {
+          const work = painting(btn.dataset.buyArt);
+          const sold = online?.room.soldPaintings.has(work.id);
+          const onWall = state.paintingSlots.indexOf(work.id);
+          const label = pending === work.id ? 'Purchasing…' :
+            onWall >= 0 ? 'On wall · ' + POSITIONS[onWall] : owns(work) ? 'Owned' :
+            sold ? 'Sold out' : 'Buy · ' + work.cost + ' gold';
+          btn.textContent = label;
+          btn.setAttribute('aria-label', label + ' · ' + work.name);
+          btn.disabled = !!pending || owns(work) || !!sold || state.gold < work.cost;
+          btn.classList.toggle('art-owned', owns(work));
+          btn.classList.toggle('art-sold', !!sold && !owns(work));
+        }
+      }
+
+      function offer(parent, work) {
+        const btn = button(parent, 'art-buy', '', async () => {
+          if (pending) return;
+          pending = work.id;
+          refresh();
+          try {
+            const { result } = await act({ type: 'buy_upgrade', id: work.id });
+            purchased(work, result);
+          } catch { /* act shows the account's message */ }
+          finally { pending = null; refresh(); }
+        });
+        btn.dataset.buyArt = work.id;
+      }
+
+      async function arrange(id, index) {
+        if (pending) return;
+        pending = 'arrange';
+        const slots = hangPainting(state.paintingSlots, id, index);
+        root.setAttribute('aria-busy', 'true');
+        try {
+          await act({ type: 'arrange_paintings', slots });
+          target = -1;
+          if (root.isConnected) {
+            list();
+            root.querySelectorAll('.art-slot')[index].focus({ preventScroll: true });
+            toast(id ? painting(id).name + ' · ' + POSITIONS[index] : 'Returned to storage.');
+          }
+        } catch { /* Keep the old display on rejection. */ }
+        finally { pending = null; root.removeAttribute('aria-busy'); }
+      }
+
+      function inspect(work) {
+        if (pending) return;
+        if (target !== -1) return arrange(work.id, target);
+        scroll = body.scrollTop;
+        root.replaceChildren();
+        const header = add(root, 'div', 'art-bar');
+        const exit = button(header, 'art-back', shop ? '‹ All paintings' : '‹ My collection', () => {
+          list();
+          body.scrollTop = scroll;
+          root.querySelector('[data-work="' + work.id + '"]')?.focus({ preventScroll: true });
+        });
+        if (shop) add(header, 'b', 'art-stock');
+        const detail = add(root, 'article', 'art-detail');
+        const hero = add(detail, 'div', 'art-hero');
+        hero.innerHTML = picture(work);
+        hero.firstChild.alt = work.name;
+        const info = add(detail, 'div', 'art-info');
+        add(info, 'small', '', work.medium || 'Painting');
+        add(info, 'h2', '', work.name);
+        add(info, 'p', 'art-credit', caption(work));
+        add(info, 'p', '', work.desc);
+        if (shop) {
+          add(info, 'p', 'art-destination');
+          offer(info, work);
+          refresh();
+        } else {
+          const slot = state.paintingSlots.indexOf(work.id);
+          add(info, 'h3', '', slot < 0 ? 'Hang on the wall' : 'On wall · ' + POSITIONS[slot]);
+          POSITIONS.forEach((position, index) => {
+            if (index === slot) return;
+            const other = painting(state.paintingSlots[index]);
+            const label = !other ? 'Empty' : (slot < 0 ? 'Replace ' : 'Swap with ') + other.name;
+            const choice = button(info, 'art-choice', position, () => arrange(work.id, index));
+            choice.dataset.place = index;
+            add(choice, 'span', '', label);
+          });
+          if (slot >= 0) button(info, 'art-remove', 'Take down', () => arrange(null, slot));
+        }
+        body.scrollTop = 0;
+        exit.focus({ preventScroll: true });
+      }
+
+      function selectable(el, work) {
+        el.dataset.work = work.id;
+        el.onclick = () => inspect(work);
+        if (shop) return;
+        el.draggable = true;
+        el.querySelector('img').draggable = false;
+        el.ondragstart = event => {
+          event.dataTransfer.setData('application/x-tudor', work.id);
+          event.dataTransfer.effectAllowed = 'move';
+          if (body.scrollTop) requestAnimationFrame(() => { body.scrollTop = 0; });
+        };
+      }
+
+      function wall(owned) {
+        const slots = state.paintingSlots;
+        const count = slots.filter(Boolean).length;
+        const bar = add(root, 'div', 'art-bar');
+        add(bar, 'b', '', count + ' of 3 on display');
+        add(bar, 'span', '', (owned.length - count) + ' in storage');
+        const rail = add(root, 'div', 'art-wall');
+        slots.forEach((id, index) => {
+          const work = painting(id);
+          const slot = button(rail, 'art-slot', '', () => {
+            target = target === index ? -1 : index;
+            list();
+            root.querySelectorAll('.art-slot')[index].focus({ preventScroll: true });
+          });
+          slot.setAttribute('aria-label', POSITIONS[index] + ' · ' + (work?.name || 'Empty'));
+          slot.innerHTML = (work ? picture(work) : '<span>' + (target === index ? '×' : '+') + '</span>') +
+            '<b>' + POSITIONS[index] + '</b>';
+          if (work) selectable(slot, work);
+          else {
+            slot.disabled = !owned.length;
+            slot.setAttribute('aria-pressed', String(target === index));
+          }
+          slot.ondragover = event => {
+            if (event.dataTransfer.types.includes('application/x-tudor')) {
+              event.preventDefault();
+              slot.classList.add('art-over');
+            }
+          };
+          slot.ondragleave = () => slot.classList.remove('art-over');
+          slot.ondrop = event => {
+            event.preventDefault();
+            slot.classList.remove('art-over');
+            const work = painting(event.dataTransfer.getData('application/x-tudor'));
+            if (work && owns(work) && work.id !== id) arrange(work.id, index);
+          };
+        });
+        add(root, 'p', 'art-hint', !owned.length ?
+          'Find your first painting at Shipping Depot → Shop catalog → Paintings. Each costs ' + PAINTING_PRICE + ' gold.' :
+          target >= 0 ? 'Choose a painting for the ' + POSITIONS[target].toLowerCase() + ' position. Select × to cancel.' :
+          'Select a painting to inspect, move or take it down. You can also drag it to a position.');
+      }
+
+      function list() {
+        root.replaceChildren();
+        let items = PAINTINGS;
+        if (shop) {
+          const bar = add(root, 'div', 'art-bar');
+          button(bar, 'art-back', '‹ Shop catalog', back);
+          add(bar, 'b', 'art-stock');
+          const hints = add(root, 'div', 'art-hint');
+          add(hints, 'span', 'art-destination');
+          if (online) add(hints, 'span', '', ' One copy per work across the entire firm.');
+        } else {
+          const owned = PAINTINGS.filter(owns);
+          wall(owned);
+          items = owned.filter(work => !state.paintingSlots.includes(work.id));
+          if (items.length) add(root, 'h3', '', 'In storage');
+        }
+        const grid = add(root, 'div', 'art-grid');
+        for (const work of items) {
+          const card = add(grid, 'article', 'art-card');
+          const view = button(card, 'art-preview', '', null);
+          view.setAttribute('aria-label', 'View ' + work.name);
+          add(view, 'span', 'art-picture').innerHTML = picture(work);
+          add(view, 'b', '', work.name);
+          add(view, 'small', '', caption(work));
+          selectable(view, work);
+          if (shop) offer(card, work);
+        }
+        refresh();
+        body.scrollTop = 0;
+      }
+
+      list();
+      return refresh;
+    }
+    Object.assign(exports, { showPaintings });
+  },
   "js/engine/pathfind.js": (exports, require) => {
     // A* over a zone's walkability grid. 4-directional movement keeps paths
     // readable on the iso grid and avoids corner-clipping through solid props.
@@ -44573,10 +50137,14 @@
 
     const $ = (id) => document.getElementById(id);
 
+    let lastStats;
     function updateHUD() {
+      const cap=maxEthics(),time=formatBillableTime(displayedBillableMs());
+      const remaining = Math.max(0, Math.ceil((state.slowUntil - now()) / 1000));
+      const key=[state.gold,cap,state.ethics,state.streak,time,remaining].join('|');
+      if(key===lastStats)return;
+      lastStats=key;
       $('stat-gold').querySelector('b').textContent = Math.floor(state.gold).toLocaleString();
-
-      const cap = maxEthics();
       const pct = Math.max(0, Math.min(1, state.ethics / cap));
       const fill = $('ethics-fill');
       fill.style.width = `${pct * 100}%`;
@@ -44587,8 +50155,7 @@
       streakEl.querySelector('b').textContent = `x${state.streak}`;
       streakEl.classList.toggle('hot', state.streak >= 2);
 
-      $('stat-billable').querySelector('b').textContent = formatBillableTime(displayedBillableMs());
-      const remaining = Math.max(0, Math.ceil((state.slowUntil - now()) / 1000));
+      $('stat-billable').querySelector('b').textContent = time;
       const movement = $('movement-status');
       movement.classList.toggle('hidden', !remaining);
       movement.textContent = remaining ? `Slow walking · ${remaining}s` : '';
@@ -44619,11 +50186,13 @@
       el.classList.remove('hidden');
     }
 
+    // Rebuild the plan only when furniture visibility, size or location changes.
+    // In particular, never rescan the whole street for every moving dot.
+    const floorPlans=new WeakMap();
+    const visibilityChecks=new WeakMap();
     function drawMinimap(zone, player, walkable, remotes = []) {
       const canvas = $('minimap');
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#0a121dee';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
       const pad = 8;
       const sx = (canvas.width - pad * 2) / zone.w;
       const sy = (canvas.height - pad * 2) / zone.h;
@@ -44631,20 +50200,34 @@
       const ox = (canvas.width - s * zone.w) / 2;
       const oy = (canvas.height - s * zone.h) / 2;
 
-      for (let y = 0; y < zone.h; y++) {
-        for (let x = 0; x < zone.w; x++) {
-          if (!walkable(x, y)) {
-            ctx.fillStyle = '#344655';
-            ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
+      if(!visibilityChecks.has(zone))visibilityChecks.set(zone,zone.props.filter(p=>p.visible));
+      const mask=visibilityChecks.get(zone).map(p=>Number(!!p.visible())).join('');
+      let lastPlan=floorPlans.get(zone);
+      if(!lastPlan || lastPlan.mask!==mask || lastPlan.width!==canvas.width || lastPlan.height!==canvas.height){
+        const plan=document.createElement('canvas');
+        plan.width=canvas.width;plan.height=canvas.height;
+        const brush=plan.getContext('2d');
+        brush.fillStyle = '#0a121dee';
+        brush.fillRect(0, 0, canvas.width, canvas.height);
+        for (let y = 0; y < zone.h; y++) {
+          for (let x = 0; x < zone.w; x++) {
+            if (!walkable(x, y)) {
+              brush.fillStyle = '#344655';
+              brush.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
+            }
           }
         }
+        brush.fillStyle = '#ffaf63';
+        for (const portal of zone.portals) {
+          brush.beginPath();
+          brush.arc(ox + (portal.x + 0.5) * s, oy + (portal.y + 0.5) * s, Math.max(2.5, s * 0.6), 0, Math.PI * 2);
+          brush.fill();
+        }
+        lastPlan={mask,width:canvas.width,height:canvas.height,plan};
+        floorPlans.set(zone,lastPlan);
       }
-      ctx.fillStyle = '#ffaf63';
-      for (const portal of zone.portals) {
-        ctx.beginPath();
-        ctx.arc(ox + (portal.x + 0.5) * s, oy + (portal.y + 0.5) * s, Math.max(2.5, s * 0.6), 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(lastPlan.plan,0,0);
       ctx.fillStyle = '#8be5bc';
       for (const remote of remotes) {
         ctx.beginPath();
@@ -46528,6 +52111,84 @@
       return court;
     }
     Object.assign(exports, { createCourt });
+  },
+  "js/ui/inbox.js": (exports, require) => {
+    const { clockText, viewMinute } = require("js/day.js");
+
+    // Delivery is local presentation. No timer advances the account, marks a case
+    // answered, or holds the player at a desk waiting for a particular message.
+    const received = new Map();
+    let run;
+    let timer;
+    function stopDelivery() { clearTimeout(timer); }
+    function resetDelivery(cases) {
+      for (const item of cases) received.delete('case/' + item.id);
+    }
+
+    function deliverInbox(inbox, runId) {
+      stopDelivery();
+      if (run !== runId) { received.clear(); run = runId; }
+      const search = inbox.querySelector('input[type=search]');
+      const status = inbox.querySelector('[role=status]');
+      const fetchAll = inbox.querySelector('#receive-mail');
+      const rows = Array.from(inbox.querySelectorAll('.mail-row'));
+      const pending = [];
+      const key = row => row.dataset.scenario ? 'case/' + row.dataset.scenario : 'task/' + row.dataset.writing;
+      function stamp(row) {
+        const time = document.createElement('small');
+        time.textContent = received.get(key(row));
+        row.querySelector('.mail-status').append(time);
+        row.classList.add('delivered');
+      }
+      for (const row of rows) {
+        // Chambers mail was already delivered by the firm.
+        if (row.dataset.chambers) continue;
+        if (received.has(key(row))) stamp(row);
+        else {
+          pending.push({row, list:row.parentNode});
+          row.remove();
+        }
+      }
+      function deliver() {
+        const {row,list} = pending.shift();
+        received.set(key(row), clockText(viewMinute()));
+        stamp(row);
+        list.append(row);
+        row.classList.add('just-in');
+        return row.querySelector('.mail-sender').firstChild.textContent;
+      }
+      function update(sender) {
+        fetchAll.hidden = !pending.length;
+        const term = search.value.trim().toLowerCase();
+        let matches = 0;
+        for (const row of rows) {
+          row.hidden = !!term && !row.textContent.toLowerCase().includes(term);
+          if (!row.hidden && row.isConnected) matches++;
+        }
+        status.textContent = term ? matches + (matches === 1 ? ' match' : ' matches')
+          : sender ? 'New mail from ' + sender : matches + (matches === 1 ? ' message' : ' messages');
+        if (pending.length) status.textContent += ' · ' + pending.length + ' incoming';
+      }
+      function tick() {
+        if (!status.isConnected || inbox.closest('.hidden') || !pending.length) return;
+        if (!document.hidden) update(deliver());
+        if (pending.length) timer = setTimeout(tick, 2100);
+      }
+      function receiveAll() {
+        stopDelivery();
+        while (pending.length) deliver();
+        update();
+      }
+      search.oninput = receiveAll;
+      fetchAll.onclick = () => { receiveAll(); search.focus(); };
+      // Always provide an actionable message when a folder opens.
+      if (pending.length && !rows.some(row => row.isConnected && !row.disabled)) tick();
+      else {
+        update();
+        if (pending.length) timer = setTimeout(tick, 2100);
+      }
+    }
+    Object.assign(exports, { stopDelivery, resetDelivery, deliverInbox });
   },
   "js/ui/lq-globe.js": (exports, require) => {
     // The LQ Globe panel: frames the live LQ-globe-game page (GitHub Pages,

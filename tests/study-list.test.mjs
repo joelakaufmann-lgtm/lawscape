@@ -34,3 +34,25 @@ test('a figure seated inside a solid prop footprint draws after that prop', () =
   const chair = office.props.find((prop) => prop.type === 'officechair' && prop.x === 1);
   assert.ok(actorDepth(office, { x: 1, y: 9 }) > (chair.x + chair.y - 0.1), 'Liz draws over her chair');
 });
+
+import { normalizeSave } from '../js/state.js';
+import { practiceInbox } from '../js/data/mail.js';
+import { answerScenario } from '../js/economy.js';
+
+test('My Notes survives correct retries, deduplicates repeated misses and imports old study lists', () => {
+  const player = freshState();
+  const [q] = practiceInbox(player, ALL_MAIL_SCENARIOS).unread;
+  const wrong = q.choices.findIndex(c => c.grade !== 'correct');
+  answerScenario(player, q.id, wrong);
+  const old = structuredClone(player);
+  delete old.noteIds;
+  assert.deepEqual(normalizeSave(old).noteIds, [q.id]);
+  player.seen = [];
+  answerScenario(player, q.id, wrong);
+  assert.deepEqual(player.noteIds, [q.id]);
+  player.seen = [];
+  answerScenario(player, q.id, q.choices.findIndex(c => c.grade === 'correct'));
+  assert.deepEqual(player.missed, []);
+  assert.deepEqual(normalizeSave(player).noteIds, [q.id]);
+  assert.deepEqual(freshState().noteIds, []);
+});

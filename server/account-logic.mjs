@@ -5,12 +5,12 @@
 // Every result is `{ status, body, changed }`: an HTTP status, the JSON body
 // the Worker returns verbatim, and whether the document must be persisted.
 
-import { nightAt } from '../js/day.js';
 import { freshState, normalizeSave } from '../js/state.js';
 import { applyAction, isAction } from '../js/actions.js';
 import { hasBoard } from '../js/data/collectibles.js';
 import { normalizeAppearance } from '../js/data/appearance.js';
 import { HOME_FURNITURE } from '../js/data/upgrades.js';
+import { normalizeListening } from '../js/data/soundtrack.js';
 import { painting, paintingSlots } from '../js/data/paintings.js';
 
 export const DOC_VERSION = 1;
@@ -87,6 +87,7 @@ export function homeOf(character) {
   return {
     ...(owned.includes('aquarium') ? {fish:Object.keys(character.fishing?.best || {})} : {}),
     ...(owned.includes('degree') ? {diploma:character.name} : {}),
+    ...(owned.includes('apartment_speakers') ? {speakerTrack:normalizeListening(character.listening, owned).apartment_speakers} : {}),
     ...(owned.includes('mansion') && character.atMansion ? {atMansion:true} : {}),
     upgrades: HOME_FURNITURE.map((item) => item.id).filter((id) => owned.includes(id)), pet,
     paintingSlots: paintingSlots(character?.paintingSlots, owned) };
@@ -156,20 +157,6 @@ function saveTurn(doc,character,ended,now) {
     runId:character.runId, name:character.name, billableStudyMs:character.billableStudyMs??0,
     casesDone:character.casesDone??0, endedAt:now,
   });
-}
-
-// Room alarms and browser checkpoints settle the same night. Either can win
-// the race. A late alarm cannot affect an attorney created after that night.
-export function settleFirmNight(doc,world,now,rng=Math.random){
-  const p=doc.character;
-  if(!p||p.runStatus!=='active'||!world?.epoch||p.firmEpoch!==world.epoch)return null;
-  const {dawn,cutoff}=nightAt(world,now);
-  if(dawn<world.epoch||cutoff<world.joinedAt||p.checkedDawn>=dawn)return null;
-  const {result,ended}=applyAction(p,{type:'day_checkpoint',runId:p.runId},
-    {now,world,online:true,background:true,rng});
-  if(result.late&&!ended)p.nightNotice={epoch:world.epoch,loss:result.loss,goldLoss:result.goldLoss};
-  saveTurn(doc,p,ended,now);
-  return result;
 }
 
 export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, ledger = createMemoryLedger(), world=null, paintingId=null) {

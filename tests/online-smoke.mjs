@@ -450,6 +450,60 @@ await check('Redacre requires funds and the DA’s clerk charges Ethics only onc
   expect(retry.ok && retry.state.ethics===25 && retry.state.incidents.length===1,'replaying the response does not charge twice');
 });
 
+await check('Mothership serves two seats at one table and credits a plate only once',async()=>{
+  const who=email(42);
+  let seq=0;
+  const act=async action=>(await post('/api/account/act',who,{clientId,seq:++seq,action})).json();
+  expect((await act({type:'create_character',name:'Cafe Guest'})).ok,'create attorney');
+  for (const zone of ['hallway','lobby','street','steakhouse'])expect((await act({type:'set_zone',zone})).ok,'visit '+zone);
+  const a=await connect(who),b=await connect(email(43));
+  await a.next(is('snapshot'));await b.next(is('snapshot'));
+  const sit=async(socket,x,table)=>{
+    socket.send({t:'join',zone:'steakhouse',x,y:7});
+    socket.send({t:'dining',table,action:'sit'});
+    return socket.next(msg=>msg.t==='dining'&&msg.visits.some(v=>v.table===table));
+  };
+  await sit(a,3,1);
+  expect((await sit(b,2,5)).visits.length>=2,'two diners at table one');
+  await sleep(1750);
+  a.send({t:'dining',table:1,action:'order',meal:'tacos'});
+  const order=await a.next(msg=>msg.t==='dining'&&msg.visits.some(v=>v.meal==='tacos'));
+  const {delivery}=order.visits.find(v=>v.table===1);
+  const eat={type:'cafe_eat',delivery};
+  const early=await act(eat);
+  expect(!early.ok && /fresh plate/.test(early.message),'wait for the server to deliver');
+  // Delivery times use the server clock, which can differ from the test runner.
+  await sleep(Math.max(0,delivery+1750-early.serverNow));
+  const meal=await act(eat);
+  expect(meal.ok&&meal.result.cost===0&&meal.state.cafeAt!=null,'free meal credited · '+(meal.message||meal.code||'missing credit'));
+  expect(!(await act(eat)).ok,'duplicate plate rejected');
+  a.send({t:'dining',table:1,action:'eat'});
+  await a.next(msg=>msg.t==='dining'&&msg.visits.some(v=>v.table===1&&v.finished));
+  a.close();b.close();
+});
+
+// Opt in only in a disposable local firm with a synthetic reviewer.
+if(process.env.LAWSCAPE_TEST_REVIEWER)await check('private registry approval and withdrawal update both courts',async()=>{
+  const who=email(44),manager=process.env.LAWSCAPE_TEST_REVIEWER;
+  const registry=async (account,body)=>(await api('/api/registry',account,{method:'POST',
+    headers:{Origin:BASE,'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+  expect((await (await post('/api/account/act',who,{clientId,seq:1,action:{type:'create_character',name:'Test Registrant'}})).json()).ok,'create attorney');
+  const witness=await connect(email(45));
+  const snap=await witness.next(is('snapshot'));
+  expect(snap.flags.includes('GB')&&!snap.flags.includes('US-NV'),'starting flags');
+  const applied=await registry(who,{op:'submit_license',area:'Nevada',name:'Test Registrant',reference:'https://example.test/registry/42',consent:true});
+  expect(applied.ok&&applied.licenses[0].status==='pending','application awaits review');
+  const id=applied.licenses[0].id;
+  const decide={op:'decide',id,decision:'approved',contactVerified:true,eligible:true};
+  expect(!(await registry(who,decide)).ok,'no self approval');
+  expect((await registry(manager,decide)).ok,'independent reviewer approval');
+  const added=await witness.next(msg=>msg.t==='court_flags'&&msg.flags.includes('US-NV'));
+  expect(!JSON.stringify(added).includes('Registrant')&&!added.pid,'flags are anonymous');
+  expect((await registry(who,{op:'withdraw',id})).ok,'withdrawal');
+  await witness.next(msg=>msg.t==='court_flags'&&msg.seq>added.seq&&!msg.flags.includes('US-NV'));
+  witness.close();
+});
+
 await check('the firm board lists runs by billable time', async () => {
   const res = await api('/api/board', email(1));
   const body = await res.json();

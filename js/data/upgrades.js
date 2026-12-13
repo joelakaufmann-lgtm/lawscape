@@ -3,6 +3,13 @@
 // (visual prop changes).
 import { COLLECTIBLES } from './collectibles.js';
 import { painting } from './paintings.js';
+import { MUSIC_DEVICES } from './soundtrack.js';
+
+// Portable equipment never appears in the home inventory sent to guests.
+export const HEADPHONES = {
+  id: 'headphones', name: MUSIC_DEVICES.headphones.name, cost: 500,
+  desc: 'Pick a track in Settings and keep listening privately as you travel. Headphones pause in court.',
+};
 
 export const OFFICE_UPGRADES = [
   { id: 'monitor', name: 'Second Monitor', cost: 60,
@@ -11,6 +18,8 @@ export const OFFICE_UPGRADES = [
     desc: 'Unlock the treatises at the Law Library and research from your firm desk. Search the state rules, MPRE study index, Canadian Model Code and SRA Standards. Required for Riley’s paid ethics hints.' },
   { id: 'liz_chair', name: 'New Chair for Liz Loza', cost: 250,
     desc: '+10 max Ethics. Replaces the broken chair Liz has been balancing on since 1987.' },
+  { id: 'associates_speakers', name: MUSIC_DEVICES.associates_speakers.name, cost: 250,
+    desc: 'Install a stereo on the Associates’ Floor. Choose your study music or switch it off for quiet work.' },
   { id: 'houseplants', name: 'Houseplants', cost: 500,
     desc: 'Maybe this will cheer Liz up. Adds greenery and slightly improves her mood.' },
   { id: 'espresso', name: 'Espresso Machine', cost: 1000,
@@ -26,6 +35,8 @@ export const OFFICE_UPGRADES = [
 export const APARTMENT_UPGRADES = [
   { id: 'mattress', name: 'Better Mattress', cost: 80,
     desc: '+20 max Ethics and a proper queen bed with a real headboard. A principled attorney is a well-rested attorney.' },
+  { id: 'apartment_speakers', name: MUSIC_DEVICES.apartment_speakers.name, cost: 250,
+    desc: 'Choose the music at home in The Tudor and Redacre. Guests hear your selection when they visit.' },
   { id: 'coffee', name: 'Coffee Machine', cost: 500,
     desc: 'Drink a cup to restore 2 Ethics. Clarity in a cup.' },
   { id: 'leather_couch', name:'Leather Couch', cost:400,
@@ -48,6 +59,7 @@ export const DEPOT_FURNITURE = COLLECTIBLES.filter(item => !item.look)
 export const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE,...DEPOT_FURNITURE];
 
 export function findUpgrade(id) {
+  if (id === HEADPHONES.id) return HEADPHONES;
   return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id) || painting(id);
 }
 

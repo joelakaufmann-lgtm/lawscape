@@ -1,8 +1,9 @@
+import { prefs, setPref } from '../prefs.js';
 import { state } from '../state.js';
 import { CAMPUS } from '../data/campus.js';
-import { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS } from '../data/legalquants.js';
+import { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION } from '../data/legalquants.js';
 
-export function legalQuants({page,add,button,link,card,go}) {
+export function legalQuants({page,add,button,link,card,go,close,refreshStations}) {
   function lift(){
     const box=page('LQ HQ','LegalQuants  /  '+(LQ_PREVIEW?'Preview':'Members'),'Choose a floor',
       LQ_PREVIEW?'All floors are open during the preview.':'The upper floors are reserved for LegalQuants members.');
@@ -20,6 +21,30 @@ export function legalQuants({page,add,button,link,card,go}) {
     link(box,name+' ↗',url);
     add(box,'small','Opens '+new URL(url).hostname+' in a new tab');
     box.querySelector('a').focus();
+  }
+  function join(){
+    const box=page('LQ HQ · Founders’ Lobby','LegalQuants  /  Academy','Join Us');
+    const grid=add(box,'div',null,'dome-grid');
+    for(const [name,copy,url] of [LQ_PROGRAMS.lq_residency,LQ_PROGRAMS.lq_foundations]){
+      const item=card(grid,name,copy);
+      link(item,'Explore '+(name==='Foundations'?name:'the Residency')+' ↗',url);
+    }
+  }
+  function plugins(){
+    const box=page('LQ Laboratory','Exhibit 04  /  September 17, 2026','Astra for Law',
+      'Explore the three plugins LegalQuants released for the launch.');
+    const plugins=[
+      ['litigation','LegalQuants Litigation','Prepare for a deposition, review discovery or check whether the cases in a brief support each claim.'],
+      ['transactional','LegalQuants Transactional','Compare contracts against a playbook, propose redlines and assemble signed documents into a closing binder.'],
+      ['companion','The LegalQuants Companion','Reflect on a recent task, assess how you worked with AI and choose a skill to practice next.'],
+    ];
+    for(const [id,name,description] of plugins){
+      const item=card(box,name,description);
+      link(item,'View '+name+' ↗','https://openai.com/business/plugins/legalquants-'+id+'/');
+    }
+    link(box,'LegalQuants launch announcement ↗','https://www.legalquants.com/newsroom/openai-for-law-plugins');
+    link(box,'Explore Astra for Law ↗','https://openai.com/index/astra-for-law/');
+    link(box,'Browse the plugin source ↗','https://github.com/LegalQuants/lq-plugin-oss');
   }
   function founder(id){
     const {name,role,bio}=FOUNDERS[id];
@@ -92,7 +117,21 @@ export function legalQuants({page,add,button,link,card,go}) {
     });
     link(box,'Explore LQAI at LegalQuants ↗',LQ_AI);
   }
-  const actions={lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
+  function meeting(){
+    const box=page('LQ HQ · Conference Room','LQ-AI committee archive  /  7 AM Pacific',COMMITTEE_DATE,
+      'The holograms act out a conversation adapted from the approved public minutes. Playback changes only in this browser.');
+    const toggle=button(box,prefs.committee?'Turn simulation off':'Turn simulation on',()=>{
+      setPref('committee',!prefs.committee);
+      refreshStations();
+      close();
+    },'primary');
+    toggle.setAttribute('aria-pressed',String(prefs.committee));
+    toggle.focus({preventScroll:true});
+    add(box,'h4','Simulated discussion');
+    for(const [i,line] of DISCUSSION)card(box,['Counsel','Developer','Volunteer'][i],line);
+    link(box,'Read the public record ↗',DISCUSSION_RECORD);
+  }
+  const actions={meeting,lq_join:join,lq_plugins:plugins,lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
   for(const [action,programInfo] of Object.entries(LQ_PROGRAMS))actions[action]=()=>program(programInfo);
   return {actions,founder};
 }

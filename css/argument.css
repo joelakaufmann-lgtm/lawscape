@@ -1,0 +1,175 @@
+/* The Information Desk and its private gallery share the same native dialog. */
+.argument {
+  --paper:#f7f2e6; --gold:#f2c684; --mint:#9debd7; --stroke:#41535d;
+  position:fixed; inset:0; margin:auto; width:min(690px,96vw); max-width:none;
+  max-height:96dvh; overflow:auto; overscroll-behavior:contain;
+  color:var(--paper); background:#10212c; border:1px solid #aa8554; border-radius:12px;
+  padding:0; box-shadow:0 25px 90px #0009; font:16px/1.45 "Helvetica Neue",Arial,sans-serif;
+  --title:Georgia,"Times New Roman",serif; --numbers:Menlo,Consolas,monospace;
+}
+.argument::backdrop {background:#050e19b8;backdrop-filter:blur(4px)}
+.argument *, .argument {box-sizing:border-box}
+.argument :is(h1,h2,figure,p) {margin:0}
+.argument [hidden] {display:none!important}
+.argument :is(button,select) {
+  background:#1b3441; color:inherit; border:1px solid #50636c; border-radius:6px;
+  font:600 14px/1.25 "Helvetica Neue",Arial,sans-serif; padding:10px 14px;
+  cursor:pointer; box-shadow:none; text-shadow:none; white-space:nowrap;
+}
+.argument :is(button,select):hover {background:#294b5b;border-color:var(--mint)}
+.argument button.arg-primary {background:var(--gold);color:#192531;border-color:transparent}
+.argument button.arg-primary:hover {background:#ffdfa6}
+.argument :focus-visible:not(h1) {outline:3px solid #7bdec5;outline-offset:2px}
+.argument h1 {font:normal clamp(23px,3.5vw,38px)/1.15 var(--title);letter-spacing:-.035em;outline:none}
+.argument h1 i {color:var(--gold)}
+.argument h2 {font:normal 25px/1.25 var(--title)}
+.arg-rubric {color:var(--gold);font:bold 12px/1.4 "Helvetica Neue",Arial,sans-serif;text-transform:uppercase;letter-spacing:.13em}
+.argument .arg-meta {font-size:14px;color:#c3d1d8;margin-top:7px}
+.arg-offer {text-align:center;padding-top:26px}
+.arg-offer h1 {margin:12px 15px 0}
+.arg-offer .arg-meta {padding-inline:16px}
+.arg-cast {display:flex;justify-content:center;margin-top:18px;padding:10px 4% 0;gap:1%;
+  background:radial-gradient(ellipse at bottom,#8c6448 0,#243c48 38%,transparent 71%)}
+.arg-cast figure {display:flex;flex-direction:column;width:33%;justify-content:end;align-items:center}
+.arg-cast img {width:min(92%,23vh);height:auto;aspect-ratio:1;display:block;object-fit:contain}
+.arg-cast figure:nth-child(2) img {width:min(103%,26vh)}
+.arg-cast figcaption {width:100%;font:normal clamp(14px,2.6vw,19px)/1.25 var(--title);background:#0b1823;
+  padding:9px 3px 10px;color:#ffe3af;border-top:2px solid #ce9f65}
+.arg-cast small {display:block;font:13px/1.4 Arial,sans-serif;color:#c0cfd3;margin-top:3px}
+.arg-invite {padding:24px 5%;background:#172e3a;border-top:1px solid #40515a}
+.arg-invite h2 {margin-top:6px}
+.arg-invite p {font-size:15px;color:#d9e4e5;max-width:62ch;margin:10px auto}
+.arg-invite .arg-notice {color:var(--gold)}
+.arg-choices {display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+.arg-choices button {min-height:44px}
+.arg-choices:has([data-practice]) .arg-primary {width:100%}
+
+.argument.arg-playing {width:min(1320px,97vw,160dvh)}
+.arg-head {display:flex;justify-content:space-between;align-items:center;padding:18px 24px;gap:16px;border-bottom:1px solid #ad874e}
+.arg-exit {display:flex;align-items:center;gap:16px}
+.arg-exit [data-sol] {font:13px var(--numbers);color:#c4e7df;white-space:nowrap}
+.arg-head h1 {font-size:clamp(24px,2.6vw,34px);margin-top:6px}
+.arg-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,29%,390px)}
+.arg-stage {min-width:0}
+.arg-scene {position:relative;background:#140f15;overflow:hidden}
+.arg-stage canvas {display:block;width:100%;height:auto;aspect-ratio:1.83}
+.arg-views,.arg-scene [data-audience] {position:absolute;left:12px;top:12px;background:#081620e8;
+  border:1px solid #eac88975;border-radius:7px;display:flex;gap:2px;padding:3px}
+.arg-scene [data-audience] {top:auto;bottom:10px;right:10px;left:auto;color:#ffe7b3;max-width:60%;
+  padding:5px 10px;font:600 12px/1.3 Arial;overflow-wrap:anywhere}
+.arg-views button {border:0;padding:7px 10px;font-size:12px;background:transparent}
+.arg-views button[aria-pressed=true] {background:#efc57e;color:#122531}
+.arg-lines button:disabled {color:inherit;opacity:1;cursor:text}
+.arg-transport button:disabled {opacity:1;cursor:default}
+.arg-caption {border-top:1px solid #b38351;background:#0d1922;min-height:116px;padding:16px 24px}
+.arg-caption .arg-rubric {display:flex;justify-content:space-between;align-items:baseline;gap:6px;color:var(--mint)}
+.arg-caption [data-source] {font:13px var(--numbers);letter-spacing:0;text-transform:none;color:#bfced2}
+.arg-caption p {font:normal clamp(19px,1.85vw,26px)/1.28 var(--title);margin-top:6px;min-height:2.56em;text-wrap:pretty}
+.arg-controls {padding:12px 24px;border-top:1px solid var(--stroke)}
+.arg-progress,.arg-transport {display:flex;align-items:center;gap:10px}
+.arg-progress {font:13px var(--numbers);color:#cfe1e4;font-variant-numeric:tabular-nums}
+.arg-progress input {flex:1;min-width:35px}
+.arg-transport {margin-top:9px}
+.arg-transport .arg-primary {min-width:84px}
+.arg-transport [data-mute] {margin-left:auto}
+.arg-transport input {width:min(85px,10vw)}
+.arg-controls input {height:25px;cursor:pointer;accent-color:var(--mint)}
+.arg-controls [data-error] {margin-top:12px;color:#ffd192}
+.arg-stage footer {display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:#bacbd1;padding:4px 24px 16px}
+.arg-stage footer span {margin-left:auto}
+.arg-stage a {color:#d1e6e9;text-underline-offset:3px}
+.argument .arg-script {background:var(--paper);color:#142d36;display:flex;flex-direction:column;height:0;min-height:100%;overflow:hidden}
+.arg-script header {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:17px 18px 10px}
+.arg-script header h2 {font-size:23px}
+.arg-script button[data-follow] {font-size:12px;padding:7px 9px;background:#fdf9f2;color:#20584f;border-color:#71948d}
+.arg-script button[data-follow][aria-pressed=true] {background:#16564f;color:white}
+.argument .arg-script select {align-self:stretch;min-width:0;max-width:calc(100% - 36px);margin:0 18px 9px;
+  background:#edf1e8;color:#184f4c;border-color:#9eaead;font:600 13px/1.3 Arial,sans-serif;
+  font-variant-numeric:tabular-nums;padding:9px 8px;text-overflow:ellipsis}
+.argument .arg-script select:disabled {opacity:1;cursor:default}
+.arg-script input {font:15px Arial,sans-serif;color:#182d34;background:#fffefa;border:1px solid #b9baac;
+  margin:0 18px 12px;padding:10px 12px;border-radius:5px;min-width:0}
+.arg-script :focus-visible {outline-color:#127065!important;outline-offset:-3px!important}
+.arg-lines {position:relative;overflow:auto;overscroll-behavior:contain;flex:1;border-block:1px solid #d3c9b5;scrollbar-color:#989d8a transparent}
+.arg-lines button {display:block;min-height:60px;width:100%;white-space:normal;text-align:left;font:17px/1.4 var(--title);
+  padding:14px 18px;border:none;border-radius:0;border-bottom:1px solid #e0d8c9;background:transparent}
+.arg-lines button:hover {background:#e9e5d6}
+.arg-lines button[aria-current] {background:#c5e8db;box-shadow:inset 4px 0 #127065}
+.arg-lines b {display:block;margin-bottom:5px;font:600 12px/1.3 Arial,sans-serif;color:#3b655e;font-variant-numeric:tabular-nums}
+.arg-lines p {padding:16px}
+.arg-script small {padding:11px 15px;color:#465d5d;font-size:12px;text-align:center}
+@media(min-width:961px) and (max-height:810px) {
+  .argument.arg-playing {width:min(97vw,137dvh)}
+  .arg-head {padding:10px 18px}
+  .arg-head h1 {font-size:26px;margin-top:3px}
+  .arg-caption {padding:10px 18px;min-height:97px}
+  .arg-caption p {font-size:20px}
+  .arg-controls {padding:7px 18px}
+  .arg-transport {margin-top:4px}
+  .arg-stage footer {padding:3px 18px 9px}
+}
+@media(max-width:960px),(max-height:560px) {
+  .argument.arg-playing {width:min(96vw,760px)}
+  .arg-layout {display:block}
+  .argument .arg-script {height:clamp(320px,50dvh,520px);min-height:0}
+}
+@media(min-width:740px) and (max-height:560px) {
+  .argument.arg-playing {width:min(97vw,940px)}
+  .arg-head {padding:8px 12px;gap:8px}
+  .arg-head h1 {font-size:22px;margin-top:0}
+  .arg-head .arg-rubric,.arg-head .arg-meta,.arg-exit [data-sol] {display:none}
+  .arg-layout {display:grid;grid-template-columns:minmax(0,1fr) 33%}
+  .arg-stage canvas {aspect-ratio:2.2}
+  .argument .arg-script {height:0;min-height:100%}
+  .arg-caption {padding:7px 12px;min-height:78px}
+  .arg-caption p {font-size:17px;margin-top:3px}
+  .arg-controls {padding:4px 12px}
+  .arg-transport {margin-top:3px;gap:6px}
+  .arg-transport input {display:none}
+  .arg-transport .arg-primary {min-width:64px}
+  .arg-stage footer {padding:5px 12px;gap:4px 12px;font-size:11px}
+  .argument :is(.arg-head button,.arg-transport button,.arg-transport select) {padding:7px;font-size:13px}
+  .arg-script header {padding:10px}
+  .arg-script input {margin:0 10px 8px}
+}
+@media(max-width:610px) {
+  .arg-stage canvas {aspect-ratio:1.36}
+  .arg-views {top:5px;left:5px}
+  .arg-views button {font-size:11px;padding:5px 8px}
+  .arg-scene [data-audience] {max-width:50%;font-size:10px;right:5px;bottom:5px}
+  .arg-offer {padding-top:18px}
+  .arg-cast {padding-inline:2%;margin-top:10px}
+  .arg-cast figcaption {font-size:13px;min-height:72px;display:flex;flex-direction:column;justify-content:space-between}
+  .arg-cast small,.arg-rubric {font-size:11px}
+  .arg-invite {padding:18px 4%}
+  .arg-invite p {font-size:14px}
+  .arg-choices {margin-top:14px}
+  .arg-choices .arg-primary {width:100%}
+  .arg-head {display:grid;grid-template-columns:1fr auto;gap:6px;padding:12px}
+  .arg-head>div {display:contents}
+  .arg-exit [data-sol] {display:none}
+  .arg-head h1,.arg-head .arg-meta {grid-column:1/-1;margin:0}
+  .arg-head button {grid-column:2;grid-row:1;font-size:12px;padding:8px}
+  .arg-head .arg-rubric {font-size:10px}
+  .argument .arg-meta {font-size:12px}
+  .arg-caption {min-height:116px;padding:12px}
+  .arg-caption p {font-size:18px;min-height:3.84em}
+  .arg-caption [data-source] {font-size:11px}
+  .argument .arg-script {height:clamp(250px,calc(96dvh - 383px - 43vw),470px)}
+  .arg-controls {padding:8px 12px}
+  .arg-transport {gap:5px;flex-wrap:wrap;margin-top:4px}
+  .arg-transport :is(button,select) {font-size:13px;min-height:40px;padding:8px}
+  .arg-transport .arg-primary {min-width:64px}
+  .arg-transport input {display:none}
+  .arg-stage footer {padding:6px 12px 10px;font-size:11px;gap:6px 10px}
+  .arg-stage footer span {margin-left:0}
+  .arg-script header {padding:12px}
+  .argument .arg-script select {margin-inline:12px;max-width:calc(100% - 24px)}
+  .arg-script input {margin:0 12px 12px}
+}
+@media(max-width:365px) {
+  .arg-transport :is(button,select) {font-size:12px;padding:6px}
+  .arg-transport .arg-primary {min-width:52px}
+  .arg-transport {gap:3px}
+  .arg-caption p {font-size:17px}
+}

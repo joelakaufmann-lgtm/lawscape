@@ -294,7 +294,6 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     if ((isOpen() || writingEmbedded) && (view === 'journal' || (view === 'writing' && (!selected || delivered.some((a) => a.taskId === selected))))) render();
     // Re-enable dependent actions without discarding text entered while waiting.
     body.querySelectorAll('[data-action="review"], #writing-form button[type="submit"]').forEach((el) => { el.disabled = false; });
-    $('quest-status').textContent = 'Partner reply received · Open Journal';
   }
   let settling = false;
   function tick(nowMs = now()) {
@@ -306,7 +305,6 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
       dispatch({ type: 'settle' }, { persist: true }).catch(() => {}).finally(() => { settling = false; });
       return;
     }
-    $('quest-status').textContent = pending ? 'Partner reviewing your reply…' : `First firm day · ${returnedTasks(state).length}/6 replies · Open Journal`;
   }
   return { open, close, isOpen, tick, embedWriting, releaseWriting, handleDelivered };
 }

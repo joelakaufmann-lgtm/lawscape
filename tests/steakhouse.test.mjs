@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAFE_MENU, DINING_TABLES, KITCHEN_PASS, diningAction, diningStage, waiterAt } from '../js/steakhouse.js';
+import { CAFE_MENU, DINING_SEATS, DINING_TABLES, KITCHEN_PASS, diningAction, diningStage, waiterAt } from '../js/steakhouse.js';
 import { createRoom, onConnect, onMessage, onLeave, snapshotFor } from '../server/room-logic.mjs';
 import { walkable } from '../server/movement.mjs';
 import { applyRoomMessage, newRoom } from '../js/online/room.js';
@@ -80,7 +80,7 @@ test('four booths seat four diners at once and every service tile is beside its 
 });
 
 test('Mothership Cafe serves each selected dish and refuses unknown orders', () => {
-  assert.deepEqual(CAFE_MENU.map(item => item.id), ['bowl', 'tacos', 'tart']);
+  assert.deepEqual(CAFE_MENU.map(item => item.id), ['bowl', 'tacos', 'tart', 'juice']);
   const seat = diningAction([], 'solo', 1, 'sit', 0);
   assert.throws(() => diningAction([seat],'solo',1,'order',2000,'unknown'), /menu/);
   for (const dish of CAFE_MENU) {
@@ -88,4 +88,45 @@ test('Mothership Cafe serves each selected dish and refuses unknown orders', () 
     assert.equal(order.meal, dish.id);
     assert.equal(diningAction([order],'solo',1,'eat',order.delivery+1600).finished, true);
   }
+});
+
+import { applyAction } from '../js/actions.js';
+import { freshState, normalizeSave, playerMaxEthics } from '../js/state.js';
+import { MINUTE_MS } from '../js/day.js';
+import { ZONES } from '../js/world/zones.js';
+test('both places at each café table are separately bookable',()=>{
+  assert.equal(ZONES.steakhouse.props.filter(p=>p.type==='grillseat').length,8);
+  assert.equal(ZONES.steakhouse.props.filter(p=>p.type==='grilltable').length,4);
+  const visits=[];
+  for(const s of DINING_SEATS){
+    assert.ok(walkable('steakhouse',s.seat.x,s.seat.y));
+    visits.push(diningAction(visits,'p'+s.id,s.id,'sit',0));
+  }
+  assert.equal(new Set(visits.map(v=>v.table)).size,8);
+});
+test('one hour of game time between meals, full juice, no duplicate or overdraft',()=>{
+  let p={...freshState(),zone:'steakhouse',gold:99,ethics:10};
+  const eat=(meal,delivery)=>applyAction(p,{type:'cafe_eat',delivery,visit:{meal,delivery}},{now:delivery+1600}).result;
+  assert.deepEqual(eat('bowl',1),{healed:30,cost:0});
+  p=normalizeSave(p);
+  p.clock.minute+=59;
+  assert.throws(()=>eat('juice',2),/1 game minute/);
+  p.clock.minute++;
+  assert.throws(()=>eat('bowl',1),/fresh plate/);
+  assert.throws(()=>eat('juice',2),/100 gold/);
+  assert.equal(p.gold,99);
+  p.gold=100;
+  assert.equal(eat('juice',3).cost,100);
+  assert.equal(p.gold,0);
+  assert.equal(p.ethics,playerMaxEthics(p));
+});
+test('online café trusts the server plate and firm sol only',()=>{
+  const p={...freshState(),zone:'steakhouse',gold:300,ethics:10};
+  const world={epoch:1000,firstDay:3,age:0,dinner:{delivery:4000,meal:'tart'}};
+  const eat=now=>applyAction(p,{type:'cafe_eat',visit:{meal:'juice',delivery:4000},delivery:world.dinner.delivery},{now,world,online:true});
+  assert.throws(()=>eat(5599),/fresh plate/);
+  eat(5600);assert.equal(p.ethics,40);assert.equal(p.gold,300);
+  world.dinner={delivery:5900,meal:'juice'};
+  assert.throws(()=>eat(5600+60*MINUTE_MS-1),/1 game minute/);
+  eat(5600+60*MINUTE_MS);assert.equal(p.gold,200);
 });

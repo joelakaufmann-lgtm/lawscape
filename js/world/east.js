@@ -42,8 +42,8 @@ for(const [x,variant,size] of [[107,2,103],[108,1,52],[111,0,65],[113,3,95],[114
   EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
 EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
 const school=EAST_ZONES.law_school;
-school.props.push(fixture('projection',6,1,'class','The missing mugs · Professor Claus',8,3),
-  {type:'lectern',x:8,y:4},{type:'plant',x:2,y:1},{type:'plant',x:14,y:1});
+school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Claus',8,3),
+  {type:'lectern',x:8,y:4},{type:'plant',x:1,y:1},{type:'plant',x:15,y:1});
 for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Claus'),level:(y-6)/2});
 school.npcs.push({id:'claus',name:'Professor Claus',x:7,y:3,talk:'class',icon:'dot',look:{claus:true}});
 
@@ -54,15 +54,20 @@ jail.props.push(cell);
 jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
   line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
 jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
-  {type:'visitorchair',x:8,y:7,facing:'n'},{type:'wallclock',x:8,y:0});
+  {type:'visitorchair',x:8,y:7,facing:'n'},{type:'visitorchair',x:8,y:5,facing:'s'},
+  fixture('visiting',3,6,'prisoner_interview','Courier 17 · Client interview',4,7),
+  {type:'visitorchair',x:4,y:7,facing:'n'},{type:'visitorchair',x:4,y:5,facing:'s'},
+  {type:'wallclock',x:8,y:0});
+jail.npcs.push({id:'courier17',name:'Courier 17',x:4,y:5,seated:true,icon:'dot',talk:'prisoner_interview',
+  look:{suit:'#ba5129',shirt:'#f9dab7',hair:2,skin:3,hairStyle:4,silhouette:'relaxed'}});
 
 for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
   const lobby=EAST_ZONES[id],defense=office==='defender';
   lobby.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=2&&y<=7?'r':'w';
   lobby.props.push({type:'entry',x:7,y:0,plate:defense?'Public Defender':'District Attorney'},
-    {type:'plant',x:1,y:1},{type:'bench',x:7,y:5});
+    {type:'plant',x:1,y:1});
   if(defense){
-    lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'floorlamp',x:1,y:6});
+    lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'mahogany',x:3,y:4},{type:'floorlamp',x:1,y:6});
   }else{
     lobby.props.push({type:'desk',x:2,y:4,screen:'n'},{type:'officechair',x:3,y:3});
     lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
@@ -90,7 +95,7 @@ for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attor
 }
 const studio=EAST_ZONES.newsroom;
 studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
-  fixture('newswire',2,5,'earth_news','MBC · LegalQuants Newsroom and Insights',4,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
+  fixture('newswire',0,1,'earth_news','MBC · LegalQuants Newsroom and Insights',2,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
 studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
 const registry=EAST_ZONES.registry;
 registry.tile=(x,y)=>x===0||y===0?'x':'w';
@@ -109,8 +114,7 @@ sales.props.push(fixture('market',6,0,'market','MSE · Simulated quotes',8,2));
 for(const x of [2,5,10,13])for(const y of [6,9])sales.props.push(station(x,y,'','sales'));
 EAST_ZONES.widget_legal.props.push(...['Transit','Claims'].map((name,i)=>({...fixture('worktop',4+7*i,3,'clause',name),style:'files'})),
   fixture('boardtable',6,6,'clause','§ Delivery · Read the marked shipping clause',8,8));
-for(const [i,label] of ['CEO','CFO','CTO','CMO'].entries())
-  EAST_ZONES.widget_exec.props.push(station(i%2?11:4,i<2?3:8,label));
+for(const x of [4,11])for(const y of [3,8])EAST_ZONES.widget_exec.props.push(station(x,y,''));
 EAST_ZONES.widget_board.props.push({type:'boardtable',x:6,y:6,ring:true},
   ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===8?'n':'s'}))));
 
@@ -130,11 +134,11 @@ chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal
   fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
 for(const [i,x] of [2,6,10].entries()){
   chambers.props.push({type:'assembly',x,y:2,stage:i});
-  chambers.npcs.push({id:'builder'+i,name:['Digit fitter','Optics technician','Robe fitter'][i],x,y:3,
+  chambers.npcs.push({id:'builder'+i,name:['Chassis fitter','Arm technician','Head technician'][i],x,y:3,
     look:{robotTech:true},icon:'dot',talk:'about',line:[
-      'A judge needs a steady hand. I calibrate each finger before fitting the wrist.',
-      'Two optical sensors, one for each side of the story.',
-      'One last stitch and a microphone check. Use the central terminal to propose a judge.'
+      'I’m fitting the legs. The balance test comes before the walk to the bench.',
+      'A steady hand starts at the shoulder. Watch the arm lock into place.',
+      'The head goes on last. Then we test both optical sensors. Use the central terminal to propose a judge.'
     ][i]});
 }
 chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
