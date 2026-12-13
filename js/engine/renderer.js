@@ -170,6 +170,19 @@ export class WorldRenderer {
     const interior = INTERIORS[zone.id];
     const backdrop = interior && texture(interior.file);
     if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
+    // Keep the bubble and the speaker clear of the dialogue choices. On short
+    // landscape screens the choices occupy the right half of the viewport.
+    const speaker = this.bubbles?.find(b => b.speaker);
+    if (speaker && zone.id === 'courtroom') {
+      const at = this.worldToScreen(speaker.x, speaker.y);
+      const tip = at.y - speaker.lift * this.viewScale;
+      const side = h <= 550 && w >= 480;
+      const x = side ? w * .26 : Math.max(105, Math.min(w - 105, at.x));
+      const top = h <= 660 ? 102 : w <= 740 ? 298 : 224;
+      const y = side ? Math.max(102, h * .41) : Math.max(top, Math.min(tip, h - 205 - 96 * this.viewScale));
+      this.cam.x += (x - at.x) / this.viewScale;
+      this.cam.y += (y - tip) / this.viewScale;
+    }
     if (street) {
       drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
     } else if (backdrop) {
@@ -505,30 +518,45 @@ export class WorldRenderer {
     ctx.restore();
   }
 
-  // Speech bubble over whoever just spoke in chat: { x, y, text, lift }.
+  // Speech bubbles stay at reading size regardless of the room zoom.
   drawBubble(bubble, t) {
     const { ctx } = this;
     const at = this.spritePoint(bubble), k = 1 / this.viewScale;
     const words = String(bubble.text).split(' '), rows = [];
-    ctx.font = '11px Verdana, sans-serif';
+    ctx.save();
+    const font = bubble.speaker ? '12px Verdana, sans-serif' : '11px Verdana, sans-serif';
+    ctx.font = font;
+    const limit = bubble.speaker ? 4 : 3;
     let row = '';
     for (const word of words) {
       const next = row ? `${row} ${word}` : word;
       if (ctx.measureText(next).width > 170 && row) { rows.push(row); row = word; } else row = next;
-      if (rows.length === 3) break;
+      if (rows.length === limit) break;
     }
-    if (row && rows.length < 3) rows.push(row); else if (rows.length === 3) rows[2] = `${rows[2].slice(0, 26)}…`;
-    const width = Math.max(...rows.map((text) => ctx.measureText(text).width)) + 16, height = rows.length * 14 + 10;
-    ctx.save();
-    ctx.translate(at.x, at.y - (bubble.lift || 96) + Math.sin(t * 2) * 1.2);
+    if (row && rows.length < limit) rows.push(row);
+    else if (rows.length === limit) rows[limit-1] = `${rows.at(-1).slice(0, 26)}…`;
+    const textWidth = Math.max(...rows.map((text) => ctx.measureText(text).width));
+    const labelHeight = bubble.speaker ? 17 : 0;
+    if (bubble.speaker) ctx.font = 'bold 12px Verdana, sans-serif';
+    const width = Math.max(textWidth, bubble.speaker ? ctx.measureText(bubble.speaker).width : 0) + 16;
+    const height = rows.length * 14 + 10 + labelHeight;
+    const sway = bubble.speaker ? 0 : Math.sin(t * 2) * 1.2;
+    ctx.translate(at.x, at.y - (bubble.lift || 96) + sway);
     ctx.scale(k, k);
     ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.roundRect(-width / 2, -height - 8, width, height, 7); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-5, -8.6); ctx.lineTo(0, 0); ctx.lineTo(6, -8.6); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.fillRect(-5.6, -10.4, 12.4, 2.6);
-    ctx.fillStyle = PAL.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    rows.forEach((text, i) => ctx.fillText(text, 0, -height - 8 + 16 + i * 14));
-    ctx.textAlign = 'start';
+    const tail = bubble.speaker ? 12 : 8;
+    ctx.beginPath(); ctx.roundRect(-width / 2, -height - tail, width, height, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-5, -tail-.6); ctx.lineTo(0, 0); ctx.lineTo(6, -tail-.6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,253,246,0.96)'; ctx.fillRect(-5.6, -tail-2.4, 12.4, 2.6);
+    ctx.translate(0, 8 - tail);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    if (bubble.speaker) {
+      ctx.fillStyle = PAL.burgundy;
+      ctx.fillText(bubble.speaker, 0, -height + 8);
+    }
+    ctx.font = font;
+    ctx.fillStyle = PAL.ink;
+    rows.forEach((text, i) => ctx.fillText(text, 0, -height + 8 + labelHeight + i * 14));
     ctx.restore();
   }
 

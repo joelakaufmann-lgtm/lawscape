@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 
 export function showDialogue({ name, text, choices = [] }) {
   delete $('dialogue').dataset.feedback;
+  delete $('dialogue').dataset.justice;
   $('dialogue-name').textContent = name;
   $('dialogue-text').textContent = text;
   const wrap = $('dialogue-choices');
@@ -23,6 +24,7 @@ export function showDialogue({ name, text, choices = [] }) {
 }
 
 export function hideDialogue() {
+  delete $('dialogue').dataset.justice;
   $('dialogue').classList.add('hidden');
   hideDialogueTimer();
 }

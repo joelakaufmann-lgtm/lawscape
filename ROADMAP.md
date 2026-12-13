@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 12, 2026 · Release 0.20.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 12, 2026 · Release 0.21.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -9,6 +9,12 @@ reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
+
+## Courtroom recess · 0.21.0
+
+The Mars bench follows the in-game clock. All nine robots walk during recess,
+pause to speak with visitors and take their seats when court is called.
+The **U.S. bench** shows the nine U.S. justices in a separate group portrait.
 
 ## Apartment paintings · 0.20.0
 
@@ -84,8 +90,9 @@ previews the scenery. First visits unlock fast travel for each attorney. See the
   slow walking also affect aim until the same timer expires.
 - **Dome Garden** has a koi pond, redwood, maple, palm, orange trees, wisteria
   and vegetable rows. Every interior has custom architectural artwork.
-- The **Associates’ Floor** displays billable hours across the left wall. All nine
-  judges at the **Supreme Court of Mars** are asleep while court is in recess.
+- The **Associates’ Floor** displays billable hours across the left wall.
+- At the **Supreme Court of Mars**, nine robot justices walk the courtroom and
+  answer questions during recess. They return to their seats when court is called.
 - **Widget, Inc.** stands just beyond District Court of Mars. Try the shipment
   preview in the lobby. A future in-house counsel path will start here, with
   colleagues, bots and assignments specific to the company. Entering the office

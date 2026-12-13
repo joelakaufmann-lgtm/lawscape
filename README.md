@@ -10,8 +10,12 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.20.0
+game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.21.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
+
+Visit the **Supreme Court of Mars** during recess to speak with nine robot
+justices. Select **Court docket** to check the session schedule. Open **U.S. bench**
+to see the U.S. justices as seated robot portraits.
 
 Collect 20 paintings at the **Shipping Depot** for 200 gold each. Hang up to
 three in your apartment at **The Tudor** and swap them for free. In the online
@@ -55,9 +59,9 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.20.0** includes lighting, zoom, an
+Version **0.21.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
-the Supreme Court of Mars with its Great Hall and nine sleeping judges,
+the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
 the Juris Data Center with a live operations console, LQ HQ with the live LegalQuants globe, voiced deposition practice across five files with
 exhibits, a robot court reporter, a 20-second objection clock and an exportable
@@ -76,7 +80,7 @@ twelve U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look fi
 | **Sign-in** | None | Emailed one-time code (Cloudflare Access) | Your choice |
 | **Progress** | Saved in your browser | Saved on the server, per account | Depends on how you run it |
 | **Other players** | No | Yes: shared rooms, room chat, named desks, apartments you can visit | Yes, if you run the Worker |
-| **AI judge at the bench** | Asleep (scripted) | Yes: Justice Holmes answers by BarMail, a few questions a day | Needs your Anthropic key |
+| **Justice Holmes in chambers** | Offline | Replies by BarMail, a few questions a day | Needs your Anthropic key |
 
 ### 1. Play solo, no account
 

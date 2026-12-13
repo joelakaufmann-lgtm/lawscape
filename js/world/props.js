@@ -7,7 +7,9 @@
 
 import { LQ_STORIES } from '../data/legalquants.js';
 import { PAL, shade, litGradient } from '../engine/palette.js';
-import { drawSleepingJudge } from '../entities/robots.js';
+import { drawJudgeChair, drawSleepingJudge } from '../entities/robots.js';
+import { drawMarsJustice } from '../entities/justices.js';
+import { chairRow } from '../data/mars-court.js';
 import { texture } from '../engine/habitat.js';
 import { drawScreen } from './exhibits.js';
 import { drawHoursWall } from './hours-wall.js';
@@ -460,6 +462,13 @@ function cabinetHit(left,right,top,bottom) {
     return x>=left && x<=right && y>=top+taper && y<=bottom-taper;
   };
 }
+
+// The private aisle, chair drawings and hit targets share the angled dais.
+const daisHeight = 15;
+const benchChairs = Array.from({length: 9}, (_, seat) => {
+  const row = chairRow(seat), front = row + .75;
+  return { ...p(0, -daisHeight, seat, row), plate: p(0, -29, seat, front) };
+});
 
 export const PROPS = {
   founder:FOUNDER,
@@ -1738,41 +1747,64 @@ export const PROPS = {
   // ---- Supreme Court --------------------------------------------------------
   // The justices' bench: a carpeted dais, nine high-backed chairs, a straight
   // centre section and two wings angled toward the room (as the real bench
-  // has been since 1972). All nine seats remain occupied during recess.
+  // has been since 1972). The private aisle is behind the desktop.
   scotusbench: {
     w:9,h:2,solid:true,
+    seatAt(renderer, prop, mx, my) {
+      const at = renderer.worldToScreen(prop.x, prop.y);
+      const x = (mx - at.x) / renderer.viewScale, y = (my - at.y) / renderer.viewScale;
+      return benchChairs.findIndex(c => {
+        const dx = x - c.plate.x;
+        return (Math.abs(x - c.x) <= 14 && y >= c.y - 94 && y <= c.y - 48)
+          || (Math.abs(dx) <= 15 && Math.abs(y - c.plate.y - dx * .5) <= 9);
+      });
+    },
     draw(ctx,ox,oy,prop,t) {
       const WOOD='#6b4a36', TOP='#8a6447', lift=12;
       box(ctx,ox,oy,-.52,-.5,9.04,2,6,'#7a3b3b');
       box(ctx,ox,oy,-.52,-.5,9.04,1.5,6,'#8a4444',6);
-      const seatV=(u)=>u<3?-.05+(3-u)*.11:u>5?-.05+(u-5)*.11:-.05;
-      for(const u of [4,3,5,2,6,1,7,0,8]){
-        const c=p(ox,oy,u,seatV(u)-.25);
-        drawSleepingJudge(ctx,c.x,c.y-lift-3,t+u*1.39,false,u);
+      const { seats } = prop, court = prop.getCourt?.();
+      benchChairs.forEach((c, i) => {
+        drawJudgeChair(ctx, ox + c.x, oy + c.y);
+        const member = court?.members[i];
+        if (!member || member.place === 'seat') {
+          drawMarsJustice(ctx, ox+c.x, oy+c.y, seats[i].look.marsJustice, t, false, 1, true);
+        }
+      });
+      // At the right-hand turn the robot passes in front of the wing before
+      // stepping onto the floor. At the left end it stays behind the wood.
+      function drawAisle(front) {
+        for (const { place, side, actor, gate } of court?.members || []) {
+          if (place !== 'aisle' || (side > 0 && actor.y > prop.y - .05) !== front) continue;
+          const at = p(ox,oy,actor.x-prop.x,actor.y-prop.y);
+          const rise = Math.min(1, Math.max(0, gate.y-actor.y));
+          actor.draw(ctx, at.x, at.y-daisHeight*rise, t);
+        }
       }
-      const leftWing=[[-.5,.03],[2.95,-.3],[2.95,.45],[-.5,.78]], rightWing=[[6.05,-.3],[8.5,.03],[8.5,.78],[6.05,.45]];
-      box(ctx,ox,oy,2.95,-.3,3.1,.75,40,WOOD,lift);
+      drawAisle(false);
+      const leftWing=[[-.5,.03],[2.5,-.3],[2.5,.45],[-.5,.78]], rightWing=[[5.5,-.3],[8.5,.03],[8.5,.78],[5.5,.45]];
+      box(ctx,ox,oy,2.5,-.3,3,.75,40,WOOD,lift);
       slab(ctx,ox,oy,leftWing,40,lift,WOOD);
       slab(ctx,ox,oy,rightWing,40,lift,WOOD);
-      box(ctx,ox,oy,2.9,-.36,3.2,.86,4,TOP,lift+40);
-      slab(ctx,ox,oy,[[-.56,-.03],[2.9,-.36],[2.9,.5],[-.56,.84]],4,lift+40,TOP);
-      slab(ctx,ox,oy,[[6.1,-.36],[8.56,-.03],[8.56,.84],[6.1,.5]],4,lift+40,TOP);
+      box(ctx,ox,oy,2.5,-.36,3,.86,4,TOP,lift+40);
+      slab(ctx,ox,oy,[[-.56,-.03],[2.5,-.36],[2.5,.5],[-.56,.84]],4,lift+40,TOP);
+      slab(ctx,ox,oy,[[5.5,-.36],[8.56,-.03],[8.56,.84],[5.5,.5]],4,lift+40,TOP);
       // Panelling and nameplates along the three front faces.
-      const seats=Array.isArray(prop.seats)&&prop.seats.length===9?prop.seats:['I','II','III','IV','C.J.','VI','VII','VIII','IX'];
       const panels=(L,n,names)=>{
         const w=L/n;
         for(let i=0;i<n;i++){
           ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(i*w+4,-36,w-8,27);ctx.strokeStyle='#4d3429';ctx.strokeRect(i*w+6,-34,w-12,23);
-          const name=(names[i]?.name??names[i]??'').toString();
-          if(name)goldPlaque(ctx,i*w+w/2,-7.2,22,5,name.slice(0,14).toUpperCase(),2.8);
+          goldPlaque(ctx,i*w+w/2,-17,w-4,8,names[i].surname.toUpperCase(),4.3);
         }
       };
       edgeFace(ctx,ox,oy,leftWing[3],leftWing[2],lift,(L)=>panels(L,3,seats.slice(0,3)));
-      face(ctx,ox,oy,2.95,.45,lift,()=>panels(3.1*32,3,seats.slice(3,6)));
+      face(ctx,ox,oy,2.5,.45,lift,()=>panels(3*32,3,seats.slice(3,6)));
       edgeFace(ctx,ox,oy,rightWing[3],rightWing[2],lift,(L)=>panels(L,3,seats.slice(6,9)));
       // Gavel and the status plate on the centre section.
       const g=p(ox,oy,4.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-lift-47,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-lift-50],[g.x+7,g.y-lift-57]],'#654631',2);roundRect(ctx,g.x+3,g.y-lift-61,9,5,1,'#5e3e28');
-      face(ctx,ox,oy,3.72,.46,lift+42,()=>goldPlaque(ctx,25,3.5,58,10,prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',4.5));
+      const status = {recess:'COURT IN RECESS', returning:'ALL RISE', session:'IN SESSION'};
+      face(ctx,ox,oy,4,.46,lift+42,()=>goldPlaque(ctx,0,3.5,58,10,status[court?.phase || 'session'],4.5));
+      drawAisle(true);
     },
   },
   // The arguing lawyer's lectern, with the Marshal's white and red timing lights.

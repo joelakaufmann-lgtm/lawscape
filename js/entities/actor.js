@@ -2,6 +2,7 @@
 // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
 import { PAL, shade } from '../engine/palette.js';
+import { drawMarsJustice, drawRobotJustice } from './justices.js';
 import { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
 
 // A seated figure is drawn from behind when the renderer asks for the back
@@ -91,6 +92,11 @@ export class Actor {
       }
       ctx.restore();return;
     }
+    if (look.marsJustice) {
+      drawMarsJustice(ctx, sx, sy, look.marsJustice, t, this.walking && !this.waiting, this.facing, this.activity === 'sitting');
+      return;
+    }
+    if (look.robotJustice) { drawRobotJustice(ctx, sx, sy, look.robotJustice, this.activity === 'sitting'); return; }
     if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
     if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }

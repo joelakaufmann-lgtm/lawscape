@@ -3,6 +3,38 @@
 // Court's own building pages and SCOTUSblog's 2020 seating guide; the counts are
 // approximate and change from term to term. zones.js maps these into props.
 
+// December 2026, from the gallery facing the bench. The center seat is always
+// the Chief's. This is a different order from the workshop production schedule.
+// https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7
+// https://www.supremecourt.gov/about/biographies.aspx
+export const US_BENCH = [
+  ['Amy Coney Barrett', 'Barrett', 'October 27, 2020'],
+  ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017'],
+  ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009'],
+  ['Clarence Thomas', 'Thomas', 'October 23, 1991'],
+  ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005'],
+  ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006'],
+  ['Elena Kagan', 'Kagan', 'August 7, 2010'],
+  ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018'],
+  ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022'],
+].map(([name, surname, since], seat) => ({
+  name, surname, since, look: { robotJustice: surname },
+  role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
+}));
+
+// Fictional greetings in the U.S. portrait gallery, independent of Holmes chat.
+export const BENCH_GREETINGS = {
+  Barrett: 'Hello, counsel! How was the trip to Mars?',
+  Gorsuch: 'Welcome, counsel. Did you see the Great Hall?',
+  Sotomayor: 'Hello, counsel! Come a little closer.',
+  Thomas: 'Good to see you, counsel.',
+  Roberts: 'Welcome to the Supreme Court of Mars.',
+  Alito: 'Good day, counsel. Have you seen the lectern?',
+  Kagan: 'Hello there! Have you met our bailiff?',
+  Kavanaugh: 'Welcome, counsel. Make yourself at home.',
+  Jackson: 'Hello, counsel! Glad you could join us.',
+};
+
 // Every former Chief Justice, in order. The Great Hall of the real building
 // keeps a marble bust of each along its side walls. `look` hints the likeness
 // (wig, beard, moustache, bald); the rest are plain heads.
@@ -30,7 +62,7 @@ export const CHIEF_JUSTICES = [
 export const COURT_SECTIONS = {
   A: { letter: 'A', title: 'The Justices’ Bench', text: [
     'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At the Supreme Court of Mars, all nine robot judges are asleep during recess. Online attorneys can still send questions to Justice Holmes when chambers are available.',
+    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. On Mars, the robot justices walk the courtroom during recess. Choose Meet the justices to talk to one, or U.S. bench to see the portraits. Justice Holmes answers questions separately when his online chambers are open.',
   ] },
   B: { letter: 'B', title: 'Clerk of the Court', text: [
     'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',

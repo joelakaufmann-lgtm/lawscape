@@ -31,7 +31,7 @@ export const CAMPUS = {
   conference_room: ['firm', 'Conference Room', 'Practice a deposition', 'firm3', 'social2', 177],
   associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
   great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
-  courtroom:       ['courts', 'Supreme Court of Mars', 'Nine sleeping judges', 'justice0', 'justice1', 275],
+  courtroom:       ['courts', 'Supreme Court of Mars', 'Meet the nine justices', 'justice0', 'justice1', 275],
   judges_chambers: ['courts','Judge’s Chambers','Judge design & production schedule','justice2','widgetoffice0',200],
   district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
   lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],

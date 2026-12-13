@@ -14,6 +14,7 @@ import { hallTarget } from '../js/world/reading-hall.js';
 import { PROPS } from '../js/world/props.js';
 import { findPath } from '../js/engine/pathfind.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS } from '../js/data/court.js';
+import { MARS_JUSTICES } from '../js/data/mars-court.js';
 import { DC_FOOTER } from '../js/data/datacenter.js';
 
 test('the local world includes all public and interior destinations', () => {
@@ -245,6 +246,24 @@ test('Derek Balam is the courtroom bailiff with an interactive role and badge', 
   assert.deepEqual({ x: derek.x, y: derek.y }, { x: 18, y: 4 }, 'Derek stands by the Marshal’s desk');
   for (const required of ['scotusbench', 'counseltable', 'lectern', 'bench', 'pressbench', 'chairrow', 'brassrail', 'marblecolumn', 'drape', 'flag', 'plaque', 'clerkcounter']) {
     assert.ok(courtroom.props.some((prop) => prop.type === required), `missing ${required}`);
+  }
+});
+
+test('each Mars robot has a reachable seat and selectable face and nameplate', () => {
+  const room = ZONES.courtroom;
+  const bench = room.props.find(p => p.type === 'scotusbench');
+  const { seatAt, h } = PROPS.scotusbench;
+  assert.equal(bench.seats, MARS_JUSTICES);
+  assert.deepEqual(bench.interact.standAt, { x: bench.x + 4, y: bench.y + h });
+  for (const [i, justice] of bench.seats.entries()) {
+    assert.ok(findPath(walkIn(room), room.w, room.h, room.spawn.x, room.spawn.y, bench.x + i, bench.y + h));
+    for (const viewScale of [.6, 1, 2]) {
+      const view = { viewScale, worldToScreen: () => ({ x: 125, y: 320 }) };
+      const pick = (x, y) => seatAt(view, bench, 125 + viewScale*x, 320 + viewScale*y);
+      assert.equal(pick(32*i + 5, 16*i - 96), i, justice.name + ' face');
+      assert.equal(pick(32*i - 18, 16*i - 20), i, justice.name + ' nameplate');
+      assert.equal(pick(32*i, 16*i + 32), -1, 'the floor is outside the bench');
+    }
   }
 });
 

@@ -1,7 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING } from '../js/data/court.js';
+import { BENCH_GREETINGS, CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING, US_BENCH } from '../js/data/court.js';
+import { Actor } from '../js/entities/actor.js';
+import { JUSTICE_SCHEDULE } from '../js/data/justice-schedule.js';
+
+test('the U.S. bench faces the gallery in seating order with the Chief in the center', () => {
+  assert.deepEqual(US_BENCH.map(j => j.surname), [
+    'Barrett', 'Gorsuch', 'Sotomayor', 'Thomas', 'Roberts', 'Alito', 'Kagan', 'Kavanaugh', 'Jackson',
+  ]);
+  assert.equal(US_BENCH[4].name, 'John G. Roberts, Jr.');
+  const sitting = JUSTICE_SCHEDULE.filter(j => j.years.endsWith('–present'));
+  assert.equal(sitting.length, US_BENCH.length);
+  for (const { name, surname, role, since, look } of US_BENCH) {
+    const entry = sitting.find(j => j.name.endsWith(' ' + surname));
+    assert.ok(entry, name);
+    assert.equal(role, entry.role || 'Associate Justice');
+    assert.equal(since.slice(-4), entry.years.slice(0, 4));
+    assert.equal(look.robotJustice, surname);
+    assert.ok(BENCH_GREETINGS[surname]?.length <= 55, name + ' has a short greeting');
+  }
+});
+
+test('all nine robots have distinct, self-contained standing and seated drawings', () => {
+  for (const pose of ['sitting', null]) {
+    const figures = new Set();
+    for (const { name, look } of US_BENCH) {
+      let depth = 0;
+      const drawing = [];
+      const context = new Proxy({}, {
+        get: (_, key) => (...args) => {
+          if (key === 'save') depth++;
+          if (key === 'restore') assert.ok(--depth >= 0);
+          for (const v of args.flat()) if (typeof v === 'number') assert.ok(Number.isFinite(v));
+          drawing.push([key, ...args]);
+        },
+      });
+      const actor = new Actor(0, 0, look);
+      actor.activity = pose;
+      actor.draw(context, 0, 0, 0);
+      assert.equal(depth, 0, name);
+      assert.ok(!drawing.some(([op]) => op === 'drawImage'), 'no external portrait needed');
+      figures.add(JSON.stringify(drawing));
+    }
+    assert.equal(figures.size, 9);
+  }
+});
 
 test('sixteen former Chief Justices, in order, each with a note', () => {
   assert.equal(CHIEF_JUSTICES.length, 16);

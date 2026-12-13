@@ -1,11 +1,11 @@
 // Original character art: scripted personalities, with no live AI service.
-function line(ctx, points, color, width=1) {
+export function line(ctx, points, color, width=1) {
   ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round'; ctx.beginPath();
   points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.stroke();
 }
-function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
-function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
-function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
+export function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
+export function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
+export function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
 
 // A wheeled courier in its van's livery. The parcel rides between the forks.
 export function drawCourier(ctx, x, y, t, color) {
@@ -231,8 +231,7 @@ export function drawRobotBarber(ctx,x,y,t) {
 }
 
 
-// A tall padded judicial chair, seen from the front. The justices' bench is
-// drawn in front of it by the caller; `drawSleepingJudge` seats the robot in one.
+// A tall padded judicial chair, seen from the front. The caller draws the bench over it.
 export function drawJudgeChair(ctx,x,y) {
   ctx.save();ctx.translate(x,y);
   rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
@@ -242,8 +241,7 @@ export function drawJudgeChair(ctx,x,y) {
   ctx.restore();
 }
 
-// `awake` is true only in the online firm when the Worker has an Anthropic
-// key: the eyes light up, the sway settles and the snores stop.
+// Judge GPT in District Court.
 export function drawSleepingJudge(ctx,x,y,t,awake=false,seat=4) {
   drawJudgeChair(ctx,x,y);
   ctx.save();ctx.translate(x,y);

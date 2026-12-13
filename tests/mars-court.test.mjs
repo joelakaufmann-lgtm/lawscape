@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { courtPeriod } from '../js/data/mars-court.js';
+import { MINUTE_MS } from '../js/day.js';
+import { createCourt } from '../js/world/court.js';
+import { ZONES } from '../js/world/zones.js';
+import { walkable } from '../server/movement.mjs';
+
+const floor = (x, y) => walkable('courtroom', x, y);
+const courtAt = (minute, reduced) => createCourt(ZONES.courtroom, floor, minute, reduced);
+const player = { tileX: 12, tileY: 19, walking: false };
+const position = m => [m.actor.x, m.actor.y];
+function tick(court, seconds, minute, talking = false) {
+  for (let i = 0; i < seconds * 60; i++) court.update(1 / 60, minute, player, talking);
+}
+function checkSeats(court) {
+  assert.equal(court.members.length, 9);
+  for (const [seat, m] of court.members.entries()) {
+    assert.equal(m.place, 'seat', m.def.name);
+    assert.equal(m.actor.activity, 'sitting');
+    assert.deepEqual(position(m), [court.bench.x + seat, m.chair.y]);
+    assert.ok(!m.actor.walking && !m.def.visible() && !court.canTalk(m));
+  }
+}
+
+test('the court clock calls the bench ten game minutes before each one-hour sitting', () => {
+  for (const start of [540, 660, 780, 900]) {
+    assert.equal(courtPeriod(start - 11), 'recess');
+    assert.equal(courtPeriod(start - 10), 'returning');
+    assert.equal(courtPeriod(start - 1), 'returning');
+    assert.equal(courtPeriod(start), 'session');
+    assert.equal(courtPeriod(start + 59), 'session');
+    assert.equal(courtPeriod(start + 60), 'recess');
+  }
+  assert.equal(courtPeriod(1500), 'recess');
+});
+
+test('each justice takes walkable paths during recess and waits for an approaching player', () => {
+  const court = courtAt(630);
+  const moved = new Set();
+  for (let i = 0; i < 600; i++) {
+    court.update(1 / 60, 630, player, false);
+    for (const m of court.members) {
+      assert.ok(court.canTalk(m) && m.def.visible());
+      assert.ok(floor(m.actor.tileX, m.actor.tileY), m.def.name);
+      if (m.actor.walking) moved.add(m.def.id);
+    }
+  }
+  assert.equal(moved.size, 9);
+  const justice = court.members.find(m => m.actor.walking);
+  court.hold(justice);
+  const expected = [justice.actor.tileX, justice.actor.tileY];
+  for (let i = 0; i < 180; i++) court.update(1 / 60, 630, { ...player, walking: true }, false);
+  tick(court, 5, 630, true);
+  assert.deepEqual(position(justice), expected);
+  assert.equal(justice.def.icon, null);
+  tick(court, 3, 630);
+  assert.equal(court.held, null);
+  assert.notDeepEqual(position(justice), expected);
+});
+
+test('a call ends conversations, routes both aisles, seats the bench and releases it at recess', () => {
+  const court = courtAt(529);
+  tick(court, 2, 529);
+  court.hold(court.members[0]);
+  const aisle = new Set();
+  for (let i = 0; i < 10 * MINUTE_MS / 1000 * 60; i++) {
+    court.update(1 / 60, 530, player, true);
+    for (const m of court.members) {
+      assert.ok(!court.canTalk(m));
+      if (m.place === 'aisle') aisle.add(m.def.id);
+      if (m.place === 'floor') assert.ok(floor(m.actor.tileX, m.actor.tileY));
+    }
+  }
+  assert.equal(court.held, null);
+  assert.equal(aisle.size, 9);
+  assert.equal(court.phase, 'returning');
+  checkSeats(court);
+  tick(court, 1, 540);
+  assert.equal(court.phase, 'session');
+  checkSeats(court);
+  tick(court, 6, 600);
+  assert.equal(court.phase, 'recess');
+  assert.ok(court.members.every(m => court.canTalk(m) && m.actor.activity === null));
+});
+
+test('entering during session, calling the robots back mid-exit and changing the schedule', () => {
+  const court = courtAt(570);
+  checkSeats(court);
+  court.call('recess');
+  tick(court, 1, 570);
+  assert.ok(court.members.some(m => m.place === 'aisle'));
+  court.call('session');
+  assert.equal(court.phase, 'returning');
+  tick(court, 6, 570);
+  assert.equal(court.phase, 'session');
+  checkSeats(court);
+  tick(court, 1, 600);
+  assert.equal(court.phase, 'recess');
+});
+
+test('each side of the procession leaves room for robots waiting at the aisle', () => {
+  for (const elapsed of [0, 3, 7, 12, 18, 23]) {
+    const court = courtAt(630);
+    tick(court, elapsed, 630);
+    court.call('session');
+    for (let frame = 0; frame < 360 && court.phase !== 'session'; frame++) {
+      court.update(1 / 60, 630, player, false);
+      for (const [i, a] of court.members.entries()) {
+        for (const b of court.members.slice(i + 1)) {
+          const distance = Math.hypot(a.actor.x - b.actor.x, a.actor.y - b.actor.y);
+          assert.ok(distance > .5, a.def.name + ' passes ' + b.def.name);
+        }
+      }
+    }
+    checkSeats(court);
+  }
+});
+
+test('reduced motion keeps each recess conversation available and skips the walk', () => {
+  const court = courtAt(630, true);
+  tick(court, 10, 630);
+  assert.ok(court.members.every(m => court.canTalk(m) && !m.actor.walking));
+  court.call('session');
+  checkSeats(court);
+  assert.equal(court.phase, 'session');
+  court.call('recess');
+  assert.ok(court.members.every(m => court.canTalk(m) && !m.actor.walking));
+});

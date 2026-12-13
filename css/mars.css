@@ -467,6 +467,123 @@
   .justice-schedule {max-height:44vh}
 }
 
+/* Supreme Court avatars. The windows and velvet are the upper two panels
+   of the courtroom atlas. Keep the row in gallery order at every width. */
+#panel-inner.campus-panel:has(.bench-view) {width:min(1090px,96vw);max-height:calc(100dvh - 12px);border-color:#ac854b}
+.campus-panel #panel-body:has(.bench-view) {padding:0}
+.bench-profile {
+  display:grid;grid-template-columns:37% 1fr;align-items:center;gap:3%;
+  background:radial-gradient(ellipse 23% 67% at 18% 50%,#ffdca64a,transparent),linear-gradient(90deg,#14161766,#12171e77 22%,#10161f 43%,#141d28),url(../assets/mars/justice.webp) left top / auto 220%;
+}
+.bench-profile canvas {justify-self:center;display:block;width:auto;height:min(42dvh,400px);margin:12px 0}
+.bench-profile div {padding:18px 6% 18px 0}
+.bench-profile small {display:flex;align-items:center;gap:14px;color:#f0c488;letter-spacing:.16em;text-transform:uppercase;font:600 13px var(--font)}
+.bench-profile small::after {content:"";width:60px;height:1px;background:#bb9558}
+.bench-profile h2 {color:#fff4de;font:400 clamp(32px,4.4vw,56px)/1.08 var(--serif);letter-spacing:-.04em;margin:12px 0;text-wrap:balance}
+.bench-profile p {font:16px/1.4 var(--font);color:#ccd1d9}
+.bench-profile blockquote {
+  position:relative;width:fit-content;margin:18px 0 0;padding:10px 16px;
+  border-radius:10px;background:#fffdf6;color:#242b33;font:500 16px/1.35 var(--font);
+}
+.bench-profile blockquote::before {
+  content:"";position:absolute;left:-10px;top:10px;border:6px solid transparent;border-right:7px solid #fffdf6;
+}
+.bench-seats {
+  display:grid;grid-template-columns:repeat(9,minmax(0,1fr));border-block:2px solid #b99056;
+  background:linear-gradient(#14070366,#1a0b0bee),url(../assets/mars/justice.webp) right top / 200% auto;
+}
+.bench-seats button {
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:0;
+  background:transparent;border:none;box-shadow:none;border-radius:0;padding:16px 0 0;min-width:0;
+}
+.bench-seats button canvas {display:block;width:100%;aspect-ratio:1}
+.bench-portraits button canvas {aspect-ratio:5/6}
+.bench-portraits button span {border-top:4px ridge #b18953}
+.bench-seats button span {
+  width:100%;padding:11px 0;color:#ffdd9b;font:600 clamp(13px,1.45vw,17px)/1.15 var(--serif);
+  background:linear-gradient(#835027,#48271a 12%,#301b14 87%,#6e4324);border-top:1px solid #f4c783;
+  box-shadow:inset 1px 0 #2c1b11,inset -1px 0 #ffcc8038;text-shadow:0 1px 2px #150d09;
+}
+.bench-seats button:is(:hover,:focus-visible) {background:#ffdeb321}
+.bench-seats button[aria-pressed=true] {background:radial-gradient(ellipse at bottom,#fdd1848a,#edb45722);box-shadow:inset 0 0 0 2px #ffdc8e}
+.bench-seats [aria-pressed=true] span {color:#291608;background:linear-gradient(110deg,#d5974d,#ffe9ad 45%,#d8a354);text-shadow:none}
+.bench-seats button:focus-visible {outline:3px solid #91ffee;outline-offset:-4px}
+.bench-view footer {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 3%;font:14px/1.4 var(--font);color:#ced3dc}
+.bench-view footer button {flex:none;font:600 14px var(--font);border:1px solid #c9995a;background:none;color:#ffdfb4}
+.bench-view footer span {margin-right:auto}
+.bench-view footer .bench-greet {background:#f6c581;color:#271a0e;border-color:#f5cb96;padding-inline:22px}
+.bench-view footer button:is(:hover,:focus-visible) {background:#ffe3ae;color:#281a0e}
+@media(max-width:740px) {
+  #station-tools[data-zone=courtroom] + #room-tools {top:161px}
+  .bench-profile canvas {height:clamp(120px,26dvh,228px);margin:8px 0}
+  .bench-profile small {font-size:10px;letter-spacing:.1em}
+  .bench-profile small::after {display:none}
+  .bench-profile h2 {font-size:clamp(22px,5.5vw,34px);margin:6px 0}
+  .bench-profile p,.bench-view footer {font-size:13px}
+  .bench-profile blockquote {font-size:13px;padding:6px 9px;margin-top:8px}
+  .bench-seats {grid-template-columns:repeat(3,minmax(0,1fr));background:linear-gradient(#3213199c,#260c16e6),url(../assets/mars/justice.webp) right top / auto 210%}
+  .bench-seats button {padding-top:7px}
+  .bench-seats button canvas {width:min(100%,clamp(62px,20dvh - 60px,14dvh))}
+  .bench-portraits button canvas {width:min(100%,clamp(50px,16dvh - 50px,11.5dvh))}
+  .bench-seats button span {font-size:15px;padding:6px 0}
+  .bench-view footer {justify-content:center;padding-block:7px}
+  .bench-view footer span {display:none}
+  .bench-view footer button {flex:1 1 auto;min-width:0;padding:6px;font-size:13px}
+}
+@media(max-height:650px) {
+  .campus-panel:has(.bench-view) #panel-title {font-size:22px}
+  .campus-panel:has(.bench-view) #panel-header,.bench-view footer {padding-block:4px}
+  .bench-profile canvas {height:clamp(112px,22dvh,156px);margin:5px 0}
+  .bench-seats button {padding-top:5px}
+}
+@media(max-height:650px) and (max-width:740px) {
+  .bench-profile div {padding-block:5px}
+  .bench-profile h2 {font-size:20px;margin:4px 0}
+  .bench-profile p,.bench-profile blockquote {font-size:12px;line-height:1.25}
+  .bench-profile:has(blockquote:not([hidden])) p {display:none}
+}
+@media(max-height:479px) {
+  .bench-profile h2 {font-size:26px;margin:5px 0}
+  .bench-profile div {padding-block:10px}
+  .bench-profile p,.bench-seats button span,.bench-view footer {font-size:12px}
+  .bench-seats button span {padding-block:6px}
+  .bench-seats button canvas {width:min(100%,20dvh)}
+}
+@media(min-width:480px) and (max-width:740px) and (max-height:479px) {
+  .bench-view {display:grid;grid-template-columns:42% 58%}
+  .bench-profile {display:flex;flex-direction:column;justify-content:center;text-align:center}
+  .bench-profile canvas {align-self:center;height:32dvh}
+  .bench-profile div {padding:6px 4%}
+  .bench-profile small {justify-content:center}
+  .bench-profile h2 {font-size:21px}
+  .bench-seats button canvas {width:13.5dvh}
+  .bench-portraits button canvas {width:11dvh}
+  .bench-profile blockquote::before {display:none}
+  .bench-profile blockquote {margin:4px auto 0;padding:4px 8px}
+  .bench-seats button span {padding:3px 0}
+  .bench-view footer {grid-column:1/-1}
+  .bench-view footer button {min-height:32px}
+}
+
+#game:has(#dialogue[data-justice]) #station-tools {visibility:hidden}
+@media(max-width:420px) {
+  #hud #station-tools[data-zone=courtroom] {width:97vw;gap:3px}
+  #hud #station-tools[data-zone=courtroom] button {padding:10px 5px;font-size:11px}
+}
+@media(max-height:660px) {
+  #game:has(#dialogue[data-justice]) #hud {visibility:hidden}
+}
+@media(max-width:740px), (max-height:550px) {
+  #dialogue[data-justice] {padding:10px 12px;bottom:8px}
+  #dialogue[data-justice] #dialogue-name {font-size:18px;margin-bottom:4px}
+  #dialogue[data-justice] #dialogue-text {font-size:13px;line-height:1.3;margin-bottom:7px}
+  #dialogue[data-justice] #dialogue-choices {gap:5px;display:grid;grid-template-columns:1fr 1fr}
+  #dialogue[data-justice] #dialogue-choices button {font-size:12px;padding:6px;min-height:36px}
+}
+@media(max-height:550px) and (min-width:480px) {
+  #dialogue[data-justice] {left:auto;right:8px;top:50%;bottom:auto;transform:translateY(-50%);width:min(46vw,340px);max-height:calc(100dvh - 12px)}
+}
+
 /* Framed art in the Shipping Depot and The Tudor. */
 #panel-body .depot-art {
   display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;

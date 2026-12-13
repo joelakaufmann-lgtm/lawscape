@@ -14,6 +14,7 @@
 
 import { hasUpgrade, state, persistenceMode, homeHas, homePet } from '../state.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js';
+import { MARS_JUSTICES } from '../data/mars-court.js';
 import { hallTile, SHELVES } from './reading-hall.js';
 import { DISTRICT_COURT } from './district-court.js';
 import { DC_LABELS, DC_FOOTER } from '../data/datacenter.js';
@@ -318,7 +319,8 @@ export const ZONES = {
     },
     props: [
       ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
-      { type: 'scotusbench', x: 8, y: 1, interact: { label: (prop) => prop.awake ? 'Approach the bench — Justice Holmes' : 'Nine sleeping judges — Court in recess', action: 'judge' } },
+      { type: 'scotusbench', x: 8, y: 1, seats: MARS_JUSTICES,
+        interact: { label: 'Meet the justices', action: 'judge', standAt: { x: 12, y: 3 } } },
       { type: 'flag', x: 7, y: 1 },
       { type: 'flag', x: 17, y: 1 },
       courtDesk(4, 2, 'B'),

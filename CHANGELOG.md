@@ -1,5 +1,11 @@
 # LawScape changelog
 
+## 0.21.0 — December 12, 2026 · Recess at the Supreme Court of Mars
+
+- Tap one of nine roaming robot justices or press **E** nearby to chat. Read the speech bubble or turn on robot voices in Settings.
+- Check **Court docket** for the sitting hours. At **All rise** the justices return through two aisles to their chairs. Solo players can call a session or a recess.
+- Open **U.S. bench** for a seated portrait of all nine U.S. justices. Pick a nameplate to see the full robot likeness, its role and the justice’s start date.
+
 ## 0.20.0 — December 12, 2026 · Paintings at The Tudor
 
 - Browse 20 paintings at the Shipping Depot and select any image for a closer look. Each costs 200 gold.

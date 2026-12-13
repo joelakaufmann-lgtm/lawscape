@@ -125,7 +125,25 @@ laid out like the real one, and every plaque, bust and statue reads aloud when
 you select it: the nine-seat bench (A), the Clerk (B) and the Marshal (C), the
 lectern and counsel tables (D), the press (E), the justices' guests (F), the bar
 section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
-the bailiff, where everyone sits. All nine judges are asleep. Select **Sleeping judges** to check on the hearing calendar.
+the bailiff, where everyone sits.
+
+During **recess**, nine robot justices walk around the courtroom. Tap a robot
+to walk over, press **E** when you’re beside one, or choose **Meet the
+justices** and pick someone to talk to. The robot waits for you and answers
+in a speech bubble. Turn on voices in Settings to hear the replies.
+
+The Mars court sits for an hour at 9 AM, 11 AM, 1 PM and 3 PM each sol.
+At **All rise**, conversations end and the justices return to their assigned
+chairs. Check **Court docket** for the current status. In solo play, choose
+**Call court to order** or **Call a recess** to change it until the next
+scheduled change or until you leave the courtroom.
+
+Choose **U.S. bench** to see the nine robot portraits arranged according to the
+[U.S. Supreme Court seating chart](https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7)
+as of December 2026. Use the arrow keys or tap a portrait to see each justice’s
+name, title and date of joining the Court. Select **Say hello** for a fictional
+greeting or **Mars bench** to find the robots walking the courtroom.
+
 In a connected online firm, you can still send questions to **Justice Holmes**
 in chambers and receive answers by BarMail (see [Playing online](#playing-online)).
 Live hearings are planned.
@@ -466,8 +484,8 @@ sends a one-time code to your invited email; nothing else is collected.
   the first session. If your sign-in expires, the game asks you to sign in
   again; nothing is lost.
 - **Justice Holmes at the bench.** When the firm's operator has connected an
-  AI key, Justice Holmes answers from chambers. Walk to the bench or use **Ask Justice
-  Holmes** to put a question to the Court: a dilemma, a rule, or how Holmes
+  AI key, Justice Holmes answers from chambers. Choose **Court docket** and
+  **Ask Justice Holmes** to ask about a dilemma, a rule, or how Holmes
   would reason about a problem in law and machines. The Court does not answer
   from the bench. It takes the question under advisement and sends its ruling
   to your BarMail, in a folder called Chambers; a badge on the BarMail button
@@ -476,7 +494,7 @@ sends a one-time code to your invited email; nothing else is collected.
   Holmes-inspired voice. Seats are limited: a few questions
   per attorney per day and a daily cap for the whole firm, resetting at
   midnight UTC. The bench never grades you or touches your gold or Ethics, and
-  nothing it says is legal advice. The nine judges on screen stay asleep even while this service is available.
+  nothing it says is legal advice. The Mars robots have separate scripted conversations.
 - AI grading, live hearings and other AI agents are not part of this pilot.
   Chat is not moderated or saved.
 
