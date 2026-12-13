@@ -66,6 +66,11 @@ export function applyRoomMessage(room, msg) {
       if(target)target.flair=Array.isArray(msg.flair)?msg.flair:[];
       return [{type:'flair'}];
     }
+    case 'chair': {
+      if (!player || player.zone!==msg.zone) return [];
+      Object.assign(player,{x:msg.x,y:msg.y,activity:msg.seated?'sitting':null,path:[]});
+      return [{type:'teleport',pid:player.pid}];
+    }
     case 'dining': {
       room.dining = msg.visits || [];
       if (!player) return [];
@@ -92,7 +97,8 @@ export function applyRoomMessage(room, msg) {
     case 'zone': {
       if (mine || !player) return [];
       player.zone = msg.zone; player.inst = Number.isInteger(msg.inst) ? msg.inst : 0; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
-      if (player.desk) { player.desk = null; player.activity = null; }
+      player.desk = null;
+      if (player.activity==='sitting') player.activity=null;
       return [{ type: 'teleport', pid: player.pid }];
     }
     case 'board': if(player)player.riding=!!msg.riding;return [];

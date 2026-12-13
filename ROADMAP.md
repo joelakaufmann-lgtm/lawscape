@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 12, 2026 · Release 0.18.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 12, 2026 · Release 0.19.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -9,6 +9,13 @@ reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
+
+## LegalQuants preview · 0.19.0
+
+All three upper floors of LQ HQ are open during preview. Before limiting them
+to members, connect verified LegalQuants membership to the account and room
+services, including reconnects. Keep the founders’ lobby and its admissions
+desks open to visitors. An invite to the firm alone does not establish membership.
 
 ## From The Tudor to Redacre · 0.18.0
 
@@ -59,13 +66,13 @@ previews the scenery. First visits unlock fast travel for each attorney. See the
   outfit for 100 gold. **Mothership Cafe** offers three vegan dishes.
 - The **conference room** projects marked exhibits on the wall display.
   In Linda’s office, rake patterns into the sand or brush away a single track.
-- **LQ HQ** opens into a green marble lobby. The stairs lead to the Discovery
-  Terminal, projection globe and **Ask LQ-AI**.
+- **LQ HQ** opens into a green marble lobby. The elevator serves the Laboratory,
+  Conference Room and Observatory with the Discovery Terminal, projection globe and **Ask LQ-AI**.
   Its local answers point players to [LegalQuants](https://www.legalquants.com/)
   and its [open-source projects](https://github.com/LegalQuants).
-- **Law Library** sits between Mothership Cafe and the Data Center. Its five
+- **Law Library** sits between Mothership Cafe and the Data Center. Its six
   stations offer free rule search, a two-state practice case, 56 U.S. source
-  records and international collections. The shelf also holds personal reports. Desk research remains an upgrade.
+  records and international collections. Personal reports and treatises have separate shelves. Desk research remains an upgrade.
 
 - **Shannon’s** has two leather sofas and free three-throw darts. Drinks that
   slow walking also affect aim until the same timer expires.

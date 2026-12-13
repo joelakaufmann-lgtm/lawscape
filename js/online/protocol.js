@@ -8,7 +8,8 @@
 //   zone   { zone, x, y }              change rooms (releases any desk)
 //   move   { path: [[x, y], ...] }     walk a validated tile path
 //   sit    { desk }                    claim an Associates' Floor desk
-//   stand  {}                          release the desk
+//   chair  { x, y }                    sit on a visitor chair or waiting bench
+//   stand  {}                          release the seat or desk
 //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
 //   look   { appearance, equipped }    wardrobe change
 //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
@@ -98,7 +99,8 @@ export function sanitizeDeskLabel(raw) {
 // Desk seats on the Associates' Floor, keyed by desk id.
 export function assignedDesk(unit){return unit>0&&unit<=UNITS?(unit%2?'A':'B')+floorOfUnit(unit):null;}
 export function deskSeats() {
-  return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:6,y:10,deskX:6,deskY:11}])),...Object.fromEntries(ZONES.associates.props
+  const table=ZONES.associates.props.find(p=>p.type==='readingtable');
+  return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:table.x,y:table.y-1,deskX:table.x,deskY:table.y}])),...Object.fromEntries(ZONES.associates.props
     .filter((prop) => prop.type === 'opendesk')
     .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]))};
 }
@@ -134,6 +136,9 @@ export function validateClientMessage(raw) {
       }
       return { ok: true, msg: { t: 'move', seq, path: steps } };
     }
+    case 'chair':
+      return isInt(raw.x)&&isInt(raw.y)
+        ? {ok:true,msg:{t:'chair',seq,x:raw.x,y:raw.y}} : {ok:false,code:'bad_message'};
     case 'student': {
       const bench=ZONES.law_school.props.find(p=>p.type==='tier'&&p.x===raw.x&&p.y===raw.y);
       return bench?{ok:true,msg:{t:'student',seq,x:bench.x,y:bench.y}}:{ok:false,code:'bad_message'};

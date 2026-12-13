@@ -61,7 +61,8 @@ export function actorDepth(zone, actor) {
     if (!def || !def.solid) continue;
     const propDepth = (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1;
     if (tx >= prop.x && tx < prop.x + def.w && ty >= prop.y && ty < prop.y + def.h) {
-      depth = Math.max(depth, propDepth + 0.05);
+      // The occupant belongs behind the front grille, unlike a seated actor.
+      if (prop.type !== 'cell') depth = Math.max(depth, propDepth + 0.05);
     } else if (def.w >= 3 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
       // Wide furniture (the Justices' bench, the back bar) is sorted by its far
       // corner, which lies deeper than a figure standing right in front of its
@@ -218,7 +219,7 @@ export class WorldRenderer {
         // Late-afternoon light along the avenue, with long shadows cast across the park.
         ctx.save();
         for (const prop of zone.props) {
-          if (!['tree','fir','palm','lamppost','planter','saguaro','succulent'].includes(prop.type)) continue;
+          if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
           const at = gridToScreen(prop.x,prop.y);
           const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
           ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
@@ -320,7 +321,15 @@ export class WorldRenderer {
           }
           shadow(ctx, s.x, s.y, d.def.w, d.def.h);
         }
+        const shape=d.prop.growth;
+        if(shape){
+          const anchorX=s.x+16*(d.def.w-d.def.h),anchorY=s.y+8*(d.def.w+d.def.h-2);
+          ctx.save();ctx.translate(anchorX,anchorY);
+          ctx.transform(shape.width,0,shape.lean,shape.height,0,0);
+          ctx.translate(-anchorX,-anchorY);
+        }
         d.def.draw(ctx, s.x, s.y, d.prop, t);
+        if(shape)ctx.restore();
         if(street)growLights(ctx,s.x,s.y,d.prop);
       } else if (d.kind === 'npc') {
         const s = this.spritePoint(d.npc.actor);
@@ -392,7 +401,7 @@ export class WorldRenderer {
     for (const portal of zone.portals) {
       if (zone.id==='lq_lobby' && portal.to==='lq_hq') {drawLQStairs(ctx);continue;}
       const s = gridToScreen(portal.x, portal.y);
-      if(zone.id==='lq_hq')drawLQLanding(ctx,s.x,s.y);
+      if(portal.lift)drawLQLanding(ctx,s.x,s.y);
       const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
       diamondPath(ctx, s.x, s.y);
       ctx.fillStyle = `rgba(217,182,86,${pulse})`;

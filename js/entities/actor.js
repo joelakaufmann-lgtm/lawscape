@@ -75,6 +75,8 @@ export class Actor {
       ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);ctx.restore();sy-=9;
     }
     const look = this.look;
+    // The two office portraits use a fixed pose in the same style as the avatar creator.
+    const automaton=look.portrait==='adams';
     if (look.media || look.claus){
       drawRobotTech(ctx,sx,sy,t);
       ctx.save();ctx.translate(sx,sy);ctx.lineWidth=2;
@@ -104,10 +106,10 @@ export class Actor {
     if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
     const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
     const back = facesAway(this.activity, this.backView);
-    const walking = !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
+    const walking = !look.portrait && !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
     const stride = walking ? Math.sin(t * 9) : 0;
-    const breath = Math.sin(t * 1.7) * 0.15;
-    const skin = PAL.skin[look.skin ?? 0] || PAL.skin[0];
+    const breath = look.portrait ? 0 : Math.sin(t * 1.7) * 0.15;
+    const skin = automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
     const hair = PAL.hair[look.hair ?? 0] || PAL.hair[0];
     const eye = PAL.eyes[look.eye ?? 0] || PAL.eyes[0];
     // Formal wear from the wardrobe replaces the suit while equipped.
@@ -320,6 +322,22 @@ export class Actor {
       if (look.pocketSquare) poly([[4.6,-49],[5.6,-50.8],[6.6,-49.6],[7.5,-49]],look.pocketSquare);
       line([[-6,-38],[-3,-38]],shade(suit,-.22),.65);
     }
+    if (automaton) {
+      // Knee breeches and stockings, a brocade waistcoat and folded linen stock.
+      for(const s of [-1,1]){
+        round(s*4.3-2,-17,4,13,1,'#e7dabe');
+        round(s*4.3-2.6,-19,5.2,3,1,'#ba8040');
+        round(s*4.3-1.4,-3.6,3,1.8,.3,'#edbc60');
+        poly([[s*7,-44],[s*11,-21],[s*6,-23],[s*2,-37]],suit);
+        line([[s*5,-54],[s*4.7,-39],[s*8,-24]],'#c99d56',.95);
+        for (const y of [-53,-49,-45,-41,-37]) ellipse(s*6,y,1,1,'#f5c261');
+      }
+      poly([[-4,-55],[4,-55],[3.3,-33],[0,-35],[-3.3,-33]],'#bc8644');
+      for(const y of [-48,-44,-40,-37])ellipse(0,y,.8,.8,'#ffdf94');
+      round(-4,-62,8,4,1,'#fdf1d5');
+      poly([[-2,-59],[-4,-48],[0,-50],[4,-48],[2,-59]],shirt);
+      line([[0,-58],[1,-51]],'#b1a797',.8);
+    }
     if (look.necklace && !back) {
       for (let i = 0; i < 7; i++) {
         const x = -3.6 + i * 1.2, y = -59.6 + Math.sin(i / 6 * Math.PI) * 2.2;
@@ -498,6 +516,26 @@ export class Actor {
       if ([1,8,15].includes(style)) line([[headX-.5,-78],[headX-1.3,-75.5],[headX-3.5,-73.6]],shade(hair,.16),.55);
       if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[headX+x,-77],[headX+x*.8,-75]],shade(hair,.13),.65);
       if (style===7) for (const x of [-2,0,2]) line([[headX+x,-75.4],[headX+x-1,-77.7]],shade(hair,.13),.6);
+    }
+    if(automaton){
+      round(headX-5,-73.8,10,4.3,1.6,'#3b2818');
+      for(const side of [-1,1]){
+        const x=headX+side*2.4;
+        ellipse(x,-71.7,1.8,1.8,'#f4bd66');
+        ellipse(x,-71.7,1.3,1.3,'#133136');
+        ellipse(x,-71.7,.9,.9,'#8afffa');
+        line([[x+side*1.4,-69.3],[x,-68],[x,-66]],'#805121',.75);
+      }
+      round(headX-1.6,-67.5,3.2,1.1,.5,'#342013');
+    }else if(look.portrait==='bharara'){
+      // Close-cut greying temples and a small enamel lapel pin.
+      for(const s of [-1,1]){
+        poly([[headX+s*5,-76],[headX+s*4.9,-71],[headX+s*3.7,-74.6]],'#adb0aa');
+        line([[headX+s*4.5,-76],[headX+s*2.8,-77]],'#6f736f',.75);
+        line([[headX+s*3,-70],[headX+s*2,-69.9]],'#935f40',.4);
+      }
+      ellipse(6.5,-55,1.1,1.1,'#e7ba62');
+      ellipse(6.5,-55,.55,.55,'#932834');
     }
     if (look.earrings) {
       for (const side of [-1,1]) {

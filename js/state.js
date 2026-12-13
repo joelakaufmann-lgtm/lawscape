@@ -44,7 +44,7 @@ export function freshState() {
     runId: newRunId(),
     runStatus: 'active',
     visited: [], firmEpoch:0,restedDawn:0,checkedDawn:0,board:false, riding:false,
-    clock: newDay(), incidents: [],
+    clock: newDay(), incidents: [], redacreDay: null,
     outfits: [], legacySuit: null,
     fishing: { rod:false, best:{}, cast:null, serial:0 },
     mineral: { role:null, interviews:{}, statements:{} },
@@ -182,6 +182,7 @@ export function normalizeSave(data) {
   if (data.schemaVersion > SCHEMA_VERSION) return null;
   const next = Object.assign(freshState(), data);
   next.schemaVersion = SCHEMA_VERSION;
+  next.redacreDay=Number.isSafeInteger(data.redacreDay)&&data.redacreDay>=1 ? data.redacreDay : null;
   next.board=data.board===true;
   next.riding=next.board && data.riding===true;
   const visits=Array.isArray(data.visited)?data.visited.slice(0,100):[

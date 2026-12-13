@@ -1,3 +1,4 @@
+import { CUSTODY_POS } from './world/east.js';
 import { damagePlayer, healPlayer, playerMaxEthics } from './state.js';
 import { advanceDay, newDay, DAY_MS, LATE_COST, firmSol, MINUTE_MS, nightAt } from './day.js';
 import { bonuses } from './data/upgrades.js';
@@ -10,6 +11,8 @@ export const FISH = {
   glass:['Glassfin','A transparent body with a tiny revolving moon inside.',20,35],
   jaw:['Gaveljaw','Its lower jaw clicks twice before it disappears.',39,48],
 };
+export const REDACRE_PRICE = 10000;
+export const CLERK_COST = 75;
 export const PRESS_COST = 45;
 export const PRESS_ORDER = 'Mars District Court • Order 7. Before the hearing, counsel may confirm the public schedule. Do not discuss interviews, evidence or guilt with the press.';
 export const QUOTES = {
@@ -34,6 +37,20 @@ function infraction(p,kind,amount) {
   return entry.loss;
 }
 
+// The account rolls once per missed night. Keep the range inclusive and
+// skip the roll if the player has less than 10 gold.
+export const GOLD_LOSS_CHANCE=1/3;
+function passOut(p,rng){
+  const loss=infraction(p,'Passed out',LATE_COST);
+  const max=Math.min(200,Math.floor(p.gold));
+  const goldLoss=max>=10 && rng()<GOLD_LOSS_CHANCE ? 10+Math.floor(rng()*(max-9)) : 0;
+  if(goldLoss){
+    p.gold-=goldLoss;
+    p.incidents.at(-1).goldLoss=goldLoss;
+  }
+  return {loss,goldLoss};
+}
+
 function clearLayers(p){
   p.apprenticeship.equipped=p.apprenticeship.equipped.filter(id=>!COSMETICS.some(c=>c.id===id&&(c.look?.formal||c.look?.tie)));
 }
@@ -45,16 +62,16 @@ function firmCheckpoint(p,a,ctx) {
   p.firmEpoch=w.epoch;
   p.clock={day:s.day,minute:s.minute,remainder:s.elapsed%MINUTE_MS,at:ctx.now};
   const {dawn:due,cutoff}=nightAt(w,ctx.now);
-  let late=false,loss=0,healed=0;
+  let late=false,loss=0,goldLoss=0,healed=0;
   if(cutoff<w.joinedAt && due>=w.epoch)p.checkedDawn=due;
   if(cutoff>=w.joinedAt && p.checkedDawn!==due){
     p.checkedDawn=due;
-    if(p.restedDawn!==due){late=true;loss=infraction(p,'Passed out',LATE_COST);}
+    if(p.restedDawn!==due){late=true;({loss,goldLoss}=passOut(p,ctx.rng));}
   }
   if(first||late){
     p.zone=p.runStatus==='ended'?'jail':'apartment';
     if(!p.visited.includes(p.zone))p.visited.push(p.zone);
-    p.pos=p.zone==='jail'?{x:13,y:7}:{x:4,y:7};
+    p.pos=p.zone==='jail'?{...CUSTODY_POS}:{x:4,y:7};
     if(late&&p.deposition&&!p.deposition.done){
       const s=p.deposition;
       if(s.deadline)s.remaining=Math.max(0,s.deadline-cutoff);
@@ -71,10 +88,10 @@ function firmCheckpoint(p,a,ctx) {
   }
   // A sleeping browser can receive the result of the room alarm later.
   if(!ctx.background&&p.nightNotice){
-    if(p.nightNotice.epoch===w.epoch){late=true;loss=p.nightNotice.loss;}
+    if(!late && p.nightNotice.epoch===w.epoch){late=true;loss=p.nightNotice.loss;goldLoss=p.nightNotice.goldLoss||0;}
     delete p.nightNotice;
   }
-  return {late,loss,first,healed,rested:p.restedDawn===s.dawn};
+  return {late,loss,goldLoss,first,healed,rested:p.restedDawn===s.dawn};
 }
 function checkpoint(p,a,ctx) {
   if(ctx.online&&ctx.world)return firmCheckpoint(p,a,ctx);
@@ -85,7 +102,7 @@ function checkpoint(p,a,ctx) {
   const late = ms>=DAY_MS;
   if (!late && !sleep) return {ms};
   if (sleep && a.elapsed>=DAY_MS && !late) throw new Error('Waiting for the firm clock.');
-  const loss=late?infraction(p,'Passed out',LATE_COST):0;
+  const {loss,goldLoss}=late?passOut(p,ctx.rng):{loss:0,goldLoss:0};
   const b=bonuses(p.upgrades), before=p.ethics;
   if (!late && p.ethics<playerMaxEthics(p) && (!p.lastRestAt || ctx.now-p.lastRestAt>=b.restCooldownMs)) {
     healPlayer(p,b.restHeal);
@@ -96,7 +113,7 @@ function checkpoint(p,a,ctx) {
     p.zone='apartment'; p.pos={x:4,y:7};
     p.docReviewStartedAt=0; p.fishing.cast=null;
   }
-  return {transition:true,late,loss,healed:p.ethics-before};
+  return {transition:true,late,loss,goldLoss,healed:p.ethics-before};
 }
 
 export const DOME_ACTIONS = {
@@ -121,6 +138,19 @@ export const DOME_ACTIONS = {
     Object.assign(p,suit);
     clearLayers(p);
     return {cost:0};
+  },
+  buy_redacre(p) {
+    requireZone(p,'street');
+    if(p.redacreDay!=null)return {cost:0,day:p.redacreDay};
+    if(pendingAttempt(p))throw new Error('Wait for your partner’s reply.');
+    if(!Number.isFinite(p.gold)||p.gold<REDACRE_PRICE)throw new Error('Redacre costs 10,000 gold.');
+    p.gold-=REDACRE_PRICE;
+    p.redacreDay=p.clock.day;
+    return {cost:REDACRE_PRICE,day:p.redacreDay};
+  },
+  insist_clerk(p) {
+    requireZone(p,'prosecutor');
+    return {loss:infraction(p,'Pressed the DA’s clerk for confidential case details',CLERK_COST)};
   },
   buy_board(p) {
     requireZone(p,'depot');
@@ -194,7 +224,7 @@ export const DOME_ACTIONS = {
   interview(p,a) {
     requireZone(p,'jail');
     const {role,interviews}=p.mineral;
-    if(!role || (a.subject!=='witness' && !(role==='defense'&&a.subject==='client')) || ![0,1,2].includes(a.question))throw new Error('Check the assigned file and interviewee.');
+    if(!role || (a.subject!=='witness' && !(role==='defense'&&a.subject==='client')) || ![0,1,2].includes(a.question))throw new Error('Check the selected file and interview subject.');
     const key=role+'-'+a.subject;
     interviews[key]=(interviews[key]||0)|(1<<a.question);
     return {key};

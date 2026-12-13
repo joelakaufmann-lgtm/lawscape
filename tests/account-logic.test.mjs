@@ -279,3 +279,22 @@ test('firm saves all study assignments but rejects scoring and hint charges', ()
     assert.deepEqual([saved.ethics, saved.gold, saved.seen.length, saved.casesDone], [100,0,0,0]);
   }
 });
+test('Redacre debits the server price once across retries, tabs and reloads',()=>{
+  const {doc,act,create,seqOf}=account();
+  create();
+  const purchase={type:'buy_redacre',cost:1,day:999};
+  doc.character.gold=10250;
+  assert.equal(act(purchase).body.ok,false);
+  for(const zone of ['hallway','lobby','street'])assert.ok(act({type:'set_zone',zone}).body.ok);
+  doc.character.gold=9999;
+  assert.equal(act(purchase).body.ok,false);
+  assert.deepEqual([doc.character.gold,doc.character.redacreDay],[9999,null]);
+  doc.character.gold=10250;
+  const reply=act(purchase);
+  assert.deepEqual(reply.body.result,{cost:10000,day:1});
+  assert.deepEqual(act(purchase,{seq:seqOf()}).body,reply.body);
+  const again=act(purchase,{clientId:'browser-b',seq:1});
+  assert.deepEqual(again.body.result,{cost:0,day:1});
+  const restored=loadDoc(JSON.parse(JSON.stringify(doc)),doc.email,T0).character;
+  assert.deepEqual([restored.gold,restored.redacreDay],[250,1]);
+});

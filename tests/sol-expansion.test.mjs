@@ -70,6 +70,37 @@ test('online rest protects only its owner and only until the next sol',()=>{
   assert.throws(()=>sync(c,SOL_MS,'sleep',{...world,guest:true}),/own apartment/);
 });
 
+test('a solo pass-out draws 10–200 gold inclusively, at most once, with no debt',()=>{
+  for(const [balance,rolls,expected] of [[700,[0,0],10],[700,[.3,.99999],200],[23,[0,.99999],23],[10,[0,0],10],[9,[],0],[700,[1/3],0]]){
+    const p=start();p.zone='street';p.gold=balance;
+    const request={type:'day_checkpoint',day:p.clock.day,runId:p.runId,elapsed:DAY_MS};
+    const rng=()=>{assert.ok(rolls.length);return rolls.shift();};
+    const result=act(p,request,epoch+DAY_MS,{rng});
+    assert.equal(result.goldLoss,expected);
+    assert.equal(p.gold,balance-expected);
+    assert.equal(p.zone,'apartment');
+    assert.equal(p.incidents.at(-1).goldLoss||0,expected);
+    assert.equal(act(p,request,epoch+DAY_MS+1,{rng}).stale,true);
+    assert.equal(p.incidents.length,1);
+    assert.equal(rolls.length,0);
+  }
+});
+
+test('a firm night alarm persists the wallet notice through reload and never rerolls on reconnect',()=>{
+  const doc=freshDoc('alarm@example.test',epoch),p=doc.character=start();
+  sync(p,0);p.zone='lq_lab';p.gold=301;
+  const rolls=[.05,.999];
+  const rng=()=>{assert.ok(rolls.length);return rolls.shift();};
+  const alarm=settleFirmNight(doc,world,epoch+DAY_MS,rng);
+  assert.equal(alarm.goldLoss,200);
+  assert.equal(settleFirmNight(doc,world,epoch+DAY_MS+1,rng),null);
+  const q=normalizeSave(JSON.parse(JSON.stringify(doc.character)));
+  assert.equal(sync(q,DAY_MS+2).goldLoss,200);
+  assert.equal(sync(q,DAY_MS+3).late,false);
+  assert.deepEqual([q.zone,q.gold,q.ethics,q.incidents.length],['apartment',101,90,1]);
+  assert.equal(q.nightNotice,undefined);
+});
+
 test('a sleeping tab and an alarm settle one penalty, pause the table and retire one run',()=>{
   const doc=freshDoc('test@example.test',epoch),p=doc.character=start();
   sync(p,0);
@@ -86,6 +117,8 @@ test('a sleeping tab and an alarm settle one penalty, pause the table and retire
   p.ethics=4;
   assert.equal(settleFirmNight(doc,world,epoch+SOL_MS+DAY_MS).loss,4);
   assert.equal(p.zone,'jail');
+  const cell=ZONES.jail.props.find(prop=>prop.type==='cell');
+  assert.deepEqual(p.pos,{x:cell.x+1,y:cell.y+1});
   assert.equal(settleFirmNight(doc,world,epoch+SOL_MS+DAY_MS),null);
   assert.equal(doc.runs.length,1);
   const q=doc.character=start();
@@ -229,10 +262,10 @@ test('instant feedback and review identify missed, unnecessary and wrong objecti
   assert.ok(groups.flatMap(g=>g.items).every(i=>i.heading&&i.expected&&i.why));
 });
 
-test('all 35 locations, station approach squares and physical exits remain reachable',()=>{
+test('all 37 locations, station approach squares and physical exits remain reachable',()=>{
   const destinations=new Set(['apartment']);
   for(const from of destinations)for(const id in ZONES)if(connectedRooms(from,id))destinations.add(id);
-  assert.equal(destinations.size,35);
+  assert.equal(destinations.size,37);
   assert.deepEqual([...destinations].sort(),Object.keys(ZONES).sort());
   const key=(x,y)=>x+','+y;
   for(const [id,zone] of Object.entries(ZONES)){

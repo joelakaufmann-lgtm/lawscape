@@ -17,6 +17,7 @@ import { COSMETICS } from './data/apprenticeship.js';
 import { pendingAttempt, grantUnlocks } from './apprenticeship.js';
 import { findHrCategory } from './data/feedback.js';
 import { PET_COST, petKind, sanitizePetName } from './data/pets.js';
+import { allowsLQEntry } from './data/legalquants.js';
 import { ZONES, connectedRooms } from './world/zones.js';
 import { STACK, replayPaperStack } from './paperstack.js';
 import { currentQuestion, introduce, openingEntries, REPORTER_LINES, startDeposition, defendTurn, takeTurn, resolveObjection, depositionSummary } from './deposition.js';
@@ -504,7 +505,7 @@ export function setPracticePack(player, id) {
 // and Shannon’s never charge.
 export function setZone(player, zone, ctx) {
   if (!ZONES[zone]) throw new Error('Unknown location.');
-  if(zone==='lq_hq' && !connectedRooms(player.zone,zone))throw new Error('Take the stairs in the LQ HQ lobby.');
+  if(!allowsLQEntry(player.zone,zone))throw new Error('Use the elevator in the LQ HQ lobby.');
   if(ctx.enforceTravel && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
     throw new Error('Visit that destination through its entrance first.');
   if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);

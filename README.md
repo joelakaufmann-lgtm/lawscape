@@ -10,11 +10,11 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 35 destinations. Choose **Launch to Mars** to play. Version 0.18.0
+game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.19.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Wake at The Tudor, leave the lobby and explore on foot. First visits unlock
-fast travel except at the LQ Observatory, where you always use the stairs.
+fast travel except on the upper floors of LQ HQ. Use the elevator there.
 A full Martian sol takes about
 18½ minutes. Look for blue sunsets, dust storms, strange fish at Tudor Pond
 and a hoverboard at the Shipping Depot. Meet the sales robots at Widget,
@@ -25,7 +25,9 @@ deposition rewards, Judge’s Chambers and the State Bar of Mars.
 Visit the public **Law Library** for searchable rule collections, comparison exercises,
 40 international guides and a U.S. source directory linked to
 [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
-At **LQ HQ**, climb the stairs in the green marble lobby to the Observatory.
+At **LQ HQ**, read the founders’ biographies or use the lobby computers to
+explore LQ Assess, the Residency and Foundations. The elevator serves the
+Observatory, LQ Laboratory and Conference Room. All floors are open in preview.
 Ask LQ-AI answers common questions locally. The live globe opens
 only when selected. See the [curriculum roadmap](ROADMAP.md).
 
@@ -49,7 +51,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.18.0** includes lighting, zoom, an
+Version **0.19.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine sleeping judges,
 an 1887 Tudor apartment block, driverless traffic and a park,

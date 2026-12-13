@@ -3,11 +3,19 @@ import assert from 'node:assert/strict';
 import { freshState, normalizeSave, setHomeView } from '../js/state.js';
 import { applyAction } from '../js/actions.js';
 import { APARTMENT_UPGRADES, TAILOR_FURNITURE } from '../js/data/upgrades.js';
+import { actorDepth } from '../js/engine/renderer.js';
+import { PROPS } from '../js/world/props.js';
+import { CUSTODY_POS } from '../js/world/east.js';
+import { CAMPUS } from '../js/data/campus.js';
 import { ZONES, connectedRooms } from '../js/world/zones.js';
+import { LQ_FLOORS, LQ_PROGRAMS, LQ_STORIES, FOUNDERS, allowsLQEntry } from '../js/data/legalquants.js';
+import { deskSeats } from '../js/online/protocol.js';
+import { newRoom, applyRoomMessage } from '../js/online/room.js';
+import { SHELVES, hallTarget } from '../js/world/reading-hall.js';
 import { aislePath } from '../js/world/lq-lobby.js';
 import { BEACH_START } from '../js/world/landscape.js';
 import { homeOf } from '../server/account-logic.mjs';
-import { createRoom, onConnect, onMessage } from '../server/room-logic.mjs';
+import { createRoom, onConnect, onMessage, onProgress } from '../server/room-logic.mjs';
 import { validatePath, walkable } from '../server/movement.mjs';
 
 const now=1700000000000;
@@ -18,14 +26,14 @@ function attorney(){
   return p;
 }
 
-test('LQ street door, both stairs, launch-era saves and repeat visits respect the two floors',()=>{
+test('LQ street door, elevator, launch-era saves and repeat visits respect all four floors',()=>{
   const p=attorney(), visit=zone=>act(p,{type:'set_zone',zone});
   for(const id of ['hallway','lobby','street'])visit(id);
   const entry=ZONES.street.portals.find(d=>d.x===59);
   assert.equal(entry.to,'lq_lobby');
   assert.deepEqual(entry.dest,ZONES.lq_lobby.spawn);
   assert.ok(!connectedRooms('street','lq_hq'));
-  assert.throws(()=>visit('lq_hq'),/stairs/);
+  assert.throws(()=>visit('lq_hq'),/elevator/);
   visit(entry.to);
   const up=ZONES.lq_lobby.portals.find(d=>d.to==='lq_hq');
   const down=ZONES.lq_hq.portals[0];
@@ -36,7 +44,7 @@ test('LQ street door, both stairs, launch-era saves and repeat visits respect th
   assert.ok(validatePath(entry.to,entry.dest,path.map(p=>[p.x,p.y])).ok);
   assert.ok(validatePath(entry.to,up,aislePath(up.x,up.y,entry.dest).map(p=>[p.x,p.y])).ok);
   assert.equal(aislePath(6,10,up),null);
-  for(const prop of ZONES.lq_lobby.props){
+  for(const prop of ZONES.lq_lobby.props.filter(p=>p.type==='founder')){
     assert.equal(prop.interact.action,'read_plaque');
     assert.ok(!walkable(entry.to,prop.x+1,prop.y+1));
     assert.ok(walkable(entry.to,prop.interact.standAt.x,prop.interact.standAt.y));
@@ -47,23 +55,97 @@ test('LQ street door, both stairs, launch-era saves and repeat visits respect th
   act(old,{type:'set_zone',zone:down.to});
   assert.ok(old.visited.includes('lq_lobby'));
   visit(down.to);visit('street');
-  assert.throws(()=>visit(up.to),/stairs/);
+  assert.throws(()=>visit(up.to),/elevator/);
   visit(entry.to);visit(up.to);
   assert.equal(p.zone,'lq_hq');
 });
 
-test('a prior visit alone cannot enter the observatory over presence, a saved upstairs reconnect works',()=>{
+test('each upstairs visit requires the elevator, and preview access does not count as verified membership',()=>{
+  const p=attorney(),visit=zone=>act(p,{type:'set_zone',zone});
+  for(const id of ['hallway','lobby','street',...LQ_FLOORS,'lq_lobby','street'])visit(id);
+  for(const id of LQ_FLOORS.slice(1)){
+    assert.ok(p.visited.includes(id));
+    assert.throws(()=>visit(id),/elevator/);
+    assert.equal(allowsLQEntry('lq_lobby',id),true);
+    assert.equal(allowsLQEntry('lq_lobby',id,{preview:false}),false);
+    assert.equal(allowsLQEntry(id,id,{preview:false,resume:true}),false);
+    assert.equal(allowsLQEntry('lq_lobby',id,{preview:false,member:true}),true);
+    assert.equal(allowsLQEntry('street',id,{preview:false,member:true}),false);
+  }
+  assert.equal(allowsLQEntry('street','lq_lobby',{preview:false}),true);
+});
+
+test('a prior visit alone cannot enter upstairs over presence, a saved upstairs reconnect works',()=>{
   const room=createRoom();
-  const connect=(cid,zone)=>onConnect(room,{cid,pid:cid,name:'Attorney',zone,visited:['street','lq_lobby','lq_hq']},now);
+  const connect=(cid,zone)=>onConnect(room,{cid,pid:cid,name:'Attorney',zone,visited:['street',...LQ_FLOORS]},now);
   const send=(t,zone,cid='a')=>onMessage(room,cid,{v:1,t,seq:1,zone,...ZONES[zone].spawn},now);
   connect('a','street');
-  assert.equal(send('join','lq_hq').unicast[0].msg.code,'locked');
+  for(const id of LQ_FLOORS.slice(1))assert.equal(send('join',id).unicast[0].msg.code,'locked');
   send('join','street');
-  assert.equal(send('zone','lq_hq').unicast[0].msg.code,'locked');
-  send('zone','lq_lobby');send('zone','lq_hq');
-  assert.equal(room.conns.get('a').zone,'lq_hq');
-  connect('b','lq_hq');send('join','lq_hq','b');
-  assert.equal(room.conns.get('b').zone,'lq_hq');
+  for(const id of LQ_FLOORS.slice(1)){
+    assert.equal(send('zone',id).unicast[0].msg.code,'locked');
+    connect(id,id);send('join',id,id);
+    assert.equal(room.conns.get(id).zone,id);
+  }
+  for(const id of LQ_FLOORS){
+    send('zone',id);
+    assert.equal(room.conns.get('a').zone,id);
+  }
+});
+
+test('the lobby, simulated lab, MBC and the three shelf signs have separate working targets',()=>{
+  const terminals=id=>ZONES[id].props.filter(p=>p.type==='lq_desk').map(p=>p.interact.action);
+  assert.deepEqual(terminals('lq_lobby').map(id=>LQ_PROGRAMS[id][2]),[
+    'https://www.legalquants.com/assess','https://residency.legalquants.com/','https://foundations.legalquants.com/',
+  ]);
+  assert.deepEqual(terminals('lq_lab'),['lq_review','lq_playbook','lq_routing']);
+  const plates=id=>ZONES[id].props.filter(p=>p.type==='lq_desk').map(p=>p.plate);
+  assert.deepEqual(plates('lq_lobby'),['Take LQ Assess','Residency','Foundations']);
+  assert.deepEqual(plates('lq_lab'),['Tabular review','Playbooks','Model routing']);
+  assert.equal(FOUNDERS['jamie-tso'].role,'Founder');
+  assert.equal(FOUNDERS['raymond-sun'].role,'Co-founder');
+  assert.ok(ZONES.newsroom.props.some(p=>p.interact?.action==='earth_news'));
+  for(const source of ['newsroom','insights'])assert.equal(LQ_STORIES.filter(s=>s[4].startsWith(source+'/')).length,2);
+  assert.deepEqual(SHELVES.map(s=>s.label),['Treatises','My Library','Search Rules']);
+  for(const {center:x,action} of SHELVES){
+    const y=548-.47*x;
+    assert.equal(hallTarget((x-860)/80+(y-217)/40,(860-x)/80+(y-217)/40),action);
+    assert.ok(ZONES.law_library.props.some(p=>p.type==='archive'&&p.interact.action===action));
+  }
+  const floor=ZONES.associates.props,table=floor.find(p=>p.type==='readingtable');
+  assert.equal(floor.filter(p=>p.type==='opendesk').length,10);
+  assert.ok(!floor.some(p=>p.type==='worktop'||p.interact?.action==='suite_desk'));
+  const {x,y}=deskSeats().S1;
+  assert.deepEqual({x,y},{x:table.x,y:table.y-1});
+  assert.ok(walkable('associates',x,y));
+});
+
+test('visitors share the barber bench, Linda’s chairs and conference seats without overlapping',()=>{
+  for(const [zone,count] of [['barbershop',1],['linda_office',2],['lq_conference',6]]){
+    const chairs=ZONES[zone].props.filter(p=>p.interact?.action==='sit');
+    assert.equal(chairs.length,count);
+    for(const {x,y,interact:{standAt}} of chairs){
+      assert.ok(walkable(zone,standAt.x,standAt.y));
+      const room=createRoom(),client=newRoom();
+      const send=(cid,t,data={})=>onMessage(room,cid,{v:1,t,seq:1,...data},now);
+      for(const cid of ['a','b']){
+        onConnect(room,{cid,pid:cid,name:cid,zone},now);
+        send(cid,'join',{zone,...standAt});
+      }
+      applyRoomMessage(client,{t:'snapshot',you:{pid:'b'},players:[{pid:'a',zone,...standAt}]});
+      assert.equal(send('a','chair',{x:0,y:0}).unicast[0].msg.code,'chair');
+      const sit=send('a','chair',{x,y}).broadcast[0].msg;
+      applyRoomMessage(client,sit);
+      const peer=client.players.a;
+      assert.deepEqual([peer.x,peer.y,peer.activity],[x,y,'sitting']);
+      assert.equal(send('b','chair',{x,y}).unicast[0].msg.code,'chair');
+      send('a','status',{kind:'idle'});
+      assert.equal(room.conns.get('a').activity,'sitting');
+      applyRoomMessage(client,send('a','stand').broadcast[0].msg);
+      assert.deepEqual([peer.x,peer.y,peer.activity],[standAt.x,standAt.y,null]);
+      assert.equal(send('b','chair',{x,y}).broadcast[0].msg.seated,true);
+    }
+  }
 });
 
 test('Tailor sells the optional suit rail, Depot delivers a leather couch independently of City View',()=>{
@@ -94,6 +176,43 @@ test('Tailor sells the optional suit rail, Depot delivers a leather couch indepe
   }finally{setHomeView(null);}
 });
 
+test('the street spells out MBC and the sidewalk between HQ and court is clear',()=>{
+  const street=ZONES.street, trees=street.props.filter(p=>p.type==='tree'&&p.x>=62&&p.x<64&&p.y<=7);
+  assert.equal(street.portals.find(p=>p.to==='newsroom').label,'Mars Broadcasting Center');
+  assert.equal(ZONES.newsroom.name,'MBC');
+  assert.equal(CAMPUS.newsroom[1],'MBC');
+  assert.ok(trees.length&&trees.every(p=>p.y<5&&street.tile(p.x,p.y)==='.'));
+  for(let x=62;x<64;x++)for(let y=5;y<=7;y++)assert.ok(walkable('street',x,y));
+});
+
+test('jail visitors can interview at the table but cannot walk or arrive inside the wall cell',()=>{
+  const z=ZONES.jail,cell=z.props.find(p=>p.type==='cell');
+  assert.equal(cell.y,1);
+  assert.deepEqual([PROPS.cell.w,PROPS.cell.h],[3,3]);
+  assert.ok(!z.props.some(p=>p.type==='bench'));
+  assert.deepEqual(z.npcs.map(n=>n.id),['marshal']);
+  const table=z.props.find(p=>p.interact?.action==='interview');
+  const seat=table.interact.standAt;
+  assert.ok(walkable(z.id,seat.x,seat.y));
+  for(let x=cell.x;x<cell.x+3;x++)for(let y=cell.y;y<cell.y+3;y++)assert.ok(!walkable(z.id,x,y));
+  assert.ok(!validatePath(z.id,{x:cell.x,y:cell.y+3},[[cell.x,cell.y+2]]).ok);
+  assert.ok(!validatePath(z.id,{x:cell.x-1,y:cell.y},[[cell.x,cell.y]]).ok);
+  const room=createRoom();
+  onConnect(room,{cid:'a',pid:'a',name:'Morgan',zone:z.id,visited:[z.id,'street']},now);
+  const visit=(t,where,zone=z.id)=>onMessage(room,'a',{v:1,t,seq:1,zone,...where},now);
+  assert.equal(visit('join',CUSTODY_POS).unicast[0].msg.code,'locked');
+  visit('join',z.spawn);
+  assert.equal(visit('zone',CUSTODY_POS).unicast[0].msg.code,'locked');
+  const c=room.conns.get('a');
+  assert.deepEqual([c.x,c.y],[z.spawn.x,z.spawn.y]);
+  // A run can end in the visiting room as well as elsewhere in the firm.
+  const events=onProgress(room,'a',{run:{ended:true}});
+  assert.ok(events.broadcast.some(({msg})=>msg.t==='zone'&&msg.zone==='jail'&&msg.x===cell.x+1&&msg.y===cell.y+1));
+  assert.ok(actorDepth(z,c)<cell.x+cell.y+4-.1);
+  visit('zone',ZONES.street.spawn,'street');
+  assert.deepEqual([c.zone,c.x,c.y],['jail',CUSTODY_POS.x,CUSTODY_POS.y]);
+});
+
 test('open paths to the crops, Redacre and beach stop at the artificial sea',()=>{
   const z=ZONES.street, walk=(x,y)=>walkable(z.id,x,y);
   const reachable=new Set(['4,6']);
@@ -110,7 +229,9 @@ test('open paths to the crops, Redacre and beach stop at the artificial sea',()=
       else if(walk(x,y))assert.ok(reachable.has(x+','+y));
     }
   }
-  assert.ok(reachable.has('120,16'));
+  const lot=z.props.find(p=>p.type==='lot');
+  assert.ok(lot.x>z.props.find(p=>p.type==='bldg_registry').x+4 && lot.y<=4);
+  assert.ok(reachable.has(lot.interact.standAt.x+','+lot.interact.standAt.y));
   assert.ok(reachable.has('125,10'));
   const plants=z.props.filter(p=>p.type==='cropbed');
   assert.ok(plants.some(p=>Math.abs(p.x-21)<=4)&&plants.some(p=>p.x===31));
@@ -119,4 +240,11 @@ test('open paths to the crops, Redacre and beach stop at the artificial sea',()=
   assert.ok(!z.props.some(p=>['spruce','gazebo'].includes(p.type)||p.type==='fir'&&p.x>6));
   assert.equal(new Set(z.props.filter(p=>p.type==='basalt').map(p=>p.variant)).size,6);
   assert.ok(!ZONES.registry.props.some(p=>p.type==='bench'));
+  assert.ok(!z.props.some(p=>['planter','flowerbed'].includes(p.type)));
+  const tropical=z.props.filter(p=>p.type==='tropical'&&p.x>=107&&p.x<=117);
+  assert.equal(new Set(tropical.map(p=>p.variant)).size,6);
+  const growth=z.props.filter(p=>p.growth).map(p=>JSON.stringify(p.growth));
+  assert.equal(new Set(growth).size,growth.length);
+  const chard=plants.find(p=>p.first==='Swiss chard'),fountain=z.props.find(p=>p.type==='fountain');
+  assert.ok(Math.hypot(chard.x-fountain.x,chard.y-fountain.y)>6);
 });

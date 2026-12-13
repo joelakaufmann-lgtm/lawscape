@@ -55,7 +55,7 @@ export function elevation(ctx,zone) {
   const [, , ,left,right,H] = info;
   const l = texture(left.slice(0,-1)), r = texture(right.slice(0,-1));
   if (!l || !r) return false;
-  const accent = zone.id==='lq_hq' ? '#94ffd1' : zone.id==='datacenter' ? '#91d6ff' : '#ffd69c';
+  const accent = zone.id.startsWith('lq_') ? '#94ffd1' : zone.id==='datacenter' ? '#91d6ff' : '#ffd69c';
   for (const side of [-1,1]) {
     const length = ((side===1 ? zone.w : zone.h)-1)*32;
     ctx.save(); ctx.transform(side,.5,0,1,0,16);
@@ -102,7 +102,7 @@ export function flooring(ctx,zone) {
   const sw=sheet.width/2, sh=sheet.height/2;
   const w=(zone.w-1)*32,h=(zone.h-1)*32;
   ctx.save();ctx.transform(1,.5,-1,.5,0,16);
-  const dark=zone.id==='lq_hq'||zone.id==='sidebar';
+  const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='sidebar';
   for(let y=1;y<zone.h;y++){
     for(let x=1;x<zone.w;x++){
       const ch=zone.tile(x,y);
@@ -126,7 +126,7 @@ export function flooring(ctx,zone) {
     }
   }
   ctx.globalAlpha=1;
-  ctx.strokeStyle=zone.id==='lq_hq'?'#86efb9':'#cf9359';ctx.lineWidth=1.5;ctx.strokeRect(5,5,w-10,h-10);
+  ctx.strokeStyle=zone.id.startsWith('lq_')?'#86efb9':'#cf9359';ctx.lineWidth=1.5;ctx.strokeRect(5,5,w-10,h-10);
   ctx.strokeStyle='#2418109e';ctx.strokeRect(8,8,w-16,h-16);
   // Raking sunlight interrupted by mullions. Confine it to the floor.
   ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
@@ -149,11 +149,14 @@ export function frameInterior(renderer, zone, w, h, room) {
   const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
   const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
   const inset = renderer.directory ? 0 : Math.min(h*.22,w<740?130:76);
-  const stations = ['law_library','lq_lobby','lq_hq','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+  const stations = ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
   const bottom = renderer.directory ? 0 : w<740 ? (stations ? 122:84) : stations ? 48:10;
   const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
+  // On narrow screens keep all three monitors and the conference seats in view.
+  const floorMin=zone.id==='lq_lab'||zone.id==='lq_conference' ? Math.min(.85,(w-24)/596) : .85;
   const normal=zone.id==='lq_lobby' ? Math.min(1.88,(w-16)/592,(h-inset-bottom-8)/712)
-    : art ? Math.max(.76,Math.min(1.88,fit)) : Math.max(.85,Math.min(1.44,fit*.95));
+    : art ? Math.max(.76,Math.min(1.88,fit))
+    : Math.max(floorMin,Math.min(1.44,fit*.95));
   const overview=Math.min(normal,fit,1);
   const scale=renderer.directory ? fit
     : renderer.zoom<1 ? overview+(normal-overview)*(renderer.zoom-.6)/.4 : renderer.zoom*normal;

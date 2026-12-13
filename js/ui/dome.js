@@ -8,10 +8,11 @@ import { practicePack, packIdForSourceType } from '../data/practice-packs.js';
 import { FLOORS_WIDGET } from '../world/east.js';
 import { marketPrices } from '../world/prices.js';
 import { CAMPUS } from '../data/campus.js';
-import { FISH } from '../dome-life.js';
+import { FISH, REDACRE_PRICE } from '../dome-life.js';
+import { legalQuants } from './legalquants.js';
 import { createClinic } from './clinic.js';
 import { fishAtPond } from './fishing.js';
-import { judgeTerminal } from './chambers.js';
+import { judgeTerminal, productionSchedule } from './chambers.js';
 import { registryDesk } from './registry.js';
 
 export function domeActivities(api){
@@ -51,16 +52,20 @@ export function domeActivities(api){
   }
   const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
   const clinic=createClinic(ui);
+  const lq=legalQuants(ui);
   function reports(){
     if(sessionRun!==state.runId)session.clear();
-    const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','Treatises & reports','Practice here is free. Only a correct scored reply clears an open question.');
+    const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
     button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
     button(box,'Session practice · '+session.size,()=>report(true));
-    if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
-    else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
-    button(box,'Public rule search',api.publicRules);
     button(box,'Class notes · The missing mugs',()=>clinic.class());
     button(box,'Press notes · Order 7',()=>clinic.headlines());
+  }
+  function treatise(){
+    const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
+    if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
+    else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
+    button(box,'Search Rules',api.publicRules);
   }
   function report(temporary,filter=''){
     const items=temporary?[...session.values()]:state.missed.map(entry=>({entry,s:ALL_MAIL_SCENARIOS.find(q=>q.id===entry.id)}));
@@ -76,7 +81,7 @@ export function domeActivities(api){
       const row=card(box,group(s)+' · '+(entry.reviewed?'Reviewed':'Open'),s.subject);
       button(row,'Review',()=>review(entry,s,temporary,filter));
     }
-    button(box,'Back to the library wall',reports);
+    button(box,'Back to My Library',reports);
   }
   function review(entry,s,temporary,filter){
     const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
@@ -161,11 +166,37 @@ export function domeActivities(api){
       if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
     }
   }
+  function redacre(){
+    const owned=state.redacreDay!=null;
+    const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
+    const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
+    const deed=add(box,'article',null,'redacre-deed');
+    add(deed,'small','State Bar district  ·  East shore');
+    add(deed,'h4','Redacre');
+    add(deed,'p','The parcel between the State Bar of Mars and the beach.');
+    add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
+    if(owned){
+      add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
+      add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
+    }else{
+      const short=REDACRE_PRICE-state.gold;
+      add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
+        'You’ll have '+gold(state.gold-REDACRE_PRICE)+' left after the purchase.'));
+      const purchase=button(box,'Buy Redacre for '+gold(REDACRE_PRICE),async()=>{
+        const {result}=await act({type:'buy_redacre'});
+        if(result.cost)sound('coin');
+        if(box.isConnected&&!box.closest('.hidden'))redacre();
+      },'primary');
+      purchase.disabled=short>0;
+    }
+    button(box,owned?'Close deed':'Walk away',close);
+  }
   function market(){
     const box=page('Martian Stock Exchange','SIMULATED QUOTES  /  NO TRADING','Metals on Mars','A still snapshot of the board. Prices are fictional.');
     for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
       card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
   }
-  const actions={...clinic,create_judge:()=>judgeTerminal(ui),reports:()=>report(false),treatise:reports,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
-  return {cleanup,remember,actions,guide};
+  const actions={...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
+    production_schedule:()=>productionSchedule(ui),reports,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+  return {cleanup,remember,actions,guide,founder:lq.founder};
 }

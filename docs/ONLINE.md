@@ -201,13 +201,29 @@ toward the next dust storm across short sessions. A complete sol lasts
 The Worker supplies trusted room time to the account. A 2 AM room alarm and
 account checkpoints use the same saved dawn to prevent duplicate penalties,
 including after a delayed browser wake-up. An unrested attorney loses up to
-10 Ethics and goes home, or to jail if disbarred. A deposition pauses with
-its remaining time intact. Other players keep working. The last disconnect
+10 Ethics and goes home, or to jail if disbarred. With at least 10 gold,
+the player also has a one-in-three chance of losing 10 to 200 gold, capped
+at the current balance. The account saves the amount with the incident
+and sends the same amount in the wake-up notice after a reconnect.
+A deposition pauses with its remaining time intact. Other players keep working. The last disconnect
 ends the session. Billable study time and real-time cooldowns stay independent.
 
 Numbered apartment assignments also control desk access. A tenant of 3B
 works at B3 even after leaving and reconnecting. The existing 30-day
-inactivity rule applies to both. Private suites get temporary workstations.
+inactivity rule applies to both. Private suite residents can access BarMail
+at the reading table on the Associates’ Floor.
+
+The LQ HQ preview opens all three upper floors from the lobby elevator.
+The account and presence services both check the elevator route. A saved
+upstairs location also permits a reconnect to that floor. Before switching
+off preview access, connect verified LegalQuants membership to both checks.
+A firm invitation alone does not establish membership.
+
+Visitor chairs in Linda’s office, the barber bench and the LQ conference
+table use room presence. The room checks that the seat exists, is free
+and is within reach. Standing, walking away, leaving or disconnecting
+frees it for another player.
+
 Classroom turns and chat use live room presence. The server sends spectators
 only the introduced exhibit IDs and the public table state.
 

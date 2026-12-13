@@ -23,19 +23,21 @@
     const { tipPool, docReviewActive } = require("js/economy.js");
     const { serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes, fetchBoard } = require("js/online/client.js");
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
-    const { directions } = require("js/data/campus.js");
+    const { upperFloor, LQ_PROGRAMS } = require("js/data/legalquants.js");
     const { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
     const { coldCall,discuss,CLASS_TURN_MS } = require("js/classroom.js");
     const { mountChat, showChat, chatLine, chatNotice, chatFocused, focusChat } = require("js/ui/chat.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster, dockRoster } = require("js/ui/online.js");
-    const { CAMPUS, DISTRICTS, travelImage } = require("js/data/campus.js");
+    const { CAMPUS, DISTRICTS, travelImage, directions } = require("js/data/campus.js");
     const { texture } = require("js/engine/habitat.js");
+    const { wakeAtSunrise } = require("js/engine/interiors.js");
     const { insideHoursWall } = require("js/world/hours-wall.js");
     const { hallTarget } = require("js/world/reading-hall.js");
     const { openDarts } = require("js/ui/darts.js");
     const { openCampus } = require("js/ui/campus.js");
     const { openWidgetPreview } = require("js/ui/widget.js");
     const { aislePath } = require("js/world/lq-lobby.js");
+    const { CUSTODY_POS } = require("js/world/east.js");
     const { ZONES, tileBlocked } = require("js/world/zones.js");
     const { PROPS } = require("js/world/props.js");
     const { PAL } = require("js/engine/palette.js");
@@ -72,7 +74,7 @@
     const { showLQGlobe } = require("js/ui/lq-globe.js");
     const { DC_TECH_LINES } = require("js/data/datacenter.js");
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
-    const { ROD_COST } = require("js/dome-life.js");
+    const { ROD_COST, CLERK_COST, REDACRE_PRICE } = require("js/dome-life.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { caseRules } = require("js/data/collections.js");
@@ -104,6 +106,7 @@
     const docReview = { active: false, settling: false };
     const PLAYER_BASE_SPEED = 4;
     let watchReturnPos = null;
+    let visitorChair = null;
     let claimedDesk = null;   // deskId while seated at an Associates' Floor desk
     let localDinner = null;
     let diningStageShown = '';
@@ -192,8 +195,7 @@
       });
     }
 
-    // Wandering NPCs (the apartment pet) stroll to a random free tile every few
-    // seconds; everyone else stays put.
+    // The clerks and apartment pet stroll to a random free tile every few seconds.
     // A routine NPC (Linda and her treadmill) leaves her chair on a timer, walks
     // to a spot, stays busy there for a while, then walks back and sits down.
     function updateRoutine(npc, dt, t) {
@@ -238,10 +240,15 @@
         if (npc.routine) { updateRoutine(npc, dt, t); continue; }
         if (!npc.wander || (npc.def.visible && !npc.def.visible())) continue;
         npc.actor.update(dt);
+        if (npc.wander.waiting) {
+          npc.wander.waiting = player.walking || dialogueOpen();
+          npc.wander.nextAt = t + 1200;
+        }
         if (npc.actor.walking || t < npc.wander.nextAt) continue;
         for (let tries = 0; tries < 20; tries++) {
           const x = 1 + Math.floor(Math.random() * Math.max(1, zone.w - 2)), y = 1 + Math.floor(Math.random() * Math.max(1, zone.h - 2));
           if (!isWalkable(x, y) || (x === player.tileX && y === player.tileY) || zone.portals.some((portal) => portal.x === x && portal.y === y)) continue;
+          if(npcs.some(other=>other.actor.tileX===x&&other.actor.tileY===y))continue;
           const path = findPath(isWalkable, zone.w, zone.h, npc.actor.tileX, npc.actor.tileY, x, y);
           if (path && path.length) { npc.actor.setPath(path); break; }
         }
@@ -280,7 +287,7 @@
     }
 
     function travelTo(id,pos=null,after) {
-      if(id==='lq_hq')return toast(directions(id));
+      if(upperFloor(id))return toast(directions(id));
       if(!state.visited.includes(id)){
         showDialogue({name:'🔒 '+CAMPUS[id][1],text:directions(id),choices:[{label:'Got it'}]});
         return;
@@ -336,25 +343,47 @@
     // ---------------------------------------------------------------------------
     // Mouse targeting
     // ---------------------------------------------------------------------------
+    function useDoor(door) {
+      if(door.lift)return runAction('lq_lift');
+      if(!door.to)return openTravelMenu();
+      return enterZone(door.to,door.dest,door.to==='hallway'?floorOfUnit(zoneInst||1):0);
+    }
+    function speakerTarget(npc) {
+      const approach = { x:npc.actor.tileX, y:npc.actor.tileY };
+      return {
+        tiles: [approach], approach, speaker:npc,
+        label: (npc.def.talk === 'pet' ? 'Pet ' : 'Talk to ') + npcName(npc.def),
+        run: () => talkTo(npc.def),
+      };
+    }
+
+    // Finish the current half-step and wait for the attorney to arrive and speak.
+    function waitForPlayer(npc) {
+      if (!npc?.wander || npc.wander.waiting) return;
+      npc.actor.setPath([{ x:npc.actor.tileX, y:npc.actor.tileY }]);
+      npc.wander.waiting = true;
+    }
+
     function targetAt(mx, my) {
       if (zone.id==='conference_room') {
         const screen=zone.props.find(p=>p.type==='exhibits');
         if (onScreen(renderer,screen,mx,my)) return {label:screen.interact.label,display:screen};
       }
-      if(zone.id==='lq_hq'){
+      if(upperFloor(zone.id)){
         const down=zone.portals[0],pt=renderer.worldToScreen(down.x,down.y);
         const x=(mx-pt.x)/renderer.viewScale,y=(my-pt.y)/renderer.viewScale;
         if(y>=-6&&y<=61&&Math.abs(x+y*.66)<23)return {
-          tiles:[down],label:down.label,walkOnto:true,approach:down,run:()=>enterZone(down.to,down.dest)};
+          tiles:[down],label:down.label,walkOnto:true,approach:down,run:()=>useDoor(down)};
       }
       if(zone.id==='lq_lobby'){
         const origin=renderer.worldToScreen(0,0);
         const x=(mx-origin.x)/renderer.viewScale,y=(my-origin.y)/renderer.viewScale;
         if(Math.abs(x)<100 && y>=-46 && y<=204){
           const door=zone.portals.find(d=>d.to==='lq_hq');
-          return {tiles:[door],label:door.label,walkOnto:true,approach:door,run:()=>enterZone(door.to,door.dest)};
+          return {tiles:[door],label:door.label,walkOnto:true,approach:door,run:()=>useDoor(door)};
         }
         for(const prop of zone.props){
+          if(prop.type!=='founder')continue;
           const dx=Math.abs(x-(prop.x-prop.y)*32);
           if(y>=-86 && y<=246 && dx<(y>155?86:62))return {
             label:prop.interact.label,walkOnto:true,approach:prop.interact.standAt,run:()=>openPlaque(prop)};
@@ -362,10 +391,10 @@
       }
       const innerDoor=zone.portals.find(p=>p.station && p.y<=1);
       if(innerDoor){
-        const pt=renderer.worldToScreen(innerDoor.x,0);
+        const pt=renderer.worldToScreen(innerDoor.x,.5);
         const dx=(mx-pt.x)/(renderer.viewScale*renderer.aspect),dy=(my-pt.y)/renderer.viewScale;
-        const double=innerDoor.to==='defender';
-        if(dx>=(double?-43:-16)&&dx<=(double?34:26)&&dy>=dx*.5-100&&dy<=dx*.5+11){
+        const top=-105-Math.sqrt(Math.max(0,38**2-dx**2));
+        if(Math.abs(dx)<=44&&dy>=dx*.5+top&&dy<=dx*.5+3){
           return {tiles:[innerDoor],label:innerDoor.label,walkOnto:true,approach:innerDoor,
             run:()=>enterZone(innerDoor.to,innerDoor.dest)};
         }
@@ -376,7 +405,7 @@
         const dx=(mx-pt.x)/renderer.viewScale,dy=(my-pt.y)/renderer.viewScale;
         // Project the full door, including the top panels, onto its threshold.
         if (dx>=-30 && dx<=68 && dy>=dx*.5-173 && dy<=dx*.5+14)
-          return {tiles:[door],label:door.label,walkOnto:true,approach:door,run:()=>enterZone(door.to,door.dest)};
+          return {tiles:[door],label:door.label,walkOnto:true,approach:door,run:()=>useDoor(door)};
       }
       if (zone.id==='associates' && insideHoursWall(renderer,mx,my)) {
         const board=zone.props.find(p=>p.type==='hourswall');
@@ -389,7 +418,7 @@
         const action = hallTarget(g.gx,g.gy);
         const door = zone.portals[0];
         if (action === 'exit' || (tx===door.x && ty===door.y)) {
-          return {tiles:[door], label:door.label, walkOnto:true, approach:door, run:()=>enterZone(door.to,door.dest)};
+          return {tiles:[door], label:door.label, walkOnto:true, approach:door, run:()=>useDoor(door)};
         }
         const prop = action && zone.props.find(p=>p.interact?.action===action);
         if (prop) return {tiles:null, label:prop.interact.label, walkOnto:true, approach:prop.interact.standAt,
@@ -404,6 +433,14 @@
           return {tiles:null,label:prop.interact.label,walkOnto:true,approach:prop.interact.standAt,run:()=>runAction('darts',prop)};
       }
 
+      // Moving clerks may be between tiles when the player taps their face.
+      for (const npc of npcs) {
+        if (!npc.wander || npc.def.talk === 'pet') continue;
+        const point = renderer.worldToScreen(npc.actor.x, npc.actor.y);
+        const dy = (my-point.y)/renderer.viewScale;
+        if (Math.abs(mx-point.x) <= 14*renderer.viewScale && dy >= -82 && dy <= 3) return speakerTarget(npc);
+      }
+
       // Tall props and actors extrude up-screen from their footprint, so a click
       // on a body maps to a ground tile "behind" it. Probe the clicked tile plus
       // three tiles down-screen to include the adult figure's head.
@@ -412,14 +449,7 @@
 
         for (const npc of npcs) {
           if (npc.def.visible && !npc.def.visible()) continue;
-          if (npc.actor.tileX === cx && npc.actor.tileY === cy) {
-            return {
-              tiles: [{ x: cx, y: cy }],
-              label: npc.def.talk === 'pet' ? `Pet ${npcName(npc.def)}` : `Talk to ${npcName(npc.def)}`,
-              approach: { x: cx, y: cy },
-              run: () => talkTo(npc.def),
-            };
-          }
+          if (npc.actor.tileX === cx && npc.actor.tileY === cy) return speakerTarget(npc);
         }
         for (const prop of zone.props) {
           if (!prop.interact || prop.type==='hourswall') continue;
@@ -445,15 +475,14 @@
           }
         }
         for (const portal of zone.portals) {
+          if (portal.lift && k>0) continue;
           if (portal.x === cx && portal.y === cy) {
             return {
               tiles: [{ x: cx, y: cy }],
               label: portal.label,
               walkOnto: true,
               approach: { x: cx, y: cy },
-              run: () => portal.to
-                ? enterZone(portal.to, portal.dest || null, portal.to === 'hallway' ? floorOfUnit(zoneInst || 1) : 0)
-                : openTravelMenu(),
+              run: () => useDoor(portal),
             };
           }
         }
@@ -494,13 +523,17 @@
       if (target.walkOnto) {
         dest = target.approach;
       } else {
-        dest = adjacentTile(isWalkable, zone.w, zone.h,
-          target.approach.x, target.approach.y, player.tileX, player.tileY);
+        const {x,y} = target.approach;
+        // Two figures on the same isometric diagonal cover one another.
+        const beside = (tx,ty) => tx-x !== ty-y && isWalkable(tx,ty);
+        if (target.speaker) dest = adjacentTile(beside,zone.w,zone.h,x,y,player.tileX,player.tileY);
+        dest ??= adjacentTile(isWalkable,zone.w,zone.h,x,y,player.tileX,player.tileY);
       }
       if (!dest) return;
 
       clickFx = { x: dest.x, y: dest.y, at: performance.now() };
       const run = target.run;
+      waitForPlayer(target.speaker);
 
       if (dest.x === player.tileX && dest.y === player.tileY) {
         player.stop();
@@ -625,12 +658,21 @@
       stop:()=>{player.stop();stopWatchingTV();hideDialogue();},
       home:(sleep)=>{
         if(sleep&&online){
+          $('lq-globe').close();
+          document.querySelector('.exhibit-reader[open]')?.close();
           activities.cleanup();desk.close();closeEmail();$('panel').classList.add('hidden');hideDialogue();
         }
         if(sleep)return enterZone('apartment');
         travelTo('apartment');
       },
-      end:()=>gameOver(DEFAULT_GAMEOVER_TEXT+' You stayed out until 2 AM.'),
+      wake:({loss,goldLoss})=>{
+        wakeAtSunrise();
+        showDialogue({name:'Martian sunrise · The Tudor',
+          text:'You passed out at 2 AM and woke up in your apartment. You lost '+loss+' Ethics. '+
+            (goldLoss?goldLoss+' gold is missing from your wallet.':'Your gold is safe.'),
+          choices:[{label:'Get up'}]});
+      },
+      end:()=>gameOver(DEFAULT_GAMEOVER_TEXT+' You passed out at 2 AM.'),
     });
     for(const event of ['keydown','pointerdown','click'])window.addEventListener(event,e=>{
       if(dayCycle.busy()){e.preventDefault();e.stopImmediatePropagation();}
@@ -668,9 +710,7 @@
       }
       for (const portal of zone.portals) {
         if (touch(portal.x, portal.y)) {
-          nearby.push({ label: portal.label, fn: () => portal.to
-            ? enterZone(portal.to, portal.dest, portal.to === 'hallway' ? floorOfUnit(zoneInst || 1) : 0)
-            : openTravelMenu() });
+          nearby.push({ label: portal.label, fn: () => useDoor(portal) });
         }
       }
       if (!nearby.length) { toast('Move beside a door or an object to use it.'); return; }
@@ -685,14 +725,14 @@
     // Both the station controls and clicks on the fixtures use the normal walker.
     // This also makes off-screen stations reachable with a keyboard or a phone.
     const stationNames = {
-      street:{fish:'Tudor Pond'},
+      street:{fish:'Tudor Pond',redacre:'Redacre'},
       tailor: {tailoring:'Try on a suit',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
       office:{research:'Desk research'},associates:{research:'Desk research'},
       apartment:{wardrobe:'Wardrobe',rest:'Sleep'},
       law_school:{class:'Professor Claus'},jail:{interview:'Visiting table'},
-      defender:{case_file:'Client file'},prosecutor:{case_file:'Charging summary'},
+      defender:{tribute:'John Adams',case_file:'Client file'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Law clerk'},
       courtroom:{press:'Talk to the press'},district_court:{chambers:'Judge’s Chambers',press:'Talk to the press'},
-      newsroom:{press:'Go on air'},registry:{registry:'State Bar of Mars'},judges_chambers:{create_judge:'Judge design terminal'},
+      newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'State Bar of Mars'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
@@ -700,7 +740,12 @@
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
       conference_room: {exhibit_tv:'Exhibits'},
       sidebar: {darts:'Play darts'},
-      law_library: {treatise:'Treatise',reports:'My report',rules:'Find rules',compare:'Case study',us_atlas:'U.S. sources',world_atlas:'World'},
+      law_library: {treatise:'Treatises',reports:'My Library',rules:'Search Rules',compare:'Case study',us_atlas:'U.S. sources',world_atlas:'World'},
+      lq_lobby:Object.fromEntries(Object.entries(LQ_PROGRAMS).map(([action,[name]])=>[action,name])),
+      lq_lab:{lq_review:'Tabular review',lq_playbook:'Playbooks',lq_routing:'Model routing'},
+      lq_conference:{sit:'Take a seat'},
+      linda_office:{sit:'Take a seat'},
+      barbershop:{sit:'Sit on the bench'},
       lq_hq: {ask_lq:'Ask LQ-AI',lq_terminal:'Find LQ · Discovery Terminal'},
     };
     // The pins use door coordinates rather than a second set of screen positions.
@@ -784,13 +829,13 @@
         doorPins = zone.portals.map(door=>{
           const pin = document.createElement('button');
           pin.type = 'button';
-          pin.textContent = ({lobby:'The Tudor',great_hall:'Supreme Court of Mars',lq_lobby:'LQ HQ'})[door.to] || CAMPUS[door.to][1];
+          pin.textContent = ({lobby:'The Tudor',great_hall:'Supreme Court of Mars',lq_lobby:'LQ HQ',newsroom:door.label})[door.to] || CAMPUS[door.to][1];
           pin.setAttribute('aria-label', door.label);
           pin.title = door.label;
           pin.onclick = () => {
             if (overlayOpen()) return;
             hideDialogue();
-            approachTarget({walkOnto:true,approach:door,run:()=>enterZone(door.to,door.dest)});
+            approachTarget({walkOnto:true,approach:door,run:()=>useDoor(door)});
           };
           $('avenue-doors').append(pin);
           return {door,pin};
@@ -798,30 +843,34 @@
       }
       for(const door of zone.portals.filter(d=>d.station)){
         const b=document.createElement('button');
-        b.type='button'; b.dataset.station=door.to; b.title=door.label; b.textContent=door.station;
+        b.type='button'; b.dataset.station=door.lift?'lq_lift':door.to; b.title=door.label; b.textContent=door.station;
         b.onclick=()=>{
           if(overlayOpen())return;
           hideDialogue();
           if(player.activity==='sitting')stopWatchingTV();
-          approachTarget({walkOnto:true,approach:door,run:()=>enterZone(door.to,door.dest)});
+          approachTarget({walkOnto:true,approach:door,run:()=>useDoor(door)});
         };
         bar.append(b);
       }
       for (const [action,label] of Object.entries(stationNames[state.zone] || {})) {
         const prop = zone.props.find(p=>p.interact?.action===action && (!p.visible||p.visible()));
-        const reporter=action==='press' && zone.npcs.find(n=>n.talk==='press');
         const b = document.createElement('button');
         b.type = 'button';
         b.dataset.station = action;
         b.textContent = action==='rest'&&online?'Rest':label;
-        b.title = action==='rest'&&online?'Rest for tonight':prop?.interact.label || label;
+        b.title = action==='rest'&&online?'Rest for tonight':typeof prop?.interact.label==='string'?prop.interact.label:label;
         b.onclick = () => {
           if (overlayOpen()) return;
-          if(action==='exhibit_tv'||(!prop&&!reporter))return runAction(action,prop);
+          const speaker=!prop && npcs.find(n=>n.def.talk===action);
+          if(action==='exhibit_tv'||(!prop&&!speaker))return runAction(action,prop);
           hideDialogue();
           if (['watching','sitting'].includes(player.activity)) stopWatchingTV();
-          const stand=prop?.interact.standAt || (reporter?{x:reporter.x,y:reporter.y}:prop);
-          approachTarget({walkOnto:!!prop?.interact.standAt, approach:stand, run:()=>runAction(action,prop)});
+          if(action==='sit')return approachSeat();
+          if(speaker){
+            approachTarget(speakerTarget(speaker));
+            return;
+          }
+          approachTarget({walkOnto:!!prop.interact.standAt,approach:prop.interact.standAt||prop,run:()=>runAction(action,prop)});
         };
         bar.append(b);
       }
@@ -880,7 +929,19 @@
       chatNotice('Answer in chat or type Pass. Walk away to leave class.');
       focusChat();
     }
+    function approachSeat(){
+      const peers=Object.values(online?.room.players||{});
+      const chair=zone.props.find(p=>p.interact?.action==='sit'&&!peers.some(
+        s=>s.zone===zone.id&&s.activity==='sitting'&&s.x===p.x&&s.y===p.y));
+      if(!chair)return toast('Every seat is taken.');
+      approachTarget({walkOnto:true,approach:chair.interact.standAt,run:()=>runAction('sit',chair)});
+    }
+
     function runAction(action, prop = null) {
+      if(action==='press'&&zone.id==='courtroom'&&!state.mineral.role){
+        return showDialogue({name:zone.npcs.find(n=>n.talk==='press').name,
+          text:'“if you’re not a criminal lawyer, we don’t have anything to talk about”'});
+      }
       if(action==='class'&&zone.id==='law_school'){
         if(student)return focusChat();
         return showDialogue({name:'Professor Claus',text:'Take a seat. I’ll call on you by name. Answer in chat or type Pass.',
@@ -896,7 +957,6 @@
       if (['law_library','lq_hq'].includes(zone.id) && ['rules','compare','us_atlas','world_atlas','ask_lq'].includes(action)) return openCampus(action, openPanel, state.practicePack);
       switch (action) {
         case 'chambers': return enterZone('judges_chambers');
-        case 'redacre':return showDialogue({name:'Redacre',text:'FOR SALE · East boundary of the Judicial Dome.'});
         case 'glare': toast('Mr. Hardsell glares at you.');break;
         case 'email': openEmail(); break;
         case 'doc_review': desk.open('files'); break;
@@ -927,7 +987,7 @@
           else requestDinner(prop.tableId, 'sit');
           break;
         }
-        case 'suite_desk':
+        case 'reading_table':
           if(!online?.room.me?.suite)return toast('Reserved for private suite residents.');
           return sitAtDesk(deskById('S'+(online.room.me.suite-100)));
         case 'desk_chair': sitAtDesk(deskById(prop.forDesk));break;
@@ -941,6 +1001,20 @@
         case 'district_judge':
           showDialogue({ name: 'Judge GPT', text: 'Judge GPT is asleep at the bench. Court is in recess.' });
           break;
+        case 'sit': {
+          stopWatchingTV();
+          visitorChair=prop;
+          watchReturnPos={...prop.interact.standAt};
+          online?.client.sendChair(prop.x,prop.y);
+          player.stop();
+          player.x=prop.x;player.y=prop.y;player.facing=1;player.activity='sitting';
+          const linda=zone.id==='linda_office',barber=zone.id==='barbershop';
+          const choices=[{label:'Stay seated'},{label:'Stand up',fn:stopWatchingTV}];
+          if(linda)choices.unshift({label:'Talk to Linda',fn:()=>talkToLinda(zone.npcs[0])});
+          showDialogue({name:linda||barber?zone.npcs[0].name:zone.name,choices,
+            text:linda?'“Please, have a seat. Let’s go over your cases.”':barber?'“Make yourself comfortable. I’ll be with you in a minute.”':'You take a seat overlooking the District Court.'});
+          break;
+        }
         case 'garden_seat':
           stopWatchingTV();
           watchReturnPos={x:player.x,y:player.y};
@@ -996,7 +1070,26 @@
 
     function npcName(def) { return typeof def.name === 'function' ? def.name() : def.name; }
 
+    function talkToClerk(def){
+      const name=def.name;
+      showDialogue({name,text:def.line,choices:[
+        {label:'I understand. Keep it private.'},
+        {label:'Insist · −'+CLERK_COST+' Ethics'+(state.ethics<=CLERK_COST?' · Ends your run':''),fn:async()=>{
+          const disclosure='The loading assistant saw Courier 17 move a crate, but couldn’t see inside. The scanner lost power before the return entry. We still don’t know if the mineral sample was ever packed.';
+          try{
+            const {result,ended}=await act({type:'insist_clerk'});
+            const consequence='You lost '+result.loss+' Ethics for pressing the clerk.';
+            if(ended)return gameOver('Mateo told you, “'+disclosure+'” '+consequence+' Your license was revoked.');
+            showDialogue({name,text:disclosure+'\n\n'+consequence,choices:[{label:'Leave it there'}]});
+          }catch{ /* act displays the account error. */ }
+        }},
+      ]});
+    }
+
     function talkTo(def) {
+      if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
+      if(def.talk==='da_clerk')return talkToClerk(def);
+      if(def.talk==='tribute')return runAction('tribute');
       if(def.talk==='about')return showDialogue({name:def.name,text:def.line});
       if(['class','press','interview','registry'].includes(def.talk))return runAction(def.talk);
       if (def.talk === 'tailoring') return runAction('tailoring');
@@ -1119,6 +1212,7 @@
         : !canBuy ? `Come back with ${LINDA_TIP_COST} gold for an ethics tip.` : lindaAside();
       const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
       const choices = [{ label: 'Change case assignments', fn: () => openAssignments(def) }];
+      if(player.activity!=='sitting')choices.push({label:'Take a seat',fn:approachSeat});
       if (canBuy) choices.push({
         label: `Pay ${LINDA_TIP_COST} gold for a tip`,
         fn: () => act({ type: 'buy_tip' }).then(({ result }) => {
@@ -1186,7 +1280,7 @@
           button.style.backgroundPosition = 'center,'+position;
           button.style.backgroundSize = 'cover,'+size;
           button.innerHTML = '<b>'+escapeHtml(name)+'</b><small>'+(here?'You are here':escapeHtml(activity))+'</small>';
-          if(!here&&(id==='lq_hq'||!state.visited.includes(id))){
+          if(!here&&(upperFloor(id)||!state.visited.includes(id))){
             button.classList.add('locked');
             button.setAttribute('aria-disabled','true');
             button.querySelector('b').prepend('🔒 ');
@@ -1580,7 +1674,7 @@
         releaseDesk();stopWatchingTV();activities.cleanup();
         online.client.sendStatus({kind:'idle'});
         zone=ZONES.jail;zoneInst=0;state.zone='jail';
-        player.stop();Object.assign(player,{x:13,y:7,activity:null,riding:false});
+        player.stop();Object.assign(player,{...CUSTODY_POS,activity:null,riding:false});
         buildNpcs();
         $('gameover-text').textContent='Officer C.O.P.P.E.R. · '+reason+scoreNote+' Your State Bar verification stays with your account.';
       }
@@ -2116,7 +2210,12 @@
         <div class="row-item"><div class="grow"><h4>Ethics</h4></div><div class="meta">⚖ ${state.ethics}/${maxEthics()}</div></div>
         <div class="row-item"><div class="grow"><h4>Upgrades owned</h4></div><div class="meta">${state.upgrades.length}</div></div>`;
       for(const e of state.incidents.slice().reverse()){
-        const row=document.createElement('p');row.textContent='Day '+e.day+' · '+e.kind+' · '+(CAMPUS[e.zone]?.[1]||e.zone)+' · −'+e.loss+' Ethics';body.append(row);
+        const row=document.createElement('p');row.textContent='Day '+e.day+' · '+e.kind+' · '+(CAMPUS[e.zone]?.[1]||e.zone)+' · −'+e.loss+' Ethics'+(e.goldLoss?' · −'+e.goldLoss+' gold':'');body.append(row);
+      }
+      if(state.redacreDay!=null){
+        const deed=document.createElement('div');deed.className='row-item';
+        deed.textContent='Property · Redacre · Purchased on Sol '+state.redacreDay+' for '+REDACRE_PRICE.toLocaleString('en-US')+' gold';
+        body.append(deed);
       }
       if(state.fishing.rod)activities.guide(body);
       renderStudyList(body);
@@ -2239,6 +2338,10 @@
     }
 
     function stopWatchingTV() {
+      if(visitorChair){
+        visitorChair=null;
+        onlineStandRequest();
+      }
       if(student){
         student=null;clearTimeout(classTimer);
         if(online)online.client.sendStand();else showChat(false);
@@ -2263,14 +2366,21 @@
     // ---------------------------------------------------------------------------
     function deskProps() { return ZONES.associates.props.filter((prop) => prop.type === 'opendesk'); }
     function deskById(id) {
-      if(id?.startsWith('S')&&deskSeats()[id])return {deskId:id,x:6,y:11,seat:{x:6,y:10}};
+      if(id?.startsWith('S')){
+        const seat=deskSeats()[id];
+        return seat?{deskId:id,x:seat.deskX,y:seat.deskY,seat:{x:seat.x,y:seat.y}}:null;
+      }
       return deskProps().find((prop) => prop.deskId === id) || null; }
 
     function sitAtDesk(prop) {
       if (!prop || state.zone !== 'associates') return;
       if(online){
         const assigned=assignedDesk(myUnit())||'S'+(online.room.me?.suite-100);
-        if(assigned!==prop.deskId)return toast(prop.assignment+' · '+(online.room.me?.suite?'Use the private-suite terminal.':'Your desk is '+assigned+'.'));
+        if(assigned!==prop.deskId)return toast(prop.assignment+' · '+(online.room.me?.suite?'Use the reading table.':'Your desk is '+assigned+'.'));
+      }
+      if (prop.deskId.startsWith('S')) {
+        if(!onlineSitRequest(prop.deskId))toast('Reconnect to use the reading table.');
+        return;
       }
       if (prop.occupant && prop.deskId !== claimedDesk) { toast(`That desk is claimed by ${prop.occupant}.`); return; }
       if (claimedDesk === prop.deskId) { seatAtDesk(prop); return; }
@@ -2300,7 +2410,7 @@
       claimedDesk = prop.deskId;
       applyDeskOccupancy();
       updateQuickActions();
-      showDialogue({ name: `Desk ${prop.deskId}`, text: 'You settle in at your desk on the Associates’ Floor. BarMail and the active files are within reach while you are seated.',
+      showDialogue({ name: prop.deskId.startsWith('S')?'Reading table':`Desk ${prop.deskId}`, text: 'BarMail and the active files are within reach while you are seated.',
         choices: [{ label: 'Open BarMail', fn: () => openEmail() }, { label: 'Review documents', fn: startDocumentReview }, { label: 'Stand up', fn: stopWatchingTV }],
       });
     }
@@ -2492,18 +2602,7 @@
     // note, a panel for the longer reads. `prop.footer` names the tour it belongs to.
     const COURT_FOOTER = 'Supreme Court of Mars tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.';
     function openPlaque(prop) {
-      if(prop.type==='founder'){
-        const body=openPanel(prop.title);
-        const figure=document.createElement('img');
-        figure.src='assets/mars/'+prop.portrait+'.webp';
-        figure.alt='White marble statue of '+prop.title;
-        figure.style.cssText='display:block;margin:auto;max-width:100%;max-height:57vh';
-        const caption=document.createElement('p');
-        caption.style.textAlign='center';
-        caption.textContent=prop.title+' · Co-Founder, LegalQuants';
-        body.append(figure,caption);
-        return;
-      }
+      if(prop.type==='founder')return activities.founder(prop.portrait);
       const text = Array.isArray(prop.text) ? prop.text : [prop.text || ''];
       const title = prop.title || 'LawScape';
       if (!prop.panel && text.join(' ').length <= 420) {
@@ -2684,13 +2783,13 @@
     function openHelp() {
       const body = openPanel('How to play');
       body.innerHTML = `
-        <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours and 39 minutes, about 18½ minutes of play. At 1 AM the clock turns red. Use your bed before 2 AM or lose up to 10 Ethics. Solo sleep skips to dawn. Online, the first player starts the shared clock at 6 AM. Rest once, then play through the night. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours and 39 minutes, about 18½ minutes of play. At 1 AM the clock turns red. Use your bed before 2 AM. Passing out costs up to 10 Ethics and carries a one-in-three chance of losing 10–200 gold if you have at least 10. Solo sleep skips to dawn. Online, the first player starts the shared clock at 6 AM. Rest once, then play through the night. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Take a break to save the countdown. Review missed objections in Record.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Review a missed question at the Law Library wall. Buy a rod, gold watch or 2,500-gold hoverboard at Shipping Depot. Find Tailor purchases in Owned and in your wardrobe.</p></div></div>
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Claus in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 35 destinations. Visit a room through its entrance to unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ Headquarters take the stairs to Ask LQ-AI and the Discovery Terminal. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Visit a room through its entrance to unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
@@ -2954,7 +3053,7 @@
 
     // An optional launch-page destination is a travel choice, never a save edit.
     const requestedPlace = location.hash.startsWith('#visit=') ? location.hash.slice(7) : '';
-    let visitOnArrival = Object.hasOwn(CAMPUS,requestedPlace) ? (requestedPlace==='lq_hq'?'lq_lobby':requestedPlace) : '';
+    let visitOnArrival = Object.hasOwn(CAMPUS,requestedPlace) ? (upperFloor(requestedPlace)?'lq_lobby':requestedPlace) : '';
     if (visitOnArrival) {
       document.querySelector('.title-mission').textContent = 'First stop · ' + CAMPUS[visitOnArrival][1];
     }
@@ -2987,7 +3086,7 @@
 
     function buildCreator() {
       // Warm the first shot while the attorney is being dressed.
-      for (const file of ['ground','civic','garden','orchard','orbital','room-office']) texture(file);
+      for (const file of ['ground','sunrise','civic','garden','orchard','orbital','room-office']) texture(file);
       creatorEditor?.destroy();
       function genderControls() {
         pillRow($('c-gender'), GENDERS.map((g) => g.label),
@@ -3067,6 +3166,8 @@
     }
 
     function startGame() {
+      visitorChair=null;
+      watchReturnPos=null;
       localDinner = null;
       diningStageShown = '';
       leavingBooth = false;
@@ -3111,7 +3212,7 @@
           name: 'Liz Loza, Secretary',
           text: `Welcome to Hardsell & Firestone, ${state.name}. `
             + (inMpreIntro(state) ? 'Linda sent three Mixed MPRE cases to BarMail. After those, you’ll get mixed assignments. Visit her office to request one jurisdiction. ' : '')
-            + (online ? 'Take the Tudor lift to the lobby. Follow the street sign to the Law Office, then enter the Associates’ Floor. Your workstation is '+(assignedDesk(myUnit())||'at the guest terminal')+'.' : 'Take the Tudor lift to the lobby, then follow the street sign to the Law Office. Your writing files are in the Journal.'),
+            + (online ? 'Take the Tudor lift to the lobby. Follow the street sign to the Law Office, then enter the Associates’ Floor. Your workstation is '+(assignedDesk(myUnit())||'at the reading table')+'.' : 'Take the Tudor lift to the lobby, then follow the street sign to the Law Office. Your writing files are in the Journal.'),
           choices: [
             ...(zone.id==='apartment'?[{label:online?'Find my assigned desk':'Find my office',fn:()=>travelTo(online?'associates':'office')}]:[]),
             ...(inMpreIntro(state) && mailWork() ? [{ label: 'Start Mixed MPRE', fn: () => openEmail('practice') }] : []),
@@ -3315,7 +3416,9 @@
             zoneInst=instanceFor(state.zone,0);
             if(online.arriving){online.arriving=false;startGame();}
             else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();}
-            online.client.sendJoin(state.zone,player.tileX,player.tileY,zoneInst);
+            const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
+            online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
+            if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);
             sendLook();
             if(claimedDesk)online.client.sendSit(claimedDesk);
             if(student)online.client.sendStudent(student.x,student.y);
@@ -3414,6 +3517,10 @@
         case 'error':
           if (effect.code === 'full') onRoomState('full');
           else if (effect.code === 'dining') { diningStageShown = ''; toast(effect.detail); }
+          else if (effect.code === 'chair') {
+            if(visitorChair){stopWatchingTV();hideDialogue();}
+            toast(effect.detail);
+          }
           else if (effect.code === 'desk_taken') toast('Someone just took that desk.');
           else if (effect.code === 'rate') toast('Slow down a little.');
           else if (effect.code === 'bad_move') online.client.sendJoin(state.zone, player.tileX, player.tileY, zoneInst);
@@ -3426,6 +3533,9 @@
 
     // Brass nameplates and hover labels read from the room's desk registry.
     function applyDeskOccupancy() {
+      // Overflow residents can still open BarMail from the existing reading table.
+      const table=ZONES.associates.props.find(p=>p.type==='readingtable');
+      table.interact=online?.room.me?.suite?{action:'reading_table',label:'Work at the reading table',standAt:{x:table.x,y:table.y-1}}:null;
       for (const prop of deskProps()) {
         const holder = online ? deskOccupant(online.room, prop.deskId) : null;
         prop.occupant = holder ? (holder.pid === online.room.me?.pid ? state.name : holder.name) : (claimedDesk === prop.deskId ? state.name : null);
@@ -3529,7 +3639,7 @@
         updateNpcs(dt);
         updateDocumentReview(now());
         trackBillableStudy(dt);
-        state.pos = { x: player.tileX, y: player.tileY };
+        state.pos = visitorChair ? {...watchReturnPos} : { x: player.tileX, y: player.tileY };
         const t = frameNow / 1000;
         const remotes = online ? tickOnline(dt) : [];
         traffic?.update(dt, (x, y) => (player.tileX === x && player.tileY === y) || remotes.some((remote) => remote.actor.tileX === x && remote.actor.tileY === y));
@@ -3673,7 +3783,7 @@
         runId: newRunId(),
         runStatus: 'active',
         visited: [], firmEpoch:0,restedDawn:0,checkedDawn:0,board:false, riding:false,
-        clock: newDay(), incidents: [],
+        clock: newDay(), incidents: [], redacreDay: null,
         outfits: [], legacySuit: null,
         fishing: { rod:false, best:{}, cast:null, serial:0 },
         mineral: { role:null, interviews:{}, statements:{} },
@@ -3811,6 +3921,7 @@
       if (data.schemaVersion > SCHEMA_VERSION) return null;
       const next = Object.assign(freshState(), data);
       next.schemaVersion = SCHEMA_VERSION;
+      next.redacreDay=Number.isSafeInteger(data.redacreDay)&&data.redacreDay>=1 ? data.redacreDay : null;
       next.board=data.board===true;
       next.riding=next.board && data.riding===true;
       const visits=Array.isArray(data.visited)?data.visited.slice(0,100):[
@@ -3949,17 +4060,19 @@
     const CAMPUS = {
       street:          ['campus', 'The Judicial Dome', 'Dome & gardens', null, null, 0, 'avenue'],
       law_library:     ['campus', 'Law Library', 'Rules & case studies', 'archive0', 'archive1', 247, 'library'],
-      lq_lobby:        ['campus', 'LQ HQ Lobby', 'Founders & stairs', 'social3', 'archive2', 215, 'lobby-architecture'],
-      lq_hq:           ['campus', 'LQ Observatory', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'hq'],
+      lq_lobby:        ['campus', 'LQ HQ Lobby', 'Founders & admissions', 'social3', 'archive2', 215, 'lobby-vista'],
+      lq_hq:           ['campus', 'LQ Observatory', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'observatory'],
+      lq_lab:          ['campus', 'LQ Laboratory', 'Interactive LQAI exhibits', 'chambers2','chambers3',222],
+      lq_conference:   ['campus', 'LQ Conference Room', 'Meet at the table','chambers1','chambers3',224],
       datacenter:      ['campus', 'Data Center', 'Operations console', 'justice3', 'archive2', 196],
       law_school: ['east','Law School','Professor Claus · The missing mugs','district0','district0',216],
       jail: ['east','Jail','Private interviews','district1','district1',178],
-      defenders_lobby: ['east','Public Defenders Office of Mars','Enter through the double doors','tudor0','firm0',166],
-      defender: ['east','Defense office','Client intake','archive0','firm1',180],
-      attorneys_lobby: ['east','District Attorneys Office of Mars','Office on the right','justice3','firm2',166],
-      prosecutor: ['east','DA’s office','Charges & witnesses','archive3','firm0',180],
-      newsroom: ['east','MBC Mars Broadcasting Center','MBC · TV studio','district2','district2',211],
-      registry: ['east','State Bar of Mars','Credentials & question reviews','justice0','archive1',188],
+      defenders_lobby: ['east','Public Defenders Office of Mars','Double doors on the right','chambers0','chambers1',180],
+      defender: ['east','Defense office','Client file','archive0','firm1',180],
+      attorneys_lobby: ['east','District Attorneys Office of Mars','Office on the right','chambers0','chambers1',180],
+      prosecutor: ['east','DA’s office','Charges & witnesses','chambers1','chambers0',188],
+      newsroom: ['east','MBC','TV studio & Earth dispatches','district2','district2',211],
+      registry: ['east','State Bar of Mars','Credentials & question reviews','chambers1','chambers1',188],
       widget_sales: ['tower','2 · Sales & MSE','Martian Stock Exchange','widgetoffice0','archive2',206],
       widget_legal: ['tower','3 · In-house legal','Shipping agreement','firm3','widgetoffice1',198],
       widget_exec: ['tower','4 · Executive offices','Leadership floor','widgetoffice1','widgetoffice0',215],
@@ -3972,29 +4085,31 @@
       associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
       great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
       courtroom:       ['courts', 'Supreme Court of Mars', 'Nine sleeping judges', 'justice0', 'justice1', 275],
-      judges_chambers: ['courts','Judge’s Chambers','Robot judge workshop','justice2','widgetoffice0',200],
+      judges_chambers: ['courts','Judge’s Chambers','Judge design & production schedule','justice2','widgetoffice0',200],
       district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
       lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
       hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
       apartment:       ['tudor', 'Apartment', 'Rest & wardrobe', 'tudor2', 'tudor1', 170],
       sidebar:         ['leisure', 'Shannon’s', 'Darts, drinks & arcade', 'social1', 'tudor1', 195],
       steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
-      depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'justice3', 'firm3', 162, 'room-depot'],
+      depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'firm3', 'justice3', 162, 'room-depot'],
       tailor:          ['leisure', 'Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
-      barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162],
+      barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162, 'barber'],
     };
 
     function travelImage(id) {
       const [, , , left, right, , hero] = CAMPUS[id];
       if (hero) return { file: hero, position: 'center', size: 'cover' };
-      const plate = ['datacenter', 'linda_office', 'conference_room', 'lobby', 'apartment', 'sidebar', 'barbershop'].includes(id) ? left : right;
+      const plate = ['datacenter', 'linda_office', 'conference_room', 'lobby', 'apartment', 'sidebar', 'lq_lab'].includes(id) ? left : right;
       const index = Number(plate.slice(-1));
       return { file: plate.slice(0,-1), position: (index%2 ? '99% ' : '1% ') + (index>1 ? '99%' : '1%'), size: '204% 206%' };
     }
 
     function directions(id) {
       const via={
-        lq_hq:'Take the stairs in the LQ HQ lobby.',
+        lq_hq:'Use the elevator in the LQ HQ lobby.',
+        lq_lab:'Choose LQ Laboratory in the LQ HQ elevator.',
+        lq_conference:'Choose the Conference Room in the LQ HQ elevator.',
         judges_chambers:'Use the bronze side door behind the District Court jury box.',
         great_hall:'Climb the Supreme Court steps at the crosswalk.',
         courtroom:'Walk through the Great Hall of the Supreme Court.',
@@ -16705,10 +16820,11 @@
     const { FLOORS_WIDGET } = require("js/world/east.js");
     const { marketPrices } = require("js/world/prices.js");
     const { CAMPUS } = require("js/data/campus.js");
-    const { FISH } = require("js/dome-life.js");
+    const { FISH, REDACRE_PRICE } = require("js/dome-life.js");
+    const { legalQuants } = require("js/ui/legalquants.js");
     const { createClinic } = require("js/ui/clinic.js");
     const { fishAtPond } = require("js/ui/fishing.js");
-    const { judgeTerminal } = require("js/ui/chambers.js");
+    const { judgeTerminal, productionSchedule } = require("js/ui/chambers.js");
     const { registryDesk } = require("js/ui/registry.js");
 
     function domeActivities(api){
@@ -16748,16 +16864,20 @@
       }
       const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
       const clinic=createClinic(ui);
+      const lq=legalQuants(ui);
       function reports(){
         if(sessionRun!==state.runId)session.clear();
-        const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','Treatises & reports','Practice here is free. Only a correct scored reply clears an open question.');
+        const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
         button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
         button(box,'Session practice · '+session.size,()=>report(true));
-        if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
-        else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
-        button(box,'Public rule search',api.publicRules);
         button(box,'Class notes · The missing mugs',()=>clinic.class());
         button(box,'Press notes · Order 7',()=>clinic.headlines());
+      }
+      function treatise(){
+        const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
+        if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
+        else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
+        button(box,'Search Rules',api.publicRules);
       }
       function report(temporary,filter=''){
         const items=temporary?[...session.values()]:state.missed.map(entry=>({entry,s:ALL_MAIL_SCENARIOS.find(q=>q.id===entry.id)}));
@@ -16773,7 +16893,7 @@
           const row=card(box,group(s)+' · '+(entry.reviewed?'Reviewed':'Open'),s.subject);
           button(row,'Review',()=>review(entry,s,temporary,filter));
         }
-        button(box,'Back to the library wall',reports);
+        button(box,'Back to My Library',reports);
       }
       function review(entry,s,temporary,filter){
         const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
@@ -16858,13 +16978,39 @@
           if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
         }
       }
+      function redacre(){
+        const owned=state.redacreDay!=null;
+        const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
+        const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
+        const deed=add(box,'article',null,'redacre-deed');
+        add(deed,'small','State Bar district  ·  East shore');
+        add(deed,'h4','Redacre');
+        add(deed,'p','The parcel between the State Bar of Mars and the beach.');
+        add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
+        if(owned){
+          add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
+          add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
+        }else{
+          const short=REDACRE_PRICE-state.gold;
+          add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
+            'You’ll have '+gold(state.gold-REDACRE_PRICE)+' left after the purchase.'));
+          const purchase=button(box,'Buy Redacre for '+gold(REDACRE_PRICE),async()=>{
+            const {result}=await act({type:'buy_redacre'});
+            if(result.cost)sound('coin');
+            if(box.isConnected&&!box.closest('.hidden'))redacre();
+          },'primary');
+          purchase.disabled=short>0;
+        }
+        button(box,owned?'Close deed':'Walk away',close);
+      }
       function market(){
         const box=page('Martian Stock Exchange','SIMULATED QUOTES  /  NO TRADING','Metals on Mars','A still snapshot of the board. Prices are fictional.');
         for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
           card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
       }
-      const actions={...clinic,create_judge:()=>judgeTerminal(ui),reports:()=>report(false),treatise:reports,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
-      return {cleanup,remember,actions,guide};
+      const actions={...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
+        production_schedule:()=>productionSchedule(ui),reports,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+      return {cleanup,remember,actions,guide,founder:lq.founder};
     }
     Object.assign(exports, { domeActivities });
   },
@@ -16946,6 +17092,8 @@
           ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);ctx.restore();sy-=9;
         }
         const look = this.look;
+        // The two office portraits use a fixed pose in the same style as the avatar creator.
+        const automaton=look.portrait==='adams';
         if (look.media || look.claus){
           drawRobotTech(ctx,sx,sy,t);
           ctx.save();ctx.translate(sx,sy);ctx.lineWidth=2;
@@ -16975,10 +17123,10 @@
         if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
         const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
         const back = facesAway(this.activity, this.backView);
-        const walking = !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
+        const walking = !look.portrait && !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
         const stride = walking ? Math.sin(t * 9) : 0;
-        const breath = Math.sin(t * 1.7) * 0.15;
-        const skin = PAL.skin[look.skin ?? 0] || PAL.skin[0];
+        const breath = look.portrait ? 0 : Math.sin(t * 1.7) * 0.15;
+        const skin = automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
         const hair = PAL.hair[look.hair ?? 0] || PAL.hair[0];
         const eye = PAL.eyes[look.eye ?? 0] || PAL.eyes[0];
         // Formal wear from the wardrobe replaces the suit while equipped.
@@ -17191,6 +17339,22 @@
           if (look.pocketSquare) poly([[4.6,-49],[5.6,-50.8],[6.6,-49.6],[7.5,-49]],look.pocketSquare);
           line([[-6,-38],[-3,-38]],shade(suit,-.22),.65);
         }
+        if (automaton) {
+          // Knee breeches and stockings, a brocade waistcoat and folded linen stock.
+          for(const s of [-1,1]){
+            round(s*4.3-2,-17,4,13,1,'#e7dabe');
+            round(s*4.3-2.6,-19,5.2,3,1,'#ba8040');
+            round(s*4.3-1.4,-3.6,3,1.8,.3,'#edbc60');
+            poly([[s*7,-44],[s*11,-21],[s*6,-23],[s*2,-37]],suit);
+            line([[s*5,-54],[s*4.7,-39],[s*8,-24]],'#c99d56',.95);
+            for (const y of [-53,-49,-45,-41,-37]) ellipse(s*6,y,1,1,'#f5c261');
+          }
+          poly([[-4,-55],[4,-55],[3.3,-33],[0,-35],[-3.3,-33]],'#bc8644');
+          for(const y of [-48,-44,-40,-37])ellipse(0,y,.8,.8,'#ffdf94');
+          round(-4,-62,8,4,1,'#fdf1d5');
+          poly([[-2,-59],[-4,-48],[0,-50],[4,-48],[2,-59]],shirt);
+          line([[0,-58],[1,-51]],'#b1a797',.8);
+        }
         if (look.necklace && !back) {
           for (let i = 0; i < 7; i++) {
             const x = -3.6 + i * 1.2, y = -59.6 + Math.sin(i / 6 * Math.PI) * 2.2;
@@ -17369,6 +17533,26 @@
           if ([1,8,15].includes(style)) line([[headX-.5,-78],[headX-1.3,-75.5],[headX-3.5,-73.6]],shade(hair,.16),.55);
           if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[headX+x,-77],[headX+x*.8,-75]],shade(hair,.13),.65);
           if (style===7) for (const x of [-2,0,2]) line([[headX+x,-75.4],[headX+x-1,-77.7]],shade(hair,.13),.6);
+        }
+        if(automaton){
+          round(headX-5,-73.8,10,4.3,1.6,'#3b2818');
+          for(const side of [-1,1]){
+            const x=headX+side*2.4;
+            ellipse(x,-71.7,1.8,1.8,'#f4bd66');
+            ellipse(x,-71.7,1.3,1.3,'#133136');
+            ellipse(x,-71.7,.9,.9,'#8afffa');
+            line([[x+side*1.4,-69.3],[x,-68],[x,-66]],'#805121',.75);
+          }
+          round(headX-1.6,-67.5,3.2,1.1,.5,'#342013');
+        }else if(look.portrait==='bharara'){
+          // Close-cut greying temples and a small enamel lapel pin.
+          for(const s of [-1,1]){
+            poly([[headX+s*5,-76],[headX+s*4.9,-71],[headX+s*3.7,-74.6]],'#adb0aa');
+            line([[headX+s*4.5,-76],[headX+s*2.8,-77]],'#6f736f',.75);
+            line([[headX+s*3,-70],[headX+s*2,-69.9]],'#935f40',.4);
+          }
+          ellipse(6.5,-55,1.1,1.1,'#e7ba62');
+          ellipse(6.5,-55,.55,.55,'#932834');
         }
         if (look.earrings) {
           for (const side of [-1,1]) {
@@ -24578,7 +24762,7 @@
       [91,'jail','Jail',5],
       [97,'defenders_lobby','Public Defenders Office of Mars',5],
       [103,'attorneys_lobby','District Attorneys Office of Mars',5],
-      [110,'newsroom','MBC Mars Broadcasting Center',7],
+      [110,'newsroom','Mars Broadcasting Center',7],
       [116,'registry','State Bar of Mars',5],
     ];
     const FLOORS_WIDGET=['widget','widget_sales','widget_legal','widget_exec','widget_board'];
@@ -24598,7 +24782,7 @@
     const EAST_GARDEN=[];
     for(const [x,id,name,width] of EAST_LOTS){
       const small=id.endsWith('_lobby')||id==='registry';
-      const z=room(id,name,small?11:17,small?9:13,small?'m':id==='jail'?'f':'w');
+      const z=room(id,id==='newsroom'?'MBC':name,small?11:17,small?9:13,small?'m':id==='jail'?'f':'w');
       EAST_ZONES[id]=z;
       EAST_DOORS.push({x,y:5,to:id,label:name,dest:{...z.spawn}});
       z.portals.push({x:z.spawn.x,y:z.h-1,label:'Return to the Judicial Dome',to:'street',dest:{x,y:6}});
@@ -24612,7 +24796,8 @@
     for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
       EAST_GARDEN.push({type:'basalt',x,y});
 
-    EAST_GARDEN.push({type:'lot',x:117,y:15,interact:{label:'Redacre · FOR SALE',action:'redacre',standAt:{x:120,y:16}}});
+    for(const [x,variant,size] of [[107,2,103],[108,1,52],[111,0,65],[113,3,95],[114,5,73],[115,1,44],[117,4,64]])
+      EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
     EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
     const school=EAST_ZONES.law_school;
     school.props.push(fixture('projection',6,1,'class','The missing mugs · Professor Claus',8,3),
@@ -24621,37 +24806,53 @@
     school.npcs.push({id:'claus',name:'Professor Claus',x:7,y:3,talk:'class',icon:'dot',look:{claus:true}});
 
     const jail=EAST_ZONES.jail;
-    jail.props.push({type:'cell',x:12,y:8});
+    const cell={type:'cell',x:12,y:1};
+    const CUSTODY_POS={x:cell.x+1,y:cell.y+1};
+    jail.props.push(cell);
     jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
       line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
     jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
-      {type:'clientchair',x:8,y:5},{type:'visitorchair',x:8,y:7,facing:'n'},
-      ...[2,4,11,13].map(x=>({type:'bench',x,y:2,facing:'n'})),{type:'wallclock',x:8,y:0});
-    jail.npcs.push({id:'visitor',name:'Interviewee',x:8,y:5,talk:'interview',seated:true,icon:'dot',
-      look:{suit:'#87513b',shirt:'#ece0d4',tie:'#523839',skin:3,hair:1,hairStyle:5}});
+      {type:'visitorchair',x:8,y:7,facing:'n'},{type:'wallclock',x:8,y:0});
 
-    for(const [id,office,title,x] of [['defenders_lobby','defender','Defense',5],['attorneys_lobby','prosecutor','Prosecution',8]]){
-      const lobby=EAST_ZONES[id];
-      lobby.props.push({type:'entry',x:x-1,y:0,double:x===5},{type:'plant',x:1,y:1},station(2,4,title+' · Intake','files'),{type:'bench',x:7,y:5});
-      lobby.portals.push({x,y:1,to:office,station:x===5?'Defense office':'DA’s office',
-        label:x===5?'Double doors · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
-      const z=room(office,title+' · '+lobby.name,11,9);
-      z.name=office==='defender'?'John Adams · Public Defender':'Preet Bharara · District Attorney';
-      z.props.push({...fixture('clipping',4,0,'tribute',office==='defender'?'John Adams · Ares Square Massacre':'Preet Bharara · Mars v. Moneybags',5,2),
-        defense:office==='defender'});
-      z.props.push({ ...fixture('worktop',4,4,'case_file',title+' · The missing mineral sample',5,5),plate:title,style:'files'},
-        {type:'bookshelf',x:2,y:1,label:'FILES',full:true},{type:'cabinet',x:8,y:1},{type:'plant',x:8,y:5});
-      z.portals.push({x:5,y:8,to:id,dest:{x,y:2},label:'Back to reception'});
+    for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
+      const lobby=EAST_ZONES[id],defense=office==='defender';
+      lobby.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=2&&y<=7?'r':'w';
+      lobby.props.push({type:'entry',x:7,y:0,plate:defense?'Public Defender':'District Attorney'},
+        {type:'plant',x:1,y:1},{type:'bench',x:7,y:5});
+      if(defense){
+        lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'floorlamp',x:1,y:6});
+      }else{
+        lobby.props.push({type:'desk',x:2,y:4,screen:'n'},{type:'officechair',x:3,y:3});
+        lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
+          look:{suit:'#374644',gender:'female',skin:3,hair:1,hairStyle:3,eye:2},
+          line:'Welcome to the District Attorney’s Office. The door on the right leads to the prosecutor. You’ll find the Courier 17 file on the desk.'});
+      }
+      lobby.portals.push({x:8,y:1,to:office,station:defense?'Defense office':'DA’s office',
+        label:defense?'Right door · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
+      const z=room(office,defense?'John Adams · Public Defender':'Preet Bharara · District Attorney',11,9);
+      if(!defense)z.props.push(fixture('clipping',4,0,'tribute','Preet Bharara · Mars v. Moneybags',5,2));
+      z.props.push({...fixture('executivedesk',4,4,'case_file',title+' · The missing mineral sample',5,5),
+          defense,style:'files'},
+        {type:'bookshelf',x:2,y:1,label:'FILES',full:true},
+        {type:'floorlamp',x:8,y:1},{type:'plant',x:8,y:5});
+      z.tile=(x,y)=>!x||!y?'x':x>=3&&x<=7&&y>=3&&y<=6?'r':'w';
+      z.npcs.push({id:defense?'john_adams':'preet_bharara',name:defense?'John Adams':'Preet Bharara',
+        x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense
+          ? {portrait:'adams',wig:true,faceShape:2,suit:'#25334c',shirt:'#faf1da',tie:'#f8e5bc',silhouette:'relaxed'}
+          : {portrait:'bharara',skin:3,hair:0,hairStyle:6,faceShape:1,suit:'#213758',shirt:'#f6fbff',tie:'#9a3241',silhouette:'relaxed'}},
+        {id:office+'_clerk',name:defense?'Nora · Law clerk':'Mateo · Law clerk',x:2,y:5,talk:defense?'about':'da_clerk',icon:'dot',wander:true,speed:1.55,
+          look:{suit:defense?'#396050':'#5f3940',gender:defense?'female':'male',tie:'#c09361',skin:2,hair:1,hairStyle:defense?3:2},
+          line:defense?'The interview notes are on the desk. I’m checking the courier’s timeline.':'I really shouldn’t tell you about this case.'});
+      z.portals.push({x:5,y:8,to:id,dest:{x:8,y:2},label:'Back to reception'});
       EAST_ZONES[office]=z;
     }
     const studio=EAST_ZONES.newsroom;
     studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
-      station(2,6,''),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
-    studio.npcs.push(correspondent('iris',3,5),correspondent('pix',10,3));
+      fixture('newswire',2,5,'earth_news','MBC · LegalQuants Newsroom and Insights',4,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
+    studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
     const registry=EAST_ZONES.registry;
-    registry.tile=(x,y)=>x===0||y===0?'x':(x+y)%2?'m':'M';
-    registry.props.push({type:'seal',x:4,y:0},fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5),
-     {type:'plant',x:1,y:2},{type:'plant',x:9,y:2});
+    registry.tile=(x,y)=>x===0||y===0?'x':'w';
+    registry.props.push(fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5));
     registry.npcs.push({id:'clerk',name:'A.D.A. · State Bar of Mars',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
 
     for(const [i,id] of FLOORS_WIDGET.entries()){
@@ -24683,7 +24884,8 @@
           'The DA wants our shipping records. Tell Larry to preserve the original log, including that gap at 16:40.'});
 
     const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
-    chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7));
+    chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
+      fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
     for(const [i,x] of [2,6,10].entries()){
       chambers.props.push({type:'assembly',x,y:2,stage:i});
       chambers.npcs.push({id:'builder'+i,name:['Digit fitter','Optics technician','Robe fitter'][i],x,y:3,
@@ -24695,7 +24897,7 @@
     }
     chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
     EAST_ZONES.judges_chambers=chambers;
-    Object.assign(exports, { EAST_LOTS, FLOORS_WIDGET, widgetLift, correspondent, EAST_ZONES, EAST_DOORS, EAST_GARDEN });
+    Object.assign(exports, { EAST_LOTS, FLOORS_WIDGET, widgetLift, correspondent, EAST_ZONES, EAST_DOORS, EAST_GARDEN, CUSTODY_POS });
   },
   "js/world/prices.js": (exports, require) => {
     // Deterministic decorative quotes. No balances or trades.
@@ -24710,6 +24912,7 @@
     Object.assign(exports, { marketPrices });
   },
   "js/dome-life.js": (exports, require) => {
+    const { CUSTODY_POS } = require("js/world/east.js");
     const { damagePlayer, healPlayer, playerMaxEthics } = require("js/state.js");
     const { advanceDay, newDay, DAY_MS, LATE_COST, firmSol, MINUTE_MS, nightAt } = require("js/day.js");
     const { bonuses } = require("js/data/upgrades.js");
@@ -24722,6 +24925,8 @@
       glass:['Glassfin','A transparent body with a tiny revolving moon inside.',20,35],
       jaw:['Gaveljaw','Its lower jaw clicks twice before it disappears.',39,48],
     };
+    const REDACRE_PRICE = 10000;
+    const CLERK_COST = 75;
     const PRESS_COST = 45;
     const PRESS_ORDER = 'Mars District Court • Order 7. Before the hearing, counsel may confirm the public schedule. Do not discuss interviews, evidence or guilt with the press.';
     const QUOTES = {
@@ -24746,6 +24951,20 @@
       return entry.loss;
     }
 
+    // The account rolls once per missed night. Keep the range inclusive and
+    // skip the roll if the player has less than 10 gold.
+    const GOLD_LOSS_CHANCE=1/3;
+    function passOut(p,rng){
+      const loss=infraction(p,'Passed out',LATE_COST);
+      const max=Math.min(200,Math.floor(p.gold));
+      const goldLoss=max>=10 && rng()<GOLD_LOSS_CHANCE ? 10+Math.floor(rng()*(max-9)) : 0;
+      if(goldLoss){
+        p.gold-=goldLoss;
+        p.incidents.at(-1).goldLoss=goldLoss;
+      }
+      return {loss,goldLoss};
+    }
+
     function clearLayers(p){
       p.apprenticeship.equipped=p.apprenticeship.equipped.filter(id=>!COSMETICS.some(c=>c.id===id&&(c.look?.formal||c.look?.tie)));
     }
@@ -24757,16 +24976,16 @@
       p.firmEpoch=w.epoch;
       p.clock={day:s.day,minute:s.minute,remainder:s.elapsed%MINUTE_MS,at:ctx.now};
       const {dawn:due,cutoff}=nightAt(w,ctx.now);
-      let late=false,loss=0,healed=0;
+      let late=false,loss=0,goldLoss=0,healed=0;
       if(cutoff<w.joinedAt && due>=w.epoch)p.checkedDawn=due;
       if(cutoff>=w.joinedAt && p.checkedDawn!==due){
         p.checkedDawn=due;
-        if(p.restedDawn!==due){late=true;loss=infraction(p,'Passed out',LATE_COST);}
+        if(p.restedDawn!==due){late=true;({loss,goldLoss}=passOut(p,ctx.rng));}
       }
       if(first||late){
         p.zone=p.runStatus==='ended'?'jail':'apartment';
         if(!p.visited.includes(p.zone))p.visited.push(p.zone);
-        p.pos=p.zone==='jail'?{x:13,y:7}:{x:4,y:7};
+        p.pos=p.zone==='jail'?{...CUSTODY_POS}:{x:4,y:7};
         if(late&&p.deposition&&!p.deposition.done){
           const s=p.deposition;
           if(s.deadline)s.remaining=Math.max(0,s.deadline-cutoff);
@@ -24783,10 +25002,10 @@
       }
       // A sleeping browser can receive the result of the room alarm later.
       if(!ctx.background&&p.nightNotice){
-        if(p.nightNotice.epoch===w.epoch){late=true;loss=p.nightNotice.loss;}
+        if(!late && p.nightNotice.epoch===w.epoch){late=true;loss=p.nightNotice.loss;goldLoss=p.nightNotice.goldLoss||0;}
         delete p.nightNotice;
       }
-      return {late,loss,first,healed,rested:p.restedDawn===s.dawn};
+      return {late,loss,goldLoss,first,healed,rested:p.restedDawn===s.dawn};
     }
     function checkpoint(p,a,ctx) {
       if(ctx.online&&ctx.world)return firmCheckpoint(p,a,ctx);
@@ -24797,7 +25016,7 @@
       const late = ms>=DAY_MS;
       if (!late && !sleep) return {ms};
       if (sleep && a.elapsed>=DAY_MS && !late) throw new Error('Waiting for the firm clock.');
-      const loss=late?infraction(p,'Passed out',LATE_COST):0;
+      const {loss,goldLoss}=late?passOut(p,ctx.rng):{loss:0,goldLoss:0};
       const b=bonuses(p.upgrades), before=p.ethics;
       if (!late && p.ethics<playerMaxEthics(p) && (!p.lastRestAt || ctx.now-p.lastRestAt>=b.restCooldownMs)) {
         healPlayer(p,b.restHeal);
@@ -24808,7 +25027,7 @@
         p.zone='apartment'; p.pos={x:4,y:7};
         p.docReviewStartedAt=0; p.fishing.cast=null;
       }
-      return {transition:true,late,loss,healed:p.ethics-before};
+      return {transition:true,late,loss,goldLoss,healed:p.ethics-before};
     }
 
     const DOME_ACTIONS = {
@@ -24833,6 +25052,19 @@
         Object.assign(p,suit);
         clearLayers(p);
         return {cost:0};
+      },
+      buy_redacre(p) {
+        requireZone(p,'street');
+        if(p.redacreDay!=null)return {cost:0,day:p.redacreDay};
+        if(pendingAttempt(p))throw new Error('Wait for your partner’s reply.');
+        if(!Number.isFinite(p.gold)||p.gold<REDACRE_PRICE)throw new Error('Redacre costs 10,000 gold.');
+        p.gold-=REDACRE_PRICE;
+        p.redacreDay=p.clock.day;
+        return {cost:REDACRE_PRICE,day:p.redacreDay};
+      },
+      insist_clerk(p) {
+        requireZone(p,'prosecutor');
+        return {loss:infraction(p,'Pressed the DA’s clerk for confidential case details',CLERK_COST)};
       },
       buy_board(p) {
         requireZone(p,'depot');
@@ -24906,7 +25138,7 @@
       interview(p,a) {
         requireZone(p,'jail');
         const {role,interviews}=p.mineral;
-        if(!role || (a.subject!=='witness' && !(role==='defense'&&a.subject==='client')) || ![0,1,2].includes(a.question))throw new Error('Check the assigned file and interviewee.');
+        if(!role || (a.subject!=='witness' && !(role==='defense'&&a.subject==='client')) || ![0,1,2].includes(a.question))throw new Error('Check the selected file and interview subject.');
         const key=role+'-'+a.subject;
         interviews[key]=(interviews[key]||0)|(1<<a.question);
         return {key};
@@ -24937,7 +25169,7 @@
       }
       return {tension,progress,surge,escaped:elapsed>=12000};
     }
-    Object.assign(exports, { ROD_COST, FISH, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, DOME_ACTIONS, reelState });
+    Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, GOLD_LOSS_CHANCE, DOME_ACTIONS, reelState });
   },
   "js/data/upgrades.js": (exports, require) => {
     // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
@@ -25001,6 +25233,157 @@
       };
     }
     Object.assign(exports, { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, HOME_FURNITURE, findUpgrade, bonuses });
+  },
+  "js/ui/legalquants.js": (exports, require) => {
+    const { state } = require("js/state.js");
+    const { CAMPUS } = require("js/data/campus.js");
+    const { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS } = require("js/data/legalquants.js");
+
+    function legalQuants({page,add,button,link,card,go}) {
+      function lift(){
+        const box=page('LQ HQ','LegalQuants  /  '+(LQ_PREVIEW?'Preview':'Members'),'Choose a floor',
+          LQ_PREVIEW?'All floors are open during the preview.':'The upper floors are reserved for LegalQuants members.');
+        box.classList.add('lq-lift');
+        for(const [i,id] of LQ_FLOORS.entries()){
+          const [,name,description]=CAMPUS[id];
+          const b=button(box,(i||'G')+'   ·   '+name,()=>go(id,id==='lq_lobby'?{x:7,y:7}:null,true));
+          add(b,'span',id===state.zone?'You’re here':description);
+          b.disabled=id===state.zone;
+        }
+        box.querySelector('button:enabled')?.focus();
+      }
+      function program([name,copy,url]){
+        const box=page('LQ HQ · Founders’ Lobby','LegalQuants  /  Academy',name,copy);
+        link(box,name+' ↗',url);
+        add(box,'small','Opens '+new URL(url).hostname+' in a new tab');
+        box.querySelector('a').focus();
+      }
+      function founder(id){
+        const {name,role,bio}=FOUNDERS[id];
+        const pageEl=page(name,'LQ HQ  /  Founders’ Lobby',role+' of LegalQuants');
+        const box=add(pageEl,'div',null,'lq-bio');
+        const portrait=add(box,'div',null,'lq-statue');
+        const img=add(portrait,'img');
+        img.src='assets/mars/'+id+'.webp';
+        img.alt='White marble statue of '+name;
+        const text=add(box,'div');
+        for(const para of bio)add(text,'p',para);
+        if(id==='jamie-tso')link(text,'Read “The Jane Street of Law” ↗','https://www.legalquants.com/'+JANE_STREET);
+      }
+      function newsroom(){
+        const box=page('MBC · Earth desk','MBC  /  LegalQuants','Dispatches from Earth');
+        for(const section of ['Newsroom','Insights']){
+          add(box,'h4',section);
+          const grid=add(box,'div',null,'dome-grid lq-news');
+          for(const [source,date,title,copy,path] of LQ_STORIES){
+            if(source!==section)continue;
+            const item=card(grid,title,copy);
+            item.prepend(add(item,'small',date));
+            link(item, 'Read the '+(source==='Newsroom'?'release':'essay')+' ↗','https://www.legalquants.com/'+path);
+          }
+          link(box,'More from LegalQuants '+section+' ↗','https://www.legalquants.com/'+section.toLowerCase());
+        }
+      }
+      function exhibit(number,title,intro){
+        return page('LQ Laboratory','LQAI  /  Exhibit 0'+number+'   ·   Simulated matter',title,intro);
+      }
+      function review(){
+        const box=exhibit(1,'Compare three agreements','Each row represents an agreement. Choose a term to trace the answer to the original clause.');
+        const table=add(box,'table',null,'lq-matrix');
+        const header=add(table,'tr');
+        for(const label of ['File','Term','Notice'])add(header,'th',label);
+        const source=card(box,'Source text','Choose any cell above.');
+        for(const [name,term,days] of [['Atlas',12,30],['Phobos',24,60],['Ares',6,15]]){
+          const row=add(table,'tr');add(row,'th',name);
+          for(const [cell,clause] of [[term+' mo.','This agreement runs for '+term+' months from signature.'],[days+' days','Either party may terminate on '+days+' days’ written notice.']]){
+            const b=button(add(row,'td'),cell,()=>{
+              for(const other of table.querySelectorAll('button'))other.setAttribute('aria-pressed',String(b===other));
+              source.firstChild.textContent=name+' · § '+(b.parentElement.cellIndex===1?'2':'4');
+              source.lastChild.textContent='“'+clause+'”';
+            });
+          }
+        }
+        source.setAttribute('aria-live','polite');
+        link(box,'Explore LQAI at LegalQuants ↗',LQ_AI);
+      }
+      function playbook(){
+        const box=exhibit(2,'Run a playbook','The lab’s sample agreement requires at least 30 days’ notice. Check a draft against that position.');
+        card(box,'Ares · § 4','Either party may terminate on 15 days’ written notice.');
+        const check=button(box,'Check the clause',()=>{
+          const diff=card(box,'15 days short');
+          add(diff,'del','15 days’ written notice');
+          add(diff,'ins','30 days’ written notice');
+          add(diff,'p','The suggested edit is ready for a lawyer to review.');
+          check.replaceWith(diff);
+          diff.tabIndex=-1;
+          diff.focus();
+        },'primary');
+        link(box,'Explore LQAI at LegalQuants ↗',LQ_AI);
+      }
+      function routing(){
+        const box=exhibit(3,'Where does the file go?','A self-hosted team can group files, chats and skills by matter. The Atlas team has marked this file for local processing only.');
+        const log=card(box,'Audit log','Choose a model to test the matter’s routing rule. No files leave the game.');
+        log.setAttribute('aria-live','polite');
+        for(const local of [false,true])button(box,local?'Local model':'Cloud model',()=>{
+          add(log,'p',local?'Atlas · Local · Allowed. The model runs on the team’s machine.':'Atlas · Cloud · Blocked. Choose a model inside the local environment.');
+        });
+        link(box,'Explore LQAI at LegalQuants ↗',LQ_AI);
+      }
+      const actions={lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
+      for(const [action,programInfo] of Object.entries(LQ_PROGRAMS))actions[action]=()=>program(programInfo);
+      return {actions,founder};
+    }
+    Object.assign(exports, { legalQuants });
+  },
+  "js/data/legalquants.js": (exports, require) => {
+    // The lobby stays public. Keep membership separate from a firm invitation,
+    // apartment assignment or saved visit. A future members-only release needs a
+    // verified membership from the identity service for both account and room.
+    const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
+    const LQ_PREVIEW = true;
+    function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
+    function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false}={}) {
+      if (!upperFloor(to)) return true;
+      return (preview || member===true) && (resume ? from===to : LQ_FLOORS.includes(from));
+    }
+
+    const LQ_PROGRAMS = {
+      lq_assess: ['Take LQ Assess','Work through a timed client matter with Claude Code or Codex. See the application process, sample work and assessment criteria.','https://www.legalquants.com/assess'],
+      lq_residency: ['Join the Residency','Build a tool for your practice with a legal quant as your mentor. Explore the four-week programme and upcoming cohorts.','https://residency.legalquants.com/'],
+      lq_foundations: ['Foundations','Spend a week learning to work with AI agents in Claude Code and Codex, then try a mock matter.','https://foundations.legalquants.com/'],
+    };
+
+    const FOUNDERS = {
+      'jamie-tso': {
+        name:'Jamie Tso', role:'Founder',
+        bio:[
+          'A funds lawyer by training, Jamie started automating fund document reviews as a trainee in 2020. At his former firm he single-handedly built internal AI tools used by around 500 lawyers across 18 offices.',
+          'In late 2025 he rebuilt the core tabular review feature of Harvey and Legora in an afternoon and open-sourced it. His demos of lawyer-built tools have drawn more than 160,000 views on LinkedIn. His essay “The Jane Street of Law” is credited with coining the term “legal quant”.',
+          'In March 2026 he left practice to build LegalQuants full time. Anthropic named this selective network of legal quants an early contributor to Claude for Legal, and OpenAI selected it as a launch partner for Astra for Law.',
+          'Jamie built the Residency programme, featured in Law.com and The Lawyer. It has delivered more than 800 hours of one-on-one mentoring to 65 senior lawyers from 14 countries. He also built Foundations, a one-week course in Claude Code and Codex, the LQ Assess admissions test, the LQBrain knowledge base, The Mirror self-assessment, the LQClaw community agent and the member platform.',
+        ],
+      },
+      'raymond-sun': {
+        name:'Raymond Sun', role:'Co-founder',
+        bio:[
+          'Raymond founded techieray labs, the regulatory intelligence lab behind the Global AI Regulation Tracker. The first tracker of its kind with global coverage, it spans more than 2,000 AI regulations across over 200 jurisdictions and serves more than 70,000 active users a month. AI safety institutes, governance platforms and universities worldwide use its commercial API.',
+          'He created the Synctrainer app and algorithm to analyse dance synchronisation. K-pop and J-pop companies use it to train their dancers.',
+          'Named Australian 30 Under 30 Technology Lawyer of the Year in 2023 and a LinkedIn Top Voice on AI, Raymond also runs the Data Science and AI Association of Australia. He previously built legal document automation at LawPath as a legal engineer and smart contract infrastructure at IBM on secondment as a software engineer.',
+        ],
+      },
+    };
+
+    // Edited dispatches with permanent story links, available even when offline.
+    // The fictional mineral case and its on-air actions are a separate desk.
+    const JANE_STREET = 'insights/the-jane-street-of-law-the-rise-of-the-legal-quant';
+    const LQ_STORIES = [
+      ['Newsroom','18 Oct 2026','Weil and Sheppard Mullin lawyers finish the Residency','The first three cohorts brought 45 lawyers through the programme. Each paired up with a mentor to build a working tool for their practice.','newsroom/residency-weil-sheppard-mullin'],
+      ['Newsroom','13 Oct 2026','How well can AI forecast a ruling?','John J. Hughes III put models to the test with briefs from 91 federal cases. LegalForecastBench checks the predictions against what judges actually decided.','newsroom/legalforecastbench'],
+      ['Insights','27 Jul 2026 · Joel Kaufmann','How Cheating at Video Games Created a LegalQuant','A teenager with limited computer time wanted to skip the grind. Tinkering with game scripts became an attorney’s first lesson in automation.','insights/how-cheating-at-video-games-created-a-legalquant'],
+      ['Insights','7 Mar 2026 · Jamie Tso','The Jane Street of Law','What could a law firm learn from a trading firm? Jamie Tso explores what changes when lawyers build the tools they work with.',JANE_STREET],
+    ];
+    const LQ_AI = 'https://www.legalquants.com/lqai';
+    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI });
   },
   "js/ui/clinic.js": (exports, require) => {
     const { state } = require("js/state.js");
@@ -25072,6 +25455,11 @@
           defense?'The Ares Square Massacre':'Mars v. Moneybags',defense?
           'John Adams defended the Martian soldiers after the Ares Square Massacre. This Mars story honors his defense of British soldiers after the Boston Massacre.':
           'A tribute to former SDNY federal prosecutor Preet Bharara. In this fictional case, Mars is investigating Widget CEO Mr. Moneybags over a disputed shipping record.');
+        const portrait=add(box,'div',null,'counsel-portrait');
+        portrait.setAttribute('role','img');
+        portrait.setAttribute('aria-label',defense?'John Adams as a brass automaton in colonial dress':'Preet Bharara holding a case file');
+        if(defense)portrait.style.backgroundPositionX='77%';
+        box.querySelector('h3').before(portrait);
         button(box,defense?'Why defend an unpopular client?':'What does the lost record prove?',()=>{
           card(box,defense?'John Adams':'Preet Bharara',defense?
             '“The crowd had already decided what happened. My job was to ask what each witness actually saw and what each soldier actually did.”':
@@ -25107,7 +25495,7 @@
           questions.forEach((q,question)=>button(box,q,async()=>{
             await act({type:'interview',subject,question});interview(subject);
           }));
-          if(role==='defense')button(box,'Switch interviewee',()=>interview());
+          if(role==='defense')button(box,'Choose another interview',()=>interview());
         }
         notes(box,role);
         button(box,'Stand up',close);
@@ -25333,6 +25721,7 @@
     Object.assign(exports, { fishAtPond });
   },
   "js/ui/chambers.js": (exports, require) => {
+    const { JUSTICE_ERAS, JUSTICE_SCHEDULE } = require("js/data/justice-schedule.js");
     const { PROJECT_REPO_URL } = require("js/data/feedback.js");
 
     const fields=['Judge name','Court','Subject area','Personality','Robot appearance','Sample exchange','What will players learn?'];
@@ -25380,7 +25769,172 @@
         button(view,'Edit',edit);button(view,'Close',close);
       }
     }
-    Object.assign(exports, { judgeBrief, judgeTerminal });
+    function productionSchedule({page,add}){
+      const box=page('Production Schedule','Judge’s Chambers  /  Judicial Assembly','U.S. Supreme Court justices');
+      const controls=add(box,'div',null,'schedule-controls');
+      const search=add(controls,'input');
+      search.type='search';search.placeholder='Search by justice, case or year';
+      search.setAttribute('aria-label',search.placeholder);
+      const era=add(controls,'select');
+      era.setAttribute('aria-label','Court era');
+      for(const text of ['All eras',...JUSTICE_ERAS])add(era,'option',text);
+      const count=add(box,'p',null,'schedule-count');
+      count.setAttribute('role','status');
+      const list=add(box,'ol',null,'justice-schedule');
+      list.setAttribute('aria-label','Production order');
+      list.tabIndex=0;
+      const normalize=s=>s.toLowerCase().replace(/[’'.]/g,'');
+      const rows=JUSTICE_SCHEDULE.map(({name,years,era,role,cases},i)=>{
+        const row=add(list,'li');
+        add(row,'span',String(i+1).padStart(3,'0'));
+        const who=add(row,'div');
+        add(who,'strong',name);
+        add(who,'div',years);
+        if(role)add(who,'em',role);
+        const works=add(row,'div');
+        for(const title of cases)add(works,'div',title);
+        return {row,era,index:normalize([name,years,role,...cases].join(' '))};
+      });
+      function filter(){
+        const terms=normalize(search.value).trim().split(/\s+/);
+        let visible=0;
+        for(const item of rows){
+          item.row.hidden=(era.selectedIndex>0&&item.era!==era.selectedIndex-1)||!terms.every(t=>item.index.includes(t));
+          if(!item.row.hidden)visible++;
+        }
+        list.scrollTop=0;
+        count.textContent=visible?visible+' of '+rows.length+' in production order   ·   Service years and notable cases':
+          'No matches. Try a different name, case or era.';
+      }
+      search.addEventListener('input',filter);
+      era.addEventListener('change',filter);
+      filter();
+    }
+    Object.assign(exports, { judgeBrief, judgeTerminal, productionSchedule });
+  },
+  "js/data/justice-schedule.js": (exports, require) => {
+    // Names, terms, roles and case titles follow the supplied U.S. Supreme Court
+    // justices and notable cases list. Array order is the workshop production order.
+    const JUSTICE_ERAS = ["1789–1850","1851–1900","1901–1950","1951–Present"];
+    const JUSTICE_SCHEDULE = [
+      {name: "John Jay",years: "1789–1795",era: 0,role: "Chief Justice",cases: ["Chisholm v. Georgia (1793)"]},
+      {name: "John Rutledge",years: "1790–1791 and 1795",era: 0,role: "Associate Justice, then Chief Justice",cases: ["Talbot v. Jansen (1795)"]},
+      {name: "William Cushing",years: "1790–1810",era: 0,cases: ["Ware v. Hylton (1796)"]},
+      {name: "James Wilson",years: "1789–1798",era: 0,cases: ["Chisholm v. Georgia (1793)"]},
+      {name: "John Blair Jr.",years: "1790–1795",era: 0,cases: ["Chisholm v. Georgia (1793)"]},
+      {name: "James Iredell",years: "1790–1799",era: 0,cases: ["Calder v. Bull (1798)"]},
+      {name: "Thomas Johnson",years: "1791–1793",era: 0,cases: ["Georgia v. Brailsford (1792)"]},
+      {name: "William Paterson",years: "1793–1806",era: 0,cases: ["Stuart v. Laird (1803)"]},
+      {name: "Samuel Chase",years: "1796–1811",era: 0,cases: ["Calder v. Bull (1798)"]},
+      {name: "Oliver Ellsworth",years: "1796–1800",era: 0,role: "Chief Justice",cases: ["Wiscart v. D'Auchy (1796)"]},
+      {name: "Bushrod Washington",years: "1798–1829",era: 0,cases: ["Corfield v. Coryell (1823)"]},
+      {name: "Alfred Moore",years: "1800–1804",era: 0,cases: ["Bas v. Tingy (1800)"]},
+      {name: "John Marshall",years: "1801–1835",era: 0,role: "Chief Justice",cases: ["Marbury v. Madison (1803)","McCulloch v. Maryland (1819)","Gibbons v. Ogden (1824)"]},
+      {name: "William Johnson",years: "1804–1834",era: 0,cases: ["Gibbons v. Ogden (1824)"]},
+      {name: "Henry Brockholst Livingston",years: "1807–1823",era: 0,cases: ["The Nereide (1815)"]},
+      {name: "Thomas Todd",years: "1807–1826",era: 0,cases: ["Preston v. Browder (1816)"]},
+      {name: "Gabriel Duvall",years: "1811–1835",era: 0,cases: ["Mima Queen and Child v. Hepburn (1813)"]},
+      {name: "Joseph Story",years: "1812–1845",era: 0,cases: ["Martin v. Hunter's Lessee (1816)","United States v. The Amistad (1841)"]},
+      {name: "Smith Thompson",years: "1823–1843",era: 0,cases: ["Cherokee Nation v. Georgia (1831)"]},
+      {name: "Robert Trimble",years: "1826–1828",era: 0,cases: ["Ogden v. Saunders (1827)"]},
+      {name: "John McLean",years: "1829–1861",era: 0,cases: ["Dred Scott v. Sandford (1857)"]},
+      {name: "Henry Baldwin",years: "1830–1844",era: 0,cases: ["United States v. The Amistad (1841)"]},
+      {name: "James Moore Wayne",years: "1835–1867",era: 0,cases: ["Cooley v. Board of Wardens (1851)"]},
+      {name: "Roger B. Taney",years: "1836–1864",era: 0,role: "Chief Justice",cases: ["Dred Scott v. Sandford (1857)","Charles River Bridge v. Warren Bridge (1837)"]},
+      {name: "Philip Pendleton Barbour",years: "1836–1841",era: 0,cases: ["Mayor of the City of New York v. Miln (1837)"]},
+      {name: "John Catron",years: "1837–1865",era: 0,cases: ["License Cases (1847)"]},
+      {name: "John McKinley",years: "1838–1852",era: 0,cases: ["Bank of Augusta v. Earle (1839)"]},
+      {name: "Peter Vivian Daniel",years: "1842–1860",era: 0,cases: ["West River Bridge Co. v. Dix (1848)"]},
+      {name: "Samuel Nelson",years: "1845–1872",era: 0,cases: ["Prize Cases (1863)"]},
+      {name: "Levi Woodbury",years: "1845–1851",era: 0,cases: ["Jones v. Van Zandt (1847)"]},
+      {name: "Robert Cooper Grier",years: "1846–1870",era: 0,cases: ["Prize Cases (1863)"]},
+      {name: "Benjamin Robbins Curtis",years: "1851–1857",era: 1,cases: ["Cooley v. Board of Wardens (1851)","Dred Scott v. Sandford (1857)"]},
+      {name: "John Archibald Campbell",years: "1853–1861",era: 1,cases: ["Dred Scott v. Sandford (1857)"]},
+      {name: "Nathan Clifford",years: "1858–1881",era: 1,cases: ["Loan Association v. Topeka (1874)"]},
+      {name: "Noah Haynes Swayne",years: "1862–1881",era: 1,cases: ["Springer v. United States (1881)"]},
+      {name: "Samuel Freeman Miller",years: "1862–1890",era: 1,cases: ["Slaughter-House Cases (1873)"]},
+      {name: "David Davis",years: "1862–1877",era: 1,cases: ["Ex parte Milligan (1866)"]},
+      {name: "Stephen Johnson Field",years: "1863–1897",era: 1,cases: ["Pennoyer v. Neff (1878)"]},
+      {name: "Salmon P. Chase",years: "1864–1873",era: 1,role: "Chief Justice",cases: ["Texas v. White (1869)","Hepburn v. Griswold (1870)"]},
+      {name: "William Strong",years: "1870–1880",era: 1,cases: ["Knox v. Lee (1871)","Strauder v. West Virginia (1880)"]},
+      {name: "Joseph P. Bradley",years: "1870–1892",era: 1,cases: ["Civil Rights Cases (1883)"]},
+      {name: "Ward Hunt",years: "1873–1882",era: 1,cases: ["United States v. Anthony (1873)"]},
+      {name: "Morrison Waite",years: "1874–1888",era: 1,role: "Chief Justice",cases: ["Munn v. Illinois (1877)","Minor v. Happersett (1875)"]},
+      {name: "John Marshall Harlan",years: "1877–1911",era: 1,cases: ["Plessy v. Ferguson (1896)"]},
+      {name: "William Burnham Woods",years: "1881–1887",era: 1,cases: ["Presser v. Illinois (1886)"]},
+      {name: "Stanley Matthews",years: "1881–1889",era: 1,cases: ["Yick Wo v. Hopkins (1886)"]},
+      {name: "Horace Gray",years: "1882–1902",era: 1,cases: ["United States v. Wong Kim Ark (1898)"]},
+      {name: "Samuel Blatchford",years: "1882–1893",era: 1,cases: ["Chicago, Milwaukee & St. Paul Railway Co. v. Minnesota (1890)"]},
+      {name: "Lucius Quintus Cincinnatus Lamar",years: "1888–1893",era: 1,cases: ["Kidd v. Pearson (1888)"]},
+      {name: "Melville Fuller",years: "1888–1910",era: 1,role: "Chief Justice",cases: ["United States v. E. C. Knight Co. (1895)","Pollock v. Farmers' Loan & Trust Co. (1895)"]},
+      {name: "David Josiah Brewer",years: "1890–1910",era: 1,cases: ["Muller v. Oregon (1908)"]},
+      {name: "Henry Billings Brown",years: "1891–1906",era: 1,cases: ["Plessy v. Ferguson (1896)"]},
+      {name: "George Shiras Jr.",years: "1892–1903",era: 1,cases: ["Wong Wing v. United States (1896)"]},
+      {name: "Howell Edmunds Jackson",years: "1893–1895",era: 1,cases: ["Pollock v. Farmers' Loan & Trust Co. (1895)"]},
+      {name: "Edward Douglass White",years: "1894–1910 and 1910–1921",era: 1,role: "Associate Justice, then Chief Justice",cases: ["Standard Oil Co. of New Jersey v. United States (1911)","Guinn v. United States (1915)"]},
+      {name: "Rufus W. Peckham",years: "1896–1909",era: 1,cases: ["Lochner v. New York (1905)"]},
+      {name: "Joseph McKenna",years: "1898–1925",era: 1,cases: ["Hipolite Egg Co. v. United States (1911)"]},
+      {name: "Oliver Wendell Holmes Jr.",years: "1902–1932",era: 2,cases: ["Schenck v. United States (1919)","Abrams v. United States (1919)"]},
+      {name: "William R. Day",years: "1903–1922",era: 2,cases: ["Weeks v. United States (1914)","Hammer v. Dagenhart (1918)"]},
+      {name: "William Henry Moody",years: "1906–1910",era: 2,cases: ["Twining v. New Jersey (1908)"]},
+      {name: "Horace Harmon Lurton",years: "1910–1914",era: 2,cases: ["Coyle v. Smith (1911)"]},
+      {name: "Charles Evans Hughes",years: "1910–1916 and 1930–1941",era: 2,role: "Associate Justice, then Chief Justice",cases: ["Near v. Minnesota (1931)","West Coast Hotel Co. v. Parrish (1937)"]},
+      {name: "Willis Van Devanter",years: "1911–1937",era: 2,cases: ["McGrain v. Daugherty (1927)"]},
+      {name: "Joseph Rucker Lamar",years: "1911–1916",era: 2,cases: ["Gompers v. Bucks Stove & Range Co. (1911)"]},
+      {name: "Mahlon Pitney",years: "1912–1922",era: 2,cases: ["Pierce v. United States (1920)"]},
+      {name: "James Clark McReynolds",years: "1914–1941",era: 2,cases: ["Meyer v. Nebraska (1923)","Pierce v. Society of Sisters (1925)"]},
+      {name: "Louis Brandeis",years: "1916–1939",era: 2,cases: ["Whitney v. California (1927)","Olmstead v. United States (1928)","Erie Railroad Co. v. Tompkins (1938)"]},
+      {name: "John Hessin Clarke",years: "1916–1922",era: 2,cases: ["Abrams v. United States (1919)"]},
+      {name: "William Howard Taft",years: "1921–1930",era: 2,role: "Chief Justice",cases: ["Myers v. United States (1926)","Carroll v. United States (1925)"]},
+      {name: "George Sutherland",years: "1922–1938",era: 2,cases: ["Powell v. Alabama (1932)","United States v. Curtiss-Wright Export Corp. (1936)"]},
+      {name: "Pierce Butler",years: "1923–1939",era: 2,cases: ["Palko v. Connecticut (1937)"]},
+      {name: "Edward Terry Sanford",years: "1923–1930",era: 2,cases: ["Gitlow v. New York (1925)"]},
+      {name: "Harlan F. Stone",years: "1925–1941 and 1941–1946",era: 2,role: "Associate Justice, then Chief Justice",cases: ["United States v. Carolene Products Co. (1938)","International Shoe Co. v. Washington (1945)"]},
+      {name: "Owen Roberts",years: "1930–1945",era: 2,cases: ["Nebbia v. New York (1934)","West Coast Hotel Co. v. Parrish (1937)"]},
+      {name: "Benjamin N. Cardozo",years: "1932–1938",era: 2,cases: ["Palko v. Connecticut (1937)"]},
+      {name: "Hugo Black",years: "1937–1971",era: 2,cases: ["Gideon v. Wainwright (1963)","Engel v. Vitale (1962)","Korematsu v. United States (1944)"]},
+      {name: "Stanley Forman Reed",years: "1938–1957",era: 2,cases: ["Smith v. Allwright (1944)"]},
+      {name: "Felix Frankfurter",years: "1939–1962",era: 2,cases: ["Youngstown Sheet & Tube Co. v. Sawyer (1952)","Baker v. Carr (1962)"]},
+      {name: "William O. Douglas",years: "1939–1975",era: 2,cases: ["Griswold v. Connecticut (1965)","Terminiello v. City of Chicago (1949)"]},
+      {name: "Frank Murphy",years: "1940–1949",era: 2,cases: ["Korematsu v. United States (1944)"]},
+      {name: "James F. Byrnes",years: "1941–1942",era: 2,cases: ["Edwards v. California (1941)"]},
+      {name: "Robert H. Jackson",years: "1941–1954",era: 2,cases: ["West Virginia State Board of Education v. Barnette (1943)","Youngstown Sheet & Tube Co. v. Sawyer (1952)"]},
+      {name: "Wiley Blount Rutledge",years: "1943–1949",era: 2,cases: ["In re Yamashita (1946)"]},
+      {name: "Harold Hitz Burton",years: "1945–1958",era: 2,cases: ["Joint Anti-Fascist Refugee Committee v. McGrath (1951)"]},
+      {name: "Fred M. Vinson",years: "1946–1953",era: 2,role: "Chief Justice",cases: ["Shelley v. Kraemer (1948)","Sweatt v. Painter (1950)"]},
+      {name: "Tom C. Clark",years: "1949–1967",era: 2,cases: ["Mapp v. Ohio (1961)","Abington School District v. Schempp (1963)"]},
+      {name: "Sherman Minton",years: "1949–1956",era: 2,cases: ["Barrows v. Jackson (1953)"]},
+      {name: "Earl Warren",years: "1953–1969",era: 3,role: "Chief Justice",cases: ["Brown v. Board of Education (1954)","Miranda v. Arizona (1966)","Loving v. Virginia (1967)"]},
+      {name: "John Marshall Harlan II",years: "1955–1971",era: 3,cases: ["Katz v. United States (1967)","Cohen v. California (1971)"]},
+      {name: "William J. Brennan Jr.",years: "1956–1990",era: 3,cases: ["Baker v. Carr (1962)","New York Times Co. v. Sullivan (1964)","Texas v. Johnson (1989)"]},
+      {name: "Charles Evans Whittaker",years: "1957–1962",era: 3,cases: ["Staub v. City of Baxley (1958)"]},
+      {name: "Potter Stewart",years: "1958–1981",era: 3,cases: ["Katz v. United States (1967)","Jacobellis v. Ohio (1964)"]},
+      {name: "Byron White",years: "1962–1993",era: 3,cases: ["Branzburg v. Hayes (1972)","Bowers v. Hardwick (1986)"]},
+      {name: "Arthur Goldberg",years: "1962–1965",era: 3,cases: ["Escobedo v. Illinois (1964)","Griswold v. Connecticut (1965)"]},
+      {name: "Abe Fortas",years: "1965–1969",era: 3,cases: ["In re Gault (1967)","Tinker v. Des Moines (1969)"]},
+      {name: "Thurgood Marshall",years: "1967–1991",era: 3,cases: ["Furman v. Georgia (1972)","San Antonio Independent School District v. Rodriguez (1973)"]},
+      {name: "Warren E. Burger",years: "1969–1986",era: 3,role: "Chief Justice",cases: ["United States v. Nixon (1974)","Lemon v. Kurtzman (1971)","INS v. Chadha (1983)"]},
+      {name: "Harry Blackmun",years: "1970–1994",era: 3,cases: ["Roe v. Wade (1973)","Bates v. State Bar of Arizona (1977)"]},
+      {name: "Lewis F. Powell Jr.",years: "1972–1987",era: 3,cases: ["Regents of the University of California v. Bakke (1978)","McCleskey v. Kemp (1987)"]},
+      {name: "William Rehnquist",years: "1972–1986 and 1986–2005",era: 3,role: "Associate Justice, then Chief Justice",cases: ["United States v. Lopez (1995)","Dickerson v. United States (2000)"]},
+      {name: "John Paul Stevens",years: "1975–2010",era: 3,cases: ["Chevron U.S.A., Inc. v. Natural Resources Defense Council (1984)","Hamdan v. Rumsfeld (2006)"]},
+      {name: "Sandra Day O'Connor",years: "1981–2006",era: 3,cases: ["Planned Parenthood v. Casey (1992)","Grutter v. Bollinger (2003)"]},
+      {name: "Antonin Scalia",years: "1986–2016",era: 3,cases: ["District of Columbia v. Heller (2008)","Crawford v. Washington (2004)"]},
+      {name: "Anthony Kennedy",years: "1988–2018",era: 3,cases: ["Obergefell v. Hodges (2015)","Lawrence v. Texas (2003)","Citizens United v. FEC (2010)"]},
+      {name: "David Souter",years: "1990–2009",era: 3,cases: ["Planned Parenthood v. Casey (1992)","Bush v. Gore (2000)"]},
+      {name: "Clarence Thomas",years: "1991–present",era: 3,cases: ["New York State Rifle & Pistol Association, Inc. v. Bruen (2022)","McDonald v. City of Chicago (2010)"]},
+      {name: "Ruth Bader Ginsburg",years: "1993–2020",era: 3,cases: ["United States v. Virginia (1996)","Ledbetter v. Goodyear Tire & Rubber Co. (2007)"]},
+      {name: "Stephen Breyer",years: "1994–2022",era: 3,cases: ["Whole Woman's Health v. Hellerstedt (2016)","United States v. Booker (2005)"]},
+      {name: "John Roberts",years: "2005–present",era: 3,role: "Chief Justice",cases: ["National Federation of Independent Business v. Sebelius (2012)","Shelby County v. Holder (2013)","Trump v. United States (2024)"]},
+      {name: "Samuel Alito",years: "2006–present",era: 3,cases: ["Dobbs v. Jackson Women's Health Organization (2022)","McDonald v. City of Chicago (2010)","Burwell v. Hobby Lobby (2014)"]},
+      {name: "Sonia Sotomayor",years: "2009–present",era: 3,cases: ["Utah v. Strieff (2016)","Trump v. United States (2024)"]},
+      {name: "Elena Kagan",years: "2010–present",era: 3,cases: ["Rucho v. Common Cause (2019)","Chiafalo v. Washington (2020)"]},
+      {name: "Neil Gorsuch",years: "2017–present",era: 3,cases: ["Bostock v. Clayton County (2020)","McGirt v. Oklahoma (2020)"]},
+      {name: "Brett Kavanaugh",years: "2018–present",era: 3,cases: ["National Collegiate Athletic Association v. Alston (2021)","Flowers v. Mississippi (2019)"]},
+      {name: "Amy Coney Barrett",years: "2020–present",era: 3,cases: ["Haaland v. Brackeen (2023)","Moody v. NetChoice, LLC (2024)"]},
+      {name: "Ketanji Brown Jackson",years: "2022–present",era: 3,cases: ["Students for Fair Admissions v. Harvard (2023)","Fischer v. United States (2024)"]},
+    ];
+    Object.assign(exports, { JUSTICE_ERAS, JUSTICE_SCHEDULE });
   },
   "js/data/feedback.js": (exports, require) => {
     // Email HR — LawScape's bug-report and feedback channel, played in character.
@@ -26717,6 +27271,7 @@
         connect, close, send,
         sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
         sendZone: (zone, x, y, inst = 0) => send('zone', { zone, x, y, inst }),
+        sendChair:(x,y)=>send('chair',{x,y}),
         sendStudent:(x,y)=>send('student',{x,y}),
         sendChat: (text) => send('chat', { text }),
         sendScene: (lines) => send('scene', { lines }),
@@ -26746,7 +27301,8 @@
     //   zone   { zone, x, y }              change rooms (releases any desk)
     //   move   { path: [[x, y], ...] }     walk a validated tile path
     //   sit    { desk }                    claim an Associates' Floor desk
-    //   stand  {}                          release the desk
+    //   chair  { x, y }                    sit on a visitor chair or waiting bench
+    //   stand  {}                          release the seat or desk
     //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
     //   look   { appearance, equipped }    wardrobe change
     //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
@@ -26836,7 +27392,8 @@
     // Desk seats on the Associates' Floor, keyed by desk id.
     function assignedDesk(unit){return unit>0&&unit<=UNITS?(unit%2?'A':'B')+floorOfUnit(unit):null;}
     function deskSeats() {
-      return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:6,y:10,deskX:6,deskY:11}])),...Object.fromEntries(ZONES.associates.props
+      const table=ZONES.associates.props.find(p=>p.type==='readingtable');
+      return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:table.x,y:table.y-1,deskX:table.x,deskY:table.y}])),...Object.fromEntries(ZONES.associates.props
         .filter((prop) => prop.type === 'opendesk')
         .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]))};
     }
@@ -26872,6 +27429,9 @@
           }
           return { ok: true, msg: { t: 'move', seq, path: steps } };
         }
+        case 'chair':
+          return isInt(raw.x)&&isInt(raw.y)
+            ? {ok:true,msg:{t:'chair',seq,x:raw.x,y:raw.y}} : {ok:false,code:'bad_message'};
         case 'student': {
           const bench=ZONES.law_school.props.find(p=>p.type==='tier'&&p.x===raw.x&&p.y===raw.y);
           return bench?{ok:true,msg:{t:'student',seq,x:bench.x,y:bench.y}}:{ok:false,code:'bad_message'};
@@ -27004,7 +27564,7 @@
 
     const { hasUpgrade, state, persistenceMode, homeHas, homePet } = require("js/state.js");
     const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
-    const { hallTile } = require("js/world/reading-hall.js");
+    const { hallTile, SHELVES } = require("js/world/reading-hall.js");
     const { DISTRICT_COURT } = require("js/world/district-court.js");
     const { DC_LABELS, DC_FOOTER } = require("js/data/datacenter.js");
     const { EAST_GARDEN, EAST_DOORS, EAST_ZONES, widgetLift, correspondent } = require("js/world/east.js");
@@ -27012,7 +27572,9 @@
     const { DINING_TABLES, KITCHEN_PASS } = require("js/steakhouse.js");
     const { depositionRoles } = require("js/deposition.js");
     const { AVENUE_WIDTH, BEACH_START, beachTile, STREET_BEDS } = require("js/world/landscape.js");
-    const { LQ_LOBBY } = require("js/world/lq-lobby.js");
+    const { plantShape } = require("js/world/planting.js");
+    const { LQ_FLOORS } = require("js/data/legalquants.js");
+    const { LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, LQ_LANDING } = require("js/world/lq-lobby.js");
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
 
     // The online firm has no computer in the main office: attorneys work from
@@ -27056,7 +27618,7 @@
         id:'depot', name:'Shipping Depot', w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
         tile(){return 'f';},
         props:[
-          {type:'dispatchcounter',x:3,y:2,interact:{label:'Browse the Shipping Depot catalog',action:'shop_apartment',standAt:{x:4,y:3}}},
+          {type:'dispatchcounter',x:3,y:2,plate:'Shipping Department',interact:{label:'Shipping Department · Browse the Shipping Depot catalog',action:'shop_apartment',standAt:{x:4,y:3}}},
           {type:'freight',x:7,y:2}, {type:'freight',x:7,y:3},
         ],
         npcs:[],
@@ -27069,7 +27631,8 @@
         props: [
           { type: 'barbermirror', x: 3, y: 1 },
           { type: 'barberchair', x: 4, y: 3, interact: { label: 'Barber chair — preview a haircut · 100 gold', action: 'haircut' } },
-          { type: 'benchv', x: 1, y: 4, facing: 'e' }, { type: 'plant', x: 7, y: 6 },
+          { type: 'benchv', x: 1, y: 4, facing: 'e', interact:{label:'Sit on the waiting bench',action:'sit',standAt:{x:2,y:5}} },
+          { type: 'plant', x: 1, y: 8 },
         ],
         portals: [{ x: 4, y: 8, label: 'Leave the barber shop — to The Judicial Dome', to: 'street', dest: { x: 51, y: 6 } }],
         npcs: [{ id: 'juris_barber', name: 'Flo, Robot Barber', x: 5, y: 3, facing: -1, icon: 'dot', talk: 'barber',
@@ -27107,7 +27670,7 @@
           // "Chair for Liz Loza" upgrade replaces it.
           { type: 'officechair', x: 1, y: 9, broken: () => !hasUpgrade('liz_chair') },
           { type: 'coffeemachine', x: 12, y: 1, owned: () => true, visible: () => hasUpgrade('espresso'),
-            interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso' } },
+            interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso', standAt: { x: 12, y: 2 } } },
           { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
           { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
           { type: 'fridge', x: 1, y: 5, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
@@ -27184,6 +27747,7 @@
           { type: 'wallwindow', x: 5, y: 0 },
           { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
           { type: 'officechair', x: 4, y: 2 },
+          ...[3,5].map(x=>({type:'clientchair',x,y:5,facing:'n',interact:{label:'Sit across from Linda',action:'sit',standAt:{x,y:6}}})),
           { type: 'bookshelf', x: 7, y: 1, full: true, label: 'CASE REPORTS' },
           { type: 'plant', x: 1, y: 5 },
           { type: 'zengarden', x: 1, y: 3,
@@ -27430,7 +27994,6 @@
           // One chair per desk, on the seat tile behind it.
           ...[2,7].flatMap(y=>[2,5,8,11,14].map((x,i)=>({type:'officechair',x,y,
             forDesk:(y===2?'A':'B')+(i+1)}))),
-          { type:'worktop',x:6,y:11,plate:'Guest',interact:{label:'Private suite workstation',action:'suite_desk',standAt:{x:6,y:10}}},
           { type:'hourswall', x:0, y:2, current:()=>state.billableStudyMs,
             interact:{label:'Billable Hours — Firm High Scores',action:'high_scores',standAt:{x:1,y:6}} },
           { type: 'noticeboard', x: 4, y: 0 },
@@ -27464,6 +28027,8 @@
         tile(x, y) {
           if (y <= 4) {                                                   // the Court's plaza; Widget has a landscaped forecourt
             if (x >= 73 && x<=79 && y >= 2) return 'p'; // stone plinth beneath the terraces
+            if (inRect(x,y,62,3,63,4))return '.'; // lawn between LQ HQ and the District Court
+            if (inRect(x,y,119,2,121,4))return 'd'; // Redacre
             if (y===4 && x>=80 && x<=118) return 'p'; // foundations and planting beds along the east sidewalk
             if (x < 16 || x > 28) return 'x';
             const grass = (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
@@ -27507,13 +28072,14 @@
           { type: 'statue', x: 24, y: 1, variant: 'authority', title: COURT_PLAQUES.authority.title, text: COURT_PLAQUES.authority.text,
             interact: { label: COURT_PLAQUES.authority.title, action: 'court_plaque' } },
           { type: 'flag', x: 17, y: 1, outdoor: true }, { type: 'flag', x: 25, y: 1, outdoor: true },
-          { type: 'planter', x: 16, y: 1 }, { type: 'planter', x: 26, y: 1 },
           { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
           { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
           { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
           ...EAST_GARDEN,
+          {type:'lot',x:119,y:2,owned:()=>state.redacreDay!=null,
+            interact:{label:p=>p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
           { type: 'bldg_tavern', x: 29, y: 4 },
-          { type: 'tree', x: 34, y: 5 }, { type: 'planter', x: 35, y: 5 },
+          { type: 'tree', x: 34, y: 5 },
           { type: 'bldg_steakhouse', x: 36, y: 4 },
           { type: 'bldg_library', x: 40, y: 4 },
           { type: 'tree', x: 0, y: 6 },
@@ -27522,9 +28088,6 @@
           { type: 'lamppost', x: 27, y: 7 },
           { type: 'lamppost', x: 35, y: 7 },
           { type: 'lamppost', x: 44, y: 7 },
-          { type: 'planter', x: 7, y: 5 },
-          { type: 'planter', x: 15, y: 5 },
-          { type: 'planter', x: 33, y: 5 },
           // The park.
           { type: 'fountain', x: 24, y: 11 },
           ...STREET_BEDS,
@@ -27542,11 +28105,9 @@
           { type: 'bldg_lqhq', x: 56, y: 4 },
           { type: 'bldg_district_court', x: 64, y: 4 },
           { type: 'bldg_widget', x: 73, y: 2 },
-          { type: 'planter', x: 78, y: 5 }, { type: 'planter', x: 73, y: 5 },
           { type: 'lamppost', x: 65, y: 5 },
-          { type: 'tree', x: 63, y: 6 }, { type: 'tree', x: 62, y: 5 },
+          { type: 'tree', x: 62, y: 3, species: 2 }, { type: 'tree', x: 62, y: 4 },
           { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
-          { type: 'planter', x: 49, y: 5 }, { type: 'planter', x: 53, y: 5 },
           { type: 'lamppost', x: 52, y: 7 },
           // Botanical garden at the east end. The plants are scenery.
           ...[[57,11,0],[62,11,2],[68,14,1],[70,11,4],[74,15,6],[58,15,5],[64,16,3]].map(([x,y,variant])=>({type:'gardenisland',x,y,variant})),
@@ -27562,7 +28123,8 @@
           // The south lawn.
           ...[[10,18],[30,18],[40,16]].map(([x,y])=>({type:'gardenisland',x,y,variant:6})),
           { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
-          ...[[3, 15], [5, 15], [16, 15], [18, 15], [25, 15], [27, 15], [36, 15], [38, 15], [24, 18], [26, 18]].map(([x, y]) => ({ type: 'flowerbed', x, y })),
+          ...[[3,15,1,50],[16,15,3,73],[18,15,5,59],[27,15,2,97],[36,15,4,60],[38,15,0,78]]
+            .map(([x,y,variant,size])=>({type:'tropical',x,y,variant,size})),
           {type:'bench',x:8,y:15,facing:'n',interact:{label:'Sit beside the pond',action:'garden_seat',standAt:{x:8,y:14}}},
           {type:'float',x:10,y:13,interact:{label:'Fish at Tudor Pond',action:'fish',standAt:{x:10,y:14}}},
           ...[[1, 18], [3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
@@ -27593,9 +28155,7 @@
         light: { pool: '255,207,137', poolAlpha: 0.22, dark: 0.32 },
         tile: hallTile,
         props: [
-          {type:'walltab',x:2,y:9,interact:{label:'Treatise',action:'treatise',standAt:{x:3,y:9}}},
-          {type:'walltab',x:2,y:11,interact:{label:'My library report',action:'reports',standAt:{x:3,y:11}}},
-          { type: 'archive', x: 2, y: 5, interact: { label: 'Oak stacks — search rules', action: 'rules', standAt: { x: 3, y: 10 } } },
+          ...SHELVES.map(({row,action,label})=>({type:'archive',x:2,y:row,interact:{label,action,standAt:{x:3,y:row+1}}})),
           { type: 'study', x: 6, y: 4, interact: { label: 'One memo, two offices — try the case', action: 'compare', standAt: { x: 10, y: 9 } } },
           { type: 'catalogue', x: 12, y: 5, interact: { label: 'U.S. sources — 56 jurisdictions', action: 'us_atlas', standAt: { x: 11, y: 6 } } },
           { type: 'pearl', x: 11, y: 0, interact: { label: 'Pearl reading room — world collections', action: 'world_atlas', standAt: { x: 11, y: 3 } } },
@@ -27605,6 +28165,8 @@
       },
 
       lq_lobby: LQ_LOBBY,
+      lq_lab: LQ_LAB,
+      lq_conference: LQ_CONFERENCE,
       lq_hq: {
         id: 'lq_hq', name: 'LQ HQ — Observatory',
         w: 14, h: 11, walls: 'graphite', spawn: { x: 6, y: 9 },
@@ -27616,7 +28178,7 @@
           {type:'discovery',x:10,y:5,interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal',standAt:{x:11,y:6}}},
           { type:'plant',x:1,y:1 }, { type:'plant',x:12,y:1 }, { type:'plant',x:12,y:9 },
         ],
-        portals: [{ x: 6, y: 10, label: 'Descend to the Founders’ Lobby', station:'↓ Stairs · Lobby', to: 'lq_lobby', dest: { x: 7, y: 7 } }],
+        portals: [{...LQ_LANDING}],
         npcs: [],
       },
 
@@ -27749,8 +28311,9 @@
             interact: { label: 'Kitchen — Cook Meal (5 gold / +30 Ethics)', action: 'cook_meal' } },
           { type: 'fridge', x: 7, y: 1, visible: () => homeHas('kitchen') },
           { type: 'coffeemachine', x: 8, y: 1, owned: () => homeHas('coffee'),
-            interact: { label: 'Coffee Machine', action: 'flavor_coffee' } },
-          { type: 'wardrobe', x: 1, y: 5, expanded: () => homeHas('wardrobe_rack'), interact: { label: 'Wardrobe', action: 'wardrobe' } },
+            interact: { label: 'Coffee Machine', action: 'flavor_coffee', standAt: { x: 8, y: 2 } } },
+          { type: 'wardrobe', x: 9, y: 1, expanded: () => homeHas('wardrobe_rack'),
+            interact: { label: 'Wardrobe', action: 'wardrobe', standAt: { x: 9, y: 2 } } },
           { type: 'wallclock', x: 6, y: 0, visible:()=>homeHas('homedesk') },
           { type: 'wallwindow', x: 3, y: 0, visible: () => homeHas('cityview') },
           { type: 'sofa', x: 8, y: 3, facing: 'e', leather:()=>homeHas('leather_couch'), visible: () => homeHas('cityview')||homeHas('leather_couch'),
@@ -27769,13 +28332,21 @@
       },
     };
 
+    for(const zone of Object.values(ZONES)){
+      for(const prop of zone.props){
+        const shape=plantShape(prop,zone.id);
+        if(shape)prop.growth=shape;
+      }
+    }
+
     // Which way a seat on this tile faces: 'n' means the sitter looks toward the
     // back wall (the bench, the judge), so the figure is drawn from behind.
-    // Only gallery seating turns the sitter round; chairs at desks and tables keep the side view.
-    const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair']);
+    // Visitor chairs and gallery seats turn the sitter. Deposition chairs keep the side view.
+    const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair','clientchair']);
     function seatFacingAt(zone, x, y) {
       for (const prop of zone?.props || []) {
         if (!SEAT_TYPES.has(prop.type) || !prop.facing) continue;
+        if(prop.type==='clientchair' && prop.interact?.action!=='sit')continue;
         if (prop.visible && !prop.visible()) continue;
         const w = prop.type === 'bench' ? 2 : 1;
         const h = prop.type === 'benchv' || prop.type === 'pressbench' ? 2 : 1;
@@ -27788,6 +28359,7 @@
     function connectedRooms(from,to) {
       return from===to || ZONES[from]?.portals.some(p=>p.to===to)
         || ['hallway','lobby'].includes(from)&&['lobby','hallway','apartment'].includes(to)
+        || LQ_FLOORS.includes(from)&&LQ_FLOORS.includes(to)
         || /^widget($|_)/.test(from)&&/^widget($|_)/.test(to);
     }
     Object.assign(exports, { tileBlocked, ZONES, seatFacingAt, connectedRooms });
@@ -27884,6 +28456,8 @@
     Object.assign(exports, { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
   },
   "js/world/reading-hall.js": (exports, require) => {
+    const { goldPlaque } = require("js/world/signs.js");
+
     // The plate uses 80 × 40 diamonds. Keep art, navigation and mouse hits in
     // the same projection, even when the camera follows a player on a phone.
     const originX = 860, originY = 217, unit = 32 / 40;
@@ -27899,18 +28473,67 @@
       return 'm';
     }
 
+    // Each brass sign is attached to a different bookcase. Its plate coordinate
+    // also splits the painted wall into generous, non-overlapping touch targets.
+    const SHELVES = [
+      {action:'treatise',label:'Treatises',center:335,row:10},
+      {action:'reports',label:'My Library',center:459,row:7},
+      {action:'rules',label:'Search Rules',center:695,row:4},
+    ];
+
+    function drawShelfSigns(ctx){
+      for(const {center,label} of SHELVES){
+        ctx.save();
+        ctx.transform(1,-.47,0,1,center,548-center*.47);
+        goldPlaque(ctx,0,0,110,26,label,14);
+        ctx.restore();
+      }
+    }
+
     function hallTarget(gx, gy) {
       const x = originX + 40*(gx-gy), y = originY + 20*(gx+gy);
-      const offset=y+(x-414)*.5;
-      if(x>=414&&x<=634&&offset>=399&&offset<=482)return offset<440?'treatise':'reports';
       if (x > 674 && x < 1040 && y > 756 && y < 855) return 'exit';
       if (Math.hypot((x-1172)/108, (y-557)/86) < 1) return 'us_atlas';
       if (x > 900 && x < 1550 && y > 125 && (y < .24*x+140 || (x > 1235 && y < 534))) return 'world_atlas';
-      if (x > 204 && x < 839 && y > 35 && y < 750-.5*x) return 'rules';
+      if (x > 176 && x < 790 && y > 35 && y < 750-.5*x)
+        return SHELVES.reduce((best,shelf)=>Math.abs(x-shelf.center)<Math.abs(x-best.center)?shelf:best).action;
       if (gx >= 5 && gx < 9.6 && gy >= 3.3 && gy < 12.65) return 'compare';
       return null;
     }
-    Object.assign(exports, { HALL, hallTile, hallTarget });
+    Object.assign(exports, { HALL, hallTile, SHELVES, drawShelfSigns, hallTarget });
+  },
+  "js/world/signs.js": (exports, require) => {
+    // Centered in the caller's coordinate system, including angled cabinet and wall faces.
+    function goldPlaque(ctx,x,y,w,h,caption,size) {
+      ctx.save();
+      ctx.translate(x-w/2,y-h/2);
+      const lines=Array.isArray(caption)?caption:[caption];
+      const bevel=Math.min(2,h*.085), radius=bevel*1.75;
+      const gold=ctx.createLinearGradient(0,h,w*.92,-h);
+      ['#ac6d27','#f7cd78','#ffedb0','#da9a42','#ffe396','#be772a'].forEach((color,i)=>gold.addColorStop(i/5,color));
+      ctx.beginPath();ctx.roundRect(0,0,w,h,radius);
+      ctx.fillStyle=gold;ctx.fill();
+      ctx.lineWidth=bevel;ctx.strokeStyle='#40240d';ctx.stroke();
+      ctx.lineWidth=bevel*.6;ctx.strokeStyle='#fff3bc';
+      ctx.strokeRect(bevel*.72,bevel*.72,w-bevel*1.44,h-bevel*1.44);
+      ctx.lineWidth=bevel*.46;ctx.strokeStyle='#7a441c';
+      ctx.strokeRect(bevel*1.45,bevel*1.45,w-bevel*2.9,h-bevel*2.9);
+      for (const u of [bevel*3,w-bevel*3]) {
+        for(const [offset,color] of [[.35,'#fff3b2'],[0,'#734119']]){
+          ctx.beginPath();ctx.arc(u,h/2+bevel*offset,bevel*.67,0,Math.PI*2);
+          ctx.fillStyle=color;ctx.fill();
+        }
+      }
+      ctx.font='bold '+size+'px Georgia, serif';
+      ctx.textBaseline='middle';ctx.textAlign='center';
+      lines.forEach((line,i)=>{
+        const v=h/2+(i-(lines.length-1)/2)*size*1.07+size*.05;
+        ctx.fillStyle='#fff4c1';ctx.fillText(line,w/2,v+size*.07,w-bevel*9);
+        ctx.fillStyle='#311904';ctx.fillText(line,w/2,v,w-bevel*9);
+      });
+      ctx.restore();
+    }
+    Object.assign(exports, { goldPlaque });
   },
   "js/world/district-court.js": (exports, require) => {
     // Screen-left and screen-right are the spectator's left and right while
@@ -28184,7 +28807,7 @@
 
     const beds=[
       [17,13,'Dwarf wheat','Potatoes','Golden heads of wheat rise over flowering potato plants.'],
-      [26,12,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the path beside the fountain.'],
+      [31,16,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the south path.'],
       [31,11,'Peas','Basil','Pea tendrils wrap around the brass lattice above a row of basil.'],
       [34,11,'Dwarf tomatoes','Peppers','A cluster of tiny red tomatoes and golden peppers brightens the walk.'],
       [31,13,'Strawberries','Radishes','White flowers, red berries and pink radish crowns crowd the edge of the bed.'],
@@ -28300,13 +28923,290 @@
     }
     Object.assign(exports, { BEACH_START, AVENUE_WIDTH, beachTile, STREET_BEDS, seeded, cachedArt, landscapeFloor });
   },
+  "js/world/planting.js": (exports, require) => {
+    const { cachedArt, seeded } = require("js/world/landscape.js");
+    const { dusk } = require("js/day.js");
+
+    function oval(c,x,y,w,h,color,angle=0){
+      c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,angle,0,2*Math.PI);c.fill();
+    }
+    function stroke(c,x,y,u,v,color,width=1) {
+      c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
+    }
+    function poly(c,points,color) {
+      c.fillStyle=color;c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.closePath();c.fill();
+    }
+
+    // Recessed grow lights sit just above the soil line. A short wash lights
+    // the lower canopy. Keep the pools small enough to read the path at night.
+    const heights={tree:50,fir:53,palm:46,tropical:32,perennials:23,gardenisland:57,saguaro:46,succulent:25,cactus:31};
+    // Choose a stable size and lean for every planting. Keep the roots on
+    // their original tiles so the walking paths and shadows stay aligned.
+    function plantShape(prop,zone='street'){
+      const indoor=prop.type==='plant';
+      if(!heights[prop.type]&&!indoor)return null;
+      let seed=(prop.x*37+prop.y)*1009;
+      if(indoor)for(const c of zone)seed=(Math.imul(seed,31)+c.charCodeAt(0))|0;
+      const rand=seeded(seed);
+      const height=(indoor ? .91 : .71)+rand()*.44;
+      const flip=rand()<.5 && prop.type!=='perennials';
+      const width=(.85+rand()*.29)*(flip?-1:1)*height;
+      return {width,height,lean:(rand()-.5)*.15};
+    }
+
+    function growLights(ctx,x,y,prop) {
+      const h=heights[prop.type];
+      if(!h)return;
+      const wide=prop.type==='gardenisland', pair=prop.type==='perennials';
+      x+=pair?17:0;y+=wide?26:pair?11:4;
+      const radius=wide?36:pair?22:h>32?14:10;
+      ctx.save();
+      for(const side of [-1,1]){
+        const u=x+radius*side,v=y+(pair?side*7:0);
+        oval(ctx,u,v,6,2.8,'#253632');
+        const wash=ctx.createRadialGradient(u,v,0,u,v,h*.92);
+        wash.addColorStop(0,'#fffad9e0');wash.addColorStop(.22,'#ffd39766');wash.addColorStop(1,'#d4ff8300');
+        ctx.fillStyle=wash;ctx.globalAlpha=.54+.4*dusk();ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
+        ctx.globalAlpha=1;
+        if(dusk()){
+          const halo=ctx.createRadialGradient(u,v,1,u,v,radius+9);
+          halo.addColorStop(0,'#fffcc5de');halo.addColorStop(1,'#ffbc4800');
+          ctx.fillStyle=halo;ctx.globalAlpha=dusk();ctx.fillRect(u-46,v-46,92,92);ctx.globalAlpha=1;
+        }
+        oval(ctx,u,v-.6,4.5,1.45,'#fff6ac');
+        oval(ctx,u,v-1,3,.8,'#fefff0');
+      }
+      ctx.restore();
+    }
+
+    // Fine, irregular boughs leave the snow on the ground, keeping both trees
+    // green against the white patch.
+    function fir(ctx,x,y,prop){
+      cachedArt(ctx,'fir'+prop.x,x-57,y-167,114,173,c=>{
+        const rand=seeded(prop.x*951);
+        const height=prop.x===2?157:131;
+        c.translate(57,166);c.lineCap='round';
+        stroke(c,0,-2,0,-height,'#422917',7);
+        stroke(c,-2,-3,-2,-height*.6,'#976035',1.5);
+        // Branches spiral around the trunk. The viewing angle exposes the
+        // upper needles of the near branches and the dark lower branches behind.
+        const shade=['#0c3028','#164036','#235443','#34654a','#507e55','#7e9b61','#afbb79'];
+        for(let tier=0;tier<21;tier++){
+          const progress=tier/21;
+          const rad=3+39*Math.pow(1-progress,.72);
+          const base=-31-(height-32)*progress;
+          for(let j=0;j<6;j++){
+            const angle=tier*2.4+j*1.045+rand()*.43;
+            const dx=Math.cos(angle), dz=Math.sin(angle);
+            const length=rad*(.64+.4*rand());
+            const drop=2+rand()*9-8*progress;
+            const brightness=2.3+rand()-.7*dx+.8*dz;
+            const slope=length*.24*dz+drop;
+            stroke(c,0,base,dx*length,base+slope,'#443a23',1.1);
+            for(let k=0;k<18;k++){
+              const t=k/18;
+              const u=dx*length*t,v=base+slope*t+3*Math.sin(t*3.14);
+              const twig=(.6+rand()*.6)*(2+(1-t)*9)*(1.1-.55*progress);
+              for(let dir=-1;dir<=1;dir+=2){
+                const edgeX=u+twig*(dx*.58+dir*dz),edgeY=v+twig*(dir*dx*.36+.7)-rand()*5;
+                stroke(c,u,v,edgeX,edgeY,'#163624',1.4);
+                for(let n=0;n<9;n++){
+                  const a=n/9;
+                  const h=u+(edgeX-u)*a,b=v+(edgeY-v)*a;
+                  const needle=rand()*5;
+                  const index=Math.min(6,Math.max(1,Math.floor(brightness+rand()*2-(k<5?1:0))));
+                  stroke(c,h,b,h+2*dx+dir*rand()*1.8,b+needle,shade[index-1],1.12);
+                  stroke(c,h,b,h+rand()*2.5*dir,b-needle,shade[index],.85);
+                  if(rand()>.58)stroke(c,h,b-needle,h+dx*1.6,b-needle-1.6,shade[Math.min(index+1,6)],.72);
+                }
+              }
+            }
+          }
+        }
+        for(let i=0;i<15;i++){
+          const v=-height+i*1.6;
+          for(let j=-1;j<=1;j+=2)stroke(c,0,v+2,j*rand()*(1+i*.5),v-5,'#537349',1.55);
+        }
+      });
+    }
+
+    function plant(c,x,y,kind,rand) {
+      const wheat=kind==='Dwarf wheat';
+      const vine=kind==='Peas'||kind==='Dwarf tomatoes'||kind==='Peppers';
+      const radish=kind==='Radishes', berry=kind==='Strawberries', chard=kind==='Swiss chard';
+      if(wheat) {
+        for(let j=0;j<10;j++){
+          const u=x+(rand()-.5)*13,v=y-14-rand()*14;
+          stroke(c,x,y,u,v,'#b69a47',.85);
+          for(let n=0;n<5;n++)oval(c,u+(n%2?1:-1),v-n*1.35,1,2.3,n%2?'#e6a333':'#ffdf71',n%2?.56:-.56);
+        }
+        return;
+      }
+      if(radish)oval(c,x,y-1,3.8,3,'#f55469');
+      const height=(vine?27:chard?15:berry||radish?6:11)+rand()*(vine?14:7);
+      stroke(c,x,y,x+1,y-height,chard?'#eb5353':'#527637',1.6);
+      const colors=chard?['#542f42','#903d49','#446738']:kind==='Lettuce'?['#85ba3e','#b6dd61','#d8e581']:['#24553a','#528f39','#92bd4d'];
+      for(let j=0;j<12;j++){
+        const a=(j%2?-1:1)*(.5+rand()*.8);
+        const u=x+Math.sin(a)*4,v=y-3-(height-3)*j/11;
+        const size=3+rand()*3.5;
+        oval(c,u+.8,v+.6,2.9,size,'#163724',a);
+        oval(c,u,v,2+rand()*1.6,size,colors[j<4?0:j<9?1:2],a);
+        stroke(c,u-Math.sin(a)*size,v+Math.cos(a)*size,u,v,chard?'#f87778':'#d6f68599',.65);
+      }
+      const fruit=berry?'#f1293b':kind==='Dwarf tomatoes'?'#f34124':kind==='Peppers'?'#ffbb22':null;
+      if(fruit)for(let j=0;j<3;j++){
+        const u=x+(j===0?-5:j===1?5:0),v=y-4-rand()*height;
+        oval(c,u,v,2.6,kind==='Peppers'?4.1:2.9,'#882f1e');
+        oval(c,u-.3,v-.8,2.55,kind==='Peppers'?4:2.55,fruit);
+        oval(c,u-1,v-2,1,.8,'#fffbd1');
+      }
+      if(kind==='Potatoes'||kind==='Peas'||berry){
+        for(let j=0;j<5;j++)oval(c,x+Math.sin(j*1.26)*1.8,y-height-3+Math.cos(j*1.26)*1.8,1.4,1.4,berry?'#fff9dd':'#f2cbff');
+        oval(c,x,y-height-3,1,1,'#e3a738');
+      }
+    }
+
+    function cropBed(ctx,x,y,p){
+      cachedArt(ctx,'crop'+p.first,x-42,y-74,132,116,c=>{
+        const rand=seeded(p.x*300+p.y);
+        c.translate(42,74);
+        poly(c,[[-34,0],[40,29],[40,18],[-34,-11]],'#76412a');
+        poly(c,[[40,29],[74,16],[74,5],[40,18]],'#412a21');
+        poly(c,[[-34,-11],[0,-24],[74,5],[40,18]],'#e1ac63');
+        poly(c,[[-30,-11],[0,-22],[70,5],[40,16]],'#40251b');
+        for(const [u,v,w] of [[-33,-6,40],[40,23,73]]){
+          const end=u<0?23:10;
+          stroke(c,u,v,w,end,'#392724',6);
+          stroke(c,u,v,w,end,'#d8aa53',3.5);
+          stroke(c,u,v,w,end,'#fffbd1',2);
+        }
+        if(p.first==='Peas'){
+          for(let k=0;k<=4;k++)stroke(c,k*8,-19+k*3,k*8,-62+k*3,'#e8b565',1.6);
+          for(let j=0;j<6;j++)stroke(c,0,-62+j*7,32,-50+j*7,'#af8242',1.15);
+        }
+        for(let i=0;i<8;i++)for(let j=0;j<3;j++){
+          const u=i*8.5-j*8, v=i*3.45+j*3.3;
+          plant(c,u-1,v-19,i<4?p.first:p.second,rand);
+        }
+      });
+      ctx.save();
+      for(const [u,v] of [[-15,1],[15,13],[54,17]]){
+        const g=ctx.createRadialGradient(x+u,y+v,0,x+u,y+v,20);
+        g.addColorStop(0,'#fffab8aa');g.addColorStop(1,'#ffe16f00');
+        ctx.globalAlpha=.56+.42*dusk();ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
+      }
+      ctx.restore();
+    }
+
+    function beachPalm(ctx,x,y,prop){
+      cachedArt(ctx,'palm'+prop.x,x-70,y-161,154,168,c=>{
+        const rand=seeded(32452+prop.x);
+        c.translate(70,160);c.lineCap='round';
+        for(let i=0;i<33;i++){
+          const u=17*Math.sin(i*.056),v=-i*3.3;
+          oval(c,u,v,6.7-.08*i,4.8,'#52311d',.12);
+          oval(c,u-1,v-1,5.3-.08*i,3.7,'#b37947',.25);
+        }
+        for(const [dx,dy] of [[-21,-31],[14,-27],[-58,10],[58,1],[-69,29],[60,28],[-43,53],[32,38],[-13,43]]){
+          const green=dy>20?'#32773c':'#599344';
+          const direction=Math.sign(dx);
+          for(let i=0;i<44;i++){
+            const f=i/44;
+            const u=16+dx*f,v=-108+dy*f-19*Math.sin(Math.PI*f);
+            const length=(9+rand()*14)*Math.sin(Math.PI*f);
+            const span=direction*length*(i%2?.6:.15);
+            stroke(c,u,v-1,u+span,v+length+rand()*5,'#153f2a',1.9);
+            stroke(c,u,v,u+span+1,v+length,green,1.35);
+            if(i%2===0)stroke(c,u,v-1,u+span+3,v+length*.72,'#acc76a',.83);
+            stroke(c,u,v-1,u+direction*1.6,v-1,'#c0c46f',1.3);
+          }
+        }
+        for(let i=0;i<4;i++)oval(c,7+i*4,-104+rand()*6,3.7,4.5,i%2?'#72502b':'#9f7a36');
+      });
+    }
+
+    function parasol(ctx,x,y){
+      ctx.save();ctx.translate(x,y);
+      oval(ctx,13,5,38,14,'#7c4c325e');
+      stroke(ctx,0,0,0,-64,'#724022',3.4);
+      stroke(ctx,-1,0,-1,-64,'#fff2b4',1.6);
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI/6,b=a+Math.PI/6;
+        ctx.beginPath();ctx.moveTo(0,-67);ctx.lineTo(Math.cos(a)*39,12*Math.sin(a)-45);
+        ctx.quadraticCurveTo(Math.cos((a+b)/2)*43,Math.sin((a+b)/2)*13-37,Math.cos(b)*39,Math.sin(b)*12-45);
+        ctx.closePath();ctx.fillStyle=i%2?'#fff0d0':i>6?'#c13a2c':'#f56544';ctx.fill();
+      }
+      oval(ctx,0,-67,3.5,2.7,'#ffdb71');
+      ctx.restore();
+    }
+
+    // Distinct formations with layered sediment, dark broken basalt, wind-cut
+    // ochre spires and iron-rich rubble. Locations seed stable profiles.
+    function rock(ctx,x,y,p){
+      const kind=(p.variant??0)%5, seed=p.x*1033+p.y;
+      cachedArt(ctx,'stone'+seed,x-48,y-86,96,106,c=>{
+        const rand=seeded(seed);
+        c.translate(48,86);
+        const colors=[
+          ['#78422e','#9f4e2b','#d9854b','#ffbc75'],
+          ['#30272a','#553c3c','#845744','#bd8063'],
+          ['#873b20','#bd602a','#ea9450','#ffc16e'],
+          ['#583332','#8b5140','#c77858','#f3a581'],
+          ['#443039','#62382d','#99503a','#d49862'],
+        ][kind];
+        function fragment(x,y,w,h) {
+          const left=x-w,right=x+w, top=y-h, peak=x+w*(rand()-.5)*.7;
+          const cap=top+rand()*h*.26;
+          const points=[[left,y-2],[left+w*.18,top+h*.33],[peak-w*.43,cap],[peak+w*.28,top],[right-w*.29,top+h*.22],[right,y-4],[x+w*.35,y+h*.1],[x-w*.65,y+1]];
+          const split=[peak+w*.13,cap+h*.29];
+          poly(c,points,colors[0]);
+          poly(c,[points[0],points[1],points[2],split,points[7]],colors[2]);
+          poly(c,[points[7],split,points[4],points[6]],colors[1]);
+          poly(c,[points[1],points[2],points[3],points[4],split],colors[3]);
+          c.save();c.clip();
+          for(let i=0;i<w*2;i++)oval(c,left+rand()*w*2,top+rand()*h*.48,.8,.45,'#64251345');
+          c.restore();
+          poly(c,points,'#0000');c.save();c.clip();
+          for(let i=0;i<3*w;i++) {
+            const u=left+rand()*w*2,v=top+rand()*h;
+            oval(c,u,v,rand()*1.7,rand()*.98,i%3?'#210c0a30':'#ffd9b23d',-.26);
+          }
+          if(kind===0||kind===3||kind===2)for(let n=0;n<7;n++){
+            const v=top+(n+1)*h*.145;
+            c.beginPath();c.moveTo(left,v);c.lineTo(peak,v+2);c.lineTo(right,v-3);
+            c.strokeStyle=n%2?'#f4c19085':'#47160790';c.lineWidth=rand()*1.4+.25;c.stroke();
+          }
+          c.restore();
+        }
+        if(kind===2){
+          fragment(10,-6,14,47+rand()*22);fragment(-10,-1,13,36+rand()*20);
+        }else if(kind===1||kind===4){
+          for(let i=0;i<6;i++)fragment(rand()*42-22,-8+i*2.3,6+rand()*11,8+rand()*23);
+        }else{
+          fragment(4,-5,18+rand()*12,18+rand()*22);fragment(-16,2,12,12+rand()*11);
+        }
+        for(let i=0;i<8;i++)fragment(rand()*64-32,rand()*8+3,2+rand()*4,3+rand()*4);
+      });
+    }
+    Object.assign(exports, { plantShape, growLights, fir, cropBed, beachPalm, parasol, rock });
+  },
   "js/world/lq-lobby.js": (exports, require) => {
+    const { LQ_PROGRAMS, FOUNDERS } = require("js/data/legalquants.js");
+    const { goldPlaque } = require("js/world/signs.js");
     const { texture } = require("js/engine/habitat.js");
 
-    function founder(title, portrait, x, y, standAt) {
+    function founder(portrait, x, y, standAt) {
+      const {name:title}=FOUNDERS[portrait];
       return {type:'founder', title, portrait, x,y,
         interact:{label:'Read plaque · '+title,action:'read_plaque',standAt}};
     }
+
+    function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
+      const plate=action==='lq_residency'?'Residency':label;
+      return {type:'lq_desk',x,y,plate,interact:{label,action,standAt:{x:x+1,y:y+1}}};
+    }
+    const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
 
     const LQ_LOBBY = {
       id:'lq_lobby', name:'LQ HQ — Founders’ Lobby', walls:'graphite', w:17,h:17,
@@ -28314,15 +29214,41 @@
       // The far wall and both plinths sit on the same marble course.
       tile(x,y){return x+y<12 || x+y>31 || Math.abs(x-y)>14 ? 'x':'m';},
       props:[
-        founder('Jamie Tso','jamie-tso',3,9,{x:6,y:10}),
-        founder('Raymond Sun','raymond-sun',9,3,{x:10,y:6}),
+        founder('jamie-tso',3,9,{x:6,y:10}),
+        founder('raymond-sun',9,3,{x:10,y:6}),
+        terminal(7,14,'lq_assess'),
+        terminal(14,7,'lq_residency'),
+        terminal(14,11,'lq_foundations'),
       ],
       portals:[
-        {x:6,y:6,station:'↑ Stairs · Ask LQ-AI',label:'Climb the stairs to the Observatory',to:'lq_hq',dest:{x:6,y:9}},
+        {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
         {x:15,y:15,label:'Leave LQ HQ — The Judicial Dome',to:'street',dest:{x:59,y:6}},
       ],
       npcs:[],
     };
+
+    function floor(id,name,props){
+      return {id,name,w:14,h:11,walls:'graphite',spawn:{x:6,y:9},
+        tile(x,y){return id==='lq_lab'?'f':x>=3&&x<=10&&y>=3&&y<=8?'r':'w';},
+        light:{pool:'98,236,191',poolAlpha:.15,dark:.32},
+        props,npcs:[],portals:[{...LQ_LANDING}]};
+    }
+
+    const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
+      terminal(3,6,'lq_review','Tabular review'),
+      terminal(6,3,'lq_playbook','Playbooks'),
+      terminal(10,6,'lq_routing','Model routing'),
+      {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
+      {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
+      {type:'plant',x:12,y:1},
+    ]);
+
+    const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
+      {type:'boardtable',x:4,y:5,ring:true},
+      ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
+        interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
+      {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
+    ]);
 
     // Alternate grid axes on the straight marble aisle. Elsewhere use normal A*.
     function aislePath(x,y,dest) {
@@ -28349,16 +29275,14 @@
           ctx.drawImage(art,0,art.height*.7,art.width,art.height*.3,-110,-99,220,99);
           ctx.restore();
           ctx.drawImage(art,-110,-330,220,330);
-        } else {
-          ctx.fillStyle='#0b4234';ctx.fillRect(-69,-44,138,40);
-          ctx.strokeStyle='#dfbc68';ctx.strokeRect(-69,-44,138,40);
-          ctx.font='bold 14px Georgia';ctx.fillStyle='#fff0be';ctx.textAlign='center';ctx.fillText(prop.title,0,-19);
         }
+        const {name,role}=FOUNDERS[prop.portrait];
+        goldPlaque(ctx,0,-26,96,27,[name,role],10);
         ctx.restore();
       }
     };
 
-    // Return steps descend from the front edge of the Observatory.
+    // The landing at the front edge of each upper floor opens the elevator.
     function drawLQLanding(ctx,x,y){
       ctx.save();ctx.translate(x,y);
       // Project the stair treads onto the same plane as the gold floor inlay.
@@ -28398,7 +29322,7 @@
       }
       ctx.restore();
     }
-    Object.assign(exports, { LQ_LOBBY, aislePath, FOUNDER, drawLQLanding, drawLQStairs });
+    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs });
   },
   "js/engine/habitat.js": (exports, require) => {
     const { windowLight } = require("js/engine/weather.js");
@@ -28458,7 +29382,7 @@
       const [, , ,left,right,H] = info;
       const l = texture(left.slice(0,-1)), r = texture(right.slice(0,-1));
       if (!l || !r) return false;
-      const accent = zone.id==='lq_hq' ? '#94ffd1' : zone.id==='datacenter' ? '#91d6ff' : '#ffd69c';
+      const accent = zone.id.startsWith('lq_') ? '#94ffd1' : zone.id==='datacenter' ? '#91d6ff' : '#ffd69c';
       for (const side of [-1,1]) {
         const length = ((side===1 ? zone.w : zone.h)-1)*32;
         ctx.save(); ctx.transform(side,.5,0,1,0,16);
@@ -28505,7 +29429,7 @@
       const sw=sheet.width/2, sh=sheet.height/2;
       const w=(zone.w-1)*32,h=(zone.h-1)*32;
       ctx.save();ctx.transform(1,.5,-1,.5,0,16);
-      const dark=zone.id==='lq_hq'||zone.id==='sidebar';
+      const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='sidebar';
       for(let y=1;y<zone.h;y++){
         for(let x=1;x<zone.w;x++){
           const ch=zone.tile(x,y);
@@ -28529,7 +29453,7 @@
         }
       }
       ctx.globalAlpha=1;
-      ctx.strokeStyle=zone.id==='lq_hq'?'#86efb9':'#cf9359';ctx.lineWidth=1.5;ctx.strokeRect(5,5,w-10,h-10);
+      ctx.strokeStyle=zone.id.startsWith('lq_')?'#86efb9':'#cf9359';ctx.lineWidth=1.5;ctx.strokeRect(5,5,w-10,h-10);
       ctx.strokeStyle='#2418109e';ctx.strokeRect(8,8,w-16,h-16);
       // Raking sunlight interrupted by mullions. Confine it to the floor.
       ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
@@ -28552,11 +29476,14 @@
       const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
       const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
       const inset = renderer.directory ? 0 : Math.min(h*.22,w<740?130:76);
-      const stations = ['law_library','lq_lobby','lq_hq','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+      const stations = ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
       const bottom = renderer.directory ? 0 : w<740 ? (stations ? 122:84) : stations ? 48:10;
       const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
+      // On narrow screens keep all three monitors and the conference seats in view.
+      const floorMin=zone.id==='lq_lab'||zone.id==='lq_conference' ? Math.min(.85,(w-24)/596) : .85;
       const normal=zone.id==='lq_lobby' ? Math.min(1.88,(w-16)/592,(h-inset-bottom-8)/712)
-        : art ? Math.max(.76,Math.min(1.88,fit)) : Math.max(.85,Math.min(1.44,fit*.95));
+        : art ? Math.max(.76,Math.min(1.88,fit))
+        : Math.max(floorMin,Math.min(1.44,fit*.95));
       const overview=Math.min(normal,fit,1);
       const scale=renderer.directory ? fit
         : renderer.zoom<1 ? overview+(normal-overview)*(renderer.zoom-.6)/.4 : renderer.zoom*normal;
@@ -28653,7 +29580,7 @@
     const { state } = require("js/state.js");
 
     // Frame deltas drive animation. A separate monotonic sample drives active time.
-    function personalDay({paused,online,stop,home,end,notify}) {
+    function personalDay({paused,online,stop,home,end,notify,wake}) {
       const clock=document.getElementById('dome-clock'), warning=document.getElementById('night-warning');
       const fade=document.getElementById('day-fade');
       let last=null, active=0, sent=0, locked=false, day=0, runId='', pending=false;
@@ -28726,9 +29653,15 @@
             active=sent=elapsedDay(state.clock);
             return;
           }
-          const message=result.late?'−'+result.loss+' Ethics · You woke at home.':result.healed?'+'+result.healed+' Ethics · A new day.':'A new day at The Tudor.';
+          if(result.late){
+            await home(true);
+            reset();
+            wake(result);
+            return;
+          }
+          const message=result.healed?'+'+result.healed+' Ethics · A new day.':'A new day at The Tudor.';
           fade.textContent='6 AM · '+message;
-          home(true);
+          await home(true);
           reset();
           await new Promise(resolve=>setTimeout(resolve,matchMedia('(prefers-reduced-motion: reduce)').matches?350:1050));
         } catch(error) {
@@ -28746,7 +29679,7 @@
           const {result,ended}=await dispatch({type:rest?'sleep':'day_checkpoint',day,runId:state.runId});
           if(ended||state.runStatus==='ended')return end();
           if(result.late){
-            stop();home(true);notify('2 AM · You passed out. −'+result.loss+' Ethics.');
+            stop();await home(true);wake(result);
           }else if(rest)notify(result.rested?'Rested for tonight'+(result.healed?' · +'+result.healed+' Ethics':''):'Rest again after dawn.');
         }catch(e){if(rest)notify(e.message);}
         finally{checking=false;}
@@ -28865,7 +29798,7 @@
     THEMES.datacenter = { ambient: 'hum' };
 
     const ZONE_THEMES = {
-      tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', lq_lobby:'associates', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
+      tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', lq_lobby:'associates', lq_lab:'associates', lq_conference:'partner', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
       office: 'office', conference_room: 'office',
       corner_office: 'partner', linda_office: 'partner',
       associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
@@ -29518,6 +30451,7 @@
     const { pendingAttempt, grantUnlocks } = require("js/apprenticeship.js");
     const { findHrCategory } = require("js/data/feedback.js");
     const { PET_COST, petKind, sanitizePetName } = require("js/data/pets.js");
+    const { allowsLQEntry } = require("js/data/legalquants.js");
     const { ZONES, connectedRooms } = require("js/world/zones.js");
     const { STACK, replayPaperStack } = require("js/paperstack.js");
     const { currentQuestion, introduce, openingEntries, REPORTER_LINES, startDeposition, defendTurn, takeTurn, resolveObjection, depositionSummary } = require("js/deposition.js");
@@ -29997,7 +30931,7 @@
     // and Shannon’s never charge.
     function setZone(player, zone, ctx) {
       if (!ZONES[zone]) throw new Error('Unknown location.');
-      if(zone==='lq_hq' && !connectedRooms(player.zone,zone))throw new Error('Take the stairs in the LQ HQ lobby.');
+      if(!allowsLQEntry(player.zone,zone))throw new Error('Use the elevator in the LQ HQ lobby.');
       if(ctx.enforceTravel && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
         throw new Error('Visit that destination through its entrance first.');
       if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
@@ -30678,6 +31612,11 @@
           if(target)target.flair=Array.isArray(msg.flair)?msg.flair:[];
           return [{type:'flair'}];
         }
+        case 'chair': {
+          if (!player || player.zone!==msg.zone) return [];
+          Object.assign(player,{x:msg.x,y:msg.y,activity:msg.seated?'sitting':null,path:[]});
+          return [{type:'teleport',pid:player.pid}];
+        }
         case 'dining': {
           room.dining = msg.visits || [];
           if (!player) return [];
@@ -30704,7 +31643,8 @@
         case 'zone': {
           if (mine || !player) return [];
           player.zone = msg.zone; player.inst = Number.isInteger(msg.inst) ? msg.inst : 0; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
-          if (player.desk) { player.desk = null; player.activity = null; }
+          player.desk = null;
+          if (player.activity==='sitting') player.activity=null;
           return [{ type: 'teleport', pid: player.pid }];
         }
         case 'board': if(player)player.riding=!!msg.riding;return [];
@@ -30935,7 +31875,7 @@
         + `<table class="score-table roster-table"><caption>Attorneys online</caption><thead><tr><th scope="col">Attorney</th><th scope="col">Where</th><th scope="col">Desk</th><th scope="col">Status</th></tr></thead><tbody>`
         + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
         + '</tbody></table>'
-        + '<p class="board-note">Your apartment comes with a desk. Hover over a desk on the Associates’ Floor to see who owns it. Private suites use the guest terminal. The chat bar reaches whoever is in the same room as you.</p>';
+        + '<p class="board-note">Your apartment comes with a desk. Hover over a desk on the Associates’ Floor to see who owns it. Private suite residents can open BarMail at the reading table. The chat bar reaches whoever is in the same room as you.</p>';
     }
 
     function badges(person){
@@ -31457,6 +32397,146 @@
       ],
     };
     Object.assign(exports, { GLOBAL_CURRICULUM });
+  },
+  "js/engine/interiors.js": (exports, require) => {
+    const { windowLight } = require("js/engine/weather.js");
+    const { dusk, viewMinute, DAWN } = require("js/day.js");
+    const { texture } = require("js/engine/habitat.js");
+    const { HALL, drawShelfSigns } = require("js/world/reading-hall.js");
+
+    // The first three numbers locate world (0, 0) and the projection scale on
+    // the 1040 × 650 layout guides. Static furnishings in the artwork retain
+    // their normal collision and interaction definitions in the zone data.
+    const plans = {
+      tailor: [520, 239, 1.2124, 'barbermirror benchv plant'],
+      depot: [478, 253, 1.3018, ''],
+      office: [491, 219, 0.8983, 'caseboard cabinet filingstation'],
+      associates: [457, 203, 0.7902, 'plant noticeboard wallclock readingtable coffeemachine'],
+      sidebar: [491, 218, 0.9011, 'sidebarback plant floorlamp'],
+      lobby: [478, 253, 1.3018, 'mailboxes elevator sconce plant floorlamp'],
+      hallway: [389, 236, 1.3647, 'plant sconce'],
+      apartment: [502, 239, 1.1531, 'plant'],
+      lq_hq: [477, 235, 0.8954, 'plant'],
+      datacenter: [472, 189, 0.7474, ''],
+      widget: [470, 219, 0.7836, ''],
+      corner_office: [482, 249, 1.1795, 'barcart'],
+      linda_office: [500, 251, 1.239, 'bookshelf plant'],
+      conference_room: [485, 237, 1.1014, 'plant'],
+      great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
+      courtroom: [493, 196, 0.5589, 'drape marblecolumn flag'],
+      district_court: [493, 177, 0.5605, 'bronzedoors flag'],
+      steakhouse: [489, 220, 0.9691, 'grillpass sconce drape plant'],
+      barbershop: [520, 239, 1.2124, 'barbermirror benchv plant'],
+    };
+
+    const INTERIORS = {
+      lq_lobby: {file:'lobby-vista', bounds:{x:-793*32/41.5,y:-272*32/41.5,w:1586*32/41.5,h:992*32/41.5}, fixtures:new Set()},
+      law_library: {file:'readinghall', bounds:HALL, fixtures:new Set(['archive','study','catalogue','pearl'])},
+    };
+    for (const [id,[x,y,scale,fixtures]] of Object.entries(plans)) {
+      INTERIORS[id] = {
+        file:({steakhouse:'mothership',lq_hq:'observatory',barbershop:'barber'})[id] || 'room-'+id,
+        bounds:{x:-x/scale, y:-y/scale, w:1040/scale, h:650/scale},
+        fixtures:new Set(fixtures.split(' ').filter(Boolean)),
+      };
+    }
+
+    // A wake-up scene can play before the next shared dawn. Keep that visual
+    // local to this player without moving the rest of the firm's clock.
+    let wakeUntil=0;
+    function wakeAtSunrise(){wakeUntil=performance.now()+20000;}
+
+    // Architectural cutaways are lit against black, fading out into Martian soil.
+    function paintInterior(ctx,image,room) {
+      const {x,y,w,h}=room.bounds;
+      const morning=room===INTERIORS.apartment && (performance.now()<wakeUntil ||
+        (viewMinute()>=DAWN && viewMinute()<DAWN+90));
+      if(morning)image=texture('sunrise') || image;
+      if(room===INTERIORS.depot){
+        // Swap the shelving and launch pad window around the floor's centre.
+        ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
+      }else ctx.drawImage(image,x,y,w,h);
+      if(room===INTERIORS.lobby){
+        // Hang the central frame inside the upper wall panel, clear of the
+        // Tudor lift indicator. Work in the painting's sloping wall plane.
+        ctx.save();
+        ctx.translate(x,y);ctx.scale(w/1586,h/992);
+        ctx.transform(1,.455,0,1,912,263);
+        ctx.beginPath();ctx.rect(0,-4,149,116);ctx.clip();
+        const wall=ctx.createLinearGradient(0,0,149,0);
+        wall.addColorStop(0,'#661b12');wall.addColorStop(.38,'#320709');wall.addColorStop(1,'#5b170f');
+        ctx.fillStyle=wall;ctx.fillRect(0,-5,149,118);
+        ctx.save();
+        ctx.translate(0,-3);ctx.scale(1,.792);ctx.transform(1,-.455,0,1,-912,912*.455-263);
+        ctx.beginPath();ctx.moveTo(912,259);ctx.lineTo(1061,327);ctx.lineTo(1061,435);ctx.lineTo(912,367);ctx.closePath();ctx.clip();
+        ctx.drawImage(image,0,0,1586,992);
+        ctx.restore();
+        ctx.strokeStyle='#b47330';ctx.lineWidth=1.8;
+        ctx.beginPath();ctx.moveTo(2,79);ctx.lineTo(146,79);ctx.stroke();
+        ctx.fillStyle='#260e08';ctx.strokeStyle='#efbd67';ctx.lineWidth=1.25;
+        ctx.beginPath();ctx.arc(39,112,14,Math.PI,2*Math.PI);ctx.fill();ctx.stroke();
+        ctx.beginPath();ctx.moveTo(39,112);ctx.lineTo(45,102);ctx.stroke();
+        ctx.restore();
+      }
+      if(!morning&&dusk()){
+        ctx.save();
+        ctx.globalAlpha=.23*dusk();ctx.globalCompositeOperation='multiply';
+        ctx.fillStyle='#1d2740';ctx.fillRect(x,y,w,h);
+        ctx.restore();
+      }
+      // Local plate coordinates, independent of the zoom and camera position.
+      if(!morning&&(room===INTERIORS.apartment||room===INTERIORS.conference_room||room===INTERIORS.widget)){
+        ctx.save();
+        ctx.translate(x,y);ctx.scale(w/1040,h/650);
+        if(room===INTERIORS.apartment){
+          ctx.beginPath();ctx.moveTo(242,296);
+          ctx.lineTo(280,200);ctx.lineTo(430,128);ctx.lineTo(458,251);
+          ctx.lineTo(254,346);ctx.closePath();ctx.clip();
+          ctx.translate(242,128);windowLight(ctx,216,218);
+        }else if(room===INTERIORS.conference_room){
+          ctx.transform(1,-.5,0,1,254,176);
+          windowLight(ctx,172,168);
+        }else {
+          for(const [u,v,dx,slope] of [[198,185,75,-.5],[290,139,74,-.5],[382,93,63,-.5],
+            [513,78,102,.5],[636,138,96,.5],[753,197,96,.5]]){
+            ctx.save();ctx.transform(1,slope,0,1,u,v);windowLight(ctx,dx,146,slope<0&&u===290);ctx.restore();
+          }
+        }
+        ctx.restore();
+      }
+      if (room === INTERIORS.widget) widgetInlay(ctx);
+      if(room===INTERIORS.law_library){
+        ctx.save();ctx.translate(x,y);ctx.scale(.8,.8);
+        drawShelfSigns(ctx);
+        ctx.restore();
+      }
+      const margin=room.file==='readinghall' ? 9 : 0.035*h;
+      for (const [u,v,dx,dy] of [[x,y,margin*2,0],[x+w,y,-margin*2,0],[x,y,0,margin],[x,y+h,0,-margin]]) {
+        const fade=ctx.createLinearGradient(u,v,u+dx,v+dy);
+        fade.addColorStop(0,'#030304');fade.addColorStop(1,'#03030400');
+        ctx.fillStyle=fade;
+        ctx.fillRect(u,v,dx || w,dy || h);
+      }
+    }
+
+    // Inlaid below the walking plane, so the lobby remains open for visitors.
+    function widgetInlay(ctx) {
+      ctx.save();
+      ctx.translate(112,214);
+      ctx.scale(1,.5);
+      ctx.fillStyle='#0f3333cf';
+      ctx.beginPath();ctx.arc(0,0,124,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#ffe2a3';
+      for (const r of [115,120]) {
+        ctx.lineWidth=r===115 ? 1.5 : 3;
+        ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();
+      }
+      ctx.textAlign='center';ctx.fillStyle='#ffe6b4';
+      ctx.font='bold 108px Georgia';ctx.fillText('W',0,20);
+      ctx.font='bold 19px Georgia';ctx.fillText('WIDGET, INC.',0,64);
+      ctx.restore();
+    }
+    Object.assign(exports, { INTERIORS, wakeAtSunrise, paintInterior });
   },
   "js/world/hours-wall.js": (exports, require) => {
     // Draw and hit-test the same left wall plane. The board sits above the
@@ -35783,6 +36863,7 @@
     //   prop   — the zone's prop entry ({type, x, y, ...extras})
     //   t      — time in seconds, for subtle animation (water, glows)
 
+    const { LQ_STORIES } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawSleepingJudge } = require("js/entities/robots.js");
     const { texture } = require("js/engine/habitat.js");
@@ -35790,6 +36871,7 @@
     const { drawHoursWall } = require("js/world/hours-wall.js");
     const { drawDartboard } = require("js/ui/darts.js");
     const { fir, cropBed, beachPalm, parasol, rock } = require("js/world/planting.js");
+    const { goldPlaque } = require("js/world/signs.js");
     const { FOUNDER } = require("js/world/lq-lobby.js");
     const { BUILDINGS } = require("js/world/buildings.js");
     // Screen offset of a point (u, v) tiles away from the anchor tile center.
@@ -36016,14 +37098,14 @@
           ctx.restore();
         }
         ctx.strokeStyle='#d9a962';ctx.lineWidth=.7;ctx.strokeRect(1,2,span-2,27);
-        if(executive) {
+        if(executive && prop.style!=='files') {
           roundRect(ctx,span/2-15,6,30,7,1,'#d4ad65');
           ctx.fillStyle='#322314';ctx.textAlign='center';ctx.font='bold 5px Georgia';ctx.fillText('PARTNER',span/2,11.5);
         }
       });
       box(ctx,ox,oy,-.48,-.46,w-.04,.94,4,'#7b4625',top-4);
       surface(ctx,ox,oy,-.48,-.46,top,()=>{
-        roundRect(ctx,2,2,width-5.3,26,1,'#243b2c');
+        roundRect(ctx,2,2,width-5.3,26,1,prop.defense?'#682731':'#243b2c');
         ctx.strokeStyle='#c09556';ctx.lineWidth=.6;ctx.strokeRect(3,3,width-7.3,24);
       });
       // Desktop coordinates in pixels from the back-left corner of the leather.
@@ -36041,6 +37123,37 @@
         roundRect(ctx,c.x-3,base-7,6,8,2,'#e4ceb0');
         ellipse(ctx,c.x,base-7,3.3,1.7,'#fff7e6');ellipse(ctx,c.x,base-7,2.3,1,'#6b321c');
         ctx.strokeStyle='#eadabd';ctx.lineWidth=1;ctx.beginPath();ctx.arc(c.x+3,base-4,2, -1.6,1.6);ctx.stroke();
+      }
+      if(prop.style==='files'){
+        // Counsel's law reports, fountain pen and wax seal on oxblood leather.
+        if(prop.defense){
+          for(const [i,binding] of ['#16364b','#753323','#193a39'].entries()){
+            const u=-.31+i*.018,v=-.29-i*.018,h=top+1+i*5;
+            for(const z of [h,h+4])box(ctx,ox,oy,u,v,.62,.51,1,binding,z);
+            box(ctx,ox,oy,u+.02,v+.01,.58,.48,3,'#ecd6a1',h+1);
+            box(ctx,ox,oy,u,v+.45,.62,.06,5,binding,h);
+            face(ctx,ox,oy,u,v+.51,h,()=>{
+              for(const mark of [2,4,16,18])stroke(ctx,[[mark,-4],[mark,0]],'#e9b958',.8);
+            });
+          }
+          surface(ctx,ox,oy,...at(29,6),top+2,()=>{
+            stroke(ctx,[[0,14],[3,0]],'#161622',2.8);
+            stroke(ctx,[[0,15],[.6,12]],'#f6cd6a',1.9);
+          });
+        }else legalpad(ctx,ox,oy,...at(7,5),top+1);
+        papers(ctx,ox,oy,...at(37,4),top+1);
+        if(prop.defense){
+          const seal=p(ox,oy,...at(53,16));
+          ellipse(ctx,seal.x,seal.y-top-2,3,1.7,'#a62221');
+          ellipse(ctx,seal.x,seal.y-top-2,1.5,.7,'#ee9b57',.55);
+        }
+        const lamp=p(ox,oy,...at(76,9)),y=lamp.y-top;
+        ellipse(ctx,lamp.x,y,7,3,'#aa804c');
+        ctx.fillStyle='#d2ad61';ctx.fillRect(lamp.x-1,y-20,2,20);
+        glow(ctx,lamp.x,y-15,17,'255,207,122',.42);
+        roundRect(ctx,lamp.x-11,y-22,22,8,4,prop.defense?'#20416c':'#155f43');
+        ellipse(ctx,lamp.x,y-15,10,1.5,'#ffffac');
+        return;
       }
       const panel=(x,y)=>monitor(ctx,ox,oy,...at(x-13,y),top+.5,north);
       if (north) {
@@ -36195,6 +37308,17 @@
       ctx.drawImage(img,u,v,r-u,b-v,x-width/2,y-size+9,width,size);
       return true;
     }
+    // Project a tall cabinet's sides and top. The wardrobe overlaps the right edge
+    // of the shorter coffee stand, so the two have distinct clickable fronts.
+    function cabinetHit(left,right,top,bottom) {
+      return (renderer,prop,mx,my)=>{
+        const at=renderer.worldToScreen(prop.x,prop.y);
+        const x=(mx-at.x)/renderer.viewScale,y=(my-at.y)/renderer.viewScale;
+        const taper=Math.abs(x-(left+right)/2)*.5;
+        return x>=left && x<=right && y>=top+taper && y<=bottom-taper;
+      };
+    }
+
     const PROPS = {
       founder:FOUNDER,
       dartboard: {w:1,h:2,solid:true,draw(ctx,x,y){
@@ -36205,7 +37329,7 @@
           roundRect(ctx,-35,-41,70,89,4,'#423029');
           ctx.save();ctx.shadowBlur=10;ctx.shadowColor='#ffe49a';
           roundRect(ctx,-30,-42,60,3,1,'#ffda84');ctx.restore();
-          ctx.fillStyle='#ffeac2';ctx.font='bold 9px Georgia';ctx.textAlign='center';ctx.fillText('D A R T S',0,43);
+          goldPlaque(ctx,0,40,56,13,'D A R T S',8);
           ctx.scale(.166,.166);drawDartboard(ctx);
         });
       }},
@@ -36223,14 +37347,7 @@
           }
           ctx.save();
           ctx.transform(1,.25,0,1,x+14,y-78);
-          frame(ctx,-58,-32,116,64,2,'#ebc486');
-          const glass=ctx.createLinearGradient(0,-32,0,32);
-          glass.addColorStop(0,'#1e4946');glass.addColorStop(1,'#081825');
-          ctx.fillStyle=glass;ctx.fillRect(-58,-32,116,64);
-          ctx.textAlign='center';
-          ctx.fillStyle='#ffe1af';ctx.font='bold 15px Georgia';ctx.fillText('Widget, Inc.',0,-12);
-          ctx.fillStyle='#fff7e6';ctx.font='9px Arial';ctx.fillText('IN-HOUSE COUNSEL',0,3);
-          ctx.fillStyle='#9cf4cc';ctx.font='bold 12px monospace';ctx.fillText('PREVIEW',0,22);
+          goldPlaque(ctx,0,0,120,66,['Widget, Inc.','In-house counsel','Preview'],14);
           ctx.restore();
         },
       },
@@ -36242,15 +37359,21 @@
         }
         face(ctx,x,y,-.17,.43,20,()=>roundRect(ctx,0,0,9,7,1,'#ffe4af'));
       }},
-      dispatchcounter:{w:3,h:1,solid:true,draw(ctx,x,y){
-        credenza(ctx,x,y,-.45,-.45,2.9,.9,40,'#5e3522',3);
-        monitor(ctx,x,y,.54,-.18,40);
-        papers(ctx,x,y,1.7,.02,41);
-        face(ctx,x,y,-.26,.46,34,()=>{
-          roundRect(ctx,0,0,80,20,2,'#193336');
-          ctx.fillStyle='#ffe0a2';ctx.font='bold 9px Georgia';ctx.textAlign='center';ctx.fillText('HOME GOODS',40,14);
-        });
-      }},
+      dispatchcounter:{w:3,h:1,solid:true,
+        hitTest(renderer,prop,mx,my){
+          // Measure from the front left foot along the sloping face, including the monitor.
+          const pt=renderer.worldToScreen(prop.x-.45,prop.y+.45);
+          const u=(mx-pt.x)/renderer.viewScale,v=(my-pt.y)/renderer.viewScale-u*.5;
+          const top=u>=45&&u<=86 ? -98 : -40-Math.min(u,29);
+          return u>=-2&&u<=123&&v>=top&&v<=2-Math.max(0,u-93);
+        },
+        draw(ctx,x,y,prop){
+          credenza(ctx,x,y,-.45,-.45,2.9,.9,40,'#5e3522',3);
+          monitor(ctx,x,y,.54,-.18,40);
+          papers(ctx,x,y,1.7,.02,41);
+          face(ctx,x,y,-.45,.46,20,()=>goldPlaque(ctx,46,0,84,29,prop.plate.split(' '),11.5));
+        },
+      },
       exhibits:{w:5,h:1,solid:true,noShadow:true,draw:drawScreen},
       hourswall: { w:1,h:10,solid:false,noShadow:true,backdrop:true,draw:drawHoursWall },
       chesterfield: { w:3,h:1,solid:true, draw(ctx,x,y){ leatherSofa(ctx,x+32,y+16,false); } },
@@ -36271,7 +37394,8 @@
         ctx.fillStyle='#fff5d2';ctx.beginPath();ctx.ellipse(x,y-53,14,3,0,0,Math.PI*2);ctx.fill();
         ctx.restore();
       }},
-      archive: { w:1,h:8,solid:true, draw(ctx,x,y){
+      archive: { w:1,h:3,solid:true, draw(ctx,x,y,prop){
+        goldPlaque(ctx,x-30,y-90,78,19,prop.interact.label,10);
         box(ctx,x,y,-.46,-.45,.84,2.9,78,'#532f20');
         for(let row=0;row<5;row++){
           for(let i=0;i<23;i++){
@@ -36323,7 +37447,8 @@
       }},
       discovery: {w:2,h:1,solid:true,draw(ctx,x,y,prop,t){
         box(ctx,x,y,-.4,-.3,1.8,.6,4,'#4d5a5d');
-        box(ctx,x,y,-.16,-.21,1.32,.42,27,'#354144',4);
+        box(ctx,x,y,-.36,-.21,1.72,.42,27,'#354144',4);
+        face(ctx,x,y,-.36,.22,16,()=>goldPlaque(ctx,27.5,0,62,17,prop.plate||'Discovery',10));
         box(ctx,x,y,-.46,-.36,1.92,.72,2,'#76ebc2',29);
         box(ctx,x,y,-.5,-.4,2,.8,4,'#273233',31);
         surface(ctx,x,y,.12,-.06,35,()=>{
@@ -36347,9 +37472,7 @@
         box(ctx,x,y,-.4,-.39,2.8,.78,24,'#354948',4.4);
         box(ctx,x,y,-.42,-.4,2.84,.81,1.4,'#72ffd0',28);
         box(ctx,x,y,-.5,-.48,3,.96,3,'#303a3c',30);
-        face(ctx,x,y,-.32,.41,10,()=>{
-          ctx.fillStyle='#a5ffda';ctx.font='bold 12px Menlo, monospace';ctx.fillText('ASK LQ-AI',10,-2);
-        });
+        face(ctx,x,y,-.32,.41,16,()=>goldPlaque(ctx,42,0,76,17,'Ask LQ-AI',11));
         for(const i of [0,1,2]) surface(ctx,x,y,i-.23,-.25,34,()=>{
           ctx.fillStyle='#060f18';ctx.fillRect(0,0,17,13);
           ctx.fillStyle='#63fabe';for(let j=0;j<4;j++)ctx.fillRect(2,2+2*j,12-j,1);
@@ -36385,10 +37508,7 @@
           box(ctx, ox, oy, -.5, -.46, 3, .9, 3, '#b99565', 33);
           box(ctx, ox, oy, -.47, -.42, 2.92, .13, 34, '#493026', 36);
           face(ctx, ox, oy, -.4, -.28, 38, () => {
-            ctx.fillStyle='#242628'; ctx.fillRect(0,-25,86,24);
-            ctx.fillStyle='#b47e44'; ctx.fillRect(1,-25,84,2);
-            ctx.fillStyle='#edcf99'; ctx.font='6px Georgia'; ctx.textAlign='center';
-            ctx.fillText('KITCHEN  ·  SERVICE',43,-11); ctx.textAlign='start';
+            goldPlaque(ctx,43,-13,86,23,'Kitchen  ·  Service',9);
           });
           for (const u of [0, .85, 1.7]) {
             const at = p(ox,oy,u,.04);
@@ -36452,9 +37572,7 @@
           box(ctx, ox, oy, -.43, 1.21, 1.85, .2, 27, wood, 5);
           box(ctx, ox, oy, -.46, 1.18, 1.91, .26, 3, '#c8a277', 32);
           face(ctx, ox, oy, -.41, 1.42, 22, () => {
-            frame(ctx, 6, -5, 45, 9, 1, '#bf9f64');
-            ctx.fillStyle = '#433325'; ctx.textAlign = 'center'; ctx.font = 'bold 6px Georgia';
-            ctx.fillText('WITNESS BOX', 28, 1.5);
+            goldPlaque(ctx,28,0,48,11,'WITNESS BOX',6);
           });
         },
       },
@@ -36471,9 +37589,7 @@
               ctx.strokeStyle = '#b18a66'; ctx.strokeRect(3 + 30 * i, -36, 26, 30);
               ctx.strokeStyle = '#604332'; ctx.strokeRect(5 + 30 * i, -34, 22, 26);
             }
-            ctx.fillStyle = '#cfb479'; ctx.fillRect(52, -35, 49, 12);
-            ctx.font = 'bold 7px Georgia'; ctx.fillStyle = '#332a22'; ctx.textAlign = 'center';
-            ctx.fillText('JUDGE GPT', 76, -26.5);
+            goldPlaque(ctx,76,-29,52,12,'JUDGE GPT',7);
           });
         },
       },
@@ -36617,9 +37733,7 @@
           for(const u of [-.39,1.34])box(ctx,ox,oy,u,n?.24:-.3,.1,.15,43,'#6b4c34');
           face(ctx,ox,oy,-.38,n?.38:-.17,0,()=>{for(const y of [-27,-37])stroke(ctx,[[2,y],[55,y]],'#dfc18a44',.7);});
           if (prop?.section) face(ctx, ox, oy, -.38, .39, 36, () => {
-            ctx.fillStyle = '#d2b981'; ctx.fillRect(4, -3.5, 49, 7);
-            ctx.fillStyle = '#352a1e'; ctx.font = 'bold 5.4px Georgia'; ctx.textAlign = 'center';
-            ctx.fillText(prop.section, 28.5, 1.8, 46);
+            goldPlaque(ctx,28.5,0,49,8,prop.section,5.4);
           });
         },
       },
@@ -36665,6 +37779,16 @@
         draw(ctx, ox, oy, prop, t = 0) {
           const c = p(ox, oy, 0, 0), seed = ((prop?.x || 0) * 7 + (prop?.y || 0) * 13) % 5;
           const sway = Math.sin(t * 0.9 + seed) * 1.2;
+          // Olive, red maple, cypress, ginkgo, eucalyptus and willow alternate
+          // with the original broadleaf. Each trunk stays on the walk grid.
+          const species=prop.species??(prop.x+3*prop.y)%7;
+          const grove=species===6?null:texture('arboretum');
+          if(grove){
+            const w=grove.width/3,h=grove.height/2;
+            const size=[107,111,148,120,129,131][species];
+            ctx.drawImage(grove,(species%3)*w,Math.floor(species/3)*h,w,h,c.x-size/2,c.y-size*.966,size,size);
+            return;
+          }
           const leaves = texture('canopy');
           if (leaves) {
             const height = 118 + 6*seed;
@@ -36690,16 +37814,6 @@
             g.addColorStop(0, greens[1]); g.addColorStop(1, greens[0]);
             ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
           }
-        },
-      },
-      planter: {
-        w: 1, h: 1, solid: true,
-        draw(ctx, ox, oy) {
-          box(ctx, ox, oy, -0.32, -0.32, 0.64, 0.64, 12, '#8d877c');
-          box(ctx, ox, oy, -0.35, -0.35, 0.7, 0.7, 2.4, '#a39c8f', 12);
-          const c = p(ox, oy, 0, 0);
-          for (const [dx, dy, r, color] of [[-6, -20, 8, '#3f6b4a'], [6, -21, 8, '#4c7c52'], [0, -26, 9, '#5b9560']]) ball(ctx, c.x + dx, c.y + dy, r, color);
-          for (const [dx, dy] of [[-7, -24], [4, -29], [8, -19], [-1, -19]]) { ctx.fillStyle = '#e8b4c8'; ctx.beginPath(); ctx.arc(c.x + dx, c.y + dy, 1.6, 0, Math.PI * 2); ctx.fill(); }
         },
       },
       cropbed:{w:2,h:1,solid:true,draw:cropBed},
@@ -36740,7 +37854,12 @@
         const w=sheet.width/2,h=sheet.height/2;
         ctx.drawImage(sheet,w+4,h+4,w-8,h-8,x-30,y-50,92,77);
       }},
-      perennials: {w:2,h:1,solid:true,draw(ctx,x,y) {
+      perennials: {w:2,h:1,solid:true,draw(ctx,x,y,prop) {
+        if((prop.x+prop.y)%3){
+          PROPS.tropical.draw(ctx,x+8,y+5,{variant:prop.x%6,size:51});
+          PROPS.tropical.draw(ctx,x+33,y+16,{variant:(prop.y+2)%6,size:36});
+          return;
+        }
         const bed=texture('gardenbed');
         if (bed) ctx.drawImage(bed,x-29,y-20,91,46);
       }},
@@ -36751,22 +37870,6 @@
         box(ctx,x,y,-.15,-.15,.3,.3,11,'#ffe89d',26);
         ctx.restore();box(ctx,x,y,-.22,-.22,.44,.44,3,'#483d37',37);
       }},
-      // A raised bed of blossoms; the colours follow the bed's place in the park.
-      flowerbed: {
-        w: 1, h: 1, solid: true,
-        draw(ctx, ox, oy, prop, t) {
-          box(ctx, ox, oy, -0.38, -0.38, 0.76, 0.76, 4, '#6b5a44');
-          box(ctx, ox, oy, -0.34, -0.34, 0.68, 0.68, 2, '#3f6b3a', 4);
-          const palette = ['#e36b7a', '#f2d35c', '#c478c9', '#f3f0e4'];
-          const seed = (prop.x * 3 + prop.y * 5) % 4;
-          for (let i = 0; i < 9; i++) {
-            const u = -0.24 + (i % 3) * 0.24 + ((i * 7 + seed) % 3) * 0.03, v = -0.24 + Math.floor(i / 3) * 0.24 + ((i * 5 + seed) % 3) * 0.03;
-            const c = p(ox, oy, u, v), sway = Math.sin(t * 1.4 + ox * 0.05 + i) * 0.4;
-            ctx.fillStyle = '#2f5a2c'; ctx.fillRect(c.x - 0.5 + sway, c.y - 13, 1, 8);
-            ball(ctx, c.x + sway, c.y - 14, 2.2, palette[(seed + i) % 4]);
-          }
-        },
-      },
       // A green news kiosk under a striped awning.
       newsstand: {
         w: 2, h: 1, solid: true,
@@ -36809,8 +37912,7 @@
               ctx.fillStyle=((seed+i*7+Math.floor(t*(3+i%3)))%5)<3?'#5ad47a':'#1e3a2a';ctx.fillRect(16.6,y+1,1.1,1.1);
               ctx.fillStyle=((seed*3+i*11+Math.floor(t*(2+i%2)))%5)<2?'#7fb0ff':'#1e2a3a';ctx.fillRect(16.6,y+3.2,1.1,1.1);
             }
-            roundRect(ctx,1,-96,18.5,4.2,.5,'#aab4c0');
-            ctx.fillStyle='#111';ctx.font='bold 2.2px Verdana';ctx.textAlign='center';ctx.fillText(String(prop.label||'RACK'),10.2,-92.8);ctx.textAlign='left';
+            goldPlaque(ctx,10.2,-94,18.5,4.5,prop.label||'RACK',2.6);
           });
           const c=p(ox,oy,0,.3);
           glow(ctx,c.x,c.y-30,22,kind==='network'?'255,180,80':'90,160,255',.08+.03*Math.sin(t*2+seed));
@@ -36934,11 +38036,8 @@
           box(ctx,ox,oy,-.03,-.03,.06,.06,38,'#b8912f',3);
           const c=p(ox,oy,0,0);
           ctx.save();ctx.translate(c.x,c.y-58);
-          roundRect(ctx,-25,-12,50,26,2,'#6e5a2c');roundRect(ctx,-23.5,-10.5,47,23,1.5,'#1f3a5f');
-          ctx.fillStyle='#f3e9d2';ctx.textAlign='center';
-          ctx.font='bold 5px Georgia';ctx.fillText(String(prop.text||'NOTICE'),0,-2);
-          ctx.font='3.6px Verdana';ctx.fillStyle='#d9b656';ctx.fillText('ASSOCIATES’ FLOOR →',0,6);
-          ctx.textAlign='start';ctx.restore();
+          goldPlaque(ctx,0,0,76,26,[prop.text||'NOTICE','ASSOCIATES’ FLOOR →'],6.6);
+          ctx.restore();
         },
       },
       // A low side table carrying a tabletop zen garden: sand tray, rake, two stones.
@@ -37005,13 +38104,7 @@
             const [unit,...rest]=String(prop.plate||'').split('|');
             const name=rest.join(' ')||'Vacant',lines=name.match(/.{1,14}(?:\s|$)|.{1,14}/g)||[name];
             const height=lines.length*6+10;
-            ctx.fillStyle='#ffe4a0';ctx.fillRect(-21,-62-height,42,height);
-            ctx.strokeStyle='#725024';ctx.lineWidth=1;ctx.strokeRect(-21,-62-height,42,height);
-            ctx.fillStyle='#2a1909';ctx.textAlign='center';ctx.font='bold 6px Georgia';
-            ctx.fillText(unit||'—',0,-55-height);
-            ctx.font='bold 5px Verdana';
-            lines.forEach((line,i)=>ctx.fillText(line.trim(),0,-49-height+6*i,39));
-            ctx.textAlign = 'start';
+            goldPlaque(ctx,0,-62-height/2,50,height,[unit||'—',...lines.map(s=>s.trim())],5.3);
           });
         },
       },
@@ -37225,13 +38318,20 @@
               });
               ctx.fillStyle='#a37d51';ctx.fillRect(0,base,W,2);ctx.fillStyle='#483524';ctx.fillRect(0,base+2,W,1);
             }
-            ctx.fillStyle='#ccb474';ctx.fillRect(W/2-17,-73,34,5);ctx.fillStyle='#302f27';ctx.font='3.4px Verdana';ctx.textAlign='center';ctx.fillText(label,W/2,-69.5);ctx.textAlign='start';
+            goldPlaque(ctx,W/2,-70,45,7,label,4.5);
           });
           box(ctx,ox,oy,-.45,-.5,1.9,.56,4,'#93734b',74);
         },
       },
       clientchair: {
         w:1,h:1,solid:true,
+        hitTest(renderer,prop,mx,my){
+          // Match the painted cushion and back, even when the elevator landing
+          // occupies a lower tile on the same diagonal.
+          const pt=renderer.worldToScreen(prop.x,prop.y);
+          const dx=(mx-pt.x)/renderer.viewScale,dy=(my-pt.y)/renderer.viewScale;
+          return dy>=-54&&dy<=9&&Math.abs(dx)<22;
+        },
         draw(ctx,ox,oy,prop) { clientChairAt(ctx,ox,oy,0,prop?.facing==='n'); },
       },
       // Three client chairs side by side: the courtroom's bar section.
@@ -37399,13 +38499,8 @@
         workstation(ctx,ox,oy,prop);
         // Brass plate on the aisle side: the desk's own name over who is working there.
         face(ctx,ox,oy,.5,.39,31,()=>{
-          const taken=!!prop.occupant;
-          roundRect(ctx,0,-10,38,11,1,taken?'#b69b58':'#8a7d63');
-          ctx.strokeStyle='#5b4a26';ctx.lineWidth=.4;ctx.strokeRect(.6,-9.4,36.8,9.8);
-          ctx.fillStyle='#2f2a20';ctx.textAlign='center';
-          ctx.font='bold 3.6px Verdana';ctx.fillText(String(prop.deskLabel||`DESK ${prop.deskId||''}`).toUpperCase().slice(0,16),19,-5.6);
-          ctx.font='3.2px Verdana';ctx.fillText(String(prop.occupant||'open').slice(0,18),19,-1.6);
-          ctx.textAlign='start';
+          const name=String(prop.deskLabel||`DESK ${prop.deskId||''}`).toUpperCase().slice(0,16);
+          goldPlaque(ctx,19,-4.5,40,12,[name,String(prop.occupant||'open').slice(0,18)],3.7);
         });
       } },
       conftable: {
@@ -37495,7 +38590,7 @@
           ctx.fillStyle='#ffffffaa';ctx.beginPath();ctx.ellipse(g.x,gy-9.5,2.6,1.1,0,0,Math.PI*2);ctx.fill();
           ctx.fillStyle='#ffffff99';ctx.fillRect(g.x-1.8,gy-8,.7,6);
           // brass plate on the front apron
-          face(ctx,ox,oy,.55,.39,lift+4,()=>{roundRect(ctx,0,-4.2,30,5.2,1,'#b69b58');ctx.fillStyle='#423d32';ctx.font='3.2px Verdana';ctx.textAlign='center';ctx.fillText('COURT REPORTER',15,-.4);ctx.textAlign='left';});
+          face(ctx,ox,oy,.55,.39,lift+4,()=>goldPlaque(ctx,15,-1.6,32,6,'COURT REPORTER',3.3));
         },
       },
       // ---- Supreme Court --------------------------------------------------------
@@ -37527,7 +38622,7 @@
             for(let i=0;i<n;i++){
               ctx.strokeStyle='#c89e5d';ctx.lineWidth=1;ctx.strokeRect(i*w+4,-36,w-8,27);ctx.strokeStyle='#4d3429';ctx.strokeRect(i*w+6,-34,w-12,23);
               const name=(names[i]?.name??names[i]??'').toString();
-              if(name){roundRect(ctx,i*w+w/2-11,-9.5,22,4.5,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.6px Verdana';ctx.textAlign='center';ctx.fillText(name.slice(0,14).toUpperCase(),i*w+w/2,-6.3);ctx.textAlign='left';}
+              if(name)goldPlaque(ctx,i*w+w/2,-7.2,22,5,name.slice(0,14).toUpperCase(),2.8);
             }
           };
           edgeFace(ctx,ox,oy,leftWing[3],leftWing[2],lift,(L)=>panels(L,3,seats.slice(0,3)));
@@ -37535,7 +38630,7 @@
           edgeFace(ctx,ox,oy,rightWing[3],rightWing[2],lift,(L)=>panels(L,3,seats.slice(6,9)));
           // Gavel and the status plate on the centre section.
           const g=p(ox,oy,4.9,.1);ctx.fillStyle='#bb9965';ctx.beginPath();ctx.ellipse(g.x,g.y-lift-47,7,3,0,0,Math.PI*2);ctx.fill();stroke(ctx,[[g.x-4,g.y-lift-50],[g.x+7,g.y-lift-57]],'#654631',2);roundRect(ctx,g.x+3,g.y-lift-61,9,5,1,'#5e3e28');
-          face(ctx,ox,oy,3.72,.46,lift+42,()=>{roundRect(ctx,0,-1,50,9,1,prop.awake?'#1f3f33':'#202f36');ctx.fillStyle=prop.awake?'#bfe8c6':'#d4c392';ctx.font='4.4px Verdana';ctx.fillText(prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',2,5);});
+          face(ctx,ox,oy,3.72,.46,lift+42,()=>goldPlaque(ctx,25,3.5,58,10,prop.awake?'COURT IN SESSION · HOLMES':'COURT NOT IN SESSION',4.5));
         },
       },
       // The arguing lawyer's lectern, with the Marshal's white and red timing lights.
@@ -37646,7 +38741,7 @@
           box(ctx,ox,oy,-.24,-.24,.48,.48,2.5,'#e6e0d2',32);
           box(ctx,ox,oy,-.27,-.27,.54,.54,2,'#eae4d6',34.5);
           // brass name plate on the shaft
-          face(ctx,ox,oy,-.2,.2,6,()=>{roundRect(ctx,.8,-14,11.2,4.2,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2.3px Verdana';ctx.textAlign='center';ctx.fillText((prop?.short||'').slice(0,9),6.4,-11);ctx.textAlign='left';});
+          face(ctx,ox,oy,-.2,.2,6,()=>goldPlaque(ctx,6.4,-12,12,4.2,(prop?.short||'').slice(0,9),2.3));
           // walnut socle
           box(ctx,ox,oy,-.14,-.14,.28,.28,5,'#4a3222',36.5);
           box(ctx,ox,oy,-.16,-.16,.32,.32,1.2,'#5a3e2a',41.5);
@@ -37741,11 +38836,9 @@
           box(ctx,ox,oy,-.025,-.025,.05,.05,24,'#8c7a44',3);
           const c=p(ox,oy,0,0);
           ctx.save();ctx.translate(c.x,c.y-30);ctx.transform(1,.18,-.35,.9,0,0);
-          roundRect(ctx,-13,-9,26,16,1.5,'#4d3f22');roundRect(ctx,-12,-8,24,14,1,'#b8912f');
-          ctx.fillStyle='#2b2418';ctx.textAlign='center';
-          if(prop?.section){ctx.font='bold 5px Georgia';ctx.fillText(prop.section,0,-1);ctx.font='2.1px Verdana';ctx.fillText((prop.short||prop.title||'').slice(0,18).toUpperCase(),0,4);}
-          else{ctx.font='2.3px Verdana';ctx.fillText((prop?.short||prop?.title||'').slice(0,16).toUpperCase(),0,1.5);}
-          ctx.textAlign='left';ctx.restore();
+          const name=(prop?.short||prop?.title||'').slice(0,18).toUpperCase();
+          goldPlaque(ctx,0,-1,33,16,prop?.section?[prop.section,name]:name,4.6);
+          ctx.restore();
         },
       },
       // The bronze doors into the courtroom, set in the Great Hall's back wall.
@@ -37760,7 +38853,7 @@
               for(let r=0;r<4;r++){ctx.strokeStyle='#d9b656';ctx.lineWidth=.6;ctx.strokeRect(x+3,-67+r*16.5,16,13);ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(x+6,-64+r*16.5,10,8);}
             }
             ctx.fillStyle='#d9b656';ctx.fillRect(30,-40,1.2,8);ctx.fillRect(32.8,-40,1.2,8);
-            ctx.fillStyle='#2b2418';ctx.font='bold 3px Georgia';ctx.textAlign='center';ctx.fillText('COURTROOM',32,-73.5);ctx.textAlign='left';
+            goldPlaque(ctx,32,-74,38,7,'COURTROOM',4.5);
           });
         },
       },
@@ -37780,7 +38873,7 @@
           ball(ctx,c.x,y-35,4.2,M);
           if(auth){roundRect(ctx,c.x+6,y-30,4,14,.6,shade(M,-.1));ctx.fillStyle='#8b7a5a';ctx.font='bold 2.2px Georgia';ctx.fillText('LEX',c.x+6.3,y-22);stroke(ctx,[[c.x-10,y-28],[c.x-10,y-4]],shade(M,-.2),1.4);}
           else{roundRect(ctx,c.x+5,y-26,3,7,.6,shade(M,-.1));ball(ctx,c.x+6.5,y-27,1.4,M);roundRect(ctx,c.x-10,y-22,5,6,.6,shade(M,-.08));}
-          face(ctx,ox,oy,-.42,.42,0,()=>{roundRect(ctx,3,-20,21,5,.6,PAL.brass);ctx.fillStyle='#2b2418';ctx.font='bold 2px Verdana';ctx.textAlign='center';ctx.fillText(auth?'AUTHORITY OF LAW':'CONTEMPLATION',13.5,-16.5);ctx.textAlign='left';});
+          face(ctx,ox,oy,-.42,.42,0,()=>goldPlaque(ctx,13.5,-17,24,6,auth?'AUTHORITY OF LAW':'CONTEMPLATION',2.5));
         },
       },
 
@@ -37824,7 +38917,7 @@
 
       // ---- Apartment -------------------------------------------------------------
       coffeemachine: {
-        w: 1, h: 1, solid: true,
+        w: 1, h: 1, solid: true, hitTest:cabinetHit(-20,11,-57,11),
         draw(ctx, ox, oy, prop, t) {
           credenza(ctx, ox, oy, -.32, -.3, .64, .6, 28, '#7a5a3f', 1);
           const owned = typeof prop.owned === 'function' ? prop.owned() : true;
@@ -37851,9 +38944,10 @@
         },
       },
       wardrobe: {
-        w: 1, h: 1, solid: true,
+        w: 1, h: 1, solid: true, hitTest:cabinetHit(-21,35,-101,18),
         draw(ctx, ox, oy, prop) {
-          // Walnut armoire against the window wall, with doors facing the room.
+          // Turn the armoire out from the kitchen wall.
+          ctx.save();ctx.translate(ox+5,oy+2);ctx.scale(-.9,1);ctx.translate(-ox,-oy);
           for(const u of [-.37,.26])for(const v of [-.51,.4]) {
             box(ctx,ox,oy,u,v,.12,.12,8,'#421d0e');
             box(ctx,ox,oy,u,v,.12,.12,1.4,'#d09a49',2);
@@ -37908,6 +39002,7 @@
             roundRect(ctx,2.4,-10,29.3,9,1,walnut);
             for(const x of [9,24])roundRect(ctx,x,-6.5,2.4,2.4,1.2,'#ffd277');
           });
+          ctx.restore();
         },
       },
       kitchenette: {
@@ -38174,11 +39269,6 @@
       w:1,h:1,solid:true,draw(ctx,x,y){cutout(ctx,x,y,i+1,[113,78][i]);}
     };
 
-    function labelPlate(ctx,x,y,text,width=68,color='#ffe4ab'){
-      ctx.save();ctx.translate(x,y);ctx.fillStyle='#16232b';ctx.strokeStyle='#c79d64';
-      ctx.fillRect(-width/2,-14,width,18);ctx.strokeRect(-width/2,-14,width,18);
-      ctx.fillStyle=color;ctx.font='bold 10px Verdana';ctx.textAlign='center';ctx.fillText(text,0,-1,width-4);ctx.restore();
-    }
     function furniture(w,h,draw){return {w,h,solid:true,draw};}
     function oak(ctx,x,y,w,h){
       for(const u of [0,w-.25])box(ctx,x,y,u-.32,-.27,.14,h-.4,27,'#674936');
@@ -38209,6 +39299,21 @@
           ctx.fillText('Deliver to the Mars dock.',9,-17,135);
         });
       }),
+      lq_desk:{
+        ...PROPS.discovery,
+        draw(ctx,x,y,prop,t){
+          // Broader than the observatory console so the longer names remain legible.
+          ctx.save();ctx.translate(x+16,y+8);ctx.scale(1.32,1.12);
+          PROPS.discovery.draw(ctx,-16,-8,prop,t);
+          ctx.restore();
+        },
+        hitTest(renderer,prop,mx,my){
+          const pt=renderer.worldToScreen(prop.x+.5,prop.y);
+          const dx=(mx-pt.x)/(renderer.viewScale*1.32),dy=(my-pt.y)/(renderer.viewScale*1.12);
+          // Remove the perspective slope to follow the display down to its nameplate.
+          return dy>=-94+dx*.5&&dy<17+dx*.5&&Math.abs(dx-4)<(dy<-42?39:51);
+        },
+      },
       worktop:furniture(2,1,(ctx,x,y,prop,t)=>{
         oak(ctx,x,y,2,1);
         if(prop.style==='files'){
@@ -38224,7 +39329,7 @@
             for(const u of [25,39])ctx.fillStyle='#425672',ctx.fillRect(x+u,y-32,4,8);ctx.restore();
           }
         }
-        if(prop.plate)labelPlate(ctx,x+14,y-12,prop.plate,67);
+        if(prop.plate)goldPlaque(ctx,x+14,y-17,80,19,prop.plate,11);
       }),
       visiting:furniture(3,1,(ctx,x,y)=>{
         oak(ctx,x,y,3,1);box(ctx,x,y,.35,-.18,.75,.52,1,'#e1ddc8',32);
@@ -38250,6 +39355,30 @@
           }
         });
       }),
+      newswire:{
+        ...furniture(4,1,(ctx,x,y,prop,t)=>{
+          oak(ctx,x,y,4,1);
+          const fixed=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          const [section,,title]=LQ_STORIES[fixed?0:Math.floor(t/7)%LQ_STORIES.length];
+          ctx.save();ctx.translate(x+48,y-56);
+          ctx.fillStyle='#091928';ctx.fillRect(-85,-45,170,91);
+          ctx.strokeStyle='#61b5dc';ctx.strokeRect(-85,-45,170,91);
+          ctx.fillStyle='#a92739';ctx.fillRect(-84,-44,168,20);
+          ctx.fillStyle='#fff';ctx.font='bold 11px Verdana';ctx.fillText('MBC   /   '+section.toUpperCase(),-75,-30);
+          ctx.font='bold 13px Georgia';
+          const words=title.split(' ');let line='',v=-6;
+          for(const word of words){
+            if(ctx.measureText(line+word).width>152){ctx.fillText(line,-75,v);v+=15;line='';}
+            line+=word+' ';
+          }
+          ctx.fillText(line,-75,v);ctx.fillStyle='#88dafa';ctx.font='10px Verdana';ctx.fillText('LEGALQUANTS    ›',-75,40);
+          ctx.restore();
+        }),
+        hitTest(renderer,prop,mx,my){
+          const pt=renderer.worldToScreen(prop.x,prop.y),dy=(my-pt.y)/renderer.viewScale;
+          return dy>=-101&&dy<=49&&Math.abs((mx-pt.x)/renderer.viewScale-48)<85;
+        },
+      },
       newsdesk:furniture(4,1,(ctx,x,y,prop)=>{
         box(ctx,x,y,-.4,-.4,3.8,.85,34,'#254059');box(ctx,x,y,-.45,-.45,3.9,.95,4,'#9ec6d6',34);
         box(ctx,x,y,.36,.18,2.45,.03,1,'#b8ecfc',36);
@@ -38298,61 +39427,87 @@
           ctx.restore();
         }};
     }
-    function brassGate(ctx,x,y,prop){
-      const lift=!!prop.floor,w=lift?86:prop.double?72:44;
+    // The fanlight and pilasters sit in the same wall plane as the threshold.
+    function attorneysDoor(ctx,x,y,prop) {
+      face(ctx,x,y,1,.5,0,()=>{
+        const wood=ctx.createLinearGradient(0,-94,5,0);
+        wood.addColorStop(0,'#491d0e');wood.addColorStop(.4,'#903e20');wood.addColorStop(1,'#461e13');
+        ctx.fillStyle='#27120b';ctx.fillRect(-39,-106,78,107);
+        // Amber fanlight with a bronze sunburst.
+        for(const [r,c] of [[38,'#33190c'],[35,'#bd7530'],[33,'#351a0d'],[29,'#eca253'],[27,'#5f331d']]){
+          ctx.fillStyle=c;ctx.beginPath();ctx.arc(0,-101,r,Math.PI,2*Math.PI);ctx.fill();
+        }
+        for(let i=1;i<10;i++){
+          const a=Math.PI*i/10;
+          stroke(ctx,[[0,-101],[27*Math.cos(a),-101-27*Math.sin(a)]],i%2?'#f7c36d':'#be7933',1.25);
+        }
+        glow(ctx,0,-106,26,'255,174,63',.58);
+        for(const side of [-1,1]){
+          ctx.save();ctx.scale(side,1);
+          // Recessed door panels, bevels, hardware and fluted jambs.
+          ctx.fillStyle=wood;ctx.fillRect(1,-88,28,87);
+          for(const [top,h] of [[-84,44],[-35,29]]){
+            ctx.fillStyle='#391409';ctx.fillRect(4,top,22,h);
+            ctx.strokeStyle='#ebaa5b';ctx.lineWidth=.8;ctx.strokeRect(4,top,22,h);
+            ctx.fillStyle=wood;ctx.fillRect(6,top+2,18,h-4);
+            ctx.strokeStyle='#b57438';ctx.strokeRect(8,top+4,14,h-8);
+          }
+          roundRect(ctx,2,-51,5,17,2,'#74380f');
+          for(const v of [-48,-37])ellipse(ctx,4.5,v,2.3,2.3,'#fed276');
+          stroke(ctx,[[4.5,-48],[4.5,-37]],'#ffdf89',2);
+          ctx.fillStyle=wood;ctx.fillRect(30,-91,10,91);
+          for(const u of [31,34,37])stroke(ctx,[[u,-90],[u,-9]],'#de9a4a',1);
+          for(const v of [-91,-9]){
+            ctx.fillStyle='#7e3816';ctx.fillRect(29,v,12,9);
+            ctx.fillStyle='#e4a450';ctx.fillRect(29,v+1,12,1.5);
+          }
+          glow(ctx,43,-66,22,'255,172,60',.56);
+          roundRect(ctx,39,-76,8,19,2,'#53260b');
+          roundRect(ctx,40,-74,6,14,2,'#ffba56');
+          roundRect(ctx,41,-73,4,12,2,'#fff3bf');
+          ctx.restore();
+        }
+        goldPlaque(ctx,0,-98,84,17,prop.plate,9.2);
+        ctx.fillStyle='#d9a259';ctx.fillRect(-40,-2,80,2);
+      });
+    }
+    function liftGate(ctx,x,y,prop){
+      const w=86;
       face(ctx,x,y,1,.5,0,()=>{
         ctx.translate(-w/2,0);ctx.fillStyle='#352117';ctx.fillRect(-6,-114,w+12,115);
         const gold=ctx.createLinearGradient(0,0,w/2,0);
         ['#a06a28','#fceaaa','#daab54','#99642c'].forEach((c,i)=>gold.addColorStop(i/3,c));
-        const count=lift||prop.double?2:1,d=w/count;
-        for(let i=0;i<count;i++){
-          ctx.save();ctx.translate(i*d,0);
-          ctx.fillStyle=lift?gold:'#663820';ctx.fillRect(1,-92,d-2,92);
-          ctx.strokeStyle=lift?'#76501f':'#dda763';ctx.lineWidth=1.3;
-          for(const [top,h] of [[-87,50],[-31,25]])ctx.strokeRect(5,top,d-10,h);
-          if(!lift){
-            ctx.fillStyle='#395464';ctx.fillRect(6,-86,d-12,48);
-            ctx.fillStyle='#9dd4ce44';for(let j=7;j<d-8;j+=4)ctx.fillRect(j,-85,2,46);
-            ctx.fillStyle='#ffe499';ctx.fillRect(i?3:d-6,-49,3,22);
-          }
-          ctx.restore();
+        for(const u of [0,w/2]){
+          ctx.fillStyle=gold;ctx.fillRect(u+1,-92,w/2-2,92);
+          ctx.strokeStyle='#76501f';ctx.lineWidth=1.3;
+          for(const [top,h] of [[-87,50],[-31,25]])ctx.strokeRect(u+5,top,w/2-10,h);
         }
         ctx.fillStyle='#ffdc85';ctx.fillRect(-5,-95,w+10,2);
-        if(lift){
-          ctx.beginPath();ctx.arc(w/2,-96,19,Math.PI,2*Math.PI);ctx.fill();
-          for(let i=0;i<5;i++){
-            const a=i*Math.PI/5+.32;
-            ctx.fillStyle=i===prop.floor-1?'#ad3b19':'#402311';ctx.font='bold 7px Georgia';
-            ctx.fillText(i+1,w/2-2-Math.cos(a)*15,-94-Math.sin(a)*15);
-          }
-          const a=(prop.floor-1)*Math.PI/5+.32;
-          stroke(ctx,[[w/2,-96],[w/2-Math.cos(a)*10,-96-Math.sin(a)*10]],'#6b2817',2);
-          ctx.fillStyle='#442b1c';ctx.fillRect(w+6,-57,9,18);
-          ellipse(ctx,w+10,-49,3,3,'#ffdf79');
-        }else{
-          ctx.font='bold 9px Georgia';ctx.textAlign='center';
-          ctx.fillText(prop.double?'PUBLIC DEFENDER':'DISTRICT ATTORNEY',w/2,-101,w+7);
-          for(const k of [-11,w+11]){
-            glow(ctx,k,-70,23,'255,166,61',.5);
-            ctx.fillStyle='#ffdea2';ctx.fillRect(k-2,-78,5,15);
-          }
+        ctx.beginPath();ctx.arc(w/2,-96,19,Math.PI,2*Math.PI);ctx.fill();
+        for(let i=0;i<5;i++){
+          const a=i*Math.PI/5+.32;
+          ctx.fillStyle=i===prop.floor-1?'#ad3b19':'#402311';ctx.font='bold 7px Georgia';
+          ctx.fillText(i+1,w/2-2-Math.cos(a)*15,-94-Math.sin(a)*15);
         }
+        const a=(prop.floor-1)*Math.PI/5+.32;
+        stroke(ctx,[[w/2,-96],[w/2-Math.cos(a)*10,-96-Math.sin(a)*10]],'#6b2817',2);
+        ctx.fillStyle='#442b1c';ctx.fillRect(w+6,-57,9,18);
+        ellipse(ctx,w+10,-49,3,3,'#ffdf79');
       });
     }
 
     Object.assign(PROPS,{
-      walltab:{w:1,h:1,solid:false,noShadow:true,draw(){}},
       dedication:pubFrame(21,-139,88,80,true),
       barboard:pubFrame(322,9,82,77,false),
-      entry:{w:3,h:1,solid:false,noShadow:true,draw:brassGate},
-      dome_lift:{w:3,h:1,solid:true,noShadow:true,draw:brassGate},
+      entry:{w:3,h:1,solid:false,noShadow:true,draw:attorneysDoor},
+      dome_lift:{w:3,h:1,solid:true,noShadow:true,draw:liftGate},
       barcounter:furniture(3,1,(ctx,x,y)=>{
         for(let i=0;i<9;i++){
           const u=-.36+i*.31,v=.18-.033*(i-4)**2;
           box(ctx,x,y,u,v,.34,.54,30,'#5a311e');
           box(ctx,x,y,u,v,.34,.55,2,'#f4cd81',26);
-          box(ctx,x,y,u,v-.05,.34,.67,4,'#173748',30);
-          box(ctx,x,y,u,v-.05,.34,.67,1,'#adf4ff',34);
+          box(ctx,x,y,u,v-.05,.34,.67,4,'#572416',30);
+          box(ctx,x,y,u,v-.05,.34,.67,1,'#8e452a',34);
         }
       }),
       seal:furniture(3,1,(ctx,x,y)=>{
@@ -38364,34 +39519,64 @@
           for(const u of [-109,109]){glow(ctx,u,0,44,'255,188,90',.65);ctx.fillStyle='#ffe2a6';ctx.fillRect(u-4,-13,8,26);}
         });
       }),
-      clipping:furniture(3,1,(ctx,x,y,prop)=>{
+      clipping:furniture(3,1,(ctx,x,y)=>{
         face(ctx,x,y,-.45,.5,64,()=>{
           ctx.fillStyle='#633920';ctx.fillRect(-4,-61,104,75);ctx.fillStyle='#ffeacd';ctx.fillRect(0,-57,96,67);
-          ctx.fillStyle='#241a12';ctx.textAlign='center';ctx.font='bold 12px Georgia';ctx.fillText(prop.defense?'John Adams':'Preet Bharara',48,-41);
-          ctx.font='italic 9px Georgia';ctx.fillText(prop.defense?'Ares Square Massacre':'Mars v. Moneybags',48,-27,91);
+          ctx.fillStyle='#241a12';ctx.textAlign='center';ctx.font='bold 12px Georgia';ctx.fillText('Preet Bharara',48,-41);
+          ctx.font='italic 9px Georgia';ctx.fillText('Mars v. Moneybags',48,-27,91);
           for(let i=0;i<6;i++)for(const k of [7,51])ctx.fillRect(k,-19+4*i,35-(i%3)*3,1);
         });
       }),
-      cell:furniture(3,1,(ctx,x,y)=>{
+      cell:furniture(3,3,(ctx,ox,oy)=>{
+        // The back edge is flush with the wall. Draw from the front row of the solid footprint.
+        const {x,y}=p(ox,oy,0,2);
         for(const u of [-.45,2.45]){
-          box(ctx,x,y,u,-2.4,.12,2.8,17,'#465362');
-          box(ctx,x,y,u,-2.4,.12,2.8,6,'#5c7383',88);
-          for(let i=0;i<6;i++)box(ctx,x,y,u,-2.37+i*.44,.06,.07,74,'#85949d',16);
+          box(ctx,x,y,u,-2.5,.1,2.9,17,'#465362');
+          box(ctx,x,y,u,-2.5,.1,2.9,6,'#5c7383',88);
+          for(let i=0;i<8;i++)box(ctx,x,y,u,-2.45+i*.38,.075,.07,74,'#85949d',16);
         }
         for(const z of [0,89])box(ctx,x,y,-.48,.32,3,.12,6,'#363e4a',z);
         for(let i=0;i<=8;i++)box(ctx,x,y,-.46+i*.365,.32,.055,.075,90,'#a3b0ac');
-        box(ctx,x,y,1.6,.38,.24,.12,13,'#d6984b',31);
-      }),
-      terminal:furniture(3,1,(ctx,x,y,prop,t)=>{
-        oak(ctx,x,y,3,1);
-        box(ctx,x,y,.74,-.18,.25,.15,20,'#25303d',31);
-        face(ctx,x,y,-.15,0,43,()=>{
-          ctx.fillStyle='#596a77';ctx.fillRect(-4,-54,82,57);ctx.fillStyle='#102831';ctx.fillRect(0,-50,74,49);
-          ctx.textAlign='center';ctx.fillStyle='#b5ffee';ctx.font='23px Georgia';ctx.fillText('⚖',37,-23);
-          ctx.font='bold 8px Verdana';ctx.fillText('NEW JUDGE',37,-8);
+        for(const u of [.26,1.71])box(ctx,x,y,u,.37,.11,.1,88,'#495566');
+        for(const z of [10,79])box(ctx,x,y,.26,.37,1.56,.1,4,'#566574',z);
+        box(ctx,x,y,1.53,.42,.29,.12,13,'#d6984b',31);
+        face(ctx,x,y,1.53,.55,38,()=>{
+          ellipse(ctx,4,-1,1.7,1.7,'#372219');
+          stroke(ctx,[[4,0],[4,3]],'#372219',1.6);
         });
-        box(ctx,x,y,.47,.19,1,.3,2,'#537880',31);
       }),
+      terminal:{w:3,h:1,solid:true,
+        hitTest(renderer,prop,mx,my){
+          // Project the elevated screen and the front of its own stand, even at phone zoom.
+          const pt=renderer.worldToScreen(prop.x+1,prop.y);
+          const u=(mx-pt.x)/renderer.viewScale,v=(my-pt.y)/renderer.viewScale-u*.5;
+          return (Math.abs(u)<=43&&v>=-101&&v<=-29)||(Math.abs(u)<60&&v>=-48&&v<=16);
+        },
+        draw(ctx,x,y,prop){
+          const schedule=prop.interact.action==='production_schedule';
+          oak(ctx,x,y,3,1);
+          box(ctx,x,y,.74,-.18,.25,.15,20,'#25303d',31);
+          face(ctx,x,y,-.15,0,43,()=>{
+            roundRect(ctx,-4,-54,82,57,3,'#596a77');
+            roundRect(ctx,-2,-52,78,53,2,schedule?'#10252c':'#102831');
+            ctx.textAlign='center';ctx.fillStyle='#b5ffee';
+            if(schedule){
+              for(const [i,w] of [36,26,40,33].entries()){
+                const v=-44+i*9;
+                ctx.fillStyle='#f4c381';ctx.fillRect(9,v,4,4);
+                ctx.fillStyle='#97decf';ctx.fillRect(19,v,w,2);
+                ctx.fillStyle='#4d9390';ctx.fillRect(19,v+3,w*.72,1);
+                ctx.fillRect(61,v,6,2);
+              }
+            }else{
+              ctx.font='23px Georgia';ctx.fillText('⚖',37,-23);
+              ctx.font='bold 8px Verdana';ctx.fillText('NEW JUDGE',37,-8);
+            }
+          });
+          box(ctx,x,y,.47,.19,1,.3,2,'#537880',31);
+          if(schedule)face(ctx,x,y,-.42,.46,16,()=>goldPlaque(ctx,46,0,90,26,['Production','Schedule'],10.6));
+        }
+      },
       assembly:furniture(3,1,(ctx,x,y,prop,t)=>{
         const stage=prop.stage,v=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:t;
         box(ctx,x,y,-.48,-.45,3,.94,17,'#394657');
@@ -38420,17 +39605,30 @@
     PROPS.market.noShadow=true;
 
     Object.assign(PROPS,{
-      lot:{w:3,h:3,solid:false,noShadow:true,draw(ctx,x,y){
-        const corners=[[-.45,-.45],[2.45,-.45],[2.45,2.45],[-.45,2.45],[-.45,-.45]].map(([i,j])=>p(x,y,i,j));
-        ctx.save();ctx.fillStyle='#ce835854';ctx.beginPath();
-        corners.forEach(({x,y})=>ctx.lineTo(x,y));ctx.fill();ctx.setLineDash([5,4]);
-        stroke(ctx,corners.map(pt=>[pt.x,pt.y]),'#ffdb97',2);ctx.restore();
-        for(const pt of corners){ctx.fillStyle='#fff1d3';ctx.fillRect(pt.x-2,pt.y-18,4,18);ctx.fillStyle='#ce6044';ctx.fillRect(pt.x-2,pt.y-16,4,7);}
-        ctx.save();ctx.translate(x,y+32);
-        ctx.fillStyle='#452c21';ctx.fillRect(-3,-55,6,55);ctx.fillRect(-37,-65,74,42);
-        ctx.fillStyle='#ffebc7';ctx.fillRect(-34,-62,68,36);ctx.textAlign='center';ctx.fillStyle='#362017';
-        ctx.font='bold 14px Georgia';ctx.fillText('Redacre',0,-46);ctx.fillStyle='#a03220';ctx.font='bold 11px Verdana';ctx.fillText('FOR SALE',0,-31);ctx.restore();
-      }},
+      tropical:furniture(1,1,(ctx,x,y,prop)=>{
+        const sheet=texture('tropics');
+        if(!sheet)return;
+        const w=sheet.width/3,h=sheet.height/2,i=prop.variant,size=prop.size;
+        ctx.drawImage(sheet,(i%3)*w,Math.floor(i/3)*h,w,h,x-size/2,y-size*.89,size,size);
+      }),
+      lot:{w:3,h:3,solid:false,noShadow:true,
+        hitTest(renderer,prop,mx,my){
+          const center=renderer.worldToScreen(prop.x,prop.y);
+          const u=(mx-center.x)/renderer.viewScale,v=(my-center.y)/renderer.viewScale;
+          return (Math.abs(u)<=38&&v>=-35&&v<=8)||Math.abs(u)/2+Math.abs(v-32)<=48;
+        },
+        draw(ctx,x,y,prop){
+          const owned=prop.owned();
+          const corners=[[-.45,-.45],[2.45,-.45],[2.45,2.45],[-.45,2.45],[-.45,-.45]].map(([i,j])=>p(x,y,i,j));
+          ctx.save();ctx.fillStyle=owned?'#15746766':'#ce835854';ctx.beginPath();
+          corners.forEach(({x,y})=>ctx.lineTo(x,y));ctx.fill();ctx.setLineDash([5,4]);
+          stroke(ctx,corners.map(pt=>[pt.x,pt.y]),owned?'#b1ffdb':'#ffdb97',2);ctx.restore();
+          for(const pt of corners){ctx.fillStyle='#fff1d3';ctx.fillRect(pt.x-2,pt.y-18,4,18);ctx.fillStyle='#ce6044';ctx.fillRect(pt.x-2,pt.y-16,4,7);}
+          ctx.save();ctx.translate(x,y+32);
+          ctx.fillStyle='#452c21';ctx.fillRect(-3,-55,6,55);ctx.fillRect(-37,-65,74,42);
+          goldPlaque(ctx,0,-44,72,40,['Redacre',owned?'OWNED':'FOR SALE'],12);ctx.restore();
+        },
+      },
       cactus:furniture(1,1,(ctx,x,y,prop)=>{
         ctx.save();ctx.translate(x,y);
         if(prop.variant===1){
@@ -38532,260 +39730,6 @@
     }
     Object.assign(exports, { selection, onScreen, drawScreen, showScreen });
   },
-  "js/world/planting.js": (exports, require) => {
-    const { cachedArt, seeded } = require("js/world/landscape.js");
-    const { dusk } = require("js/day.js");
-
-    function oval(c,x,y,w,h,color,angle=0){
-      c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,angle,0,2*Math.PI);c.fill();
-    }
-    function stroke(c,x,y,u,v,color,width=1) {
-      c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
-    }
-    function poly(c,points,color) {
-      c.fillStyle=color;c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.closePath();c.fill();
-    }
-
-    // Recessed grow lights sit just above the soil line. A short wash lights
-    // the lower canopy. Keep the pools small enough to read the path at night.
-    const heights={tree:50,fir:53,palm:46,planter:24,flowerbed:17,perennials:23,gardenisland:57,saguaro:46,succulent:25,cactus:31};
-    function growLights(ctx,x,y,prop) {
-      const h=heights[prop.type];
-      if(!h)return;
-      const wide=prop.type==='gardenisland', pair=prop.type==='perennials';
-      x+=pair?17:0;y+=wide?26:pair?11:4;
-      const radius=wide?36:pair?22:h>32?14:10;
-      ctx.save();
-      for(const side of [-1,1]){
-        const u=x+radius*side,v=y+(pair?side*7:0);
-        oval(ctx,u,v,6,2.8,'#253632');
-        const wash=ctx.createRadialGradient(u,v,0,u,v,h*.92);
-        wash.addColorStop(0,'#fffad9e0');wash.addColorStop(.22,'#ffd39766');wash.addColorStop(1,'#d4ff8300');
-        ctx.fillStyle=wash;ctx.globalAlpha=.54+.4*dusk();ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
-        ctx.globalAlpha=1;
-        if(dusk()){
-          const halo=ctx.createRadialGradient(u,v,1,u,v,radius+9);
-          halo.addColorStop(0,'#fffcc5de');halo.addColorStop(1,'#ffbc4800');
-          ctx.fillStyle=halo;ctx.globalAlpha=dusk();ctx.fillRect(u-46,v-46,92,92);ctx.globalAlpha=1;
-        }
-        oval(ctx,u,v-.6,4.5,1.45,'#fff6ac');
-        oval(ctx,u,v-1,3,.8,'#fefff0');
-      }
-      ctx.restore();
-    }
-
-    // Fine, irregular boughs leave the snow on the ground, keeping both trees
-    // green against the white patch.
-    function fir(ctx,x,y,prop){
-      cachedArt(ctx,'fir'+prop.x,x-57,y-167,114,173,c=>{
-        const rand=seeded(prop.x*951);
-        const height=prop.x===2?157:131;
-        c.translate(57,166);c.lineCap='round';
-        stroke(c,0,-2,0,-height,'#422917',7);
-        stroke(c,-2,-3,-2,-height*.6,'#976035',1.5);
-        // Branches spiral around the trunk. The viewing angle exposes the
-        // upper needles of the near branches and the dark lower branches behind.
-        const shade=['#0c3028','#164036','#235443','#34654a','#507e55','#7e9b61','#afbb79'];
-        for(let tier=0;tier<21;tier++){
-          const progress=tier/21;
-          const rad=3+39*Math.pow(1-progress,.72);
-          const base=-31-(height-32)*progress;
-          for(let j=0;j<6;j++){
-            const angle=tier*2.4+j*1.045+rand()*.43;
-            const dx=Math.cos(angle), dz=Math.sin(angle);
-            const length=rad*(.64+.4*rand());
-            const drop=2+rand()*9-8*progress;
-            const brightness=2.3+rand()-.7*dx+.8*dz;
-            const slope=length*.24*dz+drop;
-            stroke(c,0,base,dx*length,base+slope,'#443a23',1.1);
-            for(let k=0;k<18;k++){
-              const t=k/18;
-              const u=dx*length*t,v=base+slope*t+3*Math.sin(t*3.14);
-              const twig=(.6+rand()*.6)*(2+(1-t)*9)*(1.1-.55*progress);
-              for(let dir=-1;dir<=1;dir+=2){
-                const edgeX=u+twig*(dx*.58+dir*dz),edgeY=v+twig*(dir*dx*.36+.7)-rand()*5;
-                stroke(c,u,v,edgeX,edgeY,'#163624',1.4);
-                for(let n=0;n<9;n++){
-                  const a=n/9;
-                  const h=u+(edgeX-u)*a,b=v+(edgeY-v)*a;
-                  const needle=rand()*5;
-                  const index=Math.min(6,Math.max(1,Math.floor(brightness+rand()*2-(k<5?1:0))));
-                  stroke(c,h,b,h+2*dx+dir*rand()*1.8,b+needle,shade[index-1],1.12);
-                  stroke(c,h,b,h+rand()*2.5*dir,b-needle,shade[index],.85);
-                  if(rand()>.58)stroke(c,h,b-needle,h+dx*1.6,b-needle-1.6,shade[Math.min(index+1,6)],.72);
-                }
-              }
-            }
-          }
-        }
-        for(let i=0;i<15;i++){
-          const v=-height+i*1.6;
-          for(let j=-1;j<=1;j+=2)stroke(c,0,v+2,j*rand()*(1+i*.5),v-5,'#537349',1.55);
-        }
-      });
-    }
-
-    function plant(c,x,y,kind,rand) {
-      const wheat=kind==='Dwarf wheat';
-      const vine=kind==='Peas'||kind==='Dwarf tomatoes'||kind==='Peppers';
-      const radish=kind==='Radishes', berry=kind==='Strawberries', chard=kind==='Swiss chard';
-      if(wheat) {
-        for(let j=0;j<10;j++){
-          const u=x+(rand()-.5)*13,v=y-14-rand()*14;
-          stroke(c,x,y,u,v,'#b69a47',.85);
-          for(let n=0;n<5;n++)oval(c,u+(n%2?1:-1),v-n*1.35,1,2.3,n%2?'#e6a333':'#ffdf71',n%2?.56:-.56);
-        }
-        return;
-      }
-      if(radish)oval(c,x,y-1,3.8,3,'#f55469');
-      const height=(vine?27:chard?15:berry||radish?6:11)+rand()*(vine?14:7);
-      stroke(c,x,y,x+1,y-height,chard?'#eb5353':'#527637',1.6);
-      const colors=chard?['#542f42','#903d49','#446738']:kind==='Lettuce'?['#85ba3e','#b6dd61','#d8e581']:['#24553a','#528f39','#92bd4d'];
-      for(let j=0;j<12;j++){
-        const a=(j%2?-1:1)*(.5+rand()*.8);
-        const u=x+Math.sin(a)*4,v=y-3-(height-3)*j/11;
-        const size=3+rand()*3.5;
-        oval(c,u+.8,v+.6,2.9,size,'#163724',a);
-        oval(c,u,v,2+rand()*1.6,size,colors[j<4?0:j<9?1:2],a);
-        stroke(c,u-Math.sin(a)*size,v+Math.cos(a)*size,u,v,chard?'#f87778':'#d6f68599',.65);
-      }
-      const fruit=berry?'#f1293b':kind==='Dwarf tomatoes'?'#f34124':kind==='Peppers'?'#ffbb22':null;
-      if(fruit)for(let j=0;j<3;j++){
-        const u=x+(j===0?-5:j===1?5:0),v=y-4-rand()*height;
-        oval(c,u,v,2.6,kind==='Peppers'?4.1:2.9,'#882f1e');
-        oval(c,u-.3,v-.8,2.55,kind==='Peppers'?4:2.55,fruit);
-        oval(c,u-1,v-2,1,.8,'#fffbd1');
-      }
-      if(kind==='Potatoes'||kind==='Peas'||berry){
-        for(let j=0;j<5;j++)oval(c,x+Math.sin(j*1.26)*1.8,y-height-3+Math.cos(j*1.26)*1.8,1.4,1.4,berry?'#fff9dd':'#f2cbff');
-        oval(c,x,y-height-3,1,1,'#e3a738');
-      }
-    }
-
-    function cropBed(ctx,x,y,p){
-      cachedArt(ctx,'crop'+p.first,x-42,y-74,132,116,c=>{
-        const rand=seeded(p.x*300+p.y);
-        c.translate(42,74);
-        poly(c,[[-34,0],[40,29],[40,18],[-34,-11]],'#76412a');
-        poly(c,[[40,29],[74,16],[74,5],[40,18]],'#412a21');
-        poly(c,[[-34,-11],[0,-24],[74,5],[40,18]],'#e1ac63');
-        poly(c,[[-30,-11],[0,-22],[70,5],[40,16]],'#40251b');
-        for(const [u,v,w] of [[-33,-6,40],[40,23,73]]){
-          const end=u<0?23:10;
-          stroke(c,u,v,w,end,'#392724',6);
-          stroke(c,u,v,w,end,'#d8aa53',3.5);
-          stroke(c,u,v,w,end,'#fffbd1',2);
-        }
-        if(p.first==='Peas'){
-          for(let k=0;k<=4;k++)stroke(c,k*8,-19+k*3,k*8,-62+k*3,'#e8b565',1.6);
-          for(let j=0;j<6;j++)stroke(c,0,-62+j*7,32,-50+j*7,'#af8242',1.15);
-        }
-        for(let i=0;i<8;i++)for(let j=0;j<3;j++){
-          const u=i*8.5-j*8, v=i*3.45+j*3.3;
-          plant(c,u-1,v-19,i<4?p.first:p.second,rand);
-        }
-      });
-      ctx.save();
-      for(const [u,v] of [[-15,1],[15,13],[54,17]]){
-        const g=ctx.createRadialGradient(x+u,y+v,0,x+u,y+v,20);
-        g.addColorStop(0,'#fffab8aa');g.addColorStop(1,'#ffe16f00');
-        ctx.globalAlpha=.56+.42*dusk();ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
-      }
-      ctx.restore();
-    }
-
-    function beachPalm(ctx,x,y){
-      cachedArt(ctx,'palm',x-70,y-161,154,168,c=>{
-        const rand=seeded(32452);
-        c.translate(70,160);c.lineCap='round';
-        for(let i=0;i<33;i++){
-          const u=17*Math.sin(i*.056),v=-i*3.3;
-          oval(c,u,v,6.7-.08*i,4.8,'#52311d',.12);
-          oval(c,u-1,v-1,5.3-.08*i,3.7,'#b37947',.25);
-        }
-        for(const [dx,dy] of [[-21,-31],[14,-27],[-58,10],[58,1],[-69,29],[60,28],[-43,53],[32,38],[-13,43]]){
-          const green=dy>20?'#32773c':'#599344';
-          const direction=Math.sign(dx);
-          for(let i=0;i<44;i++){
-            const f=i/44;
-            const u=16+dx*f,v=-108+dy*f-19*Math.sin(Math.PI*f);
-            const length=(9+rand()*14)*Math.sin(Math.PI*f);
-            const span=direction*length*(i%2?.6:.15);
-            stroke(c,u,v-1,u+span,v+length+rand()*5,'#153f2a',1.9);
-            stroke(c,u,v,u+span+1,v+length,green,1.35);
-            if(i%2===0)stroke(c,u,v-1,u+span+3,v+length*.72,'#acc76a',.83);
-            stroke(c,u,v-1,u+direction*1.6,v-1,'#c0c46f',1.3);
-          }
-        }
-        for(let i=0;i<4;i++)oval(c,7+i*4,-104+rand()*6,3.7,4.5,i%2?'#72502b':'#9f7a36');
-      });
-    }
-
-    function parasol(ctx,x,y){
-      ctx.save();ctx.translate(x,y);
-      oval(ctx,13,5,38,14,'#7c4c325e');
-      stroke(ctx,0,0,0,-64,'#724022',3.4);
-      stroke(ctx,-1,0,-1,-64,'#fff2b4',1.6);
-      for(let i=0;i<12;i++){
-        const a=i*Math.PI/6,b=a+Math.PI/6;
-        ctx.beginPath();ctx.moveTo(0,-67);ctx.lineTo(Math.cos(a)*39,12*Math.sin(a)-45);
-        ctx.quadraticCurveTo(Math.cos((a+b)/2)*43,Math.sin((a+b)/2)*13-37,Math.cos(b)*39,Math.sin(b)*12-45);
-        ctx.closePath();ctx.fillStyle=i%2?'#fff0d0':i>6?'#c13a2c':'#f56544';ctx.fill();
-      }
-      oval(ctx,0,-67,3.5,2.7,'#ffdb71');
-      ctx.restore();
-    }
-
-    // Distinct formations with layered sediment, dark broken basalt, wind-cut
-    // ochre spires and iron-rich rubble. Locations seed stable profiles.
-    function rock(ctx,x,y,p){
-      const kind=(p.variant??0)%5, seed=p.x*1033+p.y;
-      cachedArt(ctx,'stone'+seed,x-48,y-86,96,106,c=>{
-        const rand=seeded(seed);
-        c.translate(48,86);
-        const colors=[
-          ['#78422e','#9f4e2b','#d9854b','#ffbc75'],
-          ['#30272a','#553c3c','#845744','#bd8063'],
-          ['#873b20','#bd602a','#ea9450','#ffc16e'],
-          ['#583332','#8b5140','#c77858','#f3a581'],
-          ['#443039','#62382d','#99503a','#d49862'],
-        ][kind];
-        function fragment(x,y,w,h) {
-          const left=x-w,right=x+w, top=y-h, peak=x+w*(rand()-.5)*.7;
-          const cap=top+rand()*h*.26;
-          const points=[[left,y-2],[left+w*.18,top+h*.33],[peak-w*.43,cap],[peak+w*.28,top],[right-w*.29,top+h*.22],[right,y-4],[x+w*.35,y+h*.1],[x-w*.65,y+1]];
-          const split=[peak+w*.13,cap+h*.29];
-          poly(c,points,colors[0]);
-          poly(c,[points[0],points[1],points[2],split,points[7]],colors[2]);
-          poly(c,[points[7],split,points[4],points[6]],colors[1]);
-          poly(c,[points[1],points[2],points[3],points[4],split],colors[3]);
-          c.save();c.clip();
-          for(let i=0;i<w*2;i++)oval(c,left+rand()*w*2,top+rand()*h*.48,.8,.45,'#64251345');
-          c.restore();
-          poly(c,points,'#0000');c.save();c.clip();
-          for(let i=0;i<3*w;i++) {
-            const u=left+rand()*w*2,v=top+rand()*h;
-            oval(c,u,v,rand()*1.7,rand()*.98,i%3?'#210c0a30':'#ffd9b23d',-.26);
-          }
-          if(kind===0||kind===3||kind===2)for(let n=0;n<7;n++){
-            const v=top+(n+1)*h*.145;
-            c.beginPath();c.moveTo(left,v);c.lineTo(peak,v+2);c.lineTo(right,v-3);
-            c.strokeStyle=n%2?'#f4c19085':'#47160790';c.lineWidth=rand()*1.4+.25;c.stroke();
-          }
-          c.restore();
-        }
-        if(kind===2){
-          fragment(10,-6,14,47+rand()*22);fragment(-10,-1,13,36+rand()*20);
-        }else if(kind===1||kind===4){
-          for(let i=0;i<6;i++)fragment(rand()*42-22,-8+i*2.3,6+rand()*11,8+rand()*23);
-        }else{
-          fragment(4,-5,18+rand()*12,18+rand()*22);fragment(-16,2,12,12+rand()*11);
-        }
-        for(let i=0;i<8;i++)fragment(rand()*64-32,rand()*8+3,2+rand()*4,3+rand()*4);
-      });
-    }
-    Object.assign(exports, { growLights, fir, cropBed, beachPalm, parasol, rock });
-  },
   "js/world/buildings.js": (exports, require) => {
     // The Judicial Dome's buildings. Each one is drawn in code on two planes — the
     // street front and the side wall running back from it — plus roof shapes in
@@ -38795,6 +39739,7 @@
     // A building's anchor (ox, oy) is the screen centre of its leftmost tile. The
     // front wall stands on the line between the building row and the pavement.
 
+    const { goldPlaque } = require("js/world/signs.js");
     const { paintFacade } = require("js/world/facades.js");
     const { texture } = require("js/engine/habitat.js");
     const { shade } = require("js/engine/palette.js");
@@ -39033,11 +39978,10 @@
         // Lobby: two storeys of clear glass with warm light under a brass band.
         ctx.fillStyle = vgrad(ctx, -LOBBY, 0, [[0, '#f3d79a'], [0.5, '#d9a65a'], [1, '#7a5630']]);
         ctx.fillRect(0, -LOBBY, W, LOBBY);
-        // Reception desk, people and planters glimpsed through the glass.
+        // Reception desk and people glimpsed through the glass.
         ctx.fillStyle = 'rgba(70,40,20,0.55)'; ctx.fillRect(10, -34, 40, 20); ctx.fillRect(W - 60, -34, 44, 20);
         ctx.fillStyle = 'rgba(40,25,12,0.6)';
         for (const px of [22, 38, W - 48, W - 24]) { ctx.beginPath(); ctx.arc(px, -66, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(px - 5.5, -62, 11, 28); }
-        ctx.fillStyle = 'rgba(60,110,70,0.6)'; for (const px of [6, W - 14]) { ctx.beginPath(); ctx.arc(px + 4, -30, 7, Math.PI, 0); ctx.fill(); ctx.fillRect(px, -30, 8, 30); }
         ctx.fillStyle = 'rgba(20,30,40,0.5)';
         for (let x = 0; x <= W; x += 24) ctx.fillRect(x, -LOBBY, 1.6, LOBBY);
         ctx.fillRect(0, -DOOR_H - 6, W, 1.2); // transom line at door-head height
@@ -40053,10 +40997,7 @@
           }
           // The entry canopy follows the shallower angle of the curved lobby.
           ctx.save();ctx.transform(1,.12,0,1,x+35,y+5);
-          ctx.fillStyle='#172629';ctx.fillRect(-2,-18,102,22);
-          ctx.strokeStyle='#d8ba83';ctx.lineWidth=1;ctx.strokeRect(-1,-17,100,20);
-          ctx.font='bold 12px Georgia';ctx.textAlign='center';
-          ctx.fillStyle='#ffe2ac';ctx.fillText('WIDGET, INC.',49,-3);
+          goldPlaque(ctx,49,-7,100,21,'WIDGET, INC.',12);
           ctx.restore();
         },
       },
@@ -40232,7 +41173,8 @@
         if (!def || !def.solid) continue;
         const propDepth = (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1;
         if (tx >= prop.x && tx < prop.x + def.w && ty >= prop.y && ty < prop.y + def.h) {
-          depth = Math.max(depth, propDepth + 0.05);
+          // The occupant belongs behind the front grille, unlike a seated actor.
+          if (prop.type !== 'cell') depth = Math.max(depth, propDepth + 0.05);
         } else if (def.w >= 3 && tx >= prop.x && tx < prop.x + def.w && ty >= prop.y + def.h && ty <= prop.y + def.h + 1) {
           // Wide furniture (the Justices' bench, the back bar) is sorted by its far
           // corner, which lies deeper than a figure standing right in front of its
@@ -40389,7 +41331,7 @@
             // Late-afternoon light along the avenue, with long shadows cast across the park.
             ctx.save();
             for (const prop of zone.props) {
-              if (!['tree','fir','palm','lamppost','planter','saguaro','succulent'].includes(prop.type)) continue;
+              if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
               const at = gridToScreen(prop.x,prop.y);
               const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
               ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
@@ -40491,7 +41433,15 @@
               }
               shadow(ctx, s.x, s.y, d.def.w, d.def.h);
             }
+            const shape=d.prop.growth;
+            if(shape){
+              const anchorX=s.x+16*(d.def.w-d.def.h),anchorY=s.y+8*(d.def.w+d.def.h-2);
+              ctx.save();ctx.translate(anchorX,anchorY);
+              ctx.transform(shape.width,0,shape.lean,shape.height,0,0);
+              ctx.translate(-anchorX,-anchorY);
+            }
             d.def.draw(ctx, s.x, s.y, d.prop, t);
+            if(shape)ctx.restore();
             if(street)growLights(ctx,s.x,s.y,d.prop);
           } else if (d.kind === 'npc') {
             const s = this.spritePoint(d.npc.actor);
@@ -40563,7 +41513,7 @@
         for (const portal of zone.portals) {
           if (zone.id==='lq_lobby' && portal.to==='lq_hq') {drawLQStairs(ctx);continue;}
           const s = gridToScreen(portal.x, portal.y);
-          if(zone.id==='lq_hq')drawLQLanding(ctx,s.x,s.y);
+          if(portal.lift)drawLQLanding(ctx,s.x,s.y);
           const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
           diamondPath(ctx, s.x, s.y);
           ctx.fillStyle = `rgba(217,182,86,${pulse})`;
@@ -41344,143 +42294,6 @@
       ctx.restore();
     }
     Object.assign(exports, { STREET_ASPECT, frameDome, drawMarsSurface, marsDome, drawDomeBase, drawDomeGlass });
-  },
-  "js/engine/interiors.js": (exports, require) => {
-    const { windowLight } = require("js/engine/weather.js");
-    const { dusk } = require("js/day.js");
-    const { HALL } = require("js/world/reading-hall.js");
-
-    // The first three numbers locate world (0, 0) and the projection scale on
-    // the 1040 × 650 layout guides. Static furnishings in the artwork retain
-    // their normal collision and interaction definitions in the zone data.
-    const plans = {
-      tailor: [520, 239, 1.2124, 'barbermirror benchv plant'],
-      depot: [478, 253, 1.3018, ''],
-      office: [491, 219, 0.8983, 'caseboard cabinet filingstation'],
-      associates: [457, 203, 0.7902, 'plant noticeboard wallclock readingtable coffeemachine'],
-      sidebar: [491, 218, 0.9011, 'sidebarback plant floorlamp'],
-      lobby: [478, 253, 1.3018, 'mailboxes elevator sconce plant floorlamp'],
-      hallway: [389, 236, 1.3647, 'plant sconce'],
-      apartment: [502, 239, 1.1531, 'plant'],
-      lq_hq: [477, 235, 0.8954, 'plant'],
-      datacenter: [472, 189, 0.7474, ''],
-      widget: [470, 219, 0.7836, ''],
-      corner_office: [482, 249, 1.1795, 'barcart'],
-      linda_office: [500, 251, 1.239, 'bookshelf plant'],
-      conference_room: [485, 237, 1.1014, 'plant'],
-      great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
-      courtroom: [493, 196, 0.5589, 'drape marblecolumn flag'],
-      district_court: [493, 177, 0.5605, 'bronzedoors flag'],
-      steakhouse: [489, 220, 0.9691, 'grillpass sconce drape plant'],
-      barbershop: [520, 239, 1.2124, 'barbermirror benchv plant'],
-    };
-
-    const INTERIORS = {
-      lq_lobby: {file:'lobby-architecture', bounds:{x:-793*32/41.5,y:-272*32/41.5,w:1586*32/41.5,h:992*32/41.5}, fixtures:new Set()},
-      law_library: {file:'readinghall', bounds:HALL, fixtures:new Set(['archive','study','catalogue','pearl'])},
-    };
-    for (const [id,[x,y,scale,fixtures]] of Object.entries(plans)) {
-      INTERIORS[id] = {
-        file:id==='steakhouse'?'mothership':'room-'+id,
-        bounds:{x:-x/scale, y:-y/scale, w:1040/scale, h:650/scale},
-        fixtures:new Set(fixtures.split(' ').filter(Boolean)),
-      };
-    }
-
-    // Architectural cutaways are lit against black, fading out into Martian soil.
-    function paintInterior(ctx,image,room) {
-      const {x,y,w,h}=room.bounds;
-      ctx.drawImage(image,x,y,w,h);
-      if(room===INTERIORS.lobby){
-        // Hang the central frame inside the upper wall panel, clear of the
-        // Tudor lift indicator. Work in the painting's sloping wall plane.
-        ctx.save();
-        ctx.translate(x,y);ctx.scale(w/1586,h/992);
-        ctx.transform(1,.455,0,1,912,263);
-        ctx.beginPath();ctx.rect(0,-4,149,116);ctx.clip();
-        const wall=ctx.createLinearGradient(0,0,149,0);
-        wall.addColorStop(0,'#661b12');wall.addColorStop(.38,'#320709');wall.addColorStop(1,'#5b170f');
-        ctx.fillStyle=wall;ctx.fillRect(0,-5,149,118);
-        ctx.save();
-        ctx.translate(0,-3);ctx.scale(1,.792);ctx.transform(1,-.455,0,1,-912,912*.455-263);
-        ctx.beginPath();ctx.moveTo(912,259);ctx.lineTo(1061,327);ctx.lineTo(1061,435);ctx.lineTo(912,367);ctx.closePath();ctx.clip();
-        ctx.drawImage(image,0,0,1586,992);
-        ctx.restore();
-        ctx.strokeStyle='#b47330';ctx.lineWidth=1.8;
-        ctx.beginPath();ctx.moveTo(2,79);ctx.lineTo(146,79);ctx.stroke();
-        ctx.fillStyle='#260e08';ctx.strokeStyle='#efbd67';ctx.lineWidth=1.25;
-        ctx.beginPath();ctx.arc(39,112,14,Math.PI,2*Math.PI);ctx.fill();ctx.stroke();
-        ctx.beginPath();ctx.moveTo(39,112);ctx.lineTo(45,102);ctx.stroke();
-        ctx.restore();
-      }
-      if(dusk()){
-        ctx.save();
-        ctx.globalAlpha=.23*dusk();ctx.globalCompositeOperation='multiply';
-        ctx.fillStyle='#1d2740';ctx.fillRect(x,y,w,h);
-        ctx.restore();
-      }
-      // Local plate coordinates, independent of the zoom and camera position.
-      if(room===INTERIORS.apartment||room===INTERIORS.conference_room||room===INTERIORS.widget){
-        ctx.save();
-        ctx.translate(x,y);ctx.scale(w/1040,h/650);
-        if(room===INTERIORS.apartment){
-          ctx.beginPath();ctx.moveTo(242,296);
-          ctx.lineTo(280,200);ctx.lineTo(430,128);ctx.lineTo(458,251);
-          ctx.lineTo(254,346);ctx.closePath();ctx.clip();
-          ctx.translate(242,128);windowLight(ctx,216,218);
-        }else if(room===INTERIORS.conference_room){
-          ctx.transform(1,-.5,0,1,254,176);
-          windowLight(ctx,172,168);
-        }else {
-          for(const [u,v,dx,slope] of [[198,185,75,-.5],[290,139,74,-.5],[382,93,63,-.5],
-            [513,78,102,.5],[636,138,96,.5],[753,197,96,.5]]){
-            ctx.save();ctx.transform(1,slope,0,1,u,v);windowLight(ctx,dx,146,slope<0&&u===290);ctx.restore();
-          }
-        }
-        ctx.restore();
-      }
-      if (room === INTERIORS.widget) widgetInlay(ctx);
-      if(room===INTERIORS.law_library){
-        ctx.save();ctx.translate(x+414*.8,y+399*.8);ctx.transform(.8,-.4,0,.8,0,0);
-        ctx.textAlign='center';ctx.font='bold 20px Georgia';
-        for(const [i,name] of ['Treatise','My library report'].entries()){
-          const v=i*41;
-          const g=ctx.createLinearGradient(0,v,0,v+40);
-          g.addColorStop(0,'#ffefb9');g.addColorStop(.6,'#dcad5f');g.addColorStop(1,'#99612d');
-          ctx.fillStyle='#41231a';ctx.fillRect(-4,v-3,228,46);
-          ctx.fillStyle=g;ctx.fillRect(0,v,220,38);
-          ctx.strokeStyle='#916130';ctx.strokeRect(3,v+3,214,32);
-          ctx.fillStyle='#35170a';ctx.fillText(name,110,v+26);
-        }
-        ctx.restore();
-      }
-      const margin=room.file==='readinghall' ? 9 : 0.035*h;
-      for (const [u,v,dx,dy] of [[x,y,margin*2,0],[x+w,y,-margin*2,0],[x,y,0,margin],[x,y+h,0,-margin]]) {
-        const fade=ctx.createLinearGradient(u,v,u+dx,v+dy);
-        fade.addColorStop(0,'#030304');fade.addColorStop(1,'#03030400');
-        ctx.fillStyle=fade;
-        ctx.fillRect(u,v,dx || w,dy || h);
-      }
-    }
-
-    // Inlaid below the walking plane, so the lobby remains open for visitors.
-    function widgetInlay(ctx) {
-      ctx.save();
-      ctx.translate(112,214);
-      ctx.scale(1,.5);
-      ctx.fillStyle='#0f3333cf';
-      ctx.beginPath();ctx.arc(0,0,124,0,Math.PI*2);ctx.fill();
-      ctx.strokeStyle='#ffe2a3';
-      for (const r of [115,120]) {
-        ctx.lineWidth=r===115 ? 1.5 : 3;
-        ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();
-      }
-      ctx.textAlign='center';ctx.fillStyle='#ffe6b4';
-      ctx.font='bold 108px Georgia';ctx.fillText('W',0,20);
-      ctx.font='bold 19px Georgia';ctx.fillText('WIDGET, INC.',0,64);
-      ctx.restore();
-    }
-    Object.assign(exports, { INTERIORS, paintInterior });
   },
   "js/engine/pathfind.js": (exports, require) => {
     // A* over a zone's walkability grid. 4-directional movement keeps paths
@@ -43692,6 +44505,7 @@
   },
   "js/launch.js": (exports, require) => {
     // Launch page and live, read-only room directory. Never restore or save a player here.
+    const { upperFloor } = require("js/data/legalquants.js");
     const { CAMPUS, DISTRICTS } = require("js/data/campus.js");
     const { ZONES } = require("js/world/zones.js");
     const { WorldRenderer } = require("js/engine/renderer.js");
@@ -43723,7 +44537,7 @@
       $('district').textContent = String(select.selectedIndex + 1).padStart(2,'0') + ' / ' + places.length + ' · ' + DISTRICTS[area];
       $('place-name').textContent = name;
       $('activity').textContent = activity;
-      $('visit').href = 'game.html#visit=' + (id==='lq_hq'?'lq_lobby':id);
+      $('visit').href = 'game.html#visit=' + (upperFloor(id)?'lq_lobby':id);
       canvas.setAttribute('aria-label', 'Game view of ' + name);
       const zone = ZONES[id];
       const visitor = new Actor(zone.spawn.x, zone.spawn.y, appearanceLook({}));

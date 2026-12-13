@@ -5,6 +5,7 @@
 // `?dev_email=` can impersonate several players.
 
 import process from 'node:process';
+import { CUSTODY_POS } from '../js/world/east.js';
 import { assignedDesk,deskSeats,LIMITS, CLOSE_CODES } from '../js/online/protocol.js';
 
 const BASE = process.env.LAWSCAPE_ONLINE_URL || 'http://localhost:8787';
@@ -137,11 +138,20 @@ await check('socket: snapshot, join, and a second socket for the same email clos
   approach={x:seat.x,y:seat.y+2};
   const visit=async zone=>(await post('/api/account/act',email(1),{clientId,seq:++seq,action:{type:'set_zone',zone}})).json();
   expect(!(await visit('associates')).ok,'unvisited floor stays locked');
-  for(const id of ['hallway','lobby','street','lq_lobby','lq_hq','lq_lobby','street'])expect((await visit(id)).ok,'enter '+id);
+  for(const id of ['hallway','lobby','street','lq_lobby','lq_hq','lq_lab','lq_conference','lq_lobby','street'])expect((await visit(id)).ok,'enter '+id);
+  first.send({t:'join',zone:'lq_lobby',x:13,y:13});
+  first.send({t:'zone',zone:'lq_lab',x:6,y:9});
+  first.send({t:'zone',zone:'lq_conference',x:4,y:3});
+  first.send({t:'chair',x:4,y:4});
+  const claim=await first.next(is('chair'));
+  expect(claim.seated&&claim.zone==='lq_conference'&&claim.y===4,'sat at LQ conference table');
+  first.send({t:'stand'});
+  const leftSeat=await first.next(is('chair'));
+  expect(!leftSeat.seated&&leftSeat.y===3,'left via the aisle');
   const skipped=await visit('lq_hq');
-  expect(!skipped.ok && /stairs/i.test(skipped.message),'previous visit cannot skip LQ stairs');
+  expect(!skipped.ok && /elevator/i.test(skipped.message),'previous visit cannot skip the LQ elevator');
   for(const id of ['office','associates'])expect((await visit(id)).ok,'enter '+id);
-  first.send({t:'join',zone:'associates',...approach});
+  first.send({t:'zone',zone:'associates',...approach});
   a = await connect(email(1));
   const closed = await Promise.race([first.closed, sleep(5000).then(() => null)]);
   expect(closed && closed.code === CLOSE_CODES.replaced, `first socket close: ${JSON.stringify(closed)}`);
@@ -398,6 +408,46 @@ await check('chat reaches the same room only', async () => {
   expect(sawAway === false, 'chat stayed in its room');
   for (const s of [one, two, away]) s.close();
   await sleep(300);
+});
+
+await check('jail visitors can walk outside the locked cell but cannot enter it',async()=>{
+  const who=email(32);
+  const create={type:'create_character',name:'Jail Visitor'};
+  const route=[create,...['hallway','lobby','street','jail'].map(zone=>({type:'set_zone',zone}))];
+  for(const [i,action] of route.entries()){
+    const response=await post('/api/account/act',who,{clientId,seq:i+1,action});
+    expect((await response.json()).ok,'visit '+(action.zone||'apartment'));
+  }
+  const visitor=await connect(who);
+  await visitor.next(is('snapshot'));
+  const {x,y}=CUSTODY_POS;
+  visitor.send({t:'join',zone:'jail',x,y});
+  expect((await visitor.next(is('error'))).code==='locked','refuse arrival inside the cell');
+  visitor.send({t:'join',zone:'jail',x,y:y+2});
+  visitor.send({t:'move',path:[[x,y+1]]});
+  expect((await visitor.next(is('error'))).code==='bad_move','reject walking through the gate');
+  visitor.send({t:'move',path:[[x-1,y+2]]});
+  visitor.send({t:'resync'});
+  const snap=await visitor.next(is('snapshot'));
+  const player=snap.players.find(p=>p.pid===snap.you.pid);
+  expect(player?.zone==='jail'&&player.x===x-1&&player.y===y+2,'walk along the front of the cell');
+  visitor.close();
+});
+
+await check('Redacre requires funds and the DA’s clerk charges Ethics only once per request',async()=>{
+  const who=email(33);
+  let seq=0;
+  const act=async(action,n=++seq)=>(await post('/api/account/act',who,{clientId,seq:n,action})).json();
+  expect((await act({type:'create_character',name:'Case Visitor'})).ok,'create attorney');
+  for (const zone of ['hallway','lobby','street']) expect((await act({type:'set_zone',zone})).ok,'visit '+zone);
+  const denied=await act({type:'buy_redacre',cost:0});
+  expect(!denied.ok && denied.message.includes('10,000'),'decline a purchase without gold');
+  for (const zone of ['attorneys_lobby','prosecutor']) expect((await act({type:'set_zone',zone})).ok,'visit '+zone);
+  const insist={type:'insist_clerk'};
+  const reply=await act(insist);
+  expect(reply.ok && reply.result.loss===75 && reply.state.ethics===25,'apply the disclosure penalty');
+  const retry=await act(insist,seq);
+  expect(retry.ok && retry.state.ethics===25 && retry.state.incidents.length===1,'replaying the response does not charge twice');
 });
 
 await check('the firm board lists runs by billable time', async () => {

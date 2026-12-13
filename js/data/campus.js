@@ -7,17 +7,19 @@ export const DISTRICTS = {
 export const CAMPUS = {
   street:          ['campus', 'The Judicial Dome', 'Dome & gardens', null, null, 0, 'avenue'],
   law_library:     ['campus', 'Law Library', 'Rules & case studies', 'archive0', 'archive1', 247, 'library'],
-  lq_lobby:        ['campus', 'LQ HQ Lobby', 'Founders & stairs', 'social3', 'archive2', 215, 'lobby-architecture'],
-  lq_hq:           ['campus', 'LQ Observatory', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'hq'],
+  lq_lobby:        ['campus', 'LQ HQ Lobby', 'Founders & admissions', 'social3', 'archive2', 215, 'lobby-vista'],
+  lq_hq:           ['campus', 'LQ Observatory', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'observatory'],
+  lq_lab:          ['campus', 'LQ Laboratory', 'Interactive LQAI exhibits', 'chambers2','chambers3',222],
+  lq_conference:   ['campus', 'LQ Conference Room', 'Meet at the table','chambers1','chambers3',224],
   datacenter:      ['campus', 'Data Center', 'Operations console', 'justice3', 'archive2', 196],
   law_school: ['east','Law School','Professor Claus · The missing mugs','district0','district0',216],
   jail: ['east','Jail','Private interviews','district1','district1',178],
-  defenders_lobby: ['east','Public Defenders Office of Mars','Enter through the double doors','tudor0','firm0',166],
-  defender: ['east','Defense office','Client intake','archive0','firm1',180],
-  attorneys_lobby: ['east','District Attorneys Office of Mars','Office on the right','justice3','firm2',166],
-  prosecutor: ['east','DA’s office','Charges & witnesses','archive3','firm0',180],
-  newsroom: ['east','MBC Mars Broadcasting Center','MBC · TV studio','district2','district2',211],
-  registry: ['east','State Bar of Mars','Credentials & question reviews','justice0','archive1',188],
+  defenders_lobby: ['east','Public Defenders Office of Mars','Double doors on the right','chambers0','chambers1',180],
+  defender: ['east','Defense office','Client file','archive0','firm1',180],
+  attorneys_lobby: ['east','District Attorneys Office of Mars','Office on the right','chambers0','chambers1',180],
+  prosecutor: ['east','DA’s office','Charges & witnesses','chambers1','chambers0',188],
+  newsroom: ['east','MBC','TV studio & Earth dispatches','district2','district2',211],
+  registry: ['east','State Bar of Mars','Credentials & question reviews','chambers1','chambers1',188],
   widget_sales: ['tower','2 · Sales & MSE','Martian Stock Exchange','widgetoffice0','archive2',206],
   widget_legal: ['tower','3 · In-house legal','Shipping agreement','firm3','widgetoffice1',198],
   widget_exec: ['tower','4 · Executive offices','Leadership floor','widgetoffice1','widgetoffice0',215],
@@ -30,29 +32,31 @@ export const CAMPUS = {
   associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
   great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
   courtroom:       ['courts', 'Supreme Court of Mars', 'Nine sleeping judges', 'justice0', 'justice1', 275],
-  judges_chambers: ['courts','Judge’s Chambers','Robot judge workshop','justice2','widgetoffice0',200],
+  judges_chambers: ['courts','Judge’s Chambers','Judge design & production schedule','justice2','widgetoffice0',200],
   district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
   lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
   hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
   apartment:       ['tudor', 'Apartment', 'Rest & wardrobe', 'tudor2', 'tudor1', 170],
   sidebar:         ['leisure', 'Shannon’s', 'Darts, drinks & arcade', 'social1', 'tudor1', 195],
   steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
-  depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'justice3', 'firm3', 162, 'room-depot'],
+  depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'firm3', 'justice3', 162, 'room-depot'],
   tailor:          ['leisure', 'Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
-  barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162],
+  barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162, 'barber'],
 };
 
 export function travelImage(id) {
   const [, , , left, right, , hero] = CAMPUS[id];
   if (hero) return { file: hero, position: 'center', size: 'cover' };
-  const plate = ['datacenter', 'linda_office', 'conference_room', 'lobby', 'apartment', 'sidebar', 'barbershop'].includes(id) ? left : right;
+  const plate = ['datacenter', 'linda_office', 'conference_room', 'lobby', 'apartment', 'sidebar', 'lq_lab'].includes(id) ? left : right;
   const index = Number(plate.slice(-1));
   return { file: plate.slice(0,-1), position: (index%2 ? '99% ' : '1% ') + (index>1 ? '99%' : '1%'), size: '204% 206%' };
 }
 
 export function directions(id) {
   const via={
-    lq_hq:'Take the stairs in the LQ HQ lobby.',
+    lq_hq:'Use the elevator in the LQ HQ lobby.',
+    lq_lab:'Choose LQ Laboratory in the LQ HQ elevator.',
+    lq_conference:'Choose the Conference Room in the LQ HQ elevator.',
     judges_chambers:'Use the bronze side door behind the District Court jury box.',
     great_hall:'Climb the Supreme Court steps at the crosswalk.',
     courtroom:'Walk through the Great Hall of the Supreme Court.',

@@ -195,6 +195,7 @@ export function createPresenceClient({ onMessage = null, onState = null } = {}) 
     connect, close, send,
     sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
     sendZone: (zone, x, y, inst = 0) => send('zone', { zone, x, y, inst }),
+    sendChair:(x,y)=>send('chair',{x,y}),
     sendStudent:(x,y)=>send('student',{x,y}),
     sendChat: (text) => send('chat', { text }),
     sendScene: (lines) => send('scene', { lines }),

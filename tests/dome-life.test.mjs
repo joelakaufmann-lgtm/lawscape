@@ -5,6 +5,7 @@ import { freshState,normalizeSave } from '../js/state.js';
 import { elapsedDay,timeAt,MINUTE_MS,clockText,advanceDay,newDay,DAY_MS } from '../js/day.js';
 import { ALL_MAIL_SCENARIOS,practiceInbox } from '../js/data/mail.js';
 import { ZONES } from '../js/world/zones.js';
+import { JUSTICE_ERAS,JUSTICE_SCHEDULE } from '../js/data/justice-schedule.js';
 import { findPath } from '../js/engine/pathfind.js';
 import { walkable } from '../server/movement.mjs';
 import { FLOORS_WIDGET,EAST_LOTS } from '../js/world/east.js';
@@ -147,7 +148,7 @@ test('the full east path, all lift landings, stations, and exits are connected o
   }
   const path=findPath((x,y)=>walkable('street',x,y),street.w,street.h,4,6,116,5);
   assert.ok(path.length>64&&path.length<=128);
-  for(const z of Object.values(ZONES).filter(z=>FLOORS_WIDGET.includes(z.id)||EAST_LOTS.some(l=>l[1]===z.id)||['prosecutor','defender'].includes(z.id))){
+  for(const z of Object.values(ZONES).filter(z=>FLOORS_WIDGET.includes(z.id)||EAST_LOTS.some(l=>l[1]===z.id)||['prosecutor','defender','judges_chambers'].includes(z.id))){
     const walk=(x,y)=>walkable(z.id,x,y);
     assert.ok(walk(z.spawn.x,z.spawn.y),z.id);
     for(const point of [...z.portals,...z.props.map(p=>p.interact?.standAt).filter(Boolean)]){
@@ -158,4 +159,69 @@ test('the full east path, all lift landings, stations, and exits are connected o
   }
   assert.notDeepEqual(marketPrices(0),marketPrices(4));
   assert.ok(walkable('depot',1,2)&&walkable('street',13,15)&&walkable('street',14,15));
+});
+test('the production terminal and judge design station share Chambers with separate approaches',()=>{
+  const stations=ZONES.judges_chambers.props.filter(p=>p.type==='terminal').map(p=>p.interact);
+  const schedule=stations.find(i=>i.action==='production_schedule');
+  assert.equal(schedule.label,'Production Schedule');
+  assert.notDeepEqual(schedule.standAt,stations.find(i=>i.action==='create_judge').standAt);
+  const names=JUSTICE_SCHEDULE.map(j=>j.name);
+  assert.equal(names.length,116);
+  assert.equal(new Set(names).size,116);
+  assert.deepEqual([names[0],names.at(-1)],['John Jay','Ketanji Brown Jackson']);
+  assert.equal(JUSTICE_SCHEDULE.filter(j=>j.role?.includes('Chief Justice')).length,17);
+  assert.equal(JUSTICE_SCHEDULE.flatMap(j=>j.cases).length,177);
+  for(const justice of JUSTICE_SCHEDULE){
+    assert.ok(JUSTICE_ERAS[justice.era] && justice.years && justice.cases.length,justice.name);
+    assert.ok(justice.cases.every(title=>/\(\d{4}\)$/.test(title)),justice.name);
+  }
+});
+
+test('both counsel offices use the same doorway and the defense file belongs inside the office',()=>{
+  const entry=z=>z.props.find(p=>p.type==='entry');
+  const def=ZONES.defenders_lobby,da=ZONES.attorneys_lobby;
+  assert.equal(entry(def).plate,'Public Defender');
+  assert.equal(entry(da).plate,'District Attorney');
+  const positions=z=>[entry(z),z.portals.find(p=>p.station)].map(p=>[p.x,p.y]);
+  assert.deepEqual(positions(def),positions(da));
+  assert.ok(!def.props.some(p=>p.type.includes('desk')||p.type==='worktop'||p.interact?.action==='case_file'));
+  assert.ok(!ZONES.defender.props.some(p=>p.type==='clipping'));
+  const file=ZONES.defender.props.find(p=>p.interact?.action==='case_file');
+  assert.equal(file.type,'executivedesk');
+  assert.ok(file.defense);
+  assert.equal(ZONES.defender.portals[0].to,def.id);
+  assert.deepEqual(ZONES.defender.portals[0].dest,ZONES.prosecutor.portals[0].dest);
+});
+
+test('pressing the DA’s clerk costs 75 Ethics without taking a case or credit for an interview',()=>{
+  const clerk=ZONES.prosecutor.npcs.find(n=>n.talk==='da_clerk');
+  assert.equal(clerk.line,'I really shouldn’t tell you about this case.');
+  assert.ok(!ZONES.defender.npcs.some(n=>n.talk===clerk.talk));
+  const p=freshState(),insist={type:'insist_clerk',loss:0};
+  p.zone='defender';run(p,{type:'take_file'});
+  assert.throws(()=>run(p,insist),/correct location/);
+  assert.equal(p.ethics,100);
+  const file=structuredClone(p.mineral);
+  p.zone='prosecutor';
+  assert.equal(run(p,insist).loss,75);
+  assert.equal(p.ethics,25);
+  assert.deepEqual(p.mineral,file);
+  assert.deepEqual(normalizeSave(p).incidents,[{day:1,zone:'prosecutor',kind:'Pressed the DA’s clerk for confidential case details',loss:75}]);
+  const end=applyAction(p,insist,{now:110000});
+  assert.equal(end.ended,true);assert.equal(end.result.loss,25);
+  assert.equal(p.ethics,0);
+  assert.throws(()=>run(p,insist),/ended/);
+});
+
+test('Redacre can be bought for exactly 10,000 gold and old saves start without a deed',()=>{
+  const p=freshState();delete p.redacreDay;
+  assert.equal(normalizeSave(p).redacreDay,null);
+  const plot=ZONES.street.props.find(p=>p.interact?.action==='redacre');
+  const {x,y}=plot.interact.standAt;
+  assert.ok(findPath((x,y)=>walkable('street',x,y),ZONES.street.w,ZONES.street.h,116,5,x,y));
+  p.zone='street';p.gold=10000;p.clock.day=4;
+  assert.deepEqual(run(p,{type:'buy_redacre'}),{cost:10000,day:4});
+  const reloaded=normalizeSave(p);
+  assert.equal(reloaded.gold,0);assert.equal(reloaded.redacreDay,4);
+  assert.equal(freshState().redacreDay,null);
 });

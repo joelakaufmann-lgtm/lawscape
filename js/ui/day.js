@@ -5,7 +5,7 @@ import { dispatch, sendClosingDay } from '../progress.js';
 import { state } from '../state.js';
 
 // Frame deltas drive animation. A separate monotonic sample drives active time.
-export function personalDay({paused,online,stop,home,end,notify}) {
+export function personalDay({paused,online,stop,home,end,notify,wake}) {
   const clock=document.getElementById('dome-clock'), warning=document.getElementById('night-warning');
   const fade=document.getElementById('day-fade');
   let last=null, active=0, sent=0, locked=false, day=0, runId='', pending=false;
@@ -78,9 +78,15 @@ export function personalDay({paused,online,stop,home,end,notify}) {
         active=sent=elapsedDay(state.clock);
         return;
       }
-      const message=result.late?'−'+result.loss+' Ethics · You woke at home.':result.healed?'+'+result.healed+' Ethics · A new day.':'A new day at The Tudor.';
+      if(result.late){
+        await home(true);
+        reset();
+        wake(result);
+        return;
+      }
+      const message=result.healed?'+'+result.healed+' Ethics · A new day.':'A new day at The Tudor.';
       fade.textContent='6 AM · '+message;
-      home(true);
+      await home(true);
       reset();
       await new Promise(resolve=>setTimeout(resolve,matchMedia('(prefers-reduced-motion: reduce)').matches?350:1050));
     } catch(error) {
@@ -98,7 +104,7 @@ export function personalDay({paused,online,stop,home,end,notify}) {
       const {result,ended}=await dispatch({type:rest?'sleep':'day_checkpoint',day,runId:state.runId});
       if(ended||state.runStatus==='ended')return end();
       if(result.late){
-        stop();home(true);notify('2 AM · You passed out. −'+result.loss+' Ethics.');
+        stop();await home(true);wake(result);
       }else if(rest)notify(result.rested?'Rested for tonight'+(result.healed?' · +'+result.healed+' Ethics':''):'Rest again after dawn.');
     }catch(e){if(rest)notify(e.message);}
     finally{checking=false;}

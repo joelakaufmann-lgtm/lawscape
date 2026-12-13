@@ -1,9 +1,18 @@
+import { LQ_PROGRAMS, FOUNDERS } from '../data/legalquants.js';
+import { goldPlaque } from './signs.js';
 import { texture } from '../engine/habitat.js';
 
-function founder(title, portrait, x, y, standAt) {
+function founder(portrait, x, y, standAt) {
+  const {name:title}=FOUNDERS[portrait];
   return {type:'founder', title, portrait, x,y,
     interact:{label:'Read plaque · '+title,action:'read_plaque',standAt}};
 }
+
+function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
+  const plate=action==='lq_residency'?'Residency':label;
+  return {type:'lq_desk',x,y,plate,interact:{label,action,standAt:{x:x+1,y:y+1}}};
+}
+export const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
 
 export const LQ_LOBBY = {
   id:'lq_lobby', name:'LQ HQ — Founders’ Lobby', walls:'graphite', w:17,h:17,
@@ -11,15 +20,41 @@ export const LQ_LOBBY = {
   // The far wall and both plinths sit on the same marble course.
   tile(x,y){return x+y<12 || x+y>31 || Math.abs(x-y)>14 ? 'x':'m';},
   props:[
-    founder('Jamie Tso','jamie-tso',3,9,{x:6,y:10}),
-    founder('Raymond Sun','raymond-sun',9,3,{x:10,y:6}),
+    founder('jamie-tso',3,9,{x:6,y:10}),
+    founder('raymond-sun',9,3,{x:10,y:6}),
+    terminal(7,14,'lq_assess'),
+    terminal(14,7,'lq_residency'),
+    terminal(14,11,'lq_foundations'),
   ],
   portals:[
-    {x:6,y:6,station:'↑ Stairs · Ask LQ-AI',label:'Climb the stairs to the Observatory',to:'lq_hq',dest:{x:6,y:9}},
+    {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
     {x:15,y:15,label:'Leave LQ HQ — The Judicial Dome',to:'street',dest:{x:59,y:6}},
   ],
   npcs:[],
 };
+
+function floor(id,name,props){
+  return {id,name,w:14,h:11,walls:'graphite',spawn:{x:6,y:9},
+    tile(x,y){return id==='lq_lab'?'f':x>=3&&x<=10&&y>=3&&y<=8?'r':'w';},
+    light:{pool:'98,236,191',poolAlpha:.15,dark:.32},
+    props,npcs:[],portals:[{...LQ_LANDING}]};
+}
+
+export const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
+  terminal(3,6,'lq_review','Tabular review'),
+  terminal(6,3,'lq_playbook','Playbooks'),
+  terminal(10,6,'lq_routing','Model routing'),
+  {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
+  {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
+  {type:'plant',x:12,y:1},
+]);
+
+export const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
+  {type:'boardtable',x:4,y:5,ring:true},
+  ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
+    interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
+  {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
+]);
 
 // Alternate grid axes on the straight marble aisle. Elsewhere use normal A*.
 export function aislePath(x,y,dest) {
@@ -46,16 +81,14 @@ export const FOUNDER = {
       ctx.drawImage(art,0,art.height*.7,art.width,art.height*.3,-110,-99,220,99);
       ctx.restore();
       ctx.drawImage(art,-110,-330,220,330);
-    } else {
-      ctx.fillStyle='#0b4234';ctx.fillRect(-69,-44,138,40);
-      ctx.strokeStyle='#dfbc68';ctx.strokeRect(-69,-44,138,40);
-      ctx.font='bold 14px Georgia';ctx.fillStyle='#fff0be';ctx.textAlign='center';ctx.fillText(prop.title,0,-19);
     }
+    const {name,role}=FOUNDERS[prop.portrait];
+    goldPlaque(ctx,0,-26,96,27,[name,role],10);
     ctx.restore();
   }
 };
 
-// Return steps descend from the front edge of the Observatory.
+// The landing at the front edge of each upper floor opens the elevator.
 export function drawLQLanding(ctx,x,y){
   ctx.save();ctx.translate(x,y);
   // Project the stair treads onto the same plane as the gold floor inlay.

@@ -67,7 +67,7 @@
 #station-tools {position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:6px;width:max-content;max-width:96vw}
 #station-tools:empty {display:none}
 #hud #station-tools button {border-color:#e6b180c9;color:#ffdbb5;padding:12px 16px;font:600 14px var(--font)}
-#hud #station-tools:is([data-zone=lq_hq],[data-zone=lq_lobby]) button {border-color:#81e6b9;color:#a4f7d5}
+#hud #station-tools[data-zone^=lq_] button {border-color:#81e6b9;color:#a4f7d5}
 #hud #station-tools button:hover {background:#374151;color:white}
 #dialogue,#toast {font-family:var(--font)}
 #dialogue-name {color:var(--sun);background:none;padding:0;font:italic 22px var(--serif)}
@@ -246,12 +246,18 @@
 #hud #avenue-doors {position:absolute;top:0;left:0;pointer-events:none}
 #hud #avenue-doors button {
   position:absolute;top:0;left:0;white-space:nowrap;pointer-events:auto;
-  padding:7px 11px;border:1px solid #f9d9a88a;font:500 12px var(--font);
+  padding:7px 16px;border:2px solid #43240f;border-radius:5px;
+  color:#291507;font:bold 13px/1.15 Georgia,serif;text-shadow:0 1px #fff5c4;
+  background:
+    radial-gradient(circle at 8px 50%,#4d270c 1px,#a96e2e 1.5px,#fff1a2 2px,transparent 2.5px),
+    radial-gradient(circle at calc(100% - 8px) 50%,#4d270c 1px,#a96e2e 1.5px,#fff1a2 2px,transparent 2.5px),
+    linear-gradient(118deg,#ce8a31,#fadd93 24%,#fff1ae 36%,#dca04c 63%,#ffe499 87%,#bc7024);
+  box-shadow:inset 0 0 0 1px #ffe696,inset 0 0 0 2px #8d5926,0 3px 5px #13080094;
 }
 #avenue-doors button[hidden] {display:none}
 #avenue-doors button::after {content:"";position:absolute;top:100%;left:50%;height:var(--stem,20px);width:1px;background:#ffcf88;box-shadow:0 -1px 6px #593317}
 #avenue-doors button::before {content:"";position:absolute;top:calc(100% + var(--stem,20px) - 2px);left:calc(50% - 2px);height:5px;width:5px;background:#ffcf88;border-radius:50%;box-shadow:0 0 0 4px #ffb25340}
-#hud #avenue-doors button:is(:hover,:focus-visible) {background:var(--sun);color:#17110e}
+#hud #avenue-doors button:is(:hover,:focus-visible) {filter:brightness(1.15);outline:2px solid #fff2b1}
 
 /* Keep local room controls reachable beside a narrow online chat log. */
 @media(max-width:840px) {
@@ -417,3 +423,46 @@
 #gameover.custody h1{font-size:21px}
 #gameover.custody h2{display:none}
 #gameover.custody p{font:14px/1.4 var(--font);margin:7px 0}
+
+/* LQ HQ gallery, elevator and lab exhibits. */
+.lq-bio {display:grid;grid-template-columns:clamp(155px,25%,210px) 1fr;gap:24px;align-items:start}
+.lq-statue {position:sticky;top:0;overflow:hidden;aspect-ratio:2/2.62;background:radial-gradient(ellipse at bottom,#18764f66,transparent 72%)}
+.lq-statue img {display:block;width:100%}
+.lq-bio p:first-child {margin-top:0}
+.lq-lift button {display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 14px}
+.lq-lift button span {color:#96e8d2;font-weight:400}
+.lq-matrix {text-align:left;width:100%;border-spacing:6px}
+.lq-matrix th {font:600 14px var(--font);color:#eed4a2}
+.lq-matrix td button {margin:0;padding:9px;text-align:center}
+.lq-matrix td button[aria-pressed=true] {background:#9ce0c9;color:#073731}
+.lq-news .dome-card a {margin-top:auto}
+.lq-news .dome-card small {display:block;margin-bottom:9px;color:#dfbf94}
+.counsel-portrait {width:165px;aspect-ratio:9/10;float:right;margin:0 0 10px 15px;border:1px solid #c3985c75;border-radius:9px;background:#1a2731 url('../assets/mars/counsel.webp') no-repeat 20% 8px;background-size:450% auto}
+@media(max-width:560px){
+  .lq-bio {grid-template-columns:1fr;gap:12px}
+  .lq-statue {position:static;width:136px;margin:auto}
+  .counsel-portrait {width:96px}
+}
+/* The assembly roster scrolls independently so its filters stay in reach. */
+.schedule-controls {display:grid;grid-template-columns:minmax(0,1fr) minmax(132px,28%);gap:10px}
+.dome-page .schedule-controls :is(input,select){min-width:0;font-size:16px}
+.dome-page .schedule-count {font-size:13px;margin:12px 0;color:#c7d1d4}
+.justice-schedule {list-style:none;padding:0;margin:0;max-height:49vh;overflow-y:auto;scrollbar-color:#63817c #0d191f;border:1px solid #4b615f;border-radius:10px;background:#0b171e}
+.justice-schedule li:not([hidden]) {display:grid;grid-template-columns:max-content minmax(0,1fr) minmax(0,1.3fr);align-items:baseline;gap:16px;padding:13px 16px;border-bottom:1px solid #73898447;color:#cbd8da;font:14px/1.5 var(--font)}
+.justice-schedule li:nth-child(even){background:#20374061}
+.justice-schedule li>span {color:#8ed9ca;white-space:nowrap;font:600 14px ui-monospace,monospace}
+.justice-schedule strong {color:#ffe0a5;font:600 17px/1.25 Georgia,serif}
+.justice-schedule em {color:#c7b490;font:italic 13px Georgia,serif}
+.justice-schedule li>div:last-child {color:#e2dfd7}
+.justice-schedule li>div:last-child div+div {margin-top:5px}
+.redacre-deed {padding:clamp(17px,4vw,32px);margin-top:16px;border:5px double #aa7737;outline:1px solid #f6dc96;outline-offset:-9px;background:linear-gradient(116deg,#fcf0d2,#ecd4a3);color:#3a281d;text-align:center}
+.redacre-deed small,.redacre-deed strong {color:#653512}
+.redacre-deed h4 {font:italic 44px Georgia,serif;color:#78321f;margin:9px 0}
+.redacre-deed p {font:17px/1.35 Georgia,serif;color:#473323}
+.redacre-deed strong {display:inline-block;padding-top:12px;border-top:1px solid #94633777}
+@media(max-width:560px){
+  .schedule-controls {grid-template-columns:1fr;gap:0}
+  .justice-schedule li:not([hidden]) {grid-template-columns:max-content minmax(0,1fr);gap:5px 12px;padding:12px}
+  .justice-schedule li>div:last-child {grid-column:2}
+  .justice-schedule {max-height:44vh}
+}

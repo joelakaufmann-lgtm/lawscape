@@ -67,7 +67,7 @@ const THEMES = {
 THEMES.datacenter = { ambient: 'hum' };
 
 const ZONE_THEMES = {
-  tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', lq_lobby:'associates', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
+  tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', lq_lobby:'associates', lq_lab:'associates', lq_conference:'partner', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
   office: 'office', conference_room: 'office',
   corner_office: 'partner', linda_office: 'partner',
   associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',

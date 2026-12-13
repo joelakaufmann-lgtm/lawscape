@@ -6,6 +6,7 @@
 // A building's anchor (ox, oy) is the screen centre of its leftmost tile. The
 // front wall stands on the line between the building row and the pavement.
 
+import { goldPlaque } from './signs.js';
 import { paintFacade } from './facades.js';
 import { texture } from '../engine/habitat.js';
 import { shade } from '../engine/palette.js';
@@ -244,11 +245,10 @@ function paintTower(ctx, ox, oy) {
     // Lobby: two storeys of clear glass with warm light under a brass band.
     ctx.fillStyle = vgrad(ctx, -LOBBY, 0, [[0, '#f3d79a'], [0.5, '#d9a65a'], [1, '#7a5630']]);
     ctx.fillRect(0, -LOBBY, W, LOBBY);
-    // Reception desk, people and planters glimpsed through the glass.
+    // Reception desk and people glimpsed through the glass.
     ctx.fillStyle = 'rgba(70,40,20,0.55)'; ctx.fillRect(10, -34, 40, 20); ctx.fillRect(W - 60, -34, 44, 20);
     ctx.fillStyle = 'rgba(40,25,12,0.6)';
     for (const px of [22, 38, W - 48, W - 24]) { ctx.beginPath(); ctx.arc(px, -66, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillRect(px - 5.5, -62, 11, 28); }
-    ctx.fillStyle = 'rgba(60,110,70,0.6)'; for (const px of [6, W - 14]) { ctx.beginPath(); ctx.arc(px + 4, -30, 7, Math.PI, 0); ctx.fill(); ctx.fillRect(px, -30, 8, 30); }
     ctx.fillStyle = 'rgba(20,30,40,0.5)';
     for (let x = 0; x <= W; x += 24) ctx.fillRect(x, -LOBBY, 1.6, LOBBY);
     ctx.fillRect(0, -DOOR_H - 6, W, 1.2); // transom line at door-head height
@@ -1264,10 +1264,7 @@ export const BUILDINGS = {
       }
       // The entry canopy follows the shallower angle of the curved lobby.
       ctx.save();ctx.transform(1,.12,0,1,x+35,y+5);
-      ctx.fillStyle='#172629';ctx.fillRect(-2,-18,102,22);
-      ctx.strokeStyle='#d8ba83';ctx.lineWidth=1;ctx.strokeRect(-1,-17,100,20);
-      ctx.font='bold 12px Georgia';ctx.textAlign='center';
-      ctx.fillStyle='#ffe2ac';ctx.fillText('WIDGET, INC.',49,-3);
+      goldPlaque(ctx,49,-7,100,21,'WIDGET, INC.',12);
       ctx.restore();
     },
   },

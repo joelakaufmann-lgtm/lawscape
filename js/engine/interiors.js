@@ -1,6 +1,7 @@
 import { windowLight } from './weather.js';
-import { dusk } from '../day.js';
-import { HALL } from '../world/reading-hall.js';
+import { dusk, viewMinute, DAWN } from '../day.js';
+import { texture } from './habitat.js';
+import { HALL, drawShelfSigns } from '../world/reading-hall.js';
 
 // The first three numbers locate world (0, 0) and the projection scale on
 // the 1040 × 650 layout guides. Static furnishings in the artwork retain
@@ -28,21 +29,32 @@ const plans = {
 };
 
 export const INTERIORS = {
-  lq_lobby: {file:'lobby-architecture', bounds:{x:-793*32/41.5,y:-272*32/41.5,w:1586*32/41.5,h:992*32/41.5}, fixtures:new Set()},
+  lq_lobby: {file:'lobby-vista', bounds:{x:-793*32/41.5,y:-272*32/41.5,w:1586*32/41.5,h:992*32/41.5}, fixtures:new Set()},
   law_library: {file:'readinghall', bounds:HALL, fixtures:new Set(['archive','study','catalogue','pearl'])},
 };
 for (const [id,[x,y,scale,fixtures]] of Object.entries(plans)) {
   INTERIORS[id] = {
-    file:id==='steakhouse'?'mothership':'room-'+id,
+    file:({steakhouse:'mothership',lq_hq:'observatory',barbershop:'barber'})[id] || 'room-'+id,
     bounds:{x:-x/scale, y:-y/scale, w:1040/scale, h:650/scale},
     fixtures:new Set(fixtures.split(' ').filter(Boolean)),
   };
 }
 
+// A wake-up scene can play before the next shared dawn. Keep that visual
+// local to this player without moving the rest of the firm's clock.
+let wakeUntil=0;
+export function wakeAtSunrise(){wakeUntil=performance.now()+20000;}
+
 // Architectural cutaways are lit against black, fading out into Martian soil.
 export function paintInterior(ctx,image,room) {
   const {x,y,w,h}=room.bounds;
-  ctx.drawImage(image,x,y,w,h);
+  const morning=room===INTERIORS.apartment && (performance.now()<wakeUntil ||
+    (viewMinute()>=DAWN && viewMinute()<DAWN+90));
+  if(morning)image=texture('sunrise') || image;
+  if(room===INTERIORS.depot){
+    // Swap the shelving and launch pad window around the floor's centre.
+    ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
+  }else ctx.drawImage(image,x,y,w,h);
   if(room===INTERIORS.lobby){
     // Hang the central frame inside the upper wall panel, clear of the
     // Tudor lift indicator. Work in the painting's sloping wall plane.
@@ -65,14 +77,14 @@ export function paintInterior(ctx,image,room) {
     ctx.beginPath();ctx.moveTo(39,112);ctx.lineTo(45,102);ctx.stroke();
     ctx.restore();
   }
-  if(dusk()){
+  if(!morning&&dusk()){
     ctx.save();
     ctx.globalAlpha=.23*dusk();ctx.globalCompositeOperation='multiply';
     ctx.fillStyle='#1d2740';ctx.fillRect(x,y,w,h);
     ctx.restore();
   }
   // Local plate coordinates, independent of the zoom and camera position.
-  if(room===INTERIORS.apartment||room===INTERIORS.conference_room||room===INTERIORS.widget){
+  if(!morning&&(room===INTERIORS.apartment||room===INTERIORS.conference_room||room===INTERIORS.widget)){
     ctx.save();
     ctx.translate(x,y);ctx.scale(w/1040,h/650);
     if(room===INTERIORS.apartment){
@@ -93,17 +105,8 @@ export function paintInterior(ctx,image,room) {
   }
   if (room === INTERIORS.widget) widgetInlay(ctx);
   if(room===INTERIORS.law_library){
-    ctx.save();ctx.translate(x+414*.8,y+399*.8);ctx.transform(.8,-.4,0,.8,0,0);
-    ctx.textAlign='center';ctx.font='bold 20px Georgia';
-    for(const [i,name] of ['Treatise','My library report'].entries()){
-      const v=i*41;
-      const g=ctx.createLinearGradient(0,v,0,v+40);
-      g.addColorStop(0,'#ffefb9');g.addColorStop(.6,'#dcad5f');g.addColorStop(1,'#99612d');
-      ctx.fillStyle='#41231a';ctx.fillRect(-4,v-3,228,46);
-      ctx.fillStyle=g;ctx.fillRect(0,v,220,38);
-      ctx.strokeStyle='#916130';ctx.strokeRect(3,v+3,214,32);
-      ctx.fillStyle='#35170a';ctx.fillText(name,110,v+26);
-    }
+    ctx.save();ctx.translate(x,y);ctx.scale(.8,.8);
+    drawShelfSigns(ctx);
     ctx.restore();
   }
   const margin=room.file==='readinghall' ? 9 : 0.035*h;

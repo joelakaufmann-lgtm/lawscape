@@ -38,7 +38,11 @@ About once every seven sols a two-tone alarm and a warning announce a dust
 storm. The streetlights come on until the dust clears, about one game hour later.
 
 The clock turns red at **1 AM** if you still need rest. Head home before
-**2 AM**. Missing bedtime costs up to 10 Ethics. Check **Record** for the loss.
+**2 AM**. If you pass out, you lose up to 10 Ethics. If you have at least
+10 gold, there is a one-in-three chance of losing between 10 and 200 gold,
+up to your balance. Unless disbarred, you wake in your apartment to a
+Martian sunrise. Check **Record** for the loss. Online, the shared clock
+keeps running through the wake-up scene.
 You can rest at full Ethics or while healing is on cooldown.
 
 - **Solo** time pauses in menus, conversations, minigames and hidden tabs.
@@ -92,8 +96,8 @@ guidance, and export your responses from a committed email. They are not graded.
 Click or tap a floor tile to walk. Select a highlighted person or object to walk
 over and interact. WASD and arrow keys also move. Press `E` beside a door or object to use it. The public entrances
 line **The Judicial Dome**. Select a building sign to walk to its door. **Travel**
-(or T) shows all 35 destinations. Visit a room through its entrance to
-unlock its shortcut. The LQ Observatory always requires the lobby stairs.
+(or T) shows all 37 destinations. Visit a room through its entrance to
+unlock its shortcut. Reach the upper floors of LQ HQ by elevator from the lobby.
 Locked cards give directions. A launch-page preview leaves the lock in place.
 Each attorney keeps their own discoveries.
 Close a panel with its close button or Escape.
@@ -182,8 +186,8 @@ select a station at the bottom of the screen. Your attorney walks over to it.
 Try the oak stacks for rules, the long table for the case study, the round
 catalogue for U.S. sources or the pearl reading room for world collections.
 
-- Choose **Treatise** or **My library report** on the wall. Review scored misses by jurisdiction, try another reply and reveal the preferred answer and sources. A reviewed item stays open until a correct scored reply. Repeat misses replace the previous choice. Ungraded misses are available under **Session practice** until you leave. Practice remains private and carries no rewards, damage or billable time.
-- **Find rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. Rule search and personal reports are free. The 250-gold subscription unlocks the treatises, Desk research at both firm offices and eligibility for Riley’s 100-gold hints with the Paralegal upgrade.
+- Select **My Library** on the wall and open your report. Review scored misses by jurisdiction, try another reply and reveal the preferred answer and sources. A reviewed item stays open until a correct scored reply. Repeat misses replace the previous choice. Ungraded misses are available under **Session practice** until you leave. Practice remains private and carries no rewards, damage or billable time.
+- The **Treatises** shelf shows subscription access. **Search Rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. Rule search and personal reports are free. The 250-gold subscription unlocks the treatises, Desk research at both firm offices and eligibility for Riley’s 100-gold hints with the Paralegal upgrade.
 - **State packs** lets you practice all 60 new cases without changing your assignment. Start with the first five or jump to any subject. Open **Friday’s attachment** to compare the same delivery across four states. Try a reply, then select a second state to compare explanations and read both rules.
 - **Case study** puts the same problem in California and New York. Try both replies, check the explanations, then compare the authorities. Practice here leaves your gold, Ethics and BarMail progress alone.
 - **U.S. sources** covers 50 states, D.C. and five territories. Filter for **Playable states** or **Local shelves**. Each entry links to a publisher and an [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) example. Complete, partial and stub describe the files in that example.
@@ -193,7 +197,16 @@ catalogue for U.S. sources or the pearl reading room for world collections.
 
 East of the barber, the green tower marks **LQ HQ**. Step into the green
 marble Founders’ Lobby and select either statue to inspect its plaque.
-Climb the central stairs to the Observatory. Choose **Ask LQ-AI** for a
+Three lobby computers open [LQ Assess](https://www.legalquants.com/assess),
+[Residency](https://residency.legalquants.com/) and [Foundations](https://foundations.legalquants.com/)
+in separate tabs. The central **Elevator** serves three upper floors, open during preview.
+
+- Try the [LQAI](https://www.legalquants.com/lqai) simulations in **LQ Laboratory**.
+  Trace a table cell to its clause, run a playbook or test a matter’s local-only setting.
+- Take a seat with colleagues in the **LQ Conference Room**. The firm’s
+  deposition practice stays in the conference room at Hardsell & Firestone.
+
+In the **LQ Observatory**, choose **Ask LQ-AI** for a
 local, scripted guide to [LegalQuants](https://www.legalquants.com/) and its
 [projects on GitHub](https://github.com/LegalQuants). The desk keeps questions
 on the device. Do not enter client details.
@@ -208,7 +221,7 @@ Try `find lq in London` to find a signal.
 Visit **Tailor** between the law office and The Tudor. Try on a suit
 and choose its colors for free. A confirmed fitting costs **100 gold** for the
 first fitting of each combination. Wear purchased looks again free from your
-apartment wardrobe or **Shipping Depot → Owned**. Use **Journal → Wardrobe** for character edits, earned
+wardrobe to the right of your apartment coffee machine or **Shipping Depot → Owned**. Use **Journal → Wardrobe** for character edits, earned
 pieces and the saved look from an earlier version. **Tailor → Accessories**
 has caps, fedoras, sun hats, shades and a watch.
 
@@ -221,7 +234,13 @@ The **barber shop** is the next public door after the Data Center. Sit in the
 chair by the mirror to try styles and colors. Confirming a new style, color or
 both costs **100 gold**. Character creation includes the initial choice for free.
 
-Between the barber and LQ HQ, open the **Shipping Depot** catalog to order a
+Use **Sit on the bench** at the barber shop while waiting for Flo. Linda
+Firestone also offers a seat in her office. Choose **Talk to Linda** from
+either chair to change assignments. In multiplayer, stand up or walk
+away to free your seat.
+
+Between the barber and LQ HQ, enter the **Shipping Depot** and select the gold
+**Shipping Department** plaque on the counter. Open the catalog to order a
 **400-gold leather couch**, other apartment furnishings, a watch or a fishing
 rod. Deliveries appear at home immediately. A leather couch replaces the
 blue couch if you have City View. The catalog also sells a **2,500-gold hoverboard**.
@@ -231,9 +250,11 @@ stows when you go inside or fish.
 Continue east past LQ HQ to the **District Court of Mars**. Enter through the rear gallery and follow the aisle toward the bench. The jury
 box is on your left, the witness box on your right, and **Judge GPT** is asleep
 in the high-backed chair. Take the bronze side door by the jury box to
-**Judge’s Chambers**. Watch the assembly robots, then use the central terminal
-to propose a robot judge. Preview and copy the instructions for your agent.
-You decide whether to submit the proposed public issue.
+**Judge’s Chambers**. Use **Production Schedule** on the left to browse
+116 U.S. Supreme Court justices in production order. Search by name, case
+or year, or filter by era. The central terminal lets you propose a robot
+judge. Preview and copy the instructions for your agent. You decide whether
+to submit the proposed public issue.
 
 Just past the District Court of Mars, **Widget, Inc.** occupies a twisting glass tower with
 planted balconies. Select the lobby sign or **Preview in-house counsel**. Dispatch
@@ -258,15 +279,25 @@ mugs exercise. This fictional classroom case is ungraded and links to
 [§ 2-509](https://www.law.cornell.edu/ucc/2/2-509). Replay at the Law Library.
 
 Pass the **Jail** to find the **Public Defenders Office of Mars** and the
-**District Attorneys Office of Mars**. Go through the double doors for the
-defense or the door on the right for prosecution. Take the missing mineral
-sample file and interview the client or a witness at the jail. Notes and
-press decisions stay separate by role. Read about Public Defender John Adams
-and the Ares Square Massacre, and District Attorney Preet Bharara’s fictional
-case against Mr. Moneybags. An online disbarment ends your run at the jail
-with Officer C.O.P.P.E.R. Choose **Start a new attorney** to begin again.
+**District Attorneys Office of Mars**. In either lobby, take the paneled
+doors on the right. Pick up the missing mineral sample file from the
+lawyer’s desk, then use the jail’s **Visiting table** to interview the
+client or a witness. Notes and press decisions stay separate by role.
+Select John Adams to read about the Ares Square Massacre or Preet Bharara
+to read about the fictional case against Mr. Moneybags.
 
-Meet a robot journalist in either court or the **MBC Mars Broadcasting Center**. Read fictional
+In the DA’s office, Mateo warns you that the case is confidential. You
+can walk away for free. Choose **Insist** to hear what the witness saw
+and lose **75 Ethics**. At 75 Ethics or less, this ends your run. Online,
+you’ll arrive at the jail with Officer C.O.P.P.E.R. Choose **Start a new
+attorney** to begin again.
+
+Choose **LegalQuants stories** at MBC to read dispatches from the
+[Newsroom](https://www.legalquants.com/newsroom) and [Insights](https://www.legalquants.com/insights).
+These stories are separate from the mineral case.
+
+Take a criminal file to speak to the Supreme Court reporter about it.
+Meet a robot journalist in either court or at **MBC**. Read fictional
 Mars Order 7 and your instructions before confirming a quote. A serious
 disclosure or prejudicial statement costs up to **45 Ethics** once for that
 role. Walking away is safe. Review your private headline and practice other
@@ -298,7 +329,10 @@ Watch for vans dropping off robots with parcels at the curb. Cross at
 a marked crosswalk to walk around Holmes Lake. Choose **Walk to garden** to
 follow the path east to the redwood, palm, maple and orange trees. Walk
 along the clear paths by the koi pond. Farther east, follow the cacti and
-rock formations past **Redacre · FOR SALE** to a small artificial beach.
+rock formations to **Redacre**, just right of the State Bar. Select the
+sign to buy the parcel for **10,000 gold**. The sign changes to **OWNED**
+and opens your deed. Your **Record** shows the purchase price and sol.
+Each attorney can own the lot once per run, including in multiplayer.
 Use **Walk to beach** to follow the pavement all the way to the sand.
 
 Look for snow on the ground under the two firs across from the Law Office.
@@ -400,7 +434,7 @@ sends a one-time code to your invited email; nothing else is collected.
   apartment determines your desk. For example, 3B goes with B3. Hover over
   the desk or chair to see the owner and whether they are seated. Give it
   an optional nickname when you sit down. Standing up frees the chair and
-  keeps your assignment. Private-suite residents use the suite terminal.
+  keeps your assignment. Private-suite residents work at the reading table.
   Open BarMail and work from your desk. The Work Phone gives read-only access
   away from it.
 - **Chat.** Press `Enter` (or click the bar at the bottom left) to say a line

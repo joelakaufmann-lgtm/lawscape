@@ -13,9 +13,11 @@ import {
   assignedDesk,deskSeats, sanitizeName, UNITS, floorOfUnit,
 } from '../js/online/protocol.js';
 import { coldCall,discuss,CLASS_TURN_MS } from '../js/classroom.js';
+import { allowsLQEntry } from '../js/data/legalquants.js';
 import { ZONES } from '../js/world/zones.js';
+import { CUSTODY_POS } from '../js/world/east.js';
 import { DINING_TABLES, diningAction } from '../js/steakhouse.js';
-import { validatePath, plausiblePositions, expectedPosition, near } from './movement.mjs';
+import { walkable, validatePath, plausiblePositions, expectedPosition, near } from './movement.mjs';
 
 const V = PROTOCOL_VERSION;
 const SIT_RANGE = 2;
@@ -235,6 +237,14 @@ export function onMessage(room, cid, raw, now) {
   const checked = validateClientMessage(parsed);
   if (!checked.ok) { error(fx, cid, checked.code, `rejected ${typeof parsed?.t === 'string' ? parsed.t : 'message'}`); return fx; }
   const msg = checked.msg;
+  if (msg.t === 'zone' || msg.t === 'join') {
+    if (conn.ended) {
+      Object.assign(msg, {zone:'jail',inst:0,...CUSTODY_POS});
+    } else if (msg.zone === 'jail' && !walkable('jail',msg.x,msg.y)) {
+      error(fx,cid,'locked','Use the jail visiting area.');
+      return fx;
+    }
+  }
 
   switch (msg.t) {
     case 'ping': unicast(fx, cid, { t: 'pong' }); return fx;
@@ -244,6 +254,7 @@ export function onMessage(room, cid, raw, now) {
     case 'move': return conn.joined ? move(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'sit': return conn.joined ? sit(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'dining': return conn.joined ? dine(room, fx, conn, msg, now) : notJoined(fx, cid);
+    case 'chair':return conn.joined?takeChair(room,fx,conn,msg,now):notJoined(fx,cid);
     case 'student':return conn.joined?takeSeat(room,fx,conn,msg,now):notJoined(fx,cid);
     case 'stand': return conn.joined ? stand(room, fx, conn,now) : notJoined(fx, cid);
     case 'chat': return conn.joined ? chat(room, fx, conn, msg, now) : notJoined(fx, cid);
@@ -259,6 +270,7 @@ export function onMessage(room, cid, raw, now) {
 function notJoined(fx, cid) { error(fx, cid, 'not_joined', 'send join first'); return fx; }
 
 function place(conn, zone, x, y, now, inst = 0) {
+  if(conn.chair){delete conn.chair;conn.activity=null;}
   if(zone!=='conference_room')conn.table=null;
   conn.zone = zone; conn.inst = inst; conn.x = x; conn.y = y;
   conn.path = []; conn.pathFrom = null; conn.pathAt = now;
@@ -293,8 +305,8 @@ function showGuestsOut(room, fx, host, now) {
 }
 
 function join(room, fx, conn, msg, now) {
-  if(msg.zone==='lq_hq' && conn.resumeZone!=='lq_hq'){
-    error(fx,conn.cid,'locked','Take the stairs in the LQ HQ lobby.');return fx;
+  if(!allowsLQEntry(conn.resumeZone,msg.zone,{resume:true})){
+    error(fx,conn.cid,'locked','Use the elevator in the LQ HQ lobby.');return fx;
   }
   if(conn.visited&&!conn.visited.includes(msg.zone)&&!((conn.first||conn.guestOf)&&msg.zone==='apartment')&&!(msg.zone==='jail'&&conn.ended)){
     error(fx,conn.cid,'locked','Visit this location through the entrance first.');return fx;
@@ -309,8 +321,8 @@ function join(room, fx, conn, msg, now) {
 }
 
 function changeZone(room, fx, conn, msg, now) {
-  if(msg.zone==='lq_hq' && conn.zone!=='lq_lobby' && conn.zone!=='lq_hq'){
-    error(fx,conn.cid,'locked','Take the stairs in the LQ HQ lobby.');return fx;
+  if(!allowsLQEntry(conn.zone,msg.zone)){
+    error(fx,conn.cid,'locked','Use the elevator in the LQ HQ lobby.');return fx;
   }
   if(conn.visited&&!conn.visited.includes(msg.zone)&&!((conn.first||conn.guestOf)&&msg.zone==='apartment')&&!(msg.zone==='jail'&&conn.ended)){
     error(fx,conn.cid,'locked','Visit this location through the entrance first.');return fx;
@@ -339,9 +351,10 @@ function refreshLabel(room, fx, conn) {
 }
 
 function move(room, fx, conn, msg, now) {
-  const checked = validatePath(conn.zone, plausiblePositions(conn, now), msg.path);
+  const checked = validatePath(conn.zone, conn.chair || plausiblePositions(conn, now), msg.path);
   if (!checked.ok) { error(fx, conn.cid, checked.code, checked.detail); return fx; }
   leaveClass(room,fx,conn,now);
+  leaveChair(room,fx,conn,now);
   const from = expectedPosition(conn, now);
   conn.pathFrom = [from.x, from.y];
   conn.path = msg.path.map(([x, y]) => [x, y]);
@@ -395,7 +408,34 @@ function sit(room, fx, conn, msg, now) {
   return fx;
 }
 
+// Keep each seat exclusive. The room owns both the seat and the walkable
+// tile where its occupant will stand, including the two-tile barber bench.
+function takeChair(room,fx,c,{x,y},now){
+  const seat=ZONES[c.zone].props.find(p=>p.interact?.action==='sit'&&p.x===x&&p.y===y);
+  if(!seat||c.chair||!near(expectedPosition(c,now),seat.interact.standAt,SIT_RANGE)){
+    error(fx,c.cid,'chair','Walk up to the seat first.');
+    return fx;
+  }
+  if([...room.conns.values()].some(p=>p.chair&&p.zone===c.zone&&p.x===x&&p.y===y)){
+    error(fx,c.cid,'chair','Someone has already taken this seat.');
+    return fx;
+  }
+  place(c,c.zone,x,y,now);
+  c.chair={...seat.interact.standAt};
+  c.activity='sitting';
+  broadcast(room,fx,{t:'chair',pid:c.pid,zone:c.zone,x,y,seated:true});
+  return fx;
+}
+
+function leaveChair(room,fx,c,now){
+  if(!c.chair)return;
+  const {x,y}=c.chair;
+  place(c,c.zone,x,y,now);
+  broadcast(room,fx,{t:'chair',pid:c.pid,zone:c.zone,x,y,seated:false});
+}
+
 function stand(room, fx, conn,now) {
+  leaveChair(room,fx,conn,now);
   leaveClass(room,fx,conn,now);
   releaseDesk(room, fx, conn);
   conn.activity = null;
@@ -461,7 +501,7 @@ function admit(room, fx, conn, msg) {
 function setStatus(room, fx, conn, msg) {
   conn.status = { kind: msg.kind, pack: msg.pack, taskId: msg.taskId };
   conn.label = labelFor(conn);
-  conn.activity = conn.dinner||conn.student ? 'sitting' : activityForStatus(msg.kind, !!conn.desk);
+  conn.activity = conn.dinner||conn.student||conn.chair ? 'sitting' : activityForStatus(msg.kind, !!conn.desk);
   if (conn.joined) broadcast(room, fx, { t: 'status', pid: conn.pid, label: conn.label, activity: conn.activity });
   return fx;
 }
@@ -493,11 +533,11 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
         showGuestsOut(room,fx,conn,Date.now());
         changeZone(room,fx,conn,{zone:'apartment',x:4,y:7,inst:conn.unit||conn.suite},Date.now());
       }
-      if(conn.ended&&conn.joined&&conn.zone!=='jail'){
+      if(conn.ended&&conn.joined&&(conn.zone!=='jail'||conn.x!==CUSTODY_POS.x||conn.y!==CUSTODY_POS.y)){
         releaseDesk(room,fx,conn);leaveClass(room,fx,conn,Date.now());
         leaveDinner(room,fx,conn);showGuestsOut(room,fx,conn,Date.now());
-        place(conn,'jail',13,7,Date.now());conn.activity=null;conn.guestOf=0;
-        broadcast(room,fx,{t:'zone',pid:conn.pid,zone:'jail',inst:0,x:13,y:7});
+        place(conn,'jail',CUSTODY_POS.x,CUSTODY_POS.y,Date.now());conn.activity=null;conn.guestOf=0;
+        broadcast(room,fx,{t:'zone',pid:conn.pid,zone:'jail',inst:0,...CUSTODY_POS});
       }
     }
     if(table!==undefined&&JSON.stringify(conn.table)!==JSON.stringify(table)){

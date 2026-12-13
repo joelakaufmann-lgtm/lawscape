@@ -13,7 +13,21 @@ function poly(c,points,color) {
 
 // Recessed grow lights sit just above the soil line. A short wash lights
 // the lower canopy. Keep the pools small enough to read the path at night.
-const heights={tree:50,fir:53,palm:46,planter:24,flowerbed:17,perennials:23,gardenisland:57,saguaro:46,succulent:25,cactus:31};
+const heights={tree:50,fir:53,palm:46,tropical:32,perennials:23,gardenisland:57,saguaro:46,succulent:25,cactus:31};
+// Choose a stable size and lean for every planting. Keep the roots on
+// their original tiles so the walking paths and shadows stay aligned.
+export function plantShape(prop,zone='street'){
+  const indoor=prop.type==='plant';
+  if(!heights[prop.type]&&!indoor)return null;
+  let seed=(prop.x*37+prop.y)*1009;
+  if(indoor)for(const c of zone)seed=(Math.imul(seed,31)+c.charCodeAt(0))|0;
+  const rand=seeded(seed);
+  const height=(indoor ? .91 : .71)+rand()*.44;
+  const flip=rand()<.5 && prop.type!=='perennials';
+  const width=(.85+rand()*.29)*(flip?-1:1)*height;
+  return {width,height,lean:(rand()-.5)*.15};
+}
+
 export function growLights(ctx,x,y,prop) {
   const h=heights[prop.type];
   if(!h)return;
@@ -159,9 +173,9 @@ export function cropBed(ctx,x,y,p){
   ctx.restore();
 }
 
-export function beachPalm(ctx,x,y){
-  cachedArt(ctx,'palm',x-70,y-161,154,168,c=>{
-    const rand=seeded(32452);
+export function beachPalm(ctx,x,y,prop){
+  cachedArt(ctx,'palm'+prop.x,x-70,y-161,154,168,c=>{
+    const rand=seeded(32452+prop.x);
     c.translate(70,160);c.lineCap='round';
     for(let i=0;i<33;i++){
       const u=17*Math.sin(i*.056),v=-i*3.3;

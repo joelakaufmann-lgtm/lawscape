@@ -67,6 +67,11 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
       defense?'The Ares Square Massacre':'Mars v. Moneybags',defense?
       'John Adams defended the Martian soldiers after the Ares Square Massacre. This Mars story honors his defense of British soldiers after the Boston Massacre.':
       'A tribute to former SDNY federal prosecutor Preet Bharara. In this fictional case, Mars is investigating Widget CEO Mr. Moneybags over a disputed shipping record.');
+    const portrait=add(box,'div',null,'counsel-portrait');
+    portrait.setAttribute('role','img');
+    portrait.setAttribute('aria-label',defense?'John Adams as a brass automaton in colonial dress':'Preet Bharara holding a case file');
+    if(defense)portrait.style.backgroundPositionX='77%';
+    box.querySelector('h3').before(portrait);
     button(box,defense?'Why defend an unpopular client?':'What does the lost record prove?',()=>{
       card(box,defense?'John Adams':'Preet Bharara',defense?
         '“The crowd had already decided what happened. My job was to ask what each witness actually saw and what each soldier actually did.”':
@@ -102,7 +107,7 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
       questions.forEach((q,question)=>button(box,q,async()=>{
         await act({type:'interview',subject,question});interview(subject);
       }));
-      if(role==='defense')button(box,'Switch interviewee',()=>interview());
+      if(role==='defense')button(box,'Choose another interview',()=>interview());
     }
     notes(box,role);
     button(box,'Stand up',close);

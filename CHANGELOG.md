@@ -1,5 +1,17 @@
 # LawScape changelog
 
+## 0.19.0 — December 12, 2026 · LQ Laboratory and Martian sunrise
+
+- Visit all four floors of LQ HQ. Read the founders’ biographies, visit the three admissions computers, experiment with LQAI and meet in the Conference Room.
+- Read four LegalQuants stories at MBC, meet the lawyers in the Mars criminal case and visit the renovated DA’s office and State Bar.
+- Find three separate library shelves, sit down in Linda’s office or the barber shop and explore the new plantings by Redacre.
+- Follow the gold street plaques. The Shipping Department counter handles home orders. The lobby and lab have Discovery Terminals, and the apartment wardrobe stands beside the coffee machine.
+- Use the jail visiting table for case interviews. The cell against the wall stays locked.
+- Search the Production Schedule in Judge’s Chambers for 116 Supreme Court justices, their service years and notable cases.
+- Walk through the public defender’s new paneled doors to pick up the file at the walnut desk. At the DA’s office, pressing Mateo for confidential details costs 75 Ethics.
+- Buy Redacre for 10,000 gold and check your deed at the sign or your purchase in the professional record.
+- Wake at home to a Martian sunrise after passing out. Check your record for the Ethics penalty and any missing gold.
+
 ## 0.18.0 — December 12, 2026 · From The Tudor to Redacre
 
 - Explore 35 destinations. Find the side door to Judge’s Chambers, meet the State Bar robot and visit MBC, the staffed Widget tower and Redacre. Discover destinations to unlock fast travel.

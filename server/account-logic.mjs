@@ -152,14 +152,14 @@ function saveTurn(doc,character,ended,now) {
 
 // Room alarms and browser checkpoints settle the same night. Either can win
 // the race. A late alarm cannot affect an attorney created after that night.
-export function settleFirmNight(doc,world,now){
+export function settleFirmNight(doc,world,now,rng=Math.random){
   const p=doc.character;
   if(!p||p.runStatus!=='active'||!world?.epoch||p.firmEpoch!==world.epoch)return null;
   const {dawn,cutoff}=nightAt(world,now);
   if(dawn<world.epoch||cutoff<world.joinedAt||p.checkedDawn>=dawn)return null;
   const {result,ended}=applyAction(p,{type:'day_checkpoint',runId:p.runId},
-    {now,world,online:true,background:true});
-  if(result.late&&!ended)p.nightNotice={epoch:world.epoch,loss:result.loss};
+    {now,world,online:true,background:true,rng});
+  if(result.late&&!ended)p.nightNotice={epoch:world.epoch,loss:result.loss,goldLoss:result.goldLoss};
   saveTurn(doc,p,ended,now);
   return result;
 }

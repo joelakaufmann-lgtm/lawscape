@@ -11,7 +11,7 @@ export function beachTile(x,y){
 
 const beds=[
   [17,13,'Dwarf wheat','Potatoes','Golden heads of wheat rise over flowering potato plants.'],
-  [26,12,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the path beside the fountain.'],
+  [31,16,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the south path.'],
   [31,11,'Peas','Basil','Pea tendrils wrap around the brass lattice above a row of basil.'],
   [34,11,'Dwarf tomatoes','Peppers','A cluster of tiny red tomatoes and golden peppers brightens the walk.'],
   [31,13,'Strawberries','Radishes','White flowers, red berries and pink radish crowns crowd the edge of the bed.'],

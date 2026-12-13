@@ -19,7 +19,7 @@ import { DC_FOOTER } from '../js/data/datacenter.js';
 test('the local world includes all public and interior destinations', () => {
   assert.deepEqual(
     Object.keys(ZONES).sort(),
-    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'datacenter', 'lobby', 'hallway', 'apartment', 'barbershop', 'steakhouse', 'district_court', 'lq_lobby', 'lq_hq', 'law_library','widget','depot','tailor','law_school','jail','defenders_lobby','defender','attorneys_lobby','prosecutor','newsroom','registry','widget_sales','widget_exec','widget_legal','widget_board','judges_chambers'].sort(),
+    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'datacenter', 'lobby', 'hallway', 'apartment', 'barbershop', 'steakhouse', 'district_court', 'lq_lobby', 'lq_hq', 'lq_lab', 'lq_conference', 'law_library','widget','depot','tailor','law_school','jail','defenders_lobby','defender','attorneys_lobby','prosecutor','newsroom','registry','widget_sales','widget_exec','widget_legal','widget_board','judges_chambers'].sort(),
   );
 });
 
@@ -37,6 +37,10 @@ test('street signs match Travel, the depot is clear and the remaining benches se
     assert.ok(ZONES[id].portals[0].label.startsWith('Leave ' + name));
   }
   const depot = portals.find(p => p.to === 'depot');
+  const counter=ZONES.depot.props.find(p=>p.type==='dispatchcounter');
+  assert.equal(counter.plate,'Shipping Department');
+  const origin={worldToScreen:()=>({x:0,y:0}),viewScale:1};
+  for(const u of [4,46,88])assert.ok(PROPS.dispatchcounter.hitTest(origin,counter,u,u/2-20));
   assert.ok(!props.some(p => p.type === 'tree' && Math.abs(p.x-depot.x)<=1 && p.y>=5 && p.y<=7));
   assert.deepEqual(props.filter(p => p.type === 'bench').map(p => p.y).sort((a,b) => a-b), [13,15,15]);
   assert.ok(!ZONES.lq_hq.props.some(p => p.type === 'coffeemachine'));
@@ -127,7 +131,7 @@ test('the main office connects the requested workspaces and filing cabinet', () 
   const upgradeCabinet = office.props.find((prop) => prop.interact?.action === 'shop_office');
   assert.equal(upgradeCabinet.x, filingStation.x + 2);
   for(const z of [office,ZONES.associates])assert.ok(!z.props.some(p=>p.type==='bookshelf'));
-  assert.ok(ZONES.law_library.props.some(p=>p.type==='walltab'&&p.interact.action==='reports'));
+  assert.ok(ZONES.law_library.props.some(p=>p.type==='archive'&&p.interact.action==='reports'));
   assert.equal(office.npcs.find((npc) => npc.id === 'secretary').name, 'Liz Loza, Secretary');
   assert.equal(office.npcs.find((npc) => npc.id === 'paralegal').name, 'Riley Readsalot, Paralegal');
   for (const required of ['officechair', 'plant', 'fridge']) {
@@ -215,7 +219,15 @@ test('apartment food, wardrobe, and clock fixtures match their upgraded layout',
     (prop) => prop.type === 'stove' && prop.interact?.action === 'cook_meal',
   ));
   assert.ok(apartment.props.some((prop) => prop.type === 'fridge'));
-  assert.ok(apartment.props.some((prop) => prop.type === 'wardrobe' && prop.x <= 2));
+  const wardrobe=apartment.props.find(p=>p.type==='wardrobe'), machine=apartment.props.find(p=>p.type==='coffeemachine');
+  assert.deepEqual([wardrobe.x,wardrobe.y],[machine.x+1,machine.y]);
+  const view={worldToScreen:(x,y)=>({x:(x-y)*32,y:(x+y)*16}),viewScale:1};
+  for(const [prop,other] of [[machine,wardrobe],[wardrobe,machine]]){
+    const {x,y}=view.worldToScreen(prop.x,prop.y);
+    assert.ok(walkable('apartment',prop.interact.standAt.x,prop.interact.standAt.y));
+    assert.ok(PROPS[prop.type].hitTest(view,prop,x,y-43));
+    assert.ok(!PROPS[other.type].hitTest(view,other,x,y-43));
+  }
   const clock = apartment.props.find((prop) => prop.type === 'wallclock');
   assert.ok(clock);
   assert.equal(clock.y, 0);
@@ -366,8 +378,8 @@ test('The Judicial Dome has a road only cars use, four crosswalks, and a park wi
   assert.ok(lq.x > barber.x && lq.x < court.x, 'LQ HQ stands between the barber and the District Court');
   const hq = street.props.find(p=>p.type === 'bldg_lqhq');
   assert.ok(lq.x >= hq.x && lq.x < hq.x + PROPS.bldg_lqhq.w, 'its door is on its own frontage');
-  for (const type of ['fountain', 'cropbed', 'bench', 'tree', 'flowerbed', 'saguaro','basalt','succulent']) assert.ok(street.props.some((prop) => prop.type === type && prop.y >= 11), `park ${type}`);
-  assert.ok(street.props.filter((prop) => prop.type === 'flowerbed').length >= 8);
+  for (const type of ['fountain', 'cropbed', 'bench', 'tree', 'tropical', 'saguaro','basalt','succulent']) assert.ok(street.props.some((prop) => prop.type === type && prop.y >= 11), `park ${type}`);
+  assert.ok(!street.props.some(p=>['flowerbed','planter'].includes(p.type)));
   assert.ok(!street.props.some((prop) => prop.type === 'plaque' && prop.title === 'Holmes Lake'), 'the lake sign is gone');
   assert.ok(!street.props.some((prop) => prop.type === 'plaque' && prop.title === 'The Judicial Dome Park'), 'the park sign is gone');
   // Every corner of the park paths is reachable from the law office door.
@@ -516,7 +528,7 @@ test('the darts sectors score clockwise and distinguish the doubles, triples and
 
 test('the painted library fixtures line up with the station actions', () => {
   assert.ok(existsSync('assets/mars/readinghall.webp'));
-  for (const [x,y,action] of [[500,350,'rules'],[810,497,'compare'],[1170,559,'us_atlas'],
+  for (const [x,y,action] of [[335,388,'treatise'],[459,332,'reports'],[695,221,'rules'],[810,497,'compare'],[1170,559,'us_atlas'],
     [1300,247,'world_atlas'],[859,790,'exit'],[860,737,null]]) {
     // Project points on the original architectural plate back into the grid.
     assert.equal(hallTarget((y-217)/40+(x-860)/80,(y-217)/40-(x-860)/80),action);
@@ -530,7 +542,7 @@ test('travel covers every zone and all Mars scenery ships with the game', () => 
     assert.ok(existsSync('assets/mars/'+room.file+'.webp'),room.file);
     for(const type of room.fixtures) assert.ok(zone.props.some(p=>p.type===type),zone.id+' / '+type);
   }
-  for (const file of ['east','desert','district','chesterfield','gardenbed','conservatory','tudorbed','pillar','walnutdesk','orbital','civic','market','zenkit','port','orchard']) assert.ok(existsSync('assets/mars/'+file+'.webp'));
+  for (const file of ['arboretum','barber','chambers','counsel','lobby-vista','observatory','tropics','sunrise','east','desert','district','chesterfield','gardenbed','conservatory','tudorbed','pillar','walnutdesk','orbital','civic','market','zenkit','port','orchard']) assert.ok(existsSync('assets/mars/'+file+'.webp'));
   assert.deepEqual(Object.keys(CAMPUS).sort(), Object.keys(ZONES).sort());
   for (const [id, [, , , left,right]] of Object.entries(CAMPUS)) {
     for (const sheet of [travelImage(id).file,...(id==='street'?['horizon','ground','garden','canopy']:['ground','floors',left.slice(0,-1),right.slice(0,-1)])]) {

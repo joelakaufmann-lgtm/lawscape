@@ -1,4 +1,5 @@
 // Launch page and live, read-only room directory. Never restore or save a player here.
+import { upperFloor } from './data/legalquants.js';
 import { CAMPUS, DISTRICTS } from './data/campus.js';
 import { ZONES } from './world/zones.js';
 import { WorldRenderer } from './engine/renderer.js';
@@ -30,7 +31,7 @@ function selectRoom() {
   $('district').textContent = String(select.selectedIndex + 1).padStart(2,'0') + ' / ' + places.length + ' · ' + DISTRICTS[area];
   $('place-name').textContent = name;
   $('activity').textContent = activity;
-  $('visit').href = 'game.html#visit=' + (id==='lq_hq'?'lq_lobby':id);
+  $('visit').href = 'game.html#visit=' + (upperFloor(id)?'lq_lobby':id);
   canvas.setAttribute('aria-label', 'Game view of ' + name);
   const zone = ZONES[id];
   const visitor = new Actor(zone.spawn.x, zone.spawn.y, appearanceLook({}));
