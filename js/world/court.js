@@ -33,11 +33,12 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
   const court = {
     bench, members, phase: 'recess', held: null,
     canTalk: m => court.phase === 'recess' && m?.place === 'floor',
-    hold(m) {
+    hold(m, speechSeconds = 0) {
       if (!court.canTalk(m)) return;
       court.held = m;
       const { actor } = m;
-      actor.setPath([{ x: actor.tileX, y: actor.tileY }]);
+      actor.speechLeft = reducedMotion ? 0 : speechSeconds;
+      if (actor.walking) actor.setPath([{ x: actor.tileX, y: actor.tileY }]);
       m.rest = 1.5;
     },
     // Solo bailiff controls last until the next change of the court clock.
@@ -135,6 +136,7 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     for (const m of members) {
       const { actor } = m;
       m.def.icon = court.canTalk(m) && court.held !== m ? 'dot' : null;
+      actor.speechLeft = m === court.held && talking ? Math.max(0, actor.speechLeft - dt) : 0;
       actor.waiting = m.delay > 0;
       if (actor.waiting) { m.delay -= dt; continue; }
       actor.update(dt);

@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 12, 2026 · Release 0.22.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 12, 2026 · Release 0.23.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -9,6 +9,12 @@ reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
+
+## Robot justices · 0.23.0
+
+The U.S. bench portraits and courtroom NPCs now share one roster. Select
+a justice to walk over during recess, then follow that robot back to its
+assigned seat when court is called.
 
 ## Shipping Depot collectibles · 0.22.0
 
@@ -20,7 +26,7 @@ a second home and invite guests through their Tudor doorbell.
 
 The Mars bench follows the in-game clock. All nine robots walk during recess,
 pause to speak with visitors and take their seats when court is called.
-The **U.S. bench** shows the nine U.S. justices in a separate group portrait.
+The **U.S. bench** shows all nine robot portraits in seating order.
 
 ## Apartment paintings · 0.20.0
 

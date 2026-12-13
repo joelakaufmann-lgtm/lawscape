@@ -1,5 +1,11 @@
 # LawScape changelog
 
+## 0.23.0 — December 12, 2026 · Meet the robot justices
+
+- Meet all nine U.S. justice avatars on the courtroom floor during recess. Each keeps the same face, robe and nameplate when court resumes.
+- Choose a portrait under **U.S. bench** or **Meet the justices** to approach that robot. Each has a fictional greeting and questions about the game.
+- Watch the robots’ speaker lights pulse during replies. Reduced motion keeps the lights still.
+
 ## 0.22.0 — December 12, 2026 · Shipping Depot collectibles
 
 - Preview 12 collectibles and track your private wishlist in BarMail. Earlier scored replies from the same attorney count toward rewards.

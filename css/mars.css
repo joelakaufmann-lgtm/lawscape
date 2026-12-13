@@ -512,7 +512,8 @@
 .bench-view footer button {flex:none;font:600 14px var(--font);border:1px solid #c9995a;background:none;color:#ffdfb4}
 .bench-view footer span {margin-right:auto}
 .bench-view footer .bench-greet {background:#f6c581;color:#271a0e;border-color:#f5cb96;padding-inline:22px}
-.bench-view footer button:is(:hover,:focus-visible) {background:#ffe3ae;color:#281a0e}
+.bench-view footer button:is(:hover,:focus-visible):enabled {background:#ffe3ae;color:#281a0e}
+.bench-view footer button:disabled {opacity:.65;cursor:default}
 @media(max-width:740px) {
   #station-tools[data-zone=courtroom] + #room-tools {top:161px}
   .bench-profile canvas {height:clamp(120px,26dvh,228px);margin:8px 0}
@@ -540,7 +541,7 @@
   .bench-profile div {padding-block:5px}
   .bench-profile h2 {font-size:20px;margin:4px 0}
   .bench-profile p,.bench-profile blockquote {font-size:12px;line-height:1.25}
-  .bench-profile:has(blockquote:not([hidden])) p {display:none}
+  .bench-profile blockquote {display:none}
 }
 @media(max-height:479px) {
   .bench-profile h2 {font-size:26px;margin:5px 0}

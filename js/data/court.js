@@ -22,7 +22,7 @@ export const US_BENCH = [
   role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
 }));
 
-// Fictional greetings in the U.S. portrait gallery, independent of Holmes chat.
+// Fictional robot greetings used both on the floor and in the bench profiles.
 export const BENCH_GREETINGS = {
   Barrett: 'Hello, counsel! How was the trip to Mars?',
   Gorsuch: 'Welcome, counsel. Did you see the Great Hall?',

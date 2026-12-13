@@ -127,10 +127,11 @@ lectern and counsel tables (D), the press (E), the justices' guests (F), the bar
 section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
 the bailiff, where everyone sits.
 
-During **recess**, nine robot justices walk around the courtroom. Tap a robot
+During **recess**, robot versions of the nine U.S. justices walk around the courtroom. Tap a robot
 to walk over, press **E** when you’re beside one, or choose **Meet the
 justices** and pick someone to talk to. The robot waits for you and answers
-in a speech bubble. Turn on voices in Settings to hear the replies.
+in a speech bubble. These conversations are fictional. Turn on voices in
+Settings to hear the lines in a synthesized robot voice.
 
 The Mars court sits for an hour at 9 AM, 11 AM, 1 PM and 3 PM each sol.
 At **All rise**, conversations end and the justices return to their assigned
@@ -141,8 +142,9 @@ scheduled change or until you leave the courtroom.
 Choose **U.S. bench** to see the nine robot portraits arranged according to the
 [U.S. Supreme Court seating chart](https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7)
 as of December 2026. Use the arrow keys or tap a portrait to see each justice’s
-name, title and date of joining the Court. Select **Say hello** for a fictional
-greeting or **Mars bench** to find the robots walking the courtroom.
+name, title and date of joining the Court. During recess, select **Talk to**
+to walk over to that same robot. When the court sits, you can still read
+the profiles and see a sample greeting.
 
 In a connected online firm, you can still send questions to **Justice Holmes**
 in chambers and receive answers by BarMail (see [Playing online](#playing-online)).

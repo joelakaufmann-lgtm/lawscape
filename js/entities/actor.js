@@ -3,7 +3,7 @@
 
 import { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } from './regalia.js';
 import { PAL, shade } from '../engine/palette.js';
-import { drawMarsJustice, drawRobotJustice } from './justices.js';
+import { drawRobotJustice } from './justices.js';
 import { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
 
 // A seated figure is drawn from behind when the renderer asks for the back
@@ -97,11 +97,15 @@ export class Actor {
       }
       ctx.restore();return;
     }
-    if (look.marsJustice) {
-      drawMarsJustice(ctx, sx, sy, look.marsJustice, t, this.walking && !this.waiting, this.facing, this.activity === 'sitting');
+    if (look.robotJustice) {
+      const seated = this.activity === 'sitting';
+      drawRobotJustice(ctx, sx, sy, look.robotJustice, {
+        seated, facing: this.facing,
+        stride: !seated && this.walking && !this.waiting ? Math.sin(t * 9) : 0,
+        voice: this.speechLeft > 0 ? .55 + .45 * Math.sin(t * 19) : 0,
+      });
       return;
     }
-    if (look.robotJustice) { drawRobotJustice(ctx, sx, sy, look.robotJustice, this.activity === 'sitting'); return; }
     if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t,look.coffee?'coffee':'drink'); return; }
     if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }

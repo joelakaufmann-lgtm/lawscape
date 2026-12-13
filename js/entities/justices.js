@@ -120,6 +120,7 @@ function curl(ctx, x, y, r, color) {
   ctx.beginPath();
   ctx.arc(x,y,r*.75,Math.PI,Math.PI*1.65);
   ctx.lineWidth = .65;
+  ctx.lineCap = 'round';
   ctx.strokeStyle = shade(color,.16);
   ctx.stroke();
 }
@@ -207,7 +208,7 @@ function fringe(ctx, id, hair) {
   }
 }
 
-function head(ctx, id, m) {
+function head(ctx, id, m, voice) {
   const { shell, hair, glasses } = m;
   const rim = shade(shell,-.19);
   ctx.save();
@@ -247,71 +248,38 @@ function head(ctx, id, m) {
   }
   if (id === 'Thomas') line(ctx,[[-2.65,4],[0,3.6],[2.65,4]],'#63504a',.85);
   const smileY = id === 'Thomas' ? 4.85 : 4.25;
-  line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
-    id==='Sotomayor'?'#953d37':'#33414a',.94);
+  if (voice) {
+    // A pulsing speaker grille lights up for the duration of each line.
+    rounded(ctx,-2.6,smileY-.65,5.2,2.15,1,'#142d3c');
+    for (const bar of [-1,0,1]) {
+      const h = .55 + (bar ? 1 - voice : voice);
+      rounded(ctx,bar*1.4-.45,smileY+.4-h/2,.9,h,.35,'#8cf3e0');
+    }
+  } else {
+    line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
+      id==='Sotomayor'?'#953d37':'#33414a',.94);
+  }
   fringe(ctx, id, hair);
   ctx.restore();
 }
 
-// The seated upper body sits on the raised dais. Its hands tuck behind the
-// top edge of the desktop. Both poses use the same face and shoulder layers.
-export function drawRobotJustice(ctx, x, y, id, seated = false) {
+// The portrait, floor actor and seated justice all share the avatar layers.
+// Keep the shoes planted while the robe and head rise with the stride.
+export function drawRobotJustice(ctx, x, y, id, { seated = false, facing = 1, stride = 0, voice = 0 } = {}) {
   const model = models[id];
   if (seated) drawJudgeChair(ctx,x,y);
   ctx.save();
-  ctx.translate(x, y - (seated ? 5 : 0));
+  ctx.translate(x, y);
+  if (facing < 0) ctx.scale(-1, 1);
   ctx.lineJoin = 'round';
-  if (!seated) legs(ctx);
+  if (!seated) legs(ctx, stride);
+  ctx.translate(0, seated ? -5 : -Math.abs(stride) * .65);
   ctx.save();
   ctx.translate(0,-72.3);
   ctx.scale(model.width,1);
   rearHair(ctx,id,model.hair);
   ctx.restore();
-  robe(ctx, model, seated);
-  head(ctx, id, model);
-  ctx.restore();
-}
-
-// Original Judicial Dome robots wear enamel sensor housings and matching
-// collar bands. Their hinge, optic and crest shapes distinguish the seats.
-export function drawMarsJustice(ctx, x, y, look, t, walking, facing, seated = false) {
-  const { model, color } = look;
-  const stride = walking ? Math.sin(t * 9) : 0;
-  const shape = model % 3, band = Math.floor(model / 3);
-  const metal = ['#cfdee0', '#f2e4ca', '#a4b6c9'][band];
-  ctx.save();
-  ctx.translate(x,y);
-  ctx.scale(facing < 0 ? -1 : 1, 1);
-  ctx.lineJoin = 'round';
-  if (!seated) legs(ctx, stride);
-  ctx.translate(0, seated ? -5 : -Math.abs(stride) * .65);
-  robe(ctx, { width: [1,.97,1.05][shape], tie: color }, seated, stride);
-  line(ctx,[[-7,-57], [0,-51],[7,-57]],color,1.3);
-  polygon(ctx, [[0,-51],[2,-49],[0,-46],[-2,-49]],color);
-  // Three different radio arrays in each row, with the Chief's gold crest.
-  for (const s of sides) {
-    rounded(ctx,s*8-1.35,-76,2.7,7,1.3,trim);
-    rounded(ctx,s*8.3-1,-74.7,2,4.5,1,color);
-    if (model === 4 || (band === 2 && s === -1)) {
-      line(ctx,[[s*7,-76],[s*8.5,-82]],trim,1.15);
-      oval(ctx,s*8.5,-82,1.35,1.35,color);
-    }
-  }
-  const radius = [3,6,2][shape];
-  rounded(ctx,-7.9,-81,15.8,17,radius,'#465a6c');
-  rounded(ctx,-7.4,-81,14.8,15.6,radius,metal);
-  rounded(ctx,-6.4,-77.1,12.8,8,[2.5,4,1][shape],'#0d2330');
-  rounded(ctx,-5.5,-76.6,11,1.6,.8,'#234255');
-  if (band === 0) rounded(ctx,-5,-81.5,10,2,1,color);
-  if (band === 1) polygon(ctx,[[0,-83],[3,-80],[0,-77.3],[-3,-80]],color);
-  if (band === 2) for (const a of [-3,0,3]) rounded(ctx,a-.8,-81.5,1.6,3,1,color);
-  for (const s of sides) {
-    const ex = s*2.85 + .4;
-    if (shape === 0) rounded(ctx,ex-1.15,-75,2.3,4,1,color);
-    if (shape === 1) oval(ctx,ex,-73,1.65,1.65,color);
-    if (shape === 2) line(ctx,[[ex-1.35,-72.5],[ex,-73.6],[ex+1.35,-72.5]],color,1.35);
-    if (shape !== 2) oval(ctx,ex-.3,-73.65,.65,.65,'#ffffff');
-  }
-  for (const a of [-1.8,0,1.8]) rounded(ctx,a-.43,-68,.86,1.65,.4,trim);
+  robe(ctx, model, seated, stride);
+  head(ctx, id, model, voice);
   ctx.restore();
 }

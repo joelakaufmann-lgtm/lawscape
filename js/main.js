@@ -2053,10 +2053,10 @@ function talkToJustice(member, line = null) {
   if (Math.max(Math.abs(player.tileX-actor.tileX), Math.abs(player.tileY-actor.tileY)) > 1) {
     return approachTarget(speakerTarget(member));
   }
-  court.hold(member);
+  const text = line || def.greeting;
+  court.hold(member, speechMs(text) / 1000);
   actor.facing = player.x - player.y < actor.x - actor.y ? -1 : 1;
   player.facing = -actor.facing;
-  const text = line || def.greeting;
   const again = answer => () => talkToJustice(member, answer);
   const choices = [
     { label: def.question, answer: def.answer },

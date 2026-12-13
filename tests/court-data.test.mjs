@@ -47,6 +47,33 @@ test('all nine robots have distinct, self-contained standing and seated drawings
   }
 });
 
+test('robot joints move only while walking and the speaker pulses independently', () => {
+  for (const { look } of US_BENCH) {
+    const actor = new Actor(0, 0, look);
+    function pose(t) {
+      const commands = [];
+      const context = new Proxy({}, {
+        get: (_, key) => (...args) => commands.push([key, ...args]),
+      });
+      actor.draw(context, 0, 0, t);
+      return commands;
+    }
+    const idle = pose(0);
+    actor.setPath([{ x: 1, y: 0 }]);
+    assert.notDeepEqual(pose(.1), pose(.5));
+    actor.waiting = true;
+    assert.deepEqual(pose(.1), idle);
+    actor.stop();
+    actor.waiting = false;
+    actor.speechLeft = 1;
+    assert.notDeepEqual(pose(.1), pose(.2));
+    actor.speechLeft = 0;
+    assert.deepEqual(pose(.2), idle);
+    actor.activity = 'sitting';
+    assert.deepEqual(pose(.1), pose(.5));
+  }
+});
+
 test('sixteen former Chief Justices, in order, each with a note', () => {
   assert.equal(CHIEF_JUSTICES.length, 16);
   assert.equal(CHIEF_JUSTICES[0].name, 'John Jay');

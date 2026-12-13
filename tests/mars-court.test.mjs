@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { BENCH_GREETINGS, US_BENCH } from '../js/data/court.js';
 import { courtPeriod } from '../js/data/mars-court.js';
 import { MINUTE_MS } from '../js/day.js';
 import { createCourt } from '../js/world/court.js';
@@ -33,6 +34,46 @@ test('the court clock calls the bench ten game minutes before each one-hour sitt
     assert.equal(courtPeriod(start + 60), 'recess');
   }
   assert.equal(courtPeriod(1500), 'recess');
+});
+
+test('each walking justice keeps the profile, greeting and assigned seat of the same U.S. robot', () => {
+  const court = courtAt(630);
+  const actors = court.members.map(m => m.actor);
+  for (const [i, { name, surname, role, look }] of US_BENCH.entries()) {
+    const { def, actor } = court.members[i];
+    assert.equal(def.seat, i);
+    assert.equal(def.fullName, name);
+    assert.equal(def.role, role);
+    assert.equal(def.name, (i === 4 ? 'Chief Justice ' : 'Justice ') + surname);
+    assert.equal(def.greeting, BENCH_GREETINGS[surname]);
+    assert.equal(actor.look, look);
+  }
+  tick(court, 3, 630);
+  court.call('session');
+  tick(court, 6, 630);
+  checkSeats(court);
+  for (const [i, m] of court.members.entries()) {
+    assert.equal(m.actor, actors[i]);
+    assert.equal(m.actor.look.robotJustice, US_BENCH[i].surname);
+  }
+});
+
+test('the speaker lights for each line and stops on timeout, dismissal or the court call', () => {
+  const court = courtAt(630);
+  const chief = court.members[4];
+  court.hold(chief, 2);
+  tick(court, .25, 630, true);
+  assert.ok(chief.actor.speechLeft > 0 && chief.actor.speechLeft < 2);
+  tick(court, 2, 630, true);
+  assert.equal(chief.actor.speechLeft, 0);
+  assert.equal(court.held, chief);
+  court.hold(chief, 2);
+  tick(court, .1, 630);
+  assert.equal(chief.actor.speechLeft, 0);
+  court.hold(chief, 2);
+  tick(court, .1, 650, true);
+  assert.equal(chief.actor.speechLeft, 0);
+  assert.equal(court.held, null);
 });
 
 test('each justice takes walkable paths during recess and waits for an approaching player', () => {
@@ -121,6 +162,8 @@ test('reduced motion keeps each recess conversation available and skips the walk
   const court = courtAt(630, true);
   tick(court, 10, 630);
   assert.ok(court.members.every(m => court.canTalk(m) && !m.actor.walking));
+  court.hold(court.members[0], 2);
+  assert.equal(court.members[0].actor.speechLeft, 0);
   court.call('session');
   checkSeats(court);
   assert.equal(court.phase, 'session');

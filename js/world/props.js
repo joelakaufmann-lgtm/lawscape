@@ -9,7 +9,7 @@ import { neon, diploma, aquarium, mansionModel } from './luxury.js';
 import { LQ_STORIES } from '../data/legalquants.js';
 import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawJudgeChair, drawSleepingJudge } from '../entities/robots.js';
-import { drawMarsJustice } from '../entities/justices.js';
+import { drawRobotJustice } from '../entities/justices.js';
 import { chairRow } from '../data/mars-court.js';
 import { texture } from '../engine/habitat.js';
 import { drawScreen } from './exhibits.js';
@@ -1766,11 +1766,10 @@ export const PROPS = {
       box(ctx,ox,oy,-.52,-.5,9.04,1.5,6,'#8a4444',6);
       const { seats } = prop, court = prop.getCourt?.();
       benchChairs.forEach((c, i) => {
-        drawJudgeChair(ctx, ox + c.x, oy + c.y);
         const member = court?.members[i];
-        if (!member || member.place === 'seat') {
-          drawMarsJustice(ctx, ox+c.x, oy+c.y, seats[i].look.marsJustice, t, false, 1, true);
-        }
+        if (!member) drawRobotJustice(ctx, ox+c.x, oy+c.y, seats[i].look.robotJustice, { seated: true });
+        else if (member.place === 'seat') member.actor.draw(ctx, ox+c.x, oy+c.y, t);
+        else drawJudgeChair(ctx, ox+c.x, oy+c.y);
       });
       // At the right-hand turn the robot passes in front of the wing before
       // stepping onto the floor. At the left end it stays behind the wood.

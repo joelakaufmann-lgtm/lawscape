@@ -2042,10 +2042,10 @@
       if (Math.max(Math.abs(player.tileX-actor.tileX), Math.abs(player.tileY-actor.tileY)) > 1) {
         return approachTarget(speakerTarget(member));
       }
-      court.hold(member);
+      const text = line || def.greeting;
+      court.hold(member, speechMs(text) / 1000);
       actor.facing = player.x - player.y < actor.x - actor.y ? -1 : 1;
       player.facing = -actor.facing;
-      const text = line || def.greeting;
       const again = answer => () => talkToJustice(member, answer);
       const choices = [
         { label: def.question, answer: def.answer },
@@ -17426,7 +17426,7 @@
 
     const { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
     const { PAL, shade } = require("js/engine/palette.js");
-    const { drawMarsJustice, drawRobotJustice } = require("js/entities/justices.js");
+    const { drawRobotJustice } = require("js/entities/justices.js");
     const { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } = require("js/entities/robots.js");
 
     // A seated figure is drawn from behind when the renderer asks for the back
@@ -17520,11 +17520,15 @@
           }
           ctx.restore();return;
         }
-        if (look.marsJustice) {
-          drawMarsJustice(ctx, sx, sy, look.marsJustice, t, this.walking && !this.waiting, this.facing, this.activity === 'sitting');
+        if (look.robotJustice) {
+          const seated = this.activity === 'sitting';
+          drawRobotJustice(ctx, sx, sy, look.robotJustice, {
+            seated, facing: this.facing,
+            stride: !seated && this.walking && !this.waiting ? Math.sin(t * 9) : 0,
+            voice: this.speechLeft > 0 ? .55 + .45 * Math.sin(t * 19) : 0,
+          });
           return;
         }
-        if (look.robotJustice) { drawRobotJustice(ctx, sx, sy, look.robotJustice, this.activity === 'sitting'); return; }
         if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
         if (look.robotButler) { drawRobotButler(ctx,sx,sy,t,look.coffee?'coffee':'drink'); return; }
         if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
@@ -18583,6 +18587,7 @@
       ctx.beginPath();
       ctx.arc(x,y,r*.75,Math.PI,Math.PI*1.65);
       ctx.lineWidth = .65;
+      ctx.lineCap = 'round';
       ctx.strokeStyle = shade(color,.16);
       ctx.stroke();
     }
@@ -18670,7 +18675,7 @@
       }
     }
 
-    function head(ctx, id, m) {
+    function head(ctx, id, m, voice) {
       const { shell, hair, glasses } = m;
       const rim = shade(shell,-.19);
       ctx.save();
@@ -18710,75 +18715,42 @@
       }
       if (id === 'Thomas') line(ctx,[[-2.65,4],[0,3.6],[2.65,4]],'#63504a',.85);
       const smileY = id === 'Thomas' ? 4.85 : 4.25;
-      line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
-        id==='Sotomayor'?'#953d37':'#33414a',.94);
+      if (voice) {
+        // A pulsing speaker grille lights up for the duration of each line.
+        rounded(ctx,-2.6,smileY-.65,5.2,2.15,1,'#142d3c');
+        for (const bar of [-1,0,1]) {
+          const h = .55 + (bar ? 1 - voice : voice);
+          rounded(ctx,bar*1.4-.45,smileY+.4-h/2,.9,h,.35,'#8cf3e0');
+        }
+      } else {
+        line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
+          id==='Sotomayor'?'#953d37':'#33414a',.94);
+      }
       fringe(ctx, id, hair);
       ctx.restore();
     }
 
-    // The seated upper body sits on the raised dais. Its hands tuck behind the
-    // top edge of the desktop. Both poses use the same face and shoulder layers.
-    function drawRobotJustice(ctx, x, y, id, seated = false) {
+    // The portrait, floor actor and seated justice all share the avatar layers.
+    // Keep the shoes planted while the robe and head rise with the stride.
+    function drawRobotJustice(ctx, x, y, id, { seated = false, facing = 1, stride = 0, voice = 0 } = {}) {
       const model = models[id];
       if (seated) drawJudgeChair(ctx,x,y);
       ctx.save();
-      ctx.translate(x, y - (seated ? 5 : 0));
+      ctx.translate(x, y);
+      if (facing < 0) ctx.scale(-1, 1);
       ctx.lineJoin = 'round';
-      if (!seated) legs(ctx);
+      if (!seated) legs(ctx, stride);
+      ctx.translate(0, seated ? -5 : -Math.abs(stride) * .65);
       ctx.save();
       ctx.translate(0,-72.3);
       ctx.scale(model.width,1);
       rearHair(ctx,id,model.hair);
       ctx.restore();
-      robe(ctx, model, seated);
-      head(ctx, id, model);
+      robe(ctx, model, seated, stride);
+      head(ctx, id, model, voice);
       ctx.restore();
     }
-
-    // Original Judicial Dome robots wear enamel sensor housings and matching
-    // collar bands. Their hinge, optic and crest shapes distinguish the seats.
-    function drawMarsJustice(ctx, x, y, look, t, walking, facing, seated = false) {
-      const { model, color } = look;
-      const stride = walking ? Math.sin(t * 9) : 0;
-      const shape = model % 3, band = Math.floor(model / 3);
-      const metal = ['#cfdee0', '#f2e4ca', '#a4b6c9'][band];
-      ctx.save();
-      ctx.translate(x,y);
-      ctx.scale(facing < 0 ? -1 : 1, 1);
-      ctx.lineJoin = 'round';
-      if (!seated) legs(ctx, stride);
-      ctx.translate(0, seated ? -5 : -Math.abs(stride) * .65);
-      robe(ctx, { width: [1,.97,1.05][shape], tie: color }, seated, stride);
-      line(ctx,[[-7,-57], [0,-51],[7,-57]],color,1.3);
-      polygon(ctx, [[0,-51],[2,-49],[0,-46],[-2,-49]],color);
-      // Three different radio arrays in each row, with the Chief's gold crest.
-      for (const s of sides) {
-        rounded(ctx,s*8-1.35,-76,2.7,7,1.3,trim);
-        rounded(ctx,s*8.3-1,-74.7,2,4.5,1,color);
-        if (model === 4 || (band === 2 && s === -1)) {
-          line(ctx,[[s*7,-76],[s*8.5,-82]],trim,1.15);
-          oval(ctx,s*8.5,-82,1.35,1.35,color);
-        }
-      }
-      const radius = [3,6,2][shape];
-      rounded(ctx,-7.9,-81,15.8,17,radius,'#465a6c');
-      rounded(ctx,-7.4,-81,14.8,15.6,radius,metal);
-      rounded(ctx,-6.4,-77.1,12.8,8,[2.5,4,1][shape],'#0d2330');
-      rounded(ctx,-5.5,-76.6,11,1.6,.8,'#234255');
-      if (band === 0) rounded(ctx,-5,-81.5,10,2,1,color);
-      if (band === 1) polygon(ctx,[[0,-83],[3,-80],[0,-77.3],[-3,-80]],color);
-      if (band === 2) for (const a of [-3,0,3]) rounded(ctx,a-.8,-81.5,1.6,3,1,color);
-      for (const s of sides) {
-        const ex = s*2.85 + .4;
-        if (shape === 0) rounded(ctx,ex-1.15,-75,2.3,4,1,color);
-        if (shape === 1) oval(ctx,ex,-73,1.65,1.65,color);
-        if (shape === 2) line(ctx,[[ex-1.35,-72.5],[ex,-73.6],[ex+1.35,-72.5]],color,1.35);
-        if (shape !== 2) oval(ctx,ex-.3,-73.65,.65,.65,'#ffffff');
-      }
-      for (const a of [-1.8,0,1.8]) rounded(ctx,a-.43,-68,.86,1.65,.4,trim);
-      ctx.restore();
-    }
-    Object.assign(exports, { drawRobotJustice, drawMarsJustice });
+    Object.assign(exports, { drawRobotJustice });
   },
   "js/world/luxury.js": (exports, require) => {
     // Depot catalogue studies and the delivered objects use the same canvas art.
@@ -29662,7 +29634,7 @@
       role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
     }));
 
-    // Fictional greetings in the U.S. portrait gallery, independent of Holmes chat.
+    // Fictional robot greetings used both on the floor and in the bench profiles.
     const BENCH_GREETINGS = {
       Barrett: 'Hello, counsel! How was the trip to Mars?',
       Gorsuch: 'Welcome, counsel. Did you see the Great Hall?',
@@ -29761,41 +29733,38 @@
     Object.assign(exports, { US_BENCH, BENCH_GREETINGS, CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
   },
   "js/data/mars-court.js": (exports, require) => {
-    // The nine fictional judges of the Judicial Dome. Each has its own floor
-    // circuit, helmet finish, greeting and topic for recess conversations.
-    const MARS_JUSTICES = [
-      ['Lyra', '#8bd9d6', [[6,12],[7,13],[8,12],[7,11]],
-        'Hello, counsel! Are you here to watch?',
+    const { US_BENCH, BENCH_GREETINGS } = require("js/data/court.js");
+
+    // The route belongs to the seat, the artwork and greeting to the justice.
+    // These are fictional lines for the robots in the Judicial Dome.
+    const recess = [
+      [[[6,12],[7,13],[8,12],[7,11]],
         'Where can I watch?', 'Take a seat behind the brass rail. The center aisle has a good view.'],
-      ['Quill', '#d5b5f3', [[8,9],[7,8],[8,7],[8,10]],
-        'Welcome! Have you found the library?',
+      [[[8,9],[7,8],[8,7],[8,10]],
         'Where can I study?', 'Visit the Law Library across the dome. Pick a jurisdiction at the atlas.'],
-      ['Vega', '#ff9c7b', [[5,6],[6,7],[6,9],[5,8]],
-        'Good to see you. Watch for the press!',
-        'Who is reporting?', 'That’s Iris by the press seats. Talk to her about what’s happening on Mars.'],
-      ['Atlas', '#87baf3', [[6,3],[6,4],[5,4],[6,5]],
-        'Hello, counsel. Looking for the clerk?',
+      [[[5,6],[6,7],[6,9],[5,8]],
+        'Who is reporting?', 'That’s Iris by the press seats. Ask her what’s happening on Mars.'],
+      [[[6,3],[6,4],[5,4],[6,5]],
         'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left, near the flag.'],
-      ['Nova', '#f6c864', [[11,5],[10,5],[9,4],[11,3]],
-        'Welcome to the Supreme Court of Mars.',
+      [[[11,5],[10,5],[9,4],[11,3]],
         'Why the center chair?', 'I chair the Mars bench. Four colleagues sit on either side of me.'],
-      ['Rune', '#92dfa5', [[15,4],[16,3],[14,3],[13,4]],
-        'Hello! Want to try the lectern?',
+      [[[15,4],[16,3],[14,3],[13,4]],
         'What do the lights do?', 'At the lectern, white means five minutes left. Red means time is up.'],
-      ['Echo', '#fc9bb2', [[18,6],[19,7],[18,8],[19,5]],
-        'Welcome! Have you met our bailiff?',
-        'Who calls us back?', 'Derek keeps order. When he calls us back, we head for the two side aisles.'],
-      ['Orion', '#8bdfed', [[16,8],[15,7],[16,6],[17,7]],
-        'Hello, counsel. Practicing for court?',
+      [[[18,6],[19,7],[18,8],[19,5]],
+        'Who calls us back?', 'Derek keeps order. When he calls us back, we take the two side aisles.'],
+      [[[16,8],[15,7],[16,6],[17,7]],
         'Where can I practice?', 'Try a deposition in the conference room. You can take or defend testimony.'],
-      ['Ceres', '#fcc392', [[17,12],[18,13],[19,12],[17,10]],
-        'Welcome, traveler! How was the trip?',
+      [[[17,12],[18,13],[19,12],[17,10]],
         'What’s in the Great Hall?', 'Look for the busts of former chief justices. Each one has a story.'],
-    ].map(([surname, color, circuit, greeting, question, answer], seat) => {
-      const role = seat === 4 ? 'Chief Justice' : 'Associate Justice';
+    ];
+
+    const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
+      const [circuit, question, answer] = recess[seat];
+      const { surname, role } = justice;
       return {
-        seat, id: 'mars_justice_' + seat, surname, role, name: (seat === 4 ? role : 'Justice') + ' ' + surname,
-        look: { marsJustice: { color, model: seat } }, circuit, greeting, question, answer,
+        ...justice, seat, id: 'mars_justice_' + seat, fullName: justice.name,
+        name: (role === 'Chief Justice' ? role : 'Justice') + ' ' + surname,
+        circuit, greeting: BENCH_GREETINGS[surname], question, answer,
         talk: 'mars_justice', icon: 'dot',
       };
     });
@@ -38306,14 +38275,12 @@
   },
   "js/ui/bench.js": (exports, require) => {
     const { Actor } = require("js/entities/actor.js");
-    const { US_BENCH, BENCH_GREETINGS } = require("js/data/court.js");
     const { COURT_LABELS } = require("js/data/mars-court.js");
 
-    // Paint the U.S. bench as a still group portrait. The large portrait shows
-    // the entire robe, while each nameplate sits just below the chair arms.
-    function paintAvatar(canvas, look, fullLength) {
-      const seated = !fullLength && !!look.robotJustice;
-      const height = fullLength ? 92 : seated ? 48 : 40;
+    // The portrait and the row of chairs use the live actors' artwork without
+    // disturbing their current walk, seating or conversation.
+    function paintAvatar(canvas, look, seated) {
+      const height = seated ? 48 : 92;
       canvas.width = 400;
       canvas.height = height * 10;
       const ctx = canvas.getContext('2d');
@@ -38338,7 +38305,7 @@
               <blockquote hidden></blockquote>
             </div>
           </div>
-          <div class="bench-seats" role="group" aria-label="Choose a justice, from left to right as you face the bench"></div>
+          <div class="bench-seats bench-portraits" role="group" aria-label="Choose a justice, from left to right as you face the bench"></div>
           <footer>
             <span></span>
             <button type="button" class="bench-switch"></button>
@@ -38350,13 +38317,16 @@
       const row = body.querySelector('.bench-seats');
       const hello = body.querySelector('.bench-greet');
       const toggle = body.querySelector('.bench-switch');
-      const seats = court.bench.seats;
-      const buttons = seats.map((_, i) => {
+      const statusLine = body.querySelector('footer span');
+      const buttons = court.members.map(({ def }, i) => {
         const button = document.createElement('button');
         button.type = 'button';
         const avatar = document.createElement('canvas');
         avatar.setAttribute('aria-hidden', 'true');
         const plate = document.createElement('span');
+        button.setAttribute('aria-label', def.role + ' ' + def.fullName);
+        paintAvatar(avatar, def.look, true);
+        plate.textContent = def.surname;
         button.append(avatar, plate);
         row.append(button);
         button.onclick = () => select(i);
@@ -38364,65 +38334,49 @@
           const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
           if (!step) return;
           event.preventDefault();
-          select((i + step + seats.length) % seats.length);
+          select((i + step + buttons.length) % buttons.length);
         };
         return button;
       });
 
       let lastStatus;
       function refresh() {
-        if (portraits) return;
         const member = court.members[selected];
         const available = court.canTalk(member);
         const status = COURT_LABELS[court.phase];
-        const key = status + member.place + selected;
+        const key = status + member.place;
         if (key === lastStatus) return;
         lastStatus = key;
-        profile.querySelector('p').textContent = available ? 'On the courtroom floor · Seat ' + (selected + 1)
-          : (member.place === 'seat' ? 'At the bench' : 'Taking the aisle') + ' · ' + status;
+        const location = available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
+        profile.querySelector('p').textContent = 'Seat ' + (selected + 1) + ' · ' +
+          (portraits ? 'On the Court since ' + member.def.since : location);
         hello.disabled = !available;
         hello.textContent = available ? 'Talk to ' + member.def.surname
           : court.phase === 'recess' ? 'Leaving bench…' : status;
-        body.querySelector('footer span').textContent = status + ' · Conversations during recess';
+        statusLine.textContent = status + ' · ' + (court.phase === 'recess'
+          ? 'Fictional robot dialogue' : 'Conversations resume at recess');
       }
       function select(i) {
         selected = i;
         lastStatus = null;
-        const justice = (portraits ? US_BENCH : seats)[i];
-        greeting.hidden = true;
-        paintAvatar(profile.querySelector('canvas'), justice.look, true);
-        profile.querySelector('small').textContent = justice.role;
-        profile.querySelector('h2').textContent = portraits ? justice.name : justice.surname;
-        if (portraits) {
-          profile.querySelector('p').textContent = 'Seat ' + (i+1) + ' · On the Court since ' + justice.since;
-          hello.disabled = false;
-          hello.textContent = 'Say hello';
-          hello.onclick = () => {
-            greeting.textContent = BENCH_GREETINGS[justice.surname];
-            greeting.hidden = false;
-          };
-        } else {
-          hello.onclick = () => greet(i);
-          refresh();
-        }
+        const { def } = court.members[i];
+        paintAvatar(profile.querySelector('canvas'), def.look, false);
+        profile.querySelector('small').textContent = def.role;
+        profile.querySelector('h2').textContent = def.fullName;
+        greeting.hidden = !portraits;
+        greeting.textContent = portraits ? def.greeting : '';
         buttons.forEach((button, j) => button.setAttribute('aria-pressed', String(i === j)));
         buttons[i].focus({ preventScroll: true });
+        refresh();
       }
 
       function render() {
         body.closest('#panel-inner').querySelector('#panel-title').textContent = portraits
           ? 'Supreme Court of the United States' : 'Supreme Court of Mars';
-        toggle.textContent = portraits ? 'Mars bench' : 'U.S. bench';
-        row.classList.toggle('bench-portraits', portraits);
-        body.querySelector('footer span').textContent = 'U.S. bench · December 2026 · Fictional greetings';
-        (portraits ? US_BENCH : seats).forEach(({ name, look, role, surname }, i) => {
-          const button = buttons[i];
-          button.setAttribute('aria-label', portraits ? role + ' ' + name : name);
-          paintAvatar(button.querySelector('canvas'), look, false);
-          button.querySelector('span').textContent = surname;
-        });
+        toggle.textContent = portraits ? 'Meet the justices' : 'U.S. bench';
         select(selected);
       }
+      hello.onclick = () => greet(selected);
       toggle.onclick = () => { portraits = !portraits; render(); };
 
       if (askHolmes) {
@@ -38750,7 +38704,7 @@
     const { LQ_STORIES } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawJudgeChair, drawSleepingJudge } = require("js/entities/robots.js");
-    const { drawMarsJustice } = require("js/entities/justices.js");
+    const { drawRobotJustice } = require("js/entities/justices.js");
     const { chairRow } = require("js/data/mars-court.js");
     const { texture } = require("js/engine/habitat.js");
     const { drawScreen } = require("js/world/exhibits.js");
@@ -40507,11 +40461,10 @@
           box(ctx,ox,oy,-.52,-.5,9.04,1.5,6,'#8a4444',6);
           const { seats } = prop, court = prop.getCourt?.();
           benchChairs.forEach((c, i) => {
-            drawJudgeChair(ctx, ox + c.x, oy + c.y);
             const member = court?.members[i];
-            if (!member || member.place === 'seat') {
-              drawMarsJustice(ctx, ox+c.x, oy+c.y, seats[i].look.marsJustice, t, false, 1, true);
-            }
+            if (!member) drawRobotJustice(ctx, ox+c.x, oy+c.y, seats[i].look.robotJustice, { seated: true });
+            else if (member.place === 'seat') member.actor.draw(ctx, ox+c.x, oy+c.y, t);
+            else drawJudgeChair(ctx, ox+c.x, oy+c.y);
           });
           // At the right-hand turn the robot passes in front of the wing before
           // stepping onto the floor. At the left end it stays behind the wood.
@@ -46448,11 +46401,12 @@
       const court = {
         bench, members, phase: 'recess', held: null,
         canTalk: m => court.phase === 'recess' && m?.place === 'floor',
-        hold(m) {
+        hold(m, speechSeconds = 0) {
           if (!court.canTalk(m)) return;
           court.held = m;
           const { actor } = m;
-          actor.setPath([{ x: actor.tileX, y: actor.tileY }]);
+          actor.speechLeft = reducedMotion ? 0 : speechSeconds;
+          if (actor.walking) actor.setPath([{ x: actor.tileX, y: actor.tileY }]);
           m.rest = 1.5;
         },
         // Solo bailiff controls last until the next change of the court clock.
@@ -46550,6 +46504,7 @@
         for (const m of members) {
           const { actor } = m;
           m.def.icon = court.canTalk(m) && court.held !== m ? 'dot' : null;
+          actor.speechLeft = m === court.held && talking ? Math.max(0, actor.speechLeft - dt) : 0;
           actor.waiting = m.delay > 0;
           if (actor.waiting) { m.delay -= dt; continue; }
           actor.update(dt);

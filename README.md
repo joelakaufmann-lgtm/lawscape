@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.22.0
+game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.23.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Open **Shipping Depot → Collectibles** to try on gear and save goals to
@@ -18,9 +18,10 @@ a private wishlist. Track your progress as you answer BarMail. Ten correct
 Nevada answers earn a cowboy hat, and ten correct Texas answers earn the boots.
 In the online firm, select a name under **Who’s in** to see their outfit.
 
-Visit the **Supreme Court of Mars** during recess to speak with nine robot
-justices. Select **Court docket** to check the session schedule. Open **U.S. bench**
-to see the U.S. justices as seated robot portraits.
+Visit the **Supreme Court of Mars** during recess to meet the nine robot
+versions of the U.S. justices. Tap a robot or select **Talk to** in its
+**U.S. bench** profile. The dialogue is fictional. Check **Court docket**
+for the sitting hours and watch the justices return to their chairs.
 
 Collect 20 paintings at the **Shipping Depot** for 200 gold each. Hang up to
 three in your apartment at **The Tudor** and swap them for free. In the online
@@ -64,7 +65,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.22.0** includes lighting, zoom, an
+Version **0.23.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,

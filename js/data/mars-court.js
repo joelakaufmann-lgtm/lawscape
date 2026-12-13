@@ -1,38 +1,35 @@
-// The nine fictional judges of the Judicial Dome. Each has its own floor
-// circuit, helmet finish, greeting and topic for recess conversations.
-export const MARS_JUSTICES = [
-  ['Lyra', '#8bd9d6', [[6,12],[7,13],[8,12],[7,11]],
-    'Hello, counsel! Are you here to watch?',
+import { US_BENCH, BENCH_GREETINGS } from './court.js';
+
+// The route belongs to the seat, the artwork and greeting to the justice.
+// These are fictional lines for the robots in the Judicial Dome.
+const recess = [
+  [[[6,12],[7,13],[8,12],[7,11]],
     'Where can I watch?', 'Take a seat behind the brass rail. The center aisle has a good view.'],
-  ['Quill', '#d5b5f3', [[8,9],[7,8],[8,7],[8,10]],
-    'Welcome! Have you found the library?',
+  [[[8,9],[7,8],[8,7],[8,10]],
     'Where can I study?', 'Visit the Law Library across the dome. Pick a jurisdiction at the atlas.'],
-  ['Vega', '#ff9c7b', [[5,6],[6,7],[6,9],[5,8]],
-    'Good to see you. Watch for the press!',
-    'Who is reporting?', 'That’s Iris by the press seats. Talk to her about what’s happening on Mars.'],
-  ['Atlas', '#87baf3', [[6,3],[6,4],[5,4],[6,5]],
-    'Hello, counsel. Looking for the clerk?',
+  [[[5,6],[6,7],[6,9],[5,8]],
+    'Who is reporting?', 'That’s Iris by the press seats. Ask her what’s happening on Mars.'],
+  [[[6,3],[6,4],[5,4],[6,5]],
     'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left, near the flag.'],
-  ['Nova', '#f6c864', [[11,5],[10,5],[9,4],[11,3]],
-    'Welcome to the Supreme Court of Mars.',
+  [[[11,5],[10,5],[9,4],[11,3]],
     'Why the center chair?', 'I chair the Mars bench. Four colleagues sit on either side of me.'],
-  ['Rune', '#92dfa5', [[15,4],[16,3],[14,3],[13,4]],
-    'Hello! Want to try the lectern?',
+  [[[15,4],[16,3],[14,3],[13,4]],
     'What do the lights do?', 'At the lectern, white means five minutes left. Red means time is up.'],
-  ['Echo', '#fc9bb2', [[18,6],[19,7],[18,8],[19,5]],
-    'Welcome! Have you met our bailiff?',
-    'Who calls us back?', 'Derek keeps order. When he calls us back, we head for the two side aisles.'],
-  ['Orion', '#8bdfed', [[16,8],[15,7],[16,6],[17,7]],
-    'Hello, counsel. Practicing for court?',
+  [[[18,6],[19,7],[18,8],[19,5]],
+    'Who calls us back?', 'Derek keeps order. When he calls us back, we take the two side aisles.'],
+  [[[16,8],[15,7],[16,6],[17,7]],
     'Where can I practice?', 'Try a deposition in the conference room. You can take or defend testimony.'],
-  ['Ceres', '#fcc392', [[17,12],[18,13],[19,12],[17,10]],
-    'Welcome, traveler! How was the trip?',
+  [[[17,12],[18,13],[19,12],[17,10]],
     'What’s in the Great Hall?', 'Look for the busts of former chief justices. Each one has a story.'],
-].map(([surname, color, circuit, greeting, question, answer], seat) => {
-  const role = seat === 4 ? 'Chief Justice' : 'Associate Justice';
+];
+
+export const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
+  const [circuit, question, answer] = recess[seat];
+  const { surname, role } = justice;
   return {
-    seat, id: 'mars_justice_' + seat, surname, role, name: (seat === 4 ? role : 'Justice') + ' ' + surname,
-    look: { marsJustice: { color, model: seat } }, circuit, greeting, question, answer,
+    ...justice, seat, id: 'mars_justice_' + seat, fullName: justice.name,
+    name: (role === 'Chief Justice' ? role : 'Justice') + ' ' + surname,
+    circuit, greeting: BENCH_GREETINGS[surname], question, answer,
     talk: 'mars_justice', icon: 'dot',
   };
 });
