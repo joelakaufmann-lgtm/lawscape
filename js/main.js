@@ -33,6 +33,7 @@ import { openCampus } from './ui/campus.js';
 import { showBench } from './ui/bench.js';
 import { oralArgument } from './ui/oral-argument.js';
 import { openArgumentDesk } from './ui/argument.js';
+import { openArgumentRequests } from './ui/argument-requests.js';
 import { openWidgetPreview } from './ui/widget.js';
 import { showPaintings } from './ui/paintings.js';
 import { PAINTINGS, PAINTING_PRICE } from './data/paintings.js';
@@ -2949,6 +2950,7 @@ function visitCourtDesk(prop, direct=false) {
     player, direct, pid:online?.room.me?.pid, session,
     remote:pid=>online?.remotes.get(pid), flags:()=>online?.room.flags,
     onVisit: () => openPlaque(prop),
+    onRequest: openArgumentRequests,
     onPractice: () => enterZone('courtroom',{x:12,y:6},0,()=>{
       if(!firm && court?.phase==='recess'){
         court.call('session');

@@ -188,6 +188,12 @@ other listeners and joins the argument in progress. Everyone shares one clock.
 Volume, camera and transcript search are personal. Select **Listen live** if your
 browser needs a click to play sound. **Leave courtroom** returns to the Great Hall.
 
+Choose **Request an oral argument** at the same desk to suggest a future
+hearing. Search the 2026 Term by case, docket or date, or select **Request a
+different case**. Check for an existing request, copy the draft or choose
+**Review on GitHub**. Posting a public issue takes a separate step on GitHub.
+Browsing the list leaves the online hearing running.
+
 For a separate exercise, select **Start oral argument · Mars practice** at the desk.
 Choose either side of a fictional transit appeal at the lectern. Answer four
 bench questions, revisit the record or try the other side. This practice is free.

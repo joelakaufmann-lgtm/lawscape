@@ -1,5 +1,10 @@
 # LawScape changelog
 
+## 0.24.1 — December 13, 2026 · Oral argument requests
+
+- Request a Supreme Court hearing at the Great Hall Information Desk in solo or multiplayer. Search 21 cases from the 2026 Term or enter a different case.
+- Check existing requests, copy a draft or review it on GitHub. Browsing leaves the active hearing and gallery seats unchanged.
+
 ## 0.24.0 — December 13, 2026 · A new lawyer on Mars
 
 - Start a law firm career with an editable name suggestion. The online firm can ask Jev. Wake up in the cab and step out once at The Tudor.

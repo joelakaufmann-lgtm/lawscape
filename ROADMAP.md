@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 13, 2026 · Release 0.24.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 13, 2026 · Release 0.24.1 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -9,6 +9,21 @@ reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
+
+## Supreme Court oral arguments · 2026 Term
+
+The [oral argument plan and case list](planning/mars/oral-arguments-2026.md)
+covers all 21 hearings listed on December 13 in the Court’s
+[audio](https://www.supremecourt.gov/oral_arguments/argument_audio/2026) and
+[transcript](https://www.supremecourt.gov/oral_arguments/argument_transcript/2026)
+indexes. Keep *Learning Resources v. Trump* playable while adding the 2026
+hearings in three groups of six, seven and eight. Reconcile new sittings
+through the end of the term.
+
+At the Great Hall Information Desk, **Request an oral argument** lets players
+choose a case or suggest another one. Use public requests to prioritize the
+next simulation. Verify captions and counsel changes in both modes and test
+late gallery arrivals in multiplayer before marking each case playable.
 
 ## Robot justices · 0.23.0
 

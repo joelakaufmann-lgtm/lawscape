@@ -43,6 +43,47 @@
 .arg-choices {display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:20px}
 .arg-choices button {min-height:44px}
 .arg-choices:has([data-practice]) .arg-primary {width:100%}
+.arg-offer .arg-choices:has([data-request]) {display:grid;grid-template-columns:1fr 1fr}
+.arg-offer .arg-choices :is([data-start],[data-restart]) {grid-column:1/-1}
+.arg-offer .arg-choices:has([data-request]) button {white-space:normal;text-wrap:balance}
+
+/* The clerk's case list and the request preview stay inside the desk dialog. */
+.arg-request {padding:clamp(16px,4vw,28px);text-align:left}
+.arg-request :is(header,.arg-request-summary) {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.arg-request h1 {margin:16px 0 8px}
+.arg-request p {color:#d6e1e6;font-size:15px;margin:12px 0}
+.arg-request .arg-request-label {display:block;font-size:14px;font-weight:600;margin:18px 0 0}
+.arg-request :is(input,textarea) {display:block;width:100%;margin-top:6px;font:16px/1.4 Arial,sans-serif;
+  border:1px solid #8dacae;border-radius:6px;background:#fffaf0;color:#152a35;padding:11px 12px}
+.arg-request textarea {user-select:text;resize:vertical}
+.arg-request-summary {margin:10px 0;color:#c4d2d9;font-size:14px}
+.arg-request :is(a,[data-other]) {color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+.arg-request button[data-other] {background:none;border:0;padding:10px 0}
+.arg-request [role=alert] {color:#ffbdac}
+.arg-docket {max-height:clamp(175px,44dvh,420px);overflow:auto;overscroll-behavior:contain;
+  border:1px solid #52616a;border-radius:7px;background:#142d39}
+.arg-docket button {position:relative;width:100%;display:block;text-align:left;white-space:normal;
+  padding:13px 35px 13px 15px;border:0;border-radius:0;background:none;overflow-wrap:anywhere}
+.arg-docket button+button {border-top:1px solid #415761}
+.arg-docket button:focus-visible {outline-offset:-3px}
+.arg-docket button::after {content:'›';position:absolute;top:50%;right:14px;transform:translateY(-50%);color:var(--gold);font:25px var(--title)}
+.arg-docket span {font:18px/1.22 var(--title)}
+.arg-docket small {display:block;font:13px/1.4 Arial,sans-serif;margin-top:5px;color:#b9dad6}
+.arg-request-paper {margin:22px 0 16px;background:var(--paper);color:#152834;padding:20px;
+  border-top:3px solid #ce9f65;border-radius:4px;overflow-wrap:anywhere}
+.arg-request-paper .arg-rubric {color:#805315;margin-bottom:8px}
+.arg-request-paper p {color:#364853;margin:8px 0 0}
+.arg-request .arg-request-paper a {color:#0a5854;margin-right:12px;display:inline-block;padding:6px 0}
+.arg-request .arg-send {display:flex;align-items:center;justify-content:center;background:var(--gold);color:#162c39;
+  font:bold 14px/1.25 Arial,sans-serif;min-height:44px;padding:10px 14px;text-decoration:none;border-radius:6px}
+.arg-request .arg-send:hover {background:#ffdfa6}
+@media(max-width:500px) {
+  .arg-offer .arg-choices:has([data-request]) button {padding:7px 8px;font-size:13px}
+  .arg-request-summary {font-size:13px}
+  .arg-request .arg-send {flex-basis:100%}
+  .arg-request-paper {padding:15px}
+  .arg-docket span {font-size:16px}
+}
 
 .argument.arg-playing {width:min(1320px,97vw,160dvh)}
 .arg-head {display:flex;justify-content:space-between;align-items:center;padding:18px 24px;gap:16px;border-bottom:1px solid #ad874e}

@@ -42,6 +42,7 @@
     const { showBench } = require("js/ui/bench.js");
     const { oralArgument } = require("js/ui/oral-argument.js");
     const { openArgumentDesk } = require("js/ui/argument.js");
+    const { openArgumentRequests } = require("js/ui/argument-requests.js");
     const { openWidgetPreview } = require("js/ui/widget.js");
     const { showPaintings } = require("js/ui/paintings.js");
     const { PAINTINGS, PAINTING_PRICE } = require("js/data/paintings.js");
@@ -2938,6 +2939,7 @@
         player, direct, pid:online?.room.me?.pid, session,
         remote:pid=>online?.remotes.get(pid), flags:()=>online?.room.flags,
         onVisit: () => openPlaque(prop),
+        onRequest: openArgumentRequests,
         onPractice: () => enterZone('courtroom',{x:12,y:6},0,()=>{
           if(!firm && court?.phase==='recess'){
             court.call('session');
@@ -39476,6 +39478,7 @@
               ${saved?'<button type="button" data-restart>Start over</button>':''}
               ${onPractice?'<button type="button" data-practice>Start oral argument · Mars practice</button>':''}
               <button type="button" data-visit>Visiting the Court</button>
+              ${options.onRequest?'<button type="button" data-request>Request an oral argument</button>':''}
               <button type="button" data-close>Not now</button>
             </div>
           </div>
@@ -39510,6 +39513,8 @@
       get('[data-close]').onclick=()=>close();
       if(onPractice) get('[data-practice]').onclick=()=>close(onPractice);
       get('[data-visit]').onclick=()=>close(onVisit);
+      const request=get('[data-request]');
+      if(request)request.onclick=()=>options.onRequest(dialog,request);
       dialog.oncancel=event=>{event.preventDefault();close();};
       dialog.onkeydown=event=>event.stopPropagation();
       document.body.append(dialog);
@@ -49500,6 +49505,231 @@
       ctx.restore();
     }
     Object.assign(exports, { STREET_ASPECT, frameDome, drawMarsSurface, marsDome, drawDomeBase, drawDomeGlass });
+  },
+  "js/ui/argument-requests.js": (exports, require) => {
+    const { ARGUMENT_DOCKET, arguedOn, argumentRequest, findArguments } = require("js/data/argument-requests.js");
+
+    // Keep the desk mounted so returning preserves its bookmark, actions and focus.
+    // This flow never starts playback or sends a courtroom join message.
+    function openArgumentRequests(dialog,opener) {
+      const offer=dialog.querySelector('.arg-offer');
+      const cancel=dialog.oncancel;
+      const panel=document.createElement('section');
+      panel.className='arg-request';
+      panel.innerHTML=`
+        <header><div class="arg-rubric">Great Hall · Information Desk</div>
+          <button type="button" data-desk>Back to desk</button></header>
+        <h1 id="arg-request-heading" tabindex="-1">Request an oral argument</h1>
+        <section data-browse>
+          <p>Which case should we bring to the Supreme Court of Mars?</p>
+          <label class="arg-request-label">Search the 2026 Term
+            <input type="search" placeholder="Case name, docket or date" autocomplete="off">
+          </label>
+          <div class="arg-request-summary"><span role="status"></span>
+            <button type="button" data-other>Request a different case</button></div>
+          <div class="arg-docket" aria-label="Arguments available to request" role="group"></div>
+          <p data-empty hidden>No matches. Try a shorter search or request a different case.</p>
+        </section>
+        <form hidden>
+          <p>Use the public case name. Leave out private information.</p>
+          <label class="arg-request-label">Case name
+            <input name="caption" autocomplete="off" maxlength="150" required placeholder="Petitioner v. Respondent">
+          </label>
+          <label class="arg-request-label">Docket number (optional)
+            <input name="docket" autocomplete="off" maxlength="38" placeholder="24-1234">
+          </label>
+          <p role="alert" hidden></p>
+          <div class="arg-choices"><button type="button" data-list>Back to list</button>
+            <button class="arg-primary" type="submit">Preview request</button></div>
+        </form>
+        <section data-review hidden>
+          <div class="arg-request-paper">
+            <div class="arg-rubric">Request preview</div>
+            <h2 tabindex="-1"></h2>
+            <p data-date></p>
+            <p data-sources><a target="_blank" rel="noopener noreferrer">Court audio ↗</a>
+              <a target="_blank" rel="noopener noreferrer">Transcript PDF ↗</a></p>
+            <p>Ask the developers to create this hearing with the original recording and synchronized transcript for solo and multiplayer.</p>
+          </div>
+          <p>Nothing has been sent. <a data-existing target="_blank" rel="noopener noreferrer">Check existing requests ↗</a> or review your draft on GitHub. Only you can submit it. Posted issues are public.</p>
+          <div class="arg-choices">
+            <button type="button" data-edit></button>
+            <button type="button" data-copy>Copy request</button>
+            <a class="arg-send" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>
+          </div>
+          <p data-result role="status"></p>
+          <textarea readonly hidden aria-label="Request text for manual copying" rows="5"></textarea>
+        </section>`;
+      const get=selector=>panel.querySelector(selector);
+      const browse=get('[data-browse]'), form=get('form'), review=get('[data-review]');
+      const search=get('input[type=search]'), list=get('.arg-docket');
+      const result=get('[data-result]'), copy=get('textarea'), edit=get('[data-edit]');
+      const heading=get('h1');
+      let back;
+      function desk() {
+        panel.remove();
+        offer.hidden=false;
+        dialog.oncancel=cancel;
+        dialog.setAttribute('aria-labelledby','argument-heading');
+        opener.focus();
+      }
+      function show(view,focus,previous) {
+        for(const page of [browse,form,review])page.hidden=page!==view;
+        back=previous;
+        dialog.scrollTop=0;
+        focus.focus();
+      }
+      function preview(entry,previous) {
+        const draft=argumentRequest(entry);
+        get('h2').textContent=entry.title.trim();
+        get('[data-date]').textContent=[entry.docket?'No. '+entry.docket:'',entry.date?arguedOn(entry.date):''].filter(Boolean).join(' · ');
+        const sources=get('[data-sources]');
+        sources.hidden=!entry.audio;
+        if(entry.audio) {
+          sources.firstElementChild.href=entry.audio;
+          sources.lastElementChild.href=entry.transcript;
+        }
+        get('[data-existing]').href=draft.search;
+        get('.arg-send').href=draft.issue;
+        edit.textContent=previous===manual?'Edit case':'Back to list';
+        edit.onclick=previous;
+        copy.value=draft.subject+'\n\n'+draft.body;
+        copy.hidden=true;
+        result.textContent='';
+        show(review,get('h2'),previous);
+      }
+      function render() {
+        const matches=findArguments(search.value);
+        get('[role=status]').textContent=matches.length+' of '+ARGUMENT_DOCKET.length+' arguments';
+        get('[data-empty]').hidden=matches.length!==0;
+        list.hidden=!matches.length;
+        list.replaceChildren();
+        for(const entry of matches) {
+          const button=document.createElement('button');
+          button.type='button';
+          const caption=document.createElement('span'), meta=document.createElement('small');
+          caption.textContent=entry.title;
+          meta.textContent='No. '+entry.docket+' · '+arguedOn(entry.date);
+          button.append(caption,meta);
+          button.onclick=()=>preview(entry,()=>show(browse,button,desk));
+          list.append(button);
+        }
+        list.scrollTop=0;
+      }
+      const other=get('[data-other]');
+      const returnToList=()=>show(browse,other,desk);
+      function manual() { show(form,form.elements.caption,returnToList); }
+      other.onclick=manual;
+      get('[data-list]').onclick=returnToList;
+      form.onsubmit=event=>{
+        event.preventDefault();
+        const error=get('[role=alert]');
+        error.hidden=true;
+        const title=form.elements.caption.value.trim(), docket=form.elements.docket.value.trim().replace(/^no\.\s*/i,'');
+        try {
+          const match=ARGUMENT_DOCKET.find(item=>item.docket===docket && item.title.toLowerCase()===title.toLowerCase());
+          preview(match||{title,docket},manual);
+        } catch(err) {
+          error.textContent=err.message;
+          error.hidden=false;
+          (title?form.elements.docket:form.elements.caption).focus();
+        }
+      };
+      get('[data-copy]').onclick=async()=>{
+        try {
+          await navigator.clipboard.writeText(copy.value);
+          result.textContent='Request copied. Nothing has been sent.';
+        } catch {
+          result.textContent='Select and copy the request below.';
+          copy.hidden=false;
+          copy.focus();
+          copy.select();
+        }
+      };
+      get('[data-desk]').onclick=desk;
+      search.oninput=render;
+      offer.hidden=true;
+      dialog.append(panel);
+      dialog.setAttribute('aria-labelledby',heading.id);
+      dialog.oncancel=event=>{event.preventDefault();back();};
+      render();
+      show(browse,heading,desk);
+    }
+    Object.assign(exports, { openArgumentRequests });
+  },
+  "js/data/argument-requests.js": (exports, require) => {
+    const { PROJECT_ISSUES_URL } = require("js/data/feedback.js");
+
+    // October Term 2026. Match the two Court indexes on docket AND date, then
+    // retain the Court's versioned PDF filename. This list ships no hearing media.
+    // See planning/mars/oral-arguments-2026.md for the source and refresh procedure.
+    const base = 'https://www.supremecourt.gov/oral_arguments/';
+    const ARGUMENT_DOCKET = [
+      ["2026-10-05","25-170","Suncor Energy (U.S.A.) Inc. v. Commissioners of Boulder County","25-170_8m58.pdf"],
+      ["2026-10-05","25-735","Johnson v. United States Congress","25-735_ca7d.pdf"],
+      ["2026-10-06","25-498","Anderson v. Intel Corp. Investment Policy Committee","25-498_febh.pdf"],
+      ["2026-10-07","25-579","Department of Air Force v. Prutehi Guahan","25-579_e29g.pdf"],
+      ["2026-10-13","25-5343","Beaird v. United States","25-5343_4g15.pdf"],
+      ["2026-10-14","25-459","Salazar v. Paramount Global","25-459_i425.pdf"],
+      ["2026-11-02","25-5930","Maxwell v. Dinis","25-5930_bqmd.pdf"],
+      ["2026-11-02","25-352","Younge v. Fulton Judicial Circuit Dist. Attorney’s Office","25-352_i32j.pdf"],
+      ["2026-11-03","25-581","St. Mary Catholic Parish v. Roy","25-581_6j36.pdf"],
+      ["2026-11-04","25-1003","Guerrero v. Johnson","25-1003_c9dh.pdf"],
+      ["2026-11-09","25-417","Nielsen v. Watanabe","25-417_b81g.pdf"],
+      ["2026-11-09","25-159","Hoffmann v. WBI Energy Transmission, Inc.","25-159_5hdk.pdf"],
+      ["2026-11-10","25-966","Department of Labor v. Sun Valley Orchards, LLC","25-966_c07d.pdf"],
+      ["2026-11-30","25-183","Crowther v. Board of Regents of Univ. System of Georgia","25-183_dafi.pdf"],
+      ["2026-11-30","25-842","Wassily v. Blanche, Att’y Gen.","25-842_h31i.pdf"],
+      ["2026-12-01","25-246","Jouppi v. Alaska","25-246_3f14.pdf"],
+      ["2026-12-02","25-238","Viramontes v. Cook County","25-238_jiek.pdf"],
+      ["2026-12-07","25-840","International Partners for Ethical Care, Inc. v. Ferguson","25-840_gfbi.pdf"],
+      ["2026-12-08","25-1017","Republican National Committee v. Mi Familia Vota","25-1017_cb7d.pdf"],
+      ["2026-12-09","26-426","Dept. of Homeland Security v. D. V. D.","26-426_j42k.pdf"],
+      ["2026-12-09","25-965","Grand v. City of University Heights","25-965_4315.pdf"],
+    ].map(([date,docket,title,pdf])=>({
+      date, docket, title,
+      audio: base+'audio/2026/'+docket,
+      transcript: base+'argument_transcripts/2026/'+pdf,
+    }));
+
+    const dateLabel = new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+    const fullDate = new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});
+    function arguedOn(date) {
+      return dateLabel.format(new Date(date));
+    }
+
+    function normalize(text) {
+      return text.toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+    }
+
+    function findArguments(query) {
+      const words=normalize(query).split(' ');
+      return ARGUMENT_DOCKET.filter(({docket,title,date})=>{
+        const haystack=normalize(`No. ${docket} ${title} ${date} ${fullDate.format(new Date(date))}`);
+        return words.every(word=>haystack.includes(word));
+      });
+    }
+
+    // The player reviews a public issue before posting. Keep all game state out of it.
+    function argumentRequest({title,docket='',date='',audio='',transcript=''}) {
+      const name=title.trim().replace(/\s+/g,' ');
+      const number=docket.trim().replace(/^no(?:\.\s*|\s+)/i,'');
+      if(!name || name.length>150)throw new Error('Enter the case name in 150 characters or fewer.');
+      if(number && !/^[\dA-Za-z][\dA-Za-z., –-]{0,37}$/.test(number))throw new Error('Check the docket number or leave it blank.');
+      const caption=name+(number?' · No. '+number:'');
+      const subject='[Oral argument] '+caption;
+      const body=[
+        'Please create a Supreme Court of Mars simulation of '+caption+'.',
+        date?'Argued '+arguedOn(date)+'.':'',
+        'Use the Court’s recording and synchronized transcript in both solo and multiplayer LawScape.',
+        audio?'[Court audio]('+audio+')':'',
+        transcript?'[Official transcript]('+transcript+')':'',
+      ].filter(Boolean).join('\n\n');
+      const issue=PROJECT_ISSUES_URL+'/new?'+new URLSearchParams({title:subject,body});
+      const search=PROJECT_ISSUES_URL+'?'+new URLSearchParams({q:'is:issue in:title "Oral argument" "'+(number||name)+'"'});
+      return {subject,body,issue,search};
+    }
+    Object.assign(exports, { ARGUMENT_DOCKET, arguedOn, findArguments, argumentRequest });
   },
   "js/ui/widget.js": (exports, require) => {
     // A self-contained two-slip preview. No access to the attorney, save or network.

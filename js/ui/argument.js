@@ -39,6 +39,7 @@ export function openArgumentDesk(options) {
           ${saved?'<button type="button" data-restart>Start over</button>':''}
           ${onPractice?'<button type="button" data-practice>Start oral argument · Mars practice</button>':''}
           <button type="button" data-visit>Visiting the Court</button>
+          ${options.onRequest?'<button type="button" data-request>Request an oral argument</button>':''}
           <button type="button" data-close>Not now</button>
         </div>
       </div>
@@ -73,6 +74,8 @@ export function openArgumentDesk(options) {
   get('[data-close]').onclick=()=>close();
   if(onPractice) get('[data-practice]').onclick=()=>close(onPractice);
   get('[data-visit]').onclick=()=>close(onVisit);
+  const request=get('[data-request]');
+  if(request)request.onclick=()=>options.onRequest(dialog,request);
   dialog.oncancel=event=>{event.preventDefault();close();};
   dialog.onkeydown=event=>event.stopPropagation();
   document.body.append(dialog);
