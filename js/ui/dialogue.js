@@ -4,6 +4,7 @@
 const $ = (id) => document.getElementById(id);
 
 export function showDialogue({ name, text, choices = [] }) {
+  delete $('dialogue').dataset.feedback;
   $('dialogue-name').textContent = name;
   $('dialogue-text').textContent = text;
   const wrap = $('dialogue-choices');

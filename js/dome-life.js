@@ -1,5 +1,5 @@
 import { damagePlayer, healPlayer, playerMaxEthics } from './state.js';
-import { advanceDay, newDay, DAY_MS, LATE_COST } from './day.js';
+import { advanceDay, newDay, DAY_MS, LATE_COST, firmSol, MINUTE_MS, nightAt } from './day.js';
 import { bonuses } from './data/upgrades.js';
 import { COSMETICS } from './data/apprenticeship.js';
 import { pendingAttempt } from './apprenticeship.js';
@@ -37,7 +37,47 @@ function infraction(p,kind,amount) {
 function clearLayers(p){
   p.apprenticeship.equipped=p.apprenticeship.equipped.filter(id=>!COSMETICS.some(c=>c.id===id&&(c.look?.formal||c.look?.tie)));
 }
+function firmCheckpoint(p,a,ctx) {
+  if(p.runId!==a.runId||p.runStatus==='ended')return {stale:true};
+  const w=ctx.world,s=firmSol(w,ctx.now),sleep=a.type==='sleep';
+  if(sleep){requireZone(p,'apartment');if(w.guest)throw new Error('Rest at your own apartment.');}
+  const first=w.first&&p.firmEpoch!==w.epoch;
+  p.firmEpoch=w.epoch;
+  p.clock={day:s.day,minute:s.minute,remainder:s.elapsed%MINUTE_MS,at:ctx.now};
+  const {dawn:due,cutoff}=nightAt(w,ctx.now);
+  let late=false,loss=0,healed=0;
+  if(cutoff<w.joinedAt && due>=w.epoch)p.checkedDawn=due;
+  if(cutoff>=w.joinedAt && p.checkedDawn!==due){
+    p.checkedDawn=due;
+    if(p.restedDawn!==due){late=true;loss=infraction(p,'Passed out',LATE_COST);}
+  }
+  if(first||late){
+    p.zone=p.runStatus==='ended'?'jail':'apartment';
+    if(!p.visited.includes(p.zone))p.visited.push(p.zone);
+    p.pos=p.zone==='jail'?{x:13,y:7}:{x:4,y:7};
+    if(late&&p.deposition&&!p.deposition.done){
+      const s=p.deposition;
+      if(s.deadline)s.remaining=Math.max(0,s.deadline-cutoff);
+      s.paused=true;s.deadline=0;
+    }
+    p.docReviewStartedAt=0;p.fishing.cast=null;
+  }
+  if(sleep&&!late&&s.elapsed<DAY_MS&&p.restedDawn!==s.dawn){
+    p.restedDawn=s.dawn;
+    const b=bonuses(p.upgrades),before=p.ethics;
+    if(p.ethics<playerMaxEthics(p)&&(!p.lastRestAt||ctx.now-p.lastRestAt>=b.restCooldownMs)){
+      healPlayer(p,b.restHeal);p.lastRestAt=ctx.now;healed=p.ethics-before;
+    }
+  }
+  // A sleeping browser can receive the result of the room alarm later.
+  if(!ctx.background&&p.nightNotice){
+    if(p.nightNotice.epoch===w.epoch){late=true;loss=p.nightNotice.loss;}
+    delete p.nightNotice;
+  }
+  return {late,loss,first,healed,rested:p.restedDawn===s.dawn};
+}
 function checkpoint(p,a,ctx) {
+  if(ctx.online&&ctx.world)return firmCheckpoint(p,a,ctx);
   const sleep = a.type==='sleep';
   if (p.runId!==a.runId || p.clock.day!==a.day || p.runStatus==='ended') return {stale:true};
   if (sleep) requireZone(p,'apartment');
@@ -75,12 +115,26 @@ export const DOME_ACTIONS = {
     return {cost:0};
   },
   wear_suit(p,a) {
-    requireZone(p,'apartment','tailor');
+    requireZone(p,'apartment','tailor','depot');
     const suit = Number.isInteger(a.index) && p.outfits[a.index];
     if (!suit) throw new Error('That suit is not in your wardrobe.');
     Object.assign(p,suit);
     clearLayers(p);
     return {cost:0};
+  },
+  buy_board(p) {
+    requireZone(p,'depot');
+    if(p.board)return {cost:0};
+    if(pendingAttempt(p))throw new Error('Wait for your partner’s reply.');
+    if(p.gold<2500)throw new Error('A hoverboard costs 2,500 gold.');
+    p.gold-=2500;p.board=p.riding=true;
+    return {cost:2500};
+  },
+  ride_board(p,a) {
+    requireZone(p,'street');
+    if(!p.board)throw new Error('Visit the Shipping Depot to buy a hoverboard.');
+    p.riding=a.ride===true;
+    return {riding:p.riding};
   },
   buy_rod(p) {
     requireZone(p,'depot');
@@ -106,9 +160,25 @@ export const DOME_ACTIONS = {
     requireZone(p,'street');
     const c=p.fishing.cast;
     if(!p.fishing.rod||!c||c.id!==a.id)throw new Error('Cast a new line.');
-    p.fishing.cast=null;
+    if(c.hookedAt)throw new Error('Already hooked.');
     const elapsed=ctx.now-c.at;
-    if(elapsed<c.bite || elapsed>c.bite+c.windowMs+(ctx.online?450:0))return {caught:false,early:elapsed<c.bite};
+    if(elapsed<c.bite || elapsed>c.bite+c.windowMs+(ctx.online?450:0)){
+      p.fishing.cast=null;return {caught:false,early:elapsed<c.bite};
+    }
+    c.hookedAt=ctx.now;
+    return {hooked:true};
+  },
+  land_fish(p,a,ctx){
+    requireZone(p,'street');
+    const c=p.fishing.cast;
+    if(!c?.hookedAt||c.id!==a.id)throw new Error('Hook a fish first.');
+    const elapsed=ctx.now-c.hookedAt;
+    if(!Array.isArray(a.toggles)||a.toggles.length>100||
+       a.toggles.some((t,i)=>!Number.isInteger(t)||t<0||t>elapsed+100||i&&t<a.toggles[i-1]))
+      throw new Error('Invalid reel timing.');
+    const result=reelState(elapsed,a.toggles,c.windowMs===4200);
+    p.fishing.cast=null;
+    if(!result.landed)return {caught:false,snapped:result.snapped};
     const rarity=ctx.rng(), kind=rarity<.09?'jaw':rarity<.43?'glass':'mud';
     const [, ,min,range]=FISH[kind], size=min+Math.floor(ctx.rng()*range);
     const best=size>(p.fishing.best[kind]||0);
@@ -139,3 +209,19 @@ export const DOME_ACTIONS = {
     return {loss,quote:a.quote};
   },
 };
+
+// Replay a short hold/release trace on both client and server. A hooked fish
+// surges once per cycle. Continuing to pull during the surge snaps the line.
+export function reelState(elapsed,toggles,assist){
+  let tension=.15,progress=0,press=0,surge=false;
+  for(let t=0;t<Math.min(elapsed,12000);t+=20){
+    while(press<toggles.length&&toggles[press]<=t)press++;
+    surge=(t%2300)>1460;
+    const pulling=assist?!surge:press%2===1;
+    tension=Math.max(0,tension+(pulling?surge?.021:.004:-.017));
+    progress=Math.max(0,progress+(pulling&&!surge?.008:surge?-.001:0));
+    if(tension>=1)return {snapped:true,tension:1,progress,surge};
+    if(progress>=1)return {landed:true,tension,progress:1,surge};
+  }
+  return {tension,progress,surge,escaped:elapsed>=12000};
+}

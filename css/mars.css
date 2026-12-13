@@ -67,7 +67,7 @@
 #station-tools {position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:6px;width:max-content;max-width:96vw}
 #station-tools:empty {display:none}
 #hud #station-tools button {border-color:#e6b180c9;color:#ffdbb5;padding:12px 16px;font:600 14px var(--font)}
-#hud #station-tools[data-zone=lq_hq] button {border-color:#81e6b9;color:#a4f7d5}
+#hud #station-tools:is([data-zone=lq_hq],[data-zone=lq_lobby]) button {border-color:#81e6b9;color:#a4f7d5}
 #hud #station-tools button:hover {background:#374151;color:white}
 #dialogue,#toast {font-family:var(--font)}
 #dialogue-name {color:var(--sun);background:none;padding:0;font:italic 22px var(--serif)}
@@ -330,7 +330,8 @@
 
 #dome-clock,#night-warning,#day-fade {font:600 14px/1.4 var(--font);color:#ffe4a5;background:#111a26ef;border:1px solid #cea868;border-radius:12px;padding:7px 12px;z-index:6;font-variant-numeric:tabular-nums}
 #dome-clock {position:absolute;left:50%;top:74px;transform:translateX(-50%);white-space:nowrap;pointer-events:none}
-#night-warning {position:absolute;bottom:118px;left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;text-align:center;pointer-events:auto}
+#night-warning {position:fixed;bottom:118px;z-index:25;left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;text-align:center;pointer-events:auto}
+#night-warning.reading{top:5px;bottom:auto;font-size:12px;padding:5px 9px;pointer-events:none}
 #night-warning button {margin-left:6px;color:#1a2430;background:#ffce88;padding:8px 12px}
 #day-fade {position:fixed;inset:0;z-index:99999;padding-top:42vh;text-align:center;font-size:clamp(21px,4vw,42px);background:#0d1425f7;border:0}
 @media(prefers-reduced-motion:no-preference){#day-fade{animation:day-in .35s ease-out}@keyframes day-in{from{opacity:0}to{opacity:1}}}
@@ -382,7 +383,7 @@
 
 #hud:has(#firm-list:not([hidden])) #online-status[data-status=online]{display:none}
 #hud #hud-zone{max-width:min(36vw,420px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#hud #stat-billable::before{content:"Billable";font:500 11px var(--font);color:#c5d9db}
+#hud #stat-billable::before{content:"Billable";margin-right:4px;font:500 11px var(--font);color:#c5d9db}
 @media(max-width:1150px){#hud #stat-billable::before{display:none}}
 @media(max-width:740px){
   #hud #hud-zone{max-width:94vw}
@@ -392,3 +393,27 @@
   #game:has(#chat:not(.hidden)) #night-warning{bottom:224px}
 }
 @media(max-width:395px){#hud #station-tools[data-zone=law_library] button{font-size:10px;padding:10px 4px}}
+
+#dome-clock.late{background:#710e20;color:#fff2df;border-color:#ff7569}
+#storm-alert{position:absolute;top:115px;left:50%;transform:translateX(-50%);border-radius:8px;padding:6px 12px;background:#71301b;color:#fff1c1;font-weight:bold;z-index:7;pointer-events:none;white-space:nowrap}
+@media(max-width:740px){#storm-alert{top:161px;font-size:12px}}
+.destinations .locked{filter:saturate(.4);cursor:help}
+.destinations .locked small{color:#ffddab}
+
+#dialogue[data-feedback=correct] #dialogue-name{color:#8bf1b6}
+#dialogue[data-feedback=error] #dialogue-name{color:#ff998e}
+#dialogue[data-feedback] #dialogue-text{max-height:25vh;overflow:auto}
+.depo-review{padding:14px 18px;background:#14262e;border:1px solid #816845;border-radius:12px;margin-bottom:12px}
+.depo-review details{margin:.65em 0}
+.depo-review summary{cursor:pointer;color:#f8d399}
+#panel .depo-review,#panel .depo-review :is(p,h3,h4,small,strong){color:#f5eddb}
+.depo-review p{white-space:pre-line}
+.dome-page label input:not([type=checkbox]),.dome-page textarea{display:block;width:100%;margin:4px 0 12px;padding:10px;border:1px solid #98815b;border-radius:6px;font:inherit;background:#12202b;color:#fff0d6}
+@media(min-width:741px) and (max-width:1260px){#dome-clock{top:100px}#storm-alert{top:140px}}
+
+#gameover.custody{display:flex;align-items:flex-end;justify-content:flex-start;background:linear-gradient(0deg,#080914ba,transparent 60%);padding:15px}
+#gameover.custody.hidden{display:none}
+#gameover.custody #gameover-inner{width:min(475px,95vw);padding:14px;background:#111b27ed;border:1px solid #b38b63;border-radius:15px}
+#gameover.custody h1{font-size:21px}
+#gameover.custody h2{display:none}
+#gameover.custody p{font:14px/1.4 var(--font);margin:7px 0}

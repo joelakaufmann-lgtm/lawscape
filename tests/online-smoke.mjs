@@ -5,7 +5,7 @@
 // `?dev_email=` can impersonate several players.
 
 import process from 'node:process';
-import { LIMITS, CLOSE_CODES } from '../js/online/protocol.js';
+import { assignedDesk,deskSeats,LIMITS, CLOSE_CODES } from '../js/online/protocol.js';
 
 const BASE = process.env.LAWSCAPE_ONLINE_URL || 'http://localhost:8787';
 const WS_BASE = BASE.replace(/^http/, 'ws');
@@ -86,7 +86,7 @@ await check('me reports the dev identity', async () => {
 });
 
 const clientId = `smoke-${Date.now()}`;
-let seq = 0;
+let seq = 0,workstation,approach;
 await check('create a character, then act with a duplicate seq', async () => {
   const create = { clientId, seq: ++seq, action: { type: 'create_character', name: 'Smoke Tester', gender: 'female', appearance: { skin: 3 } } };
   let res = await post('/api/account/act', email(1), create);
@@ -132,13 +132,22 @@ await check('socket: snapshot, join, and a second socket for the same email clos
   const snap = await first.next(is('snapshot'));
   expect(snap.you.name === 'Smoke Tester', `presence name from the account: ${snap.you.name}`);
   expect(Number.isInteger(snap.seq) && Array.isArray(snap.players), 'snapshot shape');
-  first.send({ t: 'join', zone: 'associates', x: 9, y: 11 });
+  workstation=assignedDesk(snap.you.unit)||'S'+(snap.you.suite-100);
+  const seat=deskSeats()[workstation];
+  approach={x:seat.x,y:seat.y+2};
+  const visit=async zone=>(await post('/api/account/act',email(1),{clientId,seq:++seq,action:{type:'set_zone',zone}})).json();
+  expect(!(await visit('associates')).ok,'unvisited floor stays locked');
+  for(const id of ['hallway','lobby','street','lq_lobby','lq_hq','lq_lobby','street'])expect((await visit(id)).ok,'enter '+id);
+  const skipped=await visit('lq_hq');
+  expect(!skipped.ok && /stairs/i.test(skipped.message),'previous visit cannot skip LQ stairs');
+  for(const id of ['office','associates'])expect((await visit(id)).ok,'enter '+id);
+  first.send({t:'join',zone:'associates',...approach});
   a = await connect(email(1));
   const closed = await Promise.race([first.closed, sleep(5000).then(() => null)]);
   expect(closed && closed.code === CLOSE_CODES.replaced, `first socket close: ${JSON.stringify(closed)}`);
   const snap2 = await a.next(is('snapshot'));
   expect(!snap2.players.some((p) => p.pid === snap.you.pid), 'replaced player is not in the roster');
-  a.send({ t: 'join', zone: 'associates', x: 9, y: 11 });
+  a.send({t:'join',zone:'associates',...approach});
 });
 
 await check('socket: bad path yields error bad_move; good path is relayed to the other player', async () => {
@@ -148,12 +157,13 @@ await check('socket: bad path yields error bad_move; good path is relayed to the
   b.send({ t: 'join', zone: 'associates', x: 11, y: 11 });
   const joined = await a.next(is('joined'));
   expect(joined.p.name === 'Attorney', 'player without a character joins as Attorney');
-  a.send({ t: 'move', path: [[3, 3], [3, 4]] });
+  a.send({ t: 'move', path: [[0, 3], [0, 4]] });
   const err = await a.next(is('error'));
   expect(err.code === 'bad_move', `error code ${err.code}`);
-  a.send({ t: 'move', path: [[9, 10], [9, 9]] });
+  const path=[[approach.x+1,approach.y],[approach.x,approach.y]];
+  a.send({t:'move',path});
   const moved = await b.next(is('moved'));
-  expect(JSON.stringify(moved.path) === '[[9,10],[9,9]]', 'moved relayed to B');
+  expect(JSON.stringify(moved.path) === JSON.stringify(path), 'moved relayed to B');
   b.send({ t: 'ping' });
   const pong = await b.next(is('pong'));
   expect(pong.t === 'pong', 'auto-response pong');
@@ -167,19 +177,19 @@ await check('socket: bad path yields error bad_move; good path is relayed to the
 
 await check('socket: desk claim is visible to a second socket and released on close', async () => {
   await sleep(700); // let A finish walking up to the desk: the chair is behind it
-  a.send({ t: 'sit', desk: 'B3', label: 'Smoke <Desk>' });
+  a.send({ t: 'sit', desk: workstation, label: 'Smoke <Desk>' });
   const ack = await a.next(is('desk'));
-  expect(ack.deskId === 'B3' && ack.name === 'Smoke Tester' && ack.label === 'Smoke Desk', `desk ack ${JSON.stringify(ack)}`);
+  expect(ack.deskId === workstation && ack.name === 'Smoke Tester' && ack.label === 'Smoke Desk', `desk ack ${JSON.stringify(ack)}`);
   const c = await connect(email(3));
   const snap = await c.next(is('snapshot'));
-  expect(snap.desks.B3?.name === 'Smoke Tester' && snap.desks.B3?.label === 'Smoke Desk', `desk in snapshot: ${JSON.stringify(snap.desks)}`);
+  expect(snap.desks[workstation]?.name === 'Smoke Tester' && snap.desks[workstation]?.label === 'Smoke Desk', `desk in snapshot: ${JSON.stringify(snap.desks)}`);
   c.send({ t: 'join', zone: 'associates', x: 11, y: 11 });
-  c.send({ t: 'sit', desk: 'B3' });
+  c.send({ t: 'sit', desk: workstation });
   const taken = await c.next(is('error'));
   expect(taken.code === 'desk_taken', `expected desk_taken, got ${taken.code}`);
   a.close();
   const released = await c.next((msg) => msg.t === 'desk' && msg.pid === null);
-  expect(released.deskId === 'B3', 'desk released on close');
+  expect(released.deskId === workstation, 'desk released on close');
   const left = await c.next(is('left'));
   expect(left.reason === 'left', `leave reason ${left.reason}`);
   c.close();

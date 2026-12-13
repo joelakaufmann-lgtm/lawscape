@@ -67,7 +67,7 @@ const THEMES = {
 THEMES.datacenter = { ambient: 'hum' };
 
 const ZONE_THEMES = {
-  tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
+  tailor: 'apartment', depot: 'associates', widget: 'associates', law_library: 'partner', lq_hq: 'associates', lq_lobby:'associates', district_court: 'courtroom', barbershop: 'apartment', steakhouse: 'sidebar',
   office: 'office', conference_room: 'office',
   corner_office: 'partner', linda_office: 'partner',
   associates: 'associates', street: 'street', courtroom: 'courtroom', great_hall: 'courtroom', sidebar: 'sidebar',
@@ -268,13 +268,14 @@ function schedule() {
 const lastPlayed = {};
 
 export function sfx(name) {
-  if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0 || THEMES[wanted].ambient) return;
+  if (!ctx || ctx.state !== 'running' || prefs.muted || prefs.sfx <= 0 || (THEMES[wanted].ambient && name!=='storm')) return;
   const t = ctx.currentTime;
   if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
   lastPlayed[name] = t;
   const out = sfxBus;
   const tone = (wave, note, at, length, level, opts) => voice(wave, midi(note), t + at, length, level, out, opts);
   switch (name) {
+    case 'storm': tone('triangle',65,0,.38,.4);tone('triangle',72,.42,.5,.4);break;
     case 'step': noise(t, 0.05, 0.05, out, 1800); break;
     case 'click': tone('square', 84, 0, 0.03, 0.05, { attack: 0.002, release: 0.03 }); break;
     case 'door':

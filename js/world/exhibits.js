@@ -1,21 +1,15 @@
-import { depositionFile, depositionFiles, exhibitsMarked } from '../deposition.js';
+import { depositionFile, exhibitsIntroduced } from '../deposition.js';
 
-// One screen for the model and the pointer. The screen shows case-file
-// descriptions. Previewing a file never marks a document on the record.
+// Only an on-record introduction unlocks the wall and enlarged viewer.
 const width=166, height=122, lift=159;
-const fileIds=depositionFiles().map(file=>file.id);
-function selection(prop) {
+export function selection(prop) {
   const record=prop.session();
-  const session=record && !record.done ? record : null;
-  const id=session?.id || prop.file?.();
-  const file=depositionFile(fileIds.includes(id) ? id : 'demo');
-  const items=session ? exhibitsMarked(session) : file.exhibits;
-  const latest=session?.exhibits?.at(-1);
-  if (prop.sessionStart!==session?.startedAt || prop.lastMark!==latest || prop.fileId!==file.id) {
-    prop.chosen=latest;
-    prop.sessionStart=session?.startedAt;
-    prop.lastMark=latest;
-    prop.fileId=file.id;
+  const session=record&&!record.done?record:null;
+  const file=session?depositionFile(session.id):null;
+  const items=exhibitsIntroduced(session);
+  const latest=session?.introduced?.at(-1);
+  if(prop.sessionStart!==session?.run||prop.lastMark!==latest||prop.fileId!==file?.id){
+    prop.chosen=latest;prop.sessionStart=session?.run;prop.lastMark=latest;prop.fileId=file?.id;
   }
   const item=items.find(e=>e.id===prop.chosen) || items[0];
   return {file,items,item,session};
@@ -38,20 +32,20 @@ export function drawScreen(ctx,x,y,prop) {
   sky.addColorStop(0,'#214455');sky.addColorStop(1,'#0c1525');
   ctx.fillStyle=sky;ctx.fillRect(1,1,width-2,height-2);
   ctx.fillStyle='#7dd9d0';ctx.font='bold 7px monospace';ctx.textAlign='left';
-  ctx.fillText(session ? 'ON FILE  /  MARKED EXHIBITS' : 'DEPOSITIONS  /  FILE PREVIEW',9,13);
+  ctx.fillText(session?.paused?'OFF RECORD  /  BREAK':session?'ON RECORD  /  EVIDENCE':'CONFERENCE ROOM',9,13);
   ctx.fillStyle='#fff3d7';ctx.font='bold 15px Georgia';
-  ctx.fillText(item?.tag || 'On the record',9,32);
+  ctx.fillText(item?.tag || 'No exhibits introduced',9,32,width-18);
   ctx.fillStyle='#b8d3dd';ctx.font='bold 8px Arial';
-  ctx.fillText(item?.name || file.caption,9,45,width-18);
+  ctx.fillText(item?.name || '',9,45,width-18);
   ctx.fillStyle='#f2e9d8';ctx.fillRect(8,51,width-16,54);
   ctx.fillStyle='#252932';ctx.font='8px Georgia';
-  const words=(item?.desc || 'The reporter will display exhibits as they are marked.').split(' ');
+  const words=(item?.desc || 'The display will activate when counsel introduces evidence.').split(' ');
   for (let row=0;row<5 && words.length;row++) {
     let line=words.shift();
     while(words.length && ctx.measureText(line+' '+words[0]).width<139) line+=' '+words.shift();
     ctx.fillText(line,13,61+row*10,139);
   }
-  ctx.fillStyle='#99c7d4';ctx.font='6px Arial';ctx.fillText(file.caption,9,116,width-20);
+  ctx.fillStyle='#99c7d4';ctx.font='6px Arial';ctx.fillText(file?.caption||'',9,116,width-20);
   ctx.restore();
 }
 
@@ -62,12 +56,12 @@ export function showScreen(prop) {
   dialog.setAttribute('aria-label','Conference room exhibit viewer');
   dialog.innerHTML=`<form method="dialog"><button>Close</button></form>
     <small></small><h2></h2><nav></nav><article><h3></h3><p></p></article>`;
-  dialog.querySelector('h2').textContent=file.caption;
-  dialog.querySelector('small').textContent=session ? 'DEPOSITION  /  MARKED EXHIBITS' : 'CASE FILE  /  PREVIEW';
+  dialog.querySelector('h2').textContent=file?.caption||'Conference room';
+  dialog.querySelector('small').textContent='DEPOSITION  /  EVIDENCE';
   function display(entry) {
     prop.chosen=entry?.id;
-    dialog.querySelector('h3').textContent=entry?.name || 'No exhibits marked yet';
-    dialog.querySelector('p').textContent=entry?.desc || 'When the reporter marks a document, its description appears on the wall screen.';
+    dialog.querySelector('h3').textContent=entry?.name || 'No exhibits introduced';
+    dialog.querySelector('p').textContent=entry?.desc || 'When counsel introduces a document into evidence, its description appears on the wall screen.';
     for (const btn of dialog.querySelectorAll('nav button')) btn.setAttribute('aria-pressed',String(btn.dataset.id===entry?.id));
   }
   for (const entry of items) {

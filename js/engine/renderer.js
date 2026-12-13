@@ -3,7 +3,11 @@
 
 import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.js';
 import { PAL, shade, litGradient } from './palette.js';
+import { atmosphere } from './weather.js';
 import { dusk } from '../day.js';
+import { landscapeFloor, BEACH_START } from '../world/landscape.js';
+import { growLights } from '../world/planting.js';
+import { drawLQStairs, drawLQLanding } from '../world/lq-lobby.js';
 import { PROPS, shadow } from '../world/props.js';
 import { drawRamp, drawTunnel } from '../world/tunnels.js';
 import { seatFacingAt } from '../world/zones.js';
@@ -195,7 +199,7 @@ export class WorldRenderer {
       for (let y = 0; y < zone.h; y++) {
         for (let x = 0; x < zone.w; x++) {
           const ch = zone.tile(x, y);
-          if (ch === 'x') continue;
+          if (ch === 'x'||(street && x>=BEACH_START)) continue;
           const s = gridToScreen(x, y);
           if (s.x < left-32 || s.x > right+32 || s.y < top-16 || s.y > bottom+16) continue;
           const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
@@ -210,12 +214,13 @@ export class WorldRenderer {
 
       if (zone.traffic) {
         this.drawRoad(zone);
+        landscapeFloor(ctx,left,right,this.reducedMotion?.matches?0:t);
         // Late-afternoon light along the avenue, with long shadows cast across the park.
         ctx.save();
         for (const prop of zone.props) {
-          if (!['tree','lamppost','planter','saguaro','succulent'].includes(prop.type)) continue;
+          if (!['tree','fir','palm','lamppost','planter','saguaro','succulent'].includes(prop.type)) continue;
           const at = gridToScreen(prop.x,prop.y);
-          const r = (['tree','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
+          const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
           ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
           ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
           if (prop.type==='tree') {
@@ -264,6 +269,10 @@ export class WorldRenderer {
       if (prop.visible && !prop.visible()) continue;
       const def = PROPS[prop.type];
       if (!def) continue;
+      if(street && !def.backdrop){
+        const {x,y}=gridToScreen(prop.x,prop.y);
+        if(x<left-180||x>right+180||y<top-90||y>bottom+260)continue;
+      }
       drawables.push({
         // Buildings line the back row: always behind everything, left to right.
         depth: def.backdrop ? -100 + prop.x * 0.01 : (prop.x + def.w - 1) + (prop.y + def.h - 1) - 0.1,
@@ -312,6 +321,7 @@ export class WorldRenderer {
           shadow(ctx, s.x, s.y, d.def.w, d.def.h);
         }
         d.def.draw(ctx, s.x, s.y, d.prop, t);
+        if(street)growLights(ctx,s.x,s.y,d.prop);
       } else if (d.kind === 'npc') {
         const s = this.spritePoint(d.npc.actor);
         d.npc.actor.backView = facesAway(zone, d.npc.actor);
@@ -341,12 +351,16 @@ export class WorldRenderer {
     }
 
     if (street) drawDomeGlass(ctx, dome, street.pull);
-    if((street || zone.id==='widget_board') && dusk()){
+    if(street){
+      ctx.save();ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
+      atmosphere(ctx,w,h,t,!!this.reducedMotion?.matches);ctx.restore();
+    }
+    if(street && dusk()){
       ctx.save();ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
       const sky=ctx.createLinearGradient(0,0,0,h);
       sky.addColorStop(0,'#192352');sky.addColorStop(.4,'#86483d');sky.addColorStop(1,'#101e4a');
       ctx.fillStyle=sky;ctx.globalAlpha=.41*dusk();ctx.fillRect(0,0,w,h);ctx.restore();
-      if(street)for(const light of zone.props){
+      for(const light of zone.props){
         if(!['lamppost','gardenlight'].includes(light.type))continue;
         const {x,y}=gridToScreen(light.x,light.y);
         const v=y-(light.type==='lamppost'?72:20);
@@ -376,7 +390,9 @@ export class WorldRenderer {
   drawPortals(zone, t) {
     const { ctx } = this;
     for (const portal of zone.portals) {
+      if (zone.id==='lq_lobby' && portal.to==='lq_hq') {drawLQStairs(ctx);continue;}
       const s = gridToScreen(portal.x, portal.y);
+      if(zone.id==='lq_hq')drawLQLanding(ctx,s.x,s.y);
       const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
       diamondPath(ctx, s.x, s.y);
       ctx.fillStyle = `rgba(217,182,86,${pulse})`;
@@ -473,7 +489,7 @@ export class WorldRenderer {
       // Windows sit on the back wall (y = 0); light falls forward and slightly east.
       const x0 = (prop.x - 0.5) * 32 + 4;
       g = ctx.createLinearGradient(0, 0, 0, 150);
-      g.addColorStop(0, 'rgba(255,238,200,0.3)'); g.addColorStop(1, 'rgba(255,238,200,0)');
+      g.addColorStop(0, 'rgba(255,238,200,'+(.3*(1-dusk()))+')'); g.addColorStop(1, 'rgba(255,238,200,0)');
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0 + 26, 0); ctx.lineTo(x0 + 66, 150); ctx.lineTo(x0 + 22, 150); ctx.closePath(); ctx.fill();
     }

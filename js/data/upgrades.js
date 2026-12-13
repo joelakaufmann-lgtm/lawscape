@@ -26,8 +26,8 @@ export const APARTMENT_UPGRADES = [
     desc: '+20 max Ethics and a proper queen bed with a real headboard. A principled attorney is a well-rested attorney.' },
   { id: 'coffee', name: 'Coffee Machine', cost: 500,
     desc: 'Drink a cup to restore 2 Ethics. Clarity in a cup.' },
-  { id: 'wardrobe_rack', name: 'Wardrobe Rack', cost: 160,
-    desc: 'Adds a brass rail with displayed suits to your apartment wardrobe and unlocks formal wear (tuxedo, evening gown) for purchase. Tailor offers custom suit colors without this upgrade.' },
+  { id: 'leather_couch', name:'Leather Couch', cost:400,
+    desc:'A button-tufted cognac leather sofa with brass trim. Delivered to the right side of your apartment.' },
   { id: 'homedesk', name: 'Clock', cost: 260,
     desc: 'Adds a wall clock. Keeping a healthy sleep schedule makes bed rest restore +10 more Ethics.' },
   { id: 'kitchen', name: 'Kitchen Upgrade', cost: 400,
@@ -36,8 +36,15 @@ export const APARTMENT_UPGRADES = [
     desc: '+25% gold from correct answers. Adds a skyline window and a couch where you can sit and enjoy the view.' },
 ];
 
+// Preserve the saved rack ID. It is sold as optional Tailor furniture.
+export const TAILOR_FURNITURE = [
+  {id:'wardrobe_rack',name:'Brass Suit Rail',cost:160,
+    desc:'Display tailored suits in your walnut wardrobe at home. You can wear formal outfits with or without the rail.'},
+];
+export const HOME_FURNITURE = [...APARTMENT_UPGRADES,...TAILOR_FURNITURE];
+
 export function findUpgrade(id) {
-  return OFFICE_UPGRADES.find((u) => u.id === id) || APARTMENT_UPGRADES.find((u) => u.id === id);
+  return OFFICE_UPGRADES.find((u) => u.id === id) || HOME_FURNITURE.find((u) => u.id === id);
 }
 
 // Aggregate bonuses from owned upgrades.

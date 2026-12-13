@@ -12,7 +12,7 @@ export function newRoom() {
 function record(p) {
   const seat = p.desk ? deskSeats()[p.desk] : null;
   return {
-    ...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
+    riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
     path: Array.isArray(p.path) ? p.path.map((s) => ({ x: s[0], y: s[1] })) : [], facing: p.facing === -1 ? -1 : 1,
     activity: p.activity || null, desk: p.desk || null, label: clampLabel(p.label || ''), look: p.look || null,
     ...(seat ? { x: seat.x, y: seat.y } : {}),
@@ -95,6 +95,7 @@ export function applyRoomMessage(room, msg) {
       if (player.desk) { player.desk = null; player.activity = null; }
       return [{ type: 'teleport', pid: player.pid }];
     }
+    case 'board': if(player)player.riding=!!msg.riding;return [];
     case 'moved': {
       if (mine || !player || !Array.isArray(msg.path) || !msg.path.length) return [];
       player.path = msg.path.map((s) => ({ x: s[0], y: s[1] }));

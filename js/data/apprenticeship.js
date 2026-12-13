@@ -197,9 +197,9 @@ export const COSMETICS = [
   { id:'wraps', slot:'shades', label:'Mirrored wraparounds', price:75, note:'Silver-blue wraparound lenses.', look:{sunglasses:'mirror'} },
   { id: 'sunglasses', slot:'shades', label: 'Sunglasses', price: 60, note: 'For the walk from the courthouse to Shannon’s.', look: { sunglasses: true } },
   { id: 'necklace-pearl', label: 'Pearl necklace', price: 80, note: 'Seven pearls. Zero objections.', look: { necklace: '#f1ecdf' } },
-  { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Unlocks the dome clock on your HUD, even when put away.', look: { watch: '#c9a53a' } },
-  { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
-  { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', requires: 'wardrobe_rack', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
+  { id: 'watch-gold', label: 'Gold wristwatch', price: 120, note: 'Polished Martian gold with a brushed sunburst dial.', look: { watch: '#c9a53a' } },
+  { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
+  { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
   { id: 'wig-powdered', slot:'head', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
 ];
 

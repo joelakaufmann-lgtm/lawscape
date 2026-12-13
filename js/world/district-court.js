@@ -27,7 +27,7 @@ export const DISTRICT_COURT = {
     return x >= 11 && x <= 13 ? 'r' : 'w';
   },
   props: [
-    fixture('bronzedoors', 3, 0, 'Side door', 'The side door opens behind the jury box. Visitors enter through the rear gallery.'),
+    {type:'bronzedoors',x:3,y:0,interact:{action:'chambers',label:'Judge’s Chambers',standAt:{x:3,y:1}}},
     { type: 'flag', x: 20, y: 1 },
     { type: 'districtbench', x: 10, y: 1, interact: { label: 'Inspect Judge GPT', action: 'district_judge', standAt: { x: 10, y: 3 } } },
     ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
@@ -54,5 +54,5 @@ export const DISTRICT_COURT = {
     ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
     look: person.robot ? { robotReporter: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
   }))],
-  portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } }],
+  portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } },{x:3,y:1,label:'Judge’s Chambers',to:'judges_chambers',dest:{x:7,y:9}}],
 };

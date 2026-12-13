@@ -5,10 +5,11 @@
 // Every result is `{ status, body, changed }`: an HTTP status, the JSON body
 // the Worker returns verbatim, and whether the document must be persisted.
 
+import { nightAt } from '../js/day.js';
 import { freshState, normalizeSave } from '../js/state.js';
 import { applyAction, isAction } from '../js/actions.js';
 import { normalizeAppearance } from '../js/data/appearance.js';
-import { APARTMENT_UPGRADES } from '../js/data/upgrades.js';
+import { HOME_FURNITURE } from '../js/data/upgrades.js';
 
 export const DOC_VERSION = 1;
 export const MAX_CLIENT_ID_CHARS = 64;
@@ -64,8 +65,11 @@ export function benchContextOf(doc) {
 export function presenceOf(doc) {
   const character = doc.character;
   if (!character) return { ...DEFAULT_PRESENCE };
+  const s=character.deposition;
   return {
     name: character.name,
+    table:character.zone==='conference_room'&&s&&!s.done?{id:s.id,mode:s.mode,startedAt:s.startedAt,paused:s.paused,introduced:s.introduced}:null,
+    riding:!!(character.board&&character.riding&&!character.fishing.cast),zone:character.zone,visited:character.visited,
     look: { ...normalizeAppearance(character), equipped: [...(character.apprenticeship?.equipped ?? [])] },
     streak: character.streak ?? 0,
     documentsReviewed: character.documentsReviewed ?? 0,
@@ -77,7 +81,7 @@ export function presenceOf(doc) {
 export function homeOf(character) {
   const owned = Array.isArray(character?.upgrades) ? character.upgrades : [];
   const pet = character?.pet ? { kind: character.pet.kind, name: character.pet.name } : null;
-  return { upgrades: APARTMENT_UPGRADES.map((item) => item.id).filter((id) => owned.includes(id)), pet };
+  return { upgrades: HOME_FURNITURE.map((item) => item.id).filter((id) => owned.includes(id)), pet };
 }
 
 // The line this attorney's current run earns on the firm's billable-hours
@@ -138,7 +142,29 @@ export function settleOnRead(doc, now, rng = Math.random) {
   return ok(200, { ok: true, state: doc.character, serverNow: now }, changed);
 }
 
-export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, ledger = createMemoryLedger()) {
+function saveTurn(doc,character,ended,now) {
+  doc.character=character;
+  if(ended) doc.runs.push({
+    runId:character.runId, name:character.name, billableStudyMs:character.billableStudyMs??0,
+    casesDone:character.casesDone??0, endedAt:now,
+  });
+}
+
+// Room alarms and browser checkpoints settle the same night. Either can win
+// the race. A late alarm cannot affect an attorney created after that night.
+export function settleFirmNight(doc,world,now){
+  const p=doc.character;
+  if(!p||p.runStatus!=='active'||!world?.epoch||p.firmEpoch!==world.epoch)return null;
+  const {dawn,cutoff}=nightAt(world,now);
+  if(dawn<world.epoch||cutoff<world.joinedAt||p.checkedDawn>=dawn)return null;
+  const {result,ended}=applyAction(p,{type:'day_checkpoint',runId:p.runId},
+    {now,world,online:true,background:true});
+  if(result.late&&!ended)p.nightNotice={epoch:world.epoch,loss:result.loss};
+  saveTurn(doc,p,ended,now);
+  return result;
+}
+
+export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, ledger = createMemoryLedger(), world=null) {
   const parsed = validateEnvelope(envelope);
   if (!parsed) return ok(400, { ok: false, code: 'bad_request' });
   const { clientId, seq, action } = parsed;
@@ -161,17 +187,11 @@ export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, 
   }
 
   const character = structuredClone(doc.character ?? freshState());
-  const ctx = { now, rng, online:true };
+  const ctx = { now, rng, online:true,world,enforceTravel:true };
   if (uuid) ctx.uuid = uuid;
   try {
     const { result, delivered, ended } = applyAction(character, action, ctx);
-    doc.character = character;
-    if (ended) {
-      doc.runs.push({
-        runId: character.runId, name: character.name, billableStudyMs: character.billableStudyMs ?? 0,
-        casesDone: character.casesDone ?? 0, endedAt: now,
-      });
-    }
+    saveTurn(doc,character,ended,now);
     return remember(200, { ok: true, seq, state: character, result, delivered, ended, serverNow: now });
   } catch (error) {
     return remember(200, { ok: false, seq, message: error?.message || 'That is not allowed right now.', state: doc.character, serverNow: now });

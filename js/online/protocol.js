@@ -96,10 +96,11 @@ export function sanitizeDeskLabel(raw) {
 }
 
 // Desk seats on the Associates' Floor, keyed by desk id.
+export function assignedDesk(unit){return unit>0&&unit<=UNITS?(unit%2?'A':'B')+floorOfUnit(unit):null;}
 export function deskSeats() {
-  return Object.fromEntries(ZONES.associates.props
+  return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:6,y:10,deskX:6,deskY:11}])),...Object.fromEntries(ZONES.associates.props
     .filter((prop) => prop.type === 'opendesk')
-    .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]));
+    .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]))};
 }
 
 function tileInZone(zone, x, y) {
@@ -132,6 +133,10 @@ export function validateClientMessage(raw) {
         steps.push([step[0], step[1]]);
       }
       return { ok: true, msg: { t: 'move', seq, path: steps } };
+    }
+    case 'student': {
+      const bench=ZONES.law_school.props.find(p=>p.type==='tier'&&p.x===raw.x&&p.y===raw.y);
+      return bench?{ok:true,msg:{t:'student',seq,x:bench.x,y:bench.y}}:{ok:false,code:'bad_message'};
     }
     case 'sit': {
       if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
@@ -208,7 +213,7 @@ export function composeStatusLabel(kind, detail = {}, progress = {}) {
       return clampLabel(task ? `Writing: ${task.title}` : 'In the journal');
     }
     case 'library': return 'At the Rule Library';
-    case 'desk': return 'At an open desk';
+    case 'desk': return 'At my desk';
     case 'lounge': return 'At Shannon’s bar';
     case 'depo_defend': return 'Defending a deposition';
     case 'depo_take': return 'Taking a deposition';

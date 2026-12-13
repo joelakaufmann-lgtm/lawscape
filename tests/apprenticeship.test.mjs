@@ -113,10 +113,9 @@ test('the complete first-day arc unlocks and pays the capstone, with separate co
   assert.throws(() => buyCosmetic(player, 'tie-brass'), /already/);
 });
 
-test('formal wear needs the Wardrobe Rack and is worn one outfit at a time; the wig is earned, not bought', () => {
+test('formal wear is available without a rail and worn one outfit at a time; the wig is earned, not bought', () => {
   const player = freshState(); player.gold = 1000;
-  assert.throws(() => buyCosmetic(player, 'outfit-tuxedo'), /Wardrobe Rack/);
-  player.upgrades.push('wardrobe_rack');
+  assert.ok(!player.upgrades.includes('wardrobe_rack'));
   buyCosmetic(player, 'outfit-tuxedo');
   assert.deepEqual(player.apprenticeship.equipped, ['outfit-tuxedo']); assert.equal(player.gold, 700);
   buyCosmetic(player, 'outfit-gown');
@@ -170,7 +169,7 @@ test('legacy saves migrate additively, retain identity/economy and reject future
   assert.equal(load(), true);
   assert.equal(state.name, 'Legacy Attorney'); assert.equal(state.gold, 120); assert.equal(state.ethics, 70);
   assert.deepEqual(state.upgrades, ['houseplants']);
-  assert.equal(state.schemaVersion, 9); assert.ok(state.runId); assert.deepEqual(state.apprenticeship.attempts, []);
+  assert.equal(state.schemaVersion, 10); assert.ok(state.runId); assert.deepEqual(state.apprenticeship.attempts, []);
   items.set('lawscape_save_v2', '{broken'); assert.equal(load(), false);
   items.set('lawscape_save_v2', '{"schemaVersion":99}'); assert.equal(load(), false);
   assert.equal(state.gold, 120);

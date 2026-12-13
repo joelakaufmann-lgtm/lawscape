@@ -134,7 +134,7 @@ export const DEPOSITIONS = {
         { q: 'Please state your name and your position at Juris Stationers.', flaw: null,
           answer: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.',
           why: 'A plain background question. Nothing to object to.' },
-        { q: 'I’m handing you what the reporter has marked as Exhibit 2, your email of March 12. You knew that morning that the order would be late, didn’t you?', flaw: null, marks: 'ex2',
+        { q: 'I’m handing you what the reporter has marked as Exhibit 2, your email of March 12. You knew that morning that the order would be late, didn’t you?', flaw: null, marks: 'ex2', introduces: 'ex2',
           answer: 'On March 12 I knew the bindery was behind. I sent that email that morning.',
           why: 'The document is marked and in the witness’s hands, and leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
         { q: 'Why did your bindery fall behind, and who decided not to tell Mr. Penrose until March 12, and was that your decision?', flaw: 'form', ground: 'compound',
@@ -193,7 +193,7 @@ export const DEPOSITIONS = {
           { text: 'Earlier you said you learned of the delay on March 9. What did you do that day?', flaw: 'mischaracterizes', why: 'The witness said March 12. Misstating testimony invites a correction and clouds the record.', answer: 'I did not say the ninth.' },
         ] },
         { topic: 'Damages', options: [
-          { text: 'I’m handing you what has been marked as Exhibit 4, the Capital Copies invoice. Is this the invoice you paid?', flaw: null, marks: 'ex4', answer: 'Yes. 1,480 gold on March 15, for a same-day set of binders.' },
+          { text: 'I’m handing you what has been marked as Exhibit 4, the Capital Copies invoice. Is this the invoice you paid?', flaw: null, marks: 'ex4', introduces: 'ex4', answer: 'Yes. 1,480 gold on March 15, for a same-day set of binders.' },
           { text: 'Exhibit 4 shows you paid 1,480 gold. Why that shop?', flaw: null, needs: 'ex4', why: 'Ask about a document only after it is marked and the witness has it in hand; before that, the question lacks foundation.', answer: 'They were the only shop that could do it the same day, so I would have something on the first morning of trial.' },
           { text: 'What did your own lawyer advise you about clause 9, the damages cap?', flaw: 'privilege', why: 'Advice from the witness’s lawyer is privileged. Counsel will instruct the witness not to answer; ask what the witness understood the clause to mean when signing.', answer: null },
           { text: 'How much would a jury award you for this?', flaw: 'speculation', why: 'Calls for speculation. Ask what the witness paid and why.', answer: 'Whatever is fair.' },

@@ -10,10 +10,10 @@ const zone = ZONES.associates;
 const walk = (x, y) => x > 0 && y > 0 && x < zone.w && y < zone.h && zone.tile(x, y) !== 'x'
   && !zone.props.some((prop) => { const def = PROPS[prop.type]; return def.solid && x >= prop.x && x < prop.x + def.w && y >= prop.y && y < prop.y + def.h; });
 
-test('the Associates’ Floor has eight uniquely named open desks, each with a chair behind it', () => {
+test('the Associates’ Floor has ten uniquely named assigned desks, each with a chair behind it', () => {
   const desks = zone.props.filter((prop) => prop.type === 'opendesk');
-  assert.equal(desks.length, 8);
-  assert.equal(new Set(desks.map((d) => d.deskId)).size, 8);
+  assert.equal(desks.length, 10);
+  assert.equal(new Set(desks.map((d) => d.deskId)).size, 10);
   for (const desk of desks) {
     assert.equal(desk.seat.y, desk.y - 1); assert.equal(desk.seat.x, desk.x);
     assert.equal(desk.screen, 'n', 'the monitor faces the seated attorney');

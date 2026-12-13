@@ -5,6 +5,7 @@
 // damage it, two correct answers in a row heal it, and at 0 you are disbarred
 // and the save is wiped.
 
+import { CAMPUS } from './data/campus.js';
 import { practicePack } from './data/practice-packs.js';
 import { freshApprenticeship } from './apprenticeship.js';
 import { newDay, restoreDay } from './day.js';
@@ -13,13 +14,13 @@ import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
 import { petKind, sanitizePetName } from './data/pets.js';
 import { ARCADE_GAMES } from './data/work.js';
 import { DEPOSITIONS, OBJECTION_KEYS } from './data/deposition.js';
-import { DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, DEPOSITION_MS_MAX } from './data/work.js';
+import { DEPOSITION_OBJECTION_MS,DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, DEPOSITION_MS_MAX } from './data/work.js';
 import { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, startDeposition } from './deposition.js';
 
 const SAVE_KEY = 'lawscape_save_v2'; // Preserve the legacy origin/key on migration.
 // 7: arcade credits, drunk-at-work ledger, espresso cooldown, pet, per-pack
 //    correct counts, Canada promoted from 'canada-test' to 'canada'.
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 // 'local' writes the character to localStorage; 'server' means an online
 // account owns the character and save() must never write it to this browser.
 let persistence = 'local';
@@ -42,6 +43,7 @@ export function freshState() {
     schemaVersion: SCHEMA_VERSION,
     runId: newRunId(),
     runStatus: 'active',
+    visited: [], firmEpoch:0,restedDawn:0,checkedDawn:0,board:false, riding:false,
     clock: newDay(), incidents: [],
     outfits: [], legacySuit: null,
     fishing: { rod:false, best:{}, cast:null, serial:0 },
@@ -86,8 +88,8 @@ export function freshState() {
     arcadePayDay: '',      // UTC day the Paper Stack payout ledger covers
     arcadePaidToday: 0,    // Paper Stack gold paid on that day
     paperstackBest: null,  // null | { score, lines, level, at }
-    deposition: null,      // null | the live deposition session (transcript kept client-side)
-    depositionPaid: {},    // { 'demo:defend': 'YYYY-MM-DD' }: sides already paid today
+    deposition:null,depoSerial:0,
+    depositionPaid: {},    // { 'demo:defend': 'YYYY-MM-DD' }: sides already attempted today
     depositionLedger: [],  // learning ledger: one line per call at the table, newest last
     depoStats: freshDepoStats(), // running totals of every call (the firm board reads these)
     drunkPenaltyFor: 0,    // slowUntil value of the drinking episode already charged at work
@@ -180,7 +182,16 @@ export function normalizeSave(data) {
   if (data.schemaVersion > SCHEMA_VERSION) return null;
   const next = Object.assign(freshState(), data);
   next.schemaVersion = SCHEMA_VERSION;
-  next.clock = restoreDay(data.clock);
+  next.board=data.board===true;
+  next.riding=next.board && data.riding===true;
+  const visits=Array.isArray(data.visited)?data.visited.slice(0,100):[
+    data.zone||'office',data.fishing?.rod&&'depot',Object.keys(data.fishing?.best||{}).length&&'street',
+    data.outfits?.length&&'tailor',data.deposition&&'conference_room',
+    Array.isArray(data.missed)&&data.missed.some(m=>m?.reviewed)&&'law_library',
+    data.mineral?.role==='defense'&&'defender',data.mineral?.role==='prosecution'&&'prosecutor'
+  ];
+  next.visited=[...new Set(visits.filter(id=>Object.hasOwn(CAMPUS,id)))];
+  next.clock = restoreDay(data.clock,data.schemaVersion<10);
   next.incidents = Array.isArray(data.incidents) ? data.incidents.filter(e=>e && Number.isInteger(e.day) && Number.isFinite(e.loss)).slice(-100) : [];
   const suit = raw => Object.fromEntries(CLOTHING.map(key=>[key,normalizeAppearance(raw)[key]]));
   next.outfits = Array.isArray(data.outfits) ? data.outfits.filter(o=>o && CLOTHING.every(k=>o[k]===normalizeAppearance(o)[k])).map(suit) : [];
@@ -223,13 +234,18 @@ export function normalizeSave(data) {
       id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done,
       tally: Object.fromEntries(Object.keys(base.tally).map((key) => [key, Number.isInteger(depo.tally?.[key]) ? depo.tally[key] : 0])),
       exhibits: Array.isArray(depo.exhibits) ? depo.exhibits.filter((id) => (DEPOSITIONS[depo.id].exhibits || []).some((exhibit) => exhibit.id === id)) : [],
-      transcript: [], paid: !!depo.paid, startedAt: Number.isFinite(depo.startedAt) ? depo.startedAt : 0,
+      run:String(depo.run||'legacy-'+(depo.startedAt||0)).slice(0,128),revision:Number.isSafeInteger(depo.revision)?depo.revision:0,
+      introduced:[...new Set((Array.isArray(depo.introduced)?depo.introduced:[]).filter(id=>DEPOSITIONS[depo.id].exhibits?.some(e=>e.id===id)))],
+      paused:depo.paused===true,remaining:Number.isFinite(depo.remaining)?Math.max(0,Math.min(DEPOSITION_OBJECTION_MS,depo.remaining)):DEPOSITION_OBJECTION_MS,
+      deadline:Number.isFinite(depo.deadline)&&!depo.paused?depo.deadline:0,
+      totals:{gold:Number(depo.totals?.gold)||0,ethics:Number(depo.totals?.ethics)||0},
+      transcript:Array.isArray(depo.transcript)?depo.transcript.filter(e=>typeof e?.text==='string'&&typeof e.who==='string').slice(-180):[], paid: !!depo.paid, startedAt: Number.isFinite(depo.startedAt) ? depo.startedAt : 0,
     };
   } else next.deposition = null;
   const LEDGER_RESULTS = ['correct', 'wrong', 'missed', 'clean', 'drawn', 'withdrawn', 'pressed', 'refused'];
   next.depositionLedger = Array.isArray(next.depositionLedger)
     ? next.depositionLedger.filter((e) => e && typeof e === 'object' && DEPOSITIONS[e.file] && DEPOSITION_MODES.includes(e.mode) && Number.isInteger(e.turn) && e.turn >= 0 && LEDGER_RESULTS.includes(e.result) && typeof e.call === 'string')
-      .map((e) => ({ at: Number.isFinite(e.at) ? e.at : 0, file: e.file, mode: e.mode, jurisdiction: DEPOSITION_JURISDICTIONS.includes(e.jurisdiction) ? e.jurisdiction : 'federal', turn: e.turn, option: Number.isInteger(e.option) ? e.option : null, call: e.call.slice(0, 20), result: e.result, right: OBJECTION_KEYS.includes(e.right) ? e.right : null, ms: Number.isFinite(e.ms) && e.ms > 0 ? Math.min(DEPOSITION_MS_MAX, Math.round(e.ms)) : 0 }))
+      .map((e) => ({ ...(typeof e.run==='string'?{run:e.run.slice(0,128)}:{}),at: Number.isFinite(e.at) ? e.at : 0, file: e.file, mode: e.mode, jurisdiction: DEPOSITION_JURISDICTIONS.includes(e.jurisdiction) ? e.jurisdiction : 'federal', turn: e.turn, option: Number.isInteger(e.option) ? e.option : null, call: e.call.slice(0, 20), result: e.result, right: OBJECTION_KEYS.includes(e.right) ? e.right : null, ms: Number.isFinite(e.ms) && e.ms > 0 ? Math.min(DEPOSITION_MS_MAX, Math.round(e.ms)) : 0 }))
       .slice(-DEPOSITION_LEDGER_LIMIT)
     : [];
   next.depoStats = Object.fromEntries(DEPO_STAT_KEYS.map((key) => [key, Number.isInteger(next.depoStats?.[key]) && next.depoStats[key] >= 0 ? next.depoStats[key] : 0]));

@@ -14,7 +14,7 @@ const files={
 };
 const subjects=role=>role==='defense'?['client','witness']:['witness'];
 
-export function createClinic({page,card,button,link,add,act,go,close,end,seat,stand,onDispose}){
+export function createClinic({page,card,button,link,add,act,go,close,end,seat,stand,onDispose,onAir}){
   function clause(){
     const box=page('Widget · In-house legal','CONTRACT 14  /  MARKUP','From Earth to Mars','The buyer wants a different delivery promise. Does moving a single verb shift the transit risk?');
     add(box,'del',terms[0]);add(box,'ins',terms[1]);
@@ -61,9 +61,23 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
       });
     }
   }
+  function tribute(){
+    const defense=state.zone==='defender';
+    const box=page(defense?'Public Defender · John Adams':'District Attorney · Preet Bharara','FROM THE OFFICE  /  FICTIONAL MARS ARCHIVE',
+      defense?'The Ares Square Massacre':'Mars v. Moneybags',defense?
+      'John Adams defended the Martian soldiers after the Ares Square Massacre. This Mars story honors his defense of British soldiers after the Boston Massacre.':
+      'A tribute to former SDNY federal prosecutor Preet Bharara. In this fictional case, Mars is investigating Widget CEO Mr. Moneybags over a disputed shipping record.');
+    button(box,defense?'Why defend an unpopular client?':'What does the lost record prove?',()=>{
+      card(box,defense?'John Adams':'Preet Bharara',defense?
+        '“The crowd had already decided what happened. My job was to ask what each witness actually saw and what each soldier actually did.”':
+        '“A gap at 16:40 is a question. Before I make an accusation, I want the scanner log and Larry Smellison’s account of the outage.”');
+    });
+    button(box,'Open Courier 17',intake);
+  }
   function intake(){
     const role=state.zone==='defender'?'defense':'prosecution';
     const box=page('The missing mineral sample',role.toUpperCase()+'  /  FICTIONAL MARS FILE','Courier 17',files[role]);
+    button(box,role==='defense'?'Ask John Adams about Ares Square':'Preet Bharara’s file · Mars v. Moneybags',tribute);
     card(box,'Public notice','Hearing Thursday at 9 AM. Both sides may confirm the schedule. All interviews stay private.');
     notes(box,role);
     button(box,'Take '+role+' file and visit jail',async()=>{
@@ -98,8 +112,9 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
   function press(practice=false,amended=false){
     const {role,statements}=state.mineral;
     if(role&&statements[role]&&!practice)return headlines();
-    const box=page('Dome News · Live desk',(role||'PRESS')+'  /  '+(practice?'PRIVATE REPLAY':'FICTIONAL MARS FILE'),'“Did the courier tell you where the sample went?”',amended?amendedOrder:PRESS_ORDER);
+    const box=page('MBC · Live desk',(role||'PRESS')+'  /  '+(practice?'PRIVATE REPLAY':'FICTIONAL MARS FILE'),'“Did the courier tell you where the sample went?”',amended?amendedOrder:PRESS_ORDER);
     if(!role)return choose(box);
+    if(!practice&&state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
     card(box,'Instructions','You have express authority to confirm only the public schedule. '+(practice?'This replay cannot change your Ethics or your headline.':'Serious violations cost '+PRESS_COST+' Ethics once per role. Walking away is safe.'));
     if(practice)button(box,amended?'Restore the original order':'Try an order restricting the schedule',()=>press(true,!amended));
     notes(box,role);
@@ -107,7 +122,8 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     button(box,'Leave without speaking',close);
   }
   function confirm(role,key,practice,amended){
-    const box=page('Dome News',role+'  /  '+(practice?'PRACTICE ONLY':'CHECK YOUR QUOTE'),'Put this on the record?',amended?amendedOrder:PRESS_ORDER);
+    const box=page('MBC',role+'  /  '+(practice?'PRACTICE ONLY':'CHECK YOUR QUOTE'),'Put this on the record?',amended?amendedOrder:PRESS_ORDER);
+    if(!practice&&state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
     add(box,'blockquote',QUOTES[key][0]);
     const severe=['admission','guilt','witness'].includes(key);
     if(!practice&&severe)add(box,'p','This violates Order 7. You will lose up to '+PRESS_COST+' Ethics.'+(state.ethics<=PRESS_COST?' This will end your run.':''));
@@ -122,7 +138,7 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
   function outcome(role,key,loss,amended=false){
     const [quote,headline,reason]=QUOTES[key];
     const restricted=amended&&key==='schedule';
-    const box=page('Dome News · Debrief',role+'  /  '+(loss===null?'PRIVATE REPLAY':loss?'−'+loss+' ETHICS':'NO LOSS'),restricted?'Only the clerk can confirm the time':headline,quote);
+    const box=page('MBC · Debrief',role+'  /  '+(loss===null?'PRIVATE REPLAY':loss?'−'+loss+' ETHICS':'NO LOSS'),restricted?'Only the clerk can confirm the time':headline,quote);
     card(box,amended?'Amended Order 7':'Order 7',restricted?'The hearing is public and you have permission from your side. The amended order still bars counsel from confirming the schedule. Decline to comment.':reason);
     card(box,'Before speaking','Check what the client authorized, whether the statement could prejudice the hearing and what the order permits. A public schedule can still be restricted by a different order. You may always decline here.');
     button(box,'Practice another answer',()=>press(true,amended));
@@ -130,7 +146,7 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
   }
   function headlines(){
     const {role,statements}=state.mineral;
-    const box=page('Dome News · Assignments','YOUR STORIES  /  PRIVATE','The missing mineral sample',PRESS_ORDER);
+    const box=page('MBC · Your headlines','YOUR STORIES  /  PRIVATE','The missing mineral sample',PRESS_ORDER);
     if(!role)return choose(box);
     const key=statements[role];
     if(key){
@@ -141,5 +157,5 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     else button(box,'Visit the studio',()=>go('newsroom'));
     notes(box,role);
   }
-  return {case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),headlines};
+  return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),headlines};
 }

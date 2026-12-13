@@ -114,7 +114,7 @@ export function startDeposition(id = 'demo', mode = 'defend', jurisdiction = 'fe
   depositionRules(jurisdiction);
   const intro = mode === 'defend' ? file.defend : file.take;
   return {
-    id, mode, jurisdiction, turn: 0, used: [], pending: null, done: false, exhibits: [],
+    id, mode, jurisdiction, turn: 0, used: [], pending: null, done: false, exhibits: [], introduced: [],
     transcript: [{ who: 'note', text: intro.side }],
     tally: mode === 'defend'
       ? { correct: 0, wrong: 0, missed: 0, clean: 0 }
@@ -141,6 +141,7 @@ export function questionEntries(session) {
   if (!turn || session.mode !== 'defend') return [];
   const entries = [];
   if (turn.marks && !session.exhibits.includes(turn.marks)) entries.push(exhibitEntry(depositionFile(session.id), turn.marks));
+  if(turn.introduces)entries.push(introduction(session,turn.introduces));
   entries.push({ who: 'examiner', text: turn.q });
   return entries;
 }
@@ -190,7 +191,7 @@ export function defendTurn(session, choice) {
   }
   const tally = { ...session.tally, [result]: session.tally[result] + 1 };
   const nextTurn = session.turn + 1;
-  const next = { ...session, turn: nextTurn, tally, exhibits, transcript: [...session.transcript, ...entries], done: nextTurn >= file.defend.turns.length };
+  const next = { ...session, turn: nextTurn, tally, exhibits,introduced:introduce(session,turn.introduces), transcript: [...session.transcript, ...entries], done: nextTurn >= file.defend.turns.length };
   return { session: next, result, key, entries, why };
 }
 
@@ -220,8 +221,9 @@ export function takeTurn(session, optionIndex) {
   }
   const marking = !!option.marks && !session.exhibits.includes(option.marks);
   if (marking) entries.push(exhibitEntry(file, option.marks));
+  if(option.introduces)entries.push(introduction(session,option.introduces));
   entries.push({ who: 'witness', text: option.answer });
-  const next = { ...session, used, exhibits: mark(session, option.marks), tally: { ...session.tally, clean: session.tally.clean + 1 }, transcript: [...session.transcript, ...entries] };
+  const next = { ...session, used, introduced:introduce(session,option.introduces),exhibits: mark(session, option.marks), tally: { ...session.tally, clean: session.tally.clean + 1 }, transcript: [...session.transcript, ...entries] };
   // Handing over an exhibit stays on the topic while a usable question remains.
   if (marking && hasCleanOption(topic, next)) return { session: next, key: null, entries, marked: option.marks };
   return { ...advanceTopic(next, entries, file), key: null, marked: marking ? option.marks : null };
@@ -286,4 +288,15 @@ export function depositionSummary(session) {
     : tally.clean >= total ? 'You covered the file. Fewer objections next time makes a cleaner transcript.'
       : 'Some topics never got a usable answer. Ask one plain question at a time.';
   return { lines, verdict };
+}
+
+function introduction(s,id){
+  const document=depositionFile(s.id).exhibits.find(e=>e.id===id);
+  return {who:s.mode==='defend'?'examiner':'you',text:'I introduce '+document.tag+' into evidence.',introduction:id};
+}
+export function introduce(s,id){
+  return id?[...new Set([...(s.introduced||[]),id])]:s.introduced||[];
+}
+export function exhibitsIntroduced(s){
+  return s?(depositionFile(s.id).exhibits||[]).filter(e=>s.introduced?.includes(e.id)):[];
 }

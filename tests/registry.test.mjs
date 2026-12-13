@@ -11,8 +11,8 @@ function registry(){
   const sql={exec(stmt,...args){const result=db.prepare(stmt).all(...args);return {toArray:()=>result};}};
   installRegistry(sql);
   let now=10000;
-  const call=(op,fields={},owner='a')=>registryAction(sql,{owner,email:owner+'@example.com',admin:owner==='admin',enabled:true},{op,...fields},now);
-  const request=area=>call('request',{area,consent:true,name:'Synthetic Reviewer',reference:'sample 37'}).licenses.find(r=>r.area===area);
+  const call=(op,fields={},owner='a')=>registryAction(sql,{owner,email:owner+'@example.com',admin:owner==='admin',enabled:true,applicant:owner==='admin'?{email:'a@example.com',owner:'a'}:null},{op,...fields},now);
+  const request=area=>call('email_review',{area,consent:true,name:'Synthetic Reviewer',reference:'sample 37'},'admin').licenses.find(r=>r.area===area);
   function approve(area){
     const id=request(area).id;
     assert.equal(call('decide',{id,decision:'approved',eligible:true,contactVerified:true},'admin').ok,true);

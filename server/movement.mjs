@@ -36,7 +36,7 @@ export function expectedPosition(player, now) {
   const path = Array.isArray(player.path) ? player.path : [];
   if (!path.length) return { x: player.x, y: player.y };
   const elapsed = Math.max(0, (now - (player.pathAt ?? now)) / 1000);
-  const index = Math.floor(elapsed * TILES_PER_SECOND);
+  const index = Math.floor(elapsed * (player.riding&&player.zone==='street'?6:TILES_PER_SECOND));
   if (index >= path.length) return { x: player.x, y: player.y };
   if (index === 0) return { x: player.pathFrom?.[0] ?? player.x, y: player.pathFrom?.[1] ?? player.y };
   return { x: path[index - 1][0], y: path[index - 1][1] };

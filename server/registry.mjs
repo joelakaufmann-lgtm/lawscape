@@ -46,7 +46,7 @@ function value(raw,max){
 const denied=(message='You do not have permission for that request.')=>({ok:false,message});
 const summary=({question,...meta})=>meta;
 
-export function registryAction(sql,{owner,email,admin,enabled},a,now){
+export function registryAction(sql,{owner,email,admin,enabled,applicant},a,now){
   const rows=(stmt,...args)=>sql.exec(stmt,...args).toArray();
   const area=value(a.area,90);
   const own=()=>rows('SELECT id,area,status,updated,expires,visible,note FROM licenses WHERE owner=? ORDER BY area',owner);
@@ -54,9 +54,11 @@ export function registryAction(sql,{owner,email,admin,enabled},a,now){
   const allowed=item=>item&&approved().some(r=>r.area===item.area);
   const overview=()=>({ok:true,admin,enabled,jurisdictions,licenses:own()});
   if(a.op==='overview')return overview();
-  if(a.op==='request'){
+  if(a.op==='email_review'){
+    if(!admin||!enabled||!applicant)return denied();
+    owner=applicant.owner;email=applicant.email;
     const name=value(a.name,90),ref=value(a.reference,130);
-    if(!enabled || admin || a.consent!==true || !name || !ref || !jurisdictions.includes(area))return denied('Check the name, jurisdiction, register reference and consent.');
+    if(!enabled || a.consent!==true || !name || !ref || !jurisdictions.includes(area))return denied('Check the name, jurisdiction, register reference and consent.');
     if(own().some(r=>r.area===area&&['approved','pending'].includes(r.status)))return denied('A request or approval already exists.');
     sql.exec(`INSERT INTO licenses(id,owner,area,status,updated,expires,applicant,reference,contact)
       VALUES(?,?,?,'pending',?,?,?,?,?) ON CONFLICT(owner,area) DO UPDATE SET

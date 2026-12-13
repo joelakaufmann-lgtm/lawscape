@@ -65,19 +65,13 @@ export function tallyLine(session) {
 export function rewardLine(result) {
   if (result.earned > 0) return `+${result.earned} gold.`;
   if (result.dmg > 0) return `−${result.dmg} Ethics.`;
-  if (!result.paid) return 'Practice run: no gold, no Ethics.';
+  if (!result.paid) return 'Practice · 0 gold · No Ethics loss.';
   return 'Nothing gained, nothing lost.';
 }
 
 export function introText(file, { defendDone = false, takeDone = false } = {}) {
   const caption = file.caption.replace(/\.$/, '');
-  const exhibits = file.exhibits?.length ? ` ${file.exhibits.length} exhibits in the file.` : '';
-  const rules = `Correct objections when defending and clean questions when taking earn ${DEPOSITION_GOLD_PER_POINT} gold each; a baseless objection or an objectionable question costs ${DEPOSITION_ETHICS_DAMAGE} Ethics.`;
-  const today = defendDone && takeDone ? 'Both sides already counted today; another run is practice.'
-    : defendDone ? 'Defending already counted today; taking still pays.'
-      : takeDone ? 'Taking already counted today; defending still pays.'
-        : 'The first completed run of each side counts each day, whichever file.';
-  return `${caption}. ${file.summary}${exhibits} ${rules} ${today}`;
+  return caption+'. '+file.summary+' Earn '+DEPOSITION_GOLD_PER_POINT+' gold per correct call or clean question, including practice. Marking alone earns nothing. Mistakes cost '+DEPOSITION_ETHICS_DAMAGE+' Ethics on the first run of each side per day. Practice is penalty-free.';
 }
 
 // The seconds left on the objection clock, as the dialogue shows them.
@@ -86,8 +80,6 @@ export function clockLabel(remainingMs) {
 }
 
 export function summaryText(session, summary, totals = { gold: 0, ethics: 0 }) {
-  const money = session.paid
-    ? `This run earned ${totals.gold} gold and cost ${totals.ethics} Ethics.`
-    : 'A practice run: nothing earned, nothing lost.';
+  const money = (session.paid?'':'Practice · ')+'This run earned '+totals.gold+' gold and cost '+totals.ethics+' Ethics.';
   return `${summary.verdict} ${summary.lines.join(' ')} ${money}`;
 }

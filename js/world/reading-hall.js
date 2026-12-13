@@ -15,7 +15,8 @@ export function hallTile(x, y) {
 
 export function hallTarget(gx, gy) {
   const x = originX + 40*(gx-gy), y = originY + 20*(gx+gy);
-  if(x>442 && x<617 && y>377 && y<539)return 'reports';
+  const offset=y+(x-414)*.5;
+  if(x>=414&&x<=634&&offset>=399&&offset<=482)return offset<440?'treatise':'reports';
   if (x > 674 && x < 1040 && y > 756 && y < 855) return 'exit';
   if (Math.hypot((x-1172)/108, (y-557)/86) < 1) return 'us_atlas';
   if (x > 900 && x < 1550 && y > 125 && (y < .24*x+140 || (x > 1235 && y < 534))) return 'world_atlas';

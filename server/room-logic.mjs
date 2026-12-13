@@ -10,8 +10,9 @@
 
 import {
   PROTOCOL_VERSION, LIMITS, CLOSE_CODES, validateClientMessage, composeStatusLabel, activityForStatus,
-  deskSeats, sanitizeName, UNITS, floorOfUnit,
+  assignedDesk,deskSeats, sanitizeName, UNITS, floorOfUnit,
 } from '../js/online/protocol.js';
+import { coldCall,discuss,CLASS_TURN_MS } from '../js/classroom.js';
 import { ZONES } from '../js/world/zones.js';
 import { DINING_TABLES, diningAction } from '../js/steakhouse.js';
 import { validatePath, plausiblePositions, expectedPosition, near } from './movement.mjs';
@@ -82,7 +83,7 @@ function labelFor(conn) {
 export function playerView(conn, now = Date.now()) {
   const arrived = conn.path.length === 0 || (() => { const e = expectedPosition(conn, now); return e.x === conn.x && e.y === conn.y; })();
   return {
-    pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y, ...(conn.flair?.length?{flair:conn.flair}:{}),
+    riding:!!conn.riding,pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y, ...(conn.flair?.length?{flair:conn.flair}:{}),
     path: arrived ? [] : conn.path.map(([x, y]) => [x, y]),
     inst: conn.inst || 0, facing: conn.facing, activity: conn.activity, desk: conn.desk, label: conn.label, look: conn.look,
   };
@@ -148,6 +149,9 @@ export function onConnect(room, info, now) {
     return fx;
   }
   const conn = createConnection(info, now);
+  conn.table=info.table;conn.riding=!!info.riding;
+  conn.resumeZone=info.zone;
+  if(info.visited)conn.visited=[...info.visited];
   if(info.owner){conn.owner=info.owner;conn.flair=info.flair||[];}
   room.conns.set(conn.cid, conn);
   // Every attorney keeps one apartment in The Tudor; the register is persisted.
@@ -181,6 +185,7 @@ export function onLeave(room, cid, reason = 'left', now = Date.now()) {
   if (!conn) return fx;
   leaveDinner(room, fx, conn);
   releaseDesk(room, fx, conn);
+  leaveClass(room,fx,conn,now);
   room.conns.delete(cid);
   showGuestsOut(room, fx, conn, now);
   if (conn.joined) broadcast(room, fx, { t: 'left', pid: conn.pid, reason });
@@ -239,7 +244,8 @@ export function onMessage(room, cid, raw, now) {
     case 'move': return conn.joined ? move(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'sit': return conn.joined ? sit(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'dining': return conn.joined ? dine(room, fx, conn, msg, now) : notJoined(fx, cid);
-    case 'stand': return conn.joined ? stand(room, fx, conn) : notJoined(fx, cid);
+    case 'student':return conn.joined?takeSeat(room,fx,conn,msg,now):notJoined(fx,cid);
+    case 'stand': return conn.joined ? stand(room, fx, conn,now) : notJoined(fx, cid);
     case 'chat': return conn.joined ? chat(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'scene': return conn.joined ? scene(room, fx, conn, msg, now) : notJoined(fx, cid);
     case 'ring': return conn.joined ? ring(room, fx, conn, msg) : notJoined(fx, cid);
@@ -253,6 +259,7 @@ export function onMessage(room, cid, raw, now) {
 function notJoined(fx, cid) { error(fx, cid, 'not_joined', 'send join first'); return fx; }
 
 function place(conn, zone, x, y, now, inst = 0) {
+  if(zone!=='conference_room')conn.table=null;
   conn.zone = zone; conn.inst = inst; conn.x = x; conn.y = y;
   conn.path = []; conn.pathFrom = null; conn.pathAt = now;
 }
@@ -286,9 +293,15 @@ function showGuestsOut(room, fx, host, now) {
 }
 
 function join(room, fx, conn, msg, now) {
+  if(msg.zone==='lq_hq' && conn.resumeZone!=='lq_hq'){
+    error(fx,conn.cid,'locked','Take the stairs in the LQ HQ lobby.');return fx;
+  }
+  if(conn.visited&&!conn.visited.includes(msg.zone)&&!((conn.first||conn.guestOf)&&msg.zone==='apartment')&&!(msg.zone==='jail'&&conn.ended)){
+    error(fx,conn.cid,'locked','Visit this location through the entrance first.');return fx;
+  }
   if (!mayEnter(room, conn, msg)) { error(fx, conn.cid, 'locked', 'that apartment is not yours'); return fx; }
   place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
-  conn.joined = true; conn.facing = 1; conn.activity = null; conn.desk = null;
+  conn.joined = true; sendTables(room,fx,conn);conn.facing = 1; conn.activity = null; conn.desk = null;
   conn.status = { kind: 'idle' };
   conn.label = labelFor(conn);
   broadcast(room, fx, { t: 'joined', p: playerView(conn, now) }, conn.cid);
@@ -296,11 +309,19 @@ function join(room, fx, conn, msg, now) {
 }
 
 function changeZone(room, fx, conn, msg, now) {
+  if(msg.zone==='lq_hq' && conn.zone!=='lq_lobby' && conn.zone!=='lq_hq'){
+    error(fx,conn.cid,'locked','Take the stairs in the LQ HQ lobby.');return fx;
+  }
+  if(conn.visited&&!conn.visited.includes(msg.zone)&&!((conn.first||conn.guestOf)&&msg.zone==='apartment')&&!(msg.zone==='jail'&&conn.ended)){
+    error(fx,conn.cid,'locked','Visit this location through the entrance first.');return fx;
+  }
   if (!mayEnter(room, conn, msg)) { error(fx, conn.cid, 'locked', 'that apartment is not yours'); return fx; }
   releaseDesk(room, fx, conn);
   leaveDinner(room, fx, conn);
+  leaveClass(room,fx,conn,now);
   const wasHome = isHome(conn);
   place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
+  sendTables(room,fx,conn);
   if (wasHome && !isHome(conn)) showGuestsOut(room, fx, conn, now);
   if (!(conn.zone === 'apartment' && conn.inst === conn.guestOf)) conn.guestOf = 0;
   broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y });
@@ -320,6 +341,7 @@ function refreshLabel(room, fx, conn) {
 function move(room, fx, conn, msg, now) {
   const checked = validatePath(conn.zone, plausiblePositions(conn, now), msg.path);
   if (!checked.ok) { error(fx, conn.cid, checked.code, checked.detail); return fx; }
+  leaveClass(room,fx,conn,now);
   const from = expectedPosition(conn, now);
   conn.pathFrom = [from.x, from.y];
   conn.path = msg.path.map(([x, y]) => [x, y]);
@@ -357,6 +379,9 @@ function dine(room, fx, conn, msg, now) {
 function sit(room, fx, conn, msg, now) {
   const seat = deskSeats()[msg.desk];
   if (conn.zone !== 'associates' || !seat) { error(fx, conn.cid, 'bad_desk', 'not on the Associates’ Floor'); return fx; }
+  if(conn.unit&&assignedDesk(conn.unit)!==msg.desk||!conn.unit&&msg.desk!=='S'+(conn.suite-100)){
+    error(fx,conn.cid,'desk_taken','Use your assigned workstation.');return fx;
+  }
   const holder = [...room.conns.values()].find((other) => other.desk === msg.desk);
   if (holder && holder.cid !== conn.cid) { error(fx, conn.cid, 'desk_taken', `desk ${msg.desk} is taken`); return fx; }
   if (!near(expectedPosition(conn, now), seat, SIT_RANGE)) { error(fx, conn.cid, 'bad_desk', 'too far from the desk'); return fx; }
@@ -370,7 +395,8 @@ function sit(room, fx, conn, msg, now) {
   return fx;
 }
 
-function stand(room, fx, conn) {
+function stand(room, fx, conn,now) {
+  leaveClass(room,fx,conn,now);
   releaseDesk(room, fx, conn);
   conn.activity = null;
   return fx;
@@ -385,6 +411,15 @@ function chat(room, fx, conn, msg, now) {
   conn.chatAt.push(now);
   for (const other of room.conns.values()) {
     if (other.joined && sameRoom(other, conn)) unicast(fx, other.cid, { t: 'chat', pid: conn.pid, name: conn.name, text: msg.text, at: now });
+  }
+  if(conn.student?.until){
+    const turn=conn.student;
+    if(now>=turn.until)rotate(room,fx,conn,turn.index+1,now,'Time. Let’s hear another voice.');
+    else{
+      const {next,reply}=discuss(turn.index,msg.text);
+      if(next===turn.index)professor(room,fx,reply);
+      else rotate(room,fx,conn,next,now,reply);
+    }
   }
   return fx;
 }
@@ -426,7 +461,7 @@ function admit(room, fx, conn, msg) {
 function setStatus(room, fx, conn, msg) {
   conn.status = { kind: msg.kind, pack: msg.pack, taskId: msg.taskId };
   conn.label = labelFor(conn);
-  conn.activity = conn.dinner ? 'sitting' : activityForStatus(msg.kind, !!conn.desk);
+  conn.activity = conn.dinner||conn.student ? 'sitting' : activityForStatus(msg.kind, !!conn.desk);
   if (conn.joined) broadcast(room, fx, { t: 'status', pid: conn.pid, label: conn.label, activity: conn.activity });
   return fx;
 }
@@ -438,7 +473,7 @@ function setLook(room, fx, conn, msg) {
 }
 
 // Trusted numbers from the account service (never from the client).
-export function onProgress(room, pid, { name, streak, documentsReviewed, home } = {}) {
+export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,run,table,late } = {}) {
   const fx = effects();
   for (const tenant of Object.values(room.units)) {
     if (tenant.pid !== pid) continue;
@@ -450,6 +485,29 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home } 
   }
   for (const conn of room.conns.values()) {
     if (conn.pid !== pid) continue;
+    if(visited)conn.visited=visited;
+    if(run){
+      conn.ended=run.ended;
+      if(late&&conn.joined&&!conn.ended){
+        conn.activity=null;conn.guestOf=0;conn.status={kind:'idle'};
+        showGuestsOut(room,fx,conn,Date.now());
+        changeZone(room,fx,conn,{zone:'apartment',x:4,y:7,inst:conn.unit||conn.suite},Date.now());
+      }
+      if(conn.ended&&conn.joined&&conn.zone!=='jail'){
+        releaseDesk(room,fx,conn);leaveClass(room,fx,conn,Date.now());
+        leaveDinner(room,fx,conn);showGuestsOut(room,fx,conn,Date.now());
+        place(conn,'jail',13,7,Date.now());conn.activity=null;conn.guestOf=0;
+        broadcast(room,fx,{t:'zone',pid:conn.pid,zone:'jail',inst:0,x:13,y:7});
+      }
+    }
+    if(table!==undefined&&JSON.stringify(conn.table)!==JSON.stringify(table)){
+      conn.table=table;
+      if(conn.zone==='conference_room')for(const other of room.conns.values())
+        if(other!==conn&&other.zone===conn.zone)unicast(fx,other.cid,{t:'table',pid,table});
+    }
+    if(typeof riding==='boolean'&&riding!==conn.riding){
+      conn.riding=riding;broadcast(room,fx,{t:'board',pid,riding});
+    }
     if (typeof name === 'string') conn.name = sanitizeName(name);
     if (Number.isInteger(streak)) conn.streak = streak;
     if (Number.isInteger(documentsReviewed)) conn.documentsReviewed = documentsReviewed;
@@ -463,10 +521,63 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home } 
 // lets the adapter fold in the runtime's auto-response (ping) timestamps.
 export function sweepIdle(room, now, lastSeen = (conn) => conn.lastAt) {
   const fx = effects();
+  const called=students(room).find(c=>c.student.until&&c.student.until<=now);
+  if(called)rotate(room,fx,called,called.student.index+1,now,'Time. Next question.');
   for (const conn of [...room.conns.values()]) {
     if (now - lastSeen(conn) <= LIMITS.idleMs) continue;
     merge(fx, onLeave(room, conn.cid, 'idle', now));
     fx.close.push({ cid: conn.cid, code: CLOSE_CODES.idle, reason: 'idle' });
   }
   return fx;
+}
+
+function students(room){
+  return [...room.conns.values()].filter(c=>c.student).sort((a,b)=>a.student.order-b.student.order);
+}
+function classroom(room,fx,msg){
+  for(const other of room.conns.values())if(other.zone==='law_school')unicast(fx,other.cid,msg);
+}
+function professor(room,fx,text){
+  classroom(room,fx,{t:'chat',pid:'npc:claus',name:'Professor Claus',text});
+}
+function rotate(room,fx,prev,index,now,reply=''){
+  if(prev?.student){
+    prev.student.until=0;
+    prev.student.order=1+Math.max(...students(room).map(c=>c.student.order));
+  }
+  const next=students(room)[0];
+  if(!next)return;
+  Object.assign(next.student,{index,until:now+CLASS_TURN_MS});
+  professor(room,fx,[reply,coldCall(next.name,index)].filter(Boolean).join(' '));
+}
+function takeSeat(room,fx,c,{x,y},now){
+  if(c.zone!=='law_school'||c.student||!near(expectedPosition(c,now),{x,y:y+1},2)){
+    error(fx,c.cid,'bad_move','Walk to a free bench first.');return fx;
+  }
+  const seated=students(room);
+  if(seated.some(s=>s.x===x&&s.y===y)){error(fx,c.cid,'desk_taken','Someone is already sitting there.');return fx;}
+  c.student={order:(seated.at(-1)?.student.order||0)+1};
+  Object.assign(c,{x,y,path:[],pathFrom:null,activity:'sitting'});
+  classroom(room,fx,{t:'student',pid:c.pid,x,y,seated:true});
+  if(!seated.length)rotate(room,fx,null,0,now,'The missing mugs. Widget promised to ship by carrier from Earth.');
+  else{
+    const next=seated[0];
+    unicast(fx,c.cid,{t:'chat',pid:'npc:claus',name:'Professor Claus',text:coldCall(next.name,next.student.index)});
+  }
+  return fx;
+}
+function leaveClass(room,fx,c,now){
+  if(!c.student)return;
+  const turn=c.student;
+  delete c.student;c.activity=null;c.y++;
+  classroom(room,fx,{t:'student',pid:c.pid,seated:false,x:c.x,y:c.y});
+  if(turn.until)rotate(room,fx,null,turn.index+1,now);
+}
+
+function sendTables(room,fx,conn){
+  if(conn.zone!=='conference_room')return;
+  for(const other of room.conns.values()){
+    if(other!==conn&&other.zone===conn.zone&&other.table)
+      unicast(fx,conn.cid,{t:'table',pid:other.pid,table:other.table});
+  }
 }

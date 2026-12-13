@@ -1,5 +1,14 @@
 # LawScape changelog
 
+## 0.18.0 — December 12, 2026 · From The Tudor to Redacre
+
+- Explore 35 destinations. Find the side door to Judge’s Chambers, meet the State Bar robot and visit MBC, the staffed Widget tower and Redacre. Discover destinations to unlock fast travel.
+- Climb the marble stairs in LQ HQ to Ask LQ-AI and Find LQ. See the new planting beds near the Court and Shannon’s, snow opposite the Law Office and the artificial beach beyond Redacre.
+- Order a leather couch, fishing rod, hoverboard or watch in the same Depot catalog. The Tailor sells a brass suit rail and formal clothes independently.
+- Share a Martian sol online. Watch for a blue sunset, dust storms, streetlights and the 1 AM reminder. Rest once per night to keep playing through 2 AM. Online disbarments end at the jail.
+- Find your assigned desk, join a cold call in classroom chat, catch Martian fish and ride a hoverboard. Use your purchased outfits at home or at the Shipping Depot.
+- Choose a deposition file, watch the parties enter and take a break at the table. Earn 100 gold per correct call or clean question on every run. Review errors by ground and see exhibits only after introduction.
+
 ## 0.17.0 — December 12, 2026 · A day in the Judicial Dome
 
 - Start at The Tudor at 6 AM. Earn 40, 30 and 20 extra gold on your first three correct scored replies. Buy the watch, fish at Tudor Pond and get home by 2 AM.

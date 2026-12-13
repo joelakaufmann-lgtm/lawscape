@@ -10,21 +10,21 @@ import { freshState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer
 import { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } from './data/appearance.js';
 import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
-import { bonuses, findUpgrade, APARTMENT_UPGRADES } from './data/upgrades.js';
+import { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } from './data/upgrades.js';
 import { practicePack, packIdForSourceType } from './data/practice-packs.js';
 import { CANADA_PACK } from './data/canada.js';
 import { COSMETICS } from './data/apprenticeship.js';
 import { pendingAttempt, grantUnlocks } from './apprenticeship.js';
 import { findHrCategory } from './data/feedback.js';
 import { PET_COST, petKind, sanitizePetName } from './data/pets.js';
-import { ZONES } from './world/zones.js';
+import { ZONES, connectedRooms } from './world/zones.js';
 import { STACK, replayPaperStack } from './paperstack.js';
-import { startDeposition, defendTurn, takeTurn, resolveObjection, depositionSummary } from './deposition.js';
+import { currentQuestion, introduce, openingEntries, REPORTER_LINES, startDeposition, defendTurn, takeTurn, resolveObjection, depositionSummary } from './deposition.js';
 import {
   COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE,
   DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE,
   WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ETHICS_TIPS,
-  ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, dayKey, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, DEPOSITION_MS_MAX, DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS,
+  ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, dayKey, DEPOSITION_OBJECTION_MS, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, DEPOSITION_MS_MAX, DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS,
   SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS,
   DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES,
   moneybagsAuditTriggered, rileyHintEligible, wrongAnswerDamage, streakMultiplier,
@@ -140,6 +140,7 @@ export function buyUpgrade(player, id) {
   if (playerHasUpgrade(player, u.id)) throw new Error(`You already own ${u.name}.`);
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
+  if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
   if (APARTMENT_UPGRADES.includes(u) && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for apartment upgrades.');
   const previousMax = playerMaxEthics(player);
   player.gold -= u.cost;
@@ -316,14 +317,7 @@ export function paperstackResult(player, { seed, log } = {}, ctx = {}) {
   return { ...outcome, earned, paid, capped: paid < earned, remainingToday: PAPERSTACK_DAILY_CAP - player.arcadePaidToday, best: player.paperstackBest, isNewBest };
 }
 
-// Deposition practice at the conference table. The reducer plays the pure
-// session (js/deposition.js) so the server, online, decides every reward: +5
-// gold for a correct objection (defending) or a clean question (taking), −1
-// Ethics for a baseless objection or an objectionable question. Only the first
-// run of each side per UTC day pays, whichever file it is taken from; the lock
-// is taken at the start, so a run begun today is paid for its whole life and a
-// restart is practice. Every call also goes into the character's learning
-// ledger and the running totals the firm board shows.
+// All runs pay for sound decisions. Only the first run per side risks Ethics.
 const depoKey = (file, mode) => `${file}:${mode}`;
 function liveDeposition(player) {
   const session = player.deposition;
@@ -341,7 +335,9 @@ export function depositionStart(player, { file = 'demo', mode = 'defend', jurisd
   ledger[key] = today;
   player.depositionPaid = ledger;
   const abandoned = !!player.deposition && !player.deposition.done;
-  player.deposition = { ...session, transcript: [], paid, startedAt: now };
+  player.depoSerial=(player.depoSerial||0)+1;
+  player.deposition = { ...session, paid, startedAt: now,run:player.runId+'-'+player.depoSerial,
+    paused:false,remaining:DEPOSITION_OBJECTION_MS,deadline:0,revision:0,totals:{gold:0,ethics:0} };
   return { id: file, mode, jurisdiction, paid, abandoned };
 }
 const clampMs = (ms) => (Number.isFinite(ms) && ms > 0 ? Math.min(DEPOSITION_MS_MAX, Math.round(ms)) : 0);
@@ -349,7 +345,7 @@ const clampMs = (ms) => (Number.isFinite(ms) && ms > 0 ? Math.min(DEPOSITION_MS_
 // player did ('none', an objection key, 'ask', 'withdraw' or 'proceed');
 // `result` is how it went; `right` the ground that actually fit the question.
 function recordDepositionStep(player, session, out, { call, result, option = null, ms = 0, now = 0 }) {
-  const entry = { at: now, file: session.id, mode: session.mode, jurisdiction: session.jurisdiction, turn: session.turn, option, call, result, right: out.key || null, ms: clampMs(ms) };
+  const entry = { run:session.run,at: now, file: session.id, mode: session.mode, jurisdiction: session.jurisdiction, turn: session.turn, option, call, result, right: out.key || null, ms: clampMs(ms) };
   player.depositionLedger = [...(player.depositionLedger || []), entry].slice(-DEPOSITION_LEDGER_LIMIT);
   const stats = { ...freshDepoStats(), ...(player.depoStats || {}) };
   if (session.mode === 'defend') {
@@ -365,22 +361,26 @@ function recordDepositionStep(player, session, out, { call, result, option = nul
 function settleDepositionStep(player, session, out, kind, record) {
   const paid = session.paid;
   let earned = 0, dmg = 0, disbarred = false;
-  if (paid && kind === 'reward') { earned = DEPOSITION_GOLD_PER_POINT; player.gold += earned; }
+  if (kind === 'reward') { earned = DEPOSITION_GOLD_PER_POINT; player.gold += earned; }
   if (paid && kind === 'penalty') { dmg = DEPOSITION_ETHICS_DAMAGE; disbarred = damagePlayer(player, dmg); }
   const next = out.session;
   recordDepositionStep(player, session, out, record);
-  player.deposition = disbarred ? null : { ...next, transcript: [], paid, startedAt: session.startedAt };
+  const transcript=next.transcript.slice();
+  if(record.call==='timeout')transcript.splice(session.transcript.length+out.entries.findIndex(e=>e.who==='witness'),0,{who:'reporter',text:REPORTER_LINES.timeout});
+  player.deposition=disbarred?null:{...next,transcript,paid,deadline:0,remaining:DEPOSITION_OBJECTION_MS,
+    revision:(session.revision||0)+1,totals:{gold:(session.totals?.gold||0)+earned,ethics:(session.totals?.ethics||0)+dmg}};
   return {
     entries: out.entries, why: out.why || null, tally: next.tally, turn: next.turn, done: next.done, pending: next.pending || null, paid,
-    exhibits: next.exhibits, marked: out.marked || null,
+    key:out.key||null,call:record.call,exhibits: next.exhibits, marked: out.marked || null,
     summary: next.done ? depositionSummary(next) : null, earned, dmg, disbarred,
   };
 }
 export function depositionAnswer(player, choice, ms = 0, ctx = {}) {
   activeRun(player);
   const session = liveDeposition(player);
-  const out = defendTurn(session, choice);
-  const kind = out.result === 'correct' ? 'reward' : out.result === 'wrong' ? 'penalty' : null;
+  if(session.deadline && ctx.now>session.deadline+(ctx.online?350:0))choice='timeout';
+  const out = defendTurn(session, choice==='timeout'?'none':choice);
+  const kind = choice!=='timeout'&&['correct','clean'].includes(out.result) ? 'reward' : out.result === 'wrong' ? 'penalty' : null;
   return { ...settleDepositionStep(player, session, out, kind, { call: choice, result: out.result, ms, now: ctx.now }), result: out.result };
 }
 export function depositionAsk(player, option, ms = 0, ctx = {}) {
@@ -504,6 +504,11 @@ export function setPracticePack(player, id) {
 // and Shannon’s never charge.
 export function setZone(player, zone, ctx) {
   if (!ZONES[zone]) throw new Error('Unknown location.');
+  if(zone==='lq_hq' && !connectedRooms(player.zone,zone))throw new Error('Take the stairs in the LQ HQ lobby.');
+  if(ctx.enforceTravel && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
+    throw new Error('Visit that destination through its entrance first.');
+  if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
+  if(zone!=='street')player.fishing.cast=null;
   player.zone = zone;
   let ethicsLost = 0, disbarred = false;
   const now = ctx?.now ?? 0;
@@ -565,10 +570,33 @@ export function createCharacter(player, { name, gender, appearance } = {}, ctx) 
   const fresh = freshState();
   if (ctx?.uuid) fresh.runId = ctx.uuid();
   for (const key of Object.keys(player)) delete player[key];
-  Object.assign(player, fresh, {zone:'apartment', pos:{ ...ZONES.apartment.spawn }});
+  Object.assign(player, fresh, {zone:'apartment',visited:['apartment'], pos:{ ...ZONES.apartment.spawn }});
   player.clock.at = ctx?.now || 0;
   player.name = String(name ?? '').trim().slice(0, 80) || 'Alex Barrister';
   player.gender = GENDERS.includes(gender) ? gender : 'nonbinary';
   Object.assign(player, normalizeAppearance(appearance || {}));
   return { runId: player.runId, name: player.name };
+}
+
+// An absolute deadline survives reloads. A break converts it to a fixed
+// balance. A repeated pause or resume never grants more time.
+export function depositionStage(player,a,ctx) {
+  const s=liveDeposition(player);
+  if(s.transcript.length===1)s.transcript.push(...openingEntries(s));
+  if(a.op==='pause'){
+    if(!s.paused){
+      if(s.deadline)s.remaining=Math.max(0,s.deadline-ctx.now);
+      s.paused=true;s.deadline=0;
+      s.transcript.push({who:'reporter',text:'Off the record.'});
+    }
+  }else if(a.op==='resume'||a.op==='ready'){
+    if(s.paused&&a.op!=='resume')throw new Error('Resume the deposition first.');
+    if(s.paused)s.transcript.push({who:'reporter',text:'Back on the record.'});
+    s.paused=false;
+    if(s.mode==='defend'&&!s.deadline){
+      s.deadline=ctx.now+s.remaining;
+      s.introduced=introduce(s,currentQuestion(s)?.introduces);
+    }
+  }else throw new Error('Unknown deposition stage.');
+  return {remaining:s.remaining,paused:s.paused};
 }

@@ -12,7 +12,7 @@ import {
   answerScenario, buyHint, buyTip, buyUpgrade, docReviewStart, docReviewCycle, docReviewStop,
   rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
   arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet,
-  depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit,
+  depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit,
 } from './economy.js';
 
 const HANDLERS = {
@@ -32,6 +32,7 @@ const HANDLERS = {
   arcade_play: (p) => arcadeInsertCoin(p),
   arcade_round: (p, a, ctx) => arcadeStartRound(p, a.game, ctx),
   paperstack_result: (p, a, ctx) => paperstackResult(p, a, ctx),
+  deposition_stage:depositionStage,
   deposition_start: (p, a, ctx) => depositionStart(p, a, ctx),
   deposition_answer: (p, a, ctx) => depositionAnswer(p, a.choice, a.ms, ctx),
   deposition_ask: (p, a, ctx) => depositionAsk(p, a.option, a.ms, ctx),
@@ -50,7 +51,7 @@ const HANDLERS = {
   study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
   reset_seen: (p) => resetSeen(p),
   set_practice_pack: (p, a) => setPracticePack(p, a.id),
-  set_zone: (p, a, ctx) => setZone(p, a.zone, ctx),
+  set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true}),
   set_appearance: (p, a) => setAppearance(p, a.key, a.value),
   buy_outfit: (p, a) => buyOutfit(p, a.outfit),
   buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
@@ -93,6 +94,12 @@ export function applyAction(player, action, ctx) {
   if (!handler) throw new Error(`Unknown action: ${type}`);
   if (!ctx || !Number.isFinite(ctx.now)) throw new Error('Action context requires a clock.');
   const context = { rng: Math.random, ...ctx };
+  if(type.startsWith('deposition_')&&type!=='deposition_start'){
+    const s=player.deposition;
+    if(action.run!==undefined&&(action.run!==s?.run||action.revision!==s?.revision))
+      throw new Error('That decision has already been recorded.');
+    if(s?.paused&&!['deposition_stage','deposition_quit'].includes(type))throw new Error('The reporter is off the record.');
+  }
   const light = LIGHT.has(type);
   const delivered = type === 'create_character' || (light && type !== 'settle') ? [] : settleReplies(player, context.now);
   const snapshot = light ? null : JSON.stringify(player);

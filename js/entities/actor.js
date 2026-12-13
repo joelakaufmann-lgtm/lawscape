@@ -65,6 +65,15 @@ export class Actor {
   // Adult proportions: a small head, visible neck, tapered torso and long legs.
   draw(ctx, sx, sy, t, isPlayer = false) {
     if (this.activity === 'riding') return;
+    if(this.riding){
+      ctx.save();ctx.translate(sx,sy-3);ctx.rotate(.22*this.facing);
+      ctx.fillStyle='#0a223779';ctx.beginPath();ctx.ellipse(0,5,29,6,0,0,Math.PI*2);ctx.fill();
+      ctx.shadowColor='#41faff';ctx.shadowBlur=10;
+      for(const [h,color] of [[0,'#76ffff'],[-3,'#1e3450'],[-6,'#d8ad60']]){
+        ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,h,29,6,0,0,Math.PI*2);ctx.fill();
+      }
+      ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);ctx.restore();sy-=9;
+    }
     const look = this.look;
     if (look.media || look.claus){
       drawRobotTech(ctx,sx,sy,t);
@@ -83,13 +92,19 @@ export class Actor {
     if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
     if (look.robotButler) { drawRobotButler(ctx,sx,sy,t); return; }
     if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
+    if(look.officer){
+      drawRobotTech(ctx,sx,sy,t);
+      ctx.save();ctx.translate(sx,sy);ctx.fillStyle='#172942';
+      ctx.fillRect(-15,-75,30,9);ctx.fillRect(-18,-67,36,3);ctx.fillRect(-13,-46,26,19);
+      ctx.fillStyle='#ffda77';ctx.font='bold 11px Georgia';ctx.fillText('★',-5,-66);ctx.fillText('★',2,-34);ctx.restore();return;
+    }
     if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
     if (look.robotReporter) { drawRobotReporter(ctx,sx,sy,t); return; }
     if (look.robotBarber) { drawRobotBarber(ctx,sx,sy,t); return; }
     if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
     const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
     const back = facesAway(this.activity, this.backView);
-    const walking = (this.walking || this.activity === 'treadmill') && !seated;
+    const walking = !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
     const stride = walking ? Math.sin(t * 9) : 0;
     const breath = Math.sin(t * 1.7) * 0.15;
     const skin = PAL.skin[look.skin ?? 0] || PAL.skin[0];
@@ -322,6 +337,16 @@ export class Actor {
         ellipse(handX,handY+1.8,1.5,1.3,shade(skin,-.05));
         continue;
       }
+      if(side===1&&this.activity==='fishing'){
+        const grip=this.gripY,elbow=shoulder+2;
+        const sleeve=gown?skin:suit;
+        poly([[shoulder-1,-58],[shoulder+2,-56],[elbow+2,-44],[elbow-2,-42]],sleeve);
+        poly([[elbow-1.9,-46],[17.9,grip-2],[18.6,grip+1.6],[elbow-1.6,-42]],shade(sleeve,.12));
+        if(!gown)line([[18,grip-1.7],[18.6,grip+1.6]],shirt,1.35);
+        ellipse(20,grip,2.4,2.1,skin);
+        line([[19,grip-.8],[21,grip-.4]],shade(skin,-.17),.6);
+        continue;
+      }
       const swing = walking ? -side * stride * 2.8 : 0;
       const elbowX = side * (shoulder + 1.7);
       const handX = seated ? side * 6 : side * (shoulder + 1.1) + swing * .45;
@@ -497,7 +522,7 @@ export class Actor {
       poly([[-6,-53],[-3,-53],[-3.2,-50],[-4.5,-49],[-5.8,-50]],'#cfaf5c');
       ellipse(-4.5,-51.5,.65,.65,'#f1dfac');
     }
-    if (isPlayer && !seated) {
+    if (isPlayer && !seated && this.activity!=='fishing') {
       const handY = -35 + (walking ? -stride*2.8 : 0);
       line([[shoulder+.1,handY+5],[shoulder+.1,handY+3],[shoulder+4.3,handY+3],[shoulder+4.3,handY+5]],'#594c38',1);
       round(shoulder-2,handY+5,11,8.5,1.2,look.briefcase || '#694c35');

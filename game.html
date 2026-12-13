@@ -42,6 +42,7 @@
         <span class="stat" id="stat-billable" title="Billable study time — visible time inside open questions, writing assignments and feedback">⏱ <b>0:00:00</b></span>
       </div>
       <div id="hud-zone">Your Law Office</div>
+      <div id="storm-alert" hidden role="status"></div>
       <div id="dome-clock" hidden></div>
       <div id="night-warning" hidden role="status"><span></span> <button type="button">Travel home</button></div>
       <aside id="firm-list" hidden><button type="button" aria-expanded="false"></button><div hidden></div></aside>
@@ -95,7 +96,7 @@
 
     <!-- Dialogue (OSRS-style chatbox) -->
     <div id="dialogue" class="hidden" role="dialog" aria-live="polite" aria-labelledby="dialogue-name">
-      <div id="dialogue-name"></div>
+      <div id="dialogue-name" role="status"></div>
       <div id="dialogue-text"></div>
       <div id="dialogue-timer" class="hidden" aria-hidden="true"><div id="dialogue-timer-bar"></div></div>
       <div id="dialogue-choices"></div>
@@ -185,7 +186,7 @@
         <ul class="title-jurisdictions" id="title-jurisdictions" aria-label="Jurisdictions">
           <li>12 U.S. states</li><li>Canada</li><li>US MPRE-style</li><li>England &amp; Wales</li><li>LawScape originals</li>
         </ul>
-        <p class="title-also">33 destinations · Ethics cases · Writing assignments</p>
+        <p class="title-also">35 destinations · Ethics cases · Writing assignments</p>
         <button id="btn-new" class="primary">Create an Attorney Offline</button>
         <button id="btn-continue" class="hidden">Continue Your Practice</button>
         <button id="btn-online" class="hidden">Play online · invite only</button>
@@ -198,7 +199,7 @@
         </details>
         <button id="btn-reset" class="hidden small danger-link">Reset saved game</button>
         <p class="disclaimer">Fictional training game. Check current local authority before relying on any rule. No legal advice or attorney-client relationship.</p>
-        <p class="hr-note">Version <span id="game-version">0.17.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.18.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 

@@ -10,26 +10,31 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 33 destinations. Choose **Launch to Mars** to play. Version 0.17.0
+game art for all 35 destinations. Choose **Launch to Mars** to play. Version 0.18.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
-Start at The Tudor and spend a 15-minute day in the dome. Use your first three
-correct replies to buy a watch and a fishing rod. Visit the unstaffed floors of
-Widget, Inc., work through a shipment problem with Professor Claus, then take
-a defense or prosecution file to the jail and face the press in court. Be home
-in bed before 2 AM. The [player guide](docs/PLAYING.md) covers the new routes,
-private library reports and the online Attorney Registry.
+Wake at The Tudor, leave the lobby and explore on foot. First visits unlock
+fast travel except at the LQ Observatory, where you always use the stairs.
+A full Martian sol takes about
+18½ minutes. Look for blue sunsets, dust storms, strange fish at Tudor Pond
+and a hoverboard at the Shipping Depot. Meet the sales robots at Widget,
+answer Professor Claus in chat and follow the trail east to Redacre.
+The [player guide](docs/PLAYING.md) explains the shared firm clock, repeat
+deposition rewards, Judge’s Chambers and the State Bar of Mars.
 
 Visit the public **Law Library** for searchable rule collections, comparison exercises,
 40 international guides and a U.S. source directory linked to
 [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
-At **LQ HQ**, Ask LQ-AI answers common questions locally. The live globe opens
+At **LQ HQ**, climb the stairs in the green marble lobby to the Observatory.
+Ask LQ-AI answers common questions locally. The live globe opens
 only when selected. See the [curriculum roadmap](ROADMAP.md).
 
 Check the wall of billable hours on the Associates’ Floor. At **Shannon’s**,
 take a leather sofa or play a free round of darts. Alcohol affects aim for
 40 seconds. Choose **Walk to garden** in The Judicial Dome for the paths
-between the redwood, palm, citrus trees, koi pond and vegetable beds.
+around the koi pond or **Walk to beach** to reach the artificial ocean.
+Lit crop beds stand opposite the Court and Shannon’s. Find the only snow
+under the firs opposite the Law Office.
 Zoom out to see the spaceport and the neighboring domes. Beyond the District Court of Mars,
 visit **Widget, Inc.** and choose **Preview in-house counsel** to check a shipment
 for Mothership Cafe. The full in-house career is coming soon.
@@ -44,7 +49,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.17.0** includes lighting, zoom, an
+Version **0.18.0** includes lighting, zoom, an
 original synthesized score, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine sleeping judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -81,7 +86,7 @@ An invite-only **online firm** runs on Cloudflare at
 [lawscape.joelakaufmann.workers.dev](https://lawscape.joelakaufmann.workers.dev/).
 Invited players sign in with a one-time code emailed by Cloudflare Access, keep
 their attorney on the server, and see each other walk the firm, the street and
-Shannon’s, chat with whoever is in the same room, claim and name open desks,
+Shannon’s, chat with whoever is in the same room, use their assigned desks,
 and work on the shared Associates' Floor. The online firm has no computer in
 the main office: BarMail runs at those desks. Each attorney has an apartment in
 The Tudor (ten units, two to a floor) and can ring a neighbour's bell to visit.

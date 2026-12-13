@@ -2,19 +2,29 @@ import { REGISTRY_EDITIONS } from '../data/registry-editions.js';
 import { caseRules } from '../data/collections.js';
 import { apiFetch } from '../online/client.js';
 
-const privacy='Only the developer sees the name, official register reference and sign-in email. Submit no documents, client data or contact details. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. Approval lasts one year. Public flair starts off.';
+const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. Public flair starts off.';
 const date=ms=>new Date(ms).toLocaleDateString();
 
 export async function registryDesk({page,card,add,button,link,online,onDispose}){
   let current=true,screen=0;
   function view(title,copy){
-    const box=page('Attorney Registry','PRIVATE  /  SIGNED-IN ACCOUNT',title,copy);
+    const box=page('State Bar of Mars','A.D.A.  /  LICENSING DESK',title,copy);
     current=true;
     onDispose(()=>{current=false;screen++;box.replaceChildren();});
     return box;
   }
-  const welcome=view('Verification desk',online()?'Checking your permissions…':'Verification and question review are available in the invite-only online firm. Sign in from the title screen and visit this desk. Solo play collects no proof.');
-  if(!online())return;
+  const welcome=view('Are you licensed to practice law?','Verification is optional. Keep personal details out of room chat.');
+  function instructions(){
+    const email='Jkaufmann@bayith.net';
+    const box=view('Verify your license by email','Email the developer at '+email+' with your jurisdiction and a link to your attorney listing on its official licensing website. The developer will verify your licensure and identity before marking that jurisdiction as verified.');
+    const a=add(box,'a','Open email');a.href='mailto:'+email+'?subject=State%20Bar%20of%20Mars%20verification';
+    button(box,'Copy address',async()=>{await navigator.clipboard.writeText(email);add(box,'p','Address copied.');});
+    add(box,'p','Review your message before sending. The game’s deletion schedule does not cover the developer’s mailbox. Please omit documents, credentials and client information.');
+    if(online())button(box,'My jurisdictions and reviews',overview);
+  }
+  button(welcome,'Yes',instructions,'primary');
+  button(welcome,'No',()=>view('Welcome','You’re welcome to explore the State Bar and keep playing.'));
+  if(online())button(welcome,'My jurisdictions and reviews',overview);
   async function call(op,fields={}){
     const requestedOn=screen;
     const {data,expired}=await apiFetch('api/registry',{method:'POST',body:{op,...fields},timeoutMs:12000});
@@ -45,22 +55,7 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
       });
     }
     if(data.licenses.some(r=>r.status==='approved'))button(box,'Audit local questions',queue,'primary');
-    if(data.enabled&&!data.admin)button(box,'Request one jurisdiction',()=>{
-      const form=view('License details',privacy);
-      const select=add(form,'select');select.setAttribute('aria-label','Licensing jurisdiction');
-      for(const j of data.jurisdictions)add(select,'option',j);
-      const name=input(form,'Name on register',90);
-      const ref=input(form,'Official register reference or license number',130);
-      button(form,'Preview privately',()=>{
-        const request={area:select.value,name:name.value.trim(),reference:ref.value.trim()};
-        if(!request.name||!request.reference)throw new Error('Fill in both fields first.');
-        const confirm=view('Check your request',privacy);
-        card(confirm,request.area,request.name+' · '+request.reference);
-        const consent=check(confirm,'I consent to private verification and the retention terms above.');
-        button(confirm,'Submit to developer',async()=>{await call('request',{...request,consent:consent.checked});await overview();},'primary');
-        button(confirm,'Discard',overview);
-      });
-    });
+    button(box,'Email instructions',instructions);
     button(box,'Refresh',overview);
   }
   function facts(box,item){
@@ -101,6 +96,20 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
   async function admin(){
     const {requests,audits}=await call('admin');
     const box=view('Developer review','Verify current standing with the regulator. Confirm control through a contact independently obtained from the regulator. Match the signed-in account to the applicant.');
+    button(box,'Open a review from email',async()=>{
+      const {jurisdictions}=await call('overview');
+      const form=view('New private review','Use the matching account and jurisdiction from the applicant’s email.');
+      const email=input(form,'Account email',254),name=input(form,'Name on register',90);
+      const area=add(form,'select');area.setAttribute('aria-label','Jurisdiction');
+      for(const j of jurisdictions)add(area,'option',j);
+      const ref=input(form,'Official register reference',130);
+      const consent=check(form,'The applicant requested verification and consented to private review.');
+      button(form,'Open pending review',async()=>{
+        await call('email_review',{email:email.value.trim(),area:area.value,name:name.value,reference:ref.value,consent:consent.checked});
+        await admin();
+      });
+      button(form,'Cancel',admin);
+    });
     for(const r of requests){
       const row=card(box,r.area+' · '+r.status+' · '+date(r.updated),r.status==='pending'?[r.applicant,r.reference,r.contact].join(' · '):'Approval '+r.id+' · Recheck by '+date(r.expires));
       const eligible=r.status==='pending'&&check(row,'Current eligibility verified');
@@ -122,5 +131,5 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
     }
     button(box,'Return to registry',overview);
   }
-  try{await overview();}catch(e){if(current)add(welcome,'p',e.message);}
+
 }

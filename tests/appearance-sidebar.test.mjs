@@ -88,8 +88,8 @@ test('Shannon’s keeps no lounge notes any more, and the brass plaque above the
   assert.equal(SHANNONS_PLAQUE.text.length, 4);
   assert.match(SHANNONS_PLAQUE.text[0], /David M\. Shannon \(1955–2019\)/);
   assert.match(SHANNONS_PLAQUE.text[3], /I told you so/);
-  const plaque = ZONES.sidebar.props.find((prop) => prop.type === 'goldplaque');
+  const plaque = ZONES.sidebar.props.find((prop) => prop.type === 'dedication');
   assert.ok(plaque && plaque.y === 0 && plaque.panel && plaque.interact.action === 'read_plaque' && plaque.text === SHANNONS_PLAQUE.text);
-  assert.equal(PROPS.goldplaque.solid, false, 'it hangs on the wall');
+  assert.equal(PROPS.dedication.solid, false, 'it hangs on the wall');
   assert.ok(!ZONES.sidebar.props.some((prop) => prop.type === 'topictable'));
 });

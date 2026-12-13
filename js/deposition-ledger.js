@@ -19,8 +19,8 @@ export function describeEntry(entry) {
     const outcome = { correct: 'Correct objection.', wrong: 'Objection without a good ground.', missed: 'Missed: the defect was waived.', clean: 'Rightly let through.' }[entry.result] || entry.result;
     return {
       heading: `Q${entry.turn + 1}. ${turn.q}`,
-      yours: label(entry.call === 'none' ? null : entry.call), right: label(entry.right), outcome, result: entry.result,
-      why: turn.why, rule: ruleNote(rules, entry.right, { wrong: entry.result === 'wrong', cite: turn.cite }), ms: entry.ms,
+      yours: entry.call==='timeout'?'Time expired':label(entry.call === 'none' ? null : entry.call), right: label(entry.right), outcome, result: entry.result,
+      why: turn.why, rule: ruleNote(rules, entry.right, { wrong: entry.result === 'wrong'&&!entry.right, cite: turn.cite }), ms: entry.ms,
     };
   }
   const topic = file.take.topics[entry.turn];
@@ -43,9 +43,9 @@ export function ledgerRuns(player) {
   const runs = [];
   let prev = null;
   for (const entry of player.depositionLedger || []) {
-    const fresh = !prev || prev.file !== entry.file || prev.mode !== entry.mode || prev.jurisdiction !== entry.jurisdiction
+    const fresh = !prev || prev.run!==entry.run || prev.file !== entry.file || prev.mode !== entry.mode || prev.jurisdiction !== entry.jurisdiction
       || entry.turn < prev.turn || (entry.mode === 'defend' && entry.turn === prev.turn);
-    if (fresh) runs.push({ file: entry.file, mode: entry.mode, jurisdiction: entry.jurisdiction, at: entry.at, entries: [] });
+    if (fresh) runs.push({run:entry.run, file: entry.file, mode: entry.mode, jurisdiction: entry.jurisdiction, at: entry.at, entries: [] });
     runs.at(-1).entries.push(entry);
     prev = entry;
   }
@@ -62,7 +62,7 @@ export function ledgerSummary(player) {
     if (entry.mode === 'defend') {
       if (entry.result === 'correct') { caught += 1; grounds[entry.right].caught += 1; }
       else if (entry.result === 'missed') { missed += 1; if (grounds[entry.right]) grounds[entry.right].missed += 1; }
-      else if (entry.result === 'wrong') { wrong += 1; if (grounds[entry.call]) grounds[entry.call].wrong += 1; }
+      else if (entry.result === 'wrong') { wrong += 1; if (grounds[entry.right||entry.call]) grounds[entry.right||entry.call].wrong += 1; }
       else if (entry.result === 'clean') passed += 1;
     } else if (entry.call === 'ask') {
       if (entry.result === 'drawn') { drawn += 1; if (grounds[entry.right]) grounds[entry.right].drawn += 1; }
@@ -92,6 +92,14 @@ export function buildDepositionLedger(player, now = 0) {
     const file = DEPOSITIONS[run.file];
     const rules = DEPOSITION_RULES[run.jurisdiction] || DEPOSITION_RULES.federal;
     out.push(`## Run ${i + 1} — ${file?.caption || run.file} · ${run.mode === 'defend' ? 'defending' : 'taking'} · ${rules.label} · ${new Date(run.at || 0).toISOString().slice(0, 10)}`, '');
+    const groups=reviewGroups(run);
+    out.push('### Objections to review','');
+    if(!groups.length)out.push('No objections to review.','');
+    for(const group of groups){
+      out.push('#### '+group.title+' · '+group.items.length,'');
+      for(const d of group.items)out.push('**'+d.heading+'**','- Your call — '+d.yours,'- Expected — '+d.expected,'- '+d.why,'- '+d.rule,'');
+    }
+    out.push('### All questions','');
     for (const entry of run.entries) {
       const d = describeEntry(entry);
       if (!d) continue;
@@ -102,4 +110,20 @@ export function buildDepositionLedger(player, now = 0) {
     }
   });
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+export function reviewGroups(run){
+  const byType=new Map();
+  for(const e of run.entries){
+    if(!['wrong','missed','drawn'].includes(e.result))continue;
+    const item=describeEntry(e);
+    if(!item)continue;
+    const question=DEPOSITIONS[e.file].defend.turns[e.turn];
+    const defect=e.mode==='defend'&&e.right==='form'?question?.ground||e.right:e.right;
+    const kind=e.mode==='take'?'Objection drawn':e.result==='missed'?'Missed':e.right?'Wrong ground':'Unnecessary objection';
+    const title=kind+(defect?' · '+OBJECTIONS[defect].short:'');
+    if(!byType.has(title))byType.set(title,[]);
+    byType.get(title).push({...item,turn:e.turn,expected:e.right?item.right+'.':'Let the witness answer.'});
+  }
+  return [...byType].map(([title,items])=>({title,items}));
 }

@@ -54,7 +54,7 @@ test('exhibits: a question about an unmarked document lacks foundation, the repo
   assert.equal(effectiveFlaw(file.defend.turns[4], session), 'foundation'); assert.equal(flawKey(file.defend.turns[4], 'california', session), 'foundation');
   session = defendTurn(session, 'none').session;
   const marking = questionEntries(session);
-  assert.equal(marking.length, 2); assert.equal(marking[0].who, 'reporter'); assert.match(marking[0].text, /^Marked as Exhibit 2 for identification/); assert.equal(marking[1].who, 'examiner');
+  assert.equal(marking.length, 3); assert.equal(marking[0].who, 'reporter'); assert.match(marking[0].text, /^Marked as Exhibit 2 for identification/); assert.equal(marking[1].who, 'examiner');
   let out = defendTurn(session, 'none');
   assert.equal(out.result, 'clean'); assert.deepEqual(out.session.exhibits, ['ex2']); assert.equal(out.entries[0].who, 'reporter');
   session = out.session;
@@ -212,17 +212,17 @@ test('speech is split into bubble-sized pieces and timed by length; notes are ne
 test('the lines between turns say what a step was worth and how the run went', () => {
   assert.equal(rewardLine({ earned: 5, dmg: 0, paid: true }), '+5 gold.');
   assert.equal(rewardLine({ earned: 0, dmg: 1, paid: true }), '−1 Ethics.');
-  assert.equal(rewardLine({ earned: 0, dmg: 0, paid: false }), 'Practice run: no gold, no Ethics.');
+  assert.equal(rewardLine({ earned: 0, dmg: 0, paid: false }), 'Practice · 0 gold · No Ethics loss.');
   assert.equal(rewardLine({ earned: 0, dmg: 0, paid: true }), 'Nothing gained, nothing lost.');
   const file = DEPOSITIONS.demo;
-  assert.match(introText(file), /5 gold each/); assert.match(introText(file), /1 Ethics/); assert.match(introText(file), /first completed run/i);
-  assert.match(introText(file, { defendDone: true }), /taking still pays/i);
+  assert.match(introText(file), /100 gold/); assert.match(introText(file), /1 Ethics/); assert.match(introText(file), /first run/i);
+  assert.match(introText(file, { defendDone: true }), /including practice/i);
   assert.match(introText(file, { defendDone: true, takeDone: true }), /practice/i);
   const session = { ...startDeposition('demo', 'defend'), paid: true, tally: { correct: 2, wrong: 1, missed: 0, clean: 3 } };
   assert.equal(tallyLine(session), '2 caught · 1 wrong · 0 missed · 3 let through');
   const summary = depositionSummary(session);
   assert.match(summaryText(session, summary, { gold: 10, ethics: 1 }), /earned 10 gold and cost 1 Ethics/);
-  assert.match(summaryText({ ...session, paid: false }, summary), /practice run/i);
+  assert.match(summaryText({ ...session, paid: false }, summary), /practice/i);
 });
 
 test('the table offers two sets of rules: federal, where “form” preserves a defect of form, and California, where the ground must be named', () => {
@@ -309,12 +309,12 @@ test('the ledger keeps every call, groups them into runs, names the weakest grou
   const runs = ledgerRuns(p);
   assert.equal(runs.length, 2); assert.equal(runs[0].entries.length, 9); assert.equal(runs[1].file, 'goodman'); assert.equal(runs[1].mode, 'take');
   const summary = ledgerSummary(p);
-  assert.equal(summary.caught, 4); assert.equal(summary.missed, 1); assert.equal(summary.wrong, 1); assert.equal(summary.accuracy, 78); assert.equal(summary.weakest.key, 'foundation');
+  assert.equal(summary.caught, 4); assert.equal(summary.missed, 1); assert.equal(summary.wrong, 1); assert.equal(summary.accuracy, 78); assert.equal(summary.weakest.key, 'form');
   const missed = describeEntry(p.depositionLedger[4]);
   assert.match(missed.heading, /^Q5\./); assert.equal(missed.yours, 'No objection'); assert.equal(missed.right, 'Objection — lacks foundation'); assert.match(missed.rule, /32\(d\)\(3\)\(B\)/);
   const md = buildDepositionLedger(p, now);
   assert.match(md, /^# LawScape deposition ledger — Test Attorney/); assert.match(md, /12 calls across 2 runs · exported 2026-12-10/);
-  assert.match(md, /\*\*Work on:\*\* Objection — lacks foundation/); assert.match(md, /## Run 1 — Penrose v\. Juris Stationers, Ltd\. · defending · Federal Rules/); assert.match(md, /## Run 2 — Nguyen v\. Holloway · taking/);
+  assert.match(md, /\*\*Work on:\*\* Objection — form/); assert.match(md, /## Run 1 — Penrose v\. Juris Stationers, Ltd\. · defending · Federal Rules/); assert.match(md, /## Run 2 — Nguyen v\. Holloway · taking/);
   assert.match(md, /Your call: No objection \(called in 60 s\)/); assert.match(md, /Right call: Objection — form/); assert.match(md, /30\(c\)\(2\)/);
   assert.equal(describeEntry({ file: 'nope', mode: 'defend', turn: 0 }), null);
   // Bad ledger lines are dropped and the cap holds.
@@ -324,7 +324,7 @@ test('the ledger keeps every call, groups them into runs, names the weakest grou
   assert.equal(big.depositionLedger.length, 200);
 });
 
-test('the conference screen follows the selected case, then shows only marked exhibits in each live file', () => {
+test('the conference screen hides selected and marked exhibits until introduction in each live file', () => {
   for (const { id } of depositionFiles()) {
     const [first, second] = DEPOSITIONS[id].exhibits;
     let session = null;
@@ -340,16 +340,17 @@ test('the conference screen follows the selected case, then shows only marked ex
       PROPS.exhibits.draw(ctx, 0, 0, prop);
     }
     draw();
-    assert.ok(labels.includes(first.name), id);
+    assert.ok(labels.includes('No exhibits introduced')&&!labels.includes(first.name),id);
     session = startDeposition(id, 'take');
     draw();
     assert.ok(!labels.includes(first.name));
     session.exhibits.push(second.id);
     draw();
-    assert.ok(labels.includes(second.name));
-    session.exhibits.push(first.id);
+    assert.ok(!labels.includes(second.name));
+    session.introduced.push(second.id);draw();assert.ok(labels.includes(second.name));
+    session.exhibits.push(first.id);session.introduced.push(first.id);
     draw();
-    assert.ok(labels.includes(first.name), 'show the latest mark even when marked out of order');
+    assert.ok(labels.includes(first.name), 'show the latest introduction even when marked out of order');
     assert.deepEqual(session.exhibits, [second.id, first.id]);
   }
 });

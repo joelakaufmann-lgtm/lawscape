@@ -4,11 +4,11 @@ export const EAST_LOTS=[
   [91,'jail','Jail',5],
   [97,'defenders_lobby','Public Defenders Office of Mars',5],
   [103,'attorneys_lobby','District Attorneys Office of Mars',5],
-  [110,'newsroom','Newsroom',7],
-  [116,'registry','Attorney Registry',5],
+  [110,'newsroom','MBC Mars Broadcasting Center',7],
+  [116,'registry','State Bar of Mars',5],
 ];
 export const FLOORS_WIDGET=['widget','widget_sales','widget_legal','widget_exec','widget_board'];
-export const widgetLift=(floor)=>({type:'dome_lift',x:2,y:1,floor,interact:{label:'Widget elevator · Floor '+floor,action:'widget_lift',standAt:{x:3,y:2}}});
+export const widgetLift=(floor)=>({type:'dome_lift',x:2,y:0,floor,interact:{label:'Widget elevator · Floor '+floor,action:'widget_lift',standAt:{x:3,y:2}}});
 function room(id,name,w,h,material='w') {
   return {id,name,w,h,walls:'wood',spawn:{x:Math.floor(w/2),y:h-2},tile(x,y){return x===0||y===0?'x':material;},props:[],npcs:[],portals:[]};
 }
@@ -17,7 +17,7 @@ function fixture(type,x,y,action,label,sx=x,sy=y+1) {
 }
 function station(x,y,plate,style='office'){return {type:'worktop',x,y,plate,style};}
 export function correspondent(id,x,y) {
-  return {id,name:id==='iris'?'I.R.I.S. · Dome News':'P.I.X. · Dome News',x,y,talk:'press',icon:'dot',look:{media:true}};
+  return {id,name:id==='iris'?'I.R.I.S. · MBC':'P.I.X. · MBC',x,y,talk:'press',icon:'dot',look:{media:true}};
 }
 export const EAST_ZONES={};
 export const EAST_DOORS=[];
@@ -32,19 +32,24 @@ for(const [x,id,name,width] of EAST_LOTS){
 }
 for(const x of [80,88,94,100,106])EAST_GARDEN.push({type:'succulent',x,y:4});
 for(const x of [78,87,94,101,112,117]){
-  EAST_GARDEN.push({type:'saguaro',x,y:11},{type:'basalt',x:x+1,y:12},{type:'succulent',x:x+2,y:13},
-    {type:'succulent',x:x-1,y:16},{type:'basalt',x:x+1,y:17},{type:'gardenlight',x,y:15});
+  EAST_GARDEN.push({type:x%3===0?'saguaro':'cactus',x,y:11,variant:x%3},{type:'basalt',x:x+2,y:11},{type:'succulent',x:x+2,y:13},
+    {type:'cactus',variant:x%2,x:x-1,y:16},{type:'basalt',x:x+1,y:x===117?19:17},{type:'gardenlight',x:x===117?116:x,y:15});
 }
-for(const [x,y] of [[6,12],[15,13],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
+for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
   EAST_GARDEN.push({type:'basalt',x,y});
 
+EAST_GARDEN.push({type:'lot',x:117,y:15,interact:{label:'Redacre · FOR SALE',action:'redacre',standAt:{x:120,y:16}}});
+EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
 const school=EAST_ZONES.law_school;
 school.props.push(fixture('projection',6,1,'class','The missing mugs · Professor Claus',8,3),
   {type:'lectern',x:8,y:4},{type:'plant',x:2,y:1},{type:'plant',x:14,y:1});
-for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({type:'tier',x,y,level:(y-6)/2});
+for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Claus'),level:(y-6)/2});
 school.npcs.push({id:'claus',name:'Professor Claus',x:7,y:3,talk:'class',icon:'dot',look:{claus:true}});
 
 const jail=EAST_ZONES.jail;
+jail.props.push({type:'cell',x:12,y:8});
+jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
+  line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
 jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
   {type:'clientchair',x:8,y:5},{type:'visitorchair',x:8,y:7,facing:'n'},
   ...[2,4,11,13].map(x=>({type:'bench',x,y:2,facing:'n'})),{type:'wallclock',x:8,y:0});
@@ -57,6 +62,9 @@ for(const [id,office,title,x] of [['defenders_lobby','defender','Defense',5],['a
   lobby.portals.push({x,y:1,to:office,station:x===5?'Defense office':'DA’s office',
     label:x===5?'Double doors · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
   const z=room(office,title+' · '+lobby.name,11,9);
+  z.name=office==='defender'?'John Adams · Public Defender':'Preet Bharara · District Attorney';
+  z.props.push({...fixture('clipping',4,0,'tribute',office==='defender'?'John Adams · Ares Square Massacre':'Preet Bharara · Mars v. Moneybags',5,2),
+    defense:office==='defender'});
   z.props.push({ ...fixture('worktop',4,4,'case_file',title+' · The missing mineral sample',5,5),plate:title,style:'files'},
     {type:'bookshelf',x:2,y:1,label:'FILES',full:true},{type:'cabinet',x:8,y:1},{type:'plant',x:8,y:5});
   z.portals.push({x:5,y:8,to:id,dest:{x,y:2},label:'Back to reception'});
@@ -64,13 +72,13 @@ for(const [id,office,title,x] of [['defenders_lobby','defender','Defense',5],['a
 }
 const studio=EAST_ZONES.newsroom;
 studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
-  fixture('telecast',2,1,'headlines','Assignment board · Your headlines',3,2),
-  station(2,6,'I.R.I.S.'),station(5,8,'P.I.X.'),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
+  station(2,6,''),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
 studio.npcs.push(correspondent('iris',3,5),correspondent('pix',10,3));
 const registry=EAST_ZONES.registry;
-registry.props.push({...fixture('worktop',4,4,'registry','Verification and question review',5,5),plate:'Registry',style:'files'},
- {type:'plant',x:1,y:2},{type:'plant',x:9,y:2},{type:'bench',x:2,y:6});
-registry.npcs.push({id:'clerk',name:'Registry clerk',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
+registry.tile=(x,y)=>x===0||y===0?'x':(x+y)%2?'m':'M';
+registry.props.push({type:'seal',x:4,y:0},fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5),
+ {type:'plant',x:1,y:2},{type:'plant',x:9,y:2});
+registry.npcs.push({id:'clerk',name:'A.D.A. · State Bar of Mars',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
 
 for(const [i,id] of FLOORS_WIDGET.entries()){
   if(i===0)continue;
@@ -80,11 +88,36 @@ for(const [i,id] of FLOORS_WIDGET.entries()){
   EAST_ZONES[id]=z;
 }
 const sales=EAST_ZONES.widget_sales;
-sales.props.push(fixture('market',6,3,'market','MSE · Simulated quotes',8,4));
+sales.props.push(fixture('market',6,0,'market','MSE · Simulated quotes',8,2));
 for(const x of [2,5,10,13])for(const y of [6,9])sales.props.push(station(x,y,'','sales'));
-EAST_ZONES.widget_legal.props.push(station(4,3,'Transit','files'),station(11,3,'Claims','files'),
-  fixture('boardtable',6,6,'clause','Read the marked shipping clause',8,8));
+EAST_ZONES.widget_legal.props.push(...['Transit','Claims'].map((name,i)=>({...fixture('worktop',4+7*i,3,'clause',name),style:'files'})),
+  fixture('boardtable',6,6,'clause','§ Delivery · Read the marked shipping clause',8,8));
 for(const [i,label] of ['CEO','CFO','CTO','CMO'].entries())
   EAST_ZONES.widget_exec.props.push(station(i%2?11:4,i<2?3:8,label));
 EAST_ZONES.widget_board.props.push({type:'boardtable',x:6,y:6,ring:true},
   ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===8?'n':'s'}))));
+
+for(const [i,line] of [
+  'A full set of vacuum-safe mugs for the price of a single launch. Shall I put you down for 120?',
+  'Do we promise to ship on Earth or deliver on Mars? In-house legal has the markup upstairs.',
+  'My order has been in transit for three sols. The tracker just sent me a postcard from Phobos.'
+].entries()) sales.npcs.push({id:'sales'+i,name:['P.I.T.C.H.','P.A.C.K.','R.M.A.'][i]+' · Sales',x:[3,6,11][i],y:5,talk:'about',look:{robotTech:true},icon:'dot',line});
+for(const [i,name] of ['Mr. Moneybags · CEO','Larry Smellison · CTO'].entries())
+  EAST_ZONES.widget_exec.npcs.push({id:i?'larry':'moneybags',name,x:5,y:2+5*i,icon:'dot',talk:'about',
+    look:{suit:i?'#285568':'#613051',tie:i?'#8cc9ac':'#f4b447',shirt:'#fff7e1',hairStyle:i?3:5,skin:i?3:1,hair:2},
+    line:i?'One scanner went offline at 16:40. I can recover its timestamps. I can’t tell you what was in the crate.':
+      'The DA wants our shipping records. Tell Larry to preserve the original log, including that gap at 16:40.'});
+
+const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
+chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7));
+for(const [i,x] of [2,6,10].entries()){
+  chambers.props.push({type:'assembly',x,y:2,stage:i});
+  chambers.npcs.push({id:'builder'+i,name:['Digit fitter','Optics technician','Robe fitter'][i],x,y:3,
+    look:{robotTech:true},icon:'dot',talk:'about',line:[
+      'A judge needs a steady hand. I calibrate each finger before fitting the wrist.',
+      'Two optical sensors, one for each side of the story.',
+      'One last stitch and a microphone check. Use the central terminal to propose a judge.'
+    ][i]});
+}
+chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
+EAST_ZONES.judges_chambers=chambers;

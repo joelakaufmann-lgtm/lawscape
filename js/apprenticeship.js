@@ -1,5 +1,4 @@
 import { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } from './data/apprenticeship.js';
-import { findUpgrade } from './data/upgrades.js';
 import { PRACTICE_PACKS } from './data/practice-packs.js';
 
 export const PARTNER_DELAY_MS = 5_000;
@@ -104,10 +103,6 @@ export function submitReview(player, packId, selected, notes, now) {
 
 // Why a wardrobe item cannot be bought yet, or null when it is available.
 export function cosmeticLock(player, item) {
-  if (item.requires && !player.upgrades.includes(item.requires)) {
-    const upgrade = findUpgrade(item.requires);
-    return `Needs the ${upgrade?.name || item.requires} (Shipping Depot, ${upgrade?.cost || '?'} gold).`;
-  }
   if (item.unlock) {
     const have = player.packCorrect?.[item.unlock.pack] || 0;
     if (have < item.unlock.correct) {

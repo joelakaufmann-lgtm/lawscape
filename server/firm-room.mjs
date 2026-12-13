@@ -12,6 +12,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { installRegistry, expireCredentials, registryAction, publicFlair, nextExpiry } from './registry.mjs';
 import { LIMITS } from '../js/online/protocol.js';
+import { nightAt, firmSol } from '../js/day.js';
 import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle } from './room-logic.mjs';
 import { DEFAULT_PRESENCE } from './account-logic.mjs';
 
@@ -45,6 +46,7 @@ export class FirmRoom extends DurableObject {
     this.ctx.blockConcurrencyWhile(async () => {
       const sql = this.ctx.storage.sql;
       installRegistry(sql);
+      sql.exec('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY,epoch INTEGER,firstDay INTEGER,age INTEGER)');
       sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
       sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
       // 0.11: the Paper Stack columns, added to boards that predate them.
@@ -61,11 +63,21 @@ export class FirmRoom extends DurableObject {
   async registry(email,body){
     const owner=await accountKey(email);
     const manager=this.env.REGISTRY_ADMIN_EMAIL?.trim().toLowerCase();
+    let applicant=null;
+    if(body?.op==='email_review'&&email===manager&&typeof body.email==='string'){
+      const contact=body.email.trim().toLowerCase();
+      if(contact!==manager&&contact.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)){
+        const accounts=this.env.ACCOUNT;
+        const account=accounts.get(accounts.idFromName(contact));
+        if(!await account.hasCharacter())return {ok:false,message:'Check the applicant’s firm sign-in address.'};
+        applicant={email:contact,owner:await accountKey(contact)};
+      }
+    }
     const sql=this.ctx.storage.sql;
     const now=Date.now();
     const result=this.ctx.storage.transactionSync(()=>{
       expireCredentials(sql,now);
-      return registryAction(sql,{email,owner,admin:!!manager&&manager===email,enabled:!!manager},body,now);
+      return registryAction(sql,{email,owner,applicant,admin:!!manager&&manager===email,enabled:!!manager},body,now);
     });
     this.refreshFlair(now);
     await this.ensureAlarm();
@@ -185,11 +197,56 @@ export class FirmRoom extends DurableObject {
     }
     if (fx.units) this.saveUnits(room.units);
     this.persist(room, sockets);
+    if(!room.conns.size){
+      const world=this.session();
+      if(world?.epoch){
+        const sol=firmSol(world,Date.now());
+        this.ctx.storage.sql.exec('UPDATE world SET epoch=0,firstDay=?,age=? WHERE id=1',sol.day+1,sol.age);
+      }
+    }
+  }
+
+  // Only firm-internal RPC callers see this. The browser never supplies time.
+  session() {
+    return this.ctx.storage.sql.exec('SELECT epoch,firstDay,age FROM world WHERE id=1').toArray()[0];
+  }
+
+  world(email) {
+    const conn=this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn&&!a.closed)?.conn;
+    const world=this.session();
+    return conn&&world?{...world,joinedAt:conn.joinedAt,first:conn.first,guest:!!conn.guestOf}:null;
+  }
+
+  nextNight(now){
+    const world=this.session();
+    return world?.epoch?nightAt(world,now).next:Infinity;
+  }
+
+  // Use the socket's trusted account tag. No address enters a public message.
+  // Take a fresh room snapshot after RPC so concurrent joins are preserved.
+  async checkNight(ws,conn,world,now){
+    if(!world?.epoch||!conn?.joined||conn.ended)return;
+    const {cutoff,dawn}=nightAt(world,now);
+    if(dawn<world.epoch||conn.joinedAt>cutoff||conn.nightAt>=dawn)return;
+    const tag=this.ctx.getTags(ws).find(t=>t.startsWith('email:'));
+    if(!tag)return;
+    const email=tag.slice(6),account=this.env.ACCOUNT;
+    const data=await account.get(account.idFromName(email)).settleNight(email,{...world,joinedAt:conn.joinedAt},now);
+    if(data?.run)this.recordRun(conn.pid,data.run,now);
+    const {room,sockets}=this.rebuild();
+    const live=room.conns.get(conn.cid);
+    if(!live)return;
+    live.nightAt=dawn;
+    if(data?.late){
+      this.apply(onProgress(room,conn.pid,data),room,sockets);
+      this.send(ws,{t:'night'});
+    }else this.persist(room,sockets);
   }
 
   async ensureAlarm() {
     const at=await this.ctx.storage.getAlarm();
-    if(at===null || at>Date.now()+SWEEP_MS)await this.ctx.storage.setAlarm(Date.now()+SWEEP_MS);
+    const next=Math.min(this.nextNight(Date.now()),Date.now()+SWEEP_MS,...[...this.rebuild().room.conns.values()].map(c=>c.student?.until||Infinity));
+    if(at===null||at>next)await this.ctx.storage.setAlarm(next);
   }
 
   async fetch(request) {
@@ -200,8 +257,8 @@ export class FirmRoom extends DurableObject {
     if (request.method === 'POST' && url.pathname === '/internal/progress') {
       let body;
       try { body = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
-      const { room, sockets } = this.rebuild();
       const pid = await pidFor(email);
+      const { room, sockets } = this.rebuild();
       const fx = onProgress(room, pid, body || {});
       this.recordRun(pid, body?.run, Date.now());
       this.apply(fx, room, sockets);
@@ -230,7 +287,18 @@ export class FirmRoom extends DurableObject {
 
       const { room, sockets } = this.rebuild();
       const flair=publicFlair(this.ctx.storage.sql,owner,now);
+      let world=this.session();
+      const first=!room.conns.size||!world?.epoch;
+      if(first){
+        world={epoch:now,firstDay:world?.firstDay||1,age:world?.age||0};
+        this.ctx.storage.sql.exec('INSERT OR REPLACE INTO world VALUES(1,?,?,?)',now,world.firstDay,world.age);
+      }
       const fx=onConnect(room,{...presence,cid,pid,owner,flair},now);
+      const conn=room.conns.get(cid);
+      if(conn){
+        conn.joinedAt=now;conn.first=first;
+        for(const {msg} of fx.unicast)if(msg.t==='snapshot')msg.world={...world,first};
+      }
 
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -272,6 +340,7 @@ export class FirmRoom extends DurableObject {
     const raw = typeof message === 'string' ? message : '';
     const fx = onMessage(room, att.cid, raw || { binary: true }, Date.now());
     this.apply(fx, room, sockets);
+    if([...room.conns.values()].some(c=>c.student))await this.ensureAlarm();
   }
 
   async webSocketClose(ws, code, reason, _wasClean) {
@@ -288,10 +357,13 @@ export class FirmRoom extends DurableObject {
     const att = readAttachment(ws);
     if (!att || att.closed) return;
     const { room, sockets } = this.rebuild();
-    const fx = onLeave(room, att.cid, reason, Date.now());
+    const now=Date.now();
+    const night=this.checkNight(ws,att.conn,this.session(),now);
+    const fx = onLeave(room, att.cid, reason, now);
     sockets.delete(att.cid);
     this.apply(fx, room, sockets);
     try { ws.serializeAttachment({ cid: att.cid, closed: true }); } catch { /* ignore */ }
+    await night;
   }
 
   async alarm() {
@@ -302,11 +374,14 @@ export class FirmRoom extends DurableObject {
       const ping = ws ? this.ctx.getWebSocketAutoResponseTimestamp(ws) : null;
       return Math.max(conn.lastAt || 0, ping ? ping.getTime() : 0);
     };
+    const world=this.session();
+    const nights=[...room.conns.values()].map(c=>this.checkNight(sockets.get(c.cid),c,world,now));
     const fx = sweepIdle(room, now, lastSeen);
     this.apply(fx, room, sockets);
     expireCredentials(this.ctx.storage.sql,now);
     this.refreshFlair(now);
     const next=nextExpiry(this.ctx.storage.sql);
-    if(room.conns.size || next)await this.ctx.storage.setAlarm(Math.min(next||Infinity,room.conns.size?now+Math.min(SWEEP_MS,LIMITS.idleMs):Infinity));
+    if(room.conns.size || next)await this.ctx.storage.setAlarm(Math.min(this.nextNight(now),next||Infinity,...[...room.conns.values()].map(c=>c.student?.until||Infinity),room.conns.size?now+Math.min(SWEEP_MS,LIMITS.idleMs):Infinity));
+    await Promise.all(nights);
   }
 }

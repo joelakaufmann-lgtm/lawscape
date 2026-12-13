@@ -31,7 +31,7 @@ test('a retried online barber purchase keeps one debit and the purchased look su
   act({ type: 'create_character', name: 'Courtney', appearance: { hairStyle: 2, hair: 7 } });
   assert.deepEqual([doc.character.hairStyle, doc.character.hair, doc.character.gold], [2, 7, 0]);
   doc.character.gold = 100;
-  act({ type: 'set_zone', zone: 'barbershop' });
+  for(const zone of ['hallway','lobby','street','barbershop'])assert.ok(act({type:'set_zone',zone}).body.ok);
   const cut = { type: 'buy_haircut', hairStyle: 12, hair: 3 };
   assert.equal(act(cut).body.result.cost, 100);
   assert.equal(act(cut, { seq: seqOf() }).body.ok, true);
@@ -149,6 +149,7 @@ test('an ended run is appended to runs and a new attorney may then be created', 
   doc.character.ethics = WHISKEY_ETHICS_DAMAGE;
   doc.character.casesDone = 4;
   doc.character.billableStudyMs = 1234;
+  doc.character.visited.push('corner_office');
   act({ type: 'set_zone', zone: 'corner_office' });
   const res = act({ type: 'drink_whiskey' });
   assert.equal(res.body.ok, true);

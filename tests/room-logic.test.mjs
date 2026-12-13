@@ -14,7 +14,7 @@ function connect(room, n, now = T0, extra = {}) {
   return { cid, fx };
 }
 
-function joined(room, n, zone = 'associates', x = 10, y = 9, now = T0) {
+function joined(room, n, zone = 'associates', x = 2, y = 4, now = T0) {
   const { cid } = connect(room, n, now);
   const fx = onMessage(room, cid, msg('join', { zone, x, y }), now);
   return { cid, fx };
@@ -60,7 +60,7 @@ test('join requires a shared zone and a walkable tile; a second join acts like z
 
 test('walkability skips per-player upgrade props and blocks solid shared furniture', () => {
   assert.equal(walkable('associates', 9, 11), true);
-  assert.equal(walkable('associates', 10, 8), false, 'open desk B3');
+  assert.equal(walkable('associates', 8, 8), false, 'open desk B3');
   assert.equal(walkable('associates', 0, 5), false, 'wall rim');
   assert.equal(walkable('associates', 18, 5), false, 'out of bounds');
   assert.equal(walkable('office', 9, 8), true, 'second paralegal desk is a per-player upgrade');
@@ -86,18 +86,18 @@ test('move: good path is accepted and broadcast to everyone but the sender', () 
   const room = createRoom();
   const a = joined(room, 1, 'associates', 9, 11);
   const b = joined(room, 2);
-  const fx = onMessage(room, a.cid, msg('move', { path: [[9, 10], [9, 9], [9, 8]] }), T0 + 10);
+  const fx = onMessage(room, a.cid, msg('move', { path: [[9, 10], [9, 9], [10, 9]] }), T0 + 10);
   assert.equal(fx.unicast.length, 0);
   assert.equal(fx.broadcast.length, 1);
   assert.equal(fx.broadcast[0].msg.t, 'moved');
   assert.equal(fx.broadcast[0].except, a.cid);
-  assert.deepEqual(fx.broadcast[0].msg.path, [[9, 10], [9, 9], [9, 8]]);
+  assert.deepEqual(fx.broadcast[0].msg.path, [[9, 10], [9, 9], [10, 9]]);
   assert.equal(fx.broadcast[0].msg.at, T0 + 10);
   const conn = room.conns.get(a.cid);
-  assert.deepEqual([conn.x, conn.y], [9, 8], 'roster reports the destination');
+  assert.deepEqual([conn.x, conn.y], [10, 9], 'roster reports the destination');
   assert.deepEqual(expectedPosition(conn, T0 + 10), { x: 9, y: 11 });
   assert.deepEqual(expectedPosition(conn, T0 + 10 + 260), { x: 9, y: 10 });
-  assert.deepEqual(expectedPosition(conn, T0 + 10 + 5000), { x: 9, y: 8 });
+  assert.deepEqual(expectedPosition(conn, T0 + 10 + 5000), { x: 10, y: 9 });
   void b;
 });
 
@@ -110,7 +110,7 @@ test('move: non-adjacent steps, teleports, and paths through solid props are ref
   assert.equal(fx.unicast[0].msg.code, 'bad_move');
   fx = onMessage(room, cid, msg('move', { path: [[3, 5], [3, 6]] }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_move', 'teleport far from the expected position');
-  fx = onMessage(room, cid, msg('move', { path: [[9, 10], [10, 10], [10, 9], [10, 8]] }), T0);
+  fx = onMessage(room, cid, msg('move', { path: [[9, 10], [8, 10], [8, 9], [8, 8]] }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_move', 'through desk B3');
   fx = onMessage(room, cid, msg('move', { path: Array.from({ length: LIMITS.pathSteps + 1 }, (_, i) => [9, 10 - (i % 2)]) }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_move', 'too long');
@@ -120,15 +120,15 @@ test('move: non-adjacent steps, teleports, and paths through solid props are ref
 
 test('move: a second path must start near where the player should be by now', () => {
   const room = createRoom();
-  const { cid } = joined(room, 1);
-  onMessage(room, cid, msg('move', { path: [[9, 10], [9, 9], [9, 8], [9, 7], [9, 6]] }), T0);
+  const { cid } = joined(room, 1,'associates',9,11);
+  onMessage(room, cid, msg('move', { path: [[9, 10], [9, 9], [10, 9], [10, 8], [10, 7]] }), T0);
   // 500 ms later the 4 t/s clock puts the player on the second tile (9,9).
   let fx = onMessage(room, cid, msg('move', { path: [[10, 9], [11, 9]] }), T0 + 500);
   assert.equal(fx.unicast.length, 0, 'adjacent to the expected tile');
   fx = onMessage(room, cid, msg('move', { path: [[11, 10], [11, 11]] }), T0 + 500);
   assert.equal(fx.unicast.length, 0, 'adjacent to the new destination region after a fresh path');
   const conn = room.conns.get(cid);
-  conn.path = [[9, 10], [9, 9], [9, 8], [9, 7], [9, 6]]; conn.pathFrom = [9, 11]; conn.pathAt = T0; conn.x = 9; conn.y = 6;
+  conn.path = [[9, 10], [9, 9], [10, 9], [10, 8], [10, 7]]; conn.pathFrom = [9, 11]; conn.pathAt = T0; conn.x = 10; conn.y = 7;
   fx = onMessage(room, cid, msg('move', { path: [[9, 5]] }), T0 + 500);
   assert.equal(fx.unicast[0].msg.code, 'bad_move', 'ahead of the clock');
   fx = onMessage(room, cid, msg('move', { path: [[8, 11]] }), T0 + 500);
@@ -144,37 +144,38 @@ test('validatePath exposes the raw rule', () => {
 test('sit/stand: claims are acked to everyone, taken desks refused, desks released on zone change and leave', () => {
   const room = createRoom();
   const a = joined(room, 1);
-  const b = joined(room, 2, 'associates', 11, 9);
-  const seat = deskSeats().B3;
-  let fx = onMessage(room, a.cid, msg('sit', { desk: 'B3' }), T0);
+  const b = joined(room, 2, 'associates', 2, 4);
+  const seat = deskSeats().A1;
+  let fx = onMessage(room, a.cid, msg('sit', { desk: 'A1' }), T0);
   assert.equal(fx.broadcast.length, 1);
-  assert.deepEqual({ ...fx.broadcast[0].msg, seq: 0 }, { v: 1, t: 'desk', deskId: 'B3', pid: 'p1', name: 'Player 1', label: '', seq: 0 });
+  assert.deepEqual({ ...fx.broadcast[0].msg, seq: 0 }, { v: 1, t: 'desk', deskId: 'A1', pid: 'p1', name: 'Player 1', label: '', seq: 0 });
   assert.equal(fx.broadcast[0].except, undefined, 'the sender receives the desk ack');
   const conn = room.conns.get(a.cid);
-  assert.deepEqual([conn.x, conn.y, conn.activity, conn.desk], [seat.x, seat.y, 'sitting', 'B3']);
-  assert.deepEqual(snapshotFor(room, b.cid).desks, { B3: { pid: 'p1', name: 'Player 1', since: T0, label: '' } });
+  assert.deepEqual([conn.x, conn.y, conn.activity, conn.desk], [seat.x, seat.y, 'sitting', 'A1']);
+  assert.deepEqual(snapshotFor(room, b.cid).desks, { A1: { pid: 'p1', name: 'Player 1', since: T0, label: '' } });
 
-  fx = onMessage(room, b.cid, msg('sit', { desk: 'B3' }), T0);
-  assert.equal(fx.unicast[0].msg.code, 'desk_taken');
   fx = onMessage(room, b.cid, msg('sit', { desk: 'A1' }), T0);
+  assert.equal(fx.unicast[0].msg.code, 'desk_taken');
+  fx = onMessage(room, b.cid, msg('sit', { desk: 'B1' }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_desk', 'too far away');
   fx = onMessage(room, b.cid, msg('sit', { desk: 'Z9' }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_desk');
 
-  fx = onMessage(room, a.cid, msg('sit', { desk: 'B3' }), T0);
+  fx = onMessage(room, a.cid, msg('sit', { desk: 'A1' }), T0);
   assert.equal(fx.broadcast.length, 1, 're-sitting your own desk is fine');
   fx = onMessage(room, a.cid, msg('stand'), T0);
-  assert.deepEqual({ ...fx.broadcast[0].msg, seq: 0 }, { v: 1, t: 'desk', deskId: 'B3', pid: null, name: null, seq: 0 });
+  assert.deepEqual({ ...fx.broadcast[0].msg, seq: 0 }, { v: 1, t: 'desk', deskId: 'A1', pid: null, name: null, seq: 0 });
   assert.equal(conn.activity, null);
 
-  onMessage(room, a.cid, msg('sit', { desk: 'B3' }), T0);
+  onMessage(room, a.cid, msg('sit', { desk: 'A1' }), T0);
   fx = onMessage(room, a.cid, msg('zone', { zone: 'office', x: 6, y: 10 }), T0);
   assert.deepEqual(types(fx.broadcast).slice(0, 2), ['desk', 'zone']);
   assert.equal(fx.broadcast[0].msg.pid, null);
-  fx = onMessage(room, a.cid, msg('sit', { desk: 'B3' }), T0);
+  fx = onMessage(room, a.cid, msg('sit', { desk: 'A1' }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_desk', 'cannot sit from the office');
 
-  onMessage(room, b.cid, msg('sit', { desk: 'B3' }), T0);
+  onMessage(room,b.cid,msg('zone',{zone:'associates',x:2,y:9}),T0);
+  onMessage(room,b.cid,msg('sit',{desk:'B1'}),T0);
   fx = onLeave(room, b.cid, 'closed', T0);
   assert.deepEqual(types(fx.broadcast), ['desk', 'left']);
   assert.deepEqual(fx.broadcast[1].msg, { v: 1, t: 'left', pid: 'p2', reason: 'closed', seq: fx.broadcast[1].msg.seq });
@@ -196,7 +197,7 @@ test('status labels are composed from whitelisted kinds plus trusted numbers', (
   fx = onMessage(room, cid, msg('status', { kind: 'nonsense' }), T0);
   assert.equal(fx.unicast[0].msg.code, 'bad_message');
 
-  onMessage(room, cid, msg('sit', { desk: 'B3' }), T0);
+  onMessage(room, cid, msg('sit', { desk: 'A1' }), T0);
   fx = onMessage(room, cid, msg('status', { kind: 'library' }), T0);
   assert.equal(fx.broadcast[0].msg.activity, 'sitting', 'seated players keep the sitting pose');
 
@@ -273,7 +274,7 @@ test('replace: a second socket for the same player closes the first and announce
   const room = createRoom();
   joined(room, 1);
   joined(room, 2);
-  onMessage(room, 'c1', msg('sit', { desk: 'B3' }), T0);
+  onMessage(room, 'c1', msg('sit', { desk: 'A1' }), T0);
   const fx = onConnect(room, { cid: 'c1b', pid: 'p1', name: 'Player 1' }, T0);
   assert.deepEqual(types(fx.broadcast), ['desk', 'left']);
   assert.equal(fx.broadcast[1].msg.reason, 'replaced');

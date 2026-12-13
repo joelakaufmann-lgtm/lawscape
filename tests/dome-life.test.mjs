@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction } from '../js/actions.js';
 import { freshState,normalizeSave } from '../js/state.js';
-import { elapsedDay,timeAt,clockText,advanceDay,newDay,DAY_MS } from '../js/day.js';
+import { elapsedDay,timeAt,MINUTE_MS,clockText,advanceDay,newDay,DAY_MS } from '../js/day.js';
 import { ALL_MAIL_SCENARIOS,practiceInbox } from '../js/data/mail.js';
 import { ZONES } from '../js/world/zones.js';
 import { findPath } from '../js/engine/pathfind.js';
@@ -16,10 +16,10 @@ const checkpoint=(p,elapsed,type='day_checkpoint')=>({type,day:p.clock.day,runId
 
 test('active time keeps fractions, formats ten-minute ticks and crosses midnight without changing days',()=>{
   const d=newDay();
-  for(const [ms,minute,text] of [[749,360,'06:00 AM'],[750,361,'06:00 AM'],[7499,369,'06:00 AM'],[7500,370,'06:10 AM'],[270000,720,'12:00 PM'],[540000,1080,'06:00 PM'],[810000,1440,'12:00 AM'],[899999,1559,'01:50 AM'],[900000,1560,'02:00 AM']]){
+  for(const [ms,minute,text] of [[770,360,'6:00 AM'],[771,361,'6:00 AM'],[7703,369,'6:00 AM'],[7704,370,'6:10 AM'],[277313,720,'12:00 PM'],[554625,1080,'6:00 PM'],[831938,1440,'12:00 AM'],[DAY_MS-1,1559,'1:50 AM'],[DAY_MS,1560,'2:00 AM']]){
     assert.equal(advanceDay(d,ms,ms,false),ms);
     assert.equal(d.minute,minute);assert.equal(timeAt(ms),minute);
-    assert.equal(clockText(minute),text);assert.equal(d.remainder,ms%750);assert.equal(elapsedDay(d),ms);
+    assert.equal(clockText(minute),text);assert.equal(d.remainder,ms%MINUTE_MS);assert.equal(elapsedDay(d),ms);
   }
 });
 test('day one at home, voluntary sleep heals only when eligible, 2 AM always resolves before sleep',()=>{
@@ -42,17 +42,17 @@ test('two online tabs cannot double charge or add time, even after a lost acknow
   const doc=freshDoc(),ledger=createMemoryLedger();
   const post=(clientId,seq,action,now)=>applyAccountAction(doc,{clientId,seq,action},now,()=>0,()=> 'online-day',ledger);
   post('A',1,{type:'create_character'},1000);
-  for(let n=1;n<=180;n++){
-    const action=checkpoint(doc.character,n*5000);
+  for(let n=1;n<=185;n++){
+    const action=checkpoint(doc.character,Math.min(DAY_MS,n*5000));
     const now=1000+n*5000;
     const first=post('A',n+1,action,now);
     assert.equal(first.status,200);
     assert.deepEqual(post('A',n+1,action,now+1).body,first.body);
     post('B',n,action,now+2);
-    if(n<180)assert.equal(elapsedDay(doc.character.clock),n*5000);
+    if(n<185)assert.equal(elapsedDay(doc.character.clock),n*5000);
   }
   assert.equal(doc.character.clock.day,2);assert.equal(doc.character.ethics,90);
-  post('A',182,checkpoint(doc.character,DAY_MS),902000);
+  post('A',187,checkpoint(doc.character,DAY_MS),927000);
   assert.ok(elapsedDay(doc.character.clock)<=1000);
 });
 test('schema 8 keeps purchased watch, research, missed list and custom appearance without extra receipts',()=>{
@@ -118,7 +118,8 @@ test('fishing validates gear and bite time, records sizes, never pays and resolv
   for(const [rand,kind] of [[0,'jaw'],[.2,'glass'],[.9,'mud']]){
     const c=run(p,{type:'cast',assist:true});assert.equal(c.windowMs,4200);
     const a={type:'reel',id:c.id};
-    const r=run(p,a,100000+c.bite,()=>rand);
+    assert.ok(run(p,a,100000+c.bite).hooked);
+    const r=run(p,{type:'land_fish',id:c.id,toggles:[]},104000+c.bite,()=>rand);
     assert.equal(r.kind,kind);assert.equal(r.best,true);
     assert.throws(()=>run(p,a));assert.equal(normalizeSave(p).fishing.best[kind],r.size);
   }
@@ -139,12 +140,12 @@ test('private files stay separate, authorized scheduling is safe, serious quotes
 });
 test('the full east path, all lift landings, stations, and exits are connected on the server grid',()=>{
   const street=ZONES.street;
-  assert.equal(street.w,124);assert.equal(street.portals.length,19);
+  assert.equal(street.w,131);assert.equal(street.portals.length,19);
   for(const [x,id] of EAST_LOTS){
     const portal=street.portals.find(p=>p.to===id);assert.deepEqual([portal.x,portal.y],[x,5]);
     assert.deepEqual(ZONES[id].portals[0].dest,{x,y:6});
   }
-  const path=findPath((x,y)=>walkable('street',x,y),124,20,4,6,116,5);
+  const path=findPath((x,y)=>walkable('street',x,y),street.w,street.h,4,6,116,5);
   assert.ok(path.length>64&&path.length<=128);
   for(const z of Object.values(ZONES).filter(z=>FLOORS_WIDGET.includes(z.id)||EAST_LOTS.some(l=>l[1]===z.id)||['prosecutor','defender'].includes(z.id))){
     const walk=(x,y)=>walkable(z.id,x,y);
@@ -153,7 +154,7 @@ test('the full east path, all lift landings, stations, and exits are connected o
       assert.ok(findPath(walk,z.w,z.h,z.spawn.x,z.spawn.y,point.x,point.y),z.id+' '+JSON.stringify(point));
       if(point.dest)assert.ok(walkable(point.to,point.dest.x,point.dest.y),point.to);
     }
-    if(FLOORS_WIDGET.includes(z.id)){assert.equal(z.npcs.length,0);assert.ok(z.props.some(p=>p.interact?.action==='widget_lift'));}
+    if(FLOORS_WIDGET.includes(z.id)){assert.equal(z.npcs.length,({widget_sales:3,widget_exec:2})[z.id]||0);assert.ok(z.props.some(p=>p.interact?.action==='widget_lift'));}
   }
   assert.notDeepEqual(marketPrices(0),marketPrices(4));
   assert.ok(walkable('depot',1,2)&&walkable('street',13,15)&&walkable('street',14,15));

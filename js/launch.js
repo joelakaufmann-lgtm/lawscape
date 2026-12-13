@@ -30,7 +30,7 @@ function selectRoom() {
   $('district').textContent = String(select.selectedIndex + 1).padStart(2,'0') + ' / ' + places.length + ' · ' + DISTRICTS[area];
   $('place-name').textContent = name;
   $('activity').textContent = activity;
-  $('visit').href = 'game.html#visit=' + id;
+  $('visit').href = 'game.html#visit=' + (id==='lq_hq'?'lq_lobby':id);
   canvas.setAttribute('aria-label', 'Game view of ' + name);
   const zone = ZONES[id];
   const visitor = new Actor(zone.spawn.x, zone.spawn.y, appearanceLook({}));

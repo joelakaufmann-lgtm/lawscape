@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 12, 2026 · Release 0.17.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 12, 2026 · Release 0.18.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -10,11 +10,18 @@ pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
 
+## From The Tudor to Redacre · 0.18.0
+
+This release adds Judge’s Chambers, a shared online sol, a weekly dust storm,
+assigned desks, a hoverboard and a new fishing game. Follow the lit planting
+beds to the cactus walk, Redacre and the artificial beach. Deposition practice
+includes immediate feedback, breaks, review by objection and full repeat rewards.
+
 ## A day in the Judicial Dome · 0.17.0
 
-The Judicial Dome now has 33 destinations. The [player guide](docs/PLAYING.md#east-of-widget)
+This release brought the Judicial Dome to 33 destinations. The [player guide](docs/PLAYING.md#east-of-widget)
 follows the first criminal file from both offices to the jail, the
-courtroom journalists and the TV studio. Widget has five unstaffed floors and a
+courtroom journalists and the TV studio. Widget opened with five unstaffed floors and a
 classroom exercise next door. Online verification and review require a
 configured administrator. The local Ask LQ-AI guide stays available while
 the intended MCP repository remains open.
@@ -44,9 +51,7 @@ and New York versions, read the two rules, and see what changed.
 [Explore the five concepts](planning/mars/art/README.md)
 
 The [launch page](index.html) now shows a rocket leaving Earth. **All zones**
-renders each of the 33 destinations in the game engine. Choose a room and
-visit it after creating or resuming a solo attorney. Use Travel in the game
-to go elsewhere. See the [production art notes](planning/mars/art/world-prompts.md).
+previews the scenery. First visits unlock fast travel for each attorney. See the [production art notes](planning/mars/art/world-prompts.md).
 
 - **The Judicial Dome** has a triangular glass dome, a Martian horizon, clickable
   building signs and a view of the launch pad and distant habitats.
@@ -54,7 +59,8 @@ to go elsewhere. See the [production art notes](planning/mars/art/world-prompts.
   outfit for 100 gold. **Mothership Cafe** offers three vegan dishes.
 - The **conference room** projects marked exhibits on the wall display.
   In Linda’s office, rake patterns into the sand or brush away a single track.
-- **LQ HQ** has one Discovery Terminal, a projection globe and **Ask LQ-AI**.
+- **LQ HQ** opens into a green marble lobby. The stairs lead to the Discovery
+  Terminal, projection globe and **Ask LQ-AI**.
   Its local answers point players to [LegalQuants](https://www.legalquants.com/)
   and its [open-source projects](https://github.com/LegalQuants).
 - **Law Library** sits between Mothership Cafe and the Data Center. Its five
@@ -140,7 +146,7 @@ Expanding reviewed question packs remains separate work.
   score-conditioned partner feedback (0.9.0).
 - **The Judicial Dome:** a walkable street joining the law office, the apartments,
   the courthouse and Shannon’s, shared online. Travel stays as a shortcut.
-- Wardrobe jewelry and accessories, formal wear behind the Wardrobe Rack, an
+- Wardrobe jewelry and accessories, formal wear at the Tailor, an
   earned barrister's wig, an office espresso machine, adoptable apartment pets,
   a paid arcade cabinet, a streak gold multiplier and an impaired-at-work
   Ethics penalty (0.8.0).

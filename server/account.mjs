@@ -4,7 +4,7 @@
 // client.
 
 import { DurableObject } from 'cloudflare:workers';
-import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
+import { loadDoc, settleFirmNight, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
 
 const LEDGER_ROWS_PER_CLIENT = 200;
 
@@ -12,7 +12,7 @@ function progressOf(doc) {
   const presence = presenceOf(doc);
   const row = boardRowOf(doc);
   // `run` omits the raw millisecond count on purpose: it changes every tick.
-  return { name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed, home: presence.home,
+  return { table:presence.table,riding:presence.riding,zone:presence.zone,visited:presence.visited,name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed, home: presence.home,
     run: row ? { runId: row.runId, name: row.name, minutes: row.minutes, casesDone: row.casesDone, ended: row.ended, paperstack: row.paperstack, paperstackLines: row.paperstackLines, depo: row.depo } : null };
 }
 
@@ -52,10 +52,28 @@ export class Account extends DurableObject {
     return loadDoc(await this.ctx.storage.get('doc'), email, now);
   }
 
+  async hasCharacter() {
+    return !!(await this.ctx.storage.get('doc'))?.character;
+  }
+
+  async settleNight(email,world,now) {
+    const doc=await this.load(email,now);
+    const result=settleFirmNight(doc,world,now);
+    if(!result)return null;
+    await this.ctx.storage.put('doc',doc);
+    return {late:result.late,...progressOf(doc)};
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const email = request.headers.get('X-Lawscape-Email');
     if (!email) return json({ ok: false, code: 'bad_request' }, 400);
+    // Read the body before loading the account so an alarm cannot update
+    // the document during a pending request body read.
+    let body;
+    if(request.method==='POST'){
+      try{body=await request.json();}catch{return json({ok:false,code:'bad_request'},400);}
+    }
     const now = Date.now();
     const doc = await this.load(email, now);
 
@@ -74,23 +92,19 @@ export class Account extends DurableObject {
         return json(res.body, res.status);
       }
       case 'POST /internal/holmes-mail': {
-        let mail;
-        try { mail = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
-        const delivered = deliverHolmesMail(doc, mail, now);
+        const delivered = deliverHolmesMail(doc, body, now);
         if (delivered) await this.ctx.storage.put('doc', doc);
         return json({ ok: true, delivered });
       }
       case 'POST /internal/act': {
-        let body;
-        try { body = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
         const before = progressOf(doc);
-        const res = applyAccountAction(doc, body, now, Math.random, () => crypto.randomUUID(), this.ledger());
+        const res = applyAccountAction(doc, body, now, Math.random, () => crypto.randomUUID(), this.ledger(),body?.world);
         if (res.changed) await this.ctx.storage.put('doc', doc);
         const after = progressOf(doc);
         const response = json(res.body, res.status);
         // Tell the Worker to push trusted numbers to the room when they moved.
         if (res.body.ok && (res.body.ended || JSON.stringify(before) !== JSON.stringify(after))) {
-          response.headers.set('X-Lawscape-Progress', JSON.stringify({ email, ...after }));
+          response.headers.set('X-Lawscape-Progress', JSON.stringify({ email, ...after,late:!!res.body.result?.late }));
         }
         return response;
       }

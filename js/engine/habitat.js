@@ -1,3 +1,4 @@
+import { windowLight } from './weather.js';
 import { CAMPUS } from '../data/campus.js';
 
 // Load on demand so the landing page and the shared server never initialize
@@ -59,6 +60,11 @@ export function elevation(ctx,zone) {
     const length = ((side===1 ? zone.w : zone.h)-1)*32;
     ctx.save(); ctx.transform(side,.5,0,1,0,16);
     panel(ctx,side===1 ? right : left,length,H,side<0);
+    if(zone.id.startsWith('widget')||zone.id==='jail'||zone.id==='law_school'){
+      ctx.save();ctx.translate(0,-H);
+      windowLight(ctx,length,H,side<0);
+      ctx.restore();
+    }
     const fade=ctx.createLinearGradient(0,0,0,-H);
     fade.addColorStop(0,'#100a09c9');fade.addColorStop(.43,'#140b091e');fade.addColorStop(.82,'#0000');fade.addColorStop(1,'#0c080754');
     ctx.fillStyle=fade;ctx.fillRect(0,-H,length,H);
@@ -143,10 +149,11 @@ export function frameInterior(renderer, zone, w, h, room) {
   const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
   const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
   const inset = renderer.directory ? 0 : Math.min(h*.22,w<740?130:76);
-  const stations = ['law_library','lq_hq','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+  const stations = ['law_library','lq_lobby','lq_hq','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
   const bottom = renderer.directory ? 0 : w<740 ? (stations ? 122:84) : stations ? 48:10;
   const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
-  const normal=art ? Math.max(.76,Math.min(1.88,fit)) : Math.max(.85,Math.min(1.44,fit*.95));
+  const normal=zone.id==='lq_lobby' ? Math.min(1.88,(w-16)/592,(h-inset-bottom-8)/712)
+    : art ? Math.max(.76,Math.min(1.88,fit)) : Math.max(.85,Math.min(1.44,fit*.95));
   const overview=Math.min(normal,fit,1);
   const scale=renderer.directory ? fit
     : renderer.zoom<1 ? overview+(normal-overview)*(renderer.zoom-.6)/.4 : renderer.zoom*normal;

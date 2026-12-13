@@ -232,7 +232,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
         const badge = owned ? 'Owned' : item.price === 0 ? 'Earned reward' : `${item.price} gold`;
         const label = owned ? (equipped ? 'Unequip' : 'Equip') : item.price === 0 ? 'Claim & wear' : 'Purchase & wear';
         return `<article class="desk-card"><span class="desk-badge">${badge}</span><h3>${e(item.label)}</h3><p>${e(item.note)}</p>${lock ? `<p class="desk-note">${e(lock)}</p>` : ''}${button(label, owned ? 'equip' : 'buy', item.id, !owned && (lock || state.gold < item.price || pendingAttempt(state)) ? 'disabled' : '')}</article>`;
-      }).join('')}</div>` + note('The gold tie overrides the base tie color while equipped; selecting another tie color puts it away. The tuxedo and gown replace your suit while worn and need the apartment Wardrobe Rack. Only one formal outfit is worn at a time.');
+      }).join('')}</div>` + note('The gold tie overrides the base tie color while equipped; selecting another tie color puts it away. The tuxedo and gown replace your suit while worn. Only one formal outfit is worn at a time.');
     mountAppearanceEditor($('wardrobe-appearance'), {
       prefix: 'wardrobe', mode: 'wardrobe', read: () => state, equipped: () => state.apprenticeship.equipped,
       onChange: (key, value) => {

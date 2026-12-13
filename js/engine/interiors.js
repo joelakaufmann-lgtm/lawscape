@@ -1,3 +1,5 @@
+import { windowLight } from './weather.js';
+import { dusk } from '../day.js';
 import { HALL } from '../world/reading-hall.js';
 
 // The first three numbers locate world (0, 0) and the projection scale on
@@ -26,6 +28,7 @@ const plans = {
 };
 
 export const INTERIORS = {
+  lq_lobby: {file:'lobby-architecture', bounds:{x:-793*32/41.5,y:-272*32/41.5,w:1586*32/41.5,h:992*32/41.5}, fixtures:new Set()},
   law_library: {file:'readinghall', bounds:HALL, fixtures:new Set(['archive','study','catalogue','pearl'])},
 };
 for (const [id,[x,y,scale,fixtures]] of Object.entries(plans)) {
@@ -40,7 +43,69 @@ for (const [id,[x,y,scale,fixtures]] of Object.entries(plans)) {
 export function paintInterior(ctx,image,room) {
   const {x,y,w,h}=room.bounds;
   ctx.drawImage(image,x,y,w,h);
+  if(room===INTERIORS.lobby){
+    // Hang the central frame inside the upper wall panel, clear of the
+    // Tudor lift indicator. Work in the painting's sloping wall plane.
+    ctx.save();
+    ctx.translate(x,y);ctx.scale(w/1586,h/992);
+    ctx.transform(1,.455,0,1,912,263);
+    ctx.beginPath();ctx.rect(0,-4,149,116);ctx.clip();
+    const wall=ctx.createLinearGradient(0,0,149,0);
+    wall.addColorStop(0,'#661b12');wall.addColorStop(.38,'#320709');wall.addColorStop(1,'#5b170f');
+    ctx.fillStyle=wall;ctx.fillRect(0,-5,149,118);
+    ctx.save();
+    ctx.translate(0,-3);ctx.scale(1,.792);ctx.transform(1,-.455,0,1,-912,912*.455-263);
+    ctx.beginPath();ctx.moveTo(912,259);ctx.lineTo(1061,327);ctx.lineTo(1061,435);ctx.lineTo(912,367);ctx.closePath();ctx.clip();
+    ctx.drawImage(image,0,0,1586,992);
+    ctx.restore();
+    ctx.strokeStyle='#b47330';ctx.lineWidth=1.8;
+    ctx.beginPath();ctx.moveTo(2,79);ctx.lineTo(146,79);ctx.stroke();
+    ctx.fillStyle='#260e08';ctx.strokeStyle='#efbd67';ctx.lineWidth=1.25;
+    ctx.beginPath();ctx.arc(39,112,14,Math.PI,2*Math.PI);ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.moveTo(39,112);ctx.lineTo(45,102);ctx.stroke();
+    ctx.restore();
+  }
+  if(dusk()){
+    ctx.save();
+    ctx.globalAlpha=.23*dusk();ctx.globalCompositeOperation='multiply';
+    ctx.fillStyle='#1d2740';ctx.fillRect(x,y,w,h);
+    ctx.restore();
+  }
+  // Local plate coordinates, independent of the zoom and camera position.
+  if(room===INTERIORS.apartment||room===INTERIORS.conference_room||room===INTERIORS.widget){
+    ctx.save();
+    ctx.translate(x,y);ctx.scale(w/1040,h/650);
+    if(room===INTERIORS.apartment){
+      ctx.beginPath();ctx.moveTo(242,296);
+      ctx.lineTo(280,200);ctx.lineTo(430,128);ctx.lineTo(458,251);
+      ctx.lineTo(254,346);ctx.closePath();ctx.clip();
+      ctx.translate(242,128);windowLight(ctx,216,218);
+    }else if(room===INTERIORS.conference_room){
+      ctx.transform(1,-.5,0,1,254,176);
+      windowLight(ctx,172,168);
+    }else {
+      for(const [u,v,dx,slope] of [[198,185,75,-.5],[290,139,74,-.5],[382,93,63,-.5],
+        [513,78,102,.5],[636,138,96,.5],[753,197,96,.5]]){
+        ctx.save();ctx.transform(1,slope,0,1,u,v);windowLight(ctx,dx,146,slope<0&&u===290);ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
   if (room === INTERIORS.widget) widgetInlay(ctx);
+  if(room===INTERIORS.law_library){
+    ctx.save();ctx.translate(x+414*.8,y+399*.8);ctx.transform(.8,-.4,0,.8,0,0);
+    ctx.textAlign='center';ctx.font='bold 20px Georgia';
+    for(const [i,name] of ['Treatise','My library report'].entries()){
+      const v=i*41;
+      const g=ctx.createLinearGradient(0,v,0,v+40);
+      g.addColorStop(0,'#ffefb9');g.addColorStop(.6,'#dcad5f');g.addColorStop(1,'#99612d');
+      ctx.fillStyle='#41231a';ctx.fillRect(-4,v-3,228,46);
+      ctx.fillStyle=g;ctx.fillRect(0,v,220,38);
+      ctx.strokeStyle='#916130';ctx.strokeRect(3,v+3,214,32);
+      ctx.fillStyle='#35170a';ctx.fillText(name,110,v+26);
+    }
+    ctx.restore();
+  }
   const margin=room.file==='readinghall' ? 9 : 0.035*h;
   for (const [u,v,dx,dy] of [[x,y,margin*2,0],[x+w,y,-margin*2,0],[x,y,0,margin],[x,y+h,0,-margin]]) {
     const fade=ctx.createLinearGradient(u,v,u+dx,v+dy);

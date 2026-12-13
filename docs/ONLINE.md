@@ -156,7 +156,7 @@ exporting the accounts first.
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
 
-## Attorney Registry
+## State Bar of Mars
 
 Intake is off until the operator sets **REGISTRY_ADMIN_EMAIL** to a single
 trusted Cloudflare Access identity. Use an environment secret in the Worker
@@ -165,10 +165,14 @@ approve their own license. Check the public register for current eligibility,
 then independently verify control of a contact channel linked to that record.
 Never rely on a bar number alone. Request clarification or decline if needed.
 
-In **Travel → Attorney Registry → Developer review desk**, decide each
-request separately. Store no sensitive information in the decision note.
-The signed-in player previews and consents to sharing the registered name,
-minimal official reference and account email with the administrator.
+A.D.A. gives players the developer’s verification email and asks for their
+jurisdiction and a link to the official roll. The player reviews and sends
+that email. Use **State Bar of Mars → My jurisdictions and reviews →
+Developer review desk** to create a pending record for a matching online
+account. Confirm the applicant’s consent. Decide each jurisdiction separately.
+Keep sensitive details out of the decision note. Expiry of in-game data has
+no effect on the developer’s email.
+
 The active license table clears those three fields upon decision, withdrawal
 or 30 days after submission. An alarm handles expiry even in an empty room.
 Annual rechecks require a new request after expiry. Status, dates, a short
@@ -186,11 +190,26 @@ tests and a release. Changing a question or its local source changes its
 revision and sends earlier reviews back for recheck. General MPRE, fictional
 and unmatched questions stay outside the queue.
 
-The daily clock sends absolute progress about every five seconds during active
-play and on pause or exit. The server bounds elapsed time, rejects duplicate
-progress and commits a late penalty and return home together. A sudden disconnect
-can lose the active time since the last accepted checkpoint. Each day belongs
-to one account. Overnight guests return to the hallway when the host sleeps.
+## The shared sol
+
+The first connection to an empty firm starts a sol at 6 AM at home. A
+replacement socket inherits the same clock. The room stores the epoch, sol
+number and accumulated occupied time in its world table. This keeps progress
+toward the next dust storm across short sessions. A complete sol lasts
+1,109,250 milliseconds. Each player’s own rest counts for that night only.
+
+The Worker supplies trusted room time to the account. A 2 AM room alarm and
+account checkpoints use the same saved dawn to prevent duplicate penalties,
+including after a delayed browser wake-up. An unrested attorney loses up to
+10 Ethics and goes home, or to jail if disbarred. A deposition pauses with
+its remaining time intact. Other players keep working. The last disconnect
+ends the session. Billable study time and real-time cooldowns stay independent.
+
+Numbered apartment assignments also control desk access. A tenant of 3B
+works at B3 even after leaving and reconnecting. The existing 30-day
+inactivity rule applies to both. Private suites get temporary workstations.
+Classroom turns and chat use live room presence. The server sends spectators
+only the introduced exhibit IDs and the public table state.
 
 ## Inviting and removing players
 

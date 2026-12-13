@@ -8,8 +8,10 @@ import { practicePack, packIdForSourceType } from '../data/practice-packs.js';
 import { FLOORS_WIDGET } from '../world/east.js';
 import { marketPrices } from '../world/prices.js';
 import { CAMPUS } from '../data/campus.js';
-import { FISH, ROD_COST } from '../dome-life.js';
+import { FISH } from '../dome-life.js';
 import { createClinic } from './clinic.js';
+import { fishAtPond } from './fishing.js';
+import { judgeTerminal } from './chambers.js';
 import { registryDesk } from './registry.js';
 
 export function domeActivities(api){
@@ -74,7 +76,7 @@ export function domeActivities(api){
       const row=card(box,group(s)+' · '+(entry.reviewed?'Reviewed':'Open'),s.subject);
       button(row,'Review',()=>review(entry,s,temporary,filter));
     }
-    button(box,'Back to the shelf',reports);
+    button(box,'Back to the library wall',reports);
   }
   function review(entry,s,temporary,filter){
     const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
@@ -107,9 +109,9 @@ export function domeActivities(api){
     else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
   }
   function outfits(shop=false){
-    const box=page(shop?'Tailor':'Apartment wardrobe',shop?'ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your watch keeps time even when put away.':'Find earned pieces and character editing in your Journal.');
+    const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
     const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-    const pieces=COSMETICS.filter(item=>shop?(item.slot==='head'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:!item.unlock&&owned.includes(item.id));
+    const pieces=COSMETICS.filter(item=>shop?(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:!item.unlock&&owned.includes(item.id));
     const rack=add(box,'div',null,'dome-grid');
     function portrait(row,base,equipped){
       const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
@@ -144,64 +146,18 @@ export function domeActivities(api){
       card(list,name,size?'Best · '+size+' cm. '+oddity:'Still in the pond');
     }
   }
-  function gear(){
-    const box=page('Shipping Depot','OUTDOOR GEAR','Tudor Pond fishing rod','A light graphite rod for the pond across from The Tudor. Catch and release. No bait or fees.');
+  function fish(){
     if(!state.fishing.rod){
-      const b=button(box,'Buy rod · '+ROD_COST+' gold',async()=>{await act({type:'buy_rod'});gear();},'primary');
-      if((b.disabled=state.gold<ROD_COST))add(box,'p','You need '+(ROD_COST-state.gold)+' more gold.');
-    }else button(box,'Rod owned · Visit the pond',()=>go('street',{x:10,y:14}));
-    guide(box);
-  }
-  function fish(result=null,wide=false){
-    const box=page('Tudor Pond','CATCH & RELEASE  /  TIME PAUSED','One last cast','Wait through the ripples. Reel on the full dip with a tap, Space or Enter.');
-    if(!state.fishing.rod){button(box,'Get a rod at Shipping Depot · 75 gold',()=>go('depot'));return;}
-    const scene=add(box,'div',null,'pond-scene');
-    const bobber=add(scene,'span',null,'pond-float');
-    const cue=add(box,'strong',null,'bite-cue');cue.setAttribute('role','status');
-    if(result?.caught){
-      const [name,oddity]=FISH[result.kind];
-      cue.textContent=name+' · '+result.size+' cm'+(result.best?' · New best!':'');
-      add(box,'p',oddity+' Released back into the pond.');
-      const fish=add(scene,'span',null,'pond-fish '+result.kind);
-      for(let i=0;i<(result.kind==='mud'?3:1);i++)add(fish,'i');
-      if(result.kind==='jaw'){sound('click');setTimeout(()=>sound('click'),200);}
-    }else if(result)cue.textContent=result.early?'Just a ripple. Try waiting a little longer.':'It slipped away. Try the wider window.';
-    const label=add(box,'label',null,'assist');const assist=add(label,'input');assist.type='checkbox';assist.checked=wide;label.append(' Wider timing window · 4.2 seconds');
-    let cast=null,dip,end,live=true,reeling=false;
-    function clear(){clearTimeout(dip);clearTimeout(end);}
-    function release(id){if(id)act({type:'cancel_cast',id}).catch(()=>{});}
-    async function reel(){
-      if(!cast||!live||reeling)return;
-      reeling=true;clear();
-      try{
-        const {result}=await act({type:'reel',id:cast.id});
-        if(live)fish(result,assist.checked);
-      }catch{if(live)fish(null,assist.checked);}
+      const box=page('Tudor Pond','CATCH & RELEASE','Bring a rod','Visit the Shipping Depot east of the Data Center.');
+      button(box,'Get a rod · 75 gold',()=>go('depot'));return;
     }
-    const b=button(box,'Cast',async()=>{
-      if(cast)return reel();
-      assist.disabled=true;
-      const envelope=await act({type:'cast',assist:assist.checked});
-      if(!live){release(envelope.result.id);return;}
-      cast=envelope.result;
-      b.textContent='Reel';bobber.classList.add('cast');cue.textContent='Ripples … wait for the dip.';
-      dip=setTimeout(()=>{
-        bobber.classList.add('dip');cue.textContent='Full dip! Reel now!';sound('mail');
-        end=setTimeout(()=>{if(live)fish({caught:false},assist.checked);},cast.windowMs);
-      },cast.bite);
-    },'primary');
-    const key=e=>{
-      if(cast&&[' ','Enter'].includes(e.key)&&!e.repeat){e.preventDefault();e.stopImmediatePropagation();reel();}
-    };
-    window.addEventListener('keydown',key,true);
-    dispose=()=>{live=false;clear();window.removeEventListener('keydown',key,true);if(!reeling)release(cast?.id);};
-    guide(box);b.focus({preventScroll:true});
+    fishAtPond(ui,guide);
   }
   function lift(){
     const box=page('Widget, Inc.','ELEVATOR  /  FLOOR '+(FLOORS_WIDGET.indexOf(state.zone)+1),'Choose a floor');
     for(const id of FLOORS_WIDGET.slice().reverse()){
       const [,name,desc]=CAMPUS[id];
-      const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id));
+      const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
       if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
     }
   }
@@ -210,6 +166,6 @@ export function domeActivities(api){
     for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
       card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
   }
-  const actions={...clinic,reports,wardrobe:()=>outfits(),accessories:()=>outfits(true),gear,fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+  const actions={...clinic,create_judge:()=>judgeTerminal(ui),reports:()=>report(false),treatise:reports,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
   return {cleanup,remember,actions,guide};
 }
