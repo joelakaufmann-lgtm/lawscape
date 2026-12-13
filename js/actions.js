@@ -5,6 +5,7 @@
 // first, and a failed action leaves the character exactly as it was.
 
 import { DOME_ACTIONS } from './dome-life.js';
+import { redeemWrit } from './writs.js';
 import { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } from './apprenticeship.js';
 import { saveCanadaDraft, commitCanadaEmail } from './canada.js';
 import { orderBarDrink } from './lounge.js';
@@ -17,6 +18,7 @@ import {
 
 const HANDLERS = {
   ...DOME_ACTIONS,
+  redeem_writ: redeemWrit,
   answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
   buy_hint: (p, a) => buyHint(p, a.scenarioId),
   buy_tip: (p, _a, ctx) => buyTip(p, ctx),
@@ -55,7 +57,7 @@ const HANDLERS = {
   study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
   reset_seen: (p) => resetSeen(p),
   set_practice_pack: (p, a) => setPracticePack(p, a.id),
-  set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true,mansion:a.mansion===true}),
+  set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true,mansion:a.mansion===true,teleport:a.teleport===true}),
   set_appearance: (p, a) => setAppearance(p, a.key, a.value),
   buy_outfit: (p, a) => buyOutfit(p, a.outfit),
   buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
@@ -105,7 +107,7 @@ export function applyAction(player, action, ctx) {
     if(s?.paused&&!['deposition_stage','deposition_quit'].includes(type))throw new Error('The reporter is off the record.');
   }
   const light = LIGHT.has(type);
-  const delivered = type === 'create_character' || (light && type !== 'settle') ? [] : settleReplies(player, context.now);
+  const delivered = type === 'create_character' || type === 'redeem_writ' || (light && type !== 'settle') ? [] : settleReplies(player, context.now);
   const snapshot = light ? null : JSON.stringify(player);
   const wasActive = player.runStatus !== 'ended';
   try {

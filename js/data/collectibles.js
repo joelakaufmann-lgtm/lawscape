@@ -55,5 +55,9 @@ export function tidyWishlist(player) {
 }
 
 export function hasBoard(player) {
-  return !!(player.board || player.apprenticeship?.equipped?.includes('board-california'));
+  const worn = player.apprenticeship?.equipped;
+  return !!(player.board || worn?.includes('board-california') || worn?.includes('broom'));
 }
+
+// The broom and both hoverboards share a mount slot and the same outdoor rules.
+export function rideSpeed(broom) { return broom ? 16 : 6; }

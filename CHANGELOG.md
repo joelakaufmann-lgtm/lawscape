@@ -1,5 +1,10 @@
 # LawScape changelog
 
+## 0.25.0 — December 13, 2026 · Chat on Mars
+
+- Press Enter or tap the chat bar to speak in solo play, in class or with the other attorneys in your online room.
+- Discover hidden rewards in conversation. Only the speaker sees the confirmation. Each gold reward can be claimed once per save.
+
 ## 0.24.1 — December 13, 2026 · Oral argument requests
 
 - Request a Supreme Court hearing at the Great Hall Information Desk in solo or multiplayer. Search 21 cases from the 2026 Term or enter a different case.

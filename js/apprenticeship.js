@@ -155,7 +155,7 @@ export function equipCosmetic(player, id, worn) {
 export function buyCosmetic(player, id) {
   if (!activeRun(player) || pendingAttempt(player)) throw new Error('Finish the pending partner reply before making a purchase.');
   const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
-  if (!item) throw new Error('Unknown wardrobe item.');
+  if (!item || item.hidden) throw new Error('Unknown wardrobe item.');
   if (player.apprenticeship.cosmetics.includes(id)) throw new Error('You already own this item.');
   const lock = cosmeticLock(player, item);
   if (lock) throw new Error(lock);

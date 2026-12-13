@@ -34,8 +34,10 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     const ctx = canvas.getContext('2d');
     const look = appearanceLook(state, state.apprenticeship.equipped);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save(); ctx.scale(2.05, 2.05);
-    new Actor(0, 0, look).draw(ctx, 41, 92, 0, true);
+    const actor = new Actor(0, 0, look);
+    const scale = Math.min(2.05, 184 / actor.height);
+    ctx.save(); ctx.translate(84, 189); ctx.scale(scale, scale);
+    actor.draw(ctx, 0, 0, 0, true);
     ctx.restore();
   }
 
@@ -226,7 +228,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Tailor beside the law firm for a new outfit (100 gold).`)
       + (state.legacySuit ? button('Restore pre-update look','legacy-suit') : '')
       + '<div id="wardrobe-appearance"></div>'
-      + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.map((item) => {
+      + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.filter(item => !item.hidden || state.apprenticeship.cosmetics.includes(item.id)).map((item) => {
         const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);
         const lock = owned ? null : cosmeticLock(state, item);
         const badge = owned ? 'Owned' : item.price === 0 ? 'Earned reward' : `${item.price} gold`;

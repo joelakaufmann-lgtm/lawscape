@@ -46,7 +46,7 @@ export function freshState() {
     schemaVersion: SCHEMA_VERSION,
     runId: newRunId(),
     runStatus: 'active',
-    visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false,
+    visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
     clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
     wishlist: [], petAttire: 'off', atMansion: false,
     outfits: [], legacySuit: null,
@@ -71,6 +71,7 @@ export function freshState() {
     hairStyle: 0,          // stable style index; see data/appearance.js
     eye: 0,                // eye color index (PAL.eyes)
     gold: 0,
+    claimedGoldWrits: [],
     ethics: BASE_MAX_ETHICS,
     streak: 0,             // consecutive correct answers
     wrongStreak: 0,        // consecutive wrong answers
@@ -209,6 +210,9 @@ export function normalizeSave(data) {
   next.schemaVersion = SCHEMA_VERSION;
   next.redacreDay=Number.isSafeInteger(data.redacreDay)&&data.redacreDay>=1 ? data.redacreDay : null;
   next.board=data.board===true;
+  next.teleport=data.teleport===true;
+  next.claimedGoldWrits=Array.isArray(data.claimedGoldWrits)
+    ? [5000, 50000].filter(amount => data.claimedGoldWrits.includes(amount)) : [];
   const visits=Array.isArray(data.visited)?data.visited.slice(0,100):[
     data.zone||'office',data.fishing?.rod&&'depot',Object.keys(data.fishing?.best||{}).length&&'street',
     data.outfits?.length&&'tailor',data.deposition&&'conference_room',

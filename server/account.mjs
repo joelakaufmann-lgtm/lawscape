@@ -6,6 +6,7 @@
 import { reserveName } from './jev.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { painting } from '../js/data/paintings.js';
+import { verifyWrit } from '../js/writs.js';
 import { purchasePainting } from './paintings.mjs';
 import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
 
@@ -15,7 +16,7 @@ function progressOf(doc) {
   const presence = presenceOf(doc);
   const row = boardRowOf(doc);
   // `run` omits the raw millisecond count on purpose: it changes every tick.
-  return { look:presence.look,table:presence.table,riding:presence.riding,zone:presence.zone,visited:presence.visited,name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed, home: presence.home,
+  return { look:presence.look,table:presence.table,riding:presence.riding,teleport:presence.teleport,zone:presence.zone,visited:presence.visited,name: presence.name, streak: presence.streak, documentsReviewed: presence.documentsReviewed, home: presence.home,
     run: row ? { runId: row.runId, name: row.name, minutes: row.minutes, casesDone: row.casesDone, ended: row.ended, paperstack: row.paperstack, paperstackLines: row.paperstackLines, depo: row.depo } : null };
 }
 
@@ -95,6 +96,8 @@ export class Account extends DurableObject {
         return response;
       });
     }
+    // Resolve the proof before reading state so no account write can interleave.
+    const writ = body?.action?.type === 'redeem_writ' ? await verifyWrit(body.action.proof) : null;
     const doc = await this.load(email, now);
 
     switch (`${request.method} ${url.pathname}`) {
@@ -118,7 +121,7 @@ export class Account extends DurableObject {
       }
       case 'POST /internal/act': {
         const before = progressOf(doc);
-        const res = applyAccountAction(doc, body, now, Math.random, () => crypto.randomUUID(), this.ledger(),body?.world);
+        const res = applyAccountAction(doc, body, now, Math.random, () => crypto.randomUUID(), this.ledger(),body?.world,null,writ);
         if (res.changed) await this.ctx.storage.put('doc', doc);
         const after = progressOf(doc);
         const response = json(res.body, res.status);

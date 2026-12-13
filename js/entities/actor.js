@@ -1,7 +1,7 @@
 // Actors: the player and NPCs. Position is fractional grid coords; movement
 // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
-import { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } from './regalia.js';
+import { cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } from './regalia.js';
 import { PAL, shade } from '../engine/palette.js';
 import { drawRobotJustice } from './justices.js';
 import { drawCounselHead } from './advocates.js';
@@ -29,6 +29,13 @@ export class Actor {
   get walking() { return this.path.length > 0; }
   get tileX() { return Math.round(this.x); }
   get tileY() { return Math.round(this.y); }
+  get flying() { return !!(this.riding && this.look.broom); }
+
+  // Extra space above the head in mirrors and multiplayer name tags.
+  get height() {
+    const head = this.look.hat === 'wizard' ? 105 : this.look.hat === 'cowboy' ? 90 : 85;
+    return head + (this.flying ? 14 : this.riding ? 9 : 0);
+  }
 
   setPath(path, onArrive = null) {
     this.path = path || [];
@@ -68,7 +75,13 @@ export class Actor {
   // Adult proportions: a small head, visible neck, tapered torso and long legs.
   draw(ctx, sx, sy, t, isPlayer = false) {
     if (this.activity === 'riding') return;
-    if(this.riding){
+    if (this.sparkleAt != null) {
+      const age = (t - this.sparkleAt) / .85;
+      if (age >= 1) this.sparkleAt = null;
+      else if (age >= 0) stardust(ctx,sx,sy,age);
+    }
+    const flying = this.flying;
+    if(this.riding && !flying){
       ctx.save();ctx.translate(sx,sy-3);ctx.rotate(.22*this.facing);
       ctx.fillStyle='#0a223779';ctx.beginPath();ctx.ellipse(0,5,29,6,0,0,Math.PI*2);ctx.fill();
       if (this.look.sunsetBoard) sunsetDeck(ctx, this.facing || 1);
@@ -143,6 +156,7 @@ export class Actor {
       const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
       const x=back?0:headX;
       if (look.hat === 'cowboy') return cowboyHat(ctx,x);
+      if (look.hat === 'wizard') return wizardHat(ctx,x,t);
       round(x-6.7,-85,13.4,9,cap?4:2,felt);
       if(!cap)round(x-6.8,-80,13.6,2.3,.5,sun?'#864829':'#bd804b');
       ellipse(x+(cap&&!back?3:0),-77,sun?13:cap?8:10,1.7,felt);
@@ -177,7 +191,8 @@ export class Actor {
 
     ctx.save();
     ctx.translate(sx, sy);
-    ellipse(0, 2, seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
+    ellipse(0, 2, flying ? 25 : seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
+    if (flying) ctx.translate(0,-11+Math.sin(t*3.2)*1.8);
     if (this.rise < 1) {
       ctx.beginPath(); ctx.rect(-40,-100,80,100); ctx.clip();
       ctx.translate(0, 70 * (1-this.rise) ** 2);
@@ -236,6 +251,7 @@ export class Actor {
 
     // Legs articulate from the hip, with separate knee and shoe placement.
     // A skirt shows hosiery-toned legs; a gown covers them to the floor.
+    if (flying) flyingBroom(ctx,t);
     if (gown) {
       if (seated) {
         for (const side of [-1,1]) round(side*8.2-2.8,-21,7.8,4,1.5,'#272b30');
@@ -263,11 +279,11 @@ export class Actor {
     }
     for (const side of (gown || back) ? [] : [-1,1]) {
       const step = side * stride;
-      const footY = seated ? -lift : -Math.max(0, step) * 3.2;
+      const footY = flying ? -8 + side*2 : seated ? -lift : -Math.max(0, step) * 3.2;
       const hipX = side * 3.8;
-      const kneeX = side * (seated ? 7.5 : 4.1) + step * 1.5;
-      const kneeY = seated ? -30 : -17;
-      const footX = side * (seated ? 8.2 : 4.4) + step * 2;
+      const kneeX = flying ? hipX+6 : side * (seated ? 7.5 : 4.1) + step * 1.5;
+      const kneeY = flying ? -24 : seated ? -30 : -17;
+      const footX = flying ? hipX-3 : side * (seated ? 8.2 : 4.4) + step * 2;
       poly([[hipX-3.1,-36],[hipX+3.1,-36],[kneeX+2.6,kneeY],[footX+2,footY-2],[footX-2.5,footY-2],[kneeX-2.8,kneeY]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
       if (!skirt) line([[hipX,-32],[kneeX,kneeY],[footX,footY-5]],tux ? '#2a2a33' : shade(suit,side < 0 ? -.10 : .015),tux ? .9 : .6);
       if(look.boots){boot(ctx,footX,footY);continue;}
@@ -378,8 +394,8 @@ export class Actor {
         ellipse(handX,handY+1.8,1.5,1.3,shade(skin,-.05));
         continue;
       }
-      if(side===1&&this.activity==='fishing'){
-        const grip=this.gripY,elbow=shoulder+2;
+      if(side===1&&(this.activity==='fishing' || flying)){
+        const grip=flying?-38:this.gripY,elbow=shoulder+2;
         const sleeve=gown?skin:suit;
         poly([[shoulder-1,-58],[shoulder+2,-56],[elbow+2,-44],[elbow-2,-42]],sleeve);
         poly([[elbow-1.9,-46],[17.9,grip-2],[18.6,grip+1.6],[elbow-1.6,-42]],shade(sleeve,.12));
@@ -589,7 +605,7 @@ export class Actor {
       poly([[-6,-53],[-3,-53],[-3.2,-50],[-4.5,-49],[-5.8,-50]],'#cfaf5c');
       ellipse(-4.5,-51.5,.65,.65,'#f1dfac');
     }
-    if (isPlayer && !seated && this.activity!=='fishing') {
+    if (isPlayer && !seated && !flying && this.activity!=='fishing') {
       const handY = -35 + (walking ? -stride*2.8 : 0);
       line([[shoulder+.1,handY+5],[shoulder+.1,handY+3],[shoulder+4.3,handY+3],[shoulder+4.3,handY+5]],'#594c38',1);
       if(look.monogram) luxuryCase(ctx,shoulder-3,handY,look.initials,this.facing<0);

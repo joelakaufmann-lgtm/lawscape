@@ -7,6 +7,7 @@
 
 import { state, save, replaceState, setPersistence } from './state.js';
 import { applyAction } from './actions.js';
+import { verifyWrit } from './writs.js';
 import { now, setServerNow } from './clock.js';
 
 const STUDY_FLUSH_MS = 5_000;
@@ -42,8 +43,9 @@ function coalesceKey(action) {
   return `${action.type}:${action.taskId ?? action.packId ?? action.id ?? action.topicId ?? ''}`;
 }
 
-function applyLocally(action, persist) {
-  const envelope = applyAction(state, action, { now: now(), rng: Math.random });
+async function applyLocally(action, persist) {
+  const writ = action.type === 'redeem_writ' ? await verifyWrit(action.proof) : null;
+  const envelope = applyAction(state, action, { now: now(), rng: Math.random, writ });
   if (persist) save();
   if (envelope.delivered.length && onDelivered) onDelivered(envelope.delivered);
   return envelope;
@@ -91,10 +93,7 @@ async function sendOnline(action) {
 // Apply one action. Resolves with { type, result, delivered, ended } or rejects
 // with the player-facing message. Online actions are serialised per tab.
 export function dispatch(action, { persist = true, coalesce = 0 } = {}) {
-  if (mode !== 'online') {
-    try { return Promise.resolve(applyLocally(action, persist)); }
-    catch (error) { return Promise.reject(error); }
-  }
+  if (mode !== 'online') return applyLocally(action, persist);
   if (!transport) return Promise.reject(new Error('Online transport is not configured.'));
   if (coalesce > 0) {
     const key = coalesceKey(action);

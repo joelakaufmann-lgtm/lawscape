@@ -624,7 +624,7 @@ export class WorldRenderer {
     // Tags keep one size on screen at every zoom level.
     const k = 1 / this.viewScale;
     ctx.save();
-    const lift = actor?.riding ? 103 : 92;
+    const lift = Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
     ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
     ctx.scale(k, k);
     const s = { x: 0, y: 92 };

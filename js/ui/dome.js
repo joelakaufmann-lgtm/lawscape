@@ -177,7 +177,7 @@ export function domeActivities(api){
   function outfits(shop=false){
     const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
     const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-    const pieces=COSMETICS.filter(item=>shop?!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
+    const pieces=COSMETICS.filter(item=>shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
     if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
     if(!shop && state.pet && hasUpgrade('pet-suit')) {
       const controls=card(box,'Pet attorney outfit · '+state.pet.name);
@@ -188,9 +188,11 @@ export function domeActivities(api){
     const rack=add(box,'div',null,'dome-grid');
     function portrait(row,base,equipped){
       const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
-      const ctx=canvas.getContext('2d');ctx.translate(66,177);ctx.scale(1.9,1.9);
+      const ctx=canvas.getContext('2d');ctx.translate(66,177);
       const actor=new Actor(0,0,appearanceLook(base,equipped));
-      if(actor.look.sunsetBoard){actor.riding=true;ctx.scale(.9,.9);}
+      actor.riding=!!(actor.look.broom || actor.look.sunsetBoard);
+      const scale=Math.min(actor.riding ? 1.71 : 1.9, 172 / actor.height, actor.flying ? 1.46 : 1.9);
+      ctx.scale(scale,scale);
       actor.draw(ctx,0,0,0,true);
     }
     if(!shop){
@@ -205,7 +207,7 @@ export function domeActivities(api){
       const bought=owned.includes(item.id),on=worn.includes(item.id);
       const row=card(rack,item.label);
       portrait(row,state,outfitWith(worn,item));
-      if (item.slot === 'board') add(row,'p','Select this deck to ride it outdoors.');
+      if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
       if(shop)add(row,'p',item.note);
       const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
         await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});

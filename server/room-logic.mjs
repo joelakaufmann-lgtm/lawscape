@@ -204,6 +204,7 @@ export function onConnect(room, info, now) {
   }
   const conn = createConnection(info, now);
   conn.table=info.table;conn.riding=!!info.riding;
+  conn.teleport = info.teleport === true;
   conn.resumeZone=info.zone;
   conn.ownsActiveMansion=!!info.home?.atMansion;
   if(info.visited)conn.visited=[...info.visited];
@@ -378,7 +379,7 @@ function join(room, fx, conn, msg, now) {
 }
 
 function changeZone(room, fx, conn, msg, now) {
-  if(!allowsLQEntry(conn.zone,msg.zone)){
+  if(!allowsLQEntry(conn.zone,msg.zone,{teleport:conn.teleport})){
     error(fx,conn.cid,'locked','Use the elevator in the LQ HQ lobby.');return fx;
   }
   if(conn.visited&&!conn.visited.includes(msg.zone)&&!((conn.first||conn.guestOf)&&msg.zone==='apartment')&&!(msg.zone==='jail'&&conn.ended)){
@@ -576,7 +577,7 @@ function setLook(room, fx, conn, msg) {
 }
 
 // Trusted numbers from the account service (never from the client).
-export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,run,table,look } = {}) {
+export function onProgress(room, pid, { name, streak, documentsReviewed, home,visited,riding,teleport,run,table,look } = {}) {
   const fx = effects();
   for (const [unit, tenant] of Object.entries(room.units)) {
     if (tenant.pid !== pid) continue;
@@ -600,6 +601,7 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
       if (conn.joined) broadcast(room, fx, {t:'look',pid,look});
     }
     if(visited)conn.visited=visited;
+    if(typeof teleport === 'boolean') conn.teleport = teleport;
     if(run){
       conn.ended=run.ended;
       if(conn.ended&&conn.joined&&(conn.zone!=='jail'||conn.x!==CUSTODY_POS.x||conn.y!==CUSTODY_POS.y)){

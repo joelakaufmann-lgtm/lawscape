@@ -4,9 +4,9 @@
 export const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
 export const LQ_PREVIEW = true;
 export function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
-export function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false}={}) {
+export function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {
   if (!upperFloor(to)) return true;
-  return (preview || member===true) && (resume ? from===to : LQ_FLOORS.includes(from));
+  return (preview || member===true) && (resume ? from===to : teleport || LQ_FLOORS.includes(from));
 }
 
 export const LQ_PROGRAMS = {

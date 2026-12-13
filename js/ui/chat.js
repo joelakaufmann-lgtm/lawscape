@@ -1,11 +1,9 @@
-// Chat bar for the online firm: a short log above a one-line input, bottom
-// left of the screen. Lines reach only the attorneys in the same room and are
-// not stored anywhere; the log is this browser's memory of the session.
+// Solo, class and firm chat share a short in-memory log and a one-line input.
+import { sanitizeChat } from '../online/protocol.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_LINES = 60;
 const lines = [];
-let onSend = null;
 
 function render() {
   const log = $('chat-log');
@@ -34,9 +32,48 @@ export function chatNotice(text) {
   render();
 }
 
-export function showChat(visible) {
-  $('chat')?.classList.toggle('hidden', !visible);
-  if (!visible) { lines.length = 0; render(); }
+// Keep the receipt visible while typing and over the travel picker. Several
+// different rewards in one message should each get their own confirmation.
+export function chatReward(result) {
+  const amount = result.alreadyClaimed || result.gold;
+  const heading = result.alreadyClaimed ? 'Already claimed' : 'Motion granted';
+  const detail = result.alreadyClaimed ? amount.toLocaleString() + ' gold · Once per save'
+    : amount ? '+' + amount.toLocaleString() + ' gold'
+    : result.teleport ? 'Instant teleport unlocked'
+    : result.id === 'broom' ? 'Flying Broom · 4× speed outdoors'
+    : 'Wizard Hat equipped';
+  chatNotice(heading + ' · ' + detail + (result.teleport ? ' · Choose a destination in Travel' : ''));
+
+  const stack = $('chat-rewards');
+  const key = String(amount || result.id || 'teleport');
+  for (const row of stack.children) {
+    if (row.dataset.reward === key) row.remove();
+  }
+  const row = document.createElement('div');
+  row.dataset.reward = key;
+  if (result.alreadyClaimed) row.className = 'claimed';
+  const title = document.createElement('strong');
+  title.textContent = heading;
+  row.append(title, document.createTextNode(detail));
+  stack.append(row);
+  setTimeout(() => row.remove(), 4200);
+}
+
+export function showChat(mode) {
+  const chat = $('chat'), input = $('chat-input');
+  if (!mode || mode !== chat.dataset.mode) {
+    $('chat-rewards').replaceChildren();
+    input.blur();
+    input.value = '';
+    lines.length = 0;
+    render();
+  }
+  chat.classList.toggle('hidden', !mode);
+  chat.dataset.mode = mode || '';
+  if (!mode) return;
+  const label = { solo: 'Solo chat', class: 'Class discussion', room: 'Room chat' }[mode];
+  chat.setAttribute('aria-label', label);
+  input.placeholder = mode === 'room' ? 'Press Enter to chat with this room' : label;
 }
 
 export function chatFocused() { return document.activeElement === $('chat-input'); }
@@ -44,15 +81,12 @@ export function focusChat() { $('chat-input')?.focus(); }
 
 // `send(text)` returns false when the line could not be sent (offline).
 export function mountChat(send) {
-  onSend = send;
   const form = $('chat-form'), input = $('chat-input');
-  if (!form || form.dataset.ready) return;
-  form.dataset.ready = '1';
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const text = input.value.replace(/\s+/g, ' ').trim();
+    const text = sanitizeChat(input.value);
     if (!text) { input.blur(); return; }
-    if (onSend && onSend(text) !== false) input.value = '';
+    if (send(text) !== false) input.value = '';
   });
   input.addEventListener('keydown', (event) => {
     event.stopPropagation(); // typing never moves the attorney

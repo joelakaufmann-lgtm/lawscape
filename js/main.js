@@ -20,7 +20,7 @@ import { newRoom, applyRoomMessage, playersInZone, deskOccupant } from './online
 import { upperFloor, COMMITTEE_DATE } from './data/legalquants.js';
 import { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } from './online/protocol.js';
 import { coldCall,discuss,CLASS_TURN_MS } from './classroom.js';
-import { mountChat, showChat, chatLine, chatNotice, chatFocused, focusChat } from './ui/chat.js';
+import { mountChat, showChat, chatLine, chatNotice, chatReward, chatFocused, focusChat } from './ui/chat.js';
 import { setOnlineStatus, hideOnlineStatus, renderRoster, dockRoster } from './ui/online.js';
 import { CAMPUS, DISTRICTS, travelImage, directions } from './data/campus.js';
 import { texture } from './engine/habitat.js';
@@ -80,7 +80,8 @@ import { OBJECTIONS, DEPOSITION_RULES } from './data/deposition.js';
 import { showLQGlobe } from './ui/lq-globe.js';
 import { DC_TECH_LINES } from './data/datacenter.js';
 import { SHANNONS_PLAQUE } from './data/sidebar.js';
-import { hasBoard } from './data/collectibles.js';
+import { hasBoard, rideSpeed } from './data/collectibles.js';
+import { chatWrits } from './writs.js';
 import { FISH, ROD_COST, CLERK_COST, REDACRE_PRICE } from './dome-life.js';
 import { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, HEADPHONES } from './data/upgrades.js';
 import { RULE_LIBRARY } from './data/rules.js';
@@ -355,7 +356,7 @@ function travelTo(id,pos=null,after) {
   return enterZone(id,pos,0,after);
 }
 let entering=false;
-async function enterZone(id, pos = null, inst = 0, after, mansion=false, hearing=false) {
+async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearing=false, teleport=false} = {}) {
   if(entering)return;
   if(CAMPUS[id])warmRoom(id);
   if ($('dialogue').dataset.justice) hideDialogue();
@@ -369,7 +370,7 @@ async function enterZone(id, pos = null, inst = 0, after, mansion=false, hearing
   if (!(id === 'apartment' && visiting && visiting.unit === nextInst)) { visiting = null; setHomeView(null); }
   entering=true;
   try {
-    const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion},{persist:false});
+    const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion,teleport},{persist:false});
     if(result?.ethicsLost){
       updateHUD();
       if(result.disbarred||ended)return gameOver(DEFAULT_GAMEOVER_TEXT+' You reported to '+ZONES[id].name+' impaired.');
@@ -390,7 +391,8 @@ async function enterZone(id, pos = null, inst = 0, after, mansion=false, hearing
   setZoneName(zoneTitle());
   refreshZoomTools();
   syncRoomAudio(true);
-  sfx('door');
+  if (teleport && !renderer.reducedMotion?.matches) player.sparkleAt = performance.now()/1000;
+  sfx(teleport ? 'chime' : 'door');
   updateQuickActions();
   hover = null;
   hoverLabel(null);
@@ -1021,7 +1023,7 @@ function updateQuickActions() {
 // ---------------------------------------------------------------------------
 const activities=domeActivities({
   catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,
-  mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,true);},
+  mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,{mansion:true});},
   refreshStations:()=>refreshStations(true),
   act,openPanel,refresh:()=>{
     player.look=playerLook();sendLook();updateHUD();
@@ -1046,14 +1048,9 @@ function askStudent(){
 }
 function seatStudent({x,y}){
   student={x,y};watchReturnPos={x,y:y+1};player.stop();
-  Object.assign(player,{x,y,activity:'sitting',facing:-1});showChat(true);
+  Object.assign(player,{x,y,activity:'sitting',facing:-1});
   if(!online){
-    mountChat(text=>{
-      if(!student)return false;
-      chatLine({name:state.name,text,mine:true});
-      const turn=discuss(soloTurn,text);
-      professorLine(turn.reply);soloTurn=turn.next;askStudent();return true;
-    });
+    showChat('class');
     soloTurn=0;askStudent();
   }
   chatNotice('Answer in chat or type Pass. Walk away to leave class.');
@@ -1412,7 +1409,8 @@ function openAssignments(def) {
 // ---------------------------------------------------------------------------
 // Quick travel reuses the door transition, including firm presence and saves.
 function openTravelMenu() {
-  const body = openPanel('Travel  /  Mars');
+  const teleport = state.teleport;
+  const body = openPanel(teleport ? 'Instant teleport  /  Mars' : 'Travel  /  Mars');
   $('panel-inner').classList.add('travel-panel');
   if(zone.id==='street'){
     const shortcuts=document.createElement('div');
@@ -1442,7 +1440,8 @@ function openTravelMenu() {
         approachTarget({walkOnto:!!prop.interact.standAt,approach:prop.interact.standAt||prop,run:()=>runAction(action,prop)});
       });
     }
-    if(hasBoard(state))shortcut(state.riding?'Dismount':'Ride hoverboard',async()=>{
+    const rideLabel = player.look.broom ? 'Ride broom' : 'Ride hoverboard';
+    if(hasBoard(state))shortcut(state.riding?'Dismount':rideLabel,async()=>{
       if(player.walking)return toast('Come to a stop first.');
       await act({type:'ride_board',ride:!state.riding});
     });
@@ -1457,14 +1456,14 @@ function openTravelMenu() {
       if (area !== district) continue;
       const button = document.createElement('button');
       button.dataset.travel = id;
-      const here = id===zone.id && !visitingHome() && !(id==='hallway' && zoneInst!==floorOfUnit(myUnit() || 1));
+      const here = id===zone.id && !visitingHome() && !zone.mansion && !(id==='hallway' && zoneInst!==floorOfUnit(myUnit() || 1));
       if (here) button.setAttribute('aria-current', 'location');
       const {file,position,size} = travelImage(id);
       button.style.backgroundImage = 'linear-gradient(0deg, #070910f7, #070910ae 33%, transparent 100%),url("assets/mars/'+file+'.webp")';
       button.style.backgroundPosition = 'center,'+position;
       button.style.backgroundSize = 'cover,'+size;
       button.innerHTML = '<b>'+escapeHtml(name)+'</b><small>'+(here?'You are here':escapeHtml(activity))+'</small>';
-      if(!here&&(upperFloor(id)||!state.visited.includes(id))){
+      if(!teleport&&!here&&(upperFloor(id)||!state.visited.includes(id))){
         button.classList.add('locked');
         button.setAttribute('aria-disabled','true');
         button.querySelector('b').prepend('🔒 ');
@@ -1477,6 +1476,7 @@ function openTravelMenu() {
           toast('The Tudor has no free apartment for you yet.'); return;
         }
         $('panel-close').click();
+        if (!here && teleport) return enterZone(id,null,0,null,{teleport:true});
         if (!here) travelTo(id);
       };
       destinations.append(button);
@@ -1863,6 +1863,8 @@ function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
   const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Shannon’s board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
   stopDocumentReview(false);
   inGame = false;
+  stopWatchingTV();
+  showChat(false);
   desk.close();
   $('hud').classList.add('hidden');
   $('email').classList.add('hidden');
@@ -1874,7 +1876,7 @@ function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
   $('gameover').classList.toggle('custody',!!online);
   $('gameover-restart').textContent=online?'Start a new attorney':'Start Over From Nothing';
   if (online) {
-    releaseDesk();stopWatchingTV();activities.cleanup();
+    releaseDesk();activities.cleanup();
     online.client.sendStatus({kind:'idle'});
     zone=ZONES.jail;zoneInst=0;state.zone='jail';
     player.stop();Object.assign(player,{...CUSTODY_POS,activity:null,riding:false});
@@ -2675,7 +2677,7 @@ function stopWatchingTV() {
   }
   if(student){
     student=null;clearTimeout(classTimer);
-    if(online)online.client.sendStand();else showChat(false);
+    if(online)online.client.sendStand();else if(inGame)showChat('solo');
   }
   if (!player || !['watching', 'sitting'].includes(player.activity)) return;
   const visit = myDinner();
@@ -2835,12 +2837,59 @@ function useApartmentDoor(prop) {
   toast(`You ring the bell at ${unitLabel(prop.unit)}…`);
 }
 
-// Chat: one line to everyone in the same room.
+// Only process a sender's own accepted line. Online, wait for the room echo
+// so a rejected or rate-limited submission can't earn a reward.
+mountChat(sendChatLine);
 function sendChatLine(text) {
-  if (!online?.client?.connected) { chatNotice('You are offline; the line was not sent.'); return false; }
-  online.client.sendChat(text);
+  if (!inGame) return false;
+  if (online) {
+    if (!online.client?.connected) { chatNotice('You are offline. The line was not sent.'); return false; }
+    return online.client.sendChat(text);
+  }
+  receiveChatLine({ text, mine: true });
+  if (student) {
+    const turn = discuss(soloTurn, text);
+    professorLine(turn.reply);
+    soloTurn = turn.next;
+    askStudent();
+  }
   return true;
 }
+
+function receiveChatLine({ name, text, mine, pid }) {
+  chatLine({ name: mine ? state.name : name, text, mine });
+  bubbles.set(mine ? 'me' : pid, { text, until: performance.now() + 6000 });
+  if (!mine) return sfx('chat');
+  if (inGame) grantChatRewards(text, state.runId);
+}
+
+async function grantChatRewards(text, run) {
+  try {
+    for (const { proof, standalone } of await chatWrits(text)) {
+      if (!inGame || state.runId !== run) return;
+      const { result } = await dispatch({ type: 'redeem_writ', proof, runId: run });
+      if (!inGame || state.runId !== run) return;
+      chatReward(result);
+      if (result.alreadyClaimed) continue;
+      updateHUD();
+      if (result.id) {
+        player.look = playerLook();
+        sendLook();
+      }
+      sfx(result.gold ? 'coin' : 'chime');
+      if (!renderer.reducedMotion?.matches) player.sparkleAt = performance.now()/1000;
+      // A passing mention unlocks Travel without interrupting the conversation.
+      if (result.teleport && standalone && !student && !entering && !arrival && !docReview.active
+          && !depo.timed() && !overlayOpen() && !dialogueOpen() && !$('chat-input').value) {
+        $('chat-input').blur();
+        openTravelMenu();
+      }
+    }
+  } catch (error) {
+    if (inGame && state.runId === run) chatNotice(error.message);
+  }
+}
+
 function speechBubbles(remotes) {
   const t = performance.now(), list = [];
   for (const [pid, bubble] of bubbles) {
@@ -2969,7 +3018,7 @@ function visitCourtDesk(prop, direct=false) {
       setRecordingActive(true);
     },
     async enterCourt() {
-      await enterZone('courtroom',null,0,null,false,true);
+      await enterZone('courtroom',null,0,null,{hearing:true});
       if(!attending && inGame && zone.id==='courtroom')await enterZone('great_hall',deskPos);
       return attending && zone.id==='courtroom';
     },
@@ -3179,7 +3228,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
@@ -3420,7 +3469,7 @@ document.addEventListener('keydown', (event) => {
     setZoom(1);
   } else if (key === 'm') {
     toggleMute();
-  } else if (key === 'enter' && online && !overlayOpen() && !dialogueOpen() && !chatFocused()) {
+  } else if (key === 'enter' && !overlayOpen() && !dialogueOpen() && !chatFocused()) {
     event.preventDefault();
     focusChat();
   }
@@ -3639,6 +3688,7 @@ function startGame() {
   updateHUD();
   $('hud').classList.remove('hidden');
   inGame = true;
+  if (!online) showChat('solo');
   dayCycle.reset();
   desk.tick();
   if (visitOnArrival && !online) {
@@ -3720,8 +3770,7 @@ function enterOnlineWorld() {
   online.client = createPresenceClient({ onMessage: onRoomMessage, onState: onRoomState });
   $('creator').classList.add('hidden');
   $('title-screen').classList.add('hidden');
-  mountChat(sendChatLine);
-  showChat(true);
+  showChat('room');
   chatNotice('Chat reaches the attorneys in the same room as you. Nothing is saved.');
   refreshMailBadge();
   setOnlineStatus('connecting', online.room);
@@ -3745,6 +3794,8 @@ function leaveOnline() {
 
 function backToTitle() {
   inGame = false;
+  stopWatchingTV();
+  showChat(false);
   depo.cancel();
   setMusicZone('office');
   desk.close();
@@ -3764,6 +3815,7 @@ function handleExpiredSession() {
   if (!online) return;
   online.client?.close();
   inGame = false;
+  showChat(false);
   desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden');
   setOnlineStatus('expired');
   showDialogue({ name: 'Online session', text: 'Your sign-in expired. Sign in again with your invited email to keep working at the firm.',
@@ -3789,6 +3841,7 @@ function onRoomState(status) {
     lastStatusAt = 0;
   } else if (status === 'replaced' || status === 'full') {
     inGame = false;
+    showChat(false);
     activities.cleanup();desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden'); hideDialogue();
     showDialogue({ name: 'Online session',
       text: status === 'replaced' ? 'This attorney signed in from another tab or device, so this one stepped out of the firm.' : 'The firm is full right now (ten attorneys). Try again in a little while.',
@@ -3933,12 +3986,9 @@ function applyRoomEffect(effect) {
     case 'desks':
       applyDeskOccupancy();
       break;
-    case 'chat': {
-      chatLine({ name: effect.mine ? state.name : effect.name, text: effect.text, mine: effect.mine });
-      bubbles.set(effect.mine ? 'me' : effect.pid, { text: effect.text, until: performance.now() + 6000 });
-      if (!effect.mine) sfx('chat');
+    case 'chat':
+      receiveChatLine(effect);
       break;
-    }
     case 'scene': {
       if (effect.mine) break;
       scheduleLines(effect.lines, effect.pid);
@@ -4044,7 +4094,7 @@ function tickOnline(dt) {
   const remotes = [];
   for (const remote of online.remotes.values()) {
     remote.actor.riding=zone.id==='street'&&remote.record.riding&&!remote.actor.activity;
-    remote.actor.speed=remote.actor.riding?6:PLAYER_BASE_SPEED;
+    remote.actor.speed=remote.actor.riding?rideSpeed(remote.actor.look.broom):PLAYER_BASE_SPEED;
     remote.actor.update(dt);
     if (remote.record.zone === state.zone && (remote.record.inst || 0) === zoneInst) remotes.push(remote);
   }
@@ -4122,7 +4172,7 @@ function loop(frameNow) {
     }
     desk.tick();
     player.riding=zone.id==='street'&&hasBoard(state)&&state.riding&&!player.activity&&!state.fishing.cast;
-    player.speed = (player.riding?6:PLAYER_BASE_SPEED) * movementMultiplier(state, now());
+    player.speed = (player.riding?rideSpeed(player.look.broom):PLAYER_BASE_SPEED) * movementMultiplier(state, now());
     player.update(dt);
     if (player.walking && !player.riding && frameNow - lastStepAt > 290) {
       lastStepAt = frameNow;
@@ -4218,6 +4268,8 @@ window.LS = {
 window.addEventListener('storage', (event) => {
   if (event.key !== 'lawscape_save_v2' || !inGame || online) return;
   inGame = false;
+  stopWatchingTV();
+  showChat(false);
   desk.close();
   stopDocumentReview(false);
   closeEmail();

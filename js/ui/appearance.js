@@ -82,7 +82,7 @@ export function mountAppearanceEditor(container, { prefix, mode = 'creator', rea
     const look = appearanceLook(read(), equipped());
     const actor = new Actor(0, 0, look);
     actor.facing = facing;
-    actor.riding = mode === 'wardrobe' && pose === 'stand' && !!look.sunsetBoard;
+    actor.riding = mode === 'wardrobe' && pose === 'stand' && !!(look.sunsetBoard || look.broom);
     if (pose === 'sit') { actor.activity = 'sitting'; actor.look.previewSeat = true; }
     if (pose === 'walk') actor.path = [{ x: 1, y: 0 }];
     const time = reducedMotion ? 0.4 : now / 1000;
@@ -95,13 +95,14 @@ export function mountAppearanceEditor(container, { prefix, mode = 'creator', rea
     ctx.beginPath(); ctx.roundRect(30, 18, 240, 320, [110,110,5,5]); ctx.stroke();
     ctx.fillStyle = '#657263'; ctx.beginPath(); ctx.ellipse(150, 327, 78, 18, 0, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = '#7c8874'; ctx.beginPath(); ctx.ellipse(150, 319, 78, 17, 0, 0, Math.PI*2); ctx.fill();
-    const scale = actor.riding ? 3.06 : look.hat === 'cowboy' ? 3.33 : 3.6;
+    const scale = Math.min(actor.riding ? 3.06 : 3.6, 302 / actor.height);
     ctx.save(); ctx.translate(150, 311); ctx.scale(scale, scale);
     actor.draw(ctx, 0, 0, time, true); ctx.restore();
     const small = mini.getContext('2d'); small.clearRect(0, 0, mini.width, mini.height);
     small.save();
     small.translate(40, 88);
-    if (actor.riding || look.hat === 'cowboy') small.scale(.88,.88);
+    const smallScale = Math.min(actor.riding ? .88 : 1, 85 / actor.height);
+    small.scale(smallScale, smallScale);
     actor.draw(small, 0, 0, time, true);
     small.restore();
   }

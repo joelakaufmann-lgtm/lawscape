@@ -77,12 +77,13 @@
       <div id="review-time">Next cycle in 1:00</div>
     </div>
 
-    <!-- Chat bar (online firm only) -->
+    <!-- Solo, class and room chat -->
     <div id="chat" class="hidden" aria-label="Room chat">
       <div id="chat-log" role="log" aria-live="polite" aria-label="Chat messages"></div>
       <form id="chat-form" autocomplete="off"><input id="chat-input" type="text" maxlength="200" placeholder="Press Enter to chat with this room" aria-label="Chat message" enterkeyhint="send"><button type="submit" aria-label="Send chat message">Send</button></form>
     </div>
 
+    <div id="chat-rewards" role="status" aria-live="polite" aria-atomic="false"></div>
     <div id="toast" class="hidden" role="status" aria-live="polite"></div>
     <div id="hoverlabel" class="hidden"></div>
 
@@ -198,11 +199,11 @@
           <summary>How to play</summary>
           <p>Press T to explore Mars. Visit the Law Library for the rules or take the elevator at LQ HQ to try LQAI in the lab.</p>
           <p>Start with Journal for a guided assignment, or BarMail in your office for a quick ethics question. Choose a jurisdiction, read the facts and feedback, then explore. <a href="docs/PLAYING.html" target="_blank" rel="noopener">Read the player guide</a>.</p>
-          <p><b>Keyboard:</b> WASD or arrow keys move. B opens BarMail, R opens your record, T opens travel, and Escape closes a window. Scroll or press + and − to zoom, 0 to reset it, and M to mute. Online, Enter opens the chat bar.</p>
+          <p><b>Keyboard:</b> WASD or arrow keys move. B opens BarMail, R opens your record, T opens travel, and Escape closes a window. Scroll or press + and − to zoom, 0 to reset it, and M to mute. Press Enter to chat.</p>
         </details>
         <button id="btn-reset" class="hidden small danger-link">Reset saved game</button>
         <p class="disclaimer">Fictional training game. Check current local authority before relying on any rule. No legal advice or attorney-client relationship.</p>
-        <p class="hr-note">Version <span id="game-version">0.24.1</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.25.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 

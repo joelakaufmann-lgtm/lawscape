@@ -29,7 +29,7 @@
     const { upperFloor, COMMITTEE_DATE } = require("js/data/legalquants.js");
     const { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
     const { coldCall,discuss,CLASS_TURN_MS } = require("js/classroom.js");
-    const { mountChat, showChat, chatLine, chatNotice, chatFocused, focusChat } = require("js/ui/chat.js");
+    const { mountChat, showChat, chatLine, chatNotice, chatReward, chatFocused, focusChat } = require("js/ui/chat.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster, dockRoster } = require("js/ui/online.js");
     const { CAMPUS, DISTRICTS, travelImage, directions } = require("js/data/campus.js");
     const { texture } = require("js/engine/habitat.js");
@@ -89,7 +89,8 @@
     const { showLQGlobe } = require("js/ui/lq-globe.js");
     const { DC_TECH_LINES } = require("js/data/datacenter.js");
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
-    const { hasBoard } = require("js/data/collectibles.js");
+    const { hasBoard, rideSpeed } = require("js/data/collectibles.js");
+    const { chatWrits } = require("js/writs.js");
     const { FISH, ROD_COST, CLERK_COST, REDACRE_PRICE } = require("js/dome-life.js");
     const { OFFICE_UPGRADES, APARTMENT_UPGRADES, TAILOR_FURNITURE, HEADPHONES } = require("js/data/upgrades.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
@@ -344,7 +345,7 @@
       return enterZone(id,pos,0,after);
     }
     let entering=false;
-    async function enterZone(id, pos = null, inst = 0, after, mansion=false, hearing=false) {
+    async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearing=false, teleport=false} = {}) {
       if(entering)return;
       if(CAMPUS[id])warmRoom(id);
       if ($('dialogue').dataset.justice) hideDialogue();
@@ -358,7 +359,7 @@
       if (!(id === 'apartment' && visiting && visiting.unit === nextInst)) { visiting = null; setHomeView(null); }
       entering=true;
       try {
-        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion},{persist:false});
+        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion,teleport},{persist:false});
         if(result?.ethicsLost){
           updateHUD();
           if(result.disbarred||ended)return gameOver(DEFAULT_GAMEOVER_TEXT+' You reported to '+ZONES[id].name+' impaired.');
@@ -379,7 +380,8 @@
       setZoneName(zoneTitle());
       refreshZoomTools();
       syncRoomAudio(true);
-      sfx('door');
+      if (teleport && !renderer.reducedMotion?.matches) player.sparkleAt = performance.now()/1000;
+      sfx(teleport ? 'chime' : 'door');
       updateQuickActions();
       hover = null;
       hoverLabel(null);
@@ -1010,7 +1012,7 @@
     // ---------------------------------------------------------------------------
     const activities=domeActivities({
       catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,
-      mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,true);},
+      mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,{mansion:true});},
       refreshStations:()=>refreshStations(true),
       act,openPanel,refresh:()=>{
         player.look=playerLook();sendLook();updateHUD();
@@ -1035,14 +1037,9 @@
     }
     function seatStudent({x,y}){
       student={x,y};watchReturnPos={x,y:y+1};player.stop();
-      Object.assign(player,{x,y,activity:'sitting',facing:-1});showChat(true);
+      Object.assign(player,{x,y,activity:'sitting',facing:-1});
       if(!online){
-        mountChat(text=>{
-          if(!student)return false;
-          chatLine({name:state.name,text,mine:true});
-          const turn=discuss(soloTurn,text);
-          professorLine(turn.reply);soloTurn=turn.next;askStudent();return true;
-        });
+        showChat('class');
         soloTurn=0;askStudent();
       }
       chatNotice('Answer in chat or type Pass. Walk away to leave class.');
@@ -1401,7 +1398,8 @@
     // ---------------------------------------------------------------------------
     // Quick travel reuses the door transition, including firm presence and saves.
     function openTravelMenu() {
-      const body = openPanel('Travel  /  Mars');
+      const teleport = state.teleport;
+      const body = openPanel(teleport ? 'Instant teleport  /  Mars' : 'Travel  /  Mars');
       $('panel-inner').classList.add('travel-panel');
       if(zone.id==='street'){
         const shortcuts=document.createElement('div');
@@ -1431,7 +1429,8 @@
             approachTarget({walkOnto:!!prop.interact.standAt,approach:prop.interact.standAt||prop,run:()=>runAction(action,prop)});
           });
         }
-        if(hasBoard(state))shortcut(state.riding?'Dismount':'Ride hoverboard',async()=>{
+        const rideLabel = player.look.broom ? 'Ride broom' : 'Ride hoverboard';
+        if(hasBoard(state))shortcut(state.riding?'Dismount':rideLabel,async()=>{
           if(player.walking)return toast('Come to a stop first.');
           await act({type:'ride_board',ride:!state.riding});
         });
@@ -1446,14 +1445,14 @@
           if (area !== district) continue;
           const button = document.createElement('button');
           button.dataset.travel = id;
-          const here = id===zone.id && !visitingHome() && !(id==='hallway' && zoneInst!==floorOfUnit(myUnit() || 1));
+          const here = id===zone.id && !visitingHome() && !zone.mansion && !(id==='hallway' && zoneInst!==floorOfUnit(myUnit() || 1));
           if (here) button.setAttribute('aria-current', 'location');
           const {file,position,size} = travelImage(id);
           button.style.backgroundImage = 'linear-gradient(0deg, #070910f7, #070910ae 33%, transparent 100%),url("assets/mars/'+file+'.webp")';
           button.style.backgroundPosition = 'center,'+position;
           button.style.backgroundSize = 'cover,'+size;
           button.innerHTML = '<b>'+escapeHtml(name)+'</b><small>'+(here?'You are here':escapeHtml(activity))+'</small>';
-          if(!here&&(upperFloor(id)||!state.visited.includes(id))){
+          if(!teleport&&!here&&(upperFloor(id)||!state.visited.includes(id))){
             button.classList.add('locked');
             button.setAttribute('aria-disabled','true');
             button.querySelector('b').prepend('🔒 ');
@@ -1466,6 +1465,7 @@
               toast('The Tudor has no free apartment for you yet.'); return;
             }
             $('panel-close').click();
+            if (!here && teleport) return enterZone(id,null,0,null,{teleport:true});
             if (!here) travelTo(id);
           };
           destinations.append(button);
@@ -1852,6 +1852,8 @@
       const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Shannon’s board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
       stopDocumentReview(false);
       inGame = false;
+      stopWatchingTV();
+      showChat(false);
       desk.close();
       $('hud').classList.add('hidden');
       $('email').classList.add('hidden');
@@ -1863,7 +1865,7 @@
       $('gameover').classList.toggle('custody',!!online);
       $('gameover-restart').textContent=online?'Start a new attorney':'Start Over From Nothing';
       if (online) {
-        releaseDesk();stopWatchingTV();activities.cleanup();
+        releaseDesk();activities.cleanup();
         online.client.sendStatus({kind:'idle'});
         zone=ZONES.jail;zoneInst=0;state.zone='jail';
         player.stop();Object.assign(player,{...CUSTODY_POS,activity:null,riding:false});
@@ -2664,7 +2666,7 @@
       }
       if(student){
         student=null;clearTimeout(classTimer);
-        if(online)online.client.sendStand();else showChat(false);
+        if(online)online.client.sendStand();else if(inGame)showChat('solo');
       }
       if (!player || !['watching', 'sitting'].includes(player.activity)) return;
       const visit = myDinner();
@@ -2824,12 +2826,59 @@
       toast(`You ring the bell at ${unitLabel(prop.unit)}…`);
     }
 
-    // Chat: one line to everyone in the same room.
+    // Only process a sender's own accepted line. Online, wait for the room echo
+    // so a rejected or rate-limited submission can't earn a reward.
+    mountChat(sendChatLine);
     function sendChatLine(text) {
-      if (!online?.client?.connected) { chatNotice('You are offline; the line was not sent.'); return false; }
-      online.client.sendChat(text);
+      if (!inGame) return false;
+      if (online) {
+        if (!online.client?.connected) { chatNotice('You are offline. The line was not sent.'); return false; }
+        return online.client.sendChat(text);
+      }
+      receiveChatLine({ text, mine: true });
+      if (student) {
+        const turn = discuss(soloTurn, text);
+        professorLine(turn.reply);
+        soloTurn = turn.next;
+        askStudent();
+      }
       return true;
     }
+
+    function receiveChatLine({ name, text, mine, pid }) {
+      chatLine({ name: mine ? state.name : name, text, mine });
+      bubbles.set(mine ? 'me' : pid, { text, until: performance.now() + 6000 });
+      if (!mine) return sfx('chat');
+      if (inGame) grantChatRewards(text, state.runId);
+    }
+
+    async function grantChatRewards(text, run) {
+      try {
+        for (const { proof, standalone } of await chatWrits(text)) {
+          if (!inGame || state.runId !== run) return;
+          const { result } = await dispatch({ type: 'redeem_writ', proof, runId: run });
+          if (!inGame || state.runId !== run) return;
+          chatReward(result);
+          if (result.alreadyClaimed) continue;
+          updateHUD();
+          if (result.id) {
+            player.look = playerLook();
+            sendLook();
+          }
+          sfx(result.gold ? 'coin' : 'chime');
+          if (!renderer.reducedMotion?.matches) player.sparkleAt = performance.now()/1000;
+          // A passing mention unlocks Travel without interrupting the conversation.
+          if (result.teleport && standalone && !student && !entering && !arrival && !docReview.active
+              && !depo.timed() && !overlayOpen() && !dialogueOpen() && !$('chat-input').value) {
+            $('chat-input').blur();
+            openTravelMenu();
+          }
+        }
+      } catch (error) {
+        if (inGame && state.runId === run) chatNotice(error.message);
+      }
+    }
+
     function speechBubbles(remotes) {
       const t = performance.now(), list = [];
       for (const [pid, bubble] of bubbles) {
@@ -2958,7 +3007,7 @@
           setRecordingActive(true);
         },
         async enterCourt() {
-          await enterZone('courtroom',null,0,null,false,true);
+          await enterZone('courtroom',null,0,null,{hearing:true});
           if(!attending && inGame && zone.id==='courtroom')await enterZone('great_hall',deskPos);
           return attending && zone.id==='courtroom';
         },
@@ -3168,7 +3217,7 @@
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Online, press Enter to chat. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
@@ -3409,7 +3458,7 @@
         setZoom(1);
       } else if (key === 'm') {
         toggleMute();
-      } else if (key === 'enter' && online && !overlayOpen() && !dialogueOpen() && !chatFocused()) {
+      } else if (key === 'enter' && !overlayOpen() && !dialogueOpen() && !chatFocused()) {
         event.preventDefault();
         focusChat();
       }
@@ -3628,6 +3677,7 @@
       updateHUD();
       $('hud').classList.remove('hidden');
       inGame = true;
+      if (!online) showChat('solo');
       dayCycle.reset();
       desk.tick();
       if (visitOnArrival && !online) {
@@ -3709,8 +3759,7 @@
       online.client = createPresenceClient({ onMessage: onRoomMessage, onState: onRoomState });
       $('creator').classList.add('hidden');
       $('title-screen').classList.add('hidden');
-      mountChat(sendChatLine);
-      showChat(true);
+      showChat('room');
       chatNotice('Chat reaches the attorneys in the same room as you. Nothing is saved.');
       refreshMailBadge();
       setOnlineStatus('connecting', online.room);
@@ -3734,6 +3783,8 @@
 
     function backToTitle() {
       inGame = false;
+      stopWatchingTV();
+      showChat(false);
       depo.cancel();
       setMusicZone('office');
       desk.close();
@@ -3753,6 +3804,7 @@
       if (!online) return;
       online.client?.close();
       inGame = false;
+      showChat(false);
       desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden');
       setOnlineStatus('expired');
       showDialogue({ name: 'Online session', text: 'Your sign-in expired. Sign in again with your invited email to keep working at the firm.',
@@ -3778,6 +3830,7 @@
         lastStatusAt = 0;
       } else if (status === 'replaced' || status === 'full') {
         inGame = false;
+        showChat(false);
         activities.cleanup();desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden'); hideDialogue();
         showDialogue({ name: 'Online session',
           text: status === 'replaced' ? 'This attorney signed in from another tab or device, so this one stepped out of the firm.' : 'The firm is full right now (ten attorneys). Try again in a little while.',
@@ -3922,12 +3975,9 @@
         case 'desks':
           applyDeskOccupancy();
           break;
-        case 'chat': {
-          chatLine({ name: effect.mine ? state.name : effect.name, text: effect.text, mine: effect.mine });
-          bubbles.set(effect.mine ? 'me' : effect.pid, { text: effect.text, until: performance.now() + 6000 });
-          if (!effect.mine) sfx('chat');
+        case 'chat':
+          receiveChatLine(effect);
           break;
-        }
         case 'scene': {
           if (effect.mine) break;
           scheduleLines(effect.lines, effect.pid);
@@ -4033,7 +4083,7 @@
       const remotes = [];
       for (const remote of online.remotes.values()) {
         remote.actor.riding=zone.id==='street'&&remote.record.riding&&!remote.actor.activity;
-        remote.actor.speed=remote.actor.riding?6:PLAYER_BASE_SPEED;
+        remote.actor.speed=remote.actor.riding?rideSpeed(remote.actor.look.broom):PLAYER_BASE_SPEED;
         remote.actor.update(dt);
         if (remote.record.zone === state.zone && (remote.record.inst || 0) === zoneInst) remotes.push(remote);
       }
@@ -4111,7 +4161,7 @@
         }
         desk.tick();
         player.riding=zone.id==='street'&&hasBoard(state)&&state.riding&&!player.activity&&!state.fishing.cast;
-        player.speed = (player.riding?6:PLAYER_BASE_SPEED) * movementMultiplier(state, now());
+        player.speed = (player.riding?rideSpeed(player.look.broom):PLAYER_BASE_SPEED) * movementMultiplier(state, now());
         player.update(dt);
         if (player.walking && !player.riding && frameNow - lastStepAt > 290) {
           lastStepAt = frameNow;
@@ -4207,6 +4257,8 @@
     window.addEventListener('storage', (event) => {
       if (event.key !== 'lawscape_save_v2' || !inGame || online) return;
       inGame = false;
+      stopWatchingTV();
+      showChat(false);
       desk.close();
       stopDocumentReview(false);
       closeEmail();
@@ -4267,7 +4319,7 @@
         schemaVersion: SCHEMA_VERSION,
         runId: newRunId(),
         runStatus: 'active',
-        visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false,
+        visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
         clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
         wishlist: [], petAttire: 'off', atMansion: false,
         outfits: [], legacySuit: null,
@@ -4292,6 +4344,7 @@
         hairStyle: 0,          // stable style index; see data/appearance.js
         eye: 0,                // eye color index (PAL.eyes)
         gold: 0,
+        claimedGoldWrits: [],
         ethics: BASE_MAX_ETHICS,
         streak: 0,             // consecutive correct answers
         wrongStreak: 0,        // consecutive wrong answers
@@ -4430,6 +4483,9 @@
       next.schemaVersion = SCHEMA_VERSION;
       next.redacreDay=Number.isSafeInteger(data.redacreDay)&&data.redacreDay>=1 ? data.redacreDay : null;
       next.board=data.board===true;
+      next.teleport=data.teleport===true;
+      next.claimedGoldWrits=Array.isArray(data.claimedGoldWrits)
+        ? [5000, 50000].filter(amount => data.claimedGoldWrits.includes(amount)) : [];
       const visits=Array.isArray(data.visited)?data.visited.slice(0,100):[
         data.zone||'office',data.fishing?.rod&&'depot',Object.keys(data.fishing?.best||{}).length&&'street',
         data.outfits?.length&&'tailor',data.deposition&&'conference_room',
@@ -15910,9 +15966,13 @@
     }
 
     function hasBoard(player) {
-      return !!(player.board || player.apprenticeship?.equipped?.includes('board-california'));
+      const worn = player.apprenticeship?.equipped;
+      return !!(player.board || worn?.includes('board-california') || worn?.includes('broom'));
     }
-    Object.assign(exports, { COLLECTIBLES, collectible, ownsCollectible, goalsFor, tidyWishlist, hasBoard });
+
+    // The broom and both hoverboards share a mount slot and the same outdoor rules.
+    function rideSpeed(broom) { return broom ? 16 : 6; }
+    Object.assign(exports, { COLLECTIBLES, collectible, ownsCollectible, goalsFor, tidyWishlist, hasBoard, rideSpeed });
   },
   "js/apprenticeship.js": (exports, require) => {
     const { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } = require("js/data/apprenticeship.js");
@@ -16072,7 +16132,7 @@
     function buyCosmetic(player, id) {
       if (!activeRun(player) || pendingAttempt(player)) throw new Error('Finish the pending partner reply before making a purchase.');
       const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
-      if (!item) throw new Error('Unknown wardrobe item.');
+      if (!item || item.hidden) throw new Error('Unknown wardrobe item.');
       if (player.apprenticeship.cosmetics.includes(id)) throw new Error('You already own this item.');
       const lock = cosmeticLock(player, item);
       if (lock) throw new Error(lock);
@@ -16309,6 +16369,8 @@
       { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
       { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
       ...COLLECTIBLES.filter(item => item.look),
+      { id: 'hat-wizard', slot: 'head', hidden: true, label: 'Wizard Hat', price: 0, note: 'Midnight felt, a crooked point and a little starlight. Admissible in every court on Mars.', look: { hat: 'wizard' } },
+      { id: 'broom', slot: 'board', hidden: true, label: 'Flying Broom', price: 0, note: 'Four times walking speed outdoors. Use Travel to land or take off.', look: { broom: true } },
       { id: 'wig-powdered', slot:'head', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
     ];
 
@@ -17672,7 +17734,8 @@
         const actor=new Actor(0,0,appearanceLook(state,layers));
         actor.riding=item.slot==='board';
         // Show the full look next to a close-up of this particular piece.
-        ctx.save();ctx.translate(-77,47);ctx.scale(1.02,1.02);actor.draw(ctx,0,0,0,true);ctx.restore();
+        const size = Math.min(1.02, 100 / actor.height);
+        ctx.save();ctx.translate(-77,47);ctx.scale(size,size);actor.draw(ctx,0,0,0,true);ctx.restore();
         const [x,y,scale]={head:[0,-78,4.3],shades:[.5,-73,6],feet:[1,-8,5.3],
           tie:[0,-52,4.7],case:[12,-25,5],board:[0,-10,2.5]}[item.slot];
         ctx.translate(47,0);ctx.scale(scale,scale);actor.draw(ctx,-x,-y,0,true);
@@ -17767,7 +17830,7 @@
     // Actors: the player and NPCs. Position is fractional grid coords; movement
     // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
-    const { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
+    const { cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
     const { PAL, shade } = require("js/engine/palette.js");
     const { drawRobotJustice } = require("js/entities/justices.js");
     const { drawCounselHead } = require("js/entities/advocates.js");
@@ -17795,6 +17858,13 @@
       get walking() { return this.path.length > 0; }
       get tileX() { return Math.round(this.x); }
       get tileY() { return Math.round(this.y); }
+      get flying() { return !!(this.riding && this.look.broom); }
+
+      // Extra space above the head in mirrors and multiplayer name tags.
+      get height() {
+        const head = this.look.hat === 'wizard' ? 105 : this.look.hat === 'cowboy' ? 90 : 85;
+        return head + (this.flying ? 14 : this.riding ? 9 : 0);
+      }
 
       setPath(path, onArrive = null) {
         this.path = path || [];
@@ -17834,7 +17904,13 @@
       // Adult proportions: a small head, visible neck, tapered torso and long legs.
       draw(ctx, sx, sy, t, isPlayer = false) {
         if (this.activity === 'riding') return;
-        if(this.riding){
+        if (this.sparkleAt != null) {
+          const age = (t - this.sparkleAt) / .85;
+          if (age >= 1) this.sparkleAt = null;
+          else if (age >= 0) stardust(ctx,sx,sy,age);
+        }
+        const flying = this.flying;
+        if(this.riding && !flying){
           ctx.save();ctx.translate(sx,sy-3);ctx.rotate(.22*this.facing);
           ctx.fillStyle='#0a223779';ctx.beginPath();ctx.ellipse(0,5,29,6,0,0,Math.PI*2);ctx.fill();
           if (this.look.sunsetBoard) sunsetDeck(ctx, this.facing || 1);
@@ -17909,6 +17985,7 @@
           const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
           const x=back?0:headX;
           if (look.hat === 'cowboy') return cowboyHat(ctx,x);
+          if (look.hat === 'wizard') return wizardHat(ctx,x,t);
           round(x-6.7,-85,13.4,9,cap?4:2,felt);
           if(!cap)round(x-6.8,-80,13.6,2.3,.5,sun?'#864829':'#bd804b');
           ellipse(x+(cap&&!back?3:0),-77,sun?13:cap?8:10,1.7,felt);
@@ -17943,7 +18020,8 @@
 
         ctx.save();
         ctx.translate(sx, sy);
-        ellipse(0, 2, seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
+        ellipse(0, 2, flying ? 25 : seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
+        if (flying) ctx.translate(0,-11+Math.sin(t*3.2)*1.8);
         if (this.rise < 1) {
           ctx.beginPath(); ctx.rect(-40,-100,80,100); ctx.clip();
           ctx.translate(0, 70 * (1-this.rise) ** 2);
@@ -18002,6 +18080,7 @@
 
         // Legs articulate from the hip, with separate knee and shoe placement.
         // A skirt shows hosiery-toned legs; a gown covers them to the floor.
+        if (flying) flyingBroom(ctx,t);
         if (gown) {
           if (seated) {
             for (const side of [-1,1]) round(side*8.2-2.8,-21,7.8,4,1.5,'#272b30');
@@ -18029,11 +18108,11 @@
         }
         for (const side of (gown || back) ? [] : [-1,1]) {
           const step = side * stride;
-          const footY = seated ? -lift : -Math.max(0, step) * 3.2;
+          const footY = flying ? -8 + side*2 : seated ? -lift : -Math.max(0, step) * 3.2;
           const hipX = side * 3.8;
-          const kneeX = side * (seated ? 7.5 : 4.1) + step * 1.5;
-          const kneeY = seated ? -30 : -17;
-          const footX = side * (seated ? 8.2 : 4.4) + step * 2;
+          const kneeX = flying ? hipX+6 : side * (seated ? 7.5 : 4.1) + step * 1.5;
+          const kneeY = flying ? -24 : seated ? -30 : -17;
+          const footX = flying ? hipX-3 : side * (seated ? 8.2 : 4.4) + step * 2;
           poly([[hipX-3.1,-36],[hipX+3.1,-36],[kneeX+2.6,kneeY],[footX+2,footY-2],[footX-2.5,footY-2],[kneeX-2.8,kneeY]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
           if (!skirt) line([[hipX,-32],[kneeX,kneeY],[footX,footY-5]],tux ? '#2a2a33' : shade(suit,side < 0 ? -.10 : .015),tux ? .9 : .6);
           if(look.boots){boot(ctx,footX,footY);continue;}
@@ -18144,8 +18223,8 @@
             ellipse(handX,handY+1.8,1.5,1.3,shade(skin,-.05));
             continue;
           }
-          if(side===1&&this.activity==='fishing'){
-            const grip=this.gripY,elbow=shoulder+2;
+          if(side===1&&(this.activity==='fishing' || flying)){
+            const grip=flying?-38:this.gripY,elbow=shoulder+2;
             const sleeve=gown?skin:suit;
             poly([[shoulder-1,-58],[shoulder+2,-56],[elbow+2,-44],[elbow-2,-42]],sleeve);
             poly([[elbow-1.9,-46],[17.9,grip-2],[18.6,grip+1.6],[elbow-1.6,-42]],shade(sleeve,.12));
@@ -18355,7 +18434,7 @@
           poly([[-6,-53],[-3,-53],[-3.2,-50],[-4.5,-49],[-5.8,-50]],'#cfaf5c');
           ellipse(-4.5,-51.5,.65,.65,'#f1dfac');
         }
-        if (isPlayer && !seated && this.activity!=='fishing') {
+        if (isPlayer && !seated && !flying && this.activity!=='fishing') {
           const handY = -35 + (walking ? -stride*2.8 : 0);
           line([[shoulder+.1,handY+5],[shoulder+.1,handY+3],[shoulder+4.3,handY+3],[shoulder+4.3,handY+5]],'#594c38',1);
           if(look.monogram) luxuryCase(ctx,shoulder-3,handY,look.initials,this.facing<0);
@@ -18376,6 +18455,69 @@
   "js/entities/regalia.js": (exports, require) => {
     // Draw at actor scale, including in the magnified Depot fitting mirror.
     const { line, oval, polygon, rounded } = require("js/entities/robots.js");
+
+    function glint(ctx,x,y,r,color) {
+      polygon(ctx,[[x,y-r],[x+.22*r,y-.24*r],[x+.8*r,y],[x+.22*r,y+.24*r],
+        [x,y+r],[x-.22*r,y+.24*r],[x-.8*r,y],[x-.22*r,y-.24*r]],color);
+    }
+
+    function stardust(ctx,x,y,age) {
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.shadowColor='#c38aff';ctx.shadowBlur=7;
+      ctx.globalAlpha=1-age*age;
+      for(let i=0;i<18;i++){
+        const angle=i*2.4+age*2;
+        const radius=16+22*age+4*Math.sin(i*5);
+        glint(ctx,Math.cos(angle)*radius,Math.sin(angle)*7-92*age-i%4*6,
+          (2+2*Math.sin(i+age*8))*(1-age*.5),i%3?'#ffe59a':'#d7caff');
+      }
+      ctx.restore();
+    }
+
+    function wizardHat(ctx,x,t) {
+      ctx.save();
+      ctx.translate(x,-77);
+      // The point folds to the back, above a row of embroidered stars.
+      oval(ctx,0,.1,15.5,3.2,'#20163d');
+      oval(ctx,0,-.8,15.6,2.9,'#7654bf');
+      polygon(ctx,[[-10,0],[-6,-12],[-4,-19],[-13,-18],[-5,-25],[.5,-24],[5,-15],[10,0]],'#392675');
+      polygon(ctx,[[-9,-2],[-5,-13],[-4,-19],[-10,-19],[-4,-23],[0,-22],[2,-15],[1,-10],[6,-2]],'#6542ad');
+      polygon(ctx,[[-6,-22],[-3,-25],[.5,-24],[3,-19],[-.5,-21]],'#b999fd');
+      line(ctx,[[9,-3],[4.5,-15],[.5,-24],[-5,-25],[-13,-18]],'#ae92ef',.75);
+      line(ctx,[[-6,-11],[-2,-13],[3,-12]],'#392675',1);
+      oval(ctx,-1,-16.6,2.7,2.8,'#ffe39a');
+      oval(ctx,.1,-17.5,2.4,2.6,'#6542ad');
+      for(const [u,v,r] of [[-4,-8,1.9],[3.4,-10,1.5],[.4,-21.8,1.1],[0,-6.8,1.2]])glint(ctx,u,v,r,'#fff4b9');
+      polygon(ctx,[[-8.5,-6],[0,-4.6],[8.5,-6],[9.5,-2],[0,-.6],[-9.5,-2]],'#d5893d');
+      line(ctx,[[-8.5,-5.7],[0,-4.4],[8.5,-5.7]],'#ffdd80',1.2);
+      polygon(ctx,[[1,-3.1],[4,-6.5],[7,-3.1],[4,.3]],'#ffdf8e');
+      polygon(ctx,[[2.1,-3.1],[4,-5.4],[5.9,-3.1],[4,-.8]],'#3ac7c9');
+      line(ctx,[[-15.3,-1],[-10,.5],[0,1.5],[10,.5],[15.3,-1]],'#ffce70',1);
+      glint(ctx,-12.7,-18.2,1.8+.5*Math.sin(3*t),'#fff3ae');
+      ctx.restore();
+    }
+
+    function flyingBroom(ctx,t) {
+      ctx.save();
+      ctx.translate(0,-33);
+      ctx.rotate(-.22);
+      // Carved shaft, brass finial and a bound fan of willow twigs.
+      line(ctx,[[-24,0],[17,0],[28,-2],[33,-1]],'#4b241f',4.3);
+      line(ctx,[[-24,-.6],[17,-.6],[28,-2.6],[33,-1.6]],'#c87638',2.7);
+      line(ctx,[[-22,-1.4],[17,-1.4],[28,-3.4]],'#ffca71',.8);
+      oval(ctx,33,-1.4,2.4,2.5,'#ffce77');
+      oval(ctx,33.5,-1.8,1.4,1.5,'#5dd9d2');
+      polygon(ctx,[[-16,-2],[-29,-7],[-40,-8],[-37,-3],[-44,1],[-39,4],[-42,10],[-28,8],[-16,2]],'#723d24');
+      for(let i=-4;i<=4;i++){
+        const tip = i*2 + Math.sin(t*4+i*.8);
+        line(ctx,[[-17,i*.52],[-28,i*1.35],[-39-(i+4)%3*2,tip]],i%2?'#d8863c':'#ffbf5d',1.7);
+      }
+      rounded(ctx,-22,-4,6,8,1.6,'#593c9c');
+      for(const u of [-22,-17]) line(ctx,[[u,-3.8],[u,3.8]],'#ffd77d',1.4);
+      glint(ctx,-19.5,-.5,2,'#fff5bd');
+      ctx.restore();
+    }
 
     function cowboyHat(ctx, x) {
       ctx.save();
@@ -18463,21 +18605,26 @@
     // Trail segments use recent world positions so the glow follows turns.
     function boardWake(ctx, actor, t, aspect) {
       const wake=actor.wake || (actor.wake=[]);
-      if (!actor.riding || !actor.look.sunsetBoard) { wake.length=0;return; }
+      const broom=actor.look.broom;
+      if (!actor.riding || !(actor.look.sunsetBoard || broom)) { wake.length=0;return; }
       while(wake.length && t-wake[0].t>.38) wake.shift();
       if (actor.walking && (!wake.length || t-wake.at(-1).t>.018)) wake.push({x:actor.x,y:actor.y,t});
       if(wake.length<2)return;
-      ctx.save();ctx.shadowColor='#fc5d9b';ctx.shadowBlur=8;
+      ctx.save();ctx.shadowColor=broom?'#ac86ff':'#fc5d9b';ctx.shadowBlur=8;
       for (const [i,p] of wake.entries()) {
         const a=1-(t-p.t)/.38;
         const x=(p.x-p.y)*32*aspect, y=(p.x+p.y)*16;
         ctx.globalAlpha=a*.88;
+        if (broom) {
+          glint(ctx,x,y-16-14*a+6*Math.sin(p.t*92),1+3*a,i%2?'#ffe49c':'#c8b5ff');
+          continue;
+        }
         oval(ctx,x,y,15*a,3*a,i%2?'#ff8c4a':'#fd55cd');
         oval(ctx,x,y+5*a,1.6,1.6,'#ffe89e');
       }
       ctx.restore();
     }
-    Object.assign(exports, { cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck, boardWake });
+    Object.assign(exports, { stardust, wizardHat, flyingBroom, cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck, boardWake });
   },
   "js/entities/robots.js": (exports, require) => {
     // Original character art: scripted personalities, with no live AI service.
@@ -19520,7 +19667,7 @@
       function outfits(shop=false){
         const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
         const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-        const pieces=COSMETICS.filter(item=>shop?!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
+        const pieces=COSMETICS.filter(item=>shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
         if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
         if(!shop && state.pet && hasUpgrade('pet-suit')) {
           const controls=card(box,'Pet attorney outfit · '+state.pet.name);
@@ -19531,9 +19678,11 @@
         const rack=add(box,'div',null,'dome-grid');
         function portrait(row,base,equipped){
           const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
-          const ctx=canvas.getContext('2d');ctx.translate(66,177);ctx.scale(1.9,1.9);
+          const ctx=canvas.getContext('2d');ctx.translate(66,177);
           const actor=new Actor(0,0,appearanceLook(base,equipped));
-          if(actor.look.sunsetBoard){actor.riding=true;ctx.scale(.9,.9);}
+          actor.riding=!!(actor.look.broom || actor.look.sunsetBoard);
+          const scale=Math.min(actor.riding ? 1.71 : 1.9, 172 / actor.height, actor.flying ? 1.46 : 1.9);
+          ctx.scale(scale,scale);
           actor.draw(ctx,0,0,0,true);
         }
         if(!shop){
@@ -19548,7 +19697,7 @@
           const bought=owned.includes(item.id),on=worn.includes(item.id);
           const row=card(rack,item.label);
           portrait(row,state,outfitWith(worn,item));
-          if (item.slot === 'board') add(row,'p','Select this deck to ride it outdoors.');
+          if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
           if(shop)add(row,'p',item.note);
           const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
             await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
@@ -27229,9 +27378,9 @@
     const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
     const LQ_PREVIEW = true;
     function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
-    function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false}={}) {
+    function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {
       if (!upperFloor(to)) return true;
-      return (preview || member===true) && (resume ? from===to : LQ_FLOORS.includes(from));
+      return (preview || member===true) && (resume ? from===to : teleport || LQ_FLOORS.includes(from));
     }
 
     const LQ_PROGRAMS = {
@@ -32186,6 +32335,7 @@
 
     const { state, save, replaceState, setPersistence } = require("js/state.js");
     const { applyAction } = require("js/actions.js");
+    const { verifyWrit } = require("js/writs.js");
     const { now, setServerNow } = require("js/clock.js");
 
     const STUDY_FLUSH_MS = 5_000;
@@ -32221,8 +32371,9 @@
       return `${action.type}:${action.taskId ?? action.packId ?? action.id ?? action.topicId ?? ''}`;
     }
 
-    function applyLocally(action, persist) {
-      const envelope = applyAction(state, action, { now: now(), rng: Math.random });
+    async function applyLocally(action, persist) {
+      const writ = action.type === 'redeem_writ' ? await verifyWrit(action.proof) : null;
+      const envelope = applyAction(state, action, { now: now(), rng: Math.random, writ });
       if (persist) save();
       if (envelope.delivered.length && onDelivered) onDelivered(envelope.delivered);
       return envelope;
@@ -32270,10 +32421,7 @@
     // Apply one action. Resolves with { type, result, delivered, ended } or rejects
     // with the player-facing message. Online actions are serialised per tab.
     function dispatch(action, { persist = true, coalesce = 0 } = {}) {
-      if (mode !== 'online') {
-        try { return Promise.resolve(applyLocally(action, persist)); }
-        catch (error) { return Promise.reject(error); }
-      }
+      if (mode !== 'online') return applyLocally(action, persist);
       if (!transport) return Promise.reject(new Error('Online transport is not configured.'));
       if (coalesce > 0) {
         const key = coalesceKey(action);
@@ -32341,6 +32489,7 @@
     // first, and a failed action leaves the character exactly as it was.
 
     const { DOME_ACTIONS } = require("js/dome-life.js");
+    const { redeemWrit } = require("js/writs.js");
     const { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } = require("js/apprenticeship.js");
     const { saveCanadaDraft, commitCanadaEmail } = require("js/canada.js");
     const { orderBarDrink } = require("js/lounge.js");
@@ -32348,6 +32497,7 @@
 
     const HANDLERS = {
       ...DOME_ACTIONS,
+      redeem_writ: redeemWrit,
       answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
       buy_hint: (p, a) => buyHint(p, a.scenarioId),
       buy_tip: (p, _a, ctx) => buyTip(p, ctx),
@@ -32386,7 +32536,7 @@
       study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
       reset_seen: (p) => resetSeen(p),
       set_practice_pack: (p, a) => setPracticePack(p, a.id),
-      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true,mansion:a.mansion===true}),
+      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true,mansion:a.mansion===true,teleport:a.teleport===true}),
       set_appearance: (p, a) => setAppearance(p, a.key, a.value),
       buy_outfit: (p, a) => buyOutfit(p, a.outfit),
       buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
@@ -32436,7 +32586,7 @@
         if(s?.paused&&!['deposition_stage','deposition_quit'].includes(type))throw new Error('The reporter is off the record.');
       }
       const light = LIGHT.has(type);
-      const delivered = type === 'create_character' || (light && type !== 'settle') ? [] : settleReplies(player, context.now);
+      const delivered = type === 'create_character' || type === 'redeem_writ' || (light && type !== 'settle') ? [] : settleReplies(player, context.now);
       const snapshot = light ? null : JSON.stringify(player);
       const wasActive = player.runStatus !== 'ended';
       try {
@@ -32454,6 +32604,85 @@
       }
     }
     Object.assign(exports, { ACTION_TYPES, isAction, applyAction });
+  },
+  "js/writs.js": (exports, require) => {
+    // Easter eggs, not credentials. The first digest travels with the action,
+    // the second keeps both the phrases and usable submissions out of the bundle.
+    const { equipCosmetic } = require("js/apprenticeship.js");
+
+    const seals = new Map([
+      ['aa9fc30e4d502a3833ba25e1153dc41aa68b7061b64bdcb92bace2846885cbe0', 5000],
+      ['2ac3570382d3bb274d8cef28ee38d8c9a7c01284e871872656bbfd87c6e8ed1b', 5000],
+      ['860c7917f3a1dd8005b36f53a84a2c5dd948f74060971cde1c5a25747b02d81d', 50000],
+      ['938f9062834828439affd924fb015ea98454659275dca7d84cd2e754b172517c', 'hat-wizard'],
+      ['c59965bb0ed9795132f148e41fb8c5d6187513dd57ffb66902bd48fe1678e042', 'broom'],
+      ['8e7a6f0e479cf18b6b7b85b5d6a044688dee93df28f7609f81f03a7f6c76dd3a', 'teleport'],
+    ]);
+
+    async function digest(text) {
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function sealPhrase(phrase) {
+      return digest(phrase.toLowerCase().replace(/\s+/g, ''));
+    }
+
+    async function verifyWrit(proof) {
+      if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) return null;
+      return seals.get(await digest(proof)) ?? null;
+    }
+
+    // Look only at whole words in an accepted line of chat. Try up to three
+    // adjacent words, including joined spellings. Only matches go to the account.
+    async function chatWrits(text, verify = verifyWrit) {
+      const words = text.toLowerCase().match(/[\p{L}\p{M}\p{N}_]+/gu) || [];
+      const candidates = new Set();
+      for (let i = 0; i < words.length; i++) {
+        let phrase = '';
+        for (let j = i; j < words.length && j < i + 3; j++) {
+          phrase += words[j];
+          if (phrase.length > 15) break;
+          if (phrase.length >= 7) candidates.add(phrase);
+        }
+      }
+      const line = words.join('');
+      const matches = await Promise.all([...candidates].map(async phrase => {
+        const proof = await sealPhrase(phrase);
+        return { proof, reward: await verify(proof), standalone: phrase === line };
+      }));
+      // A repeated phrase or an alternate spelling counts once per message.
+      const found = new Map();
+      for (const { proof, reward, standalone } of matches) {
+        if (reward != null && !found.has(reward)) found.set(reward, { proof, standalone });
+      }
+      return [...found.values()];
+    }
+
+    // Only the verified result in the action context can select a reward.
+    function redeemWrit(player, action, { writ }) {
+      if (player.runStatus !== 'active' || player.ethics <= 0) throw new Error('This run has ended.');
+      if (action.runId !== player.runId) throw new Error('This message belongs to a different save.');
+      if (typeof writ === 'number') {
+        // Spellings share a reward. Keep the claim with the character, independent
+        // of the wallet balance, chat history and request retry ledger.
+        if (player.claimedGoldWrits.includes(writ)) return { alreadyClaimed: writ };
+        player.claimedGoldWrits.push(writ);
+        player.gold += writ;
+        return { gold: writ };
+      }
+      if (writ === 'teleport') {
+        player.teleport = true;
+        return { teleport: true };
+      }
+      if (writ === 'hat-wizard' || writ === 'broom') {
+        const owned = player.apprenticeship.cosmetics;
+        if (!owned.includes(writ)) owned.push(writ);
+        return equipCosmetic(player, writ, true);
+      }
+      throw new Error('Motion denied. Try another phrase.');
+    }
+    Object.assign(exports, { sealPhrase, verifyWrit, chatWrits, redeemWrit });
   },
   "js/lounge.js": (exports, require) => {
     const { WHISKEY_SLOW_MS } = require("js/data/work.js");
@@ -33101,11 +33330,16 @@
     // still slowing you costs Ethics once per drinking episode; home, the street
     // and Shannon’s never charge.
     function setZone(player, zone, ctx) {
-      if (!ZONES[zone]) throw new Error('Unknown location.');
-      if(!allowsLQEntry(player.zone,zone))throw new Error('Use the elevator in the LQ HQ lobby.');
+      if (typeof zone !== 'string' || !Object.hasOwn(ZONES, zone)) throw new Error('Unknown location.');
+      const teleport = ctx.teleport === true;
+      if (teleport) {
+        activeRun(player);
+        if (!player.teleport || ctx.guest || ctx.mansion) throw new Error('Teleport unavailable.');
+      }
+      if(!allowsLQEntry(player.zone,zone,{teleport}))throw new Error('Use the elevator in the LQ HQ lobby.');
       if (ctx.mansion && (zone !== 'apartment' || player.zone !== 'street' || !player.upgrades.includes('mansion') || ctx.guest))
         throw new Error('Enter your mansion from Redacre.');
-      if(ctx.enforceTravel && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
+      if(ctx.enforceTravel && !teleport && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
         throw new Error('Visit that destination through its entrance first.');
       if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
       if(zone!=='street')player.fishing.cast=null;
@@ -33114,7 +33348,7 @@
       let ethicsLost = 0, disbarred = false;
       const now = ctx?.now ?? 0;
       const impaired = player.runStatus !== 'ended' && player.ethics > 0 && (player.slowUntil || 0) > now;
-      if (impaired && DRUNK_PENALTY_ZONES.includes(zone) && player.drunkPenaltyFor !== player.slowUntil) {
+      if (!teleport && impaired && DRUNK_PENALTY_ZONES.includes(zone) && player.drunkPenaltyFor !== player.slowUntil) {
         player.drunkPenaltyFor = player.slowUntil;
         ethicsLost = DRUNK_AT_WORK_ETHICS_DAMAGE;
         disbarred = damagePlayer(player, ethicsLost);
@@ -34787,14 +35021,12 @@
     Object.assign(exports, { LESSON, coldCall, discuss, CLASS_TURN_MS });
   },
   "js/ui/chat.js": (exports, require) => {
-    // Chat bar for the online firm: a short log above a one-line input, bottom
-    // left of the screen. Lines reach only the attorneys in the same room and are
-    // not stored anywhere; the log is this browser's memory of the session.
+    // Solo, class and firm chat share a short in-memory log and a one-line input.
+    const { sanitizeChat } = require("js/online/protocol.js");
 
     const $ = (id) => document.getElementById(id);
     const MAX_LINES = 60;
     const lines = [];
-    let onSend = null;
 
     function render() {
       const log = $('chat-log');
@@ -34823,9 +35055,48 @@
       render();
     }
 
-    function showChat(visible) {
-      $('chat')?.classList.toggle('hidden', !visible);
-      if (!visible) { lines.length = 0; render(); }
+    // Keep the receipt visible while typing and over the travel picker. Several
+    // different rewards in one message should each get their own confirmation.
+    function chatReward(result) {
+      const amount = result.alreadyClaimed || result.gold;
+      const heading = result.alreadyClaimed ? 'Already claimed' : 'Motion granted';
+      const detail = result.alreadyClaimed ? amount.toLocaleString() + ' gold · Once per save'
+        : amount ? '+' + amount.toLocaleString() + ' gold'
+        : result.teleport ? 'Instant teleport unlocked'
+        : result.id === 'broom' ? 'Flying Broom · 4× speed outdoors'
+        : 'Wizard Hat equipped';
+      chatNotice(heading + ' · ' + detail + (result.teleport ? ' · Choose a destination in Travel' : ''));
+
+      const stack = $('chat-rewards');
+      const key = String(amount || result.id || 'teleport');
+      for (const row of stack.children) {
+        if (row.dataset.reward === key) row.remove();
+      }
+      const row = document.createElement('div');
+      row.dataset.reward = key;
+      if (result.alreadyClaimed) row.className = 'claimed';
+      const title = document.createElement('strong');
+      title.textContent = heading;
+      row.append(title, document.createTextNode(detail));
+      stack.append(row);
+      setTimeout(() => row.remove(), 4200);
+    }
+
+    function showChat(mode) {
+      const chat = $('chat'), input = $('chat-input');
+      if (!mode || mode !== chat.dataset.mode) {
+        $('chat-rewards').replaceChildren();
+        input.blur();
+        input.value = '';
+        lines.length = 0;
+        render();
+      }
+      chat.classList.toggle('hidden', !mode);
+      chat.dataset.mode = mode || '';
+      if (!mode) return;
+      const label = { solo: 'Solo chat', class: 'Class discussion', room: 'Room chat' }[mode];
+      chat.setAttribute('aria-label', label);
+      input.placeholder = mode === 'room' ? 'Press Enter to chat with this room' : label;
     }
 
     function chatFocused() { return document.activeElement === $('chat-input'); }
@@ -34833,22 +35104,19 @@
 
     // `send(text)` returns false when the line could not be sent (offline).
     function mountChat(send) {
-      onSend = send;
       const form = $('chat-form'), input = $('chat-input');
-      if (!form || form.dataset.ready) return;
-      form.dataset.ready = '1';
       form.addEventListener('submit', (event) => {
         event.preventDefault();
-        const text = input.value.replace(/\s+/g, ' ').trim();
+        const text = sanitizeChat(input.value);
         if (!text) { input.blur(); return; }
-        if (onSend && onSend(text) !== false) input.value = '';
+        if (send(text) !== false) input.value = '';
       });
       input.addEventListener('keydown', (event) => {
         event.stopPropagation(); // typing never moves the attorney
         if (event.key === 'Escape') input.blur();
       });
     }
-    Object.assign(exports, { chatLine, chatNotice, showChat, chatFocused, focusChat, mountChat });
+    Object.assign(exports, { chatLine, chatNotice, chatReward, showChat, chatFocused, focusChat, mountChat });
   },
   "js/ui/online.js": (exports, require) => {
     // Online HUD indicator and the "Who's in" roster panel.
@@ -34917,10 +35185,11 @@
         canvas.height = 312;
         canvas.setAttribute('aria-hidden','true');
         const actor = new Actor(0, 0, appearanceLook({...person.look, name:person.name}, equipped));
-        actor.riding = !!actor.look.sunsetBoard;
+        actor.riding = !!(actor.look.sunsetBoard || actor.look.broom);
         const ctx = canvas.getContext('2d');
         ctx.translate(110,299);
-        ctx.scale(2.96,2.96);
+        const scale = Math.min(actor.flying ? 2.4 : 2.96, 295 / actor.height);
+        ctx.scale(scale,scale);
         actor.draw(ctx,0,0,0,true);
         preview.append(canvas,labels.join(' · ') || 'Tailored suit');
         details.append(preview);
@@ -35020,8 +35289,10 @@
         const ctx = canvas.getContext('2d');
         const look = appearanceLook(state, state.apprenticeship.equipped);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.save(); ctx.scale(2.05, 2.05);
-        new Actor(0, 0, look).draw(ctx, 41, 92, 0, true);
+        const actor = new Actor(0, 0, look);
+        const scale = Math.min(2.05, 184 / actor.height);
+        ctx.save(); ctx.translate(84, 189); ctx.scale(scale, scale);
+        actor.draw(ctx, 0, 0, 0, true);
         ctx.restore();
       }
 
@@ -35212,7 +35483,7 @@
         body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Tailor beside the law firm for a new outfit (100 gold).`)
           + (state.legacySuit ? button('Restore pre-update look','legacy-suit') : '')
           + '<div id="wardrobe-appearance"></div>'
-          + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.map((item) => {
+          + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.filter(item => !item.hidden || state.apprenticeship.cosmetics.includes(item.id)).map((item) => {
             const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);
             const lock = owned ? null : cosmeticLock(state, item);
             const badge = owned ? 'Owned' : item.price === 0 ? 'Earned reward' : `${item.price} gold`;
@@ -35381,7 +35652,7 @@
         const look = appearanceLook(read(), equipped());
         const actor = new Actor(0, 0, look);
         actor.facing = facing;
-        actor.riding = mode === 'wardrobe' && pose === 'stand' && !!look.sunsetBoard;
+        actor.riding = mode === 'wardrobe' && pose === 'stand' && !!(look.sunsetBoard || look.broom);
         if (pose === 'sit') { actor.activity = 'sitting'; actor.look.previewSeat = true; }
         if (pose === 'walk') actor.path = [{ x: 1, y: 0 }];
         const time = reducedMotion ? 0.4 : now / 1000;
@@ -35394,13 +35665,14 @@
         ctx.beginPath(); ctx.roundRect(30, 18, 240, 320, [110,110,5,5]); ctx.stroke();
         ctx.fillStyle = '#657263'; ctx.beginPath(); ctx.ellipse(150, 327, 78, 18, 0, 0, Math.PI*2); ctx.fill();
         ctx.fillStyle = '#7c8874'; ctx.beginPath(); ctx.ellipse(150, 319, 78, 17, 0, 0, Math.PI*2); ctx.fill();
-        const scale = actor.riding ? 3.06 : look.hat === 'cowboy' ? 3.33 : 3.6;
+        const scale = Math.min(actor.riding ? 3.06 : 3.6, 302 / actor.height);
         ctx.save(); ctx.translate(150, 311); ctx.scale(scale, scale);
         actor.draw(ctx, 0, 0, time, true); ctx.restore();
         const small = mini.getContext('2d'); small.clearRect(0, 0, mini.width, mini.height);
         small.save();
         small.translate(40, 88);
-        if (actor.riding || look.hat === 'cowboy') small.scale(.88,.88);
+        const smallScale = Math.min(actor.riding ? .88 : 1, 85 / actor.height);
+        small.scale(smallScale, smallScale);
         actor.draw(small, 0, 0, time, true);
         small.restore();
       }
@@ -44358,7 +44630,7 @@
         // Tags keep one size on screen at every zoom level.
         const k = 1 / this.viewScale;
         ctx.save();
-        const lift = actor?.riding ? 103 : 92;
+        const lift = Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
         ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
         ctx.scale(k, k);
         const s = { x: 0, y: 92 };

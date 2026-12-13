@@ -202,6 +202,8 @@ export const COSMETICS = [
   { id: 'outfit-tuxedo', label: 'Tuxedo', price: 300, slot: 'formal', note: 'Satin lapels and a bow tie. Replaces the suit while worn.', look: { formal: 'tuxedo' } },
   { id: 'outfit-gown', label: 'Evening gown', price: 300, slot: 'formal', note: 'Floor length, in your suit color. Replaces the suit while worn.', look: { formal: 'gown' } },
   ...COLLECTIBLES.filter(item => item.look),
+  { id: 'hat-wizard', slot: 'head', hidden: true, label: 'Wizard Hat', price: 0, note: 'Midnight felt, a crooked point and a little starlight. Admissible in every court on Mars.', look: { hat: 'wizard' } },
+  { id: 'broom', slot: 'board', hidden: true, label: 'Flying Broom', price: 0, note: 'Four times walking speed outdoors. Use Travel to land or take off.', look: { broom: true } },
   { id: 'wig-powdered', slot:'head', label: 'Powdered barrister’s wig', price: 0, unlock: { pack: 'sqe', correct: 5 }, note: 'Earned by answering five England & Wales questions correctly. Horsehair, allegedly.', look: { wig: true } },
 ];
 

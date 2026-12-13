@@ -350,7 +350,46 @@
 #avenue-doors button::before {content:"";position:absolute;top:calc(100% + var(--stem,20px) - 2px);left:calc(50% - 2px);height:5px;width:5px;background:#ffcf88;border-radius:50%;box-shadow:0 0 0 4px #ffb25340}
 #hud #avenue-doors button:is(:hover,:focus-visible) {filter:brightness(1.15);outline:2px solid #fff2b1}
 
-/* Keep local room controls reachable beside a narrow online chat log. */
+/* Reward receipts sit above gameplay and never intercept clicks or typing. */
+#chat-rewards {
+  position:fixed;z-index:26;pointer-events:none;left:50%;transform:translateX(-50%);
+  top:clamp(92px,16vh,158px);width:min(330px,94vw);display:grid;gap:6px;
+}
+#chat-rewards > div {
+  display:grid;grid-template-columns:36px 1fr;align-items:center;gap:2px 12px;
+  background:linear-gradient(105deg,#302a24,#111a28 48%);color:#fff6e2;
+  border:1px solid #f4b963;border-radius:10px;box-shadow:0 5px 20px #02041075;
+  padding:10px 14px;font:600 16px/1.3 var(--font);
+}
+#chat-rewards > div::before {
+  content:'§';grid-row:span 2;text-align:center;border-radius:50%;color:#422409;
+  background:linear-gradient(#ffedb2,#f6b456);font:italic 25px/36px var(--serif);
+  box-shadow:inset 0 0 0 3px #a966222e,0 0 10px #eba0444d;
+}
+#chat-rewards strong {color:#ffd08b;font:600 11px/1.3 var(--font);letter-spacing:.12em;text-transform:uppercase}
+#chat-rewards > .claimed {border-color:#98adbb;background:#151e2a}
+#chat-rewards .claimed strong {color:#bdcdd7}
+#chat-rewards > .claimed::before {content:'✓';background:#cad8e0;box-shadow:none;font:600 20px/36px var(--font);color:#1c3442}
+#chat-rewards:has(> div:nth-child(3)) > div {padding-block:5px;font-size:14px}
+#game:has(#panel:not(.hidden)) #chat-rewards {top:3px}
+#game:has(#panel:not(.hidden)) #chat-rewards > div:not(:last-child) {display:none}
+#game:has(#panel:not(.hidden)) #chat-rewards > div:last-child {
+  display:flex;justify-content:center;gap:8px;padding:4px 6px;font-size:12px;
+}
+#game:has(#panel:not(.hidden)) #chat-rewards > div::before {display:none}
+#game:has(#panel:not(.hidden)) #chat-rewards strong {font-size:10px;letter-spacing:.06em}
+@media (max-width:760px) { #chat-rewards {top:162px} }
+
+/* Leave the world visible when solo chat is idle. */
+#chat[data-mode="solo"]:not(:focus-within) #chat-log {display:none}
+#chat[data-mode="solo"]:not(:focus-within):has(input:placeholder-shown) {width:104px}
+#chat[data-mode="solo"]:not(:focus-within) input:placeholder-shown + button {display:none}
+#chat[data-mode="solo"]:not(:focus-within) input:placeholder-shown {
+  border-radius:6px;background:var(--glass);border-color:#ffe1be48;text-align:center;cursor:text;
+}
+#chat[data-mode="solo"] input::placeholder {color:#e7dccb}
+
+/* Keep local room controls reachable beside a narrow chat log. */
 @media(max-width:840px) {
   #game:has(#chat:not(.hidden)) #station-tools:not(:empty) {bottom:10px;left:50%;right:auto;transform:translateX(-50%)}
   #game:has(#chat:not(.hidden)) #chat-log {max-height:72px}

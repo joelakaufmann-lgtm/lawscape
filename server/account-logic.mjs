@@ -72,6 +72,7 @@ export function presenceOf(doc) {
     name: character.name,
     table:character.zone==='conference_room'&&s&&!s.done?{id:s.id,mode:s.mode,startedAt:s.startedAt,paused:s.paused,introduced:s.introduced}:null,
     riding:!!(hasBoard(character)&&character.riding&&!character.fishing.cast),zone:character.zone,visited:character.visited,
+    teleport:character.teleport === true,
     look: { ...normalizeAppearance(character), equipped: [...(character.apprenticeship?.equipped ?? [])] },
     streak: character.streak ?? 0,
     documentsReviewed: character.documentsReviewed ?? 0,
@@ -159,7 +160,7 @@ function saveTurn(doc,character,ended,now) {
   });
 }
 
-export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, ledger = createMemoryLedger(), world=null, paintingId=null) {
+export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, ledger = createMemoryLedger(), world=null, paintingId=null, writ=null) {
   const parsed = validateEnvelope(envelope);
   if (!parsed) return ok(400, { ok: false, code: 'bad_request' });
   const { clientId, seq, action } = parsed;
@@ -182,7 +183,7 @@ export function applyAccountAction(doc, envelope, now, rng = Math.random, uuid, 
   }
 
   const character = structuredClone(doc.character ?? freshState());
-  const ctx = { now, rng, online:true,world,enforceTravel:true,paintingId };
+  const ctx = { now, rng, online:true,world,enforceTravel:true,paintingId,writ };
   if (uuid) ctx.uuid = uuid;
   try {
     const { result, delivered, ended } = applyAction(character, action, ctx);

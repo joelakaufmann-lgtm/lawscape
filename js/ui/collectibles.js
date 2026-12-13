@@ -69,7 +69,8 @@ function preview(canvas, item) {
     const actor=new Actor(0,0,appearanceLook(state,layers));
     actor.riding=item.slot==='board';
     // Show the full look next to a close-up of this particular piece.
-    ctx.save();ctx.translate(-77,47);ctx.scale(1.02,1.02);actor.draw(ctx,0,0,0,true);ctx.restore();
+    const size = Math.min(1.02, 100 / actor.height);
+    ctx.save();ctx.translate(-77,47);ctx.scale(size,size);actor.draw(ctx,0,0,0,true);ctx.restore();
     const [x,y,scale]={head:[0,-78,4.3],shades:[.5,-73,6],feet:[1,-8,5.3],
       tie:[0,-52,4.7],case:[12,-25,5],board:[0,-10,2.5]}[item.slot];
     ctx.translate(47,0);ctx.scale(scale,scale);actor.draw(ctx,-x,-y,0,true);

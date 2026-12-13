@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 13, 2026 · Release 0.24.1 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 13, 2026 · Release 0.25.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside

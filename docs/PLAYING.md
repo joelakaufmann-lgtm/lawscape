@@ -33,6 +33,9 @@ foundation to practice and 12 in total to reach advanced. Your level applies
 across packs. Finish the current tier to see unanswered earlier cases before
 starting a repeat study round.
 
+Press **Enter** or tap the chat bar to speak. Solo chat stays on your device.
+Online, everyone in the room can read your message. Press **Escape** to return to movement.
+
 ## A day in the dome
 
 A **sol** lasts **24 hours, 39 minutes and 35 seconds** of real time.

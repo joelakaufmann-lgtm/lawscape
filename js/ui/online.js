@@ -64,10 +64,11 @@ function attachOutfit(details, person, expanded) {
     canvas.height = 312;
     canvas.setAttribute('aria-hidden','true');
     const actor = new Actor(0, 0, appearanceLook({...person.look, name:person.name}, equipped));
-    actor.riding = !!actor.look.sunsetBoard;
+    actor.riding = !!(actor.look.sunsetBoard || actor.look.broom);
     const ctx = canvas.getContext('2d');
     ctx.translate(110,299);
-    ctx.scale(2.96,2.96);
+    const scale = Math.min(actor.flying ? 2.4 : 2.96, 295 / actor.height);
+    ctx.scale(scale,scale);
     actor.draw(ctx,0,0,0,true);
     preview.append(canvas,labels.join(' · ') || 'Tailored suit');
     details.append(preview);

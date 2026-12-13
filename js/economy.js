@@ -572,11 +572,16 @@ export function setPracticePack(player, id) {
 // still slowing you costs Ethics once per drinking episode; home, the street
 // and Shannon’s never charge.
 export function setZone(player, zone, ctx) {
-  if (!ZONES[zone]) throw new Error('Unknown location.');
-  if(!allowsLQEntry(player.zone,zone))throw new Error('Use the elevator in the LQ HQ lobby.');
+  if (typeof zone !== 'string' || !Object.hasOwn(ZONES, zone)) throw new Error('Unknown location.');
+  const teleport = ctx.teleport === true;
+  if (teleport) {
+    activeRun(player);
+    if (!player.teleport || ctx.guest || ctx.mansion) throw new Error('Teleport unavailable.');
+  }
+  if(!allowsLQEntry(player.zone,zone,{teleport}))throw new Error('Use the elevator in the LQ HQ lobby.');
   if (ctx.mansion && (zone !== 'apartment' || player.zone !== 'street' || !player.upgrades.includes('mansion') || ctx.guest))
     throw new Error('Enter your mansion from Redacre.');
-  if(ctx.enforceTravel && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
+  if(ctx.enforceTravel && !teleport && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
     throw new Error('Visit that destination through its entrance first.');
   if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
   if(zone!=='street')player.fishing.cast=null;
@@ -585,7 +590,7 @@ export function setZone(player, zone, ctx) {
   let ethicsLost = 0, disbarred = false;
   const now = ctx?.now ?? 0;
   const impaired = player.runStatus !== 'ended' && player.ethics > 0 && (player.slowUntil || 0) > now;
-  if (impaired && DRUNK_PENALTY_ZONES.includes(zone) && player.drunkPenaltyFor !== player.slowUntil) {
+  if (!teleport && impaired && DRUNK_PENALTY_ZONES.includes(zone) && player.drunkPenaltyFor !== player.slowUntil) {
     player.drunkPenaltyFor = player.slowUntil;
     ethicsLost = DRUNK_AT_WORK_ETHICS_DAMAGE;
     disbarred = damagePlayer(player, ethicsLost);
