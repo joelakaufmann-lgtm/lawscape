@@ -14,8 +14,7 @@ export function canAccessBarMail(player, seatedAtDesk = false, online = false) {
   if (online) return atDesk || player.upgrades.includes('work_phone');
   return player.zone === 'office' || player.upgrades.includes('work_phone') || atDesk;
 }
-// Answering questions, writing and opening chambers mail: online, only a
-// claimed Associates' Floor desk will do.
+// Answering questions and writing online require a claimed Associates’ Floor desk.
 export function canWorkBarMail(player, seatedAtDesk = false, online = false) {
   if (online) return player.zone === 'associates' && seatedAtDesk;
   return canAccessBarMail(player, seatedAtDesk, false);

@@ -15,13 +15,19 @@ function render() {
     who.textContent = `${line.name}: `;
     if (line.mine) who.className = 'chat-mine';
     row.append(who, document.createTextNode(line.text));
+    if(line.source && /^https:\/\/(?:www\.supremecourt\.gov|www\.govinfo\.gov)\//.test(line.source.url)){
+      const link=document.createElement('a');
+      link.href=line.source.url;link.target='_blank';link.rel='noopener noreferrer';
+      link.textContent=line.source.short+' · '+line.source.pin+' ↗';
+      row.append(' ',link);
+    }
     return row;
   }));
   log.scrollTop = log.scrollHeight;
 }
 
-export function chatLine({ name, text, mine = false }) {
-  lines.push({ name, text, mine });
+export function chatLine({ name, text, mine = false, source=null }) {
+  lines.push({ name, text, mine, source });
   if (lines.length > MAX_LINES) lines.shift();
   render();
 }

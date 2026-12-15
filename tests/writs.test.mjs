@@ -147,12 +147,13 @@ test('teleport reaches every travel card without impairment charges or blanket v
   assert.throws(()=>jump(p,'apartment',{mansion:true}),/unavailable/);
   assert.equal(allowsLQEntry('street','lq_lab',{preview:false,teleport:true}),false);
   for (const id of Object.keys(CAMPUS)) {
-    assert.equal(jump(p,id).ethicsLost,0);
+    if(id==='prosecutor')assert.throws(()=>jump(p,id),/Confirm/);
+    assert.equal(jump(p,id,{enterMeeting:id==='prosecutor'}).ethicsLost,0);
     assert.equal(p.zone,id);
     const {x,y}=ZONES[id].spawn;
     assert.ok(walkable(id,x,y),id);
   }
-  assert.equal(p.ethics,100);
+  assert.equal(p.ethics,50,'the meeting penalty applies to teleportation');
   assert.equal(p.drunkPenaltyFor,0);
   assert.ok(act(p,{type:'set_zone',zone:'office'}).ethicsLost>0);
   act(p,{type:'create_character',name:'New attorney'});

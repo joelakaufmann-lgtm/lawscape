@@ -256,7 +256,7 @@ test('open paths to the crops, Redacre and beach stop at the artificial sea',()=
   assert.ok(!ZONES.registry.props.some(p=>p.type==='bench'));
   assert.ok(!z.props.some(p=>['planter','flowerbed'].includes(p.type)));
   const tropical=z.props.filter(p=>p.type==='tropical'&&p.x>=107&&p.x<=117);
-  assert.equal(new Set(tropical.map(p=>p.variant)).size,6);
+  assert.deepEqual(tropical.map(p=>p.x),[114,115,117]);
   const growth=z.props.filter(p=>p.growth).map(p=>JSON.stringify(p.growth));
   assert.equal(new Set(growth).size,growth.length);
   const chard=plants.find(p=>p.first==='Swiss chard'),fountain=z.props.find(p=>p.type==='fountain');

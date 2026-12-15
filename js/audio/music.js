@@ -1,7 +1,5 @@
-// Original score, synthesized in the browser. No audio files: every theme is
-// a short chord chart plus a melody line, played by a small Web Audio band
-// (pad, bass, lead, light percussion) with an echo for each track.
-//
+// A Web Audio mixer for the recorded Dome track and the synthesized room
+// scores. The original street theme also covers unavailable media.
 // Browsers only allow sound after a user gesture, so nothing starts until
 // unlockAudio() runs from a click or key press.
 
@@ -75,6 +73,7 @@ function levels() {
     if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
     else bus.gain.setTargetAtTime(volume, t, fade);
   }
+  if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * .5;
   mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
   mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
   mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
@@ -243,6 +242,32 @@ function fadeIn(output, seconds) {
 }
 
 function startTrack(id) {
+  if (id !== 'street' || typeof Audio === 'undefined') return synthTrack(id);
+  const audio = new Audio('assets/mars/mars-mission.mp3');
+  audio.loop = true;
+  const gain = fadeIn(musicBus, 1.6);
+  // Browsers block Web Audio access to local-file media. Native playback
+  // still works when opening the standalone game directly from disk.
+  const direct = location.protocol === 'file:';
+  const source = direct ? null : ctx.createMediaElementSource(audio);
+  source?.connect(gain);
+  const track = {id, audio, gain, direct, stop() {
+    audio.onerror = null;
+    audio.pause();
+    source?.disconnect();
+    gain.disconnect();
+  }};
+  const fallback = () => {
+    if (current !== track) return;
+    track.stop();
+    current = synthTrack(id);
+  };
+  audio.onerror = fallback;
+  audio.play().catch(fallback);
+  return track;
+}
+
+function synthTrack(id) {
   const gain = fadeIn(musicBus, 1.6);
   // Keep the existing echo inside the track so a previous room cannot
   // leak into a hearing or reappear when leaving a silent room.
@@ -257,15 +282,15 @@ function startTrack(id) {
 function syncSources(previous) {
   const crossingCourt = scene.court !== previous.court;
   if (scene.headphonesPaused && previous.source === 'headphones' && current) {
-    headphoneBookmark = { id: current.id, step: current.step };
+    headphoneBookmark = { id: current.id, step: current.step, time: current.audio?.currentTime };
   }
   // Holding the same selection keeps the same sequencer and playhead.
   if (crossingCourt || (current?.id ?? null) !== scene.music) {
     finishFade?.();
     if (current) {
-      const {gain, feedback} = current;
-      const disconnect = () => { feedback.disconnect(); gain.disconnect(); };
-      if (crossingCourt || !scene.music) disconnect();
+      const {gain, feedback, stop, direct} = current;
+      const disconnect = stop || (() => { feedback.disconnect(); gain.disconnect(); });
+      if (crossingCourt || !scene.music || direct) disconnect();
       else {
         gain.gain.cancelScheduledValues(ctx.currentTime);
         gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
@@ -275,7 +300,8 @@ function syncSources(previous) {
     }
     current = scene.music && THEMES[scene.music] ? startTrack(scene.music) : null;
     if (current && scene.source === 'headphones' && headphoneBookmark?.id === current.id) {
-      current.step = headphoneBookmark.step;
+      if (current.audio) current.audio.currentTime = headphoneBookmark.time || 0;
+      else current.step = headphoneBookmark.step || 0;
     }
   }
   if (!scene.headphonesPaused) headphoneBookmark = null;
@@ -294,7 +320,7 @@ function syncSources(previous) {
 
 function schedule() {
   if (!ctx || ctx.state !== 'running') return;
-  if (!current || paused || recording) return;
+  if (!current || current.audio || paused || recording) return;
   // A background tab throttles timers; skip ahead instead of bunching notes.
   if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
   const eighth = 30 / current.theme.bpm;

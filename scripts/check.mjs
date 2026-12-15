@@ -42,10 +42,14 @@ for (const relativePath of [
   'css/style.css',
   'js/lawscape.bundle.js',
   'assets/og-lawscape.png',
-  'assets/mars/tudor-arrival.mp4', 'assets/mars/tudor-arrival.vtt',
+  'assets/mars/mars-mission.mp3', 'assets/mars/tudor-arrival.mp4', 'assets/mars/tudor-arrival.vtt',
 ]) {
   try {
-    await readFile(path.join(projectRoot, relativePath));
+    const content = await readFile(path.join(projectRoot, relativePath));
+    // Chrome blocks a separate local caption file when game.html is opened from disk.
+    if (relativePath.endsWith('.vtt') && !indexHtml.includes('data:text/vtt;charset=utf-8,' + encodeURIComponent(content.toString()))) {
+      failures.push('The embedded opening captions must match ' + relativePath);
+    }
   } catch {
     failures.push(`Missing referenced asset: ${relativePath}`);
   }

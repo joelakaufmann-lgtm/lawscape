@@ -31,7 +31,7 @@ function requireZone(p,...zones) {
   if (p.runStatus!=='active'||p.ethics<=0) throw new Error('This run has ended.');
   if (!zones.includes(p.zone)) throw new Error('Visit the correct location first.');
 }
-function infraction(p,kind,amount) {
+export function infraction(p,kind,amount) {
   const entry = {kind,day:p.clock.day,zone:p.zone,loss:Math.min(p.ethics,amount)};
   damagePlayer(p,amount);
   p.incidents=[...p.incidents,entry].slice(-100);

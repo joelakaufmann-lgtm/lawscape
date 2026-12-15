@@ -70,6 +70,7 @@ export const ZONES = {
     tile(){return 'w';},
     props:[
       {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
+      {type:'hatstand',x:7,y:3,interact:{label:'Hat rack · Try on hats',action:'hat_rack',standAt:{x:6,y:4}}},
       {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
     ],
     npcs:[{id:'tailor',name:'Hem, Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
@@ -240,6 +241,8 @@ export const ZONES = {
       return 'w';
     },
     props: [
+      { type:'filecabinet', x:1, y:5, study:true,
+        interact:{label:'Review file · Objections',action:'review_objections',standAt:{x:2,y:5}} },
       { type:'exhibits',x:2,y:1,session:()=>state.deposition,
         interact:{label:'Conference display · Exhibits',action:'exhibit_tv',standAt:{x:4,y:2}} },
       { type: 'scoreboard', x: 7, y: 1, board: 'depo', title: 'DEPOSITIONS',
@@ -331,8 +334,6 @@ export const ZONES = {
       ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
       { type: 'scotusbench', x: 8, y: 1, seats: MARS_JUSTICES,
         interact: { label: 'Meet the justices', action: 'judge', standAt: { x: 12, y: 3 } } },
-      { type: 'flag', x: 7, y: 1 },
-      { type: 'flag', x: 17, y: 1 },
       courtDesk(4, 2, 'B'),
       courtDesk(18, 2, 'C'),
       ...[3, 8, 13, 18].flatMap((y) => (y === 13 ? [] : [{ type: 'marblecolumn', x: 1, y }]).concat({ type: 'marblecolumn', x: 23, y })),
@@ -548,7 +549,6 @@ export const ZONES = {
       { type: 'tree', x: 35, y: 4 },
       { type: 'bldg_steakhouse', x: 36, y: 4 },
       { type: 'bldg_library', x: 40, y: 4 },
-      { type: 'tree', x: 0, y: 6 },
       { type: 'lamppost', x: 8, y: 7 },
       { type: 'lamppost', x: 15, y: 7 },
       { type: 'lamppost', x: 27, y: 7 },
@@ -563,7 +563,7 @@ export const ZONES = {
       { type: 'lamppost', x: 20, y: 11 },
       { type: 'lamppost', x: 30, y: 13 },
       { type: 'lamppost', x: 13, y: 13 },
-      ...[[1, 11], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
+      ...[[13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [43, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
       // The eastern shops and the District Court of Mars.
       { type: 'bldg_datacenter', x: 44, y: 4 },
       { type: 'bldg_barber', x: 50, y: 4 },
@@ -593,7 +593,7 @@ export const ZONES = {
         .map(([x,y,variant,size])=>({type:'tropical',x,y,variant,size})),
       {type:'bench',x:8,y:15,facing:'n',interact:{label:'Sit beside the pond',action:'garden_seat',standAt:{x:8,y:14}}},
       {type:'float',x:10,y:13,interact:{label:'Fish at Tudor Pond',action:'fish',standAt:{x:10,y:14}}},
-      ...[[1, 18], [3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
+      ...[[3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
     ],
     portals: [
       { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
@@ -689,7 +689,7 @@ export const ZONES = {
       dcPlaque(5, 2, 'fibre'), dcPlaque(12, 2, 'water'), dcPlaque(16, 2, 'ups'),
       dcPlaque(16, 4, 'coldaisle'), dcPlaque(3, 6, 'hotaisle'), dcPlaque(9, 6, 'gpupod'),
       dcPlaque(3, 8, 'crac'), dcPlaque(16, 9, 'pdu'),
-      dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'holmes'),
+      dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'justices'),
       dcPlaque(7, 12, 'welcome'), dcPlaque(16, 12, 'fire'), dcPlaque(3, 13, 'redundancy'),
       { type: 'suppression', x: 17, y: 12 },
       { type: 'consoledesk', x: 12, y: 13, title: DC_LABELS.console.title, text: DC_LABELS.console.text, footer: DC_FOOTER, panel: true, console: true,

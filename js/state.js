@@ -101,7 +101,7 @@ export function freshState() {
     lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
     lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
     lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
-    holmesMail: [],        // rulings from chambers (online; written by the server only)
+    holmesMail: [],        // Older saves may contain private chambers mail. Never show or publish it.
     noteIds: [],           // retained after a correct reply resolves the study item
     missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
     pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
@@ -270,7 +270,7 @@ export function normalizeSave(data) {
     const pending = depo.pending && typeof depo.pending === 'object' && Number.isInteger(depo.pending.optionIndex) && OBJECTION_KEYS.includes(depo.pending.flaw)
       ? { optionIndex: depo.pending.optionIndex, flaw: depo.pending.flaw } : null;
     next.deposition = {
-      id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done,
+      id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done, ...(depo.done && depo.awaitingExit===true ? {awaitingExit:true} : {}),
       tally: Object.fromEntries(Object.keys(base.tally).map((key) => [key, Number.isInteger(depo.tally?.[key]) ? depo.tally[key] : 0])),
       exhibits: Array.isArray(depo.exhibits) ? depo.exhibits.filter((id) => (DEPOSITIONS[depo.id].exhibits || []).some((exhibit) => exhibit.id === id)) : [],
       run:String(depo.run||'legacy-'+(depo.startedAt||0)).slice(0,128),revision:Number.isSafeInteger(depo.revision)?depo.revision:0,

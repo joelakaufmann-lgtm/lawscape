@@ -31,9 +31,7 @@ export async function detectServer() {
     const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) return false;
     const data = await response.json();
-    // The health document doubles as the feature list: `holmes` says whether
-    // the courtroom bench is awake (the Worker holds an Anthropic key).
-    return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true, justices: data.justices === true } : false;
+    return data?.online === true ? { online: true, jev: data.jev === true, justices: data.justices === true } : false;
   } catch { return false; } finally { clearTimeout(timer); }
 }
 
@@ -57,17 +55,10 @@ export async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 
   return { ok: response.ok, status: response.status, expired: false, data };
 }
 
-// Justice Holmes at the courtroom bench (online firm only). The Worker owns
-// the key and every quota; the browser sends the question text and nothing
-// else. A long timeout covers a slow ruling without pinning the tab forever.
-const HOLMES_TIMEOUT_MS = 95_000;
-export function holmesStatus() { return apiFetch('api/ask-holmes'); }
 export function fetchBoard() { return apiFetch('api/board'); }
-export function askHolmes(question) { return apiFetch('api/ask-holmes', { method: 'POST', body: { question }, timeoutMs: HOLMES_TIMEOUT_MS }); }
-
-// Unlike room chat, this exchange belongs only to the requesting browser.
-export function askJustice(justiceId, question, requestId, signal) {
-  return apiFetch('api/ask-justice', { method: 'POST', body: { justiceId, question, requestId }, signal });
+export function askJustice(justiceId, question, requestId, signal, suggestion = -1) {
+  const message = suggestion >= 0 ? { suggestion } : { question };
+  return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, ...message }, signal });
 }
 
 export function loginUrl() { return url('api/login').href; }

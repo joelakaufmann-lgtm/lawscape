@@ -174,10 +174,10 @@ export function domeActivities(api){
     if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
     else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
   }
-  function outfits(shop=false){
-    const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
+  function outfits(shop=false,hats=false){
+    const box=hats ? page('Tailor · Hat rack',state.gold+' GOLD','Try on a hat','Preview each style on your avatar. Buying a hat puts it on and saves it in your wardrobe.') : page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
     const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-    const pieces=COSMETICS.filter(item=>shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
+    const pieces=COSMETICS.filter(item=>hats ? ['hat-cap','hat-fedora','hat-sun'].includes(item.id) : shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
     if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
     if(!shop && state.pet && hasUpgrade('pet-suit')) {
       const controls=card(box,'Pet attorney outfit · '+state.pet.name);
@@ -209,9 +209,10 @@ export function domeActivities(api){
       portrait(row,state,outfitWith(worn,item));
       if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
       if(shop)add(row,'p',item.note);
+      if(hats && bought)add(row,'strong',on?'Wearing':'Owned');
       const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
         await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
-        refresh();outfits(shop);
+        refresh();outfits(shop,hats);
       });
       b.disabled=!bought&&state.gold<item.price;
     }
@@ -273,6 +274,6 @@ export function domeActivities(api){
       card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
   }
   const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-    production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+    production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
   return {cleanup,remember,actions,guide,founder:lq.founder};
 }

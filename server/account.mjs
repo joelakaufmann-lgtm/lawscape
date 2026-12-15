@@ -8,7 +8,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { painting } from '../js/data/paintings.js';
 import { verifyWrit } from '../js/writs.js';
 import { purchasePainting } from './paintings.mjs';
-import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, benchContextOf, boardRowOf, deliverHolmesMail } from './account-logic.mjs';
+import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, boardRowOf } from './account-logic.mjs';
 
 const LEDGER_ROWS_PER_CLIENT = 200;
 
@@ -110,19 +110,10 @@ export class Account extends DurableObject {
         return json(meOf(doc, email));
       case 'GET /internal/presence':
         return json(presenceOf(doc));
-      case 'GET /internal/bench': {
-        const context = benchContextOf(doc);
-        return context ? json({ ok: true, ...context }) : json({ ok: false, code: 'no_character' }, 404);
-      }
       case 'GET /internal/state': {
         const res = settleOnRead(doc, now);
         if (res.changed) await this.ctx.storage.put('doc', doc);
         return json(res.body, res.status);
-      }
-      case 'POST /internal/holmes-mail': {
-        const delivered = deliverHolmesMail(doc, body, now);
-        if (delivered) await this.ctx.storage.put('doc', doc);
-        return json({ ok: true, delivered });
       }
       case 'POST /internal/act': {
         const before = progressOf(doc);

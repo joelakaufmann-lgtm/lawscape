@@ -24,7 +24,7 @@
     <div id="arrival" class="hidden">
       <video id="wake-film" playsinline preload="none" hidden aria-label="The cab driver wakes you as you arrive on Mars">
         <source src="assets/mars/tudor-arrival.mp4" type="video/mp4">
-        <track kind="captions" srclang="en" label="English" src="assets/mars/tudor-arrival.vtt" default>
+        <track kind="captions" srclang="en" label="English" src="data:text/vtt;charset=utf-8,WEBVTT%0A%0A00%3A00%3A00.000%20--%3E%2000%3A00%3A01.120%0ADriver%3A%20Hey%2C%20counsel%3F%0A%0A00%3A00%3A01.120%20--%3E%2000%3A00%3A02.460%0AYou%20slept%20through%20the%20whole%20ride.%0A" default>
       </video>
       <div role="status">
         <span id="cab-caption">Day one · The Judicial Dome</span>
@@ -54,7 +54,7 @@
       <div id="online-status" class="hidden" role="status" aria-live="polite"></div>
       <div id="hud-buttons" aria-label="Quick actions">
         <button id="btn-journal" class="hud-action" aria-label="Open apprenticeship journal" aria-keyshortcuts="J"><span aria-hidden="true">✎</span><span>Journal</span></button>
-        <button id="btn-mail" class="hud-action" aria-label="Open BarMail" aria-keyshortcuts="B"><span aria-hidden="true">✉</span><span>BarMail</span><span id="mail-badge" class="hidden" aria-label="unread mail from chambers"></span></button>
+        <button id="btn-mail" class="hud-action" aria-label="Open BarMail" aria-keyshortcuts="B"><span aria-hidden="true">✉</span><span>BarMail</span><span id="mail-badge" class="hidden" aria-label="unread BarMail questions" aria-live="polite"></span></button>
         <button id="btn-record" class="hud-action" aria-label="Open professional record" aria-keyshortcuts="R"><span aria-hidden="true">▣</span><span>Record</span></button>
         <button id="btn-travel" class="hud-action" aria-label="Open travel menu" aria-keyshortcuts="T"><span aria-hidden="true">↗</span><span>Travel</span></button>
         <button id="btn-help" class="hud-action" aria-label="How to play" aria-keyshortcuts="H"><span aria-hidden="true">?</span><span>Help</span></button>
@@ -204,7 +204,7 @@
         </details>
         <button id="btn-reset" class="hidden small danger-link">Reset saved game</button>
         <p class="disclaimer">Fictional training game. Check current local authority before relying on any rule. No legal advice or attorney-client relationship.</p>
-        <p class="hr-note">Version <span id="game-version">0.26.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.27.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 

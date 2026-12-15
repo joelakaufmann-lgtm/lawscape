@@ -30,7 +30,7 @@ for(const [x,id,name,width] of EAST_LOTS){
   z.portals.push({x:z.spawn.x,y:z.h-1,label:'Return to the Judicial Dome',to:'street',dest:{x,y:6}});
   EAST_GARDEN.push({type:'bldg_'+id,x:x-Math.floor(width/2),y:4},{type:'lamppost',x:x+2,y:5});
 }
-for(const x of [80,88,94,100,106])EAST_GARDEN.push({type:'succulent',x,y:4});
+for(const x of [80,88])EAST_GARDEN.push({type:'succulent',x,y:4});
 for(const x of [78,87,94,101,112,117]){
   EAST_GARDEN.push({type:x%3===0?'saguaro':'cactus',x,y:11,variant:x%3},{type:'basalt',x:x+2,y:11},{type:'succulent',x:x+2,y:13},
     {type:'cactus',variant:x%2,x:x-1,y:16},{type:'basalt',x:x+1,y:x===117?19:17},{type:'gardenlight',x:x===117?116:x,y:15});
@@ -38,7 +38,7 @@ for(const x of [78,87,94,101,112,117]){
 for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
   EAST_GARDEN.push({type:'basalt',x,y});
 
-for(const [x,variant,size] of [[107,2,103],[108,1,52],[111,0,65],[113,3,95],[114,5,73],[115,1,44],[117,4,64]])
+for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
   EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
 EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
 const school=EAST_ZONES.law_school;
@@ -81,7 +81,8 @@ for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attor
   z.props.push({...fixture('executivedesk',4,4,'case_file',title+' · The missing mineral sample',5,5),
       defense,style:'files'},
     {type:'bookshelf',x:2,y:1,label:'FILES',full:true},
-    {type:'floorlamp',x:8,y:1},{type:'plant',x:8,y:5});
+    {type:'floorlamp',x:8,y:1});
+  if(defense)z.props.push({type:'plant',x:8,y:5});
   z.tile=(x,y)=>!x||!y?'x':x>=3&&x<=7&&y>=3&&y<=6?'r':'w';
   z.npcs.push({id:defense?'john_adams':'preet_bharara',name:defense?'John Adams':'Preet Bharara',
     x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense

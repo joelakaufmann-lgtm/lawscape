@@ -853,7 +853,7 @@ function paintDataCenter(ctx, ox, oy) {
     ctx.fillStyle = '#0b1018'; ctx.beginPath(); ctx.roundRect(W / 2 - 70, -166, 140, 26, 2); ctx.fill();
     ctx.strokeStyle = 'rgba(120,200,255,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 70, -166, 140, 26);
     ctx.fillStyle = '#cfe6ff'; ctx.font = 'bold 9px Verdana'; ctx.textAlign = 'center'; ctx.fillText('JURIS DATA CENTER', W / 2, -150);
-    ctx.fillStyle = '#7fb0e0'; ctx.font = '4px Verdana'; ctx.fillText('HOME OF JUSTICE HOLMES · EST. 2026', W / 2, -143.5); ctx.textAlign = 'start';
+    ctx.fillStyle = '#7fb0e0'; ctx.font = '4px Verdana'; ctx.fillText('JUDICIAL COMPUTING · EST. 2026', W / 2, -143.5); ctx.textAlign = 'start';
     // Entrance canopy over tile 2, a tall glass door leaking cyan light, a card reader and status panel.
     ctx.fillStyle = vgrad(ctx, -DOOR_H - 14, -DOOR_H + 14, [[0, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(2 * HW - 10, -DOOR_H - 14, HW + 20, 28);
     ctx.fillStyle = TRIM; ctx.fillRect(2 * HW - 10, -DOOR_H - 14, HW + 20, 4);

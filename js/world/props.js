@@ -308,8 +308,14 @@ function workstation(ctx,ox,oy,prop={},executive=false) {
       legalpad(ctx,ox,oy,...at(5,5),top+1);
       papers(ctx,ox,oy,...at(66,4),top+1);
     }
-    panel(width/2,17);
-    cup(width-7,14);
+    if(prop.deskId) {
+      // Keep the seated associate in view between the display and coffee mug.
+      panel(15,20);
+      cup(width-5,18);
+    } else {
+      panel(width/2,17);
+      cup(width-7,14);
+    }
   } else {
     const dual=prop.monitors?.()===2;
     if (dual) { panel(14,6);panel(48,6); }
@@ -1294,9 +1300,33 @@ export const PROPS = {
   },
   // ---- Law Office ----------------------------------------------------------
   // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
+  hatstand: {
+    w:1,h:1,solid:true,hitTest:cabinetHit(-30,30,-97,10),
+    draw(ctx,x,y) {
+      ctx.save();ctx.translate(x,y);
+      const oak=ctx.createLinearGradient(-4,0,4,0);
+      for(const [p,c] of [[0,'#3a160b'],[.38,'#c48244'],[.72,'#6c351b'],[1,'#361a0e']])oak.addColorStop(p,c);
+      ellipse(ctx,0,0,19,8,'#36180c');
+      ellipse(ctx,0,-3,18,6,'#aa6635');
+      ellipse(ctx,0,-4,14,5,'#542811');
+      roundRect(ctx,-3,-82,6,79,2,oak);
+      for(const h of [7,13,70])ellipse(ctx,0,-h,5,2,'#e1ae57');
+      for(const [dx,dy,r,color,band] of [[-15,-60,12,'#2d3944','#bb885d'],[14,-44,15,'#ecbd78','#873f20'],[0,-82,10,'#bd4d33','#feaa6b']]){
+        stroke(ctx,[[0,dy+16],[dx,dy+10],[dx,dy-4]],'#693014',4);
+        stroke(ctx,[[-1,dy+15],[dx-1,dy+9],[dx-1,dy-4]],'#d69e56',1.2);
+        ellipse(ctx,dx,dy+1,r,3,'#321806');
+        ellipse(ctx,dx,dy,r,2.7,color);
+        roundRect(ctx,dx-8,dy-11,16,11,dx?3:6,color);
+        roundRect(ctx,dx-8,dy-4,16,2,1,band);
+        ellipse(ctx,dx-2,dy-10,5,1,'#ffe4ad55');
+        if(!dx)ellipse(ctx,dx+2,dy-6,1.6,1.6,'#ffc45c');
+      }
+      ctx.restore();
+    },
+  },
   filecabinet: {
-    w:1,h:1,solid:true,
-    draw(ctx,ox,oy) {
+    w:1,h:1,solid:true,hitTest:cabinetHit(-18,18,-66,12),
+    draw(ctx,ox,oy,prop) {
       box(ctx,ox,oy,-.32,-.32,.64,.64,3,'#2c3134');
       box(ctx,ox,oy,-.3,-.3,.6,.6,58,'#5d676b',3);
       face(ctx,ox,oy,-.3,.3,3,()=>{
@@ -1308,7 +1338,7 @@ export const PROPS = {
           ctx.fillStyle='#ffffff22';ctx.fillRect(1.4,y+.5,16.4,.6);
         }
         // Red "restricted" tab and a lock on the top drawer.
-        ctx.fillStyle='#a3262c';ctx.fillRect(5.5,-54,8,3.4);ctx.fillStyle='#f3e9d2';ctx.font='bold 2.2px Verdana';ctx.fillText('RESTR.',6,-51.4);
+        ctx.fillStyle=prop?.study?'#236957':'#a3262c';ctx.fillRect(5.5,-54,8,3.4);ctx.fillStyle='#f3e9d2';ctx.font='bold 2.2px Verdana';ctx.fillText(prop?.study?'FILE':'RESTR.',6,-51.4);
         ctx.fillStyle='#d9b656';ctx.beginPath();ctx.arc(16,-51.5,1.1,0,Math.PI*2);ctx.fill();
       });
       papers(ctx,ox,oy,-.2,-.18,62);

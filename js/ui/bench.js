@@ -14,7 +14,7 @@ export function paintAvatar(canvas, look, seated) {
   portrait.draw(ctx, 20, seated ? 94 : 86, 0);
 }
 
-export function showBench(openPanel, court, initial, greet, askHolmes, portraits = false) {
+export function showBench(openPanel, court, initial, greet, portraits = false) {
   let selected = initial;
   const body = openPanel('Supreme Court of Mars');
   body.closest('#panel-inner').classList.add('campus-panel');
@@ -103,13 +103,6 @@ export function showBench(openPanel, court, initial, greet, askHolmes, portraits
   hello.onclick = () => greet(selected);
   toggle.onclick = () => { portraits = !portraits; render(); };
 
-  if (askHolmes) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = 'Ask Holmes';
-    button.onclick = askHolmes;
-    body.querySelector('footer').append(button);
-  }
   body.scrollTop = 0;
   render();
   return refresh;

@@ -107,10 +107,9 @@ exporting the accounts first.
   row, and the ledger adds one row per action (trimmed to 200 per client).
 - WebSocket messages count as requests at 20:1 for incoming messages; the hibernation
   ping/pong pair is answered without waking the object and is not billed as a request.
-- A question to Justice Holmes is one Worker request and two Durable Object requests to
-  queue it, then one alarm in the Holmes object that makes the outbound model call and two
-  more Durable Object requests (the ruling into the player's account, a notice to the
-  room). The 10 to 40 s wait for the model is wall-clock, not CPU time.
+- Each submitted Justice question uses one Worker request. A successful
+  exchange produces one WebSocket message per connected player. Prepared
+  questions do not use the model allowance.
 - A chat line is one incoming WebSocket message and one outgoing message per attorney in
   the same room. Chat is limited to 5 lines per 10 s per connection and 200 characters.
 - A deposition at the conference table sends `scene` messages: up to six timed lines
@@ -157,13 +156,8 @@ exporting the accounts first.
   with the development identity enabled.
   The broadcast `seq` is carried in attachments so it survives hibernation but restarts
   reset it — clients treat a smaller `seq` after a `snapshot` as a new epoch.
-- **Holmes DO** (`main`): `usage(day, email, count, at)` per UTC day,
-  `transcript(email, turns, at)` with each player's last three exchanges, and
-  `pending(id, email, question, context, at)`, the questions under advisement (a row lives
-  only until the alarm has answered it). The ruling itself is written into the player's
-  Account document as `character.holmesMail` (latest 20), through an internal route that
-  no browser action can reach. See
-  [Justice Holmes at the bench](#justice-holmes-at-the-bench-anthropic-api).
+- The legacy v2 Durable Object remains inert for migration compatibility.
+  Old chambers mail is excluded from the interface and firm chat.
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
 
@@ -278,9 +272,10 @@ only the introduced exhibit IDs and the public table state.
 ## Ask the Justices
 
 All nine courtroom robots share **one Anthropic API key** for original questions.
-The 54 built-in exchanges, including 18 AI scenarios, run in the browser.
-They stay available in solo play, on GitHub Pages and with the Worker key unset.
-The separate Justice Holmes feature keeps its own key, allowance and BarMail.
+The 54 prepared exchanges work offline. Online, the Worker resolves each
+prepared suggestion by its index and the selected Justice. No model call
+or key is required for these exchanges. All new online submissions require
+`share: "firm"`. Older clients must reload before asking a question.
 
 ### Turn on custom questions
 
@@ -303,7 +298,7 @@ use the gitignored `.dev.vars` at the project root, following
 test reply or set `JUSTICES_API_KEY` and leave `JUSTICES_STUB` unset for real
 questions. Restart `npm run online:dev`. The test reply requires local dev
 identity with an empty Access audience. Run `npm run online:smoke` against
-the local stubs to check two-player privacy. Leave Holmes in stub mode for that test.
+the local stub to check the sender, a courtroom observer and an attorney in a different room.
 
 ### Limits and source coverage
 
@@ -316,9 +311,11 @@ the local stubs to check two-player privacy. Leave Holmes in stub mode for that 
   provider spending limit appropriate for the firm.
 - The same-origin `POST /api/ask-justice` requires Access, an active character
   and a connected player in the courtroom during recess. The Worker sends
-  the question (up to 500 characters) and the selected Justice's study materials
+  a custom question (up to 500 characters) and the selected Justice's study materials
   to Anthropic. Prior turns, identity and game state stay out of the prompt.
-  Answers return to that browser with `Cache-Control: no-store`. FirmRoom
+  The sender receives a response with `Cache-Control: no-store`. FirmRoom
+  sends the question, answer, source and speaker together to every joined
+  player in the firm. The game keeps the chat in memory. FirmRoom
   records hashed player and request IDs, UTC day and slot expiry in
   `justice_asks`. Each reservation discards entries older than the previous
   UTC day. LawScape saves no transcript.
@@ -334,60 +331,6 @@ the local stubs to check two-player privacy. Leave Holmes in stub mode for that 
   script checks authorship, PDF hashes, pages and all 63 passages. Run without
   `--check` to rebuild [the Worker bank](../server/justice-bank.mjs) after review.
   Regular builds use local data and require no checkout or credentials.
-
-## Justice Holmes at the bench (Anthropic API)
-
-The courtroom's AI judge wakes only when the Worker holds an Anthropic API key. Solo play
-(GitHub Pages, `file://`) never calls any model, and the key never leaves the Worker: the
-browser sends the question text, the `Holmes` Durable Object decides every quota and makes
-the one outbound call. The bench answers questions; it never grades, rewards or changes
-Ethics.
-
-1. Create a key at console.anthropic.com. A workspace of its own with a monthly spend
-   limit is the safest home for it. Store it as a Worker secret:
-
-   ```sh
-   npx wrangler secret put ANTHROPIC_API_KEY
-   ```
-
-   Secrets survive redeploys. `/health` reports `"holmes": true` once the key is set and
-   players see the judge awake on their next visit. To put the judge back to sleep without
-   a deploy: `npx wrangler secret delete ANTHROPIC_API_KEY` (the client falls back to the
-   scripted "court not in session" dialog). If `wrangler tail` shows
-   `holmes auth failure`, the key is missing or was rotated.
-2. Seats are capped in `wrangler.jsonc` → `vars` and read on every request:
-
-   | Var | Default | Meaning |
-   | --- | --- | --- |
-   | `HOLMES_DAILY_PER_PLAYER` | 10 | Questions per signed-in player per UTC day |
-   | `HOLMES_DAILY_TOTAL` | 100 | Questions for the whole firm per UTC day |
-   | `HOLMES_MAX_IN_FLIGHT` | 2 | Questions the bench will hear at the same time (one per player) |
-   | `HOLMES_MAX_QUESTION_CHARS` | 500 | Longest question accepted |
-   | `HOLMES_MODEL` | `claude-opus-5-5` | Model id sent to the Messages API |
-   | `HOLMES_EFFORT` | `medium` | `low`, `medium` or `high` reasoning effort |
-
-   Days roll over at midnight UTC with no alarm: every count is keyed by its day. Answers,
-   safety refusals and timeouts count against the quota because tokens may have been
-   spent; provider errors before a response do not. Worst-case daily spend is
-   `HOLMES_DAILY_TOTAL` questions, each with the ~14k-token persona (cached when two asks
-   land within five minutes) and at most 1,024 output tokens. Check current Anthropic
-   pricing rather than assuming a number, and keep the workspace spend limit.
-3. The `Holmes` Durable Object (`main`, migration `v2`) keeps `usage(day, email, count,
-   at)` and the last three exchanges per player in `transcript(email, turns, at)`.
-   Yesterday's usage rows are deleted lazily; transcripts older than 48 hours go too. There
-   is no admin route; use `npx wrangler durable-objects` tooling if a player asks for their
-   rows to be removed.
-4. Local development: `HOLMES_STUB=1` in `.dev.vars` answers with a free canned ruling so
-   `npm run online:smoke` and local play never spend tokens. Questions starting `!refuse`,
-   `!error` and `!slow` simulate those paths. The stub is ignored whenever `ACCESS_AUD` is
-   set, so it can never answer in production. Put a real key in `.dev.vars` instead of the
-   stub to try the model locally. `npm run online:check` fails if `ANTHROPIC_API_KEY`,
-   `sk-ant-` or `HOLMES_STUB` ever appears in `wrangler.jsonc`.
-5. The persona (`server/holmes-persona.mjs`) is generated by `npm run holmes:build` (part
-   of `prebuild`) from `content/holmes/`: the game frame, the Holmes voice and guardrails,
-   and the evidence-based judicial profile. Commit the output. Each ask logs one
-   `holmes usage` line with token counts; `cache_read_input_tokens > 0` on a second ask
-   confirms the persona is served from the prompt cache.
 
 ## Known limitations
 

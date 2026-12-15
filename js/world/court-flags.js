@@ -21,30 +21,6 @@ function displayedFlags(flags,t){
   return [...FOUNDING_FLAGS,...extra.slice(page*3,page*3+3)];
 }
 
-export function courtFlags(ctx,flags=FOUNDING_FLAGS,t=0,assets){
-  const visible=displayedFlags(flags,t);
-  // Reserve the same wall space on a short last page. Six standards
-  // fit below the clock at normal zoom without covering the cornice.
-  const step=94, slots=Math.min(6,Math.max(3,flags.length));
-  const scale=Math.min(1,4.6/slots), half=step*scale*slots/2;
-  ctx.save();
-  ctx.transform(scale,-.5*scale,0,scale,-374-half,-42.5+half*.5+(1-scale)*25);
-  for(const code of visible){
-    const img=flagImage(code,assets);
-    if(img){
-      const w=80,h=49;
-      ctx.fillStyle='#29160c';ctx.fillRect(-4,-4,w+8,h+8);
-      ctx.strokeStyle='#eec587';ctx.lineWidth=2.2;ctx.strokeRect(-2,-2,w+4,h+4);
-      ctx.drawImage(img,0,0,w,h);
-      const light=ctx.createLinearGradient(0,0,w,0);
-      for(const [x,c] of [[0,'#2b0c0450'],[.22,'#fffaee14'],[.46,'#35110138'],[.72,'#fff7d622'],[1,'#32170044']])light.addColorStop(x,c);
-      ctx.fillStyle=light;ctx.fillRect(0,0,w,h);
-    }
-    ctx.translate(step,0);
-  }
-  ctx.restore();
-}
-
 // The District Court painting already includes a US standard at (833,366)
 // on its 1040px guide. Continue that row along the wall beside the judge.
 export function districtStandards(ctx,flags=FOUNDING_FLAGS,t=0,assets){
@@ -67,18 +43,34 @@ export function districtStandards(ctx,flags=FOUNDING_FLAGS,t=0,assets){
     ctx.fillStyle='#ffcf75';ctx.fillRect(-1,-109,1.4,104);
     ellipse(0,-111,3.6,5,brass);
 
-    // Pleated, vertically hung fabric with a gilt hem.
-    ctx.beginPath();ctx.moveTo(-6,-104);ctx.lineTo(13,-104);
-    ctx.bezierCurveTo(16,-80,10,-55,15,-32);
-    ctx.quadraticCurveTo(10,-27,6,-31);
-    ctx.quadraticCurveTo(2,-34,-1,-30);
-    ctx.lineTo(-10,-34);ctx.bezierCurveTo(-6,-57,-10,-76,-6,-104);
-    ctx.closePath();ctx.lineWidth=2;ctx.strokeStyle='#c2904e';ctx.stroke();ctx.clip();
-    ctx.save();ctx.translate(15,-104);ctx.rotate(Math.PI/2);
-    ctx.drawImage(image,0,0,76,25);ctx.restore();
-    const silk=ctx.createLinearGradient(-10,0,15,0);
-    for(const [p,c] of [[0,'#210a0499'],[.18,'#ffd99933'],[.34,'#22080380'],[.59,'#fff8e122'],[.74,'#2a100d88'],[1,'#ffddaa33']])silk.addColorStop(p,c);
-    ctx.fillStyle=silk;ctx.fillRect(-10,-104,26,77);
+    // Narrow strips follow the gathered hoist, then flare at the hem.
+    // Vary the fall of the cloth so the insignia bend with the folds.
+    const edge=(u,v)=>{
+      const pleat=Math.sin(u*5*Math.PI+.4);
+      return [-3+u*11+v*(-12+21*u)+v*v*3+pleat*v*1.6,
+        -106+v*(82+3.5*pleat+4*u)+u*3];
+    };
+    const outline=[];
+    for(let i=0;i<=30;i++)outline.push(edge(i/30,0));
+    for(let i=30;i>=0;i--)outline.push(edge(i/30,1));
+    ctx.beginPath();for(const [x,y] of outline)ctx.lineTo(x,y);ctx.closePath();
+    ctx.shadowColor='#1c0704c9';ctx.shadowOffsetX=3;ctx.shadowOffsetY=3;ctx.shadowBlur=4;
+    ctx.fillStyle='#581e0b';ctx.fill();
+    ctx.shadowColor='transparent';ctx.lineWidth=1.7;ctx.strokeStyle='#bc8031';ctx.stroke();ctx.clip();
+    const width=image.naturalWidth,height=image.naturalHeight;
+    for(let i=0;i<30;i++){
+      const u=i/30;
+      const [x,y]=edge(u,0),[a,b]=edge(u,1),[c,d]=edge((i+1)/30,1);
+      ctx.save();
+      ctx.transform(a-x,b-y,c-a,d-b,x,y);
+      ctx.drawImage(image,0,(29-i)*height/30,width,height/30,0,1.35,1.04,-1.55);
+      ctx.fillStyle='rgba(35,8,1,'+(.31+.23*Math.sin(u*5*Math.PI+1.7))+')';
+      ctx.fillRect(0,-.15,1.04,1.45);
+      ctx.restore();
+    }
+    const light=ctx.createLinearGradient(-12,-106,12,-22);
+    for(const [p,c] of [[0,'#ffbb6166'],[.22,'#40120c38'],[.52,'#ffe7aa11'],[.9,'#250e0855'],[1,'#ddb57566']])light.addColorStop(p,c);
+    ctx.fillStyle=light;ctx.fillRect(-20,-112,46,100);
     ctx.restore();
   }
 }

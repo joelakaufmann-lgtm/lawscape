@@ -1,75 +1,73 @@
-import { clockText, viewMinute } from '../day.js';
-
-// Delivery is local presentation. No timer advances the account, marks a case
-// answered, or holds the player at a desk waiting for a particular message.
-const received = new Map();
-let run;
-let timer;
-export function stopDelivery() { clearTimeout(timer); }
-export function resetDelivery(cases) {
-  for (const item of cases) received.delete('case/' + item.id);
+// Keep reading state per run. Answers and rewards stay in the game reducer.
+export function createDelivery(random = Math.random, storage) {
+  let key, rows, remaining, last, savedAt = 0;
+  function save() {
+    try { (storage || localStorage).setItem(key, JSON.stringify({remaining, rows:[...rows]})); }
+    catch { /* In-memory delivery still works without storage. */ }
+  }
+  function select(runId) {
+    const next = 'lawscape_inbox_v1/' + runId;
+    if (next === key) return;
+    if (key) save();
+    key = next;
+    remaining = 0;
+    rows = new Map();
+    last = null;
+    try {
+      const saved = JSON.parse((storage || localStorage).getItem(key));
+      if (Array.isArray(saved?.rows) && saved.remaining >= 0 && saved.remaining <= 60000) {
+        rows = new Map(saved.rows);
+        remaining = Number(saved.remaining);
+      }
+    } catch { /* No usable prior queue. */ }
+  }
+  return {
+    get(runId,id) { select(runId); return rows.get(id); },
+    read(runId,id) {
+      select(runId);
+      const row = rows.get(id);
+      if (row && !row.read) { row.read = true; save(); }
+    },
+    reset(runId,cases) {
+      select(runId);
+      for (const item of cases) rows.delete(item.id);
+      remaining = 0;
+      save();
+    },
+    pause() { last = null; if (key) save(); },
+    tick(runId,now,candidates,stamp) {
+      select(runId);
+      // Never accrue a backlog while a tab is suspended.
+      const elapsed = last == null ? 0 : Math.min(1500,Math.max(0,now-last));
+      last = now;
+      remaining = Math.max(0,remaining - elapsed);
+      if (!remaining) {
+        const item = candidates().find(q => !rows.has(q.id));
+        if (item) {
+          rows.set(item.id, {stamp:stamp(),read:false});
+          remaining = Math.round(30000 + 30000 * random());
+          savedAt = now;
+          save();
+          return item;
+        }
+      }
+      if (remaining && now - savedAt >= 5000) { save(); savedAt = now; }
+    },
+  };
 }
 
-export function deliverInbox(inbox, runId) {
-  stopDelivery();
-  if (run !== runId) { received.clear(); run = runId; }
+export function filterInbox(inbox, term = '') {
   const search = inbox.querySelector('input[type=search]');
   const status = inbox.querySelector('[role=status]');
-  const fetchAll = inbox.querySelector('#receive-mail');
-  const rows = Array.from(inbox.querySelectorAll('.mail-row'));
-  const pending = [];
-  const key = row => row.dataset.scenario ? 'case/' + row.dataset.scenario : 'task/' + row.dataset.writing;
-  function stamp(row) {
-    const time = document.createElement('small');
-    time.textContent = received.get(key(row));
-    row.querySelector('.mail-status').append(time);
-    row.classList.add('delivered');
-  }
-  for (const row of rows) {
-    // Chambers mail was already delivered by the firm.
-    if (row.dataset.chambers) continue;
-    if (received.has(key(row))) stamp(row);
-    else {
-      pending.push({row, list:row.parentNode});
-      row.remove();
-    }
-  }
-  function deliver() {
-    const {row,list} = pending.shift();
-    received.set(key(row), clockText(viewMinute()));
-    stamp(row);
-    list.append(row);
-    row.classList.add('just-in');
-    return row.querySelector('.mail-sender').firstChild.textContent;
-  }
-  function update(sender) {
-    fetchAll.hidden = !pending.length;
-    const term = search.value.trim().toLowerCase();
+  search.value = term;
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
     let matches = 0;
-    for (const row of rows) {
-      row.hidden = !!term && !row.textContent.toLowerCase().includes(term);
-      if (!row.hidden && row.isConnected) matches++;
+    for (const row of inbox.querySelectorAll('.mail-row')) {
+      row.hidden = !!query && !row.textContent.toLowerCase().includes(query);
+      if (!row.hidden) matches++;
     }
-    status.textContent = term ? matches + (matches === 1 ? ' match' : ' matches')
-      : sender ? 'New mail from ' + sender : matches + (matches === 1 ? ' message' : ' messages');
-    if (pending.length) status.textContent += ' · ' + pending.length + ' incoming';
-  }
-  function tick() {
-    if (!status.isConnected || inbox.closest('.hidden') || !pending.length) return;
-    if (!document.hidden) update(deliver());
-    if (pending.length) timer = setTimeout(tick, 2100);
-  }
-  function receiveAll() {
-    stopDelivery();
-    while (pending.length) deliver();
-    update();
-  }
-  search.oninput = receiveAll;
-  fetchAll.onclick = () => { receiveAll(); search.focus(); };
-  // Always provide an actionable message when a folder opens.
-  if (pending.length && !rows.some(row => row.isConnected && !row.disabled)) tick();
-  else {
-    update();
-    if (pending.length) timer = setTimeout(tick, 2100);
-  }
+    status.textContent = matches + (query ? matches === 1 ? ' match' : ' matches' : matches === 1 ? ' message' : ' messages');
+  };
+  search.oninput();
 }

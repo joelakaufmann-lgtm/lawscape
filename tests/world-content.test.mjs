@@ -243,8 +243,9 @@ test('Derek Balam is the courtroom bailiff with an interactive role and badge', 
   assert.equal(derek.name, 'Derek Balam, Bailiff');
   assert.equal(derek.talk, 'bailiff');
   assert.equal(derek.look.badge, true);
+  assert.ok(!courtroom.props.some(p=>p.type==='flag'));
   assert.deepEqual({ x: derek.x, y: derek.y }, { x: 18, y: 4 }, 'Derek stands by the Marshal’s desk');
-  for (const required of ['scotusbench', 'counseltable', 'lectern', 'bench', 'pressbench', 'chairrow', 'brassrail', 'marblecolumn', 'drape', 'flag', 'plaque', 'clerkcounter']) {
+  for (const required of ['scotusbench', 'counseltable', 'lectern', 'bench', 'pressbench', 'chairrow', 'brassrail', 'marblecolumn', 'drape', 'plaque', 'clerkcounter']) {
     assert.ok(courtroom.props.some((prop) => prop.type === required), `missing ${required}`);
   }
 });

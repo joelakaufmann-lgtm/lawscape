@@ -10,7 +10,7 @@ const recess = [
   [[[5,6],[6,7],[6,9],[5,8]],
     'Who is reporting?', 'That’s Iris by the press seats. Ask her what’s happening on Mars.'],
   [[[6,3],[6,4],[5,4],[6,5]],
-    'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left, near the flag.'],
+    'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left.'],
   [[[11,5],[10,5],[9,4],[11,3]],
     'Why the center chair?', 'I chair the Mars bench. Four colleagues sit on either side of me.'],
   [[[15,4],[16,3],[14,3],[13,4]],

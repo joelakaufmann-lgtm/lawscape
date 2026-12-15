@@ -1,7 +1,7 @@
 import { JUSTICE_QUESTIONS, preparedAnswer } from '../data/justice-questions.js';
 import { JUSTICE_SOURCES, justiceCitation } from '../data/justice-sources.js';
 import { askJustice } from '../online/client.js';
-import { paintAvatar } from './bench.js';
+import { showSpeech, dismissSpeech } from './speech.js';
 
 const failures = {
   disabled: 'Custom questions are off. The suggested questions still work.',
@@ -12,6 +12,7 @@ const failures = {
   quota: 'Today’s question allowance is used up. It resets at midnight UTC. Suggestions still work.',
   timeout: 'The answer took too long. Your question is back in the box.',
   network: 'The connection was interrupted. Your question is back in the box.',
+  unsupported: 'The selected writings don’t support an answer. Try a different question or choose a suggestion.',
   provider_error: 'The service could not answer just now. You can still try the suggested questions.',
 };
 
@@ -35,9 +36,9 @@ function sourceBlock(title, source) {
   return block;
 }
 
-// One panel owns one recipient and its pending request. Nothing here is sent
-// through the room WebSocket, the player's save, or the BarMail queue.
-export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
+// Keep the court visible. The server supplies the firm chat pair, while
+// this composer owns the local pending state and the citation disclosure.
+export function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onClose }) {
   const id = def.justiceId;
   const guide = JUSTICE_SOURCES[id];
   const groups = JUSTICE_QUESTIONS[id];
@@ -45,21 +46,17 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
   let pending = null, disposed = false, activeGroup = null;
   let available = canAsk();
   body.innerHTML = `
-    <section class="justice-chat" aria-label="Private conversation">
-      <div class="jc-portrait">
-        <canvas aria-hidden="true"></canvas>
-        <div><small></small><h2></h2></div>
-      </div>
+    <section class="justice-chat" aria-label="Ask a Justice">
       <div class="jc-thread">
-        <div class="jc-bar"><strong>Private chat</strong>
+        <div class="jc-bar"><strong></strong>
           <button type="button" class="jc-bench">Meet the justices</button>
           <button type="button" class="jc-done">Done</button>
         </div>
-        <div class="jc-scroll" tabindex="0" aria-label="Conversation">
-          <div class="jc-start"><small></small><p></p><div class="jc-case"><h3></h3><p></p></div></div>
-          <div class="jc-log" role="log" aria-relevant="additions" aria-live="polite"></div>
-          <div class="jc-thinking" role="status" aria-atomic="true"></div>
-        </div>
+        <details class="jc-scroll"><summary>Case and sources</summary>
+          <div class="jc-start"><h3></h3><p></p></div>
+          <div class="jc-log" role="log" aria-label="Conversation"></div>
+        </details>
+        <div class="jc-thinking" role="status" aria-atomic="true"></div>
         <form class="jc-form" autocomplete="off">
           <div class="jc-choices">
             <button type="button" data-group="turns">Case question</button>
@@ -81,13 +78,10 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
   const notice = $('.jc-note'), send = $('.jc-send'), cancel = $('.jc-cancel');
   const buttons = [...form.querySelectorAll('[data-group]')];
   const speaker = guide.title + ' · Robot';
-  paintAvatar($('canvas'), def.look, false);
-  $('.jc-portrait small').textContent = def.role + ' · Seat ' + (def.seat + 1);
-  $('.jc-portrait h2').textContent = def.fullName;
-  $('.jc-start small').textContent = speaker;
-  $('.jc-start p').textContent = def.greeting;
-  $('.jc-case h3').textContent = guide.caption;
-  $('.jc-case p').textContent = guide.facts;
+  $('.jc-bar strong').textContent=guide.title+' · Robot · '+(shared?'Firm Q&A':'Solo practice');
+  $('.jc-start h3').textContent = guide.caption;
+  $('.jc-start p').textContent = guide.facts;
+  showSpeech('justice',actor,guide.title,def.greeting);
   $('.jc-bench').onclick = onBench;
   $('.jc-done').onclick = onClose;
   input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
@@ -109,9 +103,9 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
         : group === 'turns' ? 'Case question' : 'Hypothetical';
     }
     notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
-      : !live ? 'Suggested questions only. Custom questions need the online firm’s AI service.'
-      : 'Suggestions stay local. New or edited questions go to Anthropic. Omit client details.';
-    notice.textContent += ' Educational simulation only.';
+      : !shared ? 'Solo practice · Choose a suggestion. Custom questions are available online.'
+      : 'Everyone in the firm can see your question and the answer. '+(live?'Custom questions go to Anthropic. Leave out client details.':'Suggestions only. Custom questions are off.');
+    notice.textContent += ' Educational simulation.';
   }
 
   for (const button of buttons) button.onclick = () => {
@@ -139,8 +133,8 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
       else row.append(evidence, text);
     } else row.append(text);
     log.append(row);
-    // Avoid scrolling the beginning of a long answer out of view on a phone.
-    scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 10;
+    $('summary').textContent=result.source?'Read exchange · '+result.source.short+' · '+result.source.pin:'Read exchange';
+    scroll.scrollTop=0;
   }
 
   function finish(request, result, error) {
@@ -148,6 +142,8 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
     clearTimeout(request.timer);
     pending = null;
     thinking.textContent = '';
+    dismissSpeech('question');
+    dismissSpeech('justice');
     if (error) {
       request.row.remove();
       input.value = request.question;
@@ -160,11 +156,14 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
         next[request.group] = (options.findIndex(t => t.q === request.question) + 1) % options.length;
       }
       addReply(result, !!request.group);
+      const label=result.stub?'Test':request.group?'Prepared':'AI';
+      showSpeech('justice',actor,guide.title+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),result.text);
     }
     controls();
   }
   function stop() {
     if (!pending) return;
+    dismissSpeech('question');dismissSpeech('justice');
     const request = pending;
     pending = null;
     clearTimeout(request.timer);
@@ -175,7 +174,11 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
     $('.jc-start').hidden = !!log.childElementCount;
     controls();
   }
-  cancel.onclick = () => { stop(); input.focus({ preventScroll: true }); };
+  cancel.onclick = () => {
+    stop();
+    thinking.textContent = shared ? 'Stopped waiting. A submitted answer may still appear in firm chat.' : 'Cancelled.';
+    input.focus({ preventScroll: true });
+  };
 
   async function submit() {
     const question = input.value.trim();
@@ -191,10 +194,14 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
     const request = { row, question, group: activeGroup, controller: new AbortController() };
     pending = request;
     input.value = '';
-    thinking.textContent = 'Judge ' + def.surname + ' is thinking';
+    scroll.open=false;
+    dismissSpeech('justice');
+    showSpeech('justice',actor,guide.title,'Justice Joel is thinking…');
+    showSpeech('question',player,'You',question);
+    thinking.textContent = 'Justice Joel is thinking…';
     controls();
     scroll.scrollTop = scroll.scrollHeight;
-    if (local) {
+    if (local && !shared) {
       request.timer = setTimeout(() => finish(request, { ...local, source: justiceCitation(id, local.passageId) }), 1200);
       return;
     }
@@ -205,7 +212,8 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
     }, 25000);
     try {
       const requestId = crypto.randomUUID();
-      const reply = await askJustice(id, question, requestId, request.controller.signal);
+      const suggestion=Object.values(groups).flat().findIndex(item=>item.q===question);
+      const reply = await askJustice(id,question,requestId,request.controller.signal,suggestion);
       const data = reply.data;
       if (reply.expired) return finish(request, null, 'expired');
       if (!reply.ok || !data?.ok) return finish(request, null, data?.code || 'provider_error');
@@ -235,6 +243,7 @@ export function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
       if (available !== canAsk()) { available = canAsk(); controls(); }
     },
     close() {
+      dismissSpeech('question');dismissSpeech('justice');
       disposed = true;
       stop();
       input.value = '';

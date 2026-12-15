@@ -1,4 +1,5 @@
-import { JUSTICE_SOURCES } from '../js/data/justice-sources.js';
+import { JUSTICE_QUESTIONS, preparedAnswer } from '../js/data/justice-questions.js';
+import { justiceCitation, JUSTICE_SOURCES } from '../js/data/justice-sources.js';
 import { justicesEnabled, justiceStub, justiceRequest, parseJusticeResponse, validateJusticeRequest } from './justice-logic.mjs';
 
 const failure = (status, code) => ({ status, body: { ok: false, code } });
@@ -36,4 +37,34 @@ export async function handleJustice(env, email, body, account, room, provider) {
     // Interrupted calls also release automatically after the slot's deadline.
     await room.finishJustice(email, requestId).catch(() => {});
   }
+}
+
+// Legacy clients promised a private exchange. They must reload and see the
+// sharing notice before their questions can enter the firm chat.
+export async function handleFirmJustice(env,email,body,account,room,provider) {
+  if(body?.share!=='firm')return failure(400,'sharing_required');
+  const {share,...payload}=body;
+  const {requestId,justiceId,suggestion}=payload;
+  let result;
+  if(Object.hasOwn(payload,'suggestion')){
+    const valid=validateJusticeRequest({requestId,justiceId,question:'suggestion'});
+    if(!valid||Object.keys(payload).length!==3||!Number.isInteger(suggestion))return failure(400,'bad_request');
+    const turn=Object.values(JUSTICE_QUESTIONS[justiceId]).flat()[suggestion];
+    if(!turn)return failure(400,'bad_request');
+    if(!await account.atCourt())return failure(409,'closed');
+    payload.question=turn.q;
+    const reply=preparedAnswer(justiceId,turn.q);
+    result={status:200,body:{ok:true,requestId,justiceId,...reply,source:justiceCitation(justiceId,reply.passageId),prepared:true}};
+  }else{
+    result=await handleJustice(env,email,payload,account,room,provider);
+    if(!result.body.ok)return result;
+    if(result.body.mode==='unsupported')return failure(422,'unsupported');
+  }
+  const {mode,text,source,prepared,stub}=result.body;
+  const problem=await room.publishJustice(email,{
+    requestId,justiceId,question:payload.question.trim(),mode,text,source:source||null,
+    prepared:!!prepared,stub:!!stub,
+  });
+  if(problem)return failure(problem==='busy'?429:409,problem);
+  return result;
 }

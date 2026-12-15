@@ -68,16 +68,13 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 const sockets = [];
 async function connect(who) { const s = await open(who); sockets.push(s); return s; }
 
-let holmesUp = false;
 await check('health is public', async () => {
   const res = await fetch(`${BASE}/health`);
   expect(res.status === 200, `status ${res.status}`);
   expect(res.headers.get('content-type')?.includes('application/json'), 'json content type');
   const body = await res.json();
   expect(body.ok === true && body.online === true && body.v === 1, JSON.stringify(body));
-  expect(typeof body.holmes === 'boolean', `health.holmes should be a boolean: ${JSON.stringify(body)}`);
   expect(typeof body.justices === 'boolean', 'health.justices reports availability');
-  holmesUp = body.holmes;
 });
 
 await check('me reports the dev identity', async () => {
@@ -265,127 +262,9 @@ await check(`socket: the ${LIMITS.roomCapacity + 1}th distinct player is closed 
   await sleep(300);
 });
 
-// Justice Holmes at the bench. These run against HOLMES_STUB=1 with the caps
-// from .dev.vars.example (two questions per player, one in flight) and never
-// spend tokens; with no key and no stub they only confirm the judge sleeps.
-async function holmesCheck(name, fn) {
-  await check(`ask-holmes: ${name}`, async () => {
-    if (!holmesUp) { console.log('     SKIP (health.holmes is false: set HOLMES_STUB=1 in .dev.vars)'); return; }
-    await fn();
-  });
-}
-const ask = async (who, question) => { const res = await post('/api/ask-holmes', who, { question }); return { res, body: await res.json() }; };
-const status = async (who) => { const res = await api('/api/ask-holmes', who); return { res, body: await res.json() }; };
-
-async function attorney(who, name) {
-  const res = await post('/api/account/act', who, { clientId: `smoke-holmes-${name}`, seq: 1, action: { type: 'create_character', name, gender: 'male', appearance: { skin: 2 } } });
-  expect(res.status === 200, `create ${name}: ${res.status}`);
-}
-
-await check('ask-holmes: the bench sleeps without a key or the stub', async () => {
-  if (holmesUp) { console.log('     SKIP (the bench is awake in this run)'); return; }
-  await attorney(email(8), 'Sleepy Smoke');
-  const { res, body } = await ask(email(8), 'Is the court in session?');
-  expect(res.status === 503 && body.code === 'holmes_asleep', `${res.status} ${JSON.stringify(body)}`);
-  const seen = await status(email(8));
-  expect(seen.body.enabled === false, JSON.stringify(seen.body));
-});
-
-await check('ask-holmes: unauthenticated identities are refused', async () => {
-  const res = await fetch(`${BASE}/api/ask-holmes?dev_email=not-an-email`);
-  expect(res.status === 401, `status ${res.status}`);
-});
-
-await holmesCheck('status before any question', async () => {
-  const { res, body } = await status(email(1));
-  expect(res.status === 200 && body.ok && body.enabled === true, JSON.stringify(body));
-  expect(body.remaining.player === 2 && body.limits.perPlayer === 2 && body.limits.maxQuestionChars === 500, JSON.stringify(body));
-  expect(Array.isArray(body.transcript) && body.transcript.length === 0, 'empty transcript');
-});
-
-await holmesCheck('an account without an attorney cannot approach the bench', async () => {
-  const { res, body } = await ask(email(2), 'May I?');
-  expect(res.status === 404 && body.code === 'no_character', `${res.status} ${JSON.stringify(body)}`);
-});
-
-await holmesCheck('bad bodies are rejected before any quota is spent', async () => {
-  let res = await post('/api/ask-holmes', email(1), {});
-  expect(res.status === 400 && (await res.json()).code === 'bad_request', `missing question: ${res.status}`);
-  res = await post('/api/ask-holmes', email(1), { question: '   ' });
-  expect(res.status === 400 && (await res.json()).code === 'bad_question', `blank question: ${res.status}`);
-  res = await post('/api/ask-holmes', email(1), { question: 'x'.repeat(501) });
-  expect(res.status === 400 && (await res.json()).code === 'bad_question', `long question: ${res.status}`);
-  const seen = await status(email(1));
-  expect(seen.body.remaining.player === 2, `remaining after bad bodies: ${JSON.stringify(seen.body.remaining)}`);
-});
-
-// Questions are taken under advisement: the request returns 202 at once and
-// the ruling arrives in the attorney's BarMail (account.holmesMail).
-const mailOf = async (who) => { const res = await api('/api/account/state', who); const body = await res.json(); return body.state?.holmesMail || []; };
-async function waitMail(who, count, ms = 8000) {
-  const until = Date.now() + ms;
-  for (;;) {
-    const mail = await mailOf(who);
-    if (mail.length >= count) return mail;
-    if (Date.now() > until) throw new Error(`expected ${count} chambers mail, have ${mail.length}`);
-    await sleep(150);
-  }
-}
-
-await holmesCheck('two questions are queued, answered by BarMail, then quota_player', async () => {
-  const first = await ask(email(1), 'May I keep a client file after the engagement ends?');
-  expect(first.res.status === 202 && first.body.ok === true && first.body.queued === true, `${first.res.status} ${JSON.stringify(first.body).slice(0, 200)}`);
-  expect(first.body.answer === undefined, 'the bench does not answer live');
-  expect(first.body.remaining.player === 1, JSON.stringify(first.body.remaining));
-  let mail = await waitMail(email(1), 1);
-  expect(mail[0].kind === 'answer' && mail[0].a.includes('[stub]') && mail[0].q.includes('client file') && mail[0].read === false, JSON.stringify(mail[0]).slice(0, 200));
-  const second = await ask(email(1), 'And if the client objects?');
-  expect(second.res.status === 202 && second.body.remaining.player === 0, JSON.stringify(second.body).slice(0, 200));
-  mail = await waitMail(email(1), 2);
-  expect(mail[0].q.includes('objects') && mail[1].q.includes('client file'), 'newest ruling first');
-  const third = await ask(email(1), 'One more?');
-  expect(third.res.status === 429 && third.body.code === 'quota_player', `${third.res.status} ${JSON.stringify(third.body)}`);
-  const seen = await status(email(1));
-  expect(seen.body.remaining.player === 0 && seen.body.transcript.length === 2 && seen.body.pending === 0, JSON.stringify(seen.body));
-  const read = await post('/api/account/act', email(1), { clientId: 'smoke-holmes-read', seq: 1, action: { type: 'read_holmes_mail', id: mail[0].id } });
-  expect(read.status === 200 && (await read.json()).state.holmesMail[0].read === true, 'opening a ruling marks it read');
-});
-
-await holmesCheck('a refusal arrives by mail and counts against the quota', async () => {
-  await attorney(email(4), 'Refused Smoke');
-  const { res, body } = await ask(email(4), '!refuse anything at all');
-  expect(res.status === 202 && body.queued, `${res.status} ${JSON.stringify(body)}`);
-  const mail = await waitMail(email(4), 1);
-  expect(mail[0].kind === 'refused', JSON.stringify(mail[0]));
-  const seen = await status(email(4));
-  expect(seen.body.remaining.player === 1, JSON.stringify(seen.body.remaining));
-});
-
-await holmesCheck('a provider error arrives as a notice and is not charged', async () => {
-  await attorney(email(7), 'Error Smoke');
-  const { res } = await ask(email(7), '!error please');
-  expect(res.status === 202, `${res.status}`);
-  const mail = await waitMail(email(7), 1);
-  expect(mail[0].kind === 'error', JSON.stringify(mail[0]));
-  const seen = await status(email(7));
-  expect(seen.body.remaining.player === 2, JSON.stringify(seen.body.remaining));
-});
-
-await holmesCheck('the in-flight cap answers busy while another matter is under advisement', async () => {
-  await attorney(email(5), 'Slow Smoke');
-  await attorney(email(6), 'Patient Smoke');
-  const [one, two] = await Promise.all([ask(email(5), '!slow a long matter'), ask(email(6), '!slow another matter')]);
-  const statuses = [one.res.status, two.res.status].sort();
-  expect(statuses[0] === 202 && statuses[1] === 503, `statuses ${statuses.join(',')}: ${JSON.stringify([one.body, two.body]).slice(0, 300)}`);
-  const busy = one.res.status === 503 ? one.body : two.body;
-  expect(busy.code === 'busy', `busy code ${busy.code}`);
-  const asker = one.res.status === 202 ? email(5) : email(6);
-  const again = await ask(asker, 'A second matter while the first is pending?');
-  expect(again.res.status === 503 && again.body.code === 'busy', 'one matter per attorney at a time');
-  await waitMail(asker, 1, 10000);
-  const retry = await ask(email(5), 'Is the bench free now?');
-  const retry6 = await ask(email(6), 'Is the bench free now?');
-  expect([retry.res.status, retry6.res.status].includes(202), 'the bench is free again after the slow matter');
+await check('the retired Holmes routes refuse both status and questions', async () => {
+  expect((await api('/api/ask-holmes',email(1))).status === 404,'status removed');
+  expect((await post('/api/ask-holmes',email(1),{})).status === 404,'submission removed');
 });
 
 await check('chat reaches the same room only', async () => {
@@ -415,7 +294,7 @@ await check('ask-justice requires identity, same origin, an active player and a 
   const origin = new URL(BASE).origin;
   const who = email(61);
   const path = '/api/ask-justice';
-  const payload = { justiceId: 'scj-106', question: 'Private question ' + RUN, requestId: 'justice-' + RUN };
+  const payload = { justiceId: 'scj-106', share:'firm', question: 'Firm question ' + RUN, requestId: 'justice-' + RUN };
   const send = (player = who, body = payload, from = origin) => api(path, player, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: from }, body: JSON.stringify(body),
   });
@@ -423,6 +302,7 @@ await check('ask-justice requires identity, same origin, an active player and a 
   expect((await send('invalid')).status === 401, 'authentication');
   expect((await send(who, payload, 'https://example.org')).status === 400, 'origin');
   expect((await send(who, { ...payload, email: who })).status === 400, 'no extra fields');
+  expect((await send(who,{...payload,share:undefined})).status === 400, 'legacy private request refused');
   const closed = await send();
   expect(closed.status === (health.justices ? 409 : 503), 'closed or disabled');
   if (!health.justices) {
@@ -438,10 +318,12 @@ await check('ask-justice requires identity, same origin, an active player and a 
     expect((await res.json()).ok, 'courtroom route ' + i);
   }
   expect((await send()).status === 409, 'saved zone alone cannot spend');
-  const visitor = await connect(who), observer = await connect(email(62));
+  const visitor = await connect(who), observer = await connect(email(62)), away = await connect(email(63));
   try {
-    await visitor.next(is('snapshot'));
+    const visitorInfo=await visitor.next(is('snapshot'));
     await observer.next(is('snapshot'));
+    await away.next(is('snapshot'));
+    away.send({t:'join',zone:'office',x:6,y:10});
     visitor.send({ t: 'join', zone: 'courtroom', x: 12, y: 19 });
     observer.send({ t: 'join', zone: 'courtroom', x: 12, y: 18 });
     await sleep(200);
@@ -449,15 +331,29 @@ await check('ask-justice requires identity, same origin, an active player and a 
     await observer.next(msg => msg.t === 'chat' && msg.text === 'Ready for recess');
     const res = await send(), body = await res.json();
     expect(body.ok && body.stub && body.requestId === payload.requestId && body.justiceId === payload.justiceId, 'source reply ' + res.status);
-    expect(res.headers.get('Cache-Control') === 'no-store' && body.source?.short === 'Starbucks', 'private response');
+    expect(res.headers.get('Cache-Control') === 'no-store' && body.source?.short === 'Starbucks', 'uncached response');
+    async function pair(result,prepared) {
+      for(const socket of [visitor,observer,away]){
+        const exchange=await socket.next(is('justice'));
+        expect(exchange.pid===visitorInfo.you.pid && exchange.name==='Recess Visitor', 'speaker identified by server');
+        expect(exchange.requestId===result.requestId && exchange.text===result.text && exchange.prepared===prepared, 'paired once for each recipient');
+        expect(exchange.question && (prepared || exchange.question===payload.question) && exchange.source?.short==='Starbucks','question and citation');
+        expect(!JSON.stringify(exchange).includes('@example.com'),'no account identifiers');
+      }
+    }
+    await pair(body,false);
+    const prepared={justiceId:payload.justiceId,share:'firm',suggestion:0,requestId:'prepared-'+RUN};
+    const suggestion=await (await send(who,prepared)).json();
+    expect(suggestion.ok && suggestion.prepared && !suggestion.stub,'server resolved the suggestion');
+    await pair(suggestion,true);
+    expect((await send(who,prepared)).status===409,'no repeated suggestion');
     const replay = await send();
     expect(replay.status === 409 && (await replay.json()).code === 'duplicate', 'do not dispatch twice');
     const saved = await (await api('/api/account/state', who)).text();
     await sleep(150);
-    for (const line of [saved, JSON.stringify(visitor.inbox), JSON.stringify(observer.inbox)]) {
-      expect(!line.includes(payload.question) && !line.includes(body.text), 'no question or answer in the save or room');
-    }
-  } finally { visitor.close(); observer.close(); }
+    expect(!saved.includes(payload.question) && !saved.includes(body.text) && !saved.includes(suggestion.text),'transcript excluded from save');
+    for(const socket of [visitor,observer,away])expect(!socket.inbox.some(is('justice')),'no extra exchange');
+  } finally { visitor.close(); observer.close(); away.close(); }
 });
 
 await check('jail visitors can walk outside the locked cell but cannot enter it',async()=>{
@@ -492,12 +388,18 @@ await check('Redacre requires funds and the DA’s clerk charges Ethics only onc
   for (const zone of ['hallway','lobby','street']) expect((await act({type:'set_zone',zone})).ok,'visit '+zone);
   const denied=await act({type:'buy_redacre',cost:0});
   expect(!denied.ok && denied.message.includes('10,000'),'decline a purchase without gold');
-  for (const zone of ['attorneys_lobby','prosecutor']) expect((await act({type:'set_zone',zone})).ok,'visit '+zone);
-  const insist={type:'insist_clerk'};
-  const reply=await act(insist);
-  expect(reply.ok && reply.result.loss===75 && reply.state.ethics===25,'apply the disclosure penalty');
-  const retry=await act(insist,seq);
-  expect(retry.ok && retry.state.ethics===25 && retry.state.incidents.length===1,'replaying the response does not charge twice');
+  expect((await act({type:'set_zone',zone:'attorneys_lobby'})).ok,'visit reception');
+  const enter={type:'set_zone',zone:'prosecutor'};
+  expect(!(await act(enter)).ok,'a conscious choice is required');
+  const confirmed={...enter,enterMeeting:true};
+  const reply=await act(confirmed);
+  expect(reply.ok && reply.result.meetingLoss===50 && reply.state.ethics===50,'confirmed entry costs 50');
+  const retry=await act(confirmed,seq);
+  expect(retry.ok && retry.state.ethics===50 && retry.state.incidents.length===1,'a retry does not charge twice');
+  const repeat=await act(confirmed);
+  expect(repeat.ok && repeat.state.ethics===50,'no second penalty in the office');
+  const clerk=await act({type:'insist_clerk'});
+  expect(clerk.ok && clerk.state.ethics===0 && clerk.state.incidents.length===2,'pressing the clerk remains a separate choice');
 });
 
 await check('Mothership serves two seats at one table and credits a plate only once',async()=>{

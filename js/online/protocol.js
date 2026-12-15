@@ -16,6 +16,7 @@
 //   resync {}                          ask for a fresh snapshot
 //   ping   {}                          answered automatically by the service
 //
+//   justice is server-only. A complete, temporary question and reply reach all joined players.
 // Server → client (every broadcast carries a room-monotonic `seq`):
 //   snapshot { seq, you: { pid, name }, players: [player...], desks: { deskId: { pid, name, since } } }
 //   joined   { seq, p: player }        left   { seq, pid, reason }

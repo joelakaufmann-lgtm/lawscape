@@ -9,8 +9,7 @@ import { identify } from './access.mjs';
 import { FirmRoom } from './firm-room.mjs';
 import { Account } from './account.mjs';
 import { Holmes } from './holmes.mjs';
-import { holmesEnabled } from './holmes-logic.mjs';
-import { handleJustice } from './justice.mjs';
+import { handleFirmJustice } from './justice.mjs';
 import { generateJustice } from './justice-provider.mjs';
 import { justicesEnabled, justiceStub } from './justice-logic.mjs';
 
@@ -32,10 +31,6 @@ function accountFor(env, email) {
 
 function firmRoom(env) {
   return env.FIRM.get(env.FIRM.idFromName('main'));
-}
-
-function holmesBench(env) {
-  return env.HOLMES.get(env.HOLMES.idFromName('main'));
 }
 
 function internal(path, email, init = {}) {
@@ -107,25 +102,8 @@ async function handleApi(request, env, ctx, url, identity) {
     if (request.headers.get('Origin') !== url.origin ||
         request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json') return badRequest();
     const body = await readJsonBody(request);
-    const result = await handleJustice(env, email, body, accountFor(env, email), firmRoom(env), generateJustice);
+    const result = await handleFirmJustice(env, email, body, accountFor(env, email), firmRoom(env), generateJustice);
     return json(result.body, result.status);
-  }
-
-  // The bench: Justice Holmes answers from the Holmes Durable Object, which
-  // owns every quota. The browser only ever sends the question text.
-  if (route === 'GET /api/ask-holmes') return relay(await holmesBench(env).fetch(internal('/internal/status', email)));
-  if (route === 'POST /api/ask-holmes') {
-    const body = await readJsonBody(request);
-    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.question !== 'string') return badRequest();
-    const bench = await accountFor(env, email).fetch(internal('/internal/bench', email));
-    if (!bench.ok) return relay(bench);
-    const context = await bench.json();
-    const response = await holmesBench(env).fetch(internal('/internal/ask', email, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Lawscape-Context': JSON.stringify({ name: context.name, ethics: context.ethics, practicePack: context.practicePack }) },
-      body: JSON.stringify({ question: body.question }),
-    }));
-    return relay(response);
   }
 
   return json({ ok: false, code: 'not_found' }, 404);
@@ -170,7 +148,7 @@ export default {
     // /health sits outside the Access-protected paths so the title screen can detect
     // the server before anyone logs in; /api/health stays for local tooling.
     if (url.pathname === '/health' || url.pathname === '/api/health') return json({
-      ok: true, online: true, v: 1, jev: !!env.TYPESAFE_API_KEY, holmes: holmesEnabled(env),
+      ok: true, online: true, v: 1, jev: !!env.TYPESAFE_API_KEY,
       justices: justicesEnabled(env), ...(justiceStub(env) ? { justicesStub: true } : {}),
     });
     if (url.pathname === '/api/logout') return Response.redirect(new URL('/cdn-cgi/access/logout', url).toString(), 302);

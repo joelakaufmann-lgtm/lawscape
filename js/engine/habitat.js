@@ -3,20 +3,42 @@ import { CAMPUS } from '../data/campus.js';
 import { painting } from '../data/paintings.js';
 import { homePaintings } from '../state.js';
 
-// Load on demand so the landing page and the shared server never initialize
-// scenery. Callers keep the procedural terrain and walls while decoding.
-const art = new Map();
-export function texture(name,assets) {
-  if (typeof Image === 'undefined') return null;
-  if (!art.has(name)) {
-    const img = new Image();
-    img.decoding='async';
-    img.src = assets?.[name+'.webp'] || 'assets/mars/' + name + '.webp';
-    art.set(name, img);
-    img.decode?.().catch(()=>{});
+// A single decode per texture, shared by door prefetch and first paint.
+const art=new Map();
+let deferred=new Set();
+function load(name,assets){
+  if(!art.has(name)){
+    const image=new Image();
+    const entry={image,ready:false};
+    art.set(name,entry);
+    image.decoding='async';
+    entry.loaded=new Promise(resolve=>{
+      image.onload=async()=>{
+        try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
+        entry.ready=!!image.naturalWidth;
+        resolve();
+      };
+      image.onerror=()=>{entry.failed=true;resolve();};
+      image.src=assets?.[name+'.webp'] || 'assets/mars/'+name+'.webp';
+    });
   }
-  const image = art.get(name);
-  return image.complete && image.naturalWidth ? image : null;
+  return art.get(name);
+}
+export function texture(name,assets){
+  if(typeof Image==='undefined'||deferred.has(name))return null;
+  const entry=load(name,assets);
+  return entry.ready?entry.image:null;
+}
+export function prepareTextures(files,assets,retry=false){
+  if(typeof Image==='undefined')return Promise.resolve([]);
+  // Retry on a new visit, never in the draw or hover loop.
+  if(retry)for(const file of files)if(art.get(file)?.failed)art.delete(file);
+  const loading=files.map(file=>load(file,assets));
+  return Promise.all(loading.map(entry=>entry.loaded));
+}
+// Only pin a late image to the fallback for this visit. A new visit can use it.
+export function beginVisit(files){
+  deferred=new Set(files.filter(file=>!art.get(file)?.ready));
 }
 
 // Each bay has a center and a maximum width and height on the wall plane.

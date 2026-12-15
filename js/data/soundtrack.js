@@ -1,11 +1,10 @@
 // Stable IDs shared by the player, the account service and the audio engine.
-// Only the existing browser score is playable. A planned cue is a brief,
-// never a request to synthesize a substitute or download a file.
+// Only tracks with a recording or synthesized arrangement are playable.
 export const TRACKS = {
   sidebar:    { title: 'Last Call for Counsel', style: 'After-hours swing' },
   associates: { title: 'Billable Hours', style: 'Lo-fi study beat' },
   office:     { title: 'Morning Docket', style: 'Warm keys' },
-  street:     { title: 'Juris Avenue', style: 'Neon synth groove' },
+  street:     { title: 'Mars Mission Techno', style: 'Extended mix' },
   partner:    { title: 'Corner Office', style: 'Slow analog chords' },
   apartment:  { title: 'Goodnight, Tudor', style: 'Music-box lullaby' },
   courtroom:  { title: 'All Rise', style: 'Chamber organ' },

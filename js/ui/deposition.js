@@ -1,6 +1,7 @@
+import { callLabel, callReview, reviewObjections, tableDialogue } from './table.js';
 import { OBJECTIONS } from '../data/deposition.js';
 import { depositionFile,depositionFiles,currentQuestion,depositionRoles,depositionRules,objectionKeys,questionEntries,openingEntries,exhibitsIntroduced,REPORTER_LINES,depositionSummary } from '../deposition.js';
-import { sceneFor,sceneDuration,rewardLine,clockLabel,summaryText } from '../deposition-scene.js';
+import { sceneFor,sceneDuration,clockLabel,summaryText } from '../deposition-scene.js';
 import { DEPOSITION_OBJECTION_MS,dayKey } from '../data/work.js';
 import { showDialogueTimer,hideDialogueTimer } from './dialogue.js';
 import { reviewGroups } from '../deposition-ledger.js';
@@ -10,14 +11,16 @@ export const WHO={examiner:'Opposing counsel',defender:'Opposing counsel',witnes
 export function callFeedback(r){
   const expected=OBJECTIONS[r.key]?.label;
   if(r.resolution)return ['neutral',r.resolution==='withdraw'?'Rephrase the question':'Ruling recorded'];
-  if(r.call==='ask')return r.objection?['error','✕ Objection drawn · '+expected+'. Try one fact at a time.']:['correct','✓ Clean question'];
+  if(r.call==='ask')return r.objection?['error','✕ Objection drawn · '+expected]:['correct','✓ Clean question'];
   if(r.result==='correct')return ['correct','✓ Correct objection · '+expected];
   if(r.result==='missed')return ['error','✕ Missed objection · '+(r.call==='timeout'?'Time expired · ':'')+expected];
   if(r.result==='wrong')return ['error',expected?'✕ Wrong ground · '+OBJECTIONS[r.call].label+' → '+expected:'✕ Unnecessary objection · Let the witness answer'];
   return r.call==='timeout'?['neutral','Time expired · No objection needed']:['correct','✓ Correct · No objection needed'];
 }
 
-export function createDepositionScene({act,showDialogue,hideDialogue,say,clearScene,buildNpcs,sfx,openTranscript,onDisbarred,getState,now,sit,stand,music,getRules,setRules,getFile,setFile,entrance}){
+export function createDepositionScene({act,showDialogue,hideDialogue,say,clearScene,buildNpcs,sfx,openTranscript,onDisbarred,getState,now,sit,stand,music,getRules,setRules,getFile,setFile,entrance,departure,exhibits}){
+  const table=options=>tableDialogue(showDialogue,options);
+  const file=back=>reviewObjections(session()?.jurisdiction||getRules(),back);
   const session=()=>getState().deposition;
   const live=()=>!!session()&&!session().done;
   const choice=(label,fn)=>({label,fn});
@@ -30,7 +33,32 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     clearScene();hideDialogueTimer();delete box().dataset.feedback;
   }
   function cancel(){
-    generation++;busy=false;ready=false;clear();stand(false);music(false);
+    generation++;leaving=false;busy=false;ready=false;clear();stand(false);music(false);
+  }
+  let leaving=false;
+  async function walkOut(done){
+    if(leaving)return;
+    clear();ready=false;leaving=true;
+    const token=++generation;
+    try {
+      if(session()?.done)await stage('leave');
+      else await act({type:'deposition_quit',...controls()});
+    } catch {
+      if(token===generation){leaving=false;open();}
+      return;
+    }
+    if(token!==generation)return;
+    let ended=false;
+    const exit=()=>{
+      if(ended||token!==generation)return;
+      ended=true;leaving=false;hideDialogue();stand();music(false);done();
+    };
+    table({name:'Off the record',text:'The parties are leaving the room.',choices:[choice('Skip exit',exit)]});
+    departure(exit);
+  }
+  function confirmEnd(){
+    table({name:'End deposition?',text:'End this session and keep the decisions already on the record?',
+      choices:[choice('Return to break',breakMenu),choice('End deposition',()=>walkOut(buildNpcs))]});
   }
   function quit(){
     clear();generation++;ready=false;hideDialogue();stand();music(false);
@@ -40,7 +68,7 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     clear();openTranscript(log(),back,{session:session(),exhibits:exhibitsIntroduced(session())});
   }
   function chooseFile(){
-    showDialogue({name:'Choose a file',text:'Select a matter to see the witnesses and choose a side. Earn 100 gold per correct decision, including repeat practice.',
+    table({name:'Choose a file',text:'Select a matter to see the witnesses and choose a side. Earn 100 gold per correct decision, including repeat practice.',
       choices:[...depositionFiles().map(f=>choice((getFile()===f.id?'★ ':'')+f.caption+' · '+f.defendWitness+' / '+f.takeWitness,()=>{
         setFile(f.id);setup('defend');
       })),choice('Cancel',hideDialogue)]});
@@ -49,11 +77,11 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     const f=depositionFile(getFile()),rules=depositionRules(getRules());
     const next=rules.id==='federal'?'california':'federal';
     const repeat=Object.entries(getState().depositionPaid).some(([k,v])=>v===dayKey(now())&&k.endsWith(':'+mode));
-    showDialogue({name:f.caption,text:f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
+    table({name:f.caption,text:f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
       choices:[choice((mode==='defend'?'✓ ':'')+'Defend '+f.defend.witness.name,()=>setup('defend')),
         choice((mode==='take'?'✓ ':'')+'Take testimony from '+f.take.witness.name,()=>setup('take')),
         choice('Switch to '+depositionRules(next).label,()=>{setRules(next);setup(mode);}),
-        choice('Begin',()=>begin(mode)),choice('Choose another file',chooseFile),choice('Cancel',hideDialogue)]});
+        choice('Review file',()=>file(()=>setup(mode))),choice('Begin',()=>begin(mode)),choice('Choose another file',chooseFile),choice('Cancel',hideDialogue)]});
   }
   async function begin(mode){
     const token=++generation;
@@ -66,10 +94,10 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
       arrived=true;buildNpcs();
       const lines=sceneFor(openingEntries(session()));
       const duration=say(lines)??sceneDuration(lines);
-      showDialogue({name:'S.T.E.N.O. · On the record',text:openingEntries(session())[0].text,choices:[choice('First question',prompt),choice('Take a break',pause)]});
+      table({name:'S.T.E.N.O. · On the record',text:openingEntries(session())[0].text,choices:[choice('First question',prompt),choice('Take a break',pause)]});
       wait=setTimeout(prompt,duration+100);
     };
-    showDialogue({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
+    table({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
     entrance(seated);
   }
   async function stage(op){
@@ -78,17 +106,19 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     if(token!==generation)return false;
     return true;
   }
-  async function pause(){
-    clear();music(false);
+  async function pause(end=false){
+    if(leaving||busy||session()?.paused)return;
+    ready=false;clear();music(false);hideDialogue();
     if(!await stage('pause'))return;
     say(sceneFor([{who:'reporter',text:'Off the record.'}]));
-    breakMenu();
+    if(end===true)confirmEnd();else breakMenu();
   }
   function breakMenu(){
-    showDialogue({name:'S.T.E.N.O. · Off the record.',text:'Your place is saved.'+(session().mode==='defend'?' '+clockLabel(session().remaining)+' remaining.':'')+' The firm clock continues online.',
-      choices:[choice('Resume deposition',()=>prompt(true)),choice('End deposition',quit)]});
+    table({name:'S.T.E.N.O. · Off the record.',text:'Your place is saved.'+(session().mode==='defend'?' '+clockLabel(session().remaining)+' remaining.':'')+' The firm clock continues online.',
+      choices:[choice('Resume deposition',()=>prompt(true)),choice('Review file',()=>file(breakMenu)),choice('End deposition',confirmEnd)]});
   }
   function open(){
+    if(session()?.awaitingExit)return table({name:'S.T.E.N.O.',text:'The last answer is on the record.',choices:[choice('Off the record',()=>walkOut(finish))]});
     if(!live())return chooseFile();
     buildNpcs();sit();
     if(session().paused)return breakMenu();
@@ -113,53 +143,57 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     if(!await stage(resume?'resume':'ready'))return;
     ready=true;sit();music(true);
     const s=session(),roles=depositionRoles(s),q=currentQuestion(s),f=depositionFile(s.id);
-    const extra=[choice('Take a break',pause),choice('End deposition',quit)];
+    const tools=[choice('Take a break',pause),choice('End deposition',()=>pause(true))];
     const back=resume?[{who:'reporter',text:'Back on the record.'}]:[];
     askedAt=now();
     if(s.mode==='defend'){
       const entries=questionEntries(s);
       say(sceneFor([...back,...(resume?[]:entries)]));
-      showDialogue({name:roles.counsel.name+' · Q'+(s.turn+1)+' of '+f.defend.turns.length+' · '+depositionRules(s.jurisdiction).short,
-        text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),choices:[...objectionKeys(s).map(k=>choice(OBJECTIONS[k].label,()=>step({type:'deposition_answer',choice:k}))),
-          choice('No objection — let the witness answer',()=>step({type:'deposition_answer',choice:'none'})),...extra]});
+      table({name:roles.counsel.name+' · Q'+(s.turn+1)+' of '+f.defend.turns.length+' · '+depositionRules(s.jurisdiction).short,
+        text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),tools, numbered:true,choices:[...objectionKeys(s).map(k=>choice(callLabel(k),()=>step({type:'deposition_answer',choice:k}))),
+          choice('No objection',()=>step({type:'deposition_answer',choice:'none'}))]});
       timer(s);return;
     }
     if(resume)say(sceneFor(back));
     if(s.pending){
       const flaw=s.pending.flaw;
-      showDialogue({name:roles.counsel.name+' · '+OBJECTIONS[flaw].short,text:OBJECTIONS[flaw].note,
+      table({name:roles.counsel.name+' · '+OBJECTIONS[flaw].short,text:OBJECTIONS[flaw].note,
         choices:[choice('Withdraw and rephrase',()=>step({type:'deposition_resolve',how:'withdraw'})),
-          choice(flaw==='privilege'?'Insist on an answer':'Proceed with the question',()=>step({type:'deposition_resolve',how:'proceed'})),...extra]});
-    }else showDialogue({name:'Topic '+(s.turn+1)+' · '+q.topic,text:'Choose a question for '+roles.witness.name+'.',
-      choices:[...q.options.map(o=>choice(o.text,()=>step({type:'deposition_ask',option:o.index}))),...extra]});
+          choice(flaw==='privilege'?'Insist on an answer':'Proceed with the question',()=>step({type:'deposition_resolve',how:'proceed'}))],tools});
+    }else table({name:'Topic '+(s.turn+1)+' · '+q.topic,text:'Choose a question for '+roles.witness.name+'.',
+      choices:[...q.options.map(o=>choice(o.text,()=>step({type:'deposition_ask',option:o.index})))],tools,numbered:true});
   }
   async function step(action){
     if(busy||!ready||!live())return;
     ready=false;busy=true;clear();
     const token=generation,s=session(),skip=s.mode==='defend'?questionEntries(s).length:0;
-    const question=s.mode==='defend'?currentQuestion(s).q:currentQuestion(s).options.find(o=>o.index===action.option)?.text;
-    showDialogue({name:'S.T.E.N.O.',text:'Recording your call…',choices:[choice('Recording…',()=>{})]});
+    const question=currentQuestion(s);
+    table({name:'S.T.E.N.O.',text:'Recording your call…',choices:[choice('Recording…',()=>{})]});
     try{
       const {result:r}=await act({...action,...controls(),ms:now()-askedAt});
       if(token!==generation)return;
       if(r.disbarred){cancel();onDisbarred(r);return;}
       const [tone,title]=callFeedback(r);
-      showDialogue({name:title,text:[question,rewardLine(r),r.why].filter(Boolean).join(' '),
-        choices:[choice(r.done?'Off the record':r.pending?'Answer the objection':'Next question',()=>prompt()),
-          ...r.done?[]:[choice('Take a break',pause)],choice('Read the transcript',()=>readBack(prompt))]});
-      box().dataset.feedback=tone;
+      function feedback(){
+        table({name:title,text:'',review:callReview(r,question,s,action.option),
+          choices:[choice(r.done?'Off the record':r.pending?'Answer the objection':'Next question',()=>r.done?walkOut(finish):prompt())],
+          tools:[...(r.done?[]:[choice('Take a break',pause)]),choice('Exhibits',exhibits),
+            choice('Read the transcript',()=>{hideDialogue();readBack(feedback);})]});
+        box().dataset.feedback=tone;
+      }
+      feedback();
       if(r.earned)sfx('coin');else if(tone==='error')sfx('gavel');
       wait=setTimeout(()=>say(sceneFor(r.entries,{skip})),180);
     }catch(e){
-      if(token===generation)showDialogue({name:'S.T.E.N.O.',text:e.message,choices:[choice('Return to the record',open)]});
+      if(token===generation)table({name:'S.T.E.N.O.',text:e.message,choices:[choice('Return to the record',open)]});
     }finally{busy=false;}
   }
   function finish(){
-    const s=session();music(false);stand();buildNpcs();
+    const s=session();music(false);buildNpcs();
     const summary=summaryText(s,depositionSummary(s),s.totals);
     const groups=reviewGroups({entries:getState().depositionLedger.filter(e=>e.run===s.run)});
-    showDialogue({name:'Off the record',text:summary+' Objections to review · '+(groups.map(g=>g.title+' × '+g.items.length).join(', ')||'None'),
+    table({name:'Off the record',text:summary+' Objections to review · '+(groups.map(g=>g.title+' × '+g.items.length).join(', ')||'None'),
       choices:[choice('Review objections and transcript',()=>readBack(finish)),choice('Close the file',quit)]});
   }
-  return {open,resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>clock!==null,get log(){return log();},WHO};
+  return {open,review:()=>file(),resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>clock!==null,get log(){return log();},WHO};
 }

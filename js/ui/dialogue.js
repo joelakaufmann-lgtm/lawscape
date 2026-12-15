@@ -1,12 +1,23 @@
+import { speakDialogue, dismissSpeech } from './speech.js';
 // Dialogue box: speaker + text + choice buttons. The same component drives
 // interviews, task offers, shops entry points, and flavor conversations.
 
 const $ = (id) => document.getElementById(id);
 
+function resetPanel(){
+  const panel=$('dialogue');
+  panel.querySelector('.table-actions')?.remove();
+  dismissSpeech('dialogue');
+  delete panel.dataset.speaking;
+  delete panel.dataset.table;
+  delete panel.dataset.feedback;
+}
 export function showDialogue({ name, text, choices = [] }) {
+  resetPanel();
   delete $('dialogue').dataset.feedback;
   delete $('dialogue').dataset.justice;
   $('dialogue-name').textContent = name;
+  if(speakDialogue(name,text))$('dialogue').dataset.speaking='true';
   $('dialogue-text').textContent = text;
   const wrap = $('dialogue-choices');
   wrap.innerHTML = '';
@@ -24,6 +35,7 @@ export function showDialogue({ name, text, choices = [] }) {
 }
 
 export function hideDialogue() {
+  resetPanel();
   delete $('dialogue').dataset.justice;
   $('dialogue').classList.add('hidden');
   hideDialogueTimer();

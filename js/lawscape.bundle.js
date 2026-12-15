@@ -12,6 +12,7 @@
     // ethics minigame, document review, shops, rest, rule research, travel, and
     // disbarment.
 
+    const { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech } = require("js/ui/speech.js");
     const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack, inMansion } = require("js/state.js");
     const { renderWishes } = require("js/ui/collectibles.js");
     const { domeActivities } = require("js/ui/dome.js");
@@ -24,7 +25,7 @@
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
     const { tipPool, docReviewActive } = require("js/economy.js");
     const { nameOptions } = require("js/data/lawyer-names.js");
-    const { apiFetch, serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, holmesStatus, askHolmes, fetchBoard } = require("js/online/client.js");
+    const { apiFetch, serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, fetchBoard } = require("js/online/client.js");
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
     const { upperFloor, COMMITTEE_DATE } = require("js/data/legalquants.js");
     const { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
@@ -34,7 +35,7 @@
     const { CAMPUS, DISTRICTS, travelImage, directions } = require("js/data/campus.js");
     const { texture } = require("js/engine/habitat.js");
     const { facadeAt } = require("js/world/facades.js");
-    const { warmRoom, wakeAtSunrise } = require("js/engine/interiors.js");
+    const { warmRoom, prepareRoom, wakeAtSunrise } = require("js/engine/interiors.js");
     const { insideHoursWall } = require("js/world/hours-wall.js");
     const { hallTarget } = require("js/world/reading-hall.js");
     const { openDarts } = require("js/ui/darts.js");
@@ -82,10 +83,10 @@
     const { depositionRoles, depositionFile } = require("js/deposition.js");
     const { buildDepositionLedger, ledgerSummary,ledgerRuns,reviewGroups } = require("js/deposition-ledger.js");
     const { COURT_SEATING } = require("js/data/court.js");
-    const { COURT_HOURS, COURT_LABELS } = require("js/data/mars-court.js");
+    const { COURT_HOURS, COURT_LABELS, MARS_JUSTICES } = require("js/data/mars-court.js");
     const { createCourt } = require("js/world/court.js");
-    const { deliverInbox, stopDelivery, resetDelivery } = require("js/ui/inbox.js");
-    const { viewMinute } = require("js/day.js");
+    const { createDelivery, filterInbox } = require("js/ui/inbox.js");
+    const { viewMinute, clockText } = require("js/day.js");
     const { OBJECTIONS, DEPOSITION_RULES } = require("js/data/deposition.js");
     const { showLQGlobe } = require("js/ui/lq-globe.js");
     const { DC_TECH_LINES } = require("js/data/datacenter.js");
@@ -137,16 +138,19 @@
     let zoneInst = 0;         // which copy of the zone: hallway floor (1-5) or apartment unit (1-10); 0 elsewhere
     let visiting = null;      // { unit, host } while a guest in another attorney's apartment
     const bubbles = new Map(); // speaker key -> { text, until, actor? }
-    let online = null;        // { client, room, remotes: Map<pid, {actor, record}>, status, holmes } while playing online
+    let online = null;        // { client, room, remotes: Map<pid, {actor, record}>, status } while playing online
     let serverFeatures = null; // the Worker's /health document while this page is served by it
-    const judgeAwake = () => !!online?.holmes; // Justice Holmes answers only in the online firm with a key set
     let creatorMode = 'solo'; // which account the attorney creator will write to
     let lastStatusAt = 0;
 
     // Progress actions resolve through the shared reducer (solo) or the account
     // service (online). Errors carry the player-facing message.
     function act(action, options) {
-      return dispatch(action, options).then((envelope) => { updateHUD(); return envelope; }, (error) => { toast(error.message); throw error; });
+      return dispatch(action, options).then((envelope) => {
+        updateHUD();
+        if (['set_practice_pack','answer_scenario','reset_seen'].includes(action.type)) refreshMailBadge();
+        return envelope;
+      }, (error) => { toast(error.message); throw error; });
     }
 
     const desk = createApprenticeshipUI({
@@ -206,6 +210,31 @@
       return true;
     }
 
+    connectSpeakers(name=>{
+      if(typeof name!=='string'||!name||!zone||zone.id==='conference_room')return;
+      const target=npcs.find(n=>n.def.name===name||
+        (name==='Professor Claus'&&n.def.id==='claus')||
+        (name.startsWith('Linda ')&&n.def.id==='linda')||
+        (n.def.talk==='pet'&&typeof n.def.name==='function'&&name.startsWith(homePet()?.name+' ')));
+      return target?.actor;
+    });
+    function greeting(intrusion=false){
+      const prefix=zone.id;
+      const say=(id,text,delay=0)=>{
+        const person=npcs.find(n=>n.def.id===id);
+        if(!person)return;
+        const speak=()=>{
+          if(inGame&&zone?.id===prefix&&npcs.includes(person)&&!dialogueOpen())
+            showSpeech('arrival',person.actor,person.def.name,text,4800);
+        };
+        if(delay)setTimeout(speak,delay);else speak();
+      };
+      if(prefix==='attorneys_lobby')say('da_secretary','Hey, are you here for the files for Mr. Moneybags’ case?');
+      if(intrusion){
+        say('prosecutor_clerk','I believe we could indict Mr. Moneybags for fraud!');
+        say('preet_bharara','What are you doing here?',3000);
+      }
+    }
     let spectator=null;
     function buildNpcs() {
       const table=state.deposition||spectator?.table;
@@ -217,7 +246,7 @@
         if(window.requestIdleCallback)window.requestIdleCallback(next,{timeout:1500});else setTimeout(next,300);
       }
       for (const board of zone.props.filter((prop) => prop.interact?.action === 'high_scores')) board.entries = board.board === 'depo' ? depoBoardEntries() : boardEntries();
-      const empty=zone.id==='conference_room'&&(!table||table.done);
+      const empty=zone.id==='conference_room'&&(!table||table.done&&!table.awaitingExit);
       npcs = (empty?[]:zone.npcs || []).map((def) => {
         if(zone.id==='conference_room'&&!state.deposition&&def.id!=='depo_reporter'){
           const role=depositionRoles(table)[def.id==='depo_witness'?'witness':'counsel'];
@@ -286,7 +315,10 @@
       if (zone.id === 'steakhouse') updateDiningRoom(t);
       for (const npc of npcs) {
         if(npc.arrivalAt){
-          if(t>=npc.arrivalAt)npc.actor.update(dt);
+          if(t>=npc.arrivalAt){
+            if(npc.departing)npc.actor.activity=null;
+            npc.actor.update(dt);
+          }
           continue;
         }
         if (npc.routine) { updateRoutine(npc, dt, t); continue; }
@@ -347,11 +379,22 @@
       }
       return enterZone(id,pos,0,after);
     }
-    let entering=false;
-    async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearing=false, teleport=false} = {}) {
+    let entering=false,visitNumber=0;
+    function coverTrip(){
+      const timer=setTimeout(()=>$('game').classList.add('changing-room'),100);
+      return ()=>{clearTimeout(timer);$('game').classList.remove('changing-room');};
+    }
+    async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearing=false, teleport=false, enterMeeting=false} = {}) {
       if(entering)return;
+      const intrusion=id==='prosecutor'&&state.zone!=='prosecutor';
+      if(intrusion&&!enterMeeting){
+        dismissSpeech('arrival');
+        player.stop();
+        return showDialogue({name:'District Attorney’s office',text:'The DA might be in a privileged meeting. Go in anyway?'+(state.ethics<=50?' You will lose your license.':''),
+          choices:[{label:'Stay outside'},{label:'Go in anyway · −50 Ethics',fn:()=>enterZone(id,pos,inst,after,{mansion,hearing,teleport,enterMeeting:true})}]});
+      }
       if (justiceChat) $('panel-close').click();
-      if(CAMPUS[id])warmRoom(id);
+
       if ($('dialogue').dataset.justice) hideDialogue();
       if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
       if (docReview.active) stopDocumentReview(false);
@@ -362,15 +405,25 @@
       // Whose furniture is on screen: a host's while visiting, otherwise your own.
       if (!(id === 'apartment' && visiting && visiting.unit === nextInst)) { visiting = null; setHomeView(null); }
       entering=true;
+      const trip=++visitNumber, reveal=coverTrip(), ready=prepareRoom(id);
+      player.stop();
       try {
-        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion,teleport},{persist:false});
+        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion,teleport,enterMeeting},{persist:false});
+        const show=await ready;
+        if(trip!==visitNumber||!inGame)return;
+        show();
+        if(result?.meetingLoss){
+          updateHUD();
+          if(ended)return gameOver('You entered a privileged meeting and lost '+result.meetingLoss+' Ethics. Your license was revoked.');
+          toast('Entered a privileged meeting · −50 Ethics');
+        }
         if(result?.ethicsLost){
           updateHUD();
           if(result.disbarred||ended)return gameOver(DEFAULT_GAMEOVER_TEXT+' You reported to '+ZONES[id].name+' impaired.');
           toast('Showing up impaired costs −'+result.ethicsLost+' Ethics.');
         }
       } catch(error){toast(error.message);return;}
-      finally{entering=false;}
+      finally{reveal();entering=false;}
       spectator=null;zoneInst=nextInst;
       zone = currentZone();
       const p = pos || zone.spawn;
@@ -389,7 +442,7 @@
       updateQuickActions();
       hover = null;
       hoverLabel(null);
-      bubbles.clear();
+      bubbles.clear();clearSpeech();greeting(intrusion);
       if (visiting) welcomeGuest();
       if (zone.mansion && !visiting) toast('Redacre · Walk into the pool to swim. Visitors can ring your Tudor bell.');
       depo.cancel();
@@ -599,7 +652,7 @@
       }
       const target = targetAt(e.offsetX, e.offsetY);
       if (!target) return;
-      if (depo.timed()) return toast('Take a break before leaving the table.');
+      if ($('dialogue').dataset.table) return toast('Use the controls at the table.');
       if (target.display) return runAction('exhibit_tv',target.display);
       if (target.tableId && myDinner() && (myDinner().table-1)%4 === (target.tableId-1)%4) { showDinnerMenu(myDinner()); return; }
       if (['watching', 'sitting'].includes(player.activity)) stopWatchingTV();
@@ -802,7 +855,7 @@
       if(dayCycle.busy()){e.preventDefault();e.stopImmediatePropagation();}
     },true);
     function overlayOpen() {
-      return !!closeArgument || dayCycle.busy() || $('lq-globe').open || !!document.querySelector('.exhibit-reader[open]') || desk.isOpen() || !$('email').classList.contains('hidden')
+      return entering || !!closeArgument || dayCycle.busy() || $('lq-globe').open || !!document.querySelector('.exhibit-reader[open]') || desk.isOpen() || !$('email').classList.contains('hidden')
           || !$('panel').classList.contains('hidden')
           || !$('gameover').classList.contains('hidden');
     }
@@ -851,7 +904,7 @@
     // This also makes off-screen stations reachable with a keyboard or a phone.
     const stationNames = {
       great_hall: {court_information:'Information Desk'},
-      tailor: {tailoring:'Try on a suit',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
+      tailor: {tailoring:'Try on a suit',hat_rack:'Hat rack',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
       office:{research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
       apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
       law_school:{class:'Professor Claus'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
@@ -863,7 +916,7 @@
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
       depot: {shop_apartment:'Shop catalog',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
-      conference_room: {exhibit_tv:'Exhibits'},
+      conference_room: {deposition:'Deposition training',review_objections:'Review file',exhibit_tv:'Exhibits'},
       sidebar: {darts:'Play darts',jukebox:'Jukebox'},
       law_library: {treatise:'Treatises',reports:'My Library',notes:'My Notes',rules:'Search Rules',compare:'Case study',us_atlas:'U.S. sources',world_atlas:'World'},
       lq_lobby:{lq_assess:'Take LQ Assess',lq_join:'Join Us'},
@@ -1180,6 +1233,7 @@
         case 'directory': openDirectory(); break;
         case 'apt_door': useApartmentDoor(prop); break;
         case 'zen_garden': openZenGarden(); break;
+        case 'review_objections': return depo.review();
         case 'deposition': openDeposition(); break;
         case 'court_information': visitCourtDesk(prop); break;
         case 'court_plaque': case 'read_plaque': openPlaque(prop); break;
@@ -1220,14 +1274,23 @@
     }
 
     function talkTo(def) {
-      if(def.talk==='prisoner_interview')return activities.actions.prisoner_interview();
+      const invitation={
+        tailoring:['Let’s find a suit that fits. You can try hats on the rack by the wall.','Try on a suit'],
+        sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
+        prisoner_interview:['I need to talk to my attorney about the missing sample.','Start private interview'],
+        registry:['Welcome to the State Bar of Mars. How can I help?','Open registry'],
+        press:['Do you have a statement for the record?','Review press questions'],
+        interview:['Are you here about the missing sample?','Open interview notes'],
+      }[def.talk];
+      if(invitation&&!(def.talk==='press'&&zone.id==='courtroom'&&!state.mineral.role))
+        return showDialogue({name:def.name,text:invitation[0],choices:[{label:invitation[1],fn:()=>def.talk==='sidebar_host'?openBartender():runAction(def.talk)},{label:'Goodbye'}]});
       if (def.talk === 'mars_justice') return talkToJustice(court?.members[def.seat]);
       if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
       if(def.talk==='da_clerk')return talkToClerk(def);
       if(def.talk==='tribute')return runAction('tribute');
       if(def.talk==='about')return showDialogue({name:def.name,text:def.line});
-      if(['class','press','interview','registry'].includes(def.talk))return runAction(def.talk);
-      if (def.talk === 'tailoring') return runAction('tailoring');
+      if(['class','press'].includes(def.talk))return runAction(def.talk);
+
       if (def.talk === 'grill_waiter') {
         const visit = myDinner();
         if (visit) showDinnerMenu(visit);
@@ -1252,8 +1315,7 @@
             { label: 'I will take a look around.' },
           ],
         });
-      } else if (def.talk === 'sidebar_host') {
-        openBartender();
+
       } else if (def.talk === 'barber') {
         showDialogue({ name: def.name, text: '“Take the chair, counselor. We can try a few looks in the mirror. Cut, color, or both for a hundred gold.”' });
       } else if (def.talk === 'depo' || def.talk === 'depo_reporter') {
@@ -1511,7 +1573,6 @@
     let lastMailFolder = 'practice';
 
     function openEmail(folder = lastMailFolder, taskId = null) {
-      stopDelivery();
       if (!mailAccess()) {
         toast(online ? 'Online, BarMail runs at the desks on the Associates’ Floor. Claim one and sit down.' : 'BarMail is on your office computer. The Work Phone unlocks access everywhere.');
         return;
@@ -1563,44 +1624,74 @@
       return { eligible, unread: eligible.filter(s => !studySeen.has(s.id)), levelLabel: 'Ungraded · all levels', studyOnly: true };
     }
 
-    function renderInbox() {
+    const delivery = createDelivery();
+    let lastDeliveryTick = -Infinity;
+    document.addEventListener('visibilitychange', () => delivery.pause());
+    window.addEventListener('pagehide', () => delivery.pause());
+    function tickMail(now) {
+      if (document.hidden || now - lastDeliveryTick < 500) return;
+      lastDeliveryTick = now;
+      if (practicePack(state.practicePack).studyOnly) return;
+      const arrived = delivery.tick(state.runId, now, () => mailQuestions().unread, () => clockText(viewMinute()));
+      if (!arrived) return;
+      refreshMailBadge();
+      sfx('mail');
+      if (mailMode === 'inbox' && mailFolder !== 'writing' && !$('email').classList.contains('hidden')) renderInbox(arrived.id);
+    }
+
+    function renderInbox(arrivalId) {
+      const inbox = $('email-inbox');
+      const oldSearch = arrivalId && inbox.querySelector('input[type=search]');
+      const focus = oldSearch && inbox.contains(document.activeElement) ? document.activeElement : null;
+      const scroll = inbox.scrollTop;
       const pool = mailQuestions();
+      const received = pool.studyOnly ? pool.unread : pool.unread.filter(q => delivery.get(state.runId,q.id));
+      function status(q) {
+        if (pool.studyOnly) return 'Ungraded';
+        const row = delivery.get(state.runId,q.id);
+        return (row.read ? 'Read · Needs reply' : 'Unread') + '<small>' + escapeHtml(row.stamp) + '</small>';
+      }
       const activePack = practicePack(state.practicePack);
       const isCanada = state.practicePack === 'canada';
       const writingTasks = isCanada ? CANADA_PACK.emails.map(task => ({...task, partner: task.fromName, skill: task.jurisdiction})) : [...WRITING_TASKS,CAPSTONE];
       const showPractice = mailFolder !== 'writing', showWriting = mailFolder !== 'practice';
       const e = escapeHtml;
       $('email-inbox').innerHTML = `<header class="mail-inbox-heading"><div><span class="mail-eyebrow">HARDSELL &amp; FIRESTONE · INTERNAL MAIL</span><h2>${showPractice && showWriting ? 'Your inbox' : showWriting ? 'Writing assignments' : 'Ethics practice inbox'}</h2><p>Open a subject line to read and reply. All senders and correspondence are synthetic.</p></div><span class="mail-device">${hasUpgrade('work_phone') ? 'Work phone connected' : 'Office terminal'}</span></header>`
-        + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda sent three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
+        + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda is sending three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
         + (showPractice && activePack.id === 'mixed' ? '<p class="mail-notice">Prefer one jurisdiction? Use Travel → Linda’s Office and ask Linda Firestone to change your case assignments.</p>' : '')
         + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} ${pool.studyOnly ? 'Replies last for this session only. No gold, Ethics changes or billable time.' : 'Independent practitioner review pending.'}</p>` : '')
         + (pendingAttempt(state) ? '<p class="mail-notice">A partner reply is pending. You can read your mail; another graded submission waits for that reply.</p>' : '')
         + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like other scored packs. Practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
         + (state.practicePack === 'juris' ? '<p class="mail-notice">LawScape original dilemmas use mixed Arizona/Nevada rule labels for a fictional firm. They are not jurisdiction-specific practice; some cited rules (for example ER 3.10) exist in one state and not the other.</p>' : '')
-        + (online && (state.holmesMail || []).length ? `<h3 class="mail-group-title">Chambers of Justice Holmes · ${state.holmesMail.filter((mail) => !mail.read).length} unread</h3><div class="mail-list">${state.holmesMail.map((mail) => `<button type="button" class="mail-row" data-chambers="${e(mail.id)}"><span class="mail-sender">Justice Holmes<small>The Court</small></span><span class="mail-subject">${mail.kind === 'answer' ? 'In re your question to the Court' : mail.kind === 'refused' ? 'The Court declines' : 'Notice from chambers'}<small>${e(mail.q.slice(0, 95))}${mail.q.length > 95 ? '…' : ''}</small></span><span class="mail-status">${mail.read ? 'Read' : mailWork() ? 'New ruling' : 'New · opens at a desk'}</span></button>`).join('')}</div>` : '')
         + (showWriting ? `<h3 class="mail-group-title">Partner correspondence · ${isCanada ? '5 Canadian email assignments' : 'Writing'}</h3><div class="mail-list">${writingTasks.map((task) => {
           const latest = isCanada ? canadaProgress(state).emailAttempts.filter(a => a.taskId === task.id).at(-1) : taskAttempts(state,task.id).at(-1);
           const locked = task.id === 'capstone' && !capstoneReady(state);
           const status = isCanada ? canadaProgress(state).drafts[task.id] ? 'Draft saved' : latest ? 'Committed · authored guidance' : 'Test assignment' : locked ? 'Complete six replies and two files' : latest?.status === 'pending' ? 'Sent · awaiting partner' : latest ? 'Partner replied' : state.apprenticeship.drafts[task.id] ? 'Draft saved' : 'New assignment';
           return `<button type="button" class="mail-row" data-writing="${task.id}" ${locked ? 'disabled' : ''}><span class="mail-sender">${e(task.partner)}</span><span class="mail-subject">${e(task.title)}<small>${e(task.skill)} · ${e(task.prompt.slice(0,105))}…</small></span><span class="mail-status">${status}</span></button>`;
         }).join('')}</div>` : '')
-        + (showPractice ? `<h3 class="mail-group-title">Ethics practice · ${pool.levelLabel} · ${pool.unread.length} unanswered</h3><div class="mail-list">${pool.unread.map((s) => `<button type="button" class="mail-row" data-scenario="${e(s.id)}"><span class="mail-sender">${e(s.from)}<small>${e(s.role)}</small></span><span class="mail-subject">${e(s.subject)}<small>${e(s.body.slice(0,95))}…</small></span><span class="mail-status">${s.jurisdiction || (s.sourceType === 'mpre-style' ? 'MPRE-style' : s.sourceType === 'sqe-style' ? 'SQE-style' : 'LawScape original · AZ/NV mixed')}</span></button>`).join('')}</div>${!pool.unread.length ? `<p class="mail-notice">${exhaustedTierCopy(pool)}</p><button type="button" id="mail-new-round">Start another study round</button>` : ''}` : '');
+        + (showPractice ? `<h3 class="mail-group-title">Ethics practice · ${pool.levelLabel} · ${received.length} unanswered</h3>${!received.length && pool.unread.length ? '<p class="mail-notice">Your next question will arrive within a minute of active play. You can close BarMail.</p>' : ''}<div class="mail-list">${received.map((s) => `<button type="button" class="mail-row${!pool.studyOnly && !delivery.get(state.runId,s.id).read ? ' delivered' : ''}${arrivalId === s.id ? ' just-in' : ''}" data-scenario="${e(s.id)}"><span class="mail-sender">${e(s.from)}<small>${e(s.role)}</small></span><span class="mail-subject">${e(s.subject)}<small>${e(s.body.slice(0,95))}…</small></span><span class="mail-status">${status(s)}<small>${s.jurisdiction || (s.sourceType === 'mpre-style' ? 'MPRE-style' : s.sourceType === 'sqe-style' ? 'SQE-style' : 'LawScape original · AZ/NV mixed')}</small></span></button>`).join('')}</div>${!pool.unread.length ? `<p class="mail-notice">${exhaustedTierCopy(pool)}</p><button type="button" id="mail-new-round">Start another study round</button>` : ''}` : '');
       $('email-inbox').querySelector('.mail-inbox-heading').insertAdjacentHTML('afterend',
-        '<div class="mail-controls"><input type="search" placeholder="Search sender, subject or preview" aria-label="Search this folder"><span role="status"></span><button id="receive-mail" type="button">Receive all</button></div>');
+        '<div class="mail-controls"><input type="search" placeholder="Search sender, subject or preview" aria-label="Search this folder"><span role="status"></span></div>');
       $('email-inbox').scrollTop = 0;
       if (showPractice) renderWishes($('email-inbox').querySelector('.mail-inbox-heading > div'),activePack.id);
-      $('email-inbox').querySelectorAll('[data-chambers]').forEach((row) => row.onclick = () => openChambersMail(row.dataset.chambers));
       $('email-inbox').querySelectorAll('[data-writing]').forEach((row) => row.onclick = () => openEmail('writing',row.dataset.writing));
       $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
-      deliverInbox($('email-inbox'), state.runId);
+      filterInbox(inbox, oldSearch?.value);
+      if (focus === oldSearch && focus) {
+        const input = inbox.querySelector('input[type=search]');
+        input.focus({preventScroll:true});
+        input.setSelectionRange(oldSearch.selectionStart,oldSearch.selectionEnd);
+      } else if (focus) {
+        [...inbox.querySelectorAll('button')].find(el => el.textContent === focus.textContent)?.focus({preventScroll:true});
+      }
+      if (arrivalId) inbox.scrollTop = scroll;
       if ($('skip-intro')) $('skip-intro').onclick = () => changeMailPack('mixed');
       if ($('mail-new-round')) $('mail-new-round').onclick = () => {
         if (pool.studyOnly) {
-          resetDelivery(pool.eligible);
           for (const q of pool.eligible) studySeen.delete(q.id);
           return renderInbox();
         }
-        act({ type: 'reset_seen' }).then(() => { resetDelivery(pool.eligible); renderInbox(); }).catch(() => {});
+        act({ type: 'reset_seen' }).then(() => { delivery.reset(state.runId,pool.eligible); refreshMailBadge(); renderInbox(); }).catch(() => {});
       };
     }
 
@@ -1608,9 +1699,9 @@
       if (!mailAccess()) return;
       if (!mailWork()) { toast(DESK_ONLY); return; }
       const scenario = mailQuestions().unread.find((item) => item.id === id);
-      if (!scenario) return;
+      if (!scenario || (!scenario.studyOnly && !delivery.get(state.runId,id))) return;
+      if (!scenario.studyOnly) { delivery.read(state.runId,id); refreshMailBadge(); }
       desk.releaseWriting();
-      stopDelivery();
       currentScenario = scenario; mailMode = 'practice'; writingTaskId = null; questionAnswered = false;
       $('email-inbox').classList.add('hidden');
       $('email-writing-body').classList.add('hidden');
@@ -1715,7 +1806,10 @@
         return renderScenarioResult(s, choice, { correct: choice.grade === 'correct' });
       }
       act({ type: 'answer_scenario', scenarioId: s.id, choiceIndex })
-        .then(({ result }) => { if (currentScenario === s) renderScenarioResult(s, choice, result); })
+        .then(({ result }) => {
+          if (result.correct) sfx('coin');
+          if (currentScenario === s) renderScenarioResult(s, choice, result);
+        })
         .catch(() => { if (currentScenario === s) questionAnswered = false; });
     }
 
@@ -1821,7 +1915,6 @@
     }
 
     function closeEmail() {
-      stopDelivery();
       desk.releaseWriting(); mailMode = 'inbox'; writingTaskId = null;
       $('email').classList.add('hidden');
       currentScenario = null;
@@ -1901,7 +1994,7 @@
       if (docReview.active) stopDocumentReview(false);
       player?.stop();
       hideDialogue();
-      $('panel-inner').classList.remove('darts-panel', 'campus-panel', 'travel-panel', 'sidebar-panel', 'arcade-panel', 'stack-panel', 'holmes-panel', 'zen-panel', 'ops-panel');
+      $('panel-inner').classList.remove('darts-panel', 'campus-panel', 'travel-panel', 'sidebar-panel', 'arcade-panel', 'stack-panel', 'zen-panel', 'ops-panel');
       opsConsole?.stop(); opsConsole = null;
       $('panel-title').textContent = title;
       $('panel-tabs').innerHTML = '';
@@ -1911,6 +2004,8 @@
       return $('panel-body');
     }
     $('panel-close').addEventListener('click', () => {
+      // The transcript can be dismissed with its button, Escape or the panel X.
+      if (!$('panel').classList.contains('hidden') && $('depo-back')) return $('depo-back').click();
       closeJusticeChat();
       refreshBench = null;
       refreshPaintings = null;
@@ -2157,7 +2252,7 @@
         $('panel-close').click();
         approachTarget(speakerTarget(member));
       }
-      refreshBench = showBench(openPanel, court, seat, greet, judgeAwake() ? openHolmesBench : null, portraits);
+      refreshBench = showBench(openPanel, court, seat, greet, portraits);
     }
 
     function talkToJustice(member, line = null) {
@@ -2183,7 +2278,7 @@
       $('dialogue').dataset.justice = def.id;
       $('dialogue-choices').querySelector('button')?.focus({preventScroll:true});
       if (bubbles.delete('bench')) hush();
-      bubbles.set('bench', { actor, text, speaker: def.name, until: Infinity });
+
       // During recess the justices converse in speech bubbles only.
     }
 
@@ -2196,14 +2291,16 @@
 
     function askOnRecess(member) {
       const room = court;
+      dismissSpeech('visitor-question');dismissSpeech('visitor-reply');
       const canAsk = () => inGame && !attending && court === room && room.canTalk(member);
       if (!canAsk()) return toast('Conversations resume at recess.');
       if (bubbles.delete('bench')) hush();
       const body = openPanel('Ask the Justices');
       room.hold(member);
-      $('chat').inert = true;
+      $('chat-input').blur();
       justiceChat = openJusticeChat(body, member.def, {
         live: !!(online?.client?.connected && serverFeatures?.justices),
+        shared:!!online, actor:member.actor, player,
         canAsk,
         onBench: () => openBench(room.bench, member.def.seat),
         onClose: () => $('panel-close').click(),
@@ -2249,115 +2346,12 @@
         choices: [
           ...courtControls(),
           { label: 'Meet the justices', fn: () => openBench(court.bench) },
-          ...(judgeAwake() ? [{ label: 'Ask Justice Holmes', fn: openHolmesBench }] : []),
           { label: 'Oral arguments', fn: () => showDialogue({ name: 'Oral arguments',
             text: 'Visit the Great Hall Information Desk to hear the full recording of Learning Resources v. Trump or to practice arguing a Mars appeal.',
           }) },
           { label: 'Close' },
         ],
       });
-    }
-
-    // The bench. Justice Holmes answers from the Worker, which owns the key and
-    // every quota; this panel only shows the server-held transcript and sends the
-    // question text. The nine robots' scripted lines are separate from this service.
-    const HOLMES_TITLE = 'The Bench — Justice Oliver Wendell Holmes Jr.';
-    const HOLMES_ERRORS = {
-      quota_player: 'You have used today\'s questions. The bench reopens at midnight UTC.',
-      quota_global: 'The Court has heard its last question for today. The bench reopens at midnight UTC.',
-      busy: 'Another attorney is at the bench. Try again in a moment.',
-      refused: 'The Court declines to address that question.',
-      provider_error: 'The Court could not be reached. Try again shortly.',
-      timeout: 'The Court is taking too long to rule. Try again shortly.',
-      network: 'The Court could not be reached. Check your connection and try again.',
-      bad_question: 'Put the question in words, at most a few sentences.',
-      no_character: 'Create an attorney before approaching the bench.',
-    };
-
-    const HOLMES_ADVISEMENT = 'The Court has taken your question under advisement. Its ruling will arrive by BarMail; read it at your desk on the Associates’ Floor.';
-
-    function openHolmesBench() {
-      if (!online) return openJudgeStatus();
-      const body = openPanel(HOLMES_TITLE);
-      $('panel-inner').classList.add('sidebar-panel', 'holmes-panel');
-      body.innerHTML = '<p class="help-lede">The bailiff calls your matter…</p>';
-      holmesStatus().then((res) => {
-        if (res.expired) return handleExpiredSession();
-        if (!res.ok || !res.data?.ok) throw new Error(res.data?.code || 'network');
-        if (!res.data.enabled) { online.holmes = false; buildNpcs(); updateQuickActions(); $('panel').classList.add('hidden'); return openJudgeStatus(); }
-        renderHolmesBench(body, res.data);
-      }).catch((error) => {
-        body.innerHTML = `<p class="help-lede">${escapeHtml(HOLMES_ERRORS[error.message] || HOLMES_ERRORS.network)}</p>`;
-      });
-    }
-
-    function renderHolmesBench(body, data, notice = '') {
-      const { remaining, limits, transcript } = data;
-      const waiting = (data.pending || 0) > 0;
-      const exhausted = remaining.player <= 0;
-      if (exhausted && !waiting && !notice) notice = remaining.global <= 0 ? HOLMES_ERRORS.quota_global : HOLMES_ERRORS.quota_player;
-      if (waiting && !notice) notice = HOLMES_ADVISEMENT;
-      const asked = transcript.map((turn) => `<blockquote class="holmes-you"><span>${escapeHtml(state.name)} · asked</span><p>${escapeHtml(turn.q)}</p></blockquote>`).join('');
-      body.innerHTML = `
-        <div class="sidebar-banner"><span class="sidebar-mode">ONLINE · LIMITED SEATS</span><h2>Chambers are open.</h2><p>Justice Holmes answers in writing, reasoning in the manner of Oliver Wendell Holmes Jr. Put a question about a dilemma, a rule, or how Holmes would weigh law and machines. The Court does not rule from the bench: it takes the matter under advisement and sends its answer to your BarMail. It does not grade you, and nothing here changes your gold or Ethics.</p></div>
-        <section class="holmes-court" aria-labelledby="holmes-heading"><h3 id="holmes-heading">Questions you have put to the Court</h3>
-          <div class="holmes-transcript">${asked || '<p class="sidebar-empty">No question put to the Court yet today.</p>'}</div>
-          <label for="holmes-question">Your question to the Court</label><textarea id="holmes-question" maxlength="${limits.maxQuestionChars}" rows="3" placeholder="May it please the Court…" ${exhausted || waiting ? 'disabled' : ''}></textarea>
-          <p id="holmes-remaining">${remaining.player} of ${limits.perPlayer} questions left today · ${remaining.global} left for the whole firm · the bench reopens at midnight UTC</p>
-          <div class="sidebar-compose-actions"><button type="button" id="holmes-ask" ${exhausted || waiting ? 'disabled' : ''}>Submit to chambers</button></div>
-          <p id="holmes-status" role="status">${escapeHtml(notice)}</p>
-          <p class="holmes-disclaimer">Holmes-inspired analysis generated by an AI model for a game. Not legal advice and not the historical judge. Quotations may be imperfect; verify any citation before relying on it. A real question goes to a licensed lawyer or your jurisdiction's ethics line.</p>
-        </section>`;
-      const question = $('holmes-question');
-      const button = $('holmes-ask');
-      const status = $('holmes-status');
-      const submit = () => {
-        const text = question.value.trim();
-        if (!text) { status.textContent = HOLMES_ERRORS.bad_question; return; }
-        button.disabled = true; question.disabled = true;
-        status.dataset.tone = ''; status.textContent = 'The bailiff carries your question to chambers…';
-        askHolmes(text).then((res) => {
-          if (res.expired) return handleExpiredSession();
-          if (res.ok && res.data?.ok) {
-            sfx('gavel');
-            renderHolmesBench(body, { ...data, pending: 1, remaining: res.data.remaining, transcript: [...transcript, { q: text }] });
-            return;
-          }
-          const code = res.data?.code || 'provider_error';
-          if (code === 'holmes_asleep') { online.holmes = false; buildNpcs(); updateQuickActions(); $('panel').classList.add('hidden'); return openJudgeStatus(); }
-          if (res.data?.remaining) data = { ...data, remaining: res.data.remaining };
-          status.dataset.tone = 'busy'; status.textContent = code === 'busy' ? 'The Court is still considering a question. Wait for its BarMail before putting another.' : HOLMES_ERRORS[code] || HOLMES_ERRORS.provider_error;
-          const spent = data.remaining.player <= 0;
-          button.disabled = spent; question.disabled = spent;
-          $('holmes-remaining').textContent = `${data.remaining.player} of ${limits.perPlayer} questions left today · ${data.remaining.global} left for the whole firm · the bench reopens at midnight UTC`;
-        }).catch((error) => {
-          status.dataset.tone = 'busy'; status.textContent = HOLMES_ERRORS[error.message] || HOLMES_ERRORS.network;
-          button.disabled = false; question.disabled = false;
-        });
-      };
-      button.onclick = submit;
-      question.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') submit(); });
-      if (!exhausted && !waiting) question.focus();
-    }
-
-    // A ruling from chambers, opened from the BarMail inbox at a desk.
-    function openChambersMail(id) {
-      const mail = (state.holmesMail || []).find((item) => item.id === id);
-      if (!mail) return;
-      if (!mailWork()) { toast('The Court’s ruling opens at a desk. Claim one on the Associates’ Floor and open BarMail there.', 4500); return; }
-      mailMode = 'chambers'; currentScenario = null; writingTaskId = null;
-      $('email-inbox').classList.add('hidden');
-      const view = $('email-writing-body');
-      view.classList.remove('hidden');
-      const heading = mail.kind === 'answer' ? 'In re your question to the Court' : mail.kind === 'refused' ? 'The Court declines' : 'Notice from chambers';
-      view.innerHTML = `<article class="chambers-mail"><button type="button" id="chambers-back">← Back to inbox</button>
-        <div id="email-head"><div id="email-subject">${heading}</div><div id="email-from">From: Chambers of Justice Holmes &lt;chambers@juris-court.example&gt; · ${new Date(mail.at).toLocaleString()}</div></div>
-        <p class="reply-label">You asked:</p><blockquote class="asked">${escapeHtml(mail.q)}</blockquote>
-        <p class="reply-label">${mail.kind === 'answer' ? 'The Court answers:' : 'Chambers replies:'}</p><blockquote>${escapeHtml(mail.a)}</blockquote>
-        ${mail.truncated ? '<p class="chambers-note">The Court ran out of time mid-ruling; the answer is cut short.</p>' : ''}
-        <p class="chambers-note">Holmes-inspired analysis generated by an AI model for a game. Not legal advice and not the historical judge. Verify any citation before relying on it. The Court does not grade you; nothing here changes your gold or Ethics.</p></article>`;
-      $('chambers-back').onclick = () => openEmail();
-      if (!mail.read) act({ type: 'read_holmes_mail', id: mail.id }).then(refreshMailBadge).catch(() => {});
     }
 
     function openRuleLibrary() {
@@ -2920,7 +2914,12 @@
         }
         const npc = pid.startsWith('npc:') ? npcs.find((entry) => entry.def.id === pid.slice(4)) : null;
         const actor = pid === 'me' ? player : npc ? npc.actor : remotes.find((remote) => remote.pid === pid)?.actor;
-        if (actor) list.push({ x: actor.x, y: actor.y, text: bubble.text, lift: pid === 'me' || npc?.actor.activity === 'sitting' ? 96 : 128 });
+        if (!actor) continue;
+        // Keep even the near chair’s bubble above the reporter in the back row.
+        const seated = zone.id === 'conference_room' && actor.activity === 'sitting';
+        const lift = seated ? 96 + Math.max(0, gridToScreen(actor.x,actor.y).y - gridToScreen(3,4).y)
+          : pid === 'me' || actor.activity === 'sitting' ? 96 : 128;
+        list.push({x:actor.x, y:actor.y, text:bubble.text, lift, seated});
       }
       return list;
     }
@@ -2976,9 +2975,10 @@
       }).catch(() => {});
     }
 
-    // Unread rulings from chambers show as a badge on the BarMail button.
+    // The badge counts delivered, unopened questions in the active pack.
     function refreshMailBadge() {
-      const unread = online ? (state.holmesMail || []).filter((mail) => !mail.read).length : 0;
+      const pool = mailQuestions();
+      const unread = pool.studyOnly ? 0 : pool.unread.filter(q => delivery.get(state.runId,q.id)?.read === false).length;
       const badge = $('mail-badge');
       badge.textContent = unread ? String(unread) : '';
       badge.classList.toggle('hidden', !unread);
@@ -3049,7 +3049,7 @@
           if(started) {
             setRecordingActive(false);
             if(!forced && inGame && !entering) {
-              if(zone.id==='courtroom')return void enterZone('great_hall',deskPos,0,focusDesk);
+              if(zone.id==='courtroom')return void enterZone('great_hall',firm?{x:4,y:3}:deskPos,0,focusDesk);
               if(zone.id==='great_hall'){
                 Object.assign(player,deskPos);
                 online?.client.sendZone('great_hall',deskPos.x,deskPos.y);
@@ -3113,7 +3113,7 @@
       body.innerHTML = `<div class="help-lede"><h3>${escapeHtml(state.deposition ? `${depo.active() ? 'On' : 'Off'} the record · ${state.deposition.mode === 'defend' ? 'defending' : 'taking'} · ${rules}` : 'The record')}</h3><p>Everything said at the table so far, with the notes for the record.</p></div>`
         + reviewHTML(ledgerRuns(state).find(r=>r.run===state.deposition?.run))
         + (exhibits.length ? `<div class="help-lede"><h3>Exhibits introduced</h3>${exhibits.map((exhibit) => `<p><b>${escapeHtml(exhibit.tag)}</b> — ${escapeHtml(exhibit.name)}. <span class="muted">${escapeHtml(exhibit.desc)}</span></p>`).join('')}</div>` : '')
-        + `<div class="holmes-transcript depo-transcript">${log.map((entry) => `<blockquote class="depo-${escapeHtml(entry.who)}"><span>${escapeHtml(depo.WHO[entry.who] || entry.who)}</span><p>${escapeHtml(entry.text)}</p></blockquote>`).join('') || '<p class="sidebar-empty">Nothing on the record yet.</p>'}</div>`
+        + `<div class="depo-transcript">${log.map((entry) => `<blockquote class="depo-${escapeHtml(entry.who)}"><span>${escapeHtml(depo.WHO[entry.who] || entry.who)}</span><p>${escapeHtml(entry.text)}</p></blockquote>`).join('') || '<p class="sidebar-empty">Nothing on the record yet.</p>'}</div>`
         + '<div class="sidebar-compose-actions"><button type="button" id="depo-back">Back to the table</button><button type="button" id="depo-ledger-export" class="small">Export ledger (.md)</button><button type="button" id="depo-ledger-copy" class="small">Copy ledger</button></div>';
       $('depo-back').onclick = () => { $('panel').classList.add('hidden'); back(); };
       $('depo-ledger-export').onclick = exportDepositionLedger;
@@ -3133,7 +3133,8 @@
     }
 
     // Taking a seat at the near side of the conference table, and getting up again.
-    const DEPO_SEAT = { x: 4, y: 6 };
+    // The other near chair projects onto the doorway where visitors arrive.
+    const DEPO_SEAT = { x: 6, y: 6 };
     function depoSit() {
       if (!player || state.zone !== 'conference_room') return;
       if (player.activity === 'sitting' && player.x === DEPO_SEAT.x && player.y === DEPO_SEAT.y) return;
@@ -3149,6 +3150,25 @@
       watchReturnPos = null;
     }
 
+    function partyDeparture(done){
+      if(renderer.reducedMotion?.matches||!npcs.length)return done();
+      const party=npcs;
+      let left=party.length;
+      for(const [i,npc] of party.entries()){
+        const {actor}=npc;
+        const [x,y]=[[4,2],[6,2],[2,4]][i];
+        const route=findPath(isWalkable,zone.w,zone.h,x,y,5,7);
+        if(!route)return done();
+        npc.arrivalAt=now()+i*490;
+        actor.speed=4.6;
+        actor.setPath([{x,y},...route,{x:5,y:8}],()=>{
+          if(!npcs.includes(npc))return;
+          npcs=npcs.filter(item=>item!==npc);
+          if(!--left)done();
+        });
+        npc.departing=true;
+      }
+    }
     function partyEntrance(done){
       if(renderer.reducedMotion?.matches||!npcs.length)return done();
       let left=npcs.length;
@@ -3166,7 +3186,8 @@
       }
     }
     const depo = createDepositionScene({
-      entrance:partyEntrance,
+      entrance:partyEntrance,departure:partyDeparture,
+      exhibits:()=>showScreen(zone.props.find(p=>p.type==='exhibits')),
       act,
       showDialogue, hideDialogue,
       say: sayLines, clearScene,
@@ -3254,7 +3275,7 @@
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat, the shared board and Justice Holmes need the invite-only online firm. At the Great Hall Information Desk, attend the full oral argument in Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat and the shared board are available online. During recess, ask the robots on the Supreme Court floor. The whole firm sees each submitted question and reply. At the Great Hall Information Desk, attend the full oral argument in Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
     }
 
@@ -3441,7 +3462,16 @@
         else if (event.key.toLowerCase() === 'm') toggleMute();
         return;
       }
-      if (desk.isOpen()) return;
+      if (desk.isOpen() || document.querySelector('.objection-sheet[open],.exhibit-reader[open]')) return;
+      if ($('dialogue').dataset.table && !overlayOpen()) {
+        if (!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.repeat && /^[1-8]$/.test(event.key)) {
+          event.preventDefault();
+          $('dialogue').querySelector('[data-answer="'+event.key+'"]')?.click();
+        }
+        if(event.key==='Escape'&&depo.timed())depo.pause();
+        if(event.key.toLowerCase()==='m')toggleMute();
+        return;
+      }
       const target = event.target;
       const typing = target instanceof HTMLInputElement
         || target instanceof HTMLTextAreaElement
@@ -3681,7 +3711,12 @@
       else startGame();
     }
 
-    function startGame() {
+    async function startGame() {
+      const trip=++visitNumber,reveal=coverTrip();
+      const show=await prepareRoom(state.zone);
+      reveal();
+      if(trip!==visitNumber)return;
+      show();
       court = null;
       visitorChair=null;
       watchReturnPos=null;
@@ -3707,9 +3742,11 @@
       syncRoomAudio(true);
       updateQuickActions();
       updateHUD();
+      refreshMailBadge();
       $('hud').classList.remove('hidden');
       inGame = true;
       if (!online) showChat('solo');
+      greeting();
       dayCycle.reset();
       desk.tick();
       if (visitOnArrival && !online) {
@@ -3724,19 +3761,6 @@
           });
           return;
         }
-      }
-      if (!state.apprenticeship.introduced) {
-        showDialogue({
-          name: 'Liz Loza, Secretary',
-          text: `Welcome to Hardsell & Firestone, ${state.name}. `
-            + (inMpreIntro(state) ? 'Linda sent three Mixed MPRE cases to BarMail. After those, you’ll get mixed assignments. Visit her office to request one jurisdiction. ' : '')
-            + (online ? 'Take the Tudor lift to the lobby. Follow the street sign to the Law Office, then enter the Associates’ Floor. Your workstation is '+(assignedDesk(myUnit())||'at the reading table')+'.' : 'Take the Tudor lift to the lobby, then follow the street sign to the Law Office. Your writing files are in the Journal.'),
-          choices: [
-            ...(zone.id==='apartment'?[{label:online?'Find my assigned desk':'Find my office',fn:()=>travelTo(online?'associates':'office')}]:[]),
-            ...(inMpreIntro(state) && mailWork() ? [{ label: 'Start Mixed MPRE', fn: () => openEmail('practice') }] : []),
-            { label: 'Open my apprenticeship journal', fn: () => desk.open() }, { label: 'Let me look around first.' },
-          ],
-        });
       }
     }
 
@@ -3753,7 +3777,7 @@
         if (!session.ok) { toast(session.network ? 'The firm server is not reachable right now.' : 'The online firm is unavailable right now.'); return; }
         const transport = createAccountTransport({ onExpired: handleExpiredSession });
         configureProgress({ mode: 'online', transport, onDelivered: (delivered) => desk.handleDelivered(delivered) });
-        online = { client: null, room: newRoom(), remotes: new Map(), status: 'offline', transport, email: session.data.email, holmes: !!serverFeatures?.holmes, board: [] };
+        online = { client: null, room: newRoom(), remotes: new Map(), status: 'offline', transport, email: session.data.email, board: [] };
         $('title-screen').classList.add('hidden');
         if (!session.data.hasCharacter || session.data.runStatus === 'ended') { openOnlineCreator(session.data.runStatus === 'ended'); return; }
         try {
@@ -3792,7 +3816,7 @@
       $('creator').classList.add('hidden');
       $('title-screen').classList.add('hidden');
       showChat('room');
-      chatNotice('Chat reaches the attorneys in the same room as you. Nothing is saved.');
+      chatNotice('Room chat stays here. Justice Q&A reaches everyone in the firm. Nothing is saved.');
       refreshMailBadge();
       setOnlineStatus('connecting', online.room);
       online.client.connect();
@@ -3804,7 +3828,8 @@
       $('firm-list').hidden=true;
       online.client?.close();
       online = null;
-      showChat(false); bubbles.clear(); visiting = null; setHomeView(null);
+      visitNumber++;
+      showChat(false); bubbles.clear();clearSpeech(); visiting = null; setHomeView(null);
       $('mail-badge').classList.add('hidden');
       configureProgress({ mode: 'solo', onDelivered: (delivered) => desk.handleDelivered(delivered) });
       hideOnlineStatus();
@@ -3864,6 +3889,7 @@
         online.client.resetStatus();
         lastStatusAt = 0;
       } else if (status === 'replaced' || status === 'full') {
+        visitNumber++;
         inGame = false;
         showChat(false);
         activities.cleanup();desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden'); hideDialogue();
@@ -3889,10 +3915,12 @@
       }
       if(zone?.id==='conference_room'&&!state.deposition){
         if(msg.t==='table'){
+          if(!msg.table && spectator?.pid!==msg.pid)return;
           const enteringParty=msg.table&&spectator?.table?.startedAt!==msg.table.startedAt;
           spectator=msg.table?{pid:msg.pid,table:msg.table}:null;
-          if(msg.table?.paused||!msg.table)clearScene();
-          if(enteringParty||!msg.table)buildNpcs();
+          if(msg.table?.paused||!msg.table){clearScene();bubbles.delete(msg.pid);}
+          if(!msg.table)partyDeparture(buildNpcs);
+          else if(enteringParty)buildNpcs();
           if(enteringParty&&!msg.table.paused)partyEntrance(()=>{});
           return;
         }
@@ -3936,7 +3964,7 @@
       return appearanceLook({...look,name:record.name}, Array.isArray(look.equipped) ? look.equipped : []);
     }
 
-    function applyRoomEffect(effect) {
+    async function applyRoomEffect(effect) {
       switch (effect.type) {
         case 'painting_sold':
           refreshPaintings?.();
@@ -3958,7 +3986,13 @@
             online.awaitingSnapshot=false;
             if (visiting) { visiting=null;setHomeView(null);zone=currentZone(); }
             zoneInst=instanceFor(state.zone,0);
-            if(online.arriving){online.arriving=false;startGame();}
+            if (online.arriving) {
+              // Joining needs the spawn tile chosen after the room is ready.
+              const firm=online;
+              await startGame();
+              if(online!==firm || !inGame || !firm.client.connected || firm.awaitingSnapshot)return;
+              firm.arriving=false;
+            }
             else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();syncRoomAudio();updateQuickActions();}
             const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
             online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
@@ -4010,11 +4044,49 @@
         case 'desks':
           applyDeskOccupancy();
           break;
+        case 'justice': {
+          const entry=effect.exchange;
+          const key=entry.pid+'/'+entry.requestId;
+          online.exchanges??=new Set();
+          if(online.exchanges.has(key))break;
+          online.exchanges.add(key);
+          if(online.exchanges.size>100)online.exchanges.delete(online.exchanges.values().next().value);
+          const def=MARS_JUSTICES.find(j=>j.justiceId===entry.justiceId);
+          if(!def)break;
+          chatLine({name:entry.name+' → '+def.name,text:entry.question,mine:effect.mine});
+          const speaker=def.name+' · Robot simulation · '+(entry.prepared?'Prepared':entry.stub?'Test':'AI')+(entry.mode==='analogy'?' · Hypothetical':'');
+          chatLine({name:speaker,text:entry.text,source:entry.source});
+          if(!effect.mine && zone?.id==='courtroom' && !attending && !justiceChat && !dialogueOpen()){
+            const member=court?.members[def.seat];
+            if(!court?.canTalk(member))break;
+            const previous=online.nextSpeech||0, start=Math.max(performance.now(),previous);
+            online.nextSpeech=start+6500;
+            setTimeout(()=>{
+              if(court?.members[def.seat]!==member||!court.canTalk(member)||justiceChat||dialogueOpen()||attending)return;
+              const asker=online?.remotes.get(entry.pid)?.actor;
+              if(asker)showSpeech('visitor-question',asker,entry.name,entry.question,2200);
+              setTimeout(()=>{
+                if(court?.members[def.seat]!==member||!court.canTalk(member)||justiceChat||dialogueOpen()||attending)return;
+                showSpeech('visitor-reply',member.actor,speaker,entry.text,4100);
+              },2200);
+            },start-performance.now());
+          }
+          break;
+        }
         case 'chat':
           receiveChatLine(effect);
           break;
         case 'scene': {
           if (effect.mine) break;
+          if (zone?.id === 'conference_room') {
+            // A new turn supersedes unfinished speech, including on the observer's screen.
+            // Continuation packets carry the delay measured from that same turn.
+            if (state.deposition || spectator?.pid !== effect.pid) break;
+            if (effect.lines[0]?.delayMs === 0) {
+              clearScene();
+              bubbles.delete(effect.pid);
+            }
+          }
           scheduleLines(effect.lines, effect.pid);
           sfx('chat');
           break;
@@ -4040,16 +4112,6 @@
         case 'evict':
           toast(`${effect.host} has stepped out, so you are back in the hallway.`);
           enterZone('hallway', { x: effect.x, y: effect.y }, effect.inst);
-          break;
-        case 'mail':
-          // A ruling arrived: pull the account so the Chambers folder has it.
-          online.transport.fetchState().then((response) => {
-            adoptAccountState(response);
-            refreshMailBadge();
-            sfx('mail');
-            toast('New BarMail from the chambers of Justice Holmes. Read it at your desk.', 5000);
-            if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox();
-          }).catch(() => {});
           break;
         case 'ack':
           if (effect.t === 'sit') {
@@ -4120,7 +4182,15 @@
         remote.actor.riding=zone.id==='street'&&remote.record.riding&&!remote.actor.activity;
         remote.actor.speed=remote.actor.riding?rideSpeed(remote.actor.look.broom):PLAYER_BASE_SPEED;
         remote.actor.update(dt);
-        if (remote.record.zone === state.zone && (remote.record.inst || 0) === zoneInst) remotes.push(remote);
+        if (remote.record.zone !== state.zone || (remote.record.inst || 0) !== zoneInst) continue;
+        if (zone.id==='conference_room' && !state.deposition && spectator?.pid===remote.pid) {
+          // The presenter sits in a solid chair. Keep their walkable network
+          // position intact so they can return there when the session ends.
+          const actor = spectator.seated ??= new Actor(DEPO_SEAT.x, DEPO_SEAT.y);
+          actor.look = remote.actor.look;
+          actor.activity = 'sitting';
+          remotes.push({...remote, actor});
+        } else remotes.push(remote);
       }
       const t = performance.now();
       renderer.ownTag=online.room.me?.flair?.length ? {name:state.name,flair:online.room.me.flair}:null;
@@ -4186,6 +4256,7 @@
       } else if(online&&zone?.id==='jail'&&!$('gameover').classList.contains('hidden')){
         renderer.render(zone,player,npcs,null,frameNow/1000,[],[]);
       } else if (inGame) {
+        tickMail(frameNow);
         dayCycle.tick(performance.now());
         // The hearing camera draws and advances these same actors. Do not run
         // the usual recess, navigation or billable-time loop under the hearing.
@@ -4210,8 +4281,11 @@
         const remotes = online ? tickOnline(dt) : [];
         traffic?.update(dt, (x, y) => (player.tileX === x && player.tileY === y) || remotes.some((remote) => remote.actor.tileX === x && remote.actor.tileY === y));
         renderer.flags=online?.room.flags;
+        renderer.speakerFrame=speakerFrame(justiceChat?$('panel-inner'):dialogueOpen()?$('dialogue'):null);
+        renderer.tablePanel=$('dialogue').dataset.table ? $('dialogue').getBoundingClientRect() : null;
         renderer.bubbles = bubbles.size ? speechBubbles(remotes) : [];
         renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
+        positionSpeech(renderer);
         positionDoors();
         drawClickFx(frameNow);
         drawMinimap(zone, player, isWalkable, remotes);
@@ -4305,6 +4379,1177 @@
       refreshTitleButtons();
       toast('Your save changed in another tab. Continue to load the current character.');
     });
+  },
+  "js/ui/speech.js": (exports, require) => {
+    // Readable, paged dialogue anchored to the animated actor in world space.
+    const { splitSpeech } = require("js/deposition-scene.js");
+
+    const speakers=new Map();
+    let identify;
+    function connectSpeakers(fn){identify=fn;}
+    function dismissSpeech(id){
+      const prior=speakers.get(id);
+      if(!prior)return;
+      clearTimeout(prior.timer);
+      prior.node.remove();
+      speakers.delete(id);
+    }
+    function clearSpeech(){
+      for(const id of speakers.keys())dismissSpeech(id);
+    }
+    function showSpeech(id,actor,name,text,ms=0){
+      dismissSpeech(id);
+      if(!actor||!text)return;
+      const node=document.createElement('aside'), label=document.createElement('strong'), line=document.createElement('div');
+      node.className='actor-speech';
+      node.dataset.speech=id;
+      node.setAttribute('aria-live','polite');
+      label.textContent=name;
+      node.append(label,line);
+      const pages=splitSpeech(text,window.innerWidth<630?108:180);
+      line.textContent=pages[0];
+      if(pages.length>1){
+        let at=0;
+        const nav=document.createElement('footer');
+        const prev=document.createElement('button'),next=document.createElement('button'),count=document.createElement('span');
+        prev.textContent='Back';next.textContent='Next';
+        const page=i=>{
+          at=i;
+          line.textContent=pages[i];count.textContent=(i+1)+' / '+pages.length;
+          prev.disabled=i===0;next.disabled=i===pages.length-1;
+          node.scrollTop=0;
+        };
+        prev.onclick=()=>page(at-1);next.onclick=()=>page(at+1);
+        nav.append(prev,count,next);node.append(nav);
+        page(0);
+      }
+      document.getElementById('game').append(node);
+      speakers.set(id,{actor,node,timer:ms?setTimeout(()=>dismissSpeech(id),ms):null});
+    }
+    function speakDialogue(name,text){
+      const actor=identify?.(name);
+      if(!actor||!text)return false;
+      dismissSpeech('arrival');
+      showSpeech('dialogue',actor,name,text);
+      return true;
+    }
+    function speakerFrame(panel){
+      const item=speakers.get('dialogue')||speakers.get('justice')||speakers.get('arrival');
+      if(!item)return null;
+      return {actor:item.actor, height:item.node.offsetHeight, panel:panel?.getBoundingClientRect()};
+    }
+    function positionSpeech(view){
+      const boxes=[];
+      for(const {node,actor} of speakers.values()){
+        const {x,y}=view.worldToScreen(actor.x,actor.y);
+        const w=node.offsetWidth,h=node.offsetHeight;
+        const left=Math.min(innerWidth-w-6,Math.max(6,x-w/2));
+        let top=y-view.viewScale*(actor.activity==='sitting'?80:103)-h-7;
+        for(const box of boxes)if(left+w>box.left&&left<box.left+box.w&&top<box.top+box.h+10&&top+h+10>box.top)top=box.top-h-12;
+        top=Math.max(4,top);
+        node.style.left=Math.round(left)+'px';node.style.top=Math.round(top)+'px';
+        node.style.setProperty('--tail',Math.min(w-14,Math.max(14,x-left))+'px');
+        boxes.push({left,top,w,h});
+      }
+    }
+    Object.assign(exports, { connectSpeakers, dismissSpeech, clearSpeech, showSpeech, speakDialogue, speakerFrame, positionSpeech });
+  },
+  "js/deposition-scene.js": (exports, require) => {
+    // Deposition scene helpers: how a transcript becomes speech bubbles over the
+    // people at the conference table, and the short lines the dialogue box shows
+    // between turns. Pure, so the timing and wording can be tested in Node.
+
+    const { DEPO_NPC_FOR_WHO } = require("js/deposition.js");
+    const { DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE } = require("js/data/work.js");
+
+    const SPEECH_MAX_CHARS = 100; // what one bubble (170 px, three rows) holds
+
+    // Split a line into bubble-sized pieces at sentence ends, then clauses, then words.
+    function splitSpeech(text, max = SPEECH_MAX_CHARS) {
+      const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+      if (!clean) return [];
+      if (clean.length <= max) return [clean];
+      const pieces = [];
+      let rest = clean;
+      while (rest.length > max) {
+        const window = rest.slice(0, max + 1);
+        let cut = -1;
+        for (const re of [/[.!?…]["”’)]?\s/g, /[;:,—]\s/g, /\s/g]) {
+          let m; let last = -1;
+          while ((m = re.exec(window))) last = m.index + m[0].length;
+          if (last > max * 0.35) { cut = last; break; }
+        }
+        if (cut < 0) cut = max;
+        pieces.push(rest.slice(0, cut).trim());
+        rest = rest.slice(cut).trim();
+      }
+      if (rest) pieces.push(rest);
+      return pieces;
+    }
+
+    // How long a bubble stays up: reading time, bounded.
+    function speechMs(text) {
+      return Math.max(1800, Math.min(5500, 1000 + 32 * String(text ?? '').length));
+    }
+
+    // Transcript entries -> timed bubble lines. Notes are not spoken; `skip`
+    // drops entries already shown (the examiner's question that prompted a turn).
+    function sceneFor(entries, { skip = 0 } = {}) {
+      const lines = [];
+      let at = 0;
+      for (const entry of (entries || []).slice(skip)) {
+        const npc = DEPO_NPC_FOR_WHO[entry.who];
+        if (npc === undefined) continue;
+        for (const text of splitSpeech(entry.text)) {
+          lines.push({ who: entry.who, npc, text, delayMs: at });
+          at += speechMs(text);
+        }
+      }
+      return lines;
+    }
+    function sceneDuration(lines) {
+      return lines.reduce((end, line) => Math.max(end, line.delayMs + speechMs(line.text)), 0);
+    }
+
+    function tallyLine(session) {
+      const t = session.tally;
+      return session.mode === 'defend'
+        ? `${t.correct} caught · ${t.wrong} wrong · ${t.missed} missed · ${t.clean} let through`
+        : `${t.clean} clean · ${t.drawn} objections drawn (${t.withdrawn} withdrawn, ${t.pressed} pressed, ${t.refused} refused)`;
+    }
+
+    // What a step was worth. `result` is the reducer's answer for one turn.
+    function rewardLine(result) {
+      if (result.earned > 0) return `+${result.earned} gold.`;
+      if (result.dmg > 0) return `−${result.dmg} Ethics.`;
+      if (!result.paid) return 'Practice · 0 gold · No Ethics loss.';
+      return 'Nothing gained, nothing lost.';
+    }
+
+    function introText(file, { defendDone = false, takeDone = false } = {}) {
+      const caption = file.caption.replace(/\.$/, '');
+      return caption+'. '+file.summary+' Earn '+DEPOSITION_GOLD_PER_POINT+' gold per correct call or clean question, including practice. Marking alone earns nothing. Mistakes cost '+DEPOSITION_ETHICS_DAMAGE+' Ethics on the first run of each side per day. Practice is penalty-free.';
+    }
+
+    // The seconds left on the objection clock, as the dialogue shows them.
+    function clockLabel(remainingMs) {
+      return `${Math.max(0, Math.ceil(remainingMs / 1000))} s`;
+    }
+
+    function summaryText(session, summary, totals = { gold: 0, ethics: 0 }) {
+      const money = (session.paid?'':'Practice · ')+'This run earned '+totals.gold+' gold and cost '+totals.ethics+' Ethics.';
+      return `${summary.verdict} ${summary.lines.join(' ')} ${money}`;
+    }
+    Object.assign(exports, { SPEECH_MAX_CHARS, splitSpeech, speechMs, sceneFor, sceneDuration, tallyLine, rewardLine, introText, clockLabel, summaryText });
+  },
+  "js/deposition.js": (exports, require) => {
+    // Deposition practice rules. Pure functions over a small session object so the
+    // flow can be tested in Node; the panel in js/ui/deposition.js only renders.
+    //
+    // A session: { id, mode, jurisdiction, turn, exhibits, transcript, tally, used, pending, done }
+    //   transcript entries: { who: 'examiner' | 'you' | 'witness' | 'defender' | 'reporter' | 'note', text }
+    //   exhibits: ids of the file's documents the court reporter has marked so far
+    //   tally (defend): correct, wrong, missed, clean
+    //   tally (take):   clean, drawn, withdrawn, pressed, refused
+
+    const { DEPOSITIONS, OBJECTIONS, DEPOSITION_RULES } = require("js/data/deposition.js");
+
+    const DEPOSITION_MODES = ['defend', 'take'];
+    const DEPOSITION_JURISDICTIONS = Object.keys(DEPOSITION_RULES);
+    const DEPOSITION_FILE_IDS = Object.keys(DEPOSITIONS);
+
+    function depositionRules(jurisdiction = 'federal') {
+      const rules = DEPOSITION_RULES[jurisdiction];
+      if (!rules) throw new Error(`Unknown deposition rules: ${jurisdiction}`);
+      return rules;
+    }
+    // The objections the defending attorney may make under a session's rules.
+    function objectionKeys(session) { return depositionRules(session.jurisdiction).keys; }
+
+    // What is actually wrong with a question, given what has been marked so far: a
+    // question about a document that is not yet before the witness lacks
+    // foundation, whatever else the author wrote; otherwise the authored flaw.
+    function effectiveFlaw(item, session = null) {
+      if (!item) return null;
+      if (item.needs && !(session?.exhibits || []).includes(item.needs)) return 'foundation';
+      return item.flaw || null;
+    }
+    // The ground that fits a flawed question under those rules: a bare "form" where
+    // the rules accept it, else the specific defect (compound, argumentative, vague).
+    function flawKey(item, jurisdiction, session = null) {
+      const flaw = effectiveFlaw(item, session);
+      if (!flaw) return null;
+      if (flaw === 'form' && !depositionRules(jurisdiction).formGeneric) return item.ground || 'form';
+      return flaw;
+    }
+    // The rule to quote after a turn: how the objection should have been made (or
+    // why none was needed), under the session's rules.
+    function ruleNote(rules, key, { wrong = false, cite = null } = {}) {
+      if (wrong) return rules.manner;
+      if (!key) return cite && rules[cite] ? rules[cite] : '';
+      return OBJECTIONS[key].kind === 'privilege' ? rules.instruct : rules.form;
+    }
+
+    // Which NPC at the conference table speaks a transcript entry. `null` is the
+    // player; notes are read, not spoken.
+    const DEPO_NPC_FOR_WHO = { examiner: 'depo_counsel', defender: 'depo_counsel', witness: 'depo_witness', reporter: 'depo_reporter', you: null, note: undefined };
+
+    // What the court reporter says. The oath and the closing are spoken at the
+    // table; the marking line goes on the record whenever a document is handed over.
+    const REPORTER_LINES = {
+      oath: (witness) => `We are on the record. ${witness}, please raise your right hand. Do you swear or affirm that the testimony you are about to give will be the truth, the whole truth and nothing but the truth?`,
+      sworn: 'I do.',
+      timeout: 'No objection noted. The witness may answer.',
+      closing: 'We are off the record.',
+    };
+    function exhibitEntry(file, id) {
+      const exhibit = (file.exhibits || []).find((item) => item.id === id);
+      if (!exhibit) throw new Error(`Unknown exhibit: ${id}`);
+      return { who: 'reporter', text: `Marked as ${exhibit.tag} for identification: ${exhibit.name}.` };
+    }
+    function exhibitsMarked(session) {
+      const file = depositionFile(session.id);
+      return (file.exhibits || []).filter((exhibit) => (session.exhibits || []).includes(exhibit.id));
+    }
+
+    // The two people across the table for a session (or, idle, for the defend
+    // side of the file): names and looks for the seated NPCs.
+    function depositionRoles(session = null, fileId = 'demo') {
+      const file = depositionFile(session?.id || fileId);
+      const mode = DEPOSITION_MODES.includes(session?.mode) ? session.mode : 'defend';
+      const side = file[mode];
+      return {
+        witness: { name: side.witness.name, role: side.witness.role, look: side.witness.look },
+        counsel: { name: file.counsel.name, role: file.counsel.role, look: file.counsel.look },
+        counselWho: mode === 'defend' ? 'examiner' : 'defender',
+        mode,
+      };
+    }
+
+    function depositionFile(id = 'demo') {
+      const file = DEPOSITIONS[id];
+      if (!file) throw new Error(`Unknown deposition file: ${id}`);
+      return file;
+    }
+    // Every file on the table, for the picker.
+    function depositionFiles() {
+      return DEPOSITION_FILE_IDS.map((id) => {
+        const file = DEPOSITIONS[id];
+        return { id, caption: file.caption, court: file.court, summary: file.summary, counsel: file.counsel.name, defendWitness: file.defend.witness.name, takeWitness: file.take.witness.name, exhibits: (file.exhibits || []).length };
+      });
+    }
+
+    // The lines that open a deposition: the reporter swears the witness, then
+    // opposing counsel speaks (as examiner, or handing the witness over).
+    function openingEntries(session) {
+      const roles = depositionRoles(session);
+      const counsel = session.mode === 'defend'
+        ? `${roles.counsel.name}, for the plaintiff. ${roles.witness.name}, I will be asking you some questions today.`
+        : `${roles.counsel.name}, for the plaintiff, defending. Your witness, counsel.`;
+      return [
+        { who: 'reporter', text: REPORTER_LINES.oath(roles.witness.name) },
+        { who: 'witness', text: REPORTER_LINES.sworn },
+        { who: roles.counselWho, text: counsel },
+      ];
+    }
+
+    function startDeposition(id = 'demo', mode = 'defend', jurisdiction = 'federal') {
+      const file = depositionFile(id);
+      if (!DEPOSITION_MODES.includes(mode)) throw new Error(`Unknown deposition mode: ${mode}`);
+      depositionRules(jurisdiction);
+      const intro = mode === 'defend' ? file.defend : file.take;
+      return {
+        id, mode, jurisdiction, turn: 0, used: [], pending: null, done: false, exhibits: [], introduced: [],
+        transcript: [{ who: 'note', text: intro.side }],
+        tally: mode === 'defend'
+          ? { correct: 0, wrong: 0, missed: 0, clean: 0 }
+          : { clean: 0, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 },
+      };
+    }
+
+    // The question on the floor. Defend: the examiner's next question. Take: the
+    // current topic with the options not yet tried.
+    function currentQuestion(session) {
+      const file = depositionFile(session.id);
+      if (session.done) return null;
+      if (session.mode === 'defend') return file.defend.turns[session.turn] || null;
+      const topic = file.take.topics[session.turn];
+      if (!topic) return null;
+      return { topic: topic.topic, options: topic.options.map((option, index) => ({ ...option, index })).filter((option) => !session.used.includes(option.index)) };
+    }
+
+    // Defend mode: the entries put on the record when the examiner asks the current
+    // question (the reporter marks a handed-over exhibit first). The scene shows
+    // these while the player decides, so the reducer's reply skips them.
+    function questionEntries(session) {
+      const turn = currentQuestion(session);
+      if (!turn || session.mode !== 'defend') return [];
+      const entries = [];
+      if (turn.marks && !session.exhibits.includes(turn.marks)) entries.push(exhibitEntry(depositionFile(session.id), turn.marks));
+      if(turn.introduces)entries.push(introduction(session,turn.introduces));
+      entries.push({ who: 'examiner', text: turn.q });
+      return entries;
+    }
+
+    const mark = (session, id) => (id && !session.exhibits.includes(id) ? [...session.exhibits, id] : session.exhibits);
+
+    // Defend mode. `choice` is an objection key or 'none'.
+    function defendTurn(session, choice) {
+      if (session.mode !== 'defend' || session.done) throw new Error('No question to answer.');
+      const file = depositionFile(session.id);
+      const turn = file.defend.turns[session.turn];
+      if (!turn) throw new Error('The deposition is over.');
+      const rules = depositionRules(session.jurisdiction);
+      if (choice !== 'none' && !rules.keys.includes(choice)) throw new Error(`Unknown objection: ${choice}`);
+      const key = flawKey(turn, session.jurisdiction, session);
+      const entries = questionEntries(session);
+      let exhibits = mark(session, turn.marks);
+      let result, why;
+      if (choice === 'none') {
+        result = key ? 'missed' : 'clean';
+        entries.push({ who: 'witness', text: turn.answer });
+        why = `${turn.why} ${ruleNote(rules, key, { cite: turn.cite })}`.trim();
+        if (key) entries.push({ who: 'note', text: `Missed: ${OBJECTIONS[key].label}. ${why}` });
+      } else {
+        entries.push({ who: 'you', text: OBJECTIONS[choice].label + '.' });
+        if (key === choice) {
+          result = 'correct';
+          if (choice === 'privilege') {
+            entries.push({ who: 'you', text: 'I instruct the witness not to answer.' });
+            entries.push({ who: 'examiner', text: turn.rephrase });
+          } else {
+            // A sustained foundation objection is cured by marking the document.
+            if (key === 'foundation' && turn.needs) { entries.push(exhibitEntry(file, turn.needs)); exhibits = mark({ ...session, exhibits }, turn.needs); }
+            entries.push({ who: 'examiner', text: `I’ll rephrase. ${turn.rephrase}` });
+          }
+          entries.push({ who: 'witness', text: turn.rephrasedAnswer });
+          why = `${turn.why} ${ruleNote(rules, key)}`.trim();
+          entries.push({ who: 'note', text: `Good objection. ${why}` });
+        } else {
+          result = 'wrong';
+          entries.push({ who: 'examiner', text: 'Noted for the record. The witness may answer.' });
+          entries.push({ who: 'witness', text: turn.answer });
+          const better = key ? `The better ground was ${OBJECTIONS[key].short.toLowerCase()}. ` : 'There was nothing to object to. ';
+          why = `${better}${turn.why} ${ruleNote(rules, key, { wrong: true })}`.trim();
+          entries.push({ who: 'note', text: why });
+        }
+      }
+      const tally = { ...session.tally, [result]: session.tally[result] + 1 };
+      const nextTurn = session.turn + 1;
+      const next = { ...session, turn: nextTurn, tally, exhibits,introduced:introduce(session,turn.introduces), transcript: [...session.transcript, ...entries], done: nextTurn >= file.defend.turns.length };
+      return { session: next, result, key, entries, why };
+    }
+
+    // Does the topic still hold a question the witness can answer cleanly, given
+    // what has been marked? If not, marking the last exhibit moves the file on.
+    function hasCleanOption(topic, session) {
+      return topic.options.some((option, index) => !session.used.includes(index) && !effectiveFlaw(option, session));
+    }
+
+    // Take mode. Pick one of the current topic's options by its index.
+    function takeTurn(session, optionIndex) {
+      if (session.mode !== 'take' || session.done) throw new Error('No question to ask.');
+      if (session.pending) throw new Error('Answer the objection first.');
+      const file = depositionFile(session.id);
+      const topic = file.take.topics[session.turn];
+      const option = topic?.options[optionIndex];
+      if (!option || session.used.includes(optionIndex)) throw new Error('That question is not available.');
+      const entries = [{ who: 'you', text: option.text }];
+      const used = [...session.used, optionIndex];
+      const key = flawKey(option, session.jurisdiction, session);
+      if (key) {
+        const rules = depositionRules(session.jurisdiction);
+        entries.push({ who: 'defender', text: `${OBJECTIONS[key].label}.${key === 'privilege' ? ' I instruct the witness not to answer.' : ''}` });
+        const tally = { ...session.tally, drawn: session.tally.drawn + 1 };
+        const next = { ...session, used, tally, pending: { optionIndex, flaw: key }, transcript: [...session.transcript, ...entries] };
+        return { session: next, objection: key, key, entries, why: `${option.why} ${ruleNote(rules, key)}`.trim() };
+      }
+      const marking = !!option.marks && !session.exhibits.includes(option.marks);
+      if (marking) entries.push(exhibitEntry(file, option.marks));
+      if(option.introduces)entries.push(introduction(session,option.introduces));
+      entries.push({ who: 'witness', text: option.answer });
+      const next = { ...session, used, introduced:introduce(session,option.introduces),exhibits: mark(session, option.marks), tally: { ...session.tally, clean: session.tally.clean + 1 }, transcript: [...session.transcript, ...entries] };
+      // Handing over an exhibit stays on the topic while a usable question remains.
+      if (marking && hasCleanOption(topic, next)) return { session: next, key: null, entries, marked: option.marks };
+      return { ...advanceTopic(next, entries, file), key: null, marked: marking ? option.marks : null };
+    }
+
+    // After opposing counsel objects: withdraw the question (and pick another) or
+    // press on. The witness answers a pressed question unless the ground was
+    // privilege, in which case the instruction stands.
+    function resolveObjection(session, action) {
+      if (!session.pending) throw new Error('No objection is pending.');
+      const file = depositionFile(session.id);
+      const topic = file.take.topics[session.turn];
+      const option = topic.options[session.pending.optionIndex];
+      const entries = [];
+      if (action === 'withdraw') {
+        entries.push({ who: 'you', text: 'Withdrawn. Let me rephrase.' });
+        entries.push({ who: 'note', text: option.why });
+        const next = { ...session, pending: null, tally: { ...session.tally, withdrawn: session.tally.withdrawn + 1 }, transcript: [...session.transcript, ...entries] };
+        if (!hasCleanOption(topic, next) && !topic.options.some((_, index) => !next.used.includes(index) && topic.options[index].marks && !next.exhibits.includes(topic.options[index].marks))) return advanceTopic(next, entries, file);
+        return { session: next, entries };
+      }
+      if (action !== 'proceed') throw new Error(`Unknown resolution: ${action}`);
+      if (session.pending.flaw === 'privilege') {
+        entries.push({ who: 'you', text: 'Please answer the question.' });
+        entries.push({ who: 'defender', text: 'The instruction stands. Move on, counsel.' });
+        entries.push({ who: 'note', text: option.why });
+        return advanceTopic({ ...session, pending: null, tally: { ...session.tally, refused: session.tally.refused + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+      }
+      entries.push({ who: 'you', text: 'The witness may answer.' });
+      entries.push({ who: 'witness', text: option.answer });
+      entries.push({ who: 'note', text: `The answer is on the record, subject to the objection. ${option.why}` });
+      return advanceTopic({ ...session, pending: null, tally: { ...session.tally, pressed: session.tally.pressed + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
+    }
+
+    function advanceTopic(session, entries, file) {
+      const turn = session.turn + 1;
+      return { session: { ...session, turn, used: [], done: turn >= file.take.topics.length }, entries };
+    }
+
+    function depositionSummary(session) {
+      const { tally, mode } = session;
+      const file = depositionFile(session.id);
+      if (mode === 'defend') {
+        const total = file.defend.turns.length;
+        const flawed = file.defend.turns.filter((turn) => turn.flaw || turn.needs).length;
+        const lines = [
+          `${tally.correct} of ${flawed} objectionable questions caught.`,
+          `${tally.missed} missed, ${tally.wrong} objections made without a good ground.`,
+          `${tally.clean} proper questions let through cleanly out of ${total - flawed}.`,
+        ];
+        const verdict = tally.correct === flawed && tally.wrong === 0 ? 'A clean defence of the witness.'
+          : tally.correct >= Math.ceil(flawed / 2) ? 'A fair defence. Watch for the ones that got by.'
+            : 'The record is full of waived objections. Read the notes and try again.';
+        return { lines, verdict };
+      }
+      const total = file.take.topics.length;
+      const lines = [
+        `${tally.clean} clean questions across ${total} topics.`,
+        `${tally.drawn} objections drawn: ${tally.withdrawn} withdrawn, ${tally.pressed} pressed, ${tally.refused} refused on privilege.`,
+      ];
+      const verdict = tally.drawn === 0 ? 'Every question was usable. Opposing counsel never stood up.'
+        : tally.clean >= total ? 'You covered the file. Fewer objections next time makes a cleaner transcript.'
+          : 'Some topics never got a usable answer. Ask one plain question at a time.';
+      return { lines, verdict };
+    }
+
+    function introduction(s,id){
+      const document=depositionFile(s.id).exhibits.find(e=>e.id===id);
+      return {who:s.mode==='defend'?'examiner':'you',text:'I introduce '+document.tag+' into evidence.',introduction:id};
+    }
+    function introduce(s,id){
+      return id?[...new Set([...(s.introduced||[]),id])]:s.introduced||[];
+    }
+    function exhibitsIntroduced(s){
+      return s?(depositionFile(s.id).exhibits||[]).filter(e=>s.introduced?.includes(e.id)):[];
+    }
+    Object.assign(exports, { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, DEPOSITION_FILE_IDS, depositionRules, objectionKeys, effectiveFlaw, flawKey, ruleNote, DEPO_NPC_FOR_WHO, REPORTER_LINES, exhibitEntry, exhibitsMarked, depositionRoles, depositionFile, depositionFiles, openingEntries, startDeposition, currentQuestion, questionEntries, defendTurn, takeTurn, resolveObjection, depositionSummary, introduce, exhibitsIntroduced });
+  },
+  "js/data/deposition.js": (exports, require) => {
+    // Deposition practice: one fictional file and the scripted questions for it.
+    // Everything here is synthetic. The rules that play the file live in
+    // js/deposition.js; the panel that shows it lives in js/ui/deposition.js.
+    //
+    // Two modes share the file:
+    //   defend — opposing counsel examines your witness; you object or let it pass.
+    //   take   — you examine the other side's witness; opposing counsel objects to
+    //            questions with a flaw and you withdraw or press on.
+    //
+    // Several files adapt characters and fact patterns from the author's own
+    // deposition arcade, Depo Doom (github.com/joelakaufmann-lgtm/depo-doom,
+    // Apache-2.0); every person, company, case and document is fictional.
+    //
+    // Exhibits: `exhibits` lists the file's documents. A question that carries
+    // `marks: 'exN'` hands the document to the witness and the court reporter marks
+    // it. A question that carries `needs: 'exN'` is about a document; asked before
+    // that exhibit is marked it lacks foundation (the right objection), and the
+    // examiner's rephrase marks it.
+    //
+    // Depositions have no judge in the room, so an "objection" is a short statement
+    // for the record: it preserves the point, the witness still answers, and only
+    // privilege (or a court's limit) justifies an instruction not to answer. Which
+    // words preserve what depends on the rules the deposition is taken under:
+    // DEPOSITION_RULES below holds the two sets the table offers.
+
+    const { DEPO_DOOM_FILES } = require("js/data/deposition-files.js");
+    const OBJECTIONS = {
+      form: {
+        label: 'Objection — form',
+        short: 'Form',
+        kind: 'form',
+        note: 'Vague, compound, argumentative, or assumes facts not in evidence. Form objections must be made at the deposition or they are waived.',
+      },
+      compound: {
+        label: 'Objection — compound',
+        short: 'Compound',
+        kind: 'form',
+        note: 'More than one question at once, so no answer can be tied to either. A defect of form, named specifically.',
+      },
+      argumentative: {
+        label: 'Objection — argumentative',
+        short: 'Argumentative',
+        kind: 'form',
+        note: 'The question argues with the witness, or assumes facts not in evidence, instead of asking for one fact. A defect of form, named specifically.',
+      },
+      vague: {
+        label: 'Objection — vague and ambiguous',
+        short: 'Vague',
+        kind: 'form',
+        note: 'The question has no fixed meaning ("that whole thing", "it", "far"), so no answer can be pinned to it. A defect of form, named specifically.',
+      },
+      foundation: {
+        label: 'Objection — lacks foundation',
+        short: 'Foundation',
+        kind: 'form',
+        note: 'The question assumes a document the witness has not been handed, or a fact nobody has shown the witness knows. Mark the exhibit and lay the foundation first; a curable defect, waived if it is not raised at the deposition.',
+      },
+      speculation: {
+        label: 'Objection — calls for speculation',
+        short: 'Speculation',
+        note: 'The witness is asked to guess at something outside their personal knowledge; the question lacks foundation.',
+      },
+      mischaracterizes: {
+        label: 'Objection — mischaracterizes the testimony',
+        short: 'Mischaracterizes',
+        note: 'The question misstates what the witness said earlier. Say so briefly and let the record speak.',
+      },
+      privilege: {
+        label: 'Objection — privilege',
+        short: 'Privilege',
+        kind: 'privilege',
+        note: 'A communication with counsel for legal advice. The one ground on which you may instruct the witness not to answer.',
+      },
+    };
+    const OBJECTION_KEYS = Object.keys(OBJECTIONS);
+    OBJECTIONS.speculation.kind = 'form';
+    OBJECTIONS.mischaracterizes.kind = 'form';
+
+    // The rules a deposition can be taken under. `keys` are the objections the
+    // defending attorney may make; `formGeneric` says whether a bare "objection —
+    // form" preserves a defect of form or the specific ground must be named.
+    // Quotations are from the rule text (Fed. R. Civ. P. 30 and 32; Cal. Code Civ.
+    // Proc. § 2025.460).
+    const DEPOSITION_RULES = {
+      federal: {
+        id: 'federal',
+        label: 'Federal Rules of Civil Procedure',
+        short: 'FRCP',
+        formGeneric: true,
+        keys: ['form', 'foundation', 'speculation', 'mischaracterizes', 'privilege'],
+        manner: 'Fed. R. Civ. P. 30(c)(2): an objection “must be noted on the record, but the examination still proceeds; the testimony is taken subject to any objection,” and it “must be stated concisely in a nonargumentative and nonsuggestive manner.”',
+        form: 'Fed. R. Civ. P. 32(d)(3)(B): an objection to “the form of a question or answer” or other matters “that might have been corrected at that time” is waived if “it is not timely made during the deposition.”',
+        instruct: 'Fed. R. Civ. P. 30(c)(2): a person “may instruct a deponent not to answer only when necessary to preserve a privilege, to enforce a limitation ordered by the court, or to present a motion under Rule 30(d)(3).”',
+        preserved: 'Fed. R. Civ. P. 32(d)(3)(A): an objection to “the competence, relevance, or materiality of testimony” is “not waived by a failure to make the objection before or during the deposition, unless the ground for it might have been corrected at that time.”',
+        scope: 'Fed. R. Civ. P. 26(b)(1) limits discovery to “any nonprivileged matter that is relevant to any party’s claim or defense and proportional to the needs of the case”; a deposition “conducted in bad faith or in a manner that unreasonably annoys, embarrasses, or oppresses the deponent or party” can be stopped under Rule 30(d)(3).',
+        sources: 'Fed. R. Civ. P. 26(b)(1), 30(c)(2), 30(d)(3) and 32(d)(3).',
+      },
+      california: {
+        id: 'california',
+        label: 'California Code of Civil Procedure',
+        short: 'Cal. CCP',
+        formGeneric: false,
+        keys: ['vague', 'compound', 'argumentative', 'foundation', 'speculation', 'mischaracterizes', 'privilege'],
+        manner: 'Cal. Code Civ. Proc. § 2025.460(b): the deposition “shall proceed subject to the objection” unless the objecting party demands a suspension to seek a protective order; an objection with no specific ground preserves nothing.',
+        form: 'Cal. Code Civ. Proc. § 2025.460(b): errors and irregularities “that might be cured if promptly presented are waived unless a specific objection to them is timely made during the deposition,” including those relating “to the form of any question or answer.” In California the objection names the defect: a bare “objection, form” is not a specific objection.',
+        instruct: 'Cal. Code Civ. Proc. § 2025.460(a): privilege and work-product protection are “waived unless a specific objection to its disclosure is timely made during the deposition.” An instruction not to answer is reserved for privilege and work product; everything else proceeds subject to the objection (§ 2025.460(b)).',
+        preserved: 'Cal. Code Civ. Proc. § 2025.460(c): objections “to the relevancy, materiality, or admissibility at trial of the testimony” are “unnecessary and are not waived by failure to make them before or during the deposition.”',
+        scope: 'Cal. Code Civ. Proc. § 2017.010 allows discovery of any nonprivileged matter “relevant to the subject matter” that is itself admissible or “reasonably calculated to lead to the discovery of admissible evidence”; § 2025.420 and § 2025.470 let a party suspend the deposition for a protective order against bad-faith or oppressive examination.',
+        sources: 'Cal. Code Civ. Proc. §§ 2017.010, 2025.420, 2025.460 and 2025.470.',
+      },
+    };
+    const DEPOSITION_JURISDICTIONS = Object.keys(DEPOSITION_RULES);
+
+    const DEPOSITIONS = {
+      demo: {
+        id: 'demo',
+        caption: 'Penrose v. Juris Stationers, Ltd.',
+        // Opposing counsel is the same person on both sides of the file.
+        counsel: { name: 'Avery Quill', role: 'Counsel for Penrose', look: { suit: '#4a3a5c', gender: 'nonbinary', skin: 1, hair: 2, hairStyle: 1, eye: 1, glasses: true } },
+        court: 'State of Juris District Court · fictional',
+        summary: 'A trial lawyer ordered forty custom binders for a trial. They arrived three days late and a day after the trial began. The lawyer sues for the cost of a rush replacement set; the stationer points to a clause capping damages at the price paid.',
+        exhibits: [
+          { id: 'ex1', tag: 'Exhibit 1', name: 'Order form, March 3', desc: 'Forty tabbed trial binders, "deliver by March 14", price 320 gold.' },
+          { id: 'ex2', tag: 'Exhibit 2', name: 'Email from Juris Stationers, March 12, 9:14 a.m.', desc: '"The bindery is running two days behind."' },
+          { id: 'ex3', tag: 'Exhibit 3', name: 'Delivery slip', desc: 'Binders signed for on March 17. Penrose’s trial began March 16.' },
+          { id: 'ex4', tag: 'Exhibit 4', name: 'Capital Copies invoice, March 15', desc: 'Same-day binder set, 1,480 gold.' },
+          { id: 'ex5', tag: 'Exhibit 5', name: 'Terms of sale, clause 9', desc: 'Liability for late delivery is limited to the price paid.' },
+        ],
+        defend: {
+          side: 'You defend Juris Stationers. Opposing counsel, Avery Quill, examines your witness.',
+          witness: { name: 'Dana Okafor', role: 'Operations Manager, Juris Stationers', look: { suit: '#5a6b4a', gender: 'female', skin: 4, hair: 0, hairStyle: 3, eye: 0 } },
+          examiner: 'Avery Quill, counsel for Penrose',
+          turns: [
+            { q: 'Please state your name and your position at Juris Stationers.', flaw: null,
+              answer: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.',
+              why: 'A plain background question. Nothing to object to.' },
+            { q: 'I’m handing you what the reporter has marked as Exhibit 2, your email of March 12. You knew that morning that the order would be late, didn’t you?', flaw: null, marks: 'ex2', introduces: 'ex2',
+              answer: 'On March 12 I knew the bindery was behind. I sent that email that morning.',
+              why: 'The document is marked and in the witness’s hands, and leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
+            { q: 'Why did your bindery fall behind, and who decided not to tell Mr. Penrose until March 12, and was that your decision?', flaw: 'form', ground: 'compound',
+              answer: 'A laminator failed on the ninth, I think, and then the part, and I suppose it was my call to wait, or partly.',
+              rephrase: 'Let me take those one at a time. Why did the bindery fall behind?',
+              rephrasedAnswer: 'A laminator failed on March 9. The replacement part arrived on the 11th.',
+              why: 'Three questions in one. A compound question is a defect of form, and defects of form are waived unless raised at the deposition.' },
+            { q: 'What did Mr. Penrose’s paralegal tell you about how the trial was going?', flaw: null, cite: 'preserved',
+              answer: 'She said the judge had moved the start date up. We did not know that when we took the order.',
+              why: 'Hearsay goes to admissibility at trial and is preserved without an objection. The witness answers now; you argue it later.' },
+            { q: 'The delivery slip, Exhibit 3, shows your driver had the binders signed for on March 17, three days late. Correct?', flaw: null, needs: 'ex3',
+              answer: 'If that is what it says. I have not seen it today.',
+              rephrase: 'I’m handing you Exhibit 3, the delivery slip. Is that your company’s slip for the Penrose order?',
+              rephrasedAnswer: 'Yes. That is our slip, and the signature is dated March 17.',
+              why: 'Exhibit 3 had not been marked or shown to the witness; the question assumed its contents. Lacking foundation is a defect that can be cured on the spot, so it must be raised now or it is waived.' },
+            { q: 'Isn’t it true that your company always delivers late?', flaw: 'form', ground: 'argumentative',
+              answer: 'No. I mean, not always. Sometimes things slip.',
+              rephrase: 'How many deadlines did Juris Stationers miss last year?',
+              rephrasedAnswer: 'Three, out of about four hundred orders.',
+              why: '“Always” is argumentative and assumes facts not in evidence: a form objection, stated briefly.' },
+            { q: 'After the complaint was served, what did you tell your company’s lawyer about the delay?', flaw: 'privilege',
+              answer: 'I told our lawyer that the laminator log would show—',
+              rephrase: 'Without telling me what you discussed with counsel: did you keep a laminator maintenance log?',
+              rephrasedAnswer: 'Yes. It is kept on the bindery floor and I update it weekly.',
+              why: 'A communication with counsel for legal advice is privileged. This is the one ground on which you instruct the witness not to answer.' },
+            { q: 'How do you think the two-day delay affected Mr. Penrose’s trial?', flaw: 'speculation',
+              answer: 'I imagine it was stressful. I don’t really know how trials work.',
+              rephrase: 'Did anyone from Mr. Penrose’s office tell you how the binders were used at trial?',
+              rephrasedAnswer: 'No. The next thing I heard from them was the complaint.',
+              why: 'The witness has no personal knowledge of the trial. The question calls for speculation and lacks foundation.' },
+            { q: 'Earlier you testified that you knew on March 9 the order would be late. Why didn’t you call him that day?', flaw: 'mischaracterizes',
+              answer: 'I did not think it was late yet on the ninth. I don’t remember saying that.',
+              rephrase: 'When did you first believe the March 14 date was at risk?',
+              rephrasedAnswer: 'March 11, when the part had not arrived. I wrote the email the next morning.',
+              why: 'The witness said she knew on March 12 that the bindery was behind. The question misstates prior testimony; say so for the record.' },
+          ],
+        },
+        take: {
+          side: 'You represent Juris Stationers and take the deposition of the plaintiff. Opposing counsel, Avery Quill, defends.',
+          witness: { name: 'Morgan Penrose', role: 'Plaintiff · trial attorney', look: { suit: '#2b2b33', gender: 'male', skin: 2, hair: 3, hairStyle: 0, eye: 2, facialHair: 1 } },
+          defender: 'Avery Quill, counsel for Penrose',
+          topics: [
+            { topic: 'Background', options: [
+              { text: 'Please state your name and what you do.', flaw: null, answer: 'Morgan Penrose. I try civil cases, mostly contract disputes.' },
+              { text: 'You are a lawyer who cuts corners, aren’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. The question picks a fight instead of asking for a fact.', answer: 'No.' },
+              { text: 'Where do you work, how long have you worked there, and who do you report to?', flaw: 'form', ground: 'compound', why: 'Compound. Ask one question at a time so the answer is usable.', answer: 'Penrose & Co., nine years, nobody.' },
+            ] },
+            { topic: 'The order', options: [
+              { text: 'What did you order from Juris Stationers on March 3?', flaw: null, answer: 'Forty tabbed trial binders with my exhibit list, to be delivered by March 14.' },
+              { text: 'You never told anyone at Juris Stationers when the trial started, did you?', flaw: null, answer: 'The form says “trial binders”. I did not give a trial date, no.' },
+              { text: 'Why would any reasonable person leave the order until March 3?', flaw: 'form', ground: 'argumentative', why: 'Argumentative and assumes facts. Ask when and why the order was placed.', answer: 'I had the exhibit list on March 2.' },
+            ] },
+            { topic: 'The delay', options: [
+              { text: 'When did you first learn the order would be late?', flaw: null, answer: 'March 12, from the email. Exhibit 2.' },
+              { text: 'What was the bindery manager thinking when she sent that email?', flaw: 'speculation', why: 'The witness cannot know another person’s thoughts. Ask what the email said and what the witness did.', answer: 'I have no idea.' },
+              { text: 'Earlier you said you learned of the delay on March 9. What did you do that day?', flaw: 'mischaracterizes', why: 'The witness said March 12. Misstating testimony invites a correction and clouds the record.', answer: 'I did not say the ninth.' },
+            ] },
+            { topic: 'Damages', options: [
+              { text: 'I’m handing you what has been marked as Exhibit 4, the Capital Copies invoice. Is this the invoice you paid?', flaw: null, marks: 'ex4', introduces: 'ex4', answer: 'Yes. 1,480 gold on March 15, for a same-day set of binders.' },
+              { text: 'Exhibit 4 shows you paid 1,480 gold. Why that shop?', flaw: null, needs: 'ex4', why: 'Ask about a document only after it is marked and the witness has it in hand; before that, the question lacks foundation.', answer: 'They were the only shop that could do it the same day, so I would have something on the first morning of trial.' },
+              { text: 'What did your own lawyer advise you about clause 9, the damages cap?', flaw: 'privilege', why: 'Advice from the witness’s lawyer is privileged. Counsel will instruct the witness not to answer; ask what the witness understood the clause to mean when signing.', answer: null },
+              { text: 'How much would a jury award you for this?', flaw: 'speculation', why: 'Calls for speculation. Ask what the witness paid and why.', answer: 'Whatever is fair.' },
+            ] },
+            { topic: 'Mitigation', options: [
+              { text: 'What did you do between the March 12 email and the first day of trial?', flaw: null, answer: 'I called Juris Stationers twice on the 12th and 13th, then placed the rush order on the 14th.' },
+              { text: 'Did you call Juris Stationers, and did you call a competitor, and which came first?', flaw: 'form', ground: 'compound', why: 'Compound. Separate the calls and the order.', answer: 'Yes, yes, the stationer.' },
+              { text: 'You chose the most expensive copier in town out of spite, didn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Ask which vendors the witness considered and why.', answer: 'They were the only shop that could do it the same day.' },
+            ] },
+          ],
+        },
+      },
+      ...DEPO_DOOM_FILES,
+    };
+    Object.assign(exports, { OBJECTIONS, OBJECTION_KEYS, DEPOSITION_RULES, DEPOSITION_JURISDICTIONS, DEPOSITIONS });
+  },
+  "js/data/deposition-files.js": (exports, require) => {
+    // Four more deposition files for the conference table, adapted from the
+    // author's deposition arcade Depo Doom (github.com/joelakaufmann-lgtm/depo-doom,
+    // Apache-2.0): the witnesses, opposing counsel, cases and documents are rewritten
+    // for LawScape's table and its two rule sets. Every person, company, case,
+    // exhibit and fact here is fictional. The shape is the one js/data/deposition.js
+    // documents: `marks` hands a document over, `needs` asks about one that may not
+    // be marked yet, and the same witness sits on both sides of each file.
+
+    const DEPO_DOOM_FILES = {
+      goodman: {
+        id: 'goodman',
+        caption: 'Nguyen v. Holloway',
+        counsel: { name: 'Beth Butcher', role: 'Trial counsel', look: { suit: '#a1121f', gender: 'female', skin: 5, hair: 0, hairStyle: 4, eye: 0 } },
+        court: 'State of Juris District Court · fictional',
+        summary: 'A sedan and a dark pickup collided at Maple and 3rd at about seven on a March morning. The sedan’s driver says the pickup rolled through the stop sign; the pickup’s driver says she stopped. The only witness is a neighbour at her kitchen window, sixty feet away, without her distance glasses.',
+        exhibits: [
+          { id: 'ex1', tag: 'Exhibit 1', name: 'Gina Goodman’s calendar page, March 12', desc: 'In her handwriting: "Croissants w/ Marie — 7:15!"' },
+          { id: 'ex2', tag: 'Exhibit 2', name: 'Photograph of the view from the kitchen window', desc: 'Taken by an investigator; undated. A hedge partly hides the stop sign.' },
+          { id: 'ex3', tag: 'Exhibit 3', name: 'Police collision report, March 12', desc: 'Witness statement: "dark pickup, did not stop".' },
+        ],
+        defend: {
+          side: 'You represent Mr. Nguyen and defend the deposition of his neighbour and witness, Gina Goodman. Opposing counsel, Beth Butcher, for Ms. Holloway, examines.',
+          witness: { name: 'Gina Goodman', role: 'Neighbour · eyewitness', look: { suit: '#b06a72', gender: 'female', skin: 0, hair: 5, hairStyle: 3, eye: 1 } },
+          examiner: 'Beth Butcher, counsel for Holloway',
+          turns: [
+            { q: 'Ms. Goodman, you have lived at 412 Maple Street for about forty years?', flaw: null,
+              answer: 'Forty-one in October. We planted the hydrangeas the first week.',
+              why: 'A plain background question. Objecting here only irritates everyone, your witness included.' },
+            { q: 'When you were spying on your neighbours that morning, what did you see?', flaw: 'form', ground: 'argumentative',
+              answer: 'Well, I suppose I do keep an eye on things. A little spying, maybe. Everyone does.',
+              rephrase: 'What were you doing at your kitchen window that morning?',
+              rephrasedAnswer: 'Proofing dough and waiting on my timer. I saw a dark pickup come through the corner.',
+              why: '“Spying” is a premise nobody has proved, dressed as a question. Left alone, an agreeable witness adopts it: a form defect, argumentative and assuming facts not in evidence.' },
+            { q: 'Did you see the truck before the impact, and hear the brakes, and was your window open at the time?', flaw: 'form', ground: 'compound',
+              answer: 'Yes.',
+              rephrase: 'Let me take those one at a time. Did you see the truck before the impact?',
+              rephrasedAnswer: 'I did. It was already in the intersection when I looked up.',
+              why: 'Three questions and one “yes”: the record never says which one she answered. Compound is a defect of form, named at the table or waived.' },
+            { q: 'You were at your kitchen window at about 7:00 that morning, correct?', flaw: null,
+              answer: 'Yes, right at the window. My timer was going.',
+              why: 'Accurate, simple and consistent with her story. Nothing to protect.' },
+            { q: 'I’m handing you what has been marked as Exhibit 1, a page from your calendar. That is your handwriting: croissants with Marie at 7:15?', flaw: null, marks: 'ex1', introduces: 'ex1',
+              answer: 'Yes, that is my little calendar. Marie and I do croissants every second Tuesday.',
+              why: 'Beth handed Gina the marked calendar page before asking about her handwriting. Gina can identify her own writing.' },
+            { q: 'It was pretty far away, wasn’t it?', flaw: 'form', ground: 'vague',
+              answer: 'Oh yes. Quite far. Very far, really.',
+              rephrase: 'How far is the corner of Maple and 3rd from your kitchen window?',
+              rephrasedAnswer: 'About sixty feet. Just past the hydrangeas.',
+              why: '“It” leaves the location unclear. “Pretty far” gives no distance. Name both places and ask how far apart they are.' },
+            { q: 'How fast was the truck going, in miles per hour?', flaw: 'speculation',
+              answer: 'Oh, fifty? Sixty? Let us say sixty. Sixty sounds right, doesn’t it?',
+              rephrase: 'Did the truck slow down as it reached the stop sign?',
+              rephrasedAnswer: 'No. It did not slow at all.',
+              why: 'She has no basis for a number in miles per hour. Unprotected, she guesses, and “sixty” is hers forever. The question calls for speculation and lacks foundation.' },
+            { q: 'The photograph of the view from your window, Exhibit 2, shows the stop sign hidden behind the hedge, doesn’t it?', flaw: null, needs: 'ex2',
+              answer: 'If that is what it shows. I have not seen a photograph.',
+              rephrase: 'I’m handing you Exhibit 2, a photograph. Is that the view from your kitchen window?',
+              rephrasedAnswer: 'That is my window, yes. But the hedge is taller there than it was in March; Marie trims it in May.',
+              why: 'The photograph had not been marked or shown to the witness, and nobody has said when it was taken. The question lacks foundation: a curable defect, raised now or waived.' },
+            { q: 'What did Mr. Nguyen’s lawyer tell you to say in your meeting before today?', flaw: 'privilege',
+              answer: 'Oh, mostly to slow down, and that the case really turns on whether—',
+              rephrase: 'Without telling me what was said with counsel: did you review your police statement before today?',
+              rephrasedAnswer: 'Yes. I read it over at my kitchen table.',
+              why: 'Communications with counsel to prepare a witness are privileged. Instruct the witness not to answer, politely and at once.' },
+            { q: 'You testified earlier that you saw the driver’s face clearly. Describe it for me.', flaw: 'mischaracterizes',
+              answer: 'Did I say that? Well, maybe a beard? A cap of some kind?',
+              rephrase: 'Did you see the driver at all?',
+              rephrasedAnswer: 'No. Only the truck, going by quick as anything.',
+              why: 'She never testified to a face. Left alone, a helpful witness starts inventing one. Say the question misstates her testimony and let the record speak.' },
+          ],
+        },
+        take: {
+          side: 'You represent Ms. Holloway, the pickup’s driver, and take the deposition of the neighbour who says she saw the collision. Opposing counsel, Beth Butcher, for Mr. Nguyen, defends.',
+          witness: { name: 'Gina Goodman', role: 'Neighbour · eyewitness', look: { suit: '#b06a72', gender: 'female', skin: 0, hair: 5, hairStyle: 3, eye: 1 } },
+          defender: 'Beth Butcher, counsel for Nguyen',
+          topics: [
+            { topic: 'Where she was', options: [
+              { text: 'Where were you at about 7:00 on the morning of March 12?', flaw: null, answer: 'At my kitchen window at 412 Maple. I was proofing dough.' },
+              { text: 'You spend your mornings watching the street, don’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. It picks a fight with a sweet witness instead of asking where she was.', answer: 'I bake in the mornings, dear. The window happens to face the street.' },
+              { text: 'Were you at the window, and was it open, and were you wearing your glasses?', flaw: 'form', ground: 'compound', why: 'Compound. One answer to three questions is no answer to any of them.', answer: 'Yes. Well, the first two.' },
+            ] },
+            { topic: 'What she saw', options: [
+              { text: 'When you looked out, what vehicle did you see?', flaw: null, answer: 'A dark pickup, coming through the corner. It did not stop.' },
+              { text: 'Why do you think the driver did not stop?', flaw: 'speculation', why: 'The witness cannot know what the driver thought or saw. Ask what the truck did.', answer: 'I could not tell you what was in her head.' },
+              { text: 'You said a moment ago the truck stopped briefly. How long did it stop?', flaw: 'mischaracterizes', why: 'She said it did not stop. Misstating her testimony invites a correction and clouds your own record.', answer: 'I said no such thing. It did not stop.' },
+            ] },
+            { topic: 'Her glasses', options: [
+              { text: 'Do you wear glasses for distance?', flaw: null, answer: 'For driving and the theatre, yes. My eyes are not what they were.' },
+              { text: 'Where were your distance glasses that morning?', flaw: null, answer: 'Upstairs, on the nightstand with my book.' },
+              { text: 'Tell me about your eyes.', flaw: 'form', ground: 'vague', why: 'Vague. “Your eyes” could mean anything; ask about the prescription and where the glasses were.', answer: 'Blue, dear. My mother’s.' },
+              { text: 'You cannot see a thing without your glasses, can you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative and overstated. Ask what she can read at sixty feet without them.', answer: 'I can see a truck, dear.' },
+            ] },
+            { topic: 'The calendar', options: [
+              { text: 'I’m handing you what has been marked as Exhibit 1, a page from your calendar. Is this your handwriting?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'Yes. Croissants with Marie at 7:15, every second Tuesday.' },
+              { text: 'Exhibit 1 says croissants at 7:15. Had you left the house by 7:10?', flaw: null, needs: 'ex1', why: 'Ask about a document only after it is marked and in the witness’s hands; before that, the question lacks foundation.', answer: 'Out the door by ten past. Marie hates it when the butter melts.' },
+              { text: 'What did Mr. Nguyen’s lawyer tell you about this calendar page?', flaw: 'privilege', why: 'Her conversations with counsel are privileged; counsel will instruct her not to answer. Ask what the page says and when she wrote it.', answer: null },
+            ] },
+            { topic: 'The driver', options: [
+              { text: 'Did you see the driver’s face?', flaw: null, answer: 'No, dear. I never saw a face. Just the truck going by.' },
+              { text: 'Was the driver texting?', flaw: 'speculation', why: 'She never saw the driver. The question asks her to guess.', answer: 'I would not know.' },
+              { text: 'You just want your neighbour to win this case, don’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. If bias matters, ask how well she knows Mr. Nguyen.', answer: 'I want to tell you what I saw.' },
+            ] },
+          ],
+        },
+      },
+
+      benson: {
+        id: 'benson',
+        caption: 'Sandoval v. QuickShip Logistics',
+        counsel: { name: 'James Boone', role: 'Trial counsel', look: { suit: '#8a6f4d', gender: 'male', skin: 2, hair: 3, hairStyle: 0, eye: 1, facialHair: 2 } },
+        court: 'State of Juris District Court · fictional',
+        summary: 'A QuickShip delivery van and Ms. Sandoval’s sedan collided at Route 9 and Mill Road at about three on a June afternoon. QuickShip’s witness is another of its drivers, Bobby Benson, who says the sedan was speeding. The company’s own telematics put his rig in a truck-stop lot four tenths of a mile away.',
+        exhibits: [
+          { id: 'ex1', tag: 'Exhibit 1', name: 'QuickShip telematics log, June 3', desc: 'Unit 41 parked at the Flying W lot, 0.4 miles from the intersection, 3:07 to 3:20 p.m.' },
+          { id: 'ex2', tag: 'Exhibit 2', name: 'Investigator’s diagram of sightlines', desc: 'Prepared for Sandoval; places the rig at the light with a clear view. Unsigned.' },
+          { id: 'ex3', tag: 'Exhibit 3', name: 'Benson’s delivery log, June 3', desc: 'Last delivery signed 2:40 p.m., Mill Road depot.' },
+        ],
+        defend: {
+          side: 'You represent QuickShip Logistics and defend the deposition of its driver, Bobby Benson. Opposing counsel, James Boone, for Ms. Sandoval, examines.',
+          witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
+          examiner: 'James Boone, counsel for Sandoval',
+          turns: [
+            { q: 'Mr. Benson, you have driven commercial rigs for about twenty-eight years?', flaw: null,
+              answer: 'Twenty-eight years, forty states, no jackknifes. Write that down.',
+              why: 'Background. Let him have his moment.' },
+            { q: 'After you falsified your delivery log that afternoon, where did you go?', flaw: 'form', ground: 'argumentative',
+              answer: 'Whoa. I mean, everybody rounds their times a little, but— the lot. I went to the lot.',
+              rephrase: 'Where did you go after your 2:40 delivery?',
+              rephrasedAnswer: 'The Flying W lot, to wait on dispatch.',
+              why: '“Falsified” rode in on the question. Unobjected, he half-adopted it while arguing with it. Argumentative and assuming facts not in evidence: a form defect.' },
+            { q: 'How fast was the sedan going, in miles per hour, exactly?', flaw: 'speculation',
+              answer: 'Sixty. Sixty-five, easy. Maybe seventy, thinking about it.',
+              rephrase: 'Did you see the sedan before you heard the collision?',
+              rephrasedAnswer: 'No. I heard it. I looked up after.',
+              why: 'He was four tenths of a mile away and heard the impact. Any number is a guess, and he loves numbers. Calls for speculation.' },
+            { q: 'Did you check your mirrors, and radio dispatch, and log the stop before you heard the crash?', flaw: 'form', ground: 'compound',
+              answer: 'Yep. Standard procedure.',
+              rephrase: 'One at a time. Did you radio dispatch before you heard the crash?',
+              rephrasedAnswer: 'No. I was reading the dispatch queue on the screen.',
+              why: 'One “yep” to three questions; the transcript now says he did all three, or any one. Compound is a defect of form.' },
+            { q: 'Tell me about that whole thing with the load that day.', flaw: 'form', ground: 'vague',
+              answer: 'Oh man, the load. So that started back in Barstow, see, when Gary—',
+              rephrase: 'What did you deliver on June 3, and where?',
+              rephrasedAnswer: 'Forty pallets of paper goods to the Mill Road depot. Signed at 2:40.',
+              why: '“That whole thing” is an invitation to ramble, and rambles produce accidents. Vague is a defect of form, named specifically under California’s rules.' },
+            { q: 'This diagram, Exhibit 2, shows your rig at the light with a clear sightline to the intersection. You agree it is accurate?', flaw: null, needs: 'ex2',
+              answer: 'Sure, looks about right, I guess. Sun was over here…',
+              rephrase: 'I’m handing you Exhibit 2, a diagram prepared by our investigator. Have you seen it before today?',
+              rephrasedAnswer: 'No. I do not know who drew it or why they put my truck at the light.',
+              why: 'An unmarked, unauthenticated drawing nobody has laid a foundation for. Object before he adopts the other side’s artwork; the defect is curable, so it is waived if not raised.' },
+            { q: 'I’m handing you what has been marked as Exhibit 1, QuickShip’s telematics log for your unit. That is your unit number at the top?', flaw: null, marks: 'ex1', introduces: 'ex1',
+              answer: 'That is my unit. The company tracks everything.',
+              why: 'The document is marked and in his hands, and he can identify his own unit. Proper foundation; nothing to object to.' },
+            { q: 'What did your lawyer tell you about these GPS records before today?', flaw: 'privilege',
+              answer: 'He said the pings make me look like I was— hold on, should I be saying this?',
+              rephrase: 'Without telling me what you discussed with counsel: had you seen the telematics log before today?',
+              rephrasedAnswer: 'Yes. I saw it last week.',
+              why: 'Straight into communications with counsel. Instruct the witness not to answer before the sentence finishes.' },
+            { q: 'You told us you never left your cab that afternoon. So how did you see anything?', flaw: 'mischaracterizes',
+              answer: 'I— well, when I say never left, I mean mostly. I left a couple times. It is complicated.',
+              rephrase: 'Where were you when you heard the collision?',
+              rephrasedAnswer: 'In my cab in the Flying W lot, looking at the dispatch screen.',
+              why: 'He never said he never left the cab. An unchallenged misstatement becomes the witness’s problem; say it misstates his testimony.' },
+            { q: 'You were looking at the dispatch queue on your phone when you heard the collision, is that right?', flaw: null,
+              answer: 'That is right. I heard the bang and looked up.',
+              why: 'Accurate and consistent with the records. Fighting a true fact costs you credibility; let it in.' },
+          ],
+        },
+        take: {
+          side: 'You represent Ms. Sandoval and take the deposition of QuickShip’s witness, Bobby Benson. Opposing counsel, James Boone, for QuickShip, defends.',
+          witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
+          defender: 'James Boone, counsel for QuickShip',
+          topics: [
+            { topic: 'The run', options: [
+              { text: 'On June 3, were you driving for QuickShip on Route 9 at about 3:00 p.m.?', flaw: null, answer: 'Yep. Same run I do every Tuesday.' },
+              { text: 'Tell me about that day.', flaw: 'form', ground: 'vague', why: 'Vague. “That day” invites a story about Barstow; ask about the run and the stop.', answer: 'Which part? It was a long day.' },
+              { text: 'You drive like a maniac on Route 9, don’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Ask about his speed and his route, not his character.', answer: 'No, sir.' },
+            ] },
+            { topic: 'Where he was', options: [
+              { text: 'Where exactly were you when you heard the collision?', flaw: null, answer: 'Right there at the light. Couple hundred feet, clear view.' },
+              { text: 'Where were you, what were you doing, and who were you talking to?', flaw: 'form', ground: 'compound', why: 'Compound. Three questions produce one answer you cannot use.', answer: 'At the light, working, nobody.' },
+              { text: 'You said earlier you were stopped at the Mill Road light. Which lane?', flaw: 'mischaracterizes', why: 'He has not said that yet. Put his location on the record first, then test it.', answer: 'I did not say which light.' },
+            ] },
+            { topic: 'The telematics', options: [
+              { text: 'I’m handing you what has been marked as Exhibit 1, QuickShip’s telematics log for your unit. Is that your unit number?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'That is my unit. The company put trackers on everything.' },
+              { text: 'Exhibit 1 puts your rig in the Flying W lot from 3:07 to 3:20. Is that where you were?', flaw: null, needs: 'ex1', why: 'Mark the log and hand it to him before you ask what it shows; otherwise the question lacks foundation.', answer: '…The tracker pings funny out there. Fine. I was at the Flying W lot. But I heard it clear as day.' },
+              { text: 'What did QuickShip’s lawyer say to you about the tracker data?', flaw: 'privilege', why: 'Privileged. Counsel will instruct him not to answer; ask whether he has seen the log and what it shows.', answer: null },
+            ] },
+            { topic: 'The sedan’s speed', options: [
+              { text: 'Did you see the sedan before the collision?', flaw: null, answer: 'I heard it more than I saw it. I looked up at the bang.' },
+              { text: 'How fast was the sedan going?', flaw: 'speculation', why: 'He did not see it before impact. A number from him is a guess, not evidence.', answer: 'Sixty. Easy.' },
+              { text: 'You made up the speeding story to protect your employer, didn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Lock his vantage point, then let the telematics do the talking.', answer: 'I know what I heard.' },
+            ] },
+            { topic: 'The phone', options: [
+              { text: 'What were you doing right before you heard the collision?', flaw: null, answer: 'Checking the dispatch queue on my phone. That is work, not scrolling.' },
+              { text: 'Were you on your phone, and was it dispatch, and for how long?', flaw: 'form', ground: 'compound', why: 'Compound. Separate the phone, the app and the time.', answer: 'Yes, yes, a minute.' },
+              { text: 'What was Ms. Sandoval thinking when she entered the intersection?', flaw: 'speculation', why: 'He cannot know another driver’s thoughts. Ask what he saw and heard.', answer: 'No idea.' },
+            ] },
+          ],
+        },
+      },
+
+      cross: {
+        id: 'cross',
+        caption: 'Warehouse Partners v. Nightwatch Security',
+        counsel: { name: 'Jeff Jones', role: 'Trial counsel', look: { suit: '#4a4f57', gender: 'male', skin: 1, hair: 3, hairStyle: 5, eye: 1, glasses: true } },
+        court: 'State of Juris District Court · fictional',
+        summary: 'Overnight on February 8, pallets of electronics left the Warehouse Partners loading dock. Nightwatch Security’s guard, Calvin Cross, was on duty; his patrol log has no entry between 1:58 and 4:03 a.m. Warehouse Partners sues for the loss; Nightwatch says the dock door was left unlocked by the day shift.',
+        exhibits: [
+          { id: 'ex1', tag: 'Exhibit 1', name: 'Patrol logbook, night of February 8 to 9', desc: 'Handwritten entries, initialled. 1:58 a.m., then 4:03 a.m.' },
+          { id: 'ex2', tag: 'Exhibit 2', name: 'Photograph of the dock door', desc: 'Propped open with a pallet. Undated, photographer unknown.' },
+          { id: 'ex3', tag: 'Exhibit 3', name: 'Nightwatch post orders', desc: 'A walking round of the dock every hour, on the hour.' },
+        ],
+        defend: {
+          side: 'You represent Nightwatch Security and defend the deposition of its guard, Calvin Cross. Opposing counsel, Jeff Jones, for Warehouse Partners, examines.',
+          witness: { name: 'Calvin Cross', role: 'Security guard, Nightwatch Security', look: { suit: '#223354', gender: 'male', skin: 5, hair: 0, hairStyle: 0, eye: 0 } },
+          examiner: 'Jeff Jones, counsel for Warehouse Partners',
+          turns: [
+            { q: 'Mr. Cross, you worked the overnight shift, ten to six, four nights a week?', flaw: null,
+              answer: 'Ten to six. Senior man on nights. I take it seriously.',
+              why: 'True and harmless. No objection needed.' },
+            { q: 'When you abandoned your post that night, did you tell anyone?', flaw: 'form', ground: 'argumentative',
+              answer: 'I didn’t— okay, when I “abandoned” it, as you say, no. I didn’t tell anyone.',
+              rephrase: 'Did you tell anyone that you missed the two and three o’clock rounds?',
+              rephrasedAnswer: 'No. I wrote nothing and told nobody until the morning.',
+              why: '“Abandoned” is their word. Unobjected, he repeated it, and now it is in his mouth on the transcript. Argumentative, assuming a fact not in evidence.' },
+            { q: 'Who do you think really pulled off the warehouse job?', flaw: 'speculation',
+              answer: 'Inside job. One hundred percent. Gary from shipping has means, motive and a new boat—',
+              rephrase: 'Did you see anyone enter or leave the dock that night?',
+              rephrasedAnswer: 'No. I never saw anyone.',
+              why: 'A pure invitation to speculate. His theories are not evidence, but they are impeachment material against him. Calls for speculation.' },
+            { q: 'Did you make your 2 a.m. round, and your 3 a.m. round, and initial the log for both?', flaw: 'form', ground: 'compound',
+              answer: 'No. I mean, yes to the log part? No to— which one are we on?',
+              rephrase: 'Did you make a round at 2 a.m.?',
+              rephrasedAnswer: 'No. I did not.',
+              why: 'Compound questions make an honest witness sound shifty, and that confusion was the point. A defect of form.' },
+            { q: 'Walk me through the security situation at the facility.', flaw: 'form', ground: 'vague',
+              answer: 'Honestly? A mess. Cameras down half the time, cheap locks, nobody reads my memos—',
+              rephrase: 'How many cameras cover the loading dock?',
+              rephrasedAnswer: 'Two. One was out of service that week; I had reported it.',
+              why: '“The security situation” is a barn door. He just testified his own employer runs a mess, unprompted. Vague: a defect of form.' },
+            { q: 'I’m handing you what has been marked as Exhibit 1, the patrol log for the night of February 8. Is that your log, in your handwriting?', flaw: null, marks: 'ex1', introduces: 'ex1',
+              answer: 'That is my log. I keep it neat.',
+              why: 'Marked, handed over and identified by its author. That is how a document comes in; let him answer.' },
+            { q: 'The photograph of the dock door, Exhibit 2, shows it propped open with a pallet. That is how you left it, isn’t it?', flaw: null, needs: 'ex2',
+              answer: 'Looks right. I mean, it is the door.',
+              rephrase: 'I’m handing you Exhibit 2, a photograph of the dock door. Do you know when it was taken?',
+              rephrasedAnswer: 'No. There is no date on it, and that pallet is not one of ours.',
+              why: 'An undated, unmarked photograph nobody has authenticated. Foundation first, or he authenticates their exhibit for them; a curable defect, so raise it now.' },
+            { q: 'What did you and Nightwatch’s attorney go over to get you ready for today?', flaw: 'privilege',
+              answer: 'Mostly the log thing. He said the gap is the whole case, so we practised how to—',
+              rephrase: 'Without telling me what was said with counsel: did you review your log before today?',
+              rephrasedAnswer: 'Yes. I read it twice.',
+              why: 'Preparation sessions with counsel are privileged. Instruct the witness not to answer before the re-enactment starts.' },
+            { q: 'You already admitted you slept through the theft. So why does your log say otherwise?', flaw: 'mischaracterizes',
+              answer: 'I wasn’t asleep asleep. Resting my eyes, maybe, but the log— okay, the log is wrong, but—',
+              rephrase: 'Where were you between 2:00 and 4:00 a.m.?',
+              rephrasedAnswer: 'In the break room. The log says nothing for those hours because I wrote nothing.',
+              why: 'He never admitted sleeping, and the log says nothing, not otherwise. Unobjected, he negotiated with a false premise and lost. Say it misstates his testimony.' },
+            { q: 'You were in the break room from about 2:00 to 4:00 a.m., watching a stream on your phone. True?', flaw: null,
+              answer: 'True. Season finale. Two hours in eleven years, and it had to be that night.',
+              why: 'It is true and it is coming in anyway. Owning it plainly is the best answer available; an objection would only look like hiding.' },
+          ],
+        },
+        take: {
+          side: 'You represent Warehouse Partners and take the deposition of the guard on duty, Calvin Cross. Opposing counsel, Jeff Jones, for Nightwatch Security, defends.',
+          witness: { name: 'Calvin Cross', role: 'Security guard, Nightwatch Security', look: { suit: '#223354', gender: 'male', skin: 5, hair: 0, hairStyle: 0, eye: 0 } },
+          defender: 'Jeff Jones, counsel for Nightwatch',
+          topics: [
+            { topic: 'The post', options: [
+              { text: 'What were your post orders for the overnight shift?', flaw: null, answer: 'A walking round of the dock every hour, on the hour. Rain or shine.' },
+              { text: 'Nightwatch hires anyone with a pulse, doesn’t it?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Ask about his training and his orders.', answer: 'I have eleven years and two certificates.' },
+              { text: 'Tell me about security there.', flaw: 'form', ground: 'vague', why: 'Vague. Ask about the cameras, the locks or the rounds, one at a time.', answer: 'That covers a lot. Which part?' },
+            ] },
+            { topic: 'The log', options: [
+              { text: 'I’m handing you what has been marked as Exhibit 1, your patrol log. Is that your handwriting and your initials?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'That is my log. My initials on every entry.' },
+              { text: 'After the 1:58 a.m. entry in Exhibit 1, what is the next entry?', flaw: null, needs: 'ex1', why: 'Hand him the marked log before asking him to read from it; until then the question lacks foundation.', answer: '…4:03 a.m. There is nothing for the two or three o’clock rounds.' },
+              { text: 'Why would a thief choose that window?', flaw: 'speculation', why: 'He cannot know a thief’s reasons, and he will offer a podcast. Ask what the log shows.', answer: 'Classic diversion. Episode 44 of—' },
+            ] },
+            { topic: 'The gap', options: [
+              { text: 'Between 2:00 and 4:00 a.m., where were you?', flaw: null, answer: 'The break room. Season finale. Two hours, once, in eleven years.' },
+              { text: 'Were you in the break room, and on your phone, and was it the season finale?', flaw: 'form', ground: 'compound', why: 'Compound. The admission you want is one plain question away.', answer: 'Yes. All of it.' },
+              { text: 'You said you were asleep in the break room. For how long?', flaw: 'mischaracterizes', why: 'He has not said he slept. Misstating him gives him a correction and you a muddled record.', answer: 'I never said asleep.' },
+            ] },
+            { topic: 'What he saw', options: [
+              { text: 'Did you see anyone enter or leave the warehouse that night?', flaw: null, answer: 'No. Whoever it was, I never laid eyes on them.' },
+              { text: 'Who do you think did it?', flaw: 'speculation', why: 'Calls for speculation, and he loves a theory. Ask what he saw.', answer: 'Inside job. Gary in shipping has a new boat.' },
+              { text: 'What did Nightwatch’s lawyer tell you about the gap in your log?', flaw: 'privilege', why: 'Privileged. Counsel will instruct him not to answer; ask about the gap itself.', answer: null },
+            ] },
+            { topic: 'The cameras', options: [
+              { text: 'Which cameras cover the loading dock?', flaw: null, answer: 'Two. The east one was out that week. I reported it on the fourth.' },
+              { text: 'You never once looked at the monitors, did you, because you never do?', flaw: 'form', ground: 'argumentative', why: 'Argumentative and assumes facts. Ask when he last checked the monitors that night.', answer: 'I checked them at 1:58.' },
+              { text: 'What about the equipment generally?', flaw: 'form', ground: 'vague', why: 'Vague. Name the equipment you mean.', answer: 'Which equipment?' },
+            ] },
+          ],
+        },
+      },
+
+      deeds: {
+        id: 'deeds',
+        caption: 'Bhatt v. Deeds Realty',
+        counsel: { name: 'Federico Moreno Mendoza', role: 'Trial counsel', look: { suit: '#33363e', gender: 'male', skin: 3, hair: 0, hairStyle: 0, eye: 0, facialHair: 2 } },
+        court: 'State of Juris District Court · fictional',
+        summary: 'The Bhatts bought the house on Marigold Lane. The seller disclosure, prepared with the listing agent, Darla Deeds, read "Roof: no known issues." Nine days before it was signed, Deeds texted the sellers that a roofer had quoted five thousand gold, minimum, and added "let’s not spook the buyers." The roof failed the first winter.',
+        exhibits: [
+          { id: 'ex1', tag: 'Exhibit 1', name: 'Seller disclosure form, Marigold Lane', desc: 'Prepared with D. Deeds; signed May 11. "Roof: no known issues."' },
+          { id: 'ex2', tag: 'Exhibit 2', name: 'Text thread, Deeds to sellers, May 2', desc: '"roof guy says 5k minimum. let’s not spook the buyers 🙂"' },
+          { id: 'ex3', tag: 'Exhibit 3', name: 'Inspection summary from the buyers’ file', desc: 'Unsigned, no inspector named. "Roof at end of service life."' },
+        ],
+        defend: {
+          side: 'You represent Deeds Realty and defend the deposition of its agent, Darla Deeds. Opposing counsel, Federico Moreno Mendoza, for the Bhatts, examines.',
+          witness: { name: 'Darla Deeds', role: 'Listing agent, Deeds Realty', look: { suit: '#a11f68', gender: 'female', skin: 0, hair: 2, hairStyle: 1, eye: 1 } },
+          examiner: 'Federico Moreno Mendoza, counsel for the Bhatts',
+          turns: [
+            { q: 'Ms. Deeds, you were the listing agent for the Marigold Lane property?', flaw: null,
+              answer: 'Listing, marketing, staging. The full treatment.',
+              why: 'True and cheerful. Nothing to protect.' },
+            { q: 'When you conspired with the sellers to hide the roof damage, whose idea was the smiley face?', flaw: 'form', ground: 'argumentative',
+              answer: 'The smiley was mine, but “conspired” is so harsh. “Aligned messaging”, maybe—',
+              rephrase: 'Did you send the sellers a text about the roof on May 2?',
+              rephrasedAnswer: 'I did.',
+              why: 'She claimed the emoji and euphemised the verb, and “aligned messaging” is now on the record. Argumentative, assuming a conspiracy nobody has proved: a form defect.' },
+            { q: 'What did the buyers assume about the roof when they made their offer?', flaw: 'speculation',
+              answer: 'They assumed what everyone assumes: no news is good news. That is rather the point of not sending news.',
+              rephrase: 'Did anyone tell the buyers about the roofer’s estimate before closing?',
+              rephrasedAnswer: 'No.',
+              why: 'Other people’s minds again, and her answer explained the omission out loud. The witness cannot know what the buyers assumed; calls for speculation.' },
+            { q: 'Did you receive the roofer’s text, and forward it to the sellers, and delete it from your phone?', flaw: 'form', ground: 'compound',
+              answer: 'Yes. Well, received and forwarded. Deleted? Archived. Archived-ish.',
+              rephrase: 'Did you forward the roofer’s message to the sellers?',
+              rephrasedAnswer: 'Yes, on May 2.',
+              why: 'Three acts in one question, answered “archived-ish”. Each clause needed its own question and its own answer. Compound is a defect of form.' },
+            { q: 'Tell me about your practices around disclosures generally.', flaw: 'form', ground: 'vague',
+              answer: 'Disclosures are a dance. You disclose the house’s soul, not every little sniffle—',
+              rephrase: 'Who filled in the roof line on the Marigold Lane disclosure?',
+              rephrasedAnswer: 'The sellers wrote it. I was at the table.',
+              why: '“Generally” invited a seminar, and “not every little sniffle” is now the thesis of the plaintiffs’ case. Vague: a defect of form, named specifically under California’s rules.' },
+            { q: 'I’m handing you what has been marked as Exhibit 1, the seller disclosure form for Marigold Lane. You sat with the sellers while it was prepared?', flaw: null, marks: 'ex1', introduces: 'ex1',
+              answer: 'I did. Agents facilitate; the sellers hold the pen.',
+              why: 'Marked, handed over and tied to her own involvement. Proper foundation; let her answer.' },
+            { q: 'The inspection summary from the buyers’ file, Exhibit 3, says the roof was at the end of its service life. It is accurate, isn’t it?', flaw: null, needs: 'ex3',
+              answer: 'If it is from the file it is probably right. Inspectors are thorough. Sure.',
+              rephrase: 'I’m handing you Exhibit 3, an inspection summary. Have you seen this document before today?',
+              rephrasedAnswer: 'No. It is unsigned, and I do not know who wrote it.',
+              why: 'An unsigned paper from nowhere, cheerfully adopted. Nobody marked it, showed it to her or said who wrote it: lacks foundation, a curable defect that is waived if not raised.' },
+            { q: 'What did your broker’s attorney tell you about your exposure on the disclosure form?', flaw: 'privilege',
+              answer: 'That the “no known issues” line plus my text equals, his words, “a settlement posture”, which—',
+              rephrase: 'Without telling me what counsel said: did you review the disclosure form before today?',
+              rephrasedAnswer: 'Yes, twice.',
+              why: 'Legal advice with a valuation inside it. The instruction not to answer had to come at the word “attorney”.' },
+            { q: 'You have admitted you lied on the form. Was the twenty-four thousand gold commission worth it?', flaw: 'mischaracterizes',
+              answer: '“Lied” is so binary. I curated. And twenty-four is gross, not net, so “worth it” is really a maths question—',
+              rephrase: 'What was your commission on the sale?',
+              rephrasedAnswer: 'About twenty-four thousand gold, before the split and the broker’s cut.',
+              why: 'She has not testified that she lied; the form and the text are both in evidence and the jury can read. She debated the price instead of the premise. Say it misstates her testimony.' },
+            { q: 'The sale closed on June 14 for eight hundred thousand gold?', flaw: null,
+              answer: 'It did.',
+              why: 'True, computable and already in the file. Let it pass.' },
+          ],
+        },
+        take: {
+          side: 'You represent the Bhatts and take the deposition of the listing agent, Darla Deeds. Opposing counsel, Federico Moreno Mendoza, for Deeds Realty, defends.',
+          witness: { name: 'Darla Deeds', role: 'Listing agent, Deeds Realty', look: { suit: '#a11f68', gender: 'female', skin: 0, hair: 2, hairStyle: 1, eye: 1 } },
+          defender: 'Federico Moreno Mendoza, counsel for Deeds Realty',
+          topics: [
+            { topic: 'Her role', options: [
+              { text: 'Were you the listing agent for Marigold Lane?', flaw: null, answer: 'Listing agent, marketing, staging. The full treatment.' },
+              { text: 'Tell me about your business.', flaw: 'form', ground: 'vague', why: 'Vague. “Your business” buys you a brochure; ask about this listing.', answer: 'Where would you like me to start? I have a slideshow.' },
+              { text: 'You would sell a burning house with a smile, wouldn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. A character attack in question costume; ask what she knew and when.', answer: 'I sold a house with a roof problem. That is the fact.' },
+            ] },
+            { topic: 'The disclosure', options: [
+              { text: 'I’m handing you what has been marked as Exhibit 1, the seller disclosure form. Were you present when it was prepared?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'I was at the table. The sellers held the pen.' },
+              { text: 'Read the roof line of Exhibit 1 for the record.', flaw: null, needs: 'ex1', why: 'Mark the form and hand it to her before asking her to read from it; until then the question lacks foundation.', answer: '“Roof: no known issues.” Which reflected the sellers’ optimism at the time.' },
+              { text: 'What did the sellers believe about the roof when they signed?', flaw: 'speculation', why: 'She cannot testify to the sellers’ beliefs. Ask what she told them and what they wrote.', answer: 'I could not say what they believed.' },
+            ] },
+            { topic: 'The roofer’s estimate', options: [
+              { text: 'I’m handing you what has been marked as Exhibit 2, a text thread between you and the sellers. Is that your number?', flaw: null, marks: 'ex2', answer: 'That is my thread. And my smiley face.' },
+              { text: 'In Exhibit 2, nine days before the disclosure, you wrote that the roofer quoted five thousand minimum. Did you?', flaw: null, needs: 'ex2', why: 'Ask about the thread only after it is marked and in her hands; otherwise the question lacks foundation.', answer: 'I did. “Let’s not spook the buyers.” I wrote that too.' },
+              { text: 'Did you get a roofer’s quote, and tell the sellers, and tell the buyers?', flaw: 'form', ground: 'compound', why: 'Compound. The third clause is the case; ask it alone.', answer: 'Yes, yes and… that is three questions.' },
+            ] },
+            { topic: 'The buyers', options: [
+              { text: 'Before closing, did you or the sellers tell the Bhatts about the roofer’s estimate?', flaw: null, answer: 'No. We let the inspection process do its job. The inspector missed it.' },
+              { text: 'You said earlier that you told the buyers about the roof. When?', flaw: 'mischaracterizes', why: 'She has said no such thing. Misstating her gives her an easy correction and muddies your record.', answer: 'I never said that.' },
+              { text: 'What did your broker’s attorney say about the disclosure?', flaw: 'privilege', why: 'Privileged. Counsel will instruct her not to answer; ask what she did, not what she was advised.', answer: null },
+            ] },
+            { topic: 'The commission', options: [
+              { text: 'What was your commission on the sale?', flaw: null, answer: 'About twenty-four thousand gold, before the split and the broker’s cut.' },
+              { text: 'You chose twenty-four thousand gold over honesty, didn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. The motive is proved by the number; let the number speak.', answer: 'I chose a closing over a dead deal. Everyone in my business does.' },
+              { text: 'How much would a jury award the Bhatts for the roof?', flaw: 'speculation', why: 'Calls for speculation. Ask what the roofer quoted and what the repair cost.', answer: 'I am not a jury.' },
+            ] },
+          ],
+        },
+      },
+    };
+    Object.assign(exports, { DEPO_DOOM_FILES });
+  },
+  "js/data/work.js": (exports, require) => {
+    // Shared economy values for the office's repeatable work and NPC interactions.
+    // Keeping them in a small data module makes the launch promises testable.
+
+    const DOC_REVIEW_CYCLE_MS = 60_000;
+    const DOC_REVIEW_REWARD = 5;
+    const COFFEE_ETHICS_RESTORE = 2;
+    const APARTMENT_FOOD_COST = 5;
+    const RAMEN_ETHICS_RESTORE = 5;
+    const COOKED_MEAL_ETHICS_RESTORE = 30;
+    const LINDA_TIP_COST = 5;
+    const RILEY_HINT_COST = 100;
+    const WHISKEY_ETHICS_DAMAGE = 2;
+    const WHISKEY_SLOW_MS = 40_000;
+    const MONEYBAGS_SAFE_GOLD = 6_000;
+    const MONEYBAGS_ETHICS_DAMAGE = 99;
+    const MONEYBAGS_GRACE_PURCHASES = 2;
+    const ARCADE_PLAY_COST = 5;
+    const ARCADE_ROUNDS_PER_PLAY = 3;
+    const ARCADE_GAMES = ['dash', 'stack'];
+    const PAPERSTACK_GOLD_PER_LINE = 2;
+    const PAPERSTACK_DAILY_CAP = 60;
+    const DEPOSITION_GOLD_PER_POINT = 100;
+    const DEPOSITION_ETHICS_DAMAGE = 1;
+    const DEPOSITION_OBJECTION_MS = 20_000; // defending: object within this, or the witness answers
+    const DEPOSITION_MS_MAX = 60_000;       // the longest decision time a ledger entry records
+    const DEPOSITION_LEDGER_LIMIT = 200;    // learning-ledger entries kept per character
+    const DEPO_STAT_KEYS = ['runs', 'calls', 'caught', 'wrong', 'missed', 'passed', 'asked', 'drawn'];
+    const freshDepoStats = () => Object.fromEntries(DEPO_STAT_KEYS.map((key) => [key, 0]));
+    // The UTC calendar day of a timestamp: the key for every once-a-day ledger
+    // (Paper Stack payouts, Justice quotas). Never local time.
+    function dayKey(now) {
+      return new Date(now).toISOString().slice(0, 10);
+    }
+    const ESPRESSO_ETHICS_RESTORE = 5;
+    const ESPRESSO_COOLDOWN_MS = 90_000;
+    const SNACK_ETHICS_RESTORE = 8;
+    const SNACK_COOLDOWN_MS = 120_000;
+    const DRUNK_AT_WORK_ETHICS_DAMAGE = 10;
+    // Arriving impaired at the firm or the courthouse costs Ethics; home, the
+    // street and Shannon’s never do.
+    const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom', 'great_hall'];
+    const STREAK_GOLD_STEP = 0.1;
+    const STREAK_GOLD_CAP = 1.5;
+    const LAWYER_ASSISTANCE_PHONE = '866-828-0022';
+    const LAWYER_ASSISTANCE_URL = 'https://nvbar.org/for-lawyers/resources/wellbeing/lcl/';
+
+    // Linda's paid tips. Canada test play swaps in the pack's rule briefings.
+    const ETHICS_TIPS = [
+      'Client consent to a conflict usually must be informed and confirmed in writing. A signature without an explanation of material risks is not enough.',
+      'Advance fees belong in trust until earned. Calling money “nonrefundable” does not transform unearned money into the firm’s property.',
+      'Confidentiality is broader than attorney-client privilege. Do not use the two concepts as synonyms.',
+      'With an unrepresented person whose interests may conflict with your client’s, the safest legal advice is: get your own lawyer.',
+      'Candor to the tribunal can require correcting a false statement even when correction hurts the client’s position.',
+      'A subordinate lawyer remains responsible for a clear ethics violation even when a supervisor ordered it.',
+      'Reporting misconduct requires a substantial question about honesty, trustworthiness, or fitness—not every technical rule violation.',
+      'When client and third-party claims to funds conflict, keep the disputed portion separate while promptly releasing any undisputed portion.',
+    ];
+
+    function rileyHintEligible(upgrades) {
+      return upgrades.includes('paralegal') && upgrades.includes('subscription');
+    }
+
+    // Beta rebalance: ethics violations hurt. A fresh 100-Ethics attorney is
+    // disbarred by THREE consecutive wrong answers (30 + 45 + 45), not four.
+    function wrongAnswerDamage(wrongStreak, rileyHired = false) {
+      const damage = wrongStreak >= 4 ? 60 : wrongStreak >= 2 ? 45 : 30;
+      return rileyHired ? Math.ceil(damage / 2) : damage;
+    }
+
+    // Consecutive correct answers multiply question gold: x1.0, x1.1 … capped at
+    // x1.5 from the sixth answer in a row. Rounded so 1.2 is 1.2, not 1.2000000000000002.
+    function streakMultiplier(streak) {
+      return Math.min(STREAK_GOLD_CAP, Math.round((1 + STREAK_GOLD_STEP * Math.max(0, streak - 1)) * 100) / 100);
+    }
+
+    function moneybagsAuditTriggered(purchasesAfterTheft) {
+      return purchasesAfterTheft > MONEYBAGS_GRACE_PURCHASES;
+    }
+
+    function formatBillableTime(milliseconds = 0) {
+      const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    }
+
+    // Linda Firestone's tabletop zen garden: a settled pattern restores a little
+    // Ethics, at most once per cooldown.
+    const ZEN_ETHICS_RESTORE = 3;
+    const ZEN_COOLDOWN_MS = 5 * 60 * 1000;
+    Object.assign(exports, { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, DEPOSITION_OBJECTION_MS, DEPOSITION_MS_MAX, DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, dayKey, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, STREAK_GOLD_STEP, STREAK_GOLD_CAP, LAWYER_ASSISTANCE_PHONE, LAWYER_ASSISTANCE_URL, ETHICS_TIPS, rileyHintEligible, wrongAnswerDamage, streakMultiplier, moneybagsAuditTriggered, formatBillableTime, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS });
   },
   "js/state.js": (exports, require) => {
     // Player state + persistence. Single mutable `state` object, saved to localStorage.
@@ -4410,7 +5655,7 @@
         lastEspressoAt: 0,     // epoch ms of the last office espresso (cooldown)
         lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
         lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
-        holmesMail: [],        // rulings from chambers (online; written by the server only)
+        holmesMail: [],        // Older saves may contain private chambers mail. Never show or publish it.
         noteIds: [],           // retained after a correct reply resolves the study item
         missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
         pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
@@ -4579,7 +5824,7 @@
         const pending = depo.pending && typeof depo.pending === 'object' && Number.isInteger(depo.pending.optionIndex) && OBJECTION_KEYS.includes(depo.pending.flaw)
           ? { optionIndex: depo.pending.optionIndex, flaw: depo.pending.flaw } : null;
         next.deposition = {
-          id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done,
+          id: depo.id, mode: depo.mode, jurisdiction, turn: depo.turn, used: Array.isArray(depo.used) ? depo.used.filter(Number.isInteger) : [], pending, done: !!depo.done, ...(depo.done && depo.awaitingExit===true ? {awaitingExit:true} : {}),
           tally: Object.fromEntries(Object.keys(base.tally).map((key) => [key, Number.isInteger(depo.tally?.[key]) ? depo.tally[key] : 0])),
           exhibits: Array.isArray(depo.exhibits) ? depo.exhibits.filter((id) => (DEPOSITIONS[depo.id].exhibits || []).some((exhibit) => exhibit.id === id)) : [],
           run:String(depo.run||'legacy-'+(depo.startedAt||0)).slice(0,128),revision:Number.isSafeInteger(depo.revision)?depo.revision:0,
@@ -4748,13 +5993,12 @@
   },
   "js/data/soundtrack.js": (exports, require) => {
     // Stable IDs shared by the player, the account service and the audio engine.
-    // Only the existing browser score is playable. A planned cue is a brief,
-    // never a request to synthesize a substitute or download a file.
+    // Only tracks with a recording or synthesized arrangement are playable.
     const TRACKS = {
       sidebar:    { title: 'Last Call for Counsel', style: 'After-hours swing' },
       associates: { title: 'Billable Hours', style: 'Lo-fi study beat' },
       office:     { title: 'Morning Docket', style: 'Warm keys' },
-      street:     { title: 'Juris Avenue', style: 'Neon synth groove' },
+      street:     { title: 'Mars Mission Techno', style: 'Extended mix' },
       partner:    { title: 'Corner Office', style: 'Slow analog chords' },
       apartment:  { title: 'Goodnight, Tudor', style: 'Music-box lullaby' },
       courtroom:  { title: 'All Rise', style: 'Chamber organ' },
@@ -16689,1015 +17933,6 @@
     }
     Object.assign(exports, { PET_COST, DEFAULT_PET_NAME, PET_KINDS, petKind, sanitizePetName });
   },
-  "js/data/work.js": (exports, require) => {
-    // Shared economy values for the office's repeatable work and NPC interactions.
-    // Keeping them in a small data module makes the launch promises testable.
-
-    const DOC_REVIEW_CYCLE_MS = 60_000;
-    const DOC_REVIEW_REWARD = 5;
-    const COFFEE_ETHICS_RESTORE = 2;
-    const APARTMENT_FOOD_COST = 5;
-    const RAMEN_ETHICS_RESTORE = 5;
-    const COOKED_MEAL_ETHICS_RESTORE = 30;
-    const LINDA_TIP_COST = 5;
-    const RILEY_HINT_COST = 100;
-    const WHISKEY_ETHICS_DAMAGE = 2;
-    const WHISKEY_SLOW_MS = 40_000;
-    const MONEYBAGS_SAFE_GOLD = 6_000;
-    const MONEYBAGS_ETHICS_DAMAGE = 99;
-    const MONEYBAGS_GRACE_PURCHASES = 2;
-    const ARCADE_PLAY_COST = 5;
-    const ARCADE_ROUNDS_PER_PLAY = 3;
-    const ARCADE_GAMES = ['dash', 'stack'];
-    const PAPERSTACK_GOLD_PER_LINE = 2;
-    const PAPERSTACK_DAILY_CAP = 60;
-    const DEPOSITION_GOLD_PER_POINT = 100;
-    const DEPOSITION_ETHICS_DAMAGE = 1;
-    const DEPOSITION_OBJECTION_MS = 20_000; // defending: object within this, or the witness answers
-    const DEPOSITION_MS_MAX = 60_000;       // the longest decision time a ledger entry records
-    const DEPOSITION_LEDGER_LIMIT = 200;    // learning-ledger entries kept per character
-    const DEPO_STAT_KEYS = ['runs', 'calls', 'caught', 'wrong', 'missed', 'passed', 'asked', 'drawn'];
-    const freshDepoStats = () => Object.fromEntries(DEPO_STAT_KEYS.map((key) => [key, 0]));
-    // The UTC calendar day of a timestamp: the key for every once-a-day ledger
-    // (Paper Stack payouts, Holmes quotas). Never local time.
-    function dayKey(now) {
-      return new Date(now).toISOString().slice(0, 10);
-    }
-    const ESPRESSO_ETHICS_RESTORE = 5;
-    const ESPRESSO_COOLDOWN_MS = 90_000;
-    const SNACK_ETHICS_RESTORE = 8;
-    const SNACK_COOLDOWN_MS = 120_000;
-    const DRUNK_AT_WORK_ETHICS_DAMAGE = 10;
-    // Arriving impaired at the firm or the courthouse costs Ethics; home, the
-    // street and Shannon’s never do.
-    const DRUNK_PENALTY_ZONES = ['office', 'corner_office', 'linda_office', 'conference_room', 'associates', 'courtroom', 'great_hall'];
-    const STREAK_GOLD_STEP = 0.1;
-    const STREAK_GOLD_CAP = 1.5;
-    const LAWYER_ASSISTANCE_PHONE = '866-828-0022';
-    const LAWYER_ASSISTANCE_URL = 'https://nvbar.org/for-lawyers/resources/wellbeing/lcl/';
-
-    // Linda's paid tips. Canada test play swaps in the pack's rule briefings.
-    const ETHICS_TIPS = [
-      'Client consent to a conflict usually must be informed and confirmed in writing. A signature without an explanation of material risks is not enough.',
-      'Advance fees belong in trust until earned. Calling money “nonrefundable” does not transform unearned money into the firm’s property.',
-      'Confidentiality is broader than attorney-client privilege. Do not use the two concepts as synonyms.',
-      'With an unrepresented person whose interests may conflict with your client’s, the safest legal advice is: get your own lawyer.',
-      'Candor to the tribunal can require correcting a false statement even when correction hurts the client’s position.',
-      'A subordinate lawyer remains responsible for a clear ethics violation even when a supervisor ordered it.',
-      'Reporting misconduct requires a substantial question about honesty, trustworthiness, or fitness—not every technical rule violation.',
-      'When client and third-party claims to funds conflict, keep the disputed portion separate while promptly releasing any undisputed portion.',
-    ];
-
-    function rileyHintEligible(upgrades) {
-      return upgrades.includes('paralegal') && upgrades.includes('subscription');
-    }
-
-    // Beta rebalance: ethics violations hurt. A fresh 100-Ethics attorney is
-    // disbarred by THREE consecutive wrong answers (30 + 45 + 45), not four.
-    function wrongAnswerDamage(wrongStreak, rileyHired = false) {
-      const damage = wrongStreak >= 4 ? 60 : wrongStreak >= 2 ? 45 : 30;
-      return rileyHired ? Math.ceil(damage / 2) : damage;
-    }
-
-    // Consecutive correct answers multiply question gold: x1.0, x1.1 … capped at
-    // x1.5 from the sixth answer in a row. Rounded so 1.2 is 1.2, not 1.2000000000000002.
-    function streakMultiplier(streak) {
-      return Math.min(STREAK_GOLD_CAP, Math.round((1 + STREAK_GOLD_STEP * Math.max(0, streak - 1)) * 100) / 100);
-    }
-
-    function moneybagsAuditTriggered(purchasesAfterTheft) {
-      return purchasesAfterTheft > MONEYBAGS_GRACE_PURCHASES;
-    }
-
-    function formatBillableTime(milliseconds = 0) {
-      const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
-      const hours = Math.floor(totalSeconds / 3600);
-      const minutes = Math.floor((totalSeconds % 3600) / 60);
-      const seconds = totalSeconds % 60;
-      return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-    }
-
-    // Linda Firestone's tabletop zen garden: a settled pattern restores a little
-    // Ethics, at most once per cooldown.
-    const ZEN_ETHICS_RESTORE = 3;
-    const ZEN_COOLDOWN_MS = 5 * 60 * 1000;
-    Object.assign(exports, { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, DEPOSITION_OBJECTION_MS, DEPOSITION_MS_MAX, DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, dayKey, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, STREAK_GOLD_STEP, STREAK_GOLD_CAP, LAWYER_ASSISTANCE_PHONE, LAWYER_ASSISTANCE_URL, ETHICS_TIPS, rileyHintEligible, wrongAnswerDamage, streakMultiplier, moneybagsAuditTriggered, formatBillableTime, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS });
-  },
-  "js/data/deposition.js": (exports, require) => {
-    // Deposition practice: one fictional file and the scripted questions for it.
-    // Everything here is synthetic. The rules that play the file live in
-    // js/deposition.js; the panel that shows it lives in js/ui/deposition.js.
-    //
-    // Two modes share the file:
-    //   defend — opposing counsel examines your witness; you object or let it pass.
-    //   take   — you examine the other side's witness; opposing counsel objects to
-    //            questions with a flaw and you withdraw or press on.
-    //
-    // Several files adapt characters and fact patterns from the author's own
-    // deposition arcade, Depo Doom (github.com/joelakaufmann-lgtm/depo-doom,
-    // Apache-2.0); every person, company, case and document is fictional.
-    //
-    // Exhibits: `exhibits` lists the file's documents. A question that carries
-    // `marks: 'exN'` hands the document to the witness and the court reporter marks
-    // it. A question that carries `needs: 'exN'` is about a document; asked before
-    // that exhibit is marked it lacks foundation (the right objection), and the
-    // examiner's rephrase marks it.
-    //
-    // Depositions have no judge in the room, so an "objection" is a short statement
-    // for the record: it preserves the point, the witness still answers, and only
-    // privilege (or a court's limit) justifies an instruction not to answer. Which
-    // words preserve what depends on the rules the deposition is taken under:
-    // DEPOSITION_RULES below holds the two sets the table offers.
-
-    const { DEPO_DOOM_FILES } = require("js/data/deposition-files.js");
-    const OBJECTIONS = {
-      form: {
-        label: 'Objection — form',
-        short: 'Form',
-        kind: 'form',
-        note: 'Vague, compound, argumentative, or assumes facts not in evidence. Form objections must be made at the deposition or they are waived.',
-      },
-      compound: {
-        label: 'Objection — compound',
-        short: 'Compound',
-        kind: 'form',
-        note: 'More than one question at once, so no answer can be tied to either. A defect of form, named specifically.',
-      },
-      argumentative: {
-        label: 'Objection — argumentative',
-        short: 'Argumentative',
-        kind: 'form',
-        note: 'The question argues with the witness, or assumes facts not in evidence, instead of asking for one fact. A defect of form, named specifically.',
-      },
-      vague: {
-        label: 'Objection — vague and ambiguous',
-        short: 'Vague',
-        kind: 'form',
-        note: 'The question has no fixed meaning ("that whole thing", "it", "far"), so no answer can be pinned to it. A defect of form, named specifically.',
-      },
-      foundation: {
-        label: 'Objection — lacks foundation',
-        short: 'Foundation',
-        kind: 'form',
-        note: 'The question assumes a document the witness has not been handed, or a fact nobody has shown the witness knows. Mark the exhibit and lay the foundation first; a curable defect, waived if it is not raised at the deposition.',
-      },
-      speculation: {
-        label: 'Objection — calls for speculation',
-        short: 'Speculation',
-        note: 'The witness is asked to guess at something outside their personal knowledge; the question lacks foundation.',
-      },
-      mischaracterizes: {
-        label: 'Objection — mischaracterizes the testimony',
-        short: 'Mischaracterizes',
-        note: 'The question misstates what the witness said earlier. Say so briefly and let the record speak.',
-      },
-      privilege: {
-        label: 'Objection — privilege',
-        short: 'Privilege',
-        kind: 'privilege',
-        note: 'A communication with counsel for legal advice. The one ground on which you may instruct the witness not to answer.',
-      },
-    };
-    const OBJECTION_KEYS = Object.keys(OBJECTIONS);
-    OBJECTIONS.speculation.kind = 'form';
-    OBJECTIONS.mischaracterizes.kind = 'form';
-
-    // The rules a deposition can be taken under. `keys` are the objections the
-    // defending attorney may make; `formGeneric` says whether a bare "objection —
-    // form" preserves a defect of form or the specific ground must be named.
-    // Quotations are from the rule text (Fed. R. Civ. P. 30 and 32; Cal. Code Civ.
-    // Proc. § 2025.460).
-    const DEPOSITION_RULES = {
-      federal: {
-        id: 'federal',
-        label: 'Federal Rules of Civil Procedure',
-        short: 'FRCP',
-        formGeneric: true,
-        keys: ['form', 'foundation', 'speculation', 'mischaracterizes', 'privilege'],
-        manner: 'Fed. R. Civ. P. 30(c)(2): an objection “must be noted on the record, but the examination still proceeds; the testimony is taken subject to any objection,” and it “must be stated concisely in a nonargumentative and nonsuggestive manner.”',
-        form: 'Fed. R. Civ. P. 32(d)(3)(B): an objection to “the form of a question or answer” or other matters “that might have been corrected at that time” is waived if “it is not timely made during the deposition.”',
-        instruct: 'Fed. R. Civ. P. 30(c)(2): a person “may instruct a deponent not to answer only when necessary to preserve a privilege, to enforce a limitation ordered by the court, or to present a motion under Rule 30(d)(3).”',
-        preserved: 'Fed. R. Civ. P. 32(d)(3)(A): an objection to “the competence, relevance, or materiality of testimony” is “not waived by a failure to make the objection before or during the deposition, unless the ground for it might have been corrected at that time.”',
-        scope: 'Fed. R. Civ. P. 26(b)(1) limits discovery to “any nonprivileged matter that is relevant to any party’s claim or defense and proportional to the needs of the case”; a deposition “conducted in bad faith or in a manner that unreasonably annoys, embarrasses, or oppresses the deponent or party” can be stopped under Rule 30(d)(3).',
-        sources: 'Fed. R. Civ. P. 26(b)(1), 30(c)(2), 30(d)(3) and 32(d)(3).',
-      },
-      california: {
-        id: 'california',
-        label: 'California Code of Civil Procedure',
-        short: 'Cal. CCP',
-        formGeneric: false,
-        keys: ['vague', 'compound', 'argumentative', 'foundation', 'speculation', 'mischaracterizes', 'privilege'],
-        manner: 'Cal. Code Civ. Proc. § 2025.460(b): the deposition “shall proceed subject to the objection” unless the objecting party demands a suspension to seek a protective order; an objection with no specific ground preserves nothing.',
-        form: 'Cal. Code Civ. Proc. § 2025.460(b): errors and irregularities “that might be cured if promptly presented are waived unless a specific objection to them is timely made during the deposition,” including those relating “to the form of any question or answer.” In California the objection names the defect: a bare “objection, form” is not a specific objection.',
-        instruct: 'Cal. Code Civ. Proc. § 2025.460(a): privilege and work-product protection are “waived unless a specific objection to its disclosure is timely made during the deposition.” An instruction not to answer is reserved for privilege and work product; everything else proceeds subject to the objection (§ 2025.460(b)).',
-        preserved: 'Cal. Code Civ. Proc. § 2025.460(c): objections “to the relevancy, materiality, or admissibility at trial of the testimony” are “unnecessary and are not waived by failure to make them before or during the deposition.”',
-        scope: 'Cal. Code Civ. Proc. § 2017.010 allows discovery of any nonprivileged matter “relevant to the subject matter” that is itself admissible or “reasonably calculated to lead to the discovery of admissible evidence”; § 2025.420 and § 2025.470 let a party suspend the deposition for a protective order against bad-faith or oppressive examination.',
-        sources: 'Cal. Code Civ. Proc. §§ 2017.010, 2025.420, 2025.460 and 2025.470.',
-      },
-    };
-    const DEPOSITION_JURISDICTIONS = Object.keys(DEPOSITION_RULES);
-
-    const DEPOSITIONS = {
-      demo: {
-        id: 'demo',
-        caption: 'Penrose v. Juris Stationers, Ltd.',
-        // Opposing counsel is the same person on both sides of the file.
-        counsel: { name: 'Avery Quill', role: 'Counsel for Penrose', look: { suit: '#4a3a5c', gender: 'nonbinary', skin: 1, hair: 2, hairStyle: 1, eye: 1, glasses: true } },
-        court: 'State of Juris District Court · fictional',
-        summary: 'A trial lawyer ordered forty custom binders for a trial. They arrived three days late and a day after the trial began. The lawyer sues for the cost of a rush replacement set; the stationer points to a clause capping damages at the price paid.',
-        exhibits: [
-          { id: 'ex1', tag: 'Exhibit 1', name: 'Order form, March 3', desc: 'Forty tabbed trial binders, "deliver by March 14", price 320 gold.' },
-          { id: 'ex2', tag: 'Exhibit 2', name: 'Email from Juris Stationers, March 12, 9:14 a.m.', desc: '"The bindery is running two days behind."' },
-          { id: 'ex3', tag: 'Exhibit 3', name: 'Delivery slip', desc: 'Binders signed for on March 17. Penrose’s trial began March 16.' },
-          { id: 'ex4', tag: 'Exhibit 4', name: 'Capital Copies invoice, March 15', desc: 'Same-day binder set, 1,480 gold.' },
-          { id: 'ex5', tag: 'Exhibit 5', name: 'Terms of sale, clause 9', desc: 'Liability for late delivery is limited to the price paid.' },
-        ],
-        defend: {
-          side: 'You defend Juris Stationers. Opposing counsel, Avery Quill, examines your witness.',
-          witness: { name: 'Dana Okafor', role: 'Operations Manager, Juris Stationers', look: { suit: '#5a6b4a', gender: 'female', skin: 4, hair: 0, hairStyle: 3, eye: 0 } },
-          examiner: 'Avery Quill, counsel for Penrose',
-          turns: [
-            { q: 'Please state your name and your position at Juris Stationers.', flaw: null,
-              answer: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.',
-              why: 'A plain background question. Nothing to object to.' },
-            { q: 'I’m handing you what the reporter has marked as Exhibit 2, your email of March 12. You knew that morning that the order would be late, didn’t you?', flaw: null, marks: 'ex2', introduces: 'ex2',
-              answer: 'On March 12 I knew the bindery was behind. I sent that email that morning.',
-              why: 'The document is marked and in the witness’s hands, and leading questions are allowed when examining an adverse witness. An objection here only interrupts your own witness.' },
-            { q: 'Why did your bindery fall behind, and who decided not to tell Mr. Penrose until March 12, and was that your decision?', flaw: 'form', ground: 'compound',
-              answer: 'A laminator failed on the ninth, I think, and then the part, and I suppose it was my call to wait, or partly.',
-              rephrase: 'Let me take those one at a time. Why did the bindery fall behind?',
-              rephrasedAnswer: 'A laminator failed on March 9. The replacement part arrived on the 11th.',
-              why: 'Three questions in one. A compound question is a defect of form, and defects of form are waived unless raised at the deposition.' },
-            { q: 'What did Mr. Penrose’s paralegal tell you about how the trial was going?', flaw: null, cite: 'preserved',
-              answer: 'She said the judge had moved the start date up. We did not know that when we took the order.',
-              why: 'Hearsay goes to admissibility at trial and is preserved without an objection. The witness answers now; you argue it later.' },
-            { q: 'The delivery slip, Exhibit 3, shows your driver had the binders signed for on March 17, three days late. Correct?', flaw: null, needs: 'ex3',
-              answer: 'If that is what it says. I have not seen it today.',
-              rephrase: 'I’m handing you Exhibit 3, the delivery slip. Is that your company’s slip for the Penrose order?',
-              rephrasedAnswer: 'Yes. That is our slip, and the signature is dated March 17.',
-              why: 'Exhibit 3 had not been marked or shown to the witness; the question assumed its contents. Lacking foundation is a defect that can be cured on the spot, so it must be raised now or it is waived.' },
-            { q: 'Isn’t it true that your company always delivers late?', flaw: 'form', ground: 'argumentative',
-              answer: 'No. I mean, not always. Sometimes things slip.',
-              rephrase: 'How many deadlines did Juris Stationers miss last year?',
-              rephrasedAnswer: 'Three, out of about four hundred orders.',
-              why: '“Always” is argumentative and assumes facts not in evidence: a form objection, stated briefly.' },
-            { q: 'After the complaint was served, what did you tell your company’s lawyer about the delay?', flaw: 'privilege',
-              answer: 'I told our lawyer that the laminator log would show—',
-              rephrase: 'Without telling me what you discussed with counsel: did you keep a laminator maintenance log?',
-              rephrasedAnswer: 'Yes. It is kept on the bindery floor and I update it weekly.',
-              why: 'A communication with counsel for legal advice is privileged. This is the one ground on which you instruct the witness not to answer.' },
-            { q: 'How do you think the two-day delay affected Mr. Penrose’s trial?', flaw: 'speculation',
-              answer: 'I imagine it was stressful. I don’t really know how trials work.',
-              rephrase: 'Did anyone from Mr. Penrose’s office tell you how the binders were used at trial?',
-              rephrasedAnswer: 'No. The next thing I heard from them was the complaint.',
-              why: 'The witness has no personal knowledge of the trial. The question calls for speculation and lacks foundation.' },
-            { q: 'Earlier you testified that you knew on March 9 the order would be late. Why didn’t you call him that day?', flaw: 'mischaracterizes',
-              answer: 'I did not think it was late yet on the ninth. I don’t remember saying that.',
-              rephrase: 'When did you first believe the March 14 date was at risk?',
-              rephrasedAnswer: 'March 11, when the part had not arrived. I wrote the email the next morning.',
-              why: 'The witness said she knew on March 12 that the bindery was behind. The question misstates prior testimony; say so for the record.' },
-          ],
-        },
-        take: {
-          side: 'You represent Juris Stationers and take the deposition of the plaintiff. Opposing counsel, Avery Quill, defends.',
-          witness: { name: 'Morgan Penrose', role: 'Plaintiff · trial attorney', look: { suit: '#2b2b33', gender: 'male', skin: 2, hair: 3, hairStyle: 0, eye: 2, facialHair: 1 } },
-          defender: 'Avery Quill, counsel for Penrose',
-          topics: [
-            { topic: 'Background', options: [
-              { text: 'Please state your name and what you do.', flaw: null, answer: 'Morgan Penrose. I try civil cases, mostly contract disputes.' },
-              { text: 'You are a lawyer who cuts corners, aren’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. The question picks a fight instead of asking for a fact.', answer: 'No.' },
-              { text: 'Where do you work, how long have you worked there, and who do you report to?', flaw: 'form', ground: 'compound', why: 'Compound. Ask one question at a time so the answer is usable.', answer: 'Penrose & Co., nine years, nobody.' },
-            ] },
-            { topic: 'The order', options: [
-              { text: 'What did you order from Juris Stationers on March 3?', flaw: null, answer: 'Forty tabbed trial binders with my exhibit list, to be delivered by March 14.' },
-              { text: 'You never told anyone at Juris Stationers when the trial started, did you?', flaw: null, answer: 'The form says “trial binders”. I did not give a trial date, no.' },
-              { text: 'Why would any reasonable person leave the order until March 3?', flaw: 'form', ground: 'argumentative', why: 'Argumentative and assumes facts. Ask when and why the order was placed.', answer: 'I had the exhibit list on March 2.' },
-            ] },
-            { topic: 'The delay', options: [
-              { text: 'When did you first learn the order would be late?', flaw: null, answer: 'March 12, from the email. Exhibit 2.' },
-              { text: 'What was the bindery manager thinking when she sent that email?', flaw: 'speculation', why: 'The witness cannot know another person’s thoughts. Ask what the email said and what the witness did.', answer: 'I have no idea.' },
-              { text: 'Earlier you said you learned of the delay on March 9. What did you do that day?', flaw: 'mischaracterizes', why: 'The witness said March 12. Misstating testimony invites a correction and clouds the record.', answer: 'I did not say the ninth.' },
-            ] },
-            { topic: 'Damages', options: [
-              { text: 'I’m handing you what has been marked as Exhibit 4, the Capital Copies invoice. Is this the invoice you paid?', flaw: null, marks: 'ex4', introduces: 'ex4', answer: 'Yes. 1,480 gold on March 15, for a same-day set of binders.' },
-              { text: 'Exhibit 4 shows you paid 1,480 gold. Why that shop?', flaw: null, needs: 'ex4', why: 'Ask about a document only after it is marked and the witness has it in hand; before that, the question lacks foundation.', answer: 'They were the only shop that could do it the same day, so I would have something on the first morning of trial.' },
-              { text: 'What did your own lawyer advise you about clause 9, the damages cap?', flaw: 'privilege', why: 'Advice from the witness’s lawyer is privileged. Counsel will instruct the witness not to answer; ask what the witness understood the clause to mean when signing.', answer: null },
-              { text: 'How much would a jury award you for this?', flaw: 'speculation', why: 'Calls for speculation. Ask what the witness paid and why.', answer: 'Whatever is fair.' },
-            ] },
-            { topic: 'Mitigation', options: [
-              { text: 'What did you do between the March 12 email and the first day of trial?', flaw: null, answer: 'I called Juris Stationers twice on the 12th and 13th, then placed the rush order on the 14th.' },
-              { text: 'Did you call Juris Stationers, and did you call a competitor, and which came first?', flaw: 'form', ground: 'compound', why: 'Compound. Separate the calls and the order.', answer: 'Yes, yes, the stationer.' },
-              { text: 'You chose the most expensive copier in town out of spite, didn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Ask which vendors the witness considered and why.', answer: 'They were the only shop that could do it the same day.' },
-            ] },
-          ],
-        },
-      },
-      ...DEPO_DOOM_FILES,
-    };
-    Object.assign(exports, { OBJECTIONS, OBJECTION_KEYS, DEPOSITION_RULES, DEPOSITION_JURISDICTIONS, DEPOSITIONS });
-  },
-  "js/data/deposition-files.js": (exports, require) => {
-    // Four more deposition files for the conference table, adapted from the
-    // author's deposition arcade Depo Doom (github.com/joelakaufmann-lgtm/depo-doom,
-    // Apache-2.0): the witnesses, opposing counsel, cases and documents are rewritten
-    // for LawScape's table and its two rule sets. Every person, company, case,
-    // exhibit and fact here is fictional. The shape is the one js/data/deposition.js
-    // documents: `marks` hands a document over, `needs` asks about one that may not
-    // be marked yet, and the same witness sits on both sides of each file.
-
-    const DEPO_DOOM_FILES = {
-      goodman: {
-        id: 'goodman',
-        caption: 'Nguyen v. Holloway',
-        counsel: { name: 'Beth Butcher', role: 'Trial counsel', look: { suit: '#a1121f', gender: 'female', skin: 5, hair: 0, hairStyle: 4, eye: 0 } },
-        court: 'State of Juris District Court · fictional',
-        summary: 'A sedan and a dark pickup collided at Maple and 3rd at about seven on a March morning. The sedan’s driver says the pickup rolled through the stop sign; the pickup’s driver says she stopped. The only witness is a neighbour at her kitchen window, sixty feet away, without her distance glasses.',
-        exhibits: [
-          { id: 'ex1', tag: 'Exhibit 1', name: 'Gina Goodman’s calendar page, March 12', desc: 'In her handwriting: "Croissants w/ Marie — 7:15!"' },
-          { id: 'ex2', tag: 'Exhibit 2', name: 'Photograph of the view from the kitchen window', desc: 'Taken by an investigator; undated. A hedge partly hides the stop sign.' },
-          { id: 'ex3', tag: 'Exhibit 3', name: 'Police collision report, March 12', desc: 'Witness statement: "dark pickup, did not stop".' },
-        ],
-        defend: {
-          side: 'You represent Mr. Nguyen and defend the deposition of his neighbour and witness, Gina Goodman. Opposing counsel, Beth Butcher, for Ms. Holloway, examines.',
-          witness: { name: 'Gina Goodman', role: 'Neighbour · eyewitness', look: { suit: '#b06a72', gender: 'female', skin: 0, hair: 5, hairStyle: 3, eye: 1 } },
-          examiner: 'Beth Butcher, counsel for Holloway',
-          turns: [
-            { q: 'Ms. Goodman, you have lived at 412 Maple Street for about forty years?', flaw: null,
-              answer: 'Forty-one in October. We planted the hydrangeas the first week.',
-              why: 'A plain background question. Objecting here only irritates everyone, your witness included.' },
-            { q: 'When you were spying on your neighbours that morning, what did you see?', flaw: 'form', ground: 'argumentative',
-              answer: 'Well, I suppose I do keep an eye on things. A little spying, maybe. Everyone does.',
-              rephrase: 'What were you doing at your kitchen window that morning?',
-              rephrasedAnswer: 'Proofing dough and waiting on my timer. I saw a dark pickup come through the corner.',
-              why: '“Spying” is a premise nobody has proved, dressed as a question. Left alone, an agreeable witness adopts it: a form defect, argumentative and assuming facts not in evidence.' },
-            { q: 'Did you see the truck before the impact, and hear the brakes, and was your window open at the time?', flaw: 'form', ground: 'compound',
-              answer: 'Yes.',
-              rephrase: 'Let me take those one at a time. Did you see the truck before the impact?',
-              rephrasedAnswer: 'I did. It was already in the intersection when I looked up.',
-              why: 'Three questions and one “yes”: the record never says which one she answered. Compound is a defect of form, named at the table or waived.' },
-            { q: 'You were at your kitchen window at about 7:00 that morning, correct?', flaw: null,
-              answer: 'Yes, right at the window. My timer was going.',
-              why: 'Accurate, simple and consistent with her story. Nothing to protect.' },
-            { q: 'I’m handing you what has been marked as Exhibit 1, a page from your calendar. That is your handwriting: croissants with Marie at 7:15?', flaw: null, marks: 'ex1', introduces: 'ex1',
-              answer: 'Yes, that is my little calendar. Marie and I do croissants every second Tuesday.',
-              why: 'The document is marked and in the witness’s hands before she is asked about it. That is foundation done properly; let her answer.' },
-            { q: 'It was pretty far away, wasn’t it?', flaw: 'form', ground: 'vague',
-              answer: 'Oh yes. Quite far. Very far, really.',
-              rephrase: 'How far is the corner of Maple and 3rd from your kitchen window?',
-              rephrasedAnswer: 'About sixty feet. Just past the hydrangeas.',
-              why: '“It” and “far” carry the whole question and mean nothing fixed. A vague question makes a vague transcript, which she has to live with later: a defect of form.' },
-            { q: 'How fast was the truck going, in miles per hour?', flaw: 'speculation',
-              answer: 'Oh, fifty? Sixty? Let us say sixty. Sixty sounds right, doesn’t it?',
-              rephrase: 'Did the truck slow down as it reached the stop sign?',
-              rephrasedAnswer: 'No. It did not slow at all.',
-              why: 'She has no basis for a number in miles per hour. Unprotected, she guesses, and “sixty” is hers forever. The question calls for speculation and lacks foundation.' },
-            { q: 'The photograph of the view from your window, Exhibit 2, shows the stop sign hidden behind the hedge, doesn’t it?', flaw: null, needs: 'ex2',
-              answer: 'If that is what it shows. I have not seen a photograph.',
-              rephrase: 'I’m handing you Exhibit 2, a photograph. Is that the view from your kitchen window?',
-              rephrasedAnswer: 'That is my window, yes. But the hedge is taller there than it was in March; Marie trims it in May.',
-              why: 'The photograph had not been marked or shown to the witness, and nobody has said when it was taken. The question lacks foundation: a curable defect, raised now or waived.' },
-            { q: 'What did Mr. Nguyen’s lawyer tell you to say in your meeting before today?', flaw: 'privilege',
-              answer: 'Oh, mostly to slow down, and that the case really turns on whether—',
-              rephrase: 'Without telling me what was said with counsel: did you review your police statement before today?',
-              rephrasedAnswer: 'Yes. I read it over at my kitchen table.',
-              why: 'Communications with counsel to prepare a witness are privileged. Instruct the witness not to answer, politely and at once.' },
-            { q: 'You testified earlier that you saw the driver’s face clearly. Describe it for me.', flaw: 'mischaracterizes',
-              answer: 'Did I say that? Well, maybe a beard? A cap of some kind?',
-              rephrase: 'Did you see the driver at all?',
-              rephrasedAnswer: 'No. Only the truck, going by quick as anything.',
-              why: 'She never testified to a face. Left alone, a helpful witness starts inventing one. Say the question misstates her testimony and let the record speak.' },
-          ],
-        },
-        take: {
-          side: 'You represent Ms. Holloway, the pickup’s driver, and take the deposition of the neighbour who says she saw the collision. Opposing counsel, Beth Butcher, for Mr. Nguyen, defends.',
-          witness: { name: 'Gina Goodman', role: 'Neighbour · eyewitness', look: { suit: '#b06a72', gender: 'female', skin: 0, hair: 5, hairStyle: 3, eye: 1 } },
-          defender: 'Beth Butcher, counsel for Nguyen',
-          topics: [
-            { topic: 'Where she was', options: [
-              { text: 'Where were you at about 7:00 on the morning of March 12?', flaw: null, answer: 'At my kitchen window at 412 Maple. I was proofing dough.' },
-              { text: 'You spend your mornings watching the street, don’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. It picks a fight with a sweet witness instead of asking where she was.', answer: 'I bake in the mornings, dear. The window happens to face the street.' },
-              { text: 'Were you at the window, and was it open, and were you wearing your glasses?', flaw: 'form', ground: 'compound', why: 'Compound. One answer to three questions is no answer to any of them.', answer: 'Yes. Well, the first two.' },
-            ] },
-            { topic: 'What she saw', options: [
-              { text: 'When you looked out, what vehicle did you see?', flaw: null, answer: 'A dark pickup, coming through the corner. It did not stop.' },
-              { text: 'Why do you think the driver did not stop?', flaw: 'speculation', why: 'The witness cannot know what the driver thought or saw. Ask what the truck did.', answer: 'I could not tell you what was in her head.' },
-              { text: 'You said a moment ago the truck stopped briefly. How long did it stop?', flaw: 'mischaracterizes', why: 'She said it did not stop. Misstating her testimony invites a correction and clouds your own record.', answer: 'I said no such thing. It did not stop.' },
-            ] },
-            { topic: 'Her glasses', options: [
-              { text: 'Do you wear glasses for distance?', flaw: null, answer: 'For driving and the theatre, yes. My eyes are not what they were.' },
-              { text: 'Where were your distance glasses that morning?', flaw: null, answer: 'Upstairs, on the nightstand with my book.' },
-              { text: 'Tell me about your eyes.', flaw: 'form', ground: 'vague', why: 'Vague. “Your eyes” could mean anything; ask about the prescription and where the glasses were.', answer: 'Blue, dear. My mother’s.' },
-              { text: 'You cannot see a thing without your glasses, can you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative and overstated. Ask what she can read at sixty feet without them.', answer: 'I can see a truck, dear.' },
-            ] },
-            { topic: 'The calendar', options: [
-              { text: 'I’m handing you what has been marked as Exhibit 1, a page from your calendar. Is this your handwriting?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'Yes. Croissants with Marie at 7:15, every second Tuesday.' },
-              { text: 'Exhibit 1 says croissants at 7:15. Had you left the house by 7:10?', flaw: null, needs: 'ex1', why: 'Ask about a document only after it is marked and in the witness’s hands; before that, the question lacks foundation.', answer: 'Out the door by ten past. Marie hates it when the butter melts.' },
-              { text: 'What did Mr. Nguyen’s lawyer tell you about this calendar page?', flaw: 'privilege', why: 'Her conversations with counsel are privileged; counsel will instruct her not to answer. Ask what the page says and when she wrote it.', answer: null },
-            ] },
-            { topic: 'The driver', options: [
-              { text: 'Did you see the driver’s face?', flaw: null, answer: 'No, dear. I never saw a face. Just the truck going by.' },
-              { text: 'Was the driver texting?', flaw: 'speculation', why: 'She never saw the driver. The question asks her to guess.', answer: 'I would not know.' },
-              { text: 'You just want your neighbour to win this case, don’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. If bias matters, ask how well she knows Mr. Nguyen.', answer: 'I want to tell you what I saw.' },
-            ] },
-          ],
-        },
-      },
-
-      benson: {
-        id: 'benson',
-        caption: 'Sandoval v. QuickShip Logistics',
-        counsel: { name: 'James Boone', role: 'Trial counsel', look: { suit: '#8a6f4d', gender: 'male', skin: 2, hair: 3, hairStyle: 0, eye: 1, facialHair: 2 } },
-        court: 'State of Juris District Court · fictional',
-        summary: 'A QuickShip delivery van and Ms. Sandoval’s sedan collided at Route 9 and Mill Road at about three on a June afternoon. QuickShip’s witness is another of its drivers, Bobby Benson, who says the sedan was speeding. The company’s own telematics put his rig in a truck-stop lot four tenths of a mile away.',
-        exhibits: [
-          { id: 'ex1', tag: 'Exhibit 1', name: 'QuickShip telematics log, June 3', desc: 'Unit 41 parked at the Flying W lot, 0.4 miles from the intersection, 3:07 to 3:20 p.m.' },
-          { id: 'ex2', tag: 'Exhibit 2', name: 'Investigator’s diagram of sightlines', desc: 'Prepared for Sandoval; places the rig at the light with a clear view. Unsigned.' },
-          { id: 'ex3', tag: 'Exhibit 3', name: 'Benson’s delivery log, June 3', desc: 'Last delivery signed 2:40 p.m., Mill Road depot.' },
-        ],
-        defend: {
-          side: 'You represent QuickShip Logistics and defend the deposition of its driver, Bobby Benson. Opposing counsel, James Boone, for Ms. Sandoval, examines.',
-          witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
-          examiner: 'James Boone, counsel for Sandoval',
-          turns: [
-            { q: 'Mr. Benson, you have driven commercial rigs for about twenty-eight years?', flaw: null,
-              answer: 'Twenty-eight years, forty states, no jackknifes. Write that down.',
-              why: 'Background. Let him have his moment.' },
-            { q: 'After you falsified your delivery log that afternoon, where did you go?', flaw: 'form', ground: 'argumentative',
-              answer: 'Whoa. I mean, everybody rounds their times a little, but— the lot. I went to the lot.',
-              rephrase: 'Where did you go after your 2:40 delivery?',
-              rephrasedAnswer: 'The Flying W lot, to wait on dispatch.',
-              why: '“Falsified” rode in on the question. Unobjected, he half-adopted it while arguing with it. Argumentative and assuming facts not in evidence: a form defect.' },
-            { q: 'How fast was the sedan going, in miles per hour, exactly?', flaw: 'speculation',
-              answer: 'Sixty. Sixty-five, easy. Maybe seventy, thinking about it.',
-              rephrase: 'Did you see the sedan before you heard the collision?',
-              rephrasedAnswer: 'No. I heard it. I looked up after.',
-              why: 'He was four tenths of a mile away and heard the impact. Any number is a guess, and he loves numbers. Calls for speculation.' },
-            { q: 'Did you check your mirrors, and radio dispatch, and log the stop before you heard the crash?', flaw: 'form', ground: 'compound',
-              answer: 'Yep. Standard procedure.',
-              rephrase: 'One at a time. Did you radio dispatch before you heard the crash?',
-              rephrasedAnswer: 'No. I was reading the dispatch queue on the screen.',
-              why: 'One “yep” to three questions; the transcript now says he did all three, or any one. Compound is a defect of form.' },
-            { q: 'Tell me about that whole thing with the load that day.', flaw: 'form', ground: 'vague',
-              answer: 'Oh man, the load. So that started back in Barstow, see, when Gary—',
-              rephrase: 'What did you deliver on June 3, and where?',
-              rephrasedAnswer: 'Forty pallets of paper goods to the Mill Road depot. Signed at 2:40.',
-              why: '“That whole thing” is an invitation to ramble, and rambles produce accidents. Vague is a defect of form, named specifically under California’s rules.' },
-            { q: 'This diagram, Exhibit 2, shows your rig at the light with a clear sightline to the intersection. You agree it is accurate?', flaw: null, needs: 'ex2',
-              answer: 'Sure, looks about right, I guess. Sun was over here…',
-              rephrase: 'I’m handing you Exhibit 2, a diagram prepared by our investigator. Have you seen it before today?',
-              rephrasedAnswer: 'No. I do not know who drew it or why they put my truck at the light.',
-              why: 'An unmarked, unauthenticated drawing nobody has laid a foundation for. Object before he adopts the other side’s artwork; the defect is curable, so it is waived if not raised.' },
-            { q: 'I’m handing you what has been marked as Exhibit 1, QuickShip’s telematics log for your unit. That is your unit number at the top?', flaw: null, marks: 'ex1', introduces: 'ex1',
-              answer: 'That is my unit. The company tracks everything.',
-              why: 'The document is marked and in his hands, and he can identify his own unit. Proper foundation; nothing to object to.' },
-            { q: 'What did your lawyer tell you about these GPS records before today?', flaw: 'privilege',
-              answer: 'He said the pings make me look like I was— hold on, should I be saying this?',
-              rephrase: 'Without telling me what you discussed with counsel: had you seen the telematics log before today?',
-              rephrasedAnswer: 'Yes. I saw it last week.',
-              why: 'Straight into communications with counsel. Instruct the witness not to answer before the sentence finishes.' },
-            { q: 'You told us you never left your cab that afternoon. So how did you see anything?', flaw: 'mischaracterizes',
-              answer: 'I— well, when I say never left, I mean mostly. I left a couple times. It is complicated.',
-              rephrase: 'Where were you when you heard the collision?',
-              rephrasedAnswer: 'In my cab in the Flying W lot, looking at the dispatch screen.',
-              why: 'He never said he never left the cab. An unchallenged misstatement becomes the witness’s problem; say it misstates his testimony.' },
-            { q: 'You were looking at the dispatch queue on your phone when you heard the collision, is that right?', flaw: null,
-              answer: 'That is right. I heard the bang and looked up.',
-              why: 'Accurate and consistent with the records. Fighting a true fact costs you credibility; let it in.' },
-          ],
-        },
-        take: {
-          side: 'You represent Ms. Sandoval and take the deposition of QuickShip’s witness, Bobby Benson. Opposing counsel, James Boone, for QuickShip, defends.',
-          witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
-          defender: 'James Boone, counsel for QuickShip',
-          topics: [
-            { topic: 'The run', options: [
-              { text: 'On June 3, were you driving for QuickShip on Route 9 at about 3:00 p.m.?', flaw: null, answer: 'Yep. Same run I do every Tuesday.' },
-              { text: 'Tell me about that day.', flaw: 'form', ground: 'vague', why: 'Vague. “That day” invites a story about Barstow; ask about the run and the stop.', answer: 'Which part? It was a long day.' },
-              { text: 'You drive like a maniac on Route 9, don’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Ask about his speed and his route, not his character.', answer: 'No, sir.' },
-            ] },
-            { topic: 'Where he was', options: [
-              { text: 'Where exactly were you when you heard the collision?', flaw: null, answer: 'Right there at the light. Couple hundred feet, clear view.' },
-              { text: 'Where were you, what were you doing, and who were you talking to?', flaw: 'form', ground: 'compound', why: 'Compound. Three questions produce one answer you cannot use.', answer: 'At the light, working, nobody.' },
-              { text: 'You said earlier you were stopped at the Mill Road light. Which lane?', flaw: 'mischaracterizes', why: 'He has not said that yet. Put his location on the record first, then test it.', answer: 'I did not say which light.' },
-            ] },
-            { topic: 'The telematics', options: [
-              { text: 'I’m handing you what has been marked as Exhibit 1, QuickShip’s telematics log for your unit. Is that your unit number?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'That is my unit. The company put trackers on everything.' },
-              { text: 'Exhibit 1 puts your rig in the Flying W lot from 3:07 to 3:20. Is that where you were?', flaw: null, needs: 'ex1', why: 'Mark the log and hand it to him before you ask what it shows; otherwise the question lacks foundation.', answer: '…The tracker pings funny out there. Fine. I was at the Flying W lot. But I heard it clear as day.' },
-              { text: 'What did QuickShip’s lawyer say to you about the tracker data?', flaw: 'privilege', why: 'Privileged. Counsel will instruct him not to answer; ask whether he has seen the log and what it shows.', answer: null },
-            ] },
-            { topic: 'The sedan’s speed', options: [
-              { text: 'Did you see the sedan before the collision?', flaw: null, answer: 'I heard it more than I saw it. I looked up at the bang.' },
-              { text: 'How fast was the sedan going?', flaw: 'speculation', why: 'He did not see it before impact. A number from him is a guess, not evidence.', answer: 'Sixty. Easy.' },
-              { text: 'You made up the speeding story to protect your employer, didn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Lock his vantage point, then let the telematics do the talking.', answer: 'I know what I heard.' },
-            ] },
-            { topic: 'The phone', options: [
-              { text: 'What were you doing right before you heard the collision?', flaw: null, answer: 'Checking the dispatch queue on my phone. That is work, not scrolling.' },
-              { text: 'Were you on your phone, and was it dispatch, and for how long?', flaw: 'form', ground: 'compound', why: 'Compound. Separate the phone, the app and the time.', answer: 'Yes, yes, a minute.' },
-              { text: 'What was Ms. Sandoval thinking when she entered the intersection?', flaw: 'speculation', why: 'He cannot know another driver’s thoughts. Ask what he saw and heard.', answer: 'No idea.' },
-            ] },
-          ],
-        },
-      },
-
-      cross: {
-        id: 'cross',
-        caption: 'Warehouse Partners v. Nightwatch Security',
-        counsel: { name: 'Jeff Jones', role: 'Trial counsel', look: { suit: '#4a4f57', gender: 'male', skin: 1, hair: 3, hairStyle: 5, eye: 1, glasses: true } },
-        court: 'State of Juris District Court · fictional',
-        summary: 'Overnight on February 8, pallets of electronics left the Warehouse Partners loading dock. Nightwatch Security’s guard, Calvin Cross, was on duty; his patrol log has no entry between 1:58 and 4:03 a.m. Warehouse Partners sues for the loss; Nightwatch says the dock door was left unlocked by the day shift.',
-        exhibits: [
-          { id: 'ex1', tag: 'Exhibit 1', name: 'Patrol logbook, night of February 8 to 9', desc: 'Handwritten entries, initialled. 1:58 a.m., then 4:03 a.m.' },
-          { id: 'ex2', tag: 'Exhibit 2', name: 'Photograph of the dock door', desc: 'Propped open with a pallet. Undated, photographer unknown.' },
-          { id: 'ex3', tag: 'Exhibit 3', name: 'Nightwatch post orders', desc: 'A walking round of the dock every hour, on the hour.' },
-        ],
-        defend: {
-          side: 'You represent Nightwatch Security and defend the deposition of its guard, Calvin Cross. Opposing counsel, Jeff Jones, for Warehouse Partners, examines.',
-          witness: { name: 'Calvin Cross', role: 'Security guard, Nightwatch Security', look: { suit: '#223354', gender: 'male', skin: 5, hair: 0, hairStyle: 0, eye: 0 } },
-          examiner: 'Jeff Jones, counsel for Warehouse Partners',
-          turns: [
-            { q: 'Mr. Cross, you worked the overnight shift, ten to six, four nights a week?', flaw: null,
-              answer: 'Ten to six. Senior man on nights. I take it seriously.',
-              why: 'True and harmless. No objection needed.' },
-            { q: 'When you abandoned your post that night, did you tell anyone?', flaw: 'form', ground: 'argumentative',
-              answer: 'I didn’t— okay, when I “abandoned” it, as you say, no. I didn’t tell anyone.',
-              rephrase: 'Did you tell anyone that you missed the two and three o’clock rounds?',
-              rephrasedAnswer: 'No. I wrote nothing and told nobody until the morning.',
-              why: '“Abandoned” is their word. Unobjected, he repeated it, and now it is in his mouth on the transcript. Argumentative, assuming a fact not in evidence.' },
-            { q: 'Who do you think really pulled off the warehouse job?', flaw: 'speculation',
-              answer: 'Inside job. One hundred percent. Gary from shipping has means, motive and a new boat—',
-              rephrase: 'Did you see anyone enter or leave the dock that night?',
-              rephrasedAnswer: 'No. I never saw anyone.',
-              why: 'A pure invitation to speculate. His theories are not evidence, but they are impeachment material against him. Calls for speculation.' },
-            { q: 'Did you make your 2 a.m. round, and your 3 a.m. round, and initial the log for both?', flaw: 'form', ground: 'compound',
-              answer: 'No. I mean, yes to the log part? No to— which one are we on?',
-              rephrase: 'Did you make a round at 2 a.m.?',
-              rephrasedAnswer: 'No. I did not.',
-              why: 'Compound questions make an honest witness sound shifty, and that confusion was the point. A defect of form.' },
-            { q: 'Walk me through the security situation at the facility.', flaw: 'form', ground: 'vague',
-              answer: 'Honestly? A mess. Cameras down half the time, cheap locks, nobody reads my memos—',
-              rephrase: 'How many cameras cover the loading dock?',
-              rephrasedAnswer: 'Two. One was out of service that week; I had reported it.',
-              why: '“The security situation” is a barn door. He just testified his own employer runs a mess, unprompted. Vague: a defect of form.' },
-            { q: 'I’m handing you what has been marked as Exhibit 1, the patrol log for the night of February 8. Is that your log, in your handwriting?', flaw: null, marks: 'ex1', introduces: 'ex1',
-              answer: 'That is my log. I keep it neat.',
-              why: 'Marked, handed over and identified by its author. That is how a document comes in; let him answer.' },
-            { q: 'The photograph of the dock door, Exhibit 2, shows it propped open with a pallet. That is how you left it, isn’t it?', flaw: null, needs: 'ex2',
-              answer: 'Looks right. I mean, it is the door.',
-              rephrase: 'I’m handing you Exhibit 2, a photograph of the dock door. Do you know when it was taken?',
-              rephrasedAnswer: 'No. There is no date on it, and that pallet is not one of ours.',
-              why: 'An undated, unmarked photograph nobody has authenticated. Foundation first, or he authenticates their exhibit for them; a curable defect, so raise it now.' },
-            { q: 'What did you and Nightwatch’s attorney go over to get you ready for today?', flaw: 'privilege',
-              answer: 'Mostly the log thing. He said the gap is the whole case, so we practised how to—',
-              rephrase: 'Without telling me what was said with counsel: did you review your log before today?',
-              rephrasedAnswer: 'Yes. I read it twice.',
-              why: 'Preparation sessions with counsel are privileged. Instruct the witness not to answer before the re-enactment starts.' },
-            { q: 'You already admitted you slept through the theft. So why does your log say otherwise?', flaw: 'mischaracterizes',
-              answer: 'I wasn’t asleep asleep. Resting my eyes, maybe, but the log— okay, the log is wrong, but—',
-              rephrase: 'Where were you between 2:00 and 4:00 a.m.?',
-              rephrasedAnswer: 'In the break room. The log says nothing for those hours because I wrote nothing.',
-              why: 'He never admitted sleeping, and the log says nothing, not otherwise. Unobjected, he negotiated with a false premise and lost. Say it misstates his testimony.' },
-            { q: 'You were in the break room from about 2:00 to 4:00 a.m., watching a stream on your phone. True?', flaw: null,
-              answer: 'True. Season finale. Two hours in eleven years, and it had to be that night.',
-              why: 'It is true and it is coming in anyway. Owning it plainly is the best answer available; an objection would only look like hiding.' },
-          ],
-        },
-        take: {
-          side: 'You represent Warehouse Partners and take the deposition of the guard on duty, Calvin Cross. Opposing counsel, Jeff Jones, for Nightwatch Security, defends.',
-          witness: { name: 'Calvin Cross', role: 'Security guard, Nightwatch Security', look: { suit: '#223354', gender: 'male', skin: 5, hair: 0, hairStyle: 0, eye: 0 } },
-          defender: 'Jeff Jones, counsel for Nightwatch',
-          topics: [
-            { topic: 'The post', options: [
-              { text: 'What were your post orders for the overnight shift?', flaw: null, answer: 'A walking round of the dock every hour, on the hour. Rain or shine.' },
-              { text: 'Nightwatch hires anyone with a pulse, doesn’t it?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. Ask about his training and his orders.', answer: 'I have eleven years and two certificates.' },
-              { text: 'Tell me about security there.', flaw: 'form', ground: 'vague', why: 'Vague. Ask about the cameras, the locks or the rounds, one at a time.', answer: 'That covers a lot. Which part?' },
-            ] },
-            { topic: 'The log', options: [
-              { text: 'I’m handing you what has been marked as Exhibit 1, your patrol log. Is that your handwriting and your initials?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'That is my log. My initials on every entry.' },
-              { text: 'After the 1:58 a.m. entry in Exhibit 1, what is the next entry?', flaw: null, needs: 'ex1', why: 'Hand him the marked log before asking him to read from it; until then the question lacks foundation.', answer: '…4:03 a.m. There is nothing for the two or three o’clock rounds.' },
-              { text: 'Why would a thief choose that window?', flaw: 'speculation', why: 'He cannot know a thief’s reasons, and he will offer a podcast. Ask what the log shows.', answer: 'Classic diversion. Episode 44 of—' },
-            ] },
-            { topic: 'The gap', options: [
-              { text: 'Between 2:00 and 4:00 a.m., where were you?', flaw: null, answer: 'The break room. Season finale. Two hours, once, in eleven years.' },
-              { text: 'Were you in the break room, and on your phone, and was it the season finale?', flaw: 'form', ground: 'compound', why: 'Compound. The admission you want is one plain question away.', answer: 'Yes. All of it.' },
-              { text: 'You said you were asleep in the break room. For how long?', flaw: 'mischaracterizes', why: 'He has not said he slept. Misstating him gives him a correction and you a muddled record.', answer: 'I never said asleep.' },
-            ] },
-            { topic: 'What he saw', options: [
-              { text: 'Did you see anyone enter or leave the warehouse that night?', flaw: null, answer: 'No. Whoever it was, I never laid eyes on them.' },
-              { text: 'Who do you think did it?', flaw: 'speculation', why: 'Calls for speculation, and he loves a theory. Ask what he saw.', answer: 'Inside job. Gary in shipping has a new boat.' },
-              { text: 'What did Nightwatch’s lawyer tell you about the gap in your log?', flaw: 'privilege', why: 'Privileged. Counsel will instruct him not to answer; ask about the gap itself.', answer: null },
-            ] },
-            { topic: 'The cameras', options: [
-              { text: 'Which cameras cover the loading dock?', flaw: null, answer: 'Two. The east one was out that week. I reported it on the fourth.' },
-              { text: 'You never once looked at the monitors, did you, because you never do?', flaw: 'form', ground: 'argumentative', why: 'Argumentative and assumes facts. Ask when he last checked the monitors that night.', answer: 'I checked them at 1:58.' },
-              { text: 'What about the equipment generally?', flaw: 'form', ground: 'vague', why: 'Vague. Name the equipment you mean.', answer: 'Which equipment?' },
-            ] },
-          ],
-        },
-      },
-
-      deeds: {
-        id: 'deeds',
-        caption: 'Bhatt v. Deeds Realty',
-        counsel: { name: 'Federico Moreno Mendoza', role: 'Trial counsel', look: { suit: '#33363e', gender: 'male', skin: 3, hair: 0, hairStyle: 0, eye: 0, facialHair: 2 } },
-        court: 'State of Juris District Court · fictional',
-        summary: 'The Bhatts bought the house on Marigold Lane. The seller disclosure, prepared with the listing agent, Darla Deeds, read "Roof: no known issues." Nine days before it was signed, Deeds texted the sellers that a roofer had quoted five thousand gold, minimum, and added "let’s not spook the buyers." The roof failed the first winter.',
-        exhibits: [
-          { id: 'ex1', tag: 'Exhibit 1', name: 'Seller disclosure form, Marigold Lane', desc: 'Prepared with D. Deeds; signed May 11. "Roof: no known issues."' },
-          { id: 'ex2', tag: 'Exhibit 2', name: 'Text thread, Deeds to sellers, May 2', desc: '"roof guy says 5k minimum. let’s not spook the buyers 🙂"' },
-          { id: 'ex3', tag: 'Exhibit 3', name: 'Inspection summary from the buyers’ file', desc: 'Unsigned, no inspector named. "Roof at end of service life."' },
-        ],
-        defend: {
-          side: 'You represent Deeds Realty and defend the deposition of its agent, Darla Deeds. Opposing counsel, Federico Moreno Mendoza, for the Bhatts, examines.',
-          witness: { name: 'Darla Deeds', role: 'Listing agent, Deeds Realty', look: { suit: '#a11f68', gender: 'female', skin: 0, hair: 2, hairStyle: 1, eye: 1 } },
-          examiner: 'Federico Moreno Mendoza, counsel for the Bhatts',
-          turns: [
-            { q: 'Ms. Deeds, you were the listing agent for the Marigold Lane property?', flaw: null,
-              answer: 'Listing, marketing, staging. The full treatment.',
-              why: 'True and cheerful. Nothing to protect.' },
-            { q: 'When you conspired with the sellers to hide the roof damage, whose idea was the smiley face?', flaw: 'form', ground: 'argumentative',
-              answer: 'The smiley was mine, but “conspired” is so harsh. “Aligned messaging”, maybe—',
-              rephrase: 'Did you send the sellers a text about the roof on May 2?',
-              rephrasedAnswer: 'I did.',
-              why: 'She claimed the emoji and euphemised the verb, and “aligned messaging” is now on the record. Argumentative, assuming a conspiracy nobody has proved: a form defect.' },
-            { q: 'What did the buyers assume about the roof when they made their offer?', flaw: 'speculation',
-              answer: 'They assumed what everyone assumes: no news is good news. That is rather the point of not sending news.',
-              rephrase: 'Did anyone tell the buyers about the roofer’s estimate before closing?',
-              rephrasedAnswer: 'No.',
-              why: 'Other people’s minds again, and her answer explained the omission out loud. The witness cannot know what the buyers assumed; calls for speculation.' },
-            { q: 'Did you receive the roofer’s text, and forward it to the sellers, and delete it from your phone?', flaw: 'form', ground: 'compound',
-              answer: 'Yes. Well, received and forwarded. Deleted? Archived. Archived-ish.',
-              rephrase: 'Did you forward the roofer’s message to the sellers?',
-              rephrasedAnswer: 'Yes, on May 2.',
-              why: 'Three acts in one question, answered “archived-ish”. Each clause needed its own question and its own answer. Compound is a defect of form.' },
-            { q: 'Tell me about your practices around disclosures generally.', flaw: 'form', ground: 'vague',
-              answer: 'Disclosures are a dance. You disclose the house’s soul, not every little sniffle—',
-              rephrase: 'Who filled in the roof line on the Marigold Lane disclosure?',
-              rephrasedAnswer: 'The sellers wrote it. I was at the table.',
-              why: '“Generally” invited a seminar, and “not every little sniffle” is now the thesis of the plaintiffs’ case. Vague: a defect of form, named specifically under California’s rules.' },
-            { q: 'I’m handing you what has been marked as Exhibit 1, the seller disclosure form for Marigold Lane. You sat with the sellers while it was prepared?', flaw: null, marks: 'ex1', introduces: 'ex1',
-              answer: 'I did. Agents facilitate; the sellers hold the pen.',
-              why: 'Marked, handed over and tied to her own involvement. Proper foundation; let her answer.' },
-            { q: 'The inspection summary from the buyers’ file, Exhibit 3, says the roof was at the end of its service life. It is accurate, isn’t it?', flaw: null, needs: 'ex3',
-              answer: 'If it is from the file it is probably right. Inspectors are thorough. Sure.',
-              rephrase: 'I’m handing you Exhibit 3, an inspection summary. Have you seen this document before today?',
-              rephrasedAnswer: 'No. It is unsigned, and I do not know who wrote it.',
-              why: 'An unsigned paper from nowhere, cheerfully adopted. Nobody marked it, showed it to her or said who wrote it: lacks foundation, a curable defect that is waived if not raised.' },
-            { q: 'What did your broker’s attorney tell you about your exposure on the disclosure form?', flaw: 'privilege',
-              answer: 'That the “no known issues” line plus my text equals, his words, “a settlement posture”, which—',
-              rephrase: 'Without telling me what counsel said: did you review the disclosure form before today?',
-              rephrasedAnswer: 'Yes, twice.',
-              why: 'Legal advice with a valuation inside it. The instruction not to answer had to come at the word “attorney”.' },
-            { q: 'You have admitted you lied on the form. Was the twenty-four thousand gold commission worth it?', flaw: 'mischaracterizes',
-              answer: '“Lied” is so binary. I curated. And twenty-four is gross, not net, so “worth it” is really a maths question—',
-              rephrase: 'What was your commission on the sale?',
-              rephrasedAnswer: 'About twenty-four thousand gold, before the split and the broker’s cut.',
-              why: 'She has not testified that she lied; the form and the text are both in evidence and the jury can read. She debated the price instead of the premise. Say it misstates her testimony.' },
-            { q: 'The sale closed on June 14 for eight hundred thousand gold?', flaw: null,
-              answer: 'It did.',
-              why: 'True, computable and already in the file. Let it pass.' },
-          ],
-        },
-        take: {
-          side: 'You represent the Bhatts and take the deposition of the listing agent, Darla Deeds. Opposing counsel, Federico Moreno Mendoza, for Deeds Realty, defends.',
-          witness: { name: 'Darla Deeds', role: 'Listing agent, Deeds Realty', look: { suit: '#a11f68', gender: 'female', skin: 0, hair: 2, hairStyle: 1, eye: 1 } },
-          defender: 'Federico Moreno Mendoza, counsel for Deeds Realty',
-          topics: [
-            { topic: 'Her role', options: [
-              { text: 'Were you the listing agent for Marigold Lane?', flaw: null, answer: 'Listing agent, marketing, staging. The full treatment.' },
-              { text: 'Tell me about your business.', flaw: 'form', ground: 'vague', why: 'Vague. “Your business” buys you a brochure; ask about this listing.', answer: 'Where would you like me to start? I have a slideshow.' },
-              { text: 'You would sell a burning house with a smile, wouldn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. A character attack in question costume; ask what she knew and when.', answer: 'I sold a house with a roof problem. That is the fact.' },
-            ] },
-            { topic: 'The disclosure', options: [
-              { text: 'I’m handing you what has been marked as Exhibit 1, the seller disclosure form. Were you present when it was prepared?', flaw: null, marks: 'ex1', introduces: 'ex1', answer: 'I was at the table. The sellers held the pen.' },
-              { text: 'Read the roof line of Exhibit 1 for the record.', flaw: null, needs: 'ex1', why: 'Mark the form and hand it to her before asking her to read from it; until then the question lacks foundation.', answer: '“Roof: no known issues.” Which reflected the sellers’ optimism at the time.' },
-              { text: 'What did the sellers believe about the roof when they signed?', flaw: 'speculation', why: 'She cannot testify to the sellers’ beliefs. Ask what she told them and what they wrote.', answer: 'I could not say what they believed.' },
-            ] },
-            { topic: 'The roofer’s estimate', options: [
-              { text: 'I’m handing you what has been marked as Exhibit 2, a text thread between you and the sellers. Is that your number?', flaw: null, marks: 'ex2', answer: 'That is my thread. And my smiley face.' },
-              { text: 'In Exhibit 2, nine days before the disclosure, you wrote that the roofer quoted five thousand minimum. Did you?', flaw: null, needs: 'ex2', why: 'Ask about the thread only after it is marked and in her hands; otherwise the question lacks foundation.', answer: 'I did. “Let’s not spook the buyers.” I wrote that too.' },
-              { text: 'Did you get a roofer’s quote, and tell the sellers, and tell the buyers?', flaw: 'form', ground: 'compound', why: 'Compound. The third clause is the case; ask it alone.', answer: 'Yes, yes and… that is three questions.' },
-            ] },
-            { topic: 'The buyers', options: [
-              { text: 'Before closing, did you or the sellers tell the Bhatts about the roofer’s estimate?', flaw: null, answer: 'No. We let the inspection process do its job. The inspector missed it.' },
-              { text: 'You said earlier that you told the buyers about the roof. When?', flaw: 'mischaracterizes', why: 'She has said no such thing. Misstating her gives her an easy correction and muddies your record.', answer: 'I never said that.' },
-              { text: 'What did your broker’s attorney say about the disclosure?', flaw: 'privilege', why: 'Privileged. Counsel will instruct her not to answer; ask what she did, not what she was advised.', answer: null },
-            ] },
-            { topic: 'The commission', options: [
-              { text: 'What was your commission on the sale?', flaw: null, answer: 'About twenty-four thousand gold, before the split and the broker’s cut.' },
-              { text: 'You chose twenty-four thousand gold over honesty, didn’t you?', flaw: 'form', ground: 'argumentative', why: 'Argumentative. The motive is proved by the number; let the number speak.', answer: 'I chose a closing over a dead deal. Everyone in my business does.' },
-              { text: 'How much would a jury award the Bhatts for the roof?', flaw: 'speculation', why: 'Calls for speculation. Ask what the roofer quoted and what the repair cost.', answer: 'I am not a jury.' },
-            ] },
-          ],
-        },
-      },
-    };
-    Object.assign(exports, { DEPO_DOOM_FILES });
-  },
-  "js/deposition.js": (exports, require) => {
-    // Deposition practice rules. Pure functions over a small session object so the
-    // flow can be tested in Node; the panel in js/ui/deposition.js only renders.
-    //
-    // A session: { id, mode, jurisdiction, turn, exhibits, transcript, tally, used, pending, done }
-    //   transcript entries: { who: 'examiner' | 'you' | 'witness' | 'defender' | 'reporter' | 'note', text }
-    //   exhibits: ids of the file's documents the court reporter has marked so far
-    //   tally (defend): correct, wrong, missed, clean
-    //   tally (take):   clean, drawn, withdrawn, pressed, refused
-
-    const { DEPOSITIONS, OBJECTIONS, DEPOSITION_RULES } = require("js/data/deposition.js");
-
-    const DEPOSITION_MODES = ['defend', 'take'];
-    const DEPOSITION_JURISDICTIONS = Object.keys(DEPOSITION_RULES);
-    const DEPOSITION_FILE_IDS = Object.keys(DEPOSITIONS);
-
-    function depositionRules(jurisdiction = 'federal') {
-      const rules = DEPOSITION_RULES[jurisdiction];
-      if (!rules) throw new Error(`Unknown deposition rules: ${jurisdiction}`);
-      return rules;
-    }
-    // The objections the defending attorney may make under a session's rules.
-    function objectionKeys(session) { return depositionRules(session.jurisdiction).keys; }
-
-    // What is actually wrong with a question, given what has been marked so far: a
-    // question about a document that is not yet before the witness lacks
-    // foundation, whatever else the author wrote; otherwise the authored flaw.
-    function effectiveFlaw(item, session = null) {
-      if (!item) return null;
-      if (item.needs && !(session?.exhibits || []).includes(item.needs)) return 'foundation';
-      return item.flaw || null;
-    }
-    // The ground that fits a flawed question under those rules: a bare "form" where
-    // the rules accept it, else the specific defect (compound, argumentative, vague).
-    function flawKey(item, jurisdiction, session = null) {
-      const flaw = effectiveFlaw(item, session);
-      if (!flaw) return null;
-      if (flaw === 'form' && !depositionRules(jurisdiction).formGeneric) return item.ground || 'form';
-      return flaw;
-    }
-    // The rule to quote after a turn: how the objection should have been made (or
-    // why none was needed), under the session's rules.
-    function ruleNote(rules, key, { wrong = false, cite = null } = {}) {
-      if (wrong) return rules.manner;
-      if (!key) return cite && rules[cite] ? rules[cite] : '';
-      return OBJECTIONS[key].kind === 'privilege' ? rules.instruct : rules.form;
-    }
-
-    // Which NPC at the conference table speaks a transcript entry. `null` is the
-    // player; notes are read, not spoken.
-    const DEPO_NPC_FOR_WHO = { examiner: 'depo_counsel', defender: 'depo_counsel', witness: 'depo_witness', reporter: 'depo_reporter', you: null, note: undefined };
-
-    // What the court reporter says. The oath and the closing are spoken at the
-    // table; the marking line goes on the record whenever a document is handed over.
-    const REPORTER_LINES = {
-      oath: (witness) => `We are on the record. ${witness}, please raise your right hand. Do you swear or affirm that the testimony you are about to give will be the truth, the whole truth and nothing but the truth?`,
-      sworn: 'I do.',
-      timeout: 'No objection noted. The witness may answer.',
-      closing: 'We are off the record.',
-    };
-    function exhibitEntry(file, id) {
-      const exhibit = (file.exhibits || []).find((item) => item.id === id);
-      if (!exhibit) throw new Error(`Unknown exhibit: ${id}`);
-      return { who: 'reporter', text: `Marked as ${exhibit.tag} for identification: ${exhibit.name}.` };
-    }
-    function exhibitsMarked(session) {
-      const file = depositionFile(session.id);
-      return (file.exhibits || []).filter((exhibit) => (session.exhibits || []).includes(exhibit.id));
-    }
-
-    // The two people across the table for a session (or, idle, for the defend
-    // side of the file): names and looks for the seated NPCs.
-    function depositionRoles(session = null, fileId = 'demo') {
-      const file = depositionFile(session?.id || fileId);
-      const mode = DEPOSITION_MODES.includes(session?.mode) ? session.mode : 'defend';
-      const side = file[mode];
-      return {
-        witness: { name: side.witness.name, role: side.witness.role, look: side.witness.look },
-        counsel: { name: file.counsel.name, role: file.counsel.role, look: file.counsel.look },
-        counselWho: mode === 'defend' ? 'examiner' : 'defender',
-        mode,
-      };
-    }
-
-    function depositionFile(id = 'demo') {
-      const file = DEPOSITIONS[id];
-      if (!file) throw new Error(`Unknown deposition file: ${id}`);
-      return file;
-    }
-    // Every file on the table, for the picker.
-    function depositionFiles() {
-      return DEPOSITION_FILE_IDS.map((id) => {
-        const file = DEPOSITIONS[id];
-        return { id, caption: file.caption, court: file.court, summary: file.summary, counsel: file.counsel.name, defendWitness: file.defend.witness.name, takeWitness: file.take.witness.name, exhibits: (file.exhibits || []).length };
-      });
-    }
-
-    // The lines that open a deposition: the reporter swears the witness, then
-    // opposing counsel speaks (as examiner, or handing the witness over).
-    function openingEntries(session) {
-      const roles = depositionRoles(session);
-      const counsel = session.mode === 'defend'
-        ? `${roles.counsel.name}, for the plaintiff. ${roles.witness.name}, I will be asking you some questions today.`
-        : `${roles.counsel.name}, for the plaintiff, defending. Your witness, counsel.`;
-      return [
-        { who: 'reporter', text: REPORTER_LINES.oath(roles.witness.name) },
-        { who: 'witness', text: REPORTER_LINES.sworn },
-        { who: roles.counselWho, text: counsel },
-      ];
-    }
-
-    function startDeposition(id = 'demo', mode = 'defend', jurisdiction = 'federal') {
-      const file = depositionFile(id);
-      if (!DEPOSITION_MODES.includes(mode)) throw new Error(`Unknown deposition mode: ${mode}`);
-      depositionRules(jurisdiction);
-      const intro = mode === 'defend' ? file.defend : file.take;
-      return {
-        id, mode, jurisdiction, turn: 0, used: [], pending: null, done: false, exhibits: [], introduced: [],
-        transcript: [{ who: 'note', text: intro.side }],
-        tally: mode === 'defend'
-          ? { correct: 0, wrong: 0, missed: 0, clean: 0 }
-          : { clean: 0, drawn: 0, withdrawn: 0, pressed: 0, refused: 0 },
-      };
-    }
-
-    // The question on the floor. Defend: the examiner's next question. Take: the
-    // current topic with the options not yet tried.
-    function currentQuestion(session) {
-      const file = depositionFile(session.id);
-      if (session.done) return null;
-      if (session.mode === 'defend') return file.defend.turns[session.turn] || null;
-      const topic = file.take.topics[session.turn];
-      if (!topic) return null;
-      return { topic: topic.topic, options: topic.options.map((option, index) => ({ ...option, index })).filter((option) => !session.used.includes(option.index)) };
-    }
-
-    // Defend mode: the entries put on the record when the examiner asks the current
-    // question (the reporter marks a handed-over exhibit first). The scene shows
-    // these while the player decides, so the reducer's reply skips them.
-    function questionEntries(session) {
-      const turn = currentQuestion(session);
-      if (!turn || session.mode !== 'defend') return [];
-      const entries = [];
-      if (turn.marks && !session.exhibits.includes(turn.marks)) entries.push(exhibitEntry(depositionFile(session.id), turn.marks));
-      if(turn.introduces)entries.push(introduction(session,turn.introduces));
-      entries.push({ who: 'examiner', text: turn.q });
-      return entries;
-    }
-
-    const mark = (session, id) => (id && !session.exhibits.includes(id) ? [...session.exhibits, id] : session.exhibits);
-
-    // Defend mode. `choice` is an objection key or 'none'.
-    function defendTurn(session, choice) {
-      if (session.mode !== 'defend' || session.done) throw new Error('No question to answer.');
-      const file = depositionFile(session.id);
-      const turn = file.defend.turns[session.turn];
-      if (!turn) throw new Error('The deposition is over.');
-      const rules = depositionRules(session.jurisdiction);
-      if (choice !== 'none' && !rules.keys.includes(choice)) throw new Error(`Unknown objection: ${choice}`);
-      const key = flawKey(turn, session.jurisdiction, session);
-      const entries = questionEntries(session);
-      let exhibits = mark(session, turn.marks);
-      let result, why;
-      if (choice === 'none') {
-        result = key ? 'missed' : 'clean';
-        entries.push({ who: 'witness', text: turn.answer });
-        why = `${turn.why} ${ruleNote(rules, key, { cite: turn.cite })}`.trim();
-        if (key) entries.push({ who: 'note', text: `Missed: ${OBJECTIONS[key].label}. ${why}` });
-      } else {
-        entries.push({ who: 'you', text: OBJECTIONS[choice].label + '.' });
-        if (key === choice) {
-          result = 'correct';
-          if (choice === 'privilege') {
-            entries.push({ who: 'you', text: 'I instruct the witness not to answer.' });
-            entries.push({ who: 'examiner', text: turn.rephrase });
-          } else {
-            // A sustained foundation objection is cured by marking the document.
-            if (key === 'foundation' && turn.needs) { entries.push(exhibitEntry(file, turn.needs)); exhibits = mark({ ...session, exhibits }, turn.needs); }
-            entries.push({ who: 'examiner', text: `I’ll rephrase. ${turn.rephrase}` });
-          }
-          entries.push({ who: 'witness', text: turn.rephrasedAnswer });
-          why = `${turn.why} ${ruleNote(rules, key)}`.trim();
-          entries.push({ who: 'note', text: `Good objection. ${why}` });
-        } else {
-          result = 'wrong';
-          entries.push({ who: 'examiner', text: 'Noted for the record. The witness may answer.' });
-          entries.push({ who: 'witness', text: turn.answer });
-          const better = key ? `The better ground was ${OBJECTIONS[key].short.toLowerCase()}. ` : 'There was nothing to object to. ';
-          why = `${better}${turn.why} ${ruleNote(rules, key, { wrong: true })}`.trim();
-          entries.push({ who: 'note', text: why });
-        }
-      }
-      const tally = { ...session.tally, [result]: session.tally[result] + 1 };
-      const nextTurn = session.turn + 1;
-      const next = { ...session, turn: nextTurn, tally, exhibits,introduced:introduce(session,turn.introduces), transcript: [...session.transcript, ...entries], done: nextTurn >= file.defend.turns.length };
-      return { session: next, result, key, entries, why };
-    }
-
-    // Does the topic still hold a question the witness can answer cleanly, given
-    // what has been marked? If not, marking the last exhibit moves the file on.
-    function hasCleanOption(topic, session) {
-      return topic.options.some((option, index) => !session.used.includes(index) && !effectiveFlaw(option, session));
-    }
-
-    // Take mode. Pick one of the current topic's options by its index.
-    function takeTurn(session, optionIndex) {
-      if (session.mode !== 'take' || session.done) throw new Error('No question to ask.');
-      if (session.pending) throw new Error('Answer the objection first.');
-      const file = depositionFile(session.id);
-      const topic = file.take.topics[session.turn];
-      const option = topic?.options[optionIndex];
-      if (!option || session.used.includes(optionIndex)) throw new Error('That question is not available.');
-      const entries = [{ who: 'you', text: option.text }];
-      const used = [...session.used, optionIndex];
-      const key = flawKey(option, session.jurisdiction, session);
-      if (key) {
-        const rules = depositionRules(session.jurisdiction);
-        entries.push({ who: 'defender', text: `${OBJECTIONS[key].label}.${key === 'privilege' ? ' I instruct the witness not to answer.' : ''}` });
-        const tally = { ...session.tally, drawn: session.tally.drawn + 1 };
-        const next = { ...session, used, tally, pending: { optionIndex, flaw: key }, transcript: [...session.transcript, ...entries] };
-        return { session: next, objection: key, key, entries, why: `${option.why} ${ruleNote(rules, key)}`.trim() };
-      }
-      const marking = !!option.marks && !session.exhibits.includes(option.marks);
-      if (marking) entries.push(exhibitEntry(file, option.marks));
-      if(option.introduces)entries.push(introduction(session,option.introduces));
-      entries.push({ who: 'witness', text: option.answer });
-      const next = { ...session, used, introduced:introduce(session,option.introduces),exhibits: mark(session, option.marks), tally: { ...session.tally, clean: session.tally.clean + 1 }, transcript: [...session.transcript, ...entries] };
-      // Handing over an exhibit stays on the topic while a usable question remains.
-      if (marking && hasCleanOption(topic, next)) return { session: next, key: null, entries, marked: option.marks };
-      return { ...advanceTopic(next, entries, file), key: null, marked: marking ? option.marks : null };
-    }
-
-    // After opposing counsel objects: withdraw the question (and pick another) or
-    // press on. The witness answers a pressed question unless the ground was
-    // privilege, in which case the instruction stands.
-    function resolveObjection(session, action) {
-      if (!session.pending) throw new Error('No objection is pending.');
-      const file = depositionFile(session.id);
-      const topic = file.take.topics[session.turn];
-      const option = topic.options[session.pending.optionIndex];
-      const entries = [];
-      if (action === 'withdraw') {
-        entries.push({ who: 'you', text: 'Withdrawn. Let me rephrase.' });
-        entries.push({ who: 'note', text: option.why });
-        const next = { ...session, pending: null, tally: { ...session.tally, withdrawn: session.tally.withdrawn + 1 }, transcript: [...session.transcript, ...entries] };
-        if (!hasCleanOption(topic, next) && !topic.options.some((_, index) => !next.used.includes(index) && topic.options[index].marks && !next.exhibits.includes(topic.options[index].marks))) return advanceTopic(next, entries, file);
-        return { session: next, entries };
-      }
-      if (action !== 'proceed') throw new Error(`Unknown resolution: ${action}`);
-      if (session.pending.flaw === 'privilege') {
-        entries.push({ who: 'you', text: 'Please answer the question.' });
-        entries.push({ who: 'defender', text: 'The instruction stands. Move on, counsel.' });
-        entries.push({ who: 'note', text: option.why });
-        return advanceTopic({ ...session, pending: null, tally: { ...session.tally, refused: session.tally.refused + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
-      }
-      entries.push({ who: 'you', text: 'The witness may answer.' });
-      entries.push({ who: 'witness', text: option.answer });
-      entries.push({ who: 'note', text: `The answer is on the record, subject to the objection. ${option.why}` });
-      return advanceTopic({ ...session, pending: null, tally: { ...session.tally, pressed: session.tally.pressed + 1 }, transcript: [...session.transcript, ...entries] }, entries, file);
-    }
-
-    function advanceTopic(session, entries, file) {
-      const turn = session.turn + 1;
-      return { session: { ...session, turn, used: [], done: turn >= file.take.topics.length }, entries };
-    }
-
-    function depositionSummary(session) {
-      const { tally, mode } = session;
-      const file = depositionFile(session.id);
-      if (mode === 'defend') {
-        const total = file.defend.turns.length;
-        const flawed = file.defend.turns.filter((turn) => turn.flaw || turn.needs).length;
-        const lines = [
-          `${tally.correct} of ${flawed} objectionable questions caught.`,
-          `${tally.missed} missed, ${tally.wrong} objections made without a good ground.`,
-          `${tally.clean} proper questions let through cleanly out of ${total - flawed}.`,
-        ];
-        const verdict = tally.correct === flawed && tally.wrong === 0 ? 'A clean defence of the witness.'
-          : tally.correct >= Math.ceil(flawed / 2) ? 'A fair defence. Watch for the ones that got by.'
-            : 'The record is full of waived objections. Read the notes and try again.';
-        return { lines, verdict };
-      }
-      const total = file.take.topics.length;
-      const lines = [
-        `${tally.clean} clean questions across ${total} topics.`,
-        `${tally.drawn} objections drawn: ${tally.withdrawn} withdrawn, ${tally.pressed} pressed, ${tally.refused} refused on privilege.`,
-      ];
-      const verdict = tally.drawn === 0 ? 'Every question was usable. Opposing counsel never stood up.'
-        : tally.clean >= total ? 'You covered the file. Fewer objections next time makes a cleaner transcript.'
-          : 'Some topics never got a usable answer. Ask one plain question at a time.';
-      return { lines, verdict };
-    }
-
-    function introduction(s,id){
-      const document=depositionFile(s.id).exhibits.find(e=>e.id===id);
-      return {who:s.mode==='defend'?'examiner':'you',text:'I introduce '+document.tag+' into evidence.',introduction:id};
-    }
-    function introduce(s,id){
-      return id?[...new Set([...(s.introduced||[]),id])]:s.introduced||[];
-    }
-    function exhibitsIntroduced(s){
-      return s?(depositionFile(s.id).exhibits||[]).filter(e=>s.introduced?.includes(e.id)):[];
-    }
-    Object.assign(exports, { DEPOSITION_MODES, DEPOSITION_JURISDICTIONS, DEPOSITION_FILE_IDS, depositionRules, objectionKeys, effectiveFlaw, flawKey, ruleNote, DEPO_NPC_FOR_WHO, REPORTER_LINES, exhibitEntry, exhibitsMarked, depositionRoles, depositionFile, depositionFiles, openingEntries, startDeposition, currentQuestion, questionEntries, defendTurn, takeTurn, resolveObjection, depositionSummary, introduce, exhibitsIntroduced });
-  },
   "js/ui/collectibles.js": (exports, require) => {
     const { state } = require("js/state.js");
     const { COLLECTIBLES, collectible, goalsFor, ownsCollectible } = require("js/data/collectibles.js");
@@ -19700,10 +19935,10 @@
         if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
         else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
       }
-      function outfits(shop=false){
-        const box=page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
+      function outfits(shop=false,hats=false){
+        const box=hats ? page('Tailor · Hat rack',state.gold+' GOLD','Try on a hat','Preview each style on your avatar. Buying a hat puts it on and saves it in your wardrobe.') : page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
         const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-        const pieces=COSMETICS.filter(item=>shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
+        const pieces=COSMETICS.filter(item=>hats ? ['hat-cap','hat-fedora','hat-sun'].includes(item.id) : shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
         if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
         if(!shop && state.pet && hasUpgrade('pet-suit')) {
           const controls=card(box,'Pet attorney outfit · '+state.pet.name);
@@ -19735,9 +19970,10 @@
           portrait(row,state,outfitWith(worn,item));
           if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
           if(shop)add(row,'p',item.note);
+          if(hats && bought)add(row,'strong',on?'Wearing':'Owned');
           const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
             await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
-            refresh();outfits(shop);
+            refresh();outfits(shop,hats);
           });
           b.disabled=!bought&&state.gold<item.price;
         }
@@ -19799,7 +20035,7 @@
           card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
       }
       const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
       return {cleanup,remember,actions,guide,founder:lq.founder};
     }
     Object.assign(exports, { domeActivities });
@@ -26580,8 +26816,7 @@
       if (online) return atDesk || player.upgrades.includes('work_phone');
       return player.zone === 'office' || player.upgrades.includes('work_phone') || atDesk;
     }
-    // Answering questions, writing and opening chambers mail: online, only a
-    // claimed Associates' Floor desk will do.
+    // Answering questions and writing online require a claimed Associates’ Floor desk.
     function canWorkBarMail(player, seatedAtDesk = false, online = false) {
       if (online) return player.zone === 'associates' && seatedAtDesk;
       return canAccessBarMail(player, seatedAtDesk, false);
@@ -26681,7 +26916,7 @@
       z.portals.push({x:z.spawn.x,y:z.h-1,label:'Return to the Judicial Dome',to:'street',dest:{x,y:6}});
       EAST_GARDEN.push({type:'bldg_'+id,x:x-Math.floor(width/2),y:4},{type:'lamppost',x:x+2,y:5});
     }
-    for(const x of [80,88,94,100,106])EAST_GARDEN.push({type:'succulent',x,y:4});
+    for(const x of [80,88])EAST_GARDEN.push({type:'succulent',x,y:4});
     for(const x of [78,87,94,101,112,117]){
       EAST_GARDEN.push({type:x%3===0?'saguaro':'cactus',x,y:11,variant:x%3},{type:'basalt',x:x+2,y:11},{type:'succulent',x:x+2,y:13},
         {type:'cactus',variant:x%2,x:x-1,y:16},{type:'basalt',x:x+1,y:x===117?19:17},{type:'gardenlight',x:x===117?116:x,y:15});
@@ -26689,7 +26924,7 @@
     for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
       EAST_GARDEN.push({type:'basalt',x,y});
 
-    for(const [x,variant,size] of [[107,2,103],[108,1,52],[111,0,65],[113,3,95],[114,5,73],[115,1,44],[117,4,64]])
+    for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
       EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
     EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
     const school=EAST_ZONES.law_school;
@@ -26732,7 +26967,8 @@
       z.props.push({...fixture('executivedesk',4,4,'case_file',title+' · The missing mineral sample',5,5),
           defense,style:'files'},
         {type:'bookshelf',x:2,y:1,label:'FILES',full:true},
-        {type:'floorlamp',x:8,y:1},{type:'plant',x:8,y:5});
+        {type:'floorlamp',x:8,y:1});
+      if(defense)z.props.push({type:'plant',x:8,y:5});
       z.tile=(x,y)=>!x||!y?'x':x>=3&&x<=7&&y>=3&&y<=6?'r':'w';
       z.npcs.push({id:defense?'john_adams':'preet_bharara',name:defense?'John Adams':'Preet Bharara',
         x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense
@@ -27061,7 +27297,7 @@
       }
       return {tension,progress,surge,escaped:elapsed>=12000};
     }
-    Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, cafeWait, DOME_ACTIONS, reelState });
+    Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, infraction, cafeWait, DOME_ACTIONS, reelState });
   },
   "js/steakhouse.js": (exports, require) => {
     // Both the local room and the online room schedule the same waiter. Each visit
@@ -27482,6 +27718,7 @@
     Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
   },
   "js/ui/clinic.js": (exports, require) => {
+    const { showDialogue } = require("js/ui/dialogue.js");
     const { state } = require("js/state.js");
     const { PRESS_ORDER, PRESS_COST, QUOTES, pressOptions } = require("js/dome-life.js");
 
@@ -27546,22 +27783,14 @@
         }
       }
       function tribute(){
-        const defense=state.zone==='defender';
-        const box=page(defense?'Public Defender · John Adams':'District Attorney · Preet Bharara','FROM THE OFFICE  /  FICTIONAL MARS ARCHIVE',
-          defense?'The Ares Square Massacre':'Mars v. Moneybags',defense?
-          'John Adams defended the Martian soldiers after the Ares Square Massacre. This Mars story honors his defense of British soldiers after the Boston Massacre.':
-          'A tribute to former SDNY federal prosecutor Preet Bharara. In this fictional case, Mars is investigating Widget CEO Mr. Moneybags over a disputed shipping record.');
-        const portrait=add(box,'div',null,'counsel-portrait');
-        portrait.setAttribute('role','img');
-        portrait.setAttribute('aria-label',defense?'John Adams as a brass automaton in colonial dress':'Preet Bharara holding a case file');
-        if(defense)portrait.style.backgroundPositionX='77%';
-        box.querySelector('h3').before(portrait);
-        button(box,defense?'Why defend an unpopular client?':'What does the lost record prove?',()=>{
-          card(box,defense?'John Adams':'Preet Bharara',defense?
-            '“The crowd had already decided what happened. My job was to ask what each witness actually saw and what each soldier actually did.”':
-            '“A gap at 16:40 is a question. Before I make an accusation, I want the scanner log and Larry Smellison’s account of the outage.”');
-        });
-        button(box,'Open Courier 17',intake);
+        const defense=state.zone==='defender', name=defense?'John Adams':'Preet Bharara';
+        close();
+        const file={label:'Open Courier 17',fn:intake};
+        showDialogue({name,text:defense?'I defended the Martian soldiers after the Ares Square Massacre.':'We’re investigating Mr. Moneybags over a disputed shipping record.',
+          choices:[{label:defense?'Why defend an unpopular client?':'What does the lost record prove?',fn:()=>showDialogue({
+            name,text:defense?'The crowd had already decided what happened. My job was to ask what each witness actually saw and what each soldier actually did.':
+              'A gap at 16:40 is a question. Before I make an accusation, I want the scanner log and Larry Smellison’s account of the outage.',
+            choices:[file,{label:'Goodbye'}]})},file,{label:'Goodbye'}]});
       }
       function intake(){
         const role=state.zone==='defender'?'defense':'prosecution';
@@ -27653,6 +27882,70 @@
       return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),prisoner_interview:()=>interview('client',4),headlines};
     }
     Object.assign(exports, { createClinic });
+  },
+  "js/ui/dialogue.js": (exports, require) => {
+    const { speakDialogue, dismissSpeech } = require("js/ui/speech.js");
+    // Dialogue box: speaker + text + choice buttons. The same component drives
+    // interviews, task offers, shops entry points, and flavor conversations.
+
+    const $ = (id) => document.getElementById(id);
+
+    function resetPanel(){
+      const panel=$('dialogue');
+      panel.querySelector('.table-actions')?.remove();
+      dismissSpeech('dialogue');
+      delete panel.dataset.speaking;
+      delete panel.dataset.table;
+      delete panel.dataset.feedback;
+    }
+    function showDialogue({ name, text, choices = [] }) {
+      resetPanel();
+      delete $('dialogue').dataset.feedback;
+      delete $('dialogue').dataset.justice;
+      $('dialogue-name').textContent = name;
+      if(speakDialogue(name,text))$('dialogue').dataset.speaking='true';
+      $('dialogue-text').textContent = text;
+      const wrap = $('dialogue-choices');
+      wrap.innerHTML = '';
+      const all = choices.length ? choices : [{ label: 'Goodbye', fn: hideDialogue }];
+      for (const c of all) {
+        const btn = document.createElement('button');
+        btn.textContent = c.label;
+        btn.onclick = () => {
+          hideDialogue();
+          if (c.fn) c.fn();
+        };
+        wrap.appendChild(btn);
+      }
+      $('dialogue').classList.remove('hidden');
+    }
+
+    function hideDialogue() {
+      resetPanel();
+      delete $('dialogue').dataset.justice;
+      $('dialogue').classList.add('hidden');
+      hideDialogueTimer();
+    }
+
+    // The deposition clock under the question: `fraction` of the time left (1 → 0).
+    function showDialogueTimer(fraction) {
+      const timer = $('dialogue-timer');
+      if (!timer) return;
+      timer.classList.remove('hidden');
+      timer.classList.toggle('urgent', fraction <= 0.25);
+      $('dialogue-timer-bar').style.width = `${Math.max(0, Math.min(1, fraction)) * 100}%`;
+    }
+    function hideDialogueTimer() {
+      const timer = $('dialogue-timer');
+      if (!timer) return;
+      timer.classList.add('hidden');
+      timer.classList.remove('urgent');
+    }
+
+    function dialogueOpen() {
+      return !$('dialogue').classList.contains('hidden');
+    }
+    Object.assign(exports, { showDialogue, hideDialogue, showDialogueTimer, hideDialogueTimer, dialogueOpen });
   },
   "js/ui/fishing.js": (exports, require) => {
     const { Actor } = require("js/entities/actor.js");
@@ -29229,9 +29522,7 @@
         const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
         if (!response.ok) return false;
         const data = await response.json();
-        // The health document doubles as the feature list: `holmes` says whether
-        // the courtroom bench is awake (the Worker holds an Anthropic key).
-        return data?.online === true ? { online: true, jev: data.jev === true, holmes: data.holmes === true, justices: data.justices === true } : false;
+        return data?.online === true ? { online: true, jev: data.jev === true, justices: data.justices === true } : false;
       } catch { return false; } finally { clearTimeout(timer); }
     }
 
@@ -29255,17 +29546,10 @@
       return { ok: response.ok, status: response.status, expired: false, data };
     }
 
-    // Justice Holmes at the courtroom bench (online firm only). The Worker owns
-    // the key and every quota; the browser sends the question text and nothing
-    // else. A long timeout covers a slow ruling without pinning the tab forever.
-    const HOLMES_TIMEOUT_MS = 95_000;
-    function holmesStatus() { return apiFetch('api/ask-holmes'); }
     function fetchBoard() { return apiFetch('api/board'); }
-    function askHolmes(question) { return apiFetch('api/ask-holmes', { method: 'POST', body: { question }, timeoutMs: HOLMES_TIMEOUT_MS }); }
-
-    // Unlike room chat, this exchange belongs only to the requesting browser.
-    function askJustice(justiceId, question, requestId, signal) {
-      return apiFetch('api/ask-justice', { method: 'POST', body: { justiceId, question, requestId }, signal });
+    function askJustice(justiceId, question, requestId, signal, suggestion = -1) {
+      const message = suggestion >= 0 ? { suggestion } : { question };
+      return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, ...message }, signal });
     }
 
     function loginUrl() { return url('api/login').href; }
@@ -29415,7 +29699,7 @@
         get connected() { return !!ws && ws.readyState === WebSocket.OPEN; },
       };
     }
-    Object.assign(exports, { serverPossible, detectServer, apiFetch, holmesStatus, fetchBoard, askHolmes, askJustice, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
+    Object.assign(exports, { serverPossible, detectServer, apiFetch, fetchBoard, askJustice, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
   },
   "js/online/protocol.js": (exports, require) => {
     // Online presence protocol shared by the browser client and the room service.
@@ -29436,6 +29720,7 @@
     //   resync {}                          ask for a fresh snapshot
     //   ping   {}                          answered automatically by the service
     //
+    //   justice is server-only. A complete, temporary question and reply reach all joined players.
     // Server → client (every broadcast carries a room-monotonic `seq`):
     //   snapshot { seq, you: { pid, name }, players: [player...], desks: { deskId: { pid, name, since } } }
     //   joined   { seq, p: player }        left   { seq, pid, reason }
@@ -29748,6 +30033,7 @@
         tile(){return 'w';},
         props:[
           {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
+          {type:'hatstand',x:7,y:3,interact:{label:'Hat rack · Try on hats',action:'hat_rack',standAt:{x:6,y:4}}},
           {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
         ],
         npcs:[{id:'tailor',name:'Hem, Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
@@ -29918,6 +30204,8 @@
           return 'w';
         },
         props: [
+          { type:'filecabinet', x:1, y:5, study:true,
+            interact:{label:'Review file · Objections',action:'review_objections',standAt:{x:2,y:5}} },
           { type:'exhibits',x:2,y:1,session:()=>state.deposition,
             interact:{label:'Conference display · Exhibits',action:'exhibit_tv',standAt:{x:4,y:2}} },
           { type: 'scoreboard', x: 7, y: 1, board: 'depo', title: 'DEPOSITIONS',
@@ -30009,8 +30297,6 @@
           ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
           { type: 'scotusbench', x: 8, y: 1, seats: MARS_JUSTICES,
             interact: { label: 'Meet the justices', action: 'judge', standAt: { x: 12, y: 3 } } },
-          { type: 'flag', x: 7, y: 1 },
-          { type: 'flag', x: 17, y: 1 },
           courtDesk(4, 2, 'B'),
           courtDesk(18, 2, 'C'),
           ...[3, 8, 13, 18].flatMap((y) => (y === 13 ? [] : [{ type: 'marblecolumn', x: 1, y }]).concat({ type: 'marblecolumn', x: 23, y })),
@@ -30226,7 +30512,6 @@
           { type: 'tree', x: 35, y: 4 },
           { type: 'bldg_steakhouse', x: 36, y: 4 },
           { type: 'bldg_library', x: 40, y: 4 },
-          { type: 'tree', x: 0, y: 6 },
           { type: 'lamppost', x: 8, y: 7 },
           { type: 'lamppost', x: 15, y: 7 },
           { type: 'lamppost', x: 27, y: 7 },
@@ -30241,7 +30526,7 @@
           { type: 'lamppost', x: 20, y: 11 },
           { type: 'lamppost', x: 30, y: 13 },
           { type: 'lamppost', x: 13, y: 13 },
-          ...[[1, 11], [13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [0, 13], [43, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
+          ...[[13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [43, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
           // The eastern shops and the District Court of Mars.
           { type: 'bldg_datacenter', x: 44, y: 4 },
           { type: 'bldg_barber', x: 50, y: 4 },
@@ -30271,7 +30556,7 @@
             .map(([x,y,variant,size])=>({type:'tropical',x,y,variant,size})),
           {type:'bench',x:8,y:15,facing:'n',interact:{label:'Sit beside the pond',action:'garden_seat',standAt:{x:8,y:14}}},
           {type:'float',x:10,y:13,interact:{label:'Fish at Tudor Pond',action:'fish',standAt:{x:10,y:14}}},
-          ...[[1, 18], [3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
+          ...[[3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
         ],
         portals: [
           { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
@@ -30367,7 +30652,7 @@
           dcPlaque(5, 2, 'fibre'), dcPlaque(12, 2, 'water'), dcPlaque(16, 2, 'ups'),
           dcPlaque(16, 4, 'coldaisle'), dcPlaque(3, 6, 'hotaisle'), dcPlaque(9, 6, 'gpupod'),
           dcPlaque(3, 8, 'crac'), dcPlaque(16, 9, 'pdu'),
-          dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'holmes'),
+          dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'justices'),
           dcPlaque(7, 12, 'welcome'), dcPlaque(16, 12, 'fire'), dcPlaque(3, 13, 'redundancy'),
           { type: 'suppression', x: 17, y: 12 },
           { type: 'consoledesk', x: 12, y: 13, title: DC_LABELS.console.title, text: DC_LABELS.console.text, footer: DC_FOOTER, panel: true, console: true,
@@ -30604,7 +30889,7 @@
     const COURT_SECTIONS = {
       A: { letter: 'A', title: 'The Justices’ Bench', text: [
         'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. On Mars, the robot justices walk the courtroom during recess. Choose Meet the justices to talk to one, or U.S. bench to see the portraits. Justice Holmes answers questions separately when his online chambers are open.',
+        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. On Mars, the robot justices walk the courtroom during recess. Choose Meet the justices to talk to one, or U.S. bench to see the portraits. Choose Ask a question to talk at recess. Everyone in the online firm sees each exchange.',
       ] },
       B: { letter: 'B', title: 'Clerk of the Court', text: [
         'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
@@ -30675,7 +30960,7 @@
       [[[5,6],[6,7],[6,9],[5,8]],
         'Who is reporting?', 'That’s Iris by the press seats. Ask her what’s happening on Mars.'],
       [[[6,3],[6,4],[5,4],[6,5]],
-        'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left, near the flag.'],
+        'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left.'],
       [[[11,5],[10,5],[9,4],[11,3]],
         'Why the center chair?', 'I chair the Mars bench. Four colleagues sit on either side of me.'],
       [[[15,4],[16,3],[14,3],[13,4]],
@@ -30870,8 +31155,8 @@
     // zones.js; `short` is what the little brass plate shows.
     const DC_LABELS = {
       welcome: { short: 'WELCOME', title: 'Juris Data Center', text: [
-        'A data center is a building for computers, and for the power and cooling they need. This one is the fictional home of Justice Holmes, the firm’s AI judge.',
-        'The judge is a frontier language model reached over the network; the model itself is not stored in this room. This hall shows what the buildings that serve such models look like: racks of GPUs, cold air rising through the floor, fibre on the wall, batteries by the door.',
+        'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer custom questions.',
+        'Each custom question reaches a language model over the network. This hall shows what the buildings that serve such models look like: racks of GPUs, cold air rising through the floor, fibre on the wall, batteries by the door.',
       ] },
       gpu: { short: 'GPU RACK', title: 'A GPU Rack', text: [
         'A rack is a steel cabinet nineteen inches wide and about two metres tall. An AI server fills a few of its slots and packs eight GPUs, graphics processors that do thousands of simple multiplications at once, which is what a neural network is made of.',
@@ -30919,10 +31204,10 @@
       ] },
       inference: { short: 'INFERENCE', title: 'Training and Inference', text: [
         'Training teaches a model from data: weeks of work across thousands of GPUs, done once. Inference is answering a single question with the finished model, in milliseconds to seconds on a handful of GPUs, done millions of times.',
-        'Justice Holmes is inference. Every ruling the judge hands down is a few seconds of a room like this one.',
+        'When a robot justice generates a new answer at recess, a room like this handles the inference.',
       ] },
-      holmes: { short: 'THE JUDGE', title: 'Where the Judge Lives', text: [
-        'Justice Holmes runs on a frontier language model chosen by the firm’s operator and reached over the network. The model’s weights are not in this room; what is here is everything such a model needs: GPUs, power, cooling and fibre.',
+      justices: { short: 'THE BENCH', title: 'Where the Court’s Answers Come From', text: [
+        'The robot justices can answer prepared questions offline. Custom questions use a language model reached over the network. Its weights are not in this room.',
         'A judge made of software still has an address, a power bill and a cooling loop. That is the point of the tour.',
       ] },
       console: { short: 'CONSOLE', title: 'The Operations Console', text: [
@@ -30944,7 +31229,7 @@
       'Ninety-nine point nine nine. The last nine is the expensive one.',
       'Cold aisle in front, hot aisle behind. Do not stand in the hot aisle to warm up; I log that.',
       'Fibre carries the questions in, copper carries the power, water carries the heat out. Everything else is bookkeeping.',
-      'Justice Holmes does not live in rack GPU-A3. The judge is a model served from a building like this one; this room shows you what that means.',
+      'Ask one of the nine robots a fresh question at recess. Somewhere, a rack like GPU-A3 gets to work.',
       'No food past the vestibule. Crumbs are particulate contamination. So, frankly, is counsel.',
       'Every rack here draws what a dozen homes draw. The lake across the avenue takes the heat.',
     ];
@@ -31550,20 +31835,42 @@
     const { painting } = require("js/data/paintings.js");
     const { homePaintings } = require("js/state.js");
 
-    // Load on demand so the landing page and the shared server never initialize
-    // scenery. Callers keep the procedural terrain and walls while decoding.
-    const art = new Map();
-    function texture(name,assets) {
-      if (typeof Image === 'undefined') return null;
-      if (!art.has(name)) {
-        const img = new Image();
-        img.decoding='async';
-        img.src = assets?.[name+'.webp'] || 'assets/mars/' + name + '.webp';
-        art.set(name, img);
-        img.decode?.().catch(()=>{});
+    // A single decode per texture, shared by door prefetch and first paint.
+    const art=new Map();
+    let deferred=new Set();
+    function load(name,assets){
+      if(!art.has(name)){
+        const image=new Image();
+        const entry={image,ready:false};
+        art.set(name,entry);
+        image.decoding='async';
+        entry.loaded=new Promise(resolve=>{
+          image.onload=async()=>{
+            try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
+            entry.ready=!!image.naturalWidth;
+            resolve();
+          };
+          image.onerror=()=>{entry.failed=true;resolve();};
+          image.src=assets?.[name+'.webp'] || 'assets/mars/'+name+'.webp';
+        });
       }
-      const image = art.get(name);
-      return image.complete && image.naturalWidth ? image : null;
+      return art.get(name);
+    }
+    function texture(name,assets){
+      if(typeof Image==='undefined'||deferred.has(name))return null;
+      const entry=load(name,assets);
+      return entry.ready?entry.image:null;
+    }
+    function prepareTextures(files,assets,retry=false){
+      if(typeof Image==='undefined')return Promise.resolve([]);
+      // Retry on a new visit, never in the draw or hover loop.
+      if(retry)for(const file of files)if(art.get(file)?.failed)art.delete(file);
+      const loading=files.map(file=>load(file,assets));
+      return Promise.all(loading.map(entry=>entry.loaded));
+    }
+    // Only pin a late image to the fallback for this visit. A new visit can use it.
+    function beginVisit(files){
+      deferred=new Set(files.filter(file=>!art.get(file)?.ready));
     }
 
     // Each bay has a center and a maximum width and height on the wall plane.
@@ -31755,7 +32062,7 @@
       renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,focusX);
       renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,renderer.focus.y-74));
     }
-    Object.assign(exports, { texture, drawPaintings, landscape, elevation, flooring, frameInterior });
+    Object.assign(exports, { texture, prepareTextures, beginVisit, drawPaintings, landscape, elevation, flooring, frameInterior });
   },
   "js/engine/weather.js": (exports, require) => {
     const { viewMinute, storm, dusk } = require("js/day.js");
@@ -31977,10 +32284,8 @@
     Object.assign(exports, { now, setServerNow, clockOffset });
   },
   "js/audio/music.js": (exports, require) => {
-    // Original score, synthesized in the browser. No audio files: every theme is
-    // a short chord chart plus a melody line, played by a small Web Audio band
-    // (pad, bass, lead, light percussion) with an echo for each track.
-    //
+    // A Web Audio mixer for the recorded Dome track and the synthesized room
+    // scores. The original street theme also covers unavailable media.
     // Browsers only allow sound after a user gesture, so nothing starts until
     // unlockAudio() runs from a click or key press.
 
@@ -32054,6 +32359,7 @@
         if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
         else bus.gain.setTargetAtTime(volume, t, fade);
       }
+      if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * .5;
       mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
       mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
       mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
@@ -32222,6 +32528,32 @@
     }
 
     function startTrack(id) {
+      if (id !== 'street' || typeof Audio === 'undefined') return synthTrack(id);
+      const audio = new Audio('assets/mars/mars-mission.mp3');
+      audio.loop = true;
+      const gain = fadeIn(musicBus, 1.6);
+      // Browsers block Web Audio access to local-file media. Native playback
+      // still works when opening the standalone game directly from disk.
+      const direct = location.protocol === 'file:';
+      const source = direct ? null : ctx.createMediaElementSource(audio);
+      source?.connect(gain);
+      const track = {id, audio, gain, direct, stop() {
+        audio.onerror = null;
+        audio.pause();
+        source?.disconnect();
+        gain.disconnect();
+      }};
+      const fallback = () => {
+        if (current !== track) return;
+        track.stop();
+        current = synthTrack(id);
+      };
+      audio.onerror = fallback;
+      audio.play().catch(fallback);
+      return track;
+    }
+
+    function synthTrack(id) {
       const gain = fadeIn(musicBus, 1.6);
       // Keep the existing echo inside the track so a previous room cannot
       // leak into a hearing or reappear when leaving a silent room.
@@ -32236,15 +32568,15 @@
     function syncSources(previous) {
       const crossingCourt = scene.court !== previous.court;
       if (scene.headphonesPaused && previous.source === 'headphones' && current) {
-        headphoneBookmark = { id: current.id, step: current.step };
+        headphoneBookmark = { id: current.id, step: current.step, time: current.audio?.currentTime };
       }
       // Holding the same selection keeps the same sequencer and playhead.
       if (crossingCourt || (current?.id ?? null) !== scene.music) {
         finishFade?.();
         if (current) {
-          const {gain, feedback} = current;
-          const disconnect = () => { feedback.disconnect(); gain.disconnect(); };
-          if (crossingCourt || !scene.music) disconnect();
+          const {gain, feedback, stop, direct} = current;
+          const disconnect = stop || (() => { feedback.disconnect(); gain.disconnect(); });
+          if (crossingCourt || !scene.music || direct) disconnect();
           else {
             gain.gain.cancelScheduledValues(ctx.currentTime);
             gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
@@ -32254,7 +32586,8 @@
         }
         current = scene.music && THEMES[scene.music] ? startTrack(scene.music) : null;
         if (current && scene.source === 'headphones' && headphoneBookmark?.id === current.id) {
-          current.step = headphoneBookmark.step;
+          if (current.audio) current.audio.currentTime = headphoneBookmark.time || 0;
+          else current.step = headphoneBookmark.step || 0;
         }
       }
       if (!scene.headphonesPaused) headphoneBookmark = null;
@@ -32273,7 +32606,7 @@
 
     function schedule() {
       if (!ctx || ctx.state !== 'running') return;
-      if (!current || paused || recording) return;
+      if (!current || current.audio || paused || recording) return;
       // A background tab throttles timers; skip ahead instead of bunching notes.
       if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
       const eighth = 30 / current.theme.bpm;
@@ -32577,7 +32910,7 @@
       study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
       reset_seen: (p) => resetSeen(p),
       set_practice_pack: (p, a) => setPracticePack(p, a.id),
-      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,guest:a.guest===true,mansion:a.mansion===true,teleport:a.teleport===true}),
+      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,enterMeeting:a.enterMeeting===true,guest:a.guest===true,mansion:a.mansion===true,teleport:a.teleport===true}),
       set_appearance: (p, a) => setAppearance(p, a.key, a.value),
       buy_outfit: (p, a) => buyOutfit(p, a.outfit),
       buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
@@ -32597,12 +32930,6 @@
       apprenticeship_request_jurisdiction: (p, a) => requestJurisdiction(p, a.label, a.topic, a.help),
       canada_draft: (p, a) => { saveCanadaDraft(p, a.id, a.text); return { saved: true }; },
       canada_commit_email: (p, a, ctx) => commitCanadaEmail(p, a.id, ctx.now),
-      // Opening a ruling from chambers only marks it read; the text was written by the server.
-      read_holmes_mail: (p, a) => {
-        const mail = (p.holmesMail || []).find((item) => item.id === String(a.id));
-        if (mail) mail.read = true;
-        return { read: !!mail };
-      },
       settle: () => ({}),
       create_character: (p, a, ctx) => createCharacter(p, a, ctx),
     };
@@ -32610,7 +32937,7 @@
     const ACTION_TYPES = Object.keys(HANDLERS);
 
     // Frequent or draft-only actions skip the settle pass and the rollback snapshot.
-    const LIGHT = new Set(['day_checkpoint', 'study_tick', 'settle', 'set_zone', 'read_holmes_mail', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
+    const LIGHT = new Set(['day_checkpoint', 'study_tick', 'settle', 'set_zone', 'apprenticeship_save_draft', 'apprenticeship_review_draft', 'canada_draft']);
 
     function isAction(type) { return Object.hasOwn(HANDLERS, type); }
 
@@ -32805,6 +33132,7 @@
     Object.assign(exports, { BAR_DRINKS, orderBarDrink, movementMultiplier, readBillableBoard, readStackBoard, recordStackBoard, archiveDisbarredRun });
   },
   "js/economy.js": (exports, require) => {
+    const { infraction } = require("js/dome-life.js");
     // Progress rules shared by solo play and the online account service.
     //
     // Every function takes the player (character) object, mutates it, throws an
@@ -33234,7 +33562,7 @@
       recordDepositionStep(player, session, out, record);
       const transcript=next.transcript.slice();
       if(record.call==='timeout')transcript.splice(session.transcript.length+out.entries.findIndex(e=>e.who==='witness'),0,{who:'reporter',text:REPORTER_LINES.timeout});
-      player.deposition=disbarred?null:{...next,transcript,paid,deadline:0,remaining:DEPOSITION_OBJECTION_MS,
+      player.deposition=disbarred?null:{...next,transcript,paid,...(next.done?{awaitingExit:true}:{}),deadline:0,remaining:DEPOSITION_OBJECTION_MS,
         revision:(session.revision||0)+1,totals:{gold:(session.totals?.gold||0)+earned,ethics:(session.totals?.ethics||0)+dmg}};
       return {
         entries: out.entries, why: out.why || null, tally: next.tally, turn: next.turn, done: next.done, pending: next.pending || null, paid,
@@ -33382,6 +33710,11 @@
         throw new Error('Enter your mansion from Redacre.');
       if(ctx.enforceTravel && !teleport && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
         throw new Error('Visit that destination through its entrance first.');
+      const enteringMeeting=zone==='prosecutor'&&player.zone!==zone;
+      if(enteringMeeting){
+        activeRun(player);
+        if(!ctx.enterMeeting)throw new Error('Confirm before entering the DA’s privileged meeting.');
+      }
       if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
       if(zone!=='street')player.fishing.cast=null;
       player.atMansion = !!ctx.mansion;
@@ -33393,6 +33726,10 @@
         player.drunkPenaltyFor = player.slowUntil;
         ethicsLost = DRUNK_AT_WORK_ETHICS_DAMAGE;
         disbarred = damagePlayer(player, ethicsLost);
+      }
+      if(enteringMeeting){
+        const meetingLoss=infraction(player,'Entered a privileged meeting at the DA’s office',50);
+        return {zone,ethicsLost,disbarred:player.runStatus==='ended',meetingLoss};
       }
       return { zone, ethicsLost, disbarred };
     }
@@ -33457,6 +33794,10 @@
     // An absolute deadline survives reloads. A break converts it to a fixed
     // balance. A repeated pause or resume never grants more time.
     function depositionStage(player,a,ctx) {
+      if (a.op==='leave' && player.deposition?.done && player.zone==='conference_room') {
+        delete player.deposition.awaitingExit;
+        return {departed:true};
+      }
       const s=liveDeposition(player);
       if(s.transcript.length===1)s.transcript.push(...openingEntries(s));
       if(a.op==='pause'){
@@ -34268,7 +34609,12 @@
           player.look = msg.look || null;
           return [{ type: 'look', pid: player.pid }];
         }
-        // Room-scoped or personal notices: no sequence number, nothing to reconcile.
+        // Firm exchanges use the broadcast sequence, but never enter the saved roster.
+        case 'justice':
+          if(typeof msg.requestId!=='string'||typeof msg.question!=='string'||msg.question.length>500||
+             typeof msg.text!=='string'||msg.text.length>900)return [];
+          return [{type:'justice',mine:!!mine,exchange:msg}];
+        // Room-scoped or personal notices have no sequence number.
         case 'chat':
           return [{ type: 'chat', pid: String(msg.pid), mine: !!mine, name: clampLabel(msg.name || 'Attorney'), text: sanitizeChat(msg.text), at: Number(msg.at) || 0 }];
         case 'scene':
@@ -34287,8 +34633,6 @@
           return [{ type: 'admitted', unit: Number(msg.unit) || 0, ok: !!msg.ok, host: clampLabel(msg.host || 'Attorney'), home: msg.home && typeof msg.home === 'object' ? msg.home : null }];
         case 'evict':
           return [{ type: 'evict', zone: String(msg.zone || 'hallway'), inst: Number(msg.inst) || 1, x: Number(msg.x) || 0, y: Number(msg.y) || 0, host: clampLabel(msg.host || 'Your host') }];
-        case 'mail':
-          return [{ type: 'mail', from: String(msg.from || '') }];
         case 'error':
           return [{ type: 'error', code: String(msg.code || 'error'), detail: String(msg.detail || '') }];
         default:
@@ -35079,13 +35423,19 @@
         who.textContent = `${line.name}: `;
         if (line.mine) who.className = 'chat-mine';
         row.append(who, document.createTextNode(line.text));
+        if(line.source && /^https:\/\/(?:www\.supremecourt\.gov|www\.govinfo\.gov)\//.test(line.source.url)){
+          const link=document.createElement('a');
+          link.href=line.source.url;link.target='_blank';link.rel='noopener noreferrer';
+          link.textContent=line.source.short+' · '+line.source.pin+' ↗';
+          row.append(' ',link);
+        }
         return row;
       }));
       log.scrollTop = log.scrollHeight;
     }
 
-    function chatLine({ name, text, mine = false }) {
-      lines.push({ name, text, mine });
+    function chatLine({ name, text, mine = false, source=null }) {
+      lines.push({ name, text, mine, source });
       if (lines.length > MAX_LINES) lines.shift();
       render();
     }
@@ -35856,7 +36206,7 @@
     const { CAMPUS } = require("js/data/campus.js");
     const { windowLight } = require("js/engine/weather.js");
     const { dusk, viewMinute, DAWN } = require("js/day.js");
-    const { texture, drawPaintings } = require("js/engine/habitat.js");
+    const { texture, drawPaintings, prepareTextures, beginVisit } = require("js/engine/habitat.js");
     const { HALL, drawShelfSigns } = require("js/world/reading-hall.js");
 
     // The first three numbers locate world (0, 0) and the projection scale on
@@ -35878,7 +36228,7 @@
       linda_office: [500, 251, 1.239, 'bookshelf plant'],
       conference_room: [485, 237, 1.1014, 'plant'],
       great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
-      courtroom: [493, 196, 0.5589, 'drape marblecolumn flag'],
+      courtroom: [493, 196, 0.5589, 'drape marblecolumn'],
       district_court: [493, 177, 0.5605, 'bronzedoors flag'],
       steakhouse: [489, 220, 0.9691, 'grillpass sconce drape plant'],
       barbershop: [520, 239, 1.2124, 'barbermirror benchv plant'],
@@ -35911,6 +36261,15 @@
         // Swap the shelving and launch pad window around the floor's centre.
         ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
       }else ctx.drawImage(image,x,y,w,h);
+      if (room === INTERIORS.courtroom) {
+        // Continue the existing drapery, brass rail and marble across the two
+        // painted standards. The rail drops half a pixel per horizontal pixel.
+        ctx.save();ctx.translate(x,y);ctx.scale(w/1586,h/992);
+        for (const [left,top,offset] of [[913,304,31],[1188,446,-32]]) {
+          ctx.drawImage(image,left+offset,top+offset/2,30,141,left,top,30,141);
+        }
+        ctx.restore();
+      }
       if (room === INTERIORS.apartment) {
         // The right bay ends just above the wardrobe. Both dawn and night use
         // the same camera. Light the pictures along with the rest of the room.
@@ -36003,10 +36362,8 @@
 
     // Warm only destinations that the player is about to use. The arrival
     // sequence and hover time overlap the network and decode work.
-    const warmed=new Set();
-    function warmRoom(id){
-      if(!CAMPUS[id]||warmed.has(id)||globalThis.navigator?.connection?.saveData)return;
-      warmed.add(id);
+    function roomFiles(id){
+      if(!CAMPUS[id])return [];
       const files=id==='street'?['ground','civic','market','orbital','east','garden','orchard','port','widget']
         : INTERIORS[id]?[INTERIORS[id].file]
         : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
@@ -36014,9 +36371,23 @@
       if(id==='hallway')files.push('room-lobby');
       if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
       if(id==='defenders_lobby')files.push('chesterfield');
-      for(const name of new Set(files))if(name)texture(name);
+      return [...new Set(files.filter(Boolean))];
     }
-    Object.assign(exports, { INTERIORS, wakeAtSunrise, paintInterior, warmRoom });
+    function warmRoom(id){
+      if(!globalThis.navigator?.connection?.saveData)prepareTextures(roomFiles(id));
+    }
+    async function prepareRoom(id){
+      const files=roomFiles(id);
+      const required=id==='street'?files.filter(f=>!['garden','orchard'].includes(f))
+        :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
+      prepareTextures(files,undefined,true);
+      let deadline;
+      try{
+        await Promise.race([prepareTextures(required),new Promise(resolve=>{deadline=setTimeout(resolve,3200);})]);
+      }finally{clearTimeout(deadline);}
+      return ()=>beginVisit(required);
+    }
+    Object.assign(exports, { INTERIORS, wakeAtSunrise, paintInterior, warmRoom, prepareRoom });
   },
   "js/world/hours-wall.js": (exports, require) => {
     // Draw and hit-test the same left wall plane. The board sits above the
@@ -39571,7 +39942,7 @@
       portrait.draw(ctx, 20, seated ? 94 : 86, 0);
     }
 
-    function showBench(openPanel, court, initial, greet, askHolmes, portraits = false) {
+    function showBench(openPanel, court, initial, greet, portraits = false) {
       let selected = initial;
       const body = openPanel('Supreme Court of Mars');
       body.closest('#panel-inner').classList.add('campus-panel');
@@ -39660,13 +40031,6 @@
       hello.onclick = () => greet(selected);
       toggle.onclick = () => { portraits = !portraits; render(); };
 
-      if (askHolmes) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = 'Ask Holmes';
-        button.onclick = askHolmes;
-        body.querySelector('footer').append(button);
-      }
       body.scrollTop = 0;
       render();
       return refresh;
@@ -39677,7 +40041,7 @@
     const { JUSTICE_QUESTIONS, preparedAnswer } = require("js/data/justice-questions.js");
     const { JUSTICE_SOURCES, justiceCitation } = require("js/data/justice-sources.js");
     const { askJustice } = require("js/online/client.js");
-    const { paintAvatar } = require("js/ui/bench.js");
+    const { showSpeech, dismissSpeech } = require("js/ui/speech.js");
 
     const failures = {
       disabled: 'Custom questions are off. The suggested questions still work.',
@@ -39688,6 +40052,7 @@
       quota: 'Today’s question allowance is used up. It resets at midnight UTC. Suggestions still work.',
       timeout: 'The answer took too long. Your question is back in the box.',
       network: 'The connection was interrupted. Your question is back in the box.',
+      unsupported: 'The selected writings don’t support an answer. Try a different question or choose a suggestion.',
       provider_error: 'The service could not answer just now. You can still try the suggested questions.',
     };
 
@@ -39711,9 +40076,9 @@
       return block;
     }
 
-    // One panel owns one recipient and its pending request. Nothing here is sent
-    // through the room WebSocket, the player's save, or the BarMail queue.
-    function openJusticeChat(body, def, { live, canAsk, onBench, onClose }) {
+    // Keep the court visible. The server supplies the firm chat pair, while
+    // this composer owns the local pending state and the citation disclosure.
+    function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onClose }) {
       const id = def.justiceId;
       const guide = JUSTICE_SOURCES[id];
       const groups = JUSTICE_QUESTIONS[id];
@@ -39721,21 +40086,17 @@
       let pending = null, disposed = false, activeGroup = null;
       let available = canAsk();
       body.innerHTML = `
-        <section class="justice-chat" aria-label="Private conversation">
-          <div class="jc-portrait">
-            <canvas aria-hidden="true"></canvas>
-            <div><small></small><h2></h2></div>
-          </div>
+        <section class="justice-chat" aria-label="Ask a Justice">
           <div class="jc-thread">
-            <div class="jc-bar"><strong>Private chat</strong>
+            <div class="jc-bar"><strong></strong>
               <button type="button" class="jc-bench">Meet the justices</button>
               <button type="button" class="jc-done">Done</button>
             </div>
-            <div class="jc-scroll" tabindex="0" aria-label="Conversation">
-              <div class="jc-start"><small></small><p></p><div class="jc-case"><h3></h3><p></p></div></div>
-              <div class="jc-log" role="log" aria-relevant="additions" aria-live="polite"></div>
-              <div class="jc-thinking" role="status" aria-atomic="true"></div>
-            </div>
+            <details class="jc-scroll"><summary>Case and sources</summary>
+              <div class="jc-start"><h3></h3><p></p></div>
+              <div class="jc-log" role="log" aria-label="Conversation"></div>
+            </details>
+            <div class="jc-thinking" role="status" aria-atomic="true"></div>
             <form class="jc-form" autocomplete="off">
               <div class="jc-choices">
                 <button type="button" data-group="turns">Case question</button>
@@ -39757,13 +40118,10 @@
       const notice = $('.jc-note'), send = $('.jc-send'), cancel = $('.jc-cancel');
       const buttons = [...form.querySelectorAll('[data-group]')];
       const speaker = guide.title + ' · Robot';
-      paintAvatar($('canvas'), def.look, false);
-      $('.jc-portrait small').textContent = def.role + ' · Seat ' + (def.seat + 1);
-      $('.jc-portrait h2').textContent = def.fullName;
-      $('.jc-start small').textContent = speaker;
-      $('.jc-start p').textContent = def.greeting;
-      $('.jc-case h3').textContent = guide.caption;
-      $('.jc-case p').textContent = guide.facts;
+      $('.jc-bar strong').textContent=guide.title+' · Robot · '+(shared?'Firm Q&A':'Solo practice');
+      $('.jc-start h3').textContent = guide.caption;
+      $('.jc-start p').textContent = guide.facts;
+      showSpeech('justice',actor,guide.title,def.greeting);
       $('.jc-bench').onclick = onBench;
       $('.jc-done').onclick = onClose;
       input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
@@ -39785,9 +40143,9 @@
             : group === 'turns' ? 'Case question' : 'Hypothetical';
         }
         notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
-          : !live ? 'Suggested questions only. Custom questions need the online firm’s AI service.'
-          : 'Suggestions stay local. New or edited questions go to Anthropic. Omit client details.';
-        notice.textContent += ' Educational simulation only.';
+          : !shared ? 'Solo practice · Choose a suggestion. Custom questions are available online.'
+          : 'Everyone in the firm can see your question and the answer. '+(live?'Custom questions go to Anthropic. Leave out client details.':'Suggestions only. Custom questions are off.');
+        notice.textContent += ' Educational simulation.';
       }
 
       for (const button of buttons) button.onclick = () => {
@@ -39815,8 +40173,8 @@
           else row.append(evidence, text);
         } else row.append(text);
         log.append(row);
-        // Avoid scrolling the beginning of a long answer out of view on a phone.
-        scroll.scrollTop += row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 10;
+        $('summary').textContent=result.source?'Read exchange · '+result.source.short+' · '+result.source.pin:'Read exchange';
+        scroll.scrollTop=0;
       }
 
       function finish(request, result, error) {
@@ -39824,6 +40182,8 @@
         clearTimeout(request.timer);
         pending = null;
         thinking.textContent = '';
+        dismissSpeech('question');
+        dismissSpeech('justice');
         if (error) {
           request.row.remove();
           input.value = request.question;
@@ -39836,11 +40196,14 @@
             next[request.group] = (options.findIndex(t => t.q === request.question) + 1) % options.length;
           }
           addReply(result, !!request.group);
+          const label=result.stub?'Test':request.group?'Prepared':'AI';
+          showSpeech('justice',actor,guide.title+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),result.text);
         }
         controls();
       }
       function stop() {
         if (!pending) return;
+        dismissSpeech('question');dismissSpeech('justice');
         const request = pending;
         pending = null;
         clearTimeout(request.timer);
@@ -39851,7 +40214,11 @@
         $('.jc-start').hidden = !!log.childElementCount;
         controls();
       }
-      cancel.onclick = () => { stop(); input.focus({ preventScroll: true }); };
+      cancel.onclick = () => {
+        stop();
+        thinking.textContent = shared ? 'Stopped waiting. A submitted answer may still appear in firm chat.' : 'Cancelled.';
+        input.focus({ preventScroll: true });
+      };
 
       async function submit() {
         const question = input.value.trim();
@@ -39867,10 +40234,14 @@
         const request = { row, question, group: activeGroup, controller: new AbortController() };
         pending = request;
         input.value = '';
-        thinking.textContent = 'Judge ' + def.surname + ' is thinking';
+        scroll.open=false;
+        dismissSpeech('justice');
+        showSpeech('justice',actor,guide.title,'Justice Joel is thinking…');
+        showSpeech('question',player,'You',question);
+        thinking.textContent = 'Justice Joel is thinking…';
         controls();
         scroll.scrollTop = scroll.scrollHeight;
-        if (local) {
+        if (local && !shared) {
           request.timer = setTimeout(() => finish(request, { ...local, source: justiceCitation(id, local.passageId) }), 1200);
           return;
         }
@@ -39881,7 +40252,8 @@
         }, 25000);
         try {
           const requestId = crypto.randomUUID();
-          const reply = await askJustice(id, question, requestId, request.controller.signal);
+          const suggestion=Object.values(groups).flat().findIndex(item=>item.q===question);
+          const reply = await askJustice(id,question,requestId,request.controller.signal,suggestion);
           const data = reply.data;
           if (reply.expired) return finish(request, null, 'expired');
           if (!reply.ok || !data?.ok) return finish(request, null, data?.code || 'provider_error');
@@ -39911,6 +40283,7 @@
           if (available !== canAsk()) { available = canAsk(); controls(); }
         },
         close() {
+          dismissSpeech('question');dismissSpeech('justice');
           disposed = true;
           stop();
           input.value = '';
@@ -40764,7 +41137,7 @@
         animateUntil=performance.now()+800;
         for(const other of cameras.children)other.setAttribute('aria-pressed',String(other===button));
       };
-      let waiting=true,liveSeconds=0,animateUntil=0,lastRender=-Infinity,notice='',lastAudioCheck=0;
+      let waiting=true,leaving=false,liveSeconds=0,animateUntil=0,lastRender=-Infinity,notice='',lastAudioCheck=0;
       const transport=[...dialog.querySelectorAll('[data-step],.arg-progress input,.arg-transport select')];
       for (const control of transport) {
         control.disabled=true;
@@ -40826,7 +41199,7 @@
         } catch { /* Playback still works without browser storage. */ }
       }
       function sync(force=false) {
-        if (closed || waiting) return;
+        if (closed || waiting || leaving) return;
         // Caption exactly what is coming out of this device. When a browser has
         // blocked or stalled sound the captions can still follow the firm.
         const silent=audio.paused || audio.seeking || audio.readyState<2;
@@ -40862,6 +41235,10 @@
       function paint(now) {
         if(closed)return;
         frame=requestAnimationFrame(paint);
+        if(leaving){
+          if(gallery.walkOut(now))leave();
+          return;
+        }
         // The shared clock keeps moving during buffering and local muting.
         if(now-lastRender>=(waiting?16:now<animateUntil?32:105)){
           lastRender=now;
@@ -40922,7 +41299,7 @@
       }
       function pauseOnHide() {
         if(document.hidden) {audio.pause();savePosition();}
-        else if(online && !waiting) {lastRender=-Infinity;listen();}
+        else if(online && !waiting && !leaving) {lastRender=-Infinity;listen();}
       }
       function stop() {
         if(closed) return;
@@ -40934,7 +41311,17 @@
         document.removeEventListener('visibilitychange',pauseOnHide);
         audio.dispose();
       }
-      get('[data-leave]').onclick=leave;
+      get('[data-leave]').onclick=()=>{
+        if(leaving)return leave();
+        leaving=true;
+        savePosition();audio.pause();
+        get('[data-leave]').textContent='Skip exit';
+        for(const part of ['.arg-script','.arg-controls','.arg-views'])get(part).inert=true;
+        cameras.hidden=true;
+        get('[data-words]').textContent='You leave the gallery through the courtroom doors.';
+        get('[data-speaker]').textContent='Returning to the Great Hall';
+        get('[data-source]').textContent='';
+      };
       play.onclick=()=>waiting?gallery.skip():(audio.paused || !error.hidden ? listen() : audio.pause());
       for(const step of dialog.querySelectorAll('[data-step]')) step.onclick=()=>seek(audio.currentTime+Number(step.dataset.step));
       scrub.oninput=()=>seek(Number(scrub.value));
@@ -40947,7 +41334,7 @@
       volume.oninput=()=>{audio.volume=Number(volume.value);audio.muted=!audio.volume;soundLabel();};
       dialog.onkeydown=e=>{
         e.stopPropagation();
-        if(e.target.matches('input,select') || e.metaKey || e.altKey || e.ctrlKey) return;
+        if(leaving || e.target.matches('input,select') || e.metaKey || e.altKey || e.ctrlKey) return;
         if(e.key.toLowerCase()==='m') mute.click();
         if(e.key==='ArrowLeft'||e.key==='ArrowRight') {e.preventDefault();seek(audio.currentTime+(e.key==='ArrowLeft'?-10:10));}
       };
@@ -44767,6 +45154,39 @@
 
     const clamp=n=>Math.max(0,Math.min(1,n));
     const ease=n=>n*n*(3-2*n);
+    // Restore the cutaway's foreground doors as the viewer leaves the gallery.
+    function exitDoors(view,opening,player){
+      const {ctx,viewScale}=view;
+      const p=view.worldToScreen(12,20);
+      const viewer=view.worldToScreen(player.x,player.y);
+      ctx.save();ctx.setTransform(view.dpr,0,0,view.dpr,0,0);ctx.translate(p.x,p.y);ctx.scale(viewScale,viewScale);
+      ctx.transform(1,.5,0,1,0,0);
+      ctx.shadowColor='#13050399';ctx.shadowBlur=6;
+      const trim=ctx.createLinearGradient(0,-139,0,0);
+      trim.addColorStop(0,'#f7ca7d');trim.addColorStop(.15,'#a46a35');trim.addColorStop(1,'#48210e');
+      ctx.fillStyle=trim;
+      ctx.fillRect(-61,-143,122,11);
+      for(const side of [-1,1]){
+        // Cut away the near jamb while it crosses the viewer’s line of sight.
+        const distance=Math.abs((viewer.x-p.x)/viewScale-side*50);
+        ctx.globalAlpha=.12+.88*ease(clamp((distance-26)/28));
+        ctx.fillRect(side*55-6,-136,12,141);
+        ctx.save();ctx.translate(side*49,0);
+        const angle=ease(clamp(opening))*1.47;
+        ctx.transform(-side*Math.cos(angle)-Math.sin(angle)*.28,Math.sin(angle)*.55,0,1,0,0);
+        ctx.fillStyle='#422012';ctx.fillRect(0,-132,49,132);
+        ctx.strokeStyle='#dcaa68';ctx.lineWidth=2;
+        ctx.strokeRect(2,-129,45,125);
+        for(const top of [-122,-61]){
+          ctx.fillStyle='#67351e';ctx.fillRect(8,top,32,51);ctx.strokeRect(8,top,32,51);
+          ctx.strokeStyle='#311408';ctx.strokeRect(12,top+4,24,43);ctx.strokeStyle='#bf915a';
+        }
+        ctx.fillStyle='#ffcc67';ctx.fillRect(41,-74,4,15);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
     function argumentGallery(canvas,options) {
       const {assets,online,player=new Actor(5,17,{skin:2,hairStyle:5,suit:'#255165',tie:'#f1c579'}),direct}=options;
       const framing={assets};
@@ -44894,8 +45314,39 @@
           notice:joined?seatedMessage+' Counsel are taking their places.':'You walk down the aisle to the gallery behind the brass rail.',
           names:posse,seat:own.seat,seated:joined};
       }
+      let departure;
+      function walkOut(now){
+        if(reduced||!entered)return true;
+        if(!departure){
+          const path=audiencePath(Number(canvas.dataset.seat)||0).reverse();
+          // Only backtrack the part already walked during an early exit.
+          if(!joined){
+            if(player.x===12)path.splice(0,2);
+            else if(player.y>=path[1][1])path.shift();
+            path[0]=[player.x,player.y];
+          }
+          path.push([12,21.5]);
+          const speed=2.7;
+          departure={start:now,path,speed,duration:path.slice(1).reduce((sum,[x,y],i)=>sum+Math.hypot(x-path[i][0],y-path[i][1])/speed,0)};
+        }
+        const {start:pathStart,path,duration}=departure;
+        const seconds=(now-pathStart)/1000,walk=seconds-.26;
+        const outside=walk>=duration;
+        if(!outside&&joined&&walk<0)player.seatProgress=1-ease(clamp(seconds/.26));
+        else if(!outside)followRoute(player,path,walk,departure.speed);
+        else followRoute(player,[[4,1],[4,online?3:17],...(online?[]:[[5,17]])],walk-duration,6);
+        const pos=gridToScreen(player.x,player.y);
+        const phase=outside?'leaving-hall':'leaving-court';
+        frame(.03,phase,{x:pos.x,y:pos.y-60,width:490,height:278});
+        canvas.dataset.phase=phase;
+        canvas.dataset.activity=player.walking?'walking':'standing';
+        view.render(outside?hall:room,player,outside?[]:[...officials,...observers,...lawyers],null,now/1000);
+        if(!outside)exitDoors(view,(walk-duration+2.9)/.8,player);
+        tag(view,player,'You',-4,'#ffdc8b',true);
+        return outside&&walk-duration>(online ? .62 : 2.84);
+      }
       return {
-        render, setView(value){mode=value;}, skip(){if(!online)skip=true;},
+        walkOut,render, setView(value){mode=value;}, skip(){if(!online)skip=true;},
         stop(){
           player.stop();player.activity=null;player.backView=false;player.seatProgress=1;
           if(entered)Object.assign(player,room.spawn);
@@ -44913,7 +45364,7 @@
     const { atmosphere } = require("js/engine/weather.js");
     const { dusk } = require("js/day.js");
     const { landscapeFloor, BEACH_START } = require("js/world/landscape.js");
-    const { courtFlags, districtStandards } = require("js/world/court-flags.js");
+    const { districtStandards } = require("js/world/court-flags.js");
     const { prefs } = require("js/prefs.js");
     const { conferenceLine } = require("js/data/legalquants.js");
     const { growLights } = require("js/world/planting.js");
@@ -45089,6 +45540,16 @@
         const interior = !zone.mansion && INTERIORS[zone.id];
         const backdrop = interior && texture(interior.file,this.presentation?.assets);
         if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
+        if (zone.id==='conference_room' && this.tablePanel) {
+          const panel=this.tablePanel;
+          const side=panel.left>2;
+          const freeW=side?panel.left:w, freeH=side?h:panel.top;
+          const scale=Math.max(.42,Math.min(1.28*this.zoom,freeW/370,(freeH-62)/252));
+          const center=gridToScreen(4.8,4.5);
+          this.viewScale=scale;
+          this.cam.x=freeW/(2*scale)-center.x;
+          this.cam.y=(freeH*.55+29)/scale-center.y+38;
+        }
         if (this.presentation) {
           const {x,y,width,height}=this.presentation;
           this.viewScale=Math.min(w/width,h/height);
@@ -45107,6 +45568,18 @@
           const y = side ? Math.max(102, h * .41) : Math.max(top, Math.min(tip, h - 205 - 96 * this.viewScale));
           this.cam.x += (x - at.x) / this.viewScale;
           this.cam.y += (y - tip) / this.viewScale;
+        }
+        if(this.speakerFrame && !this.presentation){
+          const {actor,height,panel}=this.speakerFrame;
+          const side=panel&&panel.left>w*.47;
+          const freeH=side?h:panel?.top??h,freeW=side?panel.left:w;
+          const at=this.worldToScreen(actor.x,actor.y);
+          const margin=Math.min(165,freeW/2);
+          const center=Math.max(margin,Math.min(freeW-margin,at.x));
+          const lift=this.viewScale*(actor.activity==='sitting'?80:103);
+          const feet=Math.min(freeH-16,Math.max(height+lift+18,at.y));
+          this.cam.x+=(center-at.x)/(this.viewScale*this.aspect);
+          this.cam.y+=(feet-at.y)/this.viewScale;
         }
         if (street) {
           drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
@@ -45183,7 +45656,6 @@
           } else furnished = zone.walls && elevation(ctx,zone);
         }
 
-        if(zone.id==='courtroom')courtFlags(ctx,this.flags,t,this.presentation?.assets);
         if(zone.id==='district_court')districtStandards(ctx,this.flags,t,this.presentation?.assets);
         // ---- hover highlight (under the target) ----
         if (hover && hover.tiles) {
@@ -45292,6 +45764,11 @@
               ctx.translate(-anchorX,-anchorY);
             }
             d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t);
+            if (d.prop.type === 'opendesk' && d.prop.occupant) {
+              const seated = a => a.x === d.prop.seat.x && a.y === d.prop.seat.y && ['sitting','reviewing'].includes(a.activity);
+              const worker = seated(player) ? player : remotes.find(r => seated(r.actor))?.actor;
+              if (worker) this.drawTyping(worker,t);
+            }
             if(shape)ctx.restore();
             if(street)growLights(ctx,s.x,s.y,d.prop);
           } else if (d.kind === 'backrest') {
@@ -45347,8 +45824,11 @@
         ctx.scale(1/this.aspect,1);
 
         // Name tags last, so another attorney's name is never hidden behind furniture.
-        if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
-        if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
+        // A visitor's nameplate would cover the witness and reporter during testimony.
+        if (zone.id !== 'conference_room' || (!this.tablePanel && !npcs.length)) {
+          if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+          if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
+        }
         if(showingArchive)this.drawBubble(conferenceLine(archiveTime),0);
         for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
@@ -45385,6 +45865,25 @@
           ctx.closePath();
           ctx.fill();
         }
+      }
+
+      // Hands and cuffs sit above the desktop. The seated body is behind it.
+      drawTyping(actor,t) {
+        const ctx=this.ctx, s=this.spritePoint(actor), look=actor.look;
+        const suit=look.formal==='tuxedo'?'#141418':look.suit||PAL.navy;
+        const stroke=(x,y,xx,yy,color,w)=>{
+          ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke();
+        };
+        ctx.save();ctx.translate(s.x,s.y);ctx.lineCap='round';
+        for(const side of [-1,1]){
+          const tap=this.reducedMotion?.matches?0:Math.sin(t*10+side*1.7)*1.35;
+          const x=side*6-2, y=-19+side*2.8+tap;
+          stroke(side*10,-32,side*12,y-4,suit,5.7);
+          stroke(side*12,y-4,x,y,look.shirt||'#fff3db',4.5);
+          stroke(side*12,y-4,x+side*3,y-2,suit,5.5);
+          stroke(x,y,x-1,y+1,PAL.skin[look.skin]||PAL.skin[0],4.4);
+        }
+        ctx.restore();
       }
 
       drawAttorney(zone, actor, s, t) {
@@ -45491,7 +45990,7 @@
         ctx.save();
         const font = bubble.speaker ? '12px Verdana, sans-serif' : '11px Verdana, sans-serif';
         ctx.font = font;
-        const limit = bubble.speaker ? 4 : 3;
+        const limit = bubble.speaker || bubble.seated ? 4 : 3;
         let row = '';
         for (const word of words) {
           const next = row ? `${row} ${word}` : word;
@@ -45854,30 +46353,6 @@
       return [...FOUNDING_FLAGS,...extra.slice(page*3,page*3+3)];
     }
 
-    function courtFlags(ctx,flags=FOUNDING_FLAGS,t=0,assets){
-      const visible=displayedFlags(flags,t);
-      // Reserve the same wall space on a short last page. Six standards
-      // fit below the clock at normal zoom without covering the cornice.
-      const step=94, slots=Math.min(6,Math.max(3,flags.length));
-      const scale=Math.min(1,4.6/slots), half=step*scale*slots/2;
-      ctx.save();
-      ctx.transform(scale,-.5*scale,0,scale,-374-half,-42.5+half*.5+(1-scale)*25);
-      for(const code of visible){
-        const img=flagImage(code,assets);
-        if(img){
-          const w=80,h=49;
-          ctx.fillStyle='#29160c';ctx.fillRect(-4,-4,w+8,h+8);
-          ctx.strokeStyle='#eec587';ctx.lineWidth=2.2;ctx.strokeRect(-2,-2,w+4,h+4);
-          ctx.drawImage(img,0,0,w,h);
-          const light=ctx.createLinearGradient(0,0,w,0);
-          for(const [x,c] of [[0,'#2b0c0450'],[.22,'#fffaee14'],[.46,'#35110138'],[.72,'#fff7d622'],[1,'#32170044']])light.addColorStop(x,c);
-          ctx.fillStyle=light;ctx.fillRect(0,0,w,h);
-        }
-        ctx.translate(step,0);
-      }
-      ctx.restore();
-    }
-
     // The District Court painting already includes a US standard at (833,366)
     // on its 1040px guide. Continue that row along the wall beside the judge.
     function districtStandards(ctx,flags=FOUNDING_FLAGS,t=0,assets){
@@ -45900,22 +46375,38 @@
         ctx.fillStyle='#ffcf75';ctx.fillRect(-1,-109,1.4,104);
         ellipse(0,-111,3.6,5,brass);
 
-        // Pleated, vertically hung fabric with a gilt hem.
-        ctx.beginPath();ctx.moveTo(-6,-104);ctx.lineTo(13,-104);
-        ctx.bezierCurveTo(16,-80,10,-55,15,-32);
-        ctx.quadraticCurveTo(10,-27,6,-31);
-        ctx.quadraticCurveTo(2,-34,-1,-30);
-        ctx.lineTo(-10,-34);ctx.bezierCurveTo(-6,-57,-10,-76,-6,-104);
-        ctx.closePath();ctx.lineWidth=2;ctx.strokeStyle='#c2904e';ctx.stroke();ctx.clip();
-        ctx.save();ctx.translate(15,-104);ctx.rotate(Math.PI/2);
-        ctx.drawImage(image,0,0,76,25);ctx.restore();
-        const silk=ctx.createLinearGradient(-10,0,15,0);
-        for(const [p,c] of [[0,'#210a0499'],[.18,'#ffd99933'],[.34,'#22080380'],[.59,'#fff8e122'],[.74,'#2a100d88'],[1,'#ffddaa33']])silk.addColorStop(p,c);
-        ctx.fillStyle=silk;ctx.fillRect(-10,-104,26,77);
+        // Narrow strips follow the gathered hoist, then flare at the hem.
+        // Vary the fall of the cloth so the insignia bend with the folds.
+        const edge=(u,v)=>{
+          const pleat=Math.sin(u*5*Math.PI+.4);
+          return [-3+u*11+v*(-12+21*u)+v*v*3+pleat*v*1.6,
+            -106+v*(82+3.5*pleat+4*u)+u*3];
+        };
+        const outline=[];
+        for(let i=0;i<=30;i++)outline.push(edge(i/30,0));
+        for(let i=30;i>=0;i--)outline.push(edge(i/30,1));
+        ctx.beginPath();for(const [x,y] of outline)ctx.lineTo(x,y);ctx.closePath();
+        ctx.shadowColor='#1c0704c9';ctx.shadowOffsetX=3;ctx.shadowOffsetY=3;ctx.shadowBlur=4;
+        ctx.fillStyle='#581e0b';ctx.fill();
+        ctx.shadowColor='transparent';ctx.lineWidth=1.7;ctx.strokeStyle='#bc8031';ctx.stroke();ctx.clip();
+        const width=image.naturalWidth,height=image.naturalHeight;
+        for(let i=0;i<30;i++){
+          const u=i/30;
+          const [x,y]=edge(u,0),[a,b]=edge(u,1),[c,d]=edge((i+1)/30,1);
+          ctx.save();
+          ctx.transform(a-x,b-y,c-a,d-b,x,y);
+          ctx.drawImage(image,0,(29-i)*height/30,width,height/30,0,1.35,1.04,-1.55);
+          ctx.fillStyle='rgba(35,8,1,'+(.31+.23*Math.sin(u*5*Math.PI+1.7))+')';
+          ctx.fillRect(0,-.15,1.04,1.45);
+          ctx.restore();
+        }
+        const light=ctx.createLinearGradient(-12,-106,12,-22);
+        for(const [p,c] of [[0,'#ffbb6166'],[.22,'#40120c38'],[.52,'#ffe7aa11'],[.9,'#250e0855'],[1,'#ddb57566']])light.addColorStop(p,c);
+        ctx.fillStyle=light;ctx.fillRect(-20,-112,46,100);
         ctx.restore();
       }
     }
-    Object.assign(exports, { courtFlags, districtStandards });
+    Object.assign(exports, { districtStandards });
   },
   "js/world/props.js": (exports, require) => {
     // Isometric furniture and actors are drawn over the textured habitat.
@@ -46228,8 +46719,14 @@
           legalpad(ctx,ox,oy,...at(5,5),top+1);
           papers(ctx,ox,oy,...at(66,4),top+1);
         }
-        panel(width/2,17);
-        cup(width-7,14);
+        if(prop.deskId) {
+          // Keep the seated associate in view between the display and coffee mug.
+          panel(15,20);
+          cup(width-5,18);
+        } else {
+          panel(width/2,17);
+          cup(width-7,14);
+        }
       } else {
         const dual=prop.monitors?.()===2;
         if (dual) { panel(14,6);panel(48,6); }
@@ -47214,9 +47711,33 @@
       },
       // ---- Law Office ----------------------------------------------------------
       // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
+      hatstand: {
+        w:1,h:1,solid:true,hitTest:cabinetHit(-30,30,-97,10),
+        draw(ctx,x,y) {
+          ctx.save();ctx.translate(x,y);
+          const oak=ctx.createLinearGradient(-4,0,4,0);
+          for(const [p,c] of [[0,'#3a160b'],[.38,'#c48244'],[.72,'#6c351b'],[1,'#361a0e']])oak.addColorStop(p,c);
+          ellipse(ctx,0,0,19,8,'#36180c');
+          ellipse(ctx,0,-3,18,6,'#aa6635');
+          ellipse(ctx,0,-4,14,5,'#542811');
+          roundRect(ctx,-3,-82,6,79,2,oak);
+          for(const h of [7,13,70])ellipse(ctx,0,-h,5,2,'#e1ae57');
+          for(const [dx,dy,r,color,band] of [[-15,-60,12,'#2d3944','#bb885d'],[14,-44,15,'#ecbd78','#873f20'],[0,-82,10,'#bd4d33','#feaa6b']]){
+            stroke(ctx,[[0,dy+16],[dx,dy+10],[dx,dy-4]],'#693014',4);
+            stroke(ctx,[[-1,dy+15],[dx-1,dy+9],[dx-1,dy-4]],'#d69e56',1.2);
+            ellipse(ctx,dx,dy+1,r,3,'#321806');
+            ellipse(ctx,dx,dy,r,2.7,color);
+            roundRect(ctx,dx-8,dy-11,16,11,dx?3:6,color);
+            roundRect(ctx,dx-8,dy-4,16,2,1,band);
+            ellipse(ctx,dx-2,dy-10,5,1,'#ffe4ad55');
+            if(!dx)ellipse(ctx,dx+2,dy-6,1.6,1.6,'#ffc45c');
+          }
+          ctx.restore();
+        },
+      },
       filecabinet: {
-        w:1,h:1,solid:true,
-        draw(ctx,ox,oy) {
+        w:1,h:1,solid:true,hitTest:cabinetHit(-18,18,-66,12),
+        draw(ctx,ox,oy,prop) {
           box(ctx,ox,oy,-.32,-.32,.64,.64,3,'#2c3134');
           box(ctx,ox,oy,-.3,-.3,.6,.6,58,'#5d676b',3);
           face(ctx,ox,oy,-.3,.3,3,()=>{
@@ -47228,7 +47749,7 @@
               ctx.fillStyle='#ffffff22';ctx.fillRect(1.4,y+.5,16.4,.6);
             }
             // Red "restricted" tab and a lock on the top drawer.
-            ctx.fillStyle='#a3262c';ctx.fillRect(5.5,-54,8,3.4);ctx.fillStyle='#f3e9d2';ctx.font='bold 2.2px Verdana';ctx.fillText('RESTR.',6,-51.4);
+            ctx.fillStyle=prop?.study?'#236957':'#a3262c';ctx.fillRect(5.5,-54,8,3.4);ctx.fillStyle='#f3e9d2';ctx.font='bold 2.2px Verdana';ctx.fillText(prop?.study?'FILE':'RESTR.',6,-51.4);
             ctx.fillStyle='#d9b656';ctx.beginPath();ctx.arc(16,-51.5,1.1,0,Math.PI*2);ctx.fill();
           });
           papers(ctx,ox,oy,-.2,-.18,62);
@@ -49860,7 +50381,7 @@
         ctx.fillStyle = '#0b1018'; ctx.beginPath(); ctx.roundRect(W / 2 - 70, -166, 140, 26, 2); ctx.fill();
         ctx.strokeStyle = 'rgba(120,200,255,0.6)'; ctx.lineWidth = 0.8; ctx.strokeRect(W / 2 - 70, -166, 140, 26);
         ctx.fillStyle = '#cfe6ff'; ctx.font = 'bold 9px Verdana'; ctx.textAlign = 'center'; ctx.fillText('JURIS DATA CENTER', W / 2, -150);
-        ctx.fillStyle = '#7fb0e0'; ctx.font = '4px Verdana'; ctx.fillText('HOME OF JUSTICE HOLMES · EST. 2026', W / 2, -143.5); ctx.textAlign = 'start';
+        ctx.fillStyle = '#7fb0e0'; ctx.font = '4px Verdana'; ctx.fillText('JUDICIAL COMPUTING · EST. 2026', W / 2, -143.5); ctx.textAlign = 'start';
         // Entrance canopy over tile 2, a tall glass door leaking cyan light, a card reader and status panel.
         ctx.fillStyle = vgrad(ctx, -DOOR_H - 14, -DOOR_H + 14, [[0, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]); ctx.fillRect(2 * HW - 10, -DOOR_H - 14, HW + 20, 28);
         ctx.fillStyle = TRIM; ctx.fillRect(2 * HW - 10, -DOOR_H - 14, HW + 20, 4);
@@ -51648,58 +52169,6 @@
     }
     Object.assign(exports, { updateHUD, setZoneName, toast, hoverLabel, drawMinimap });
   },
-  "js/ui/dialogue.js": (exports, require) => {
-    // Dialogue box: speaker + text + choice buttons. The same component drives
-    // interviews, task offers, shops entry points, and flavor conversations.
-
-    const $ = (id) => document.getElementById(id);
-
-    function showDialogue({ name, text, choices = [] }) {
-      delete $('dialogue').dataset.feedback;
-      delete $('dialogue').dataset.justice;
-      $('dialogue-name').textContent = name;
-      $('dialogue-text').textContent = text;
-      const wrap = $('dialogue-choices');
-      wrap.innerHTML = '';
-      const all = choices.length ? choices : [{ label: 'Goodbye', fn: hideDialogue }];
-      for (const c of all) {
-        const btn = document.createElement('button');
-        btn.textContent = c.label;
-        btn.onclick = () => {
-          hideDialogue();
-          if (c.fn) c.fn();
-        };
-        wrap.appendChild(btn);
-      }
-      $('dialogue').classList.remove('hidden');
-    }
-
-    function hideDialogue() {
-      delete $('dialogue').dataset.justice;
-      $('dialogue').classList.add('hidden');
-      hideDialogueTimer();
-    }
-
-    // The deposition clock under the question: `fraction` of the time left (1 → 0).
-    function showDialogueTimer(fraction) {
-      const timer = $('dialogue-timer');
-      if (!timer) return;
-      timer.classList.remove('hidden');
-      timer.classList.toggle('urgent', fraction <= 0.25);
-      $('dialogue-timer-bar').style.width = `${Math.max(0, Math.min(1, fraction)) * 100}%`;
-    }
-    function hideDialogueTimer() {
-      const timer = $('dialogue-timer');
-      if (!timer) return;
-      timer.classList.add('hidden');
-      timer.classList.remove('urgent');
-    }
-
-    function dialogueOpen() {
-      return !$('dialogue').classList.contains('hidden');
-    }
-    Object.assign(exports, { showDialogue, hideDialogue, showDialogueTimer, hideDialogueTimer, dialogueOpen });
-  },
   "js/study-list.js": (exports, require) => {
     // The study list: every BarMail question a character has answered wrongly and
     // not yet answered correctly, rendered as Markdown for export. Pure: no DOM.
@@ -52759,9 +53228,10 @@
     Object.assign(exports, { ZEN, SMOOTH, ACROSS, DOWN, FALLING, RISING, ZEN_PATTERNS, newGarden, zenPattern, isStone, directionFromDrag, brush, rake, targetAt, zenScore, zenSettled });
   },
   "js/ui/deposition.js": (exports, require) => {
+    const { callLabel, callReview, reviewObjections, tableDialogue } = require("js/ui/table.js");
     const { OBJECTIONS } = require("js/data/deposition.js");
     const { depositionFile,depositionFiles,currentQuestion,depositionRoles,depositionRules,objectionKeys,questionEntries,openingEntries,exhibitsIntroduced,REPORTER_LINES,depositionSummary } = require("js/deposition.js");
-    const { sceneFor,sceneDuration,rewardLine,clockLabel,summaryText } = require("js/deposition-scene.js");
+    const { sceneFor,sceneDuration,clockLabel,summaryText } = require("js/deposition-scene.js");
     const { DEPOSITION_OBJECTION_MS,dayKey } = require("js/data/work.js");
     const { showDialogueTimer,hideDialogueTimer } = require("js/ui/dialogue.js");
     const { reviewGroups } = require("js/deposition-ledger.js");
@@ -52771,14 +53241,16 @@
     function callFeedback(r){
       const expected=OBJECTIONS[r.key]?.label;
       if(r.resolution)return ['neutral',r.resolution==='withdraw'?'Rephrase the question':'Ruling recorded'];
-      if(r.call==='ask')return r.objection?['error','✕ Objection drawn · '+expected+'. Try one fact at a time.']:['correct','✓ Clean question'];
+      if(r.call==='ask')return r.objection?['error','✕ Objection drawn · '+expected]:['correct','✓ Clean question'];
       if(r.result==='correct')return ['correct','✓ Correct objection · '+expected];
       if(r.result==='missed')return ['error','✕ Missed objection · '+(r.call==='timeout'?'Time expired · ':'')+expected];
       if(r.result==='wrong')return ['error',expected?'✕ Wrong ground · '+OBJECTIONS[r.call].label+' → '+expected:'✕ Unnecessary objection · Let the witness answer'];
       return r.call==='timeout'?['neutral','Time expired · No objection needed']:['correct','✓ Correct · No objection needed'];
     }
 
-    function createDepositionScene({act,showDialogue,hideDialogue,say,clearScene,buildNpcs,sfx,openTranscript,onDisbarred,getState,now,sit,stand,music,getRules,setRules,getFile,setFile,entrance}){
+    function createDepositionScene({act,showDialogue,hideDialogue,say,clearScene,buildNpcs,sfx,openTranscript,onDisbarred,getState,now,sit,stand,music,getRules,setRules,getFile,setFile,entrance,departure,exhibits}){
+      const table=options=>tableDialogue(showDialogue,options);
+      const file=back=>reviewObjections(session()?.jurisdiction||getRules(),back);
       const session=()=>getState().deposition;
       const live=()=>!!session()&&!session().done;
       const choice=(label,fn)=>({label,fn});
@@ -52791,7 +53263,32 @@
         clearScene();hideDialogueTimer();delete box().dataset.feedback;
       }
       function cancel(){
-        generation++;busy=false;ready=false;clear();stand(false);music(false);
+        generation++;leaving=false;busy=false;ready=false;clear();stand(false);music(false);
+      }
+      let leaving=false;
+      async function walkOut(done){
+        if(leaving)return;
+        clear();ready=false;leaving=true;
+        const token=++generation;
+        try {
+          if(session()?.done)await stage('leave');
+          else await act({type:'deposition_quit',...controls()});
+        } catch {
+          if(token===generation){leaving=false;open();}
+          return;
+        }
+        if(token!==generation)return;
+        let ended=false;
+        const exit=()=>{
+          if(ended||token!==generation)return;
+          ended=true;leaving=false;hideDialogue();stand();music(false);done();
+        };
+        table({name:'Off the record',text:'The parties are leaving the room.',choices:[choice('Skip exit',exit)]});
+        departure(exit);
+      }
+      function confirmEnd(){
+        table({name:'End deposition?',text:'End this session and keep the decisions already on the record?',
+          choices:[choice('Return to break',breakMenu),choice('End deposition',()=>walkOut(buildNpcs))]});
       }
       function quit(){
         clear();generation++;ready=false;hideDialogue();stand();music(false);
@@ -52801,7 +53298,7 @@
         clear();openTranscript(log(),back,{session:session(),exhibits:exhibitsIntroduced(session())});
       }
       function chooseFile(){
-        showDialogue({name:'Choose a file',text:'Select a matter to see the witnesses and choose a side. Earn 100 gold per correct decision, including repeat practice.',
+        table({name:'Choose a file',text:'Select a matter to see the witnesses and choose a side. Earn 100 gold per correct decision, including repeat practice.',
           choices:[...depositionFiles().map(f=>choice((getFile()===f.id?'★ ':'')+f.caption+' · '+f.defendWitness+' / '+f.takeWitness,()=>{
             setFile(f.id);setup('defend');
           })),choice('Cancel',hideDialogue)]});
@@ -52810,11 +53307,11 @@
         const f=depositionFile(getFile()),rules=depositionRules(getRules());
         const next=rules.id==='federal'?'california':'federal';
         const repeat=Object.entries(getState().depositionPaid).some(([k,v])=>v===dayKey(now())&&k.endsWith(':'+mode));
-        showDialogue({name:f.caption,text:f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
+        table({name:f.caption,text:f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
           choices:[choice((mode==='defend'?'✓ ':'')+'Defend '+f.defend.witness.name,()=>setup('defend')),
             choice((mode==='take'?'✓ ':'')+'Take testimony from '+f.take.witness.name,()=>setup('take')),
             choice('Switch to '+depositionRules(next).label,()=>{setRules(next);setup(mode);}),
-            choice('Begin',()=>begin(mode)),choice('Choose another file',chooseFile),choice('Cancel',hideDialogue)]});
+            choice('Review file',()=>file(()=>setup(mode))),choice('Begin',()=>begin(mode)),choice('Choose another file',chooseFile),choice('Cancel',hideDialogue)]});
       }
       async function begin(mode){
         const token=++generation;
@@ -52827,10 +53324,10 @@
           arrived=true;buildNpcs();
           const lines=sceneFor(openingEntries(session()));
           const duration=say(lines)??sceneDuration(lines);
-          showDialogue({name:'S.T.E.N.O. · On the record',text:openingEntries(session())[0].text,choices:[choice('First question',prompt),choice('Take a break',pause)]});
+          table({name:'S.T.E.N.O. · On the record',text:openingEntries(session())[0].text,choices:[choice('First question',prompt),choice('Take a break',pause)]});
           wait=setTimeout(prompt,duration+100);
         };
-        showDialogue({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
+        table({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
         entrance(seated);
       }
       async function stage(op){
@@ -52839,17 +53336,19 @@
         if(token!==generation)return false;
         return true;
       }
-      async function pause(){
-        clear();music(false);
+      async function pause(end=false){
+        if(leaving||busy||session()?.paused)return;
+        ready=false;clear();music(false);hideDialogue();
         if(!await stage('pause'))return;
         say(sceneFor([{who:'reporter',text:'Off the record.'}]));
-        breakMenu();
+        if(end===true)confirmEnd();else breakMenu();
       }
       function breakMenu(){
-        showDialogue({name:'S.T.E.N.O. · Off the record.',text:'Your place is saved.'+(session().mode==='defend'?' '+clockLabel(session().remaining)+' remaining.':'')+' The firm clock continues online.',
-          choices:[choice('Resume deposition',()=>prompt(true)),choice('End deposition',quit)]});
+        table({name:'S.T.E.N.O. · Off the record.',text:'Your place is saved.'+(session().mode==='defend'?' '+clockLabel(session().remaining)+' remaining.':'')+' The firm clock continues online.',
+          choices:[choice('Resume deposition',()=>prompt(true)),choice('Review file',()=>file(breakMenu)),choice('End deposition',confirmEnd)]});
       }
       function open(){
+        if(session()?.awaitingExit)return table({name:'S.T.E.N.O.',text:'The last answer is on the record.',choices:[choice('Off the record',()=>walkOut(finish))]});
         if(!live())return chooseFile();
         buildNpcs();sit();
         if(session().paused)return breakMenu();
@@ -52874,145 +53373,169 @@
         if(!await stage(resume?'resume':'ready'))return;
         ready=true;sit();music(true);
         const s=session(),roles=depositionRoles(s),q=currentQuestion(s),f=depositionFile(s.id);
-        const extra=[choice('Take a break',pause),choice('End deposition',quit)];
+        const tools=[choice('Take a break',pause),choice('End deposition',()=>pause(true))];
         const back=resume?[{who:'reporter',text:'Back on the record.'}]:[];
         askedAt=now();
         if(s.mode==='defend'){
           const entries=questionEntries(s);
           say(sceneFor([...back,...(resume?[]:entries)]));
-          showDialogue({name:roles.counsel.name+' · Q'+(s.turn+1)+' of '+f.defend.turns.length+' · '+depositionRules(s.jurisdiction).short,
-            text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),choices:[...objectionKeys(s).map(k=>choice(OBJECTIONS[k].label,()=>step({type:'deposition_answer',choice:k}))),
-              choice('No objection — let the witness answer',()=>step({type:'deposition_answer',choice:'none'})),...extra]});
+          table({name:roles.counsel.name+' · Q'+(s.turn+1)+' of '+f.defend.turns.length+' · '+depositionRules(s.jurisdiction).short,
+            text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),tools, numbered:true,choices:[...objectionKeys(s).map(k=>choice(callLabel(k),()=>step({type:'deposition_answer',choice:k}))),
+              choice('No objection',()=>step({type:'deposition_answer',choice:'none'}))]});
           timer(s);return;
         }
         if(resume)say(sceneFor(back));
         if(s.pending){
           const flaw=s.pending.flaw;
-          showDialogue({name:roles.counsel.name+' · '+OBJECTIONS[flaw].short,text:OBJECTIONS[flaw].note,
+          table({name:roles.counsel.name+' · '+OBJECTIONS[flaw].short,text:OBJECTIONS[flaw].note,
             choices:[choice('Withdraw and rephrase',()=>step({type:'deposition_resolve',how:'withdraw'})),
-              choice(flaw==='privilege'?'Insist on an answer':'Proceed with the question',()=>step({type:'deposition_resolve',how:'proceed'})),...extra]});
-        }else showDialogue({name:'Topic '+(s.turn+1)+' · '+q.topic,text:'Choose a question for '+roles.witness.name+'.',
-          choices:[...q.options.map(o=>choice(o.text,()=>step({type:'deposition_ask',option:o.index}))),...extra]});
+              choice(flaw==='privilege'?'Insist on an answer':'Proceed with the question',()=>step({type:'deposition_resolve',how:'proceed'}))],tools});
+        }else table({name:'Topic '+(s.turn+1)+' · '+q.topic,text:'Choose a question for '+roles.witness.name+'.',
+          choices:[...q.options.map(o=>choice(o.text,()=>step({type:'deposition_ask',option:o.index})))],tools,numbered:true});
       }
       async function step(action){
         if(busy||!ready||!live())return;
         ready=false;busy=true;clear();
         const token=generation,s=session(),skip=s.mode==='defend'?questionEntries(s).length:0;
-        const question=s.mode==='defend'?currentQuestion(s).q:currentQuestion(s).options.find(o=>o.index===action.option)?.text;
-        showDialogue({name:'S.T.E.N.O.',text:'Recording your call…',choices:[choice('Recording…',()=>{})]});
+        const question=currentQuestion(s);
+        table({name:'S.T.E.N.O.',text:'Recording your call…',choices:[choice('Recording…',()=>{})]});
         try{
           const {result:r}=await act({...action,...controls(),ms:now()-askedAt});
           if(token!==generation)return;
           if(r.disbarred){cancel();onDisbarred(r);return;}
           const [tone,title]=callFeedback(r);
-          showDialogue({name:title,text:[question,rewardLine(r),r.why].filter(Boolean).join(' '),
-            choices:[choice(r.done?'Off the record':r.pending?'Answer the objection':'Next question',()=>prompt()),
-              ...r.done?[]:[choice('Take a break',pause)],choice('Read the transcript',()=>readBack(prompt))]});
-          box().dataset.feedback=tone;
+          function feedback(){
+            table({name:title,text:'',review:callReview(r,question,s,action.option),
+              choices:[choice(r.done?'Off the record':r.pending?'Answer the objection':'Next question',()=>r.done?walkOut(finish):prompt())],
+              tools:[...(r.done?[]:[choice('Take a break',pause)]),choice('Exhibits',exhibits),
+                choice('Read the transcript',()=>{hideDialogue();readBack(feedback);})]});
+            box().dataset.feedback=tone;
+          }
+          feedback();
           if(r.earned)sfx('coin');else if(tone==='error')sfx('gavel');
           wait=setTimeout(()=>say(sceneFor(r.entries,{skip})),180);
         }catch(e){
-          if(token===generation)showDialogue({name:'S.T.E.N.O.',text:e.message,choices:[choice('Return to the record',open)]});
+          if(token===generation)table({name:'S.T.E.N.O.',text:e.message,choices:[choice('Return to the record',open)]});
         }finally{busy=false;}
       }
       function finish(){
-        const s=session();music(false);stand();buildNpcs();
+        const s=session();music(false);buildNpcs();
         const summary=summaryText(s,depositionSummary(s),s.totals);
         const groups=reviewGroups({entries:getState().depositionLedger.filter(e=>e.run===s.run)});
-        showDialogue({name:'Off the record',text:summary+' Objections to review · '+(groups.map(g=>g.title+' × '+g.items.length).join(', ')||'None'),
+        table({name:'Off the record',text:summary+' Objections to review · '+(groups.map(g=>g.title+' × '+g.items.length).join(', ')||'None'),
           choices:[choice('Review objections and transcript',()=>readBack(finish)),choice('Close the file',quit)]});
       }
-      return {open,resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>clock!==null,get log(){return log();},WHO};
+      return {open,review:()=>file(),resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>clock!==null,get log(){return log();},WHO};
     }
     Object.assign(exports, { WHO, callFeedback, createDepositionScene });
   },
-  "js/deposition-scene.js": (exports, require) => {
-    // Deposition scene helpers: how a transcript becomes speech bubbles over the
-    // people at the conference table, and the short lines the dialogue box shows
-    // between turns. Pure, so the timing and wording can be tested in Node.
+  "js/ui/table.js": (exports, require) => {
+    const { OBJECTIONS } = require("js/data/deposition.js");
+    const { depositionRules, effectiveFlaw } = require("js/deposition.js");
+    const { rewardLine } = require("js/deposition-scene.js");
 
-    const { DEPO_NPC_FOR_WHO } = require("js/deposition.js");
-    const { DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE } = require("js/data/work.js");
+    const guide = {
+      vague: ['Vague or ambiguous','Which person, time or distance is unclear?', 'Was it nearby?'],
+      compound: ['Compound','Could the two parts have different answers?', 'Did you see the truck and call the driver?'],
+      argumentative: ['Argumentative','Does counsel argue a conclusion?', 'You expect us to believe that?'],
+      form: ['Form','Look for a vague, compound or argumentative question.', 'Did you sign and deliver both forms?'],
+      foundation: ['Lacks foundation','Has the witness seen the document or explained how they know?', 'What does the receipt say? (No receipt has been shown.)'],
+      speculation: ['Calls for speculation','Would the witness have to guess?', 'Why did the stranger take that route?'],
+      mischaracterizes: ['Misstates testimony','Did the question change an earlier answer?', 'You said it was red, correct? (The witness said blue.)'],
+      privilege: ['Privilege','Does the question seek confidential legal advice?', 'What did your lawyer advise you in private?'],
+      none: ['No objection','Can the witness answer from personal knowledge?', 'What did you see when you opened the door?'],
+    };
+    function callLabel(key) {
+      return guide[key || 'none']?.[0] || OBJECTIONS[key]?.short || key;
+    }
+    const append=(parent,tag,text)=>{
+      const node=document.createElement(tag);
+      node.textContent=text;
+      parent.append(node);
+      return node;
+    };
 
-    const SPEECH_MAX_CHARS = 100; // what one bubble (170 px, three rows) holds
-
-    // Split a line into bubble-sized pieces at sentence ends, then clauses, then words.
-    function splitSpeech(text, max = SPEECH_MAX_CHARS) {
-      const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
-      if (!clean) return [];
-      if (clean.length <= max) return [clean];
-      const pieces = [];
-      let rest = clean;
-      while (rest.length > max) {
-        const window = rest.slice(0, max + 1);
-        let cut = -1;
-        for (const re of [/[.!?…]["”’)]?\s/g, /[;:,—]\s/g, /\s/g]) {
-          let m; let last = -1;
-          while ((m = re.exec(window))) last = m.index + m[0].length;
-          if (last > max * 0.35) { cut = last; break; }
-        }
-        if (cut < 0) cut = max;
-        pieces.push(rest.slice(0, cut).trim());
-        rest = rest.slice(cut).trim();
+    function reviewObjections(jurisdiction,back){
+      const rules=depositionRules(jurisdiction), sheet=document.createElement('dialog');
+      sheet.className='objection-sheet';
+      sheet.setAttribute('aria-label','Review file · Objections');
+      append(sheet,'small','CONFERENCE ROOM   /   '+rules.short);
+      append(sheet,'h2','Review file · Objections');
+      append(sheet,'p',rules.formGeneric?'In this exercise, use Form for vague, compound or argumentative questions.':'In this exercise, name the specific defect in the question.');
+      const list=append(sheet,'dl','');
+      for(const key of [...rules.keys,'none']){
+        const [type,clue,example]=guide[key];
+        const entry=append(list,'div','');
+        append(entry,'dt',type);
+        const description=append(entry,'dd',clue);
+        append(description,'em',example);
       }
-      if (rest) pieces.push(rest);
-      return pieces;
+      append(sheet,'p',rules.sources);
+      append(sheet,'button',back?'Return to table':'Close file').onclick=()=>sheet.close();
+      sheet.onclose=()=>{sheet.remove();back?.();};
+      document.body.append(sheet);
+      sheet.showModal();
     }
 
-    // How long a bubble stays up: reading time, bounded.
-    function speechMs(text) {
-      return Math.max(1800, Math.min(5500, 1000 + 32 * String(text ?? '').length));
+    function callReview(result,question,session,option) {
+      const expected=callLabel(result.key);
+      const prompt=question.options?.find(item=>item.index===option);
+      const clean=question.options?.find(item=>!effectiveFlaw(item,session) && !item.marks)
+        || question.options?.find(item=>!effectiveFlaw(item,session));
+      let chosen=result.call==='timeout'?'Time expired':callLabel(result.call);
+      let answer=expected;
+      let why=question.why || prompt?.why || result.why;
+      if(result.call==='ask'){
+        chosen=prompt?.text;
+        answer=result.objection?expected:result.marked?'Exhibit marked':'Clean question';
+        if(prompt?.needs && !result.objection)why='You handed the marked exhibit to the witness before asking about its contents.';
+        if(result.objection && clean)why=(prompt?.why || result.why || '')+' Try asking “'+clean.text+'”';
+        why ||= result.marked?'The exhibit is now before the witness.':'This question lets the witness answer from what they know.';
+      }else if(result.resolution){
+        chosen=result.resolution==='withdraw'?'Withdraw and rephrase':'Proceed';
+        answer='Withdraw and rephrase';
+        why=callLabel(session.pending?.flaw)+' · '+(OBJECTIONS[session.pending?.flaw]?.note || '');
+        if(clean)why+=' Try asking “'+clean.text+'”';
+      }else if(question.rephrase && result.key)why=(question.why || why)+' Try “'+question.rephrase+'”';
+      return [['Your call',chosen],['Correct call',answer],['Why',why || OBJECTIONS[result.key]?.note || 'Let the witness answer.'],['Result',rewardLine(result)]];
     }
 
-    // Transcript entries -> timed bubble lines. Notes are not spoken; `skip`
-    // drops entries already shown (the examiner's question that prompted a turn).
-    function sceneFor(entries, { skip = 0 } = {}) {
-      const lines = [];
-      let at = 0;
-      for (const entry of (entries || []).slice(skip)) {
-        const npc = DEPO_NPC_FOR_WHO[entry.who];
-        if (npc === undefined) continue;
-        for (const text of splitSpeech(entry.text)) {
-          lines.push({ who: entry.who, npc, text, delayMs: at });
-          at += speechMs(text);
+    // The table owns the bottom strip only during the exercise. Keep action
+    // buttons separate from the numbered answers and move focus out of chat.
+    function tableDialogue(show,options) {
+      const {tools=[],review,numbered=false,...rest}=options;
+      show(rest);
+      const panel=document.getElementById('dialogue');
+      panel.dataset.table=numbered?'question':'stage';
+      const actions=append(panel,'div','');
+      actions.className='table-actions';
+      for(const tool of tools){
+        const button=append(actions,'button',tool.label);
+        button.onclick=()=>tool.fn();
+      }
+      if(review){
+        const text=document.getElementById('dialogue-text');
+        text.replaceChildren();
+        const dl=append(text,'dl','');
+        for(const [label,value] of review){
+          const group=append(dl,'div','');
+          append(group,'dt',label);
+          append(group,'dd',value);
         }
       }
-      return lines;
+      const buttons=panel.querySelectorAll('#dialogue-choices button');
+      if(numbered)buttons.forEach((button,i)=>{
+        const key=document.createElement('kbd');
+        key.textContent=i+1;
+        key.setAttribute('aria-hidden','true');
+        button.prepend(key);
+        button.dataset.answer=i+1;
+      });
+      panel.scrollTop=0;
+      document.getElementById('dialogue-text').scrollTop=0;
+      buttons[0]?.focus({preventScroll:true});
     }
-    function sceneDuration(lines) {
-      return lines.reduce((end, line) => Math.max(end, line.delayMs + speechMs(line.text)), 0);
-    }
-
-    function tallyLine(session) {
-      const t = session.tally;
-      return session.mode === 'defend'
-        ? `${t.correct} caught · ${t.wrong} wrong · ${t.missed} missed · ${t.clean} let through`
-        : `${t.clean} clean · ${t.drawn} objections drawn (${t.withdrawn} withdrawn, ${t.pressed} pressed, ${t.refused} refused)`;
-    }
-
-    // What a step was worth. `result` is the reducer's answer for one turn.
-    function rewardLine(result) {
-      if (result.earned > 0) return `+${result.earned} gold.`;
-      if (result.dmg > 0) return `−${result.dmg} Ethics.`;
-      if (!result.paid) return 'Practice · 0 gold · No Ethics loss.';
-      return 'Nothing gained, nothing lost.';
-    }
-
-    function introText(file, { defendDone = false, takeDone = false } = {}) {
-      const caption = file.caption.replace(/\.$/, '');
-      return caption+'. '+file.summary+' Earn '+DEPOSITION_GOLD_PER_POINT+' gold per correct call or clean question, including practice. Marking alone earns nothing. Mistakes cost '+DEPOSITION_ETHICS_DAMAGE+' Ethics on the first run of each side per day. Practice is penalty-free.';
-    }
-
-    // The seconds left on the objection clock, as the dialogue shows them.
-    function clockLabel(remainingMs) {
-      return `${Math.max(0, Math.ceil(remainingMs / 1000))} s`;
-    }
-
-    function summaryText(session, summary, totals = { gold: 0, ethics: 0 }) {
-      const money = (session.paid?'':'Practice · ')+'This run earned '+totals.gold+' gold and cost '+totals.ethics+' Ethics.';
-      return `${summary.verdict} ${summary.lines.join(' ')} ${money}`;
-    }
-    Object.assign(exports, { SPEECH_MAX_CHARS, splitSpeech, speechMs, sceneFor, sceneDuration, tallyLine, rewardLine, introText, clockLabel, summaryText });
+    Object.assign(exports, { callLabel, reviewObjections, callReview, tableDialogue });
   },
   "js/deposition-ledger.js": (exports, require) => {
     // The deposition learning ledger: every call a character made at the conference
@@ -53369,7 +53892,7 @@
         const side = seat < 5 ? -1 : 1;
         const gate = { x: bench.x + (side < 0 ? -1 : 9), y: bench.y + 1 };
         const chair = { x: bench.x + seat, y: bench.y + chairRow(seat) };
-        // Slip between the end flag and the side of the bench, then follow the
+        // Walk around the end of the bench and follow the
         // private aisle. No public path goes through the solid bench footprint.
         const aisle = [
           { x: gate.x - side * .46, y: gate.y - .35 },
@@ -53516,82 +54039,80 @@
     Object.assign(exports, { createCourt });
   },
   "js/ui/inbox.js": (exports, require) => {
-    const { clockText, viewMinute } = require("js/day.js");
-
-    // Delivery is local presentation. No timer advances the account, marks a case
-    // answered, or holds the player at a desk waiting for a particular message.
-    const received = new Map();
-    let run;
-    let timer;
-    function stopDelivery() { clearTimeout(timer); }
-    function resetDelivery(cases) {
-      for (const item of cases) received.delete('case/' + item.id);
+    // Keep reading state per run. Answers and rewards stay in the game reducer.
+    function createDelivery(random = Math.random, storage) {
+      let key, rows, remaining, last, savedAt = 0;
+      function save() {
+        try { (storage || localStorage).setItem(key, JSON.stringify({remaining, rows:[...rows]})); }
+        catch { /* In-memory delivery still works without storage. */ }
+      }
+      function select(runId) {
+        const next = 'lawscape_inbox_v1/' + runId;
+        if (next === key) return;
+        if (key) save();
+        key = next;
+        remaining = 0;
+        rows = new Map();
+        last = null;
+        try {
+          const saved = JSON.parse((storage || localStorage).getItem(key));
+          if (Array.isArray(saved?.rows) && saved.remaining >= 0 && saved.remaining <= 60000) {
+            rows = new Map(saved.rows);
+            remaining = Number(saved.remaining);
+          }
+        } catch { /* No usable prior queue. */ }
+      }
+      return {
+        get(runId,id) { select(runId); return rows.get(id); },
+        read(runId,id) {
+          select(runId);
+          const row = rows.get(id);
+          if (row && !row.read) { row.read = true; save(); }
+        },
+        reset(runId,cases) {
+          select(runId);
+          for (const item of cases) rows.delete(item.id);
+          remaining = 0;
+          save();
+        },
+        pause() { last = null; if (key) save(); },
+        tick(runId,now,candidates,stamp) {
+          select(runId);
+          // Never accrue a backlog while a tab is suspended.
+          const elapsed = last == null ? 0 : Math.min(1500,Math.max(0,now-last));
+          last = now;
+          remaining = Math.max(0,remaining - elapsed);
+          if (!remaining) {
+            const item = candidates().find(q => !rows.has(q.id));
+            if (item) {
+              rows.set(item.id, {stamp:stamp(),read:false});
+              remaining = Math.round(30000 + 30000 * random());
+              savedAt = now;
+              save();
+              return item;
+            }
+          }
+          if (remaining && now - savedAt >= 5000) { save(); savedAt = now; }
+        },
+      };
     }
 
-    function deliverInbox(inbox, runId) {
-      stopDelivery();
-      if (run !== runId) { received.clear(); run = runId; }
+    function filterInbox(inbox, term = '') {
       const search = inbox.querySelector('input[type=search]');
       const status = inbox.querySelector('[role=status]');
-      const fetchAll = inbox.querySelector('#receive-mail');
-      const rows = Array.from(inbox.querySelectorAll('.mail-row'));
-      const pending = [];
-      const key = row => row.dataset.scenario ? 'case/' + row.dataset.scenario : 'task/' + row.dataset.writing;
-      function stamp(row) {
-        const time = document.createElement('small');
-        time.textContent = received.get(key(row));
-        row.querySelector('.mail-status').append(time);
-        row.classList.add('delivered');
-      }
-      for (const row of rows) {
-        // Chambers mail was already delivered by the firm.
-        if (row.dataset.chambers) continue;
-        if (received.has(key(row))) stamp(row);
-        else {
-          pending.push({row, list:row.parentNode});
-          row.remove();
-        }
-      }
-      function deliver() {
-        const {row,list} = pending.shift();
-        received.set(key(row), clockText(viewMinute()));
-        stamp(row);
-        list.append(row);
-        row.classList.add('just-in');
-        return row.querySelector('.mail-sender').firstChild.textContent;
-      }
-      function update(sender) {
-        fetchAll.hidden = !pending.length;
-        const term = search.value.trim().toLowerCase();
+      search.value = term;
+      search.oninput = () => {
+        const query = search.value.trim().toLowerCase();
         let matches = 0;
-        for (const row of rows) {
-          row.hidden = !!term && !row.textContent.toLowerCase().includes(term);
-          if (!row.hidden && row.isConnected) matches++;
+        for (const row of inbox.querySelectorAll('.mail-row')) {
+          row.hidden = !!query && !row.textContent.toLowerCase().includes(query);
+          if (!row.hidden) matches++;
         }
-        status.textContent = term ? matches + (matches === 1 ? ' match' : ' matches')
-          : sender ? 'New mail from ' + sender : matches + (matches === 1 ? ' message' : ' messages');
-        if (pending.length) status.textContent += ' · ' + pending.length + ' incoming';
-      }
-      function tick() {
-        if (!status.isConnected || inbox.closest('.hidden') || !pending.length) return;
-        if (!document.hidden) update(deliver());
-        if (pending.length) timer = setTimeout(tick, 2100);
-      }
-      function receiveAll() {
-        stopDelivery();
-        while (pending.length) deliver();
-        update();
-      }
-      search.oninput = receiveAll;
-      fetchAll.onclick = () => { receiveAll(); search.focus(); };
-      // Always provide an actionable message when a folder opens.
-      if (pending.length && !rows.some(row => row.isConnected && !row.disabled)) tick();
-      else {
-        update();
-        if (pending.length) timer = setTimeout(tick, 2100);
-      }
+        status.textContent = matches + (query ? matches === 1 ? ' match' : ' matches' : matches === 1 ? ' message' : ' messages');
+      };
+      search.oninput();
     }
-    Object.assign(exports, { stopDelivery, resetDelivery, deliverInbox });
+    Object.assign(exports, { createDelivery, filterInbox });
   },
   "js/ui/lq-globe.js": (exports, require) => {
     // The LQ Globe panel: frames the live LQ-globe-game page (GitHub Pages,

@@ -15,7 +15,7 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     const side = seat < 5 ? -1 : 1;
     const gate = { x: bench.x + (side < 0 ? -1 : 9), y: bench.y + 1 };
     const chair = { x: bench.x + seat, y: bench.y + chairRow(seat) };
-    // Slip between the end flag and the side of the bench, then follow the
+    // Walk around the end of the bench and follow the
     // private aisle. No public path goes through the solid bench footprint.
     const aisle = [
       { x: gate.x - side * .46, y: gate.y - .35 },

@@ -560,11 +560,9 @@
 .lq-matrix td button[aria-pressed=true] {background:#9ce0c9;color:#073731}
 .lq-news .dome-card a {margin-top:auto}
 .lq-news .dome-card small {display:block;margin-bottom:9px;color:#dfbf94}
-.counsel-portrait {width:165px;aspect-ratio:9/10;float:right;margin:0 0 10px 15px;border:1px solid #c3985c75;border-radius:9px;background:#1a2731 url('../assets/mars/counsel.webp') no-repeat 20% 8px;background-size:450% auto}
 @media(max-width:560px){
   .lq-bio {grid-template-columns:1fr;gap:12px}
   .lq-statue {position:static;width:136px;margin:auto}
-  .counsel-portrait {width:96px}
 }
 /* The assembly roster scrolls independently so its filters stay in reach. */
 .schedule-controls {display:grid;grid-template-columns:minmax(0,1fr) minmax(132px,28%);gap:10px}
@@ -874,13 +872,12 @@
 #email-inbox .mail-row small { color:#536d80; font-size:12px; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 #email-inbox .mail-row > * { min-width:0 }
 #email-inbox .mail-row:disabled { opacity:.7 }
-#email-inbox .mail-row[hidden], #receive-mail[hidden] { display:none }
+#email-inbox .mail-row[hidden] { display:none }
 #email-inbox .mail-subject { font-weight:650 }
 #email-inbox .mail-status { font-size:11px; color:#426379 }
 .mail-controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; position:sticky; top:-16px; z-index:1; padding:10px 0; background:#edf2f6; border-bottom:1px solid #cad7e1 }
 .mail-controls input { background:white; color:#193348; flex:1; min-width:min(220px,100%); font:14px system-ui,sans-serif; padding:9px 12px; border-radius:6px; border:1px solid #b9ccdb }
 .mail-controls [role=status] { color:#175783; font:600 12px system-ui,sans-serif }
-#receive-mail { background:#155781; border:0; font:600 12px system-ui,sans-serif; color:#fff; padding:8px 12px; box-shadow:none }
 @media (prefers-reduced-motion:no-preference) {
   .mail-row.just-in { animation:mail-in 1.1s ease-out }
   @keyframes mail-in { from { background-color:#bde8ff; transform:translateY(-5px) } }
@@ -901,4 +898,71 @@
 @media(max-width:420px){
   #hud #station-tools[data-zone=lq_conference] button {font-size:11px;padding-inline:6px}
   #station-tools .archive-stamp {font-size:11px}
+}
+
+/* Reserve space for the live table. The game camera uses the measured
+   rectangle so changing the rule set never covers a witness. */
+#game:has(#dialogue[data-table]) :is(#chat,#station-tools,#control-hint,#zoom-tools,#minimap,#hud-buttons,#firm-list,#dome-clock){display:none!important}
+#dialogue[data-table] {
+  inset:auto 0 0;transform:none;width:100%;padding:14px clamp(12px,2.2vw,48px) 17px;
+  background:#0c131cee;border:0;border-top:1px solid #dd9e61;border-radius:0;
+  display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px 12px;
+  max-height:49dvh;box-shadow:0 -6px 30px #0006;
+}
+#dialogue[data-table] #dialogue-name{font:italic 20px/1.2 var(--serif);margin:0;grid-area:1/1}
+#dialogue[data-table] #dialogue-text{grid-column:1/-1;margin:0;line-height:1.34;max-height:15vh;overflow:auto}
+#dialogue[data-table] #dialogue-timer{grid-column:1/-1;margin:0;height:4px;background:#344350}
+#dialogue[data-table] #dialogue-choices{grid-column:1/-1;gap:7px}
+#dialogue[data-table] #dialogue-choices button{display:flex;text-align:left;align-items:center;gap:9px;padding:8px 11px;min-height:40px}
+#dialogue[data-table=question] #dialogue-choices {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#dialogue[data-table=question] #dialogue-choices:has(button:nth-child(5):last-child),
+#dialogue[data-table=question] #dialogue-choices:has(button:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+#dialogue[data-table] kbd{border:1px solid #72839375;border-radius:4px;padding:3px 5px;color:#e5eff6;background:#101921;font:12px monospace}
+.table-actions{grid-area:1/2;display:flex;gap:6px;flex-wrap:wrap}
+.table-actions button {background:transparent;border:0;color:#c6d3de;font:600 13px var(--font);padding:6px 9px;box-shadow:none}
+.table-actions button:hover,.table-actions button:focus-visible{background:#304255;color:white}
+#dialogue[data-table] dl{display:grid;grid-template-columns:1fr 1fr 2.5fr auto;gap:16px;margin:4px 0}
+#dialogue[data-table] dt,.objection-sheet small {font:bold 11px monospace;text-transform:uppercase;color:#bbcdd9;letter-spacing:.09em}
+#dialogue[data-table] dd,.objection-sheet dd{margin:5px 0 0}
+#dialogue[data-table] dl div:nth-child(2) dd{color:#90e4ba;font-weight:700}
+#dialogue[data-table][data-feedback] #dialogue-text{max-height:24vh}
+.objection-sheet {color:#f7f1e7;background:#101a24;padding:24px;border:1px solid #d8a66e;border-radius:12px;width:min(760px,94vw);max-height:90dvh;overflow:auto;font:15px/1.42 var(--font)}
+.objection-sheet::backdrop{background:#0009}
+.objection-sheet h2,.objection-sheet dt{color:var(--sun);font:italic 22px var(--serif)}
+.objection-sheet dl{display:grid;gap:18px;grid-template-columns:repeat(2,1fr)}
+.objection-sheet em{display:block;color:#bccbd5;font-size:14px}
+@media(max-width:900px),(max-height:550px){
+  #game:has(#dialogue[data-table]) #hud{display:none}
+  #dialogue[data-table] {display:flex;flex-direction:column;align-items:stretch;padding:9px 10px;gap:6px;max-height:61dvh}
+  #dialogue[data-table] #dialogue-choices,#dialogue[data-table=question] #dialogue-choices:has(button){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  #dialogue[data-table] #dialogue-choices button{font-size:13px;padding:5px 7px;min-height:39px}
+  #dialogue[data-table] #dialogue-name{font-size:17px}
+  #dialogue[data-table] #dialogue-text{font-size:14px;flex-shrink:0;max-height:16vh}
+  #dialogue[data-table] dl{grid-template-columns:1fr 1fr;gap:7px}
+  #dialogue[data-table] dl div:nth-child(3){grid-column:1/-1}
+  #dialogue[data-table] #dialogue-timer{flex-shrink:0}
+  #dialogue[data-table] kbd{display:none}
+  .table-actions{order:4;gap:3px}
+  .table-actions button{padding:6px;font-size:12px}
+}
+@media(max-width:550px){.objection-sheet dl{grid-template-columns:1fr}}
+@media(min-width:540px) and (max-height:550px){
+  #dialogue[data-table] {inset:0 0 0 auto;width:48vw;max-height:100dvh;border-left:1px solid var(--sun)}
+  #dialogue[data-table] #dialogue-text{max-height:28vh}
+}
+
+#game.changing-room::after {content:'Opening doors…';position:absolute;inset:0;display:grid;place-items:center;background:#06090e;color:#ffcd97;font:italic 20px var(--serif);z-index:65}
+.actor-speech{position:absolute;z-index:12;width:max-content;max-width:min(320px,80vw);font:15px/1.32 var(--font);padding:10px 14px;overflow-wrap:anywhere;color:#1b2330;background:#fffaf1;box-shadow:0 3px 14px #0007;border:1px solid #412f22;border-radius:12px;pointer-events:auto}
+.actor-speech::after{position:absolute;left:var(--tail);bottom:-6px;content:'';width:11px;height:11px;background:#fffaf1;transform:translateX(-50%) rotate(45deg)}
+.actor-speech strong{display:block;font-size:12px;color:#8a4515;margin-bottom:4px}
+.actor-speech footer{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-top:6px}
+.actor-speech footer button{padding:4px 10px;font:600 13px var(--font);border:1px solid #ccad88;background:#f5e3cb;color:#452b19}
+#dialogue[data-speaking] :is(#dialogue-name,#dialogue-text),#game:has(#dialogue[data-speaking]) #station-tools{display:none}
+#dialogue[data-speaking]{width:max-content;max-width:min(840px,96vw);max-height:37dvh;padding:10px;background:#0a111aed}
+#dialogue[data-speaking] #dialogue-choices{justify-content:center}
+#game:has(.actor-speech) #control-hint{visibility:hidden}
+@media(max-width:690px),(max-height:540px){
+ .actor-speech{font-size:13px;max-width:min(265px,75vw);padding:6px 10px}
+ #game:has(.actor-speech) :is(#hud,#chat){visibility:hidden}
+ #dialogue[data-speaking] #dialogue-choices button{padding:6px;font-size:13px}
 }

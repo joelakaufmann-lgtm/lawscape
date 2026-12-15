@@ -1,3 +1,4 @@
+import { infraction } from './dome-life.js';
 // Progress rules shared by solo play and the online account service.
 //
 // Every function takes the player (character) object, mutates it, throws an
@@ -435,7 +436,7 @@ function settleDepositionStep(player, session, out, kind, record) {
   recordDepositionStep(player, session, out, record);
   const transcript=next.transcript.slice();
   if(record.call==='timeout')transcript.splice(session.transcript.length+out.entries.findIndex(e=>e.who==='witness'),0,{who:'reporter',text:REPORTER_LINES.timeout});
-  player.deposition=disbarred?null:{...next,transcript,paid,deadline:0,remaining:DEPOSITION_OBJECTION_MS,
+  player.deposition=disbarred?null:{...next,transcript,paid,...(next.done?{awaitingExit:true}:{}),deadline:0,remaining:DEPOSITION_OBJECTION_MS,
     revision:(session.revision||0)+1,totals:{gold:(session.totals?.gold||0)+earned,ethics:(session.totals?.ethics||0)+dmg}};
   return {
     entries: out.entries, why: out.why || null, tally: next.tally, turn: next.turn, done: next.done, pending: next.pending || null, paid,
@@ -583,6 +584,11 @@ export function setZone(player, zone, ctx) {
     throw new Error('Enter your mansion from Redacre.');
   if(ctx.enforceTravel && !teleport && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
     throw new Error('Visit that destination through its entrance first.');
+  const enteringMeeting=zone==='prosecutor'&&player.zone!==zone;
+  if(enteringMeeting){
+    activeRun(player);
+    if(!ctx.enterMeeting)throw new Error('Confirm before entering the DA’s privileged meeting.');
+  }
   if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
   if(zone!=='street')player.fishing.cast=null;
   player.atMansion = !!ctx.mansion;
@@ -594,6 +600,10 @@ export function setZone(player, zone, ctx) {
     player.drunkPenaltyFor = player.slowUntil;
     ethicsLost = DRUNK_AT_WORK_ETHICS_DAMAGE;
     disbarred = damagePlayer(player, ethicsLost);
+  }
+  if(enteringMeeting){
+    const meetingLoss=infraction(player,'Entered a privileged meeting at the DA’s office',50);
+    return {zone,ethicsLost,disbarred:player.runStatus==='ended',meetingLoss};
   }
   return { zone, ethicsLost, disbarred };
 }
@@ -658,6 +668,10 @@ export function createCharacter(player, { name, gender, appearance } = {}, ctx) 
 // An absolute deadline survives reloads. A break converts it to a fixed
 // balance. A repeated pause or resume never grants more time.
 export function depositionStage(player,a,ctx) {
+  if (a.op==='leave' && player.deposition?.done && player.zone==='conference_room') {
+    delete player.deposition.awaitingExit;
+    return {departed:true};
+  }
   const s=liveDeposition(player);
   if(s.transcript.length===1)s.transcript.push(...openingEntries(s));
   if(a.op==='pause'){

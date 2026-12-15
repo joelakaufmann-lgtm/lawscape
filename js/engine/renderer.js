@@ -6,7 +6,7 @@ import { PAL, shade, litGradient } from './palette.js';
 import { atmosphere } from './weather.js';
 import { dusk } from '../day.js';
 import { landscapeFloor, BEACH_START } from '../world/landscape.js';
-import { courtFlags, districtStandards } from '../world/court-flags.js';
+import { districtStandards } from '../world/court-flags.js';
 import { prefs } from '../prefs.js';
 import { conferenceLine } from '../data/legalquants.js';
 import { growLights } from '../world/planting.js';
@@ -182,6 +182,16 @@ export class WorldRenderer {
     const interior = !zone.mansion && INTERIORS[zone.id];
     const backdrop = interior && texture(interior.file,this.presentation?.assets);
     if (zone.walls) frameInterior(this, zone, w, h, backdrop && interior);
+    if (zone.id==='conference_room' && this.tablePanel) {
+      const panel=this.tablePanel;
+      const side=panel.left>2;
+      const freeW=side?panel.left:w, freeH=side?h:panel.top;
+      const scale=Math.max(.42,Math.min(1.28*this.zoom,freeW/370,(freeH-62)/252));
+      const center=gridToScreen(4.8,4.5);
+      this.viewScale=scale;
+      this.cam.x=freeW/(2*scale)-center.x;
+      this.cam.y=(freeH*.55+29)/scale-center.y+38;
+    }
     if (this.presentation) {
       const {x,y,width,height}=this.presentation;
       this.viewScale=Math.min(w/width,h/height);
@@ -200,6 +210,18 @@ export class WorldRenderer {
       const y = side ? Math.max(102, h * .41) : Math.max(top, Math.min(tip, h - 205 - 96 * this.viewScale));
       this.cam.x += (x - at.x) / this.viewScale;
       this.cam.y += (y - tip) / this.viewScale;
+    }
+    if(this.speakerFrame && !this.presentation){
+      const {actor,height,panel}=this.speakerFrame;
+      const side=panel&&panel.left>w*.47;
+      const freeH=side?h:panel?.top??h,freeW=side?panel.left:w;
+      const at=this.worldToScreen(actor.x,actor.y);
+      const margin=Math.min(165,freeW/2);
+      const center=Math.max(margin,Math.min(freeW-margin,at.x));
+      const lift=this.viewScale*(actor.activity==='sitting'?80:103);
+      const feet=Math.min(freeH-16,Math.max(height+lift+18,at.y));
+      this.cam.x+=(center-at.x)/(this.viewScale*this.aspect);
+      this.cam.y+=(feet-at.y)/this.viewScale;
     }
     if (street) {
       drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
@@ -276,7 +298,6 @@ export class WorldRenderer {
       } else furnished = zone.walls && elevation(ctx,zone);
     }
 
-    if(zone.id==='courtroom')courtFlags(ctx,this.flags,t,this.presentation?.assets);
     if(zone.id==='district_court')districtStandards(ctx,this.flags,t,this.presentation?.assets);
     // ---- hover highlight (under the target) ----
     if (hover && hover.tiles) {
@@ -385,6 +406,11 @@ export class WorldRenderer {
           ctx.translate(-anchorX,-anchorY);
         }
         d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t);
+        if (d.prop.type === 'opendesk' && d.prop.occupant) {
+          const seated = a => a.x === d.prop.seat.x && a.y === d.prop.seat.y && ['sitting','reviewing'].includes(a.activity);
+          const worker = seated(player) ? player : remotes.find(r => seated(r.actor))?.actor;
+          if (worker) this.drawTyping(worker,t);
+        }
         if(shape)ctx.restore();
         if(street)growLights(ctx,s.x,s.y,d.prop);
       } else if (d.kind === 'backrest') {
@@ -440,8 +466,11 @@ export class WorldRenderer {
     ctx.scale(1/this.aspect,1);
 
     // Name tags last, so another attorney's name is never hidden behind furniture.
-    if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
-    if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
+    // A visitor's nameplate would cover the witness and reporter during testimony.
+    if (zone.id !== 'conference_room' || (!this.tablePanel && !npcs.length)) {
+      if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+      if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
+    }
     if(showingArchive)this.drawBubble(conferenceLine(archiveTime),0);
     for (const bubble of this.bubbles || []) this.drawBubble(bubble, t);
 
@@ -478,6 +507,25 @@ export class WorldRenderer {
       ctx.closePath();
       ctx.fill();
     }
+  }
+
+  // Hands and cuffs sit above the desktop. The seated body is behind it.
+  drawTyping(actor,t) {
+    const ctx=this.ctx, s=this.spritePoint(actor), look=actor.look;
+    const suit=look.formal==='tuxedo'?'#141418':look.suit||PAL.navy;
+    const stroke=(x,y,xx,yy,color,w)=>{
+      ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke();
+    };
+    ctx.save();ctx.translate(s.x,s.y);ctx.lineCap='round';
+    for(const side of [-1,1]){
+      const tap=this.reducedMotion?.matches?0:Math.sin(t*10+side*1.7)*1.35;
+      const x=side*6-2, y=-19+side*2.8+tap;
+      stroke(side*10,-32,side*12,y-4,suit,5.7);
+      stroke(side*12,y-4,x,y,look.shirt||'#fff3db',4.5);
+      stroke(side*12,y-4,x+side*3,y-2,suit,5.5);
+      stroke(x,y,x-1,y+1,PAL.skin[look.skin]||PAL.skin[0],4.4);
+    }
+    ctx.restore();
   }
 
   drawAttorney(zone, actor, s, t) {
@@ -584,7 +632,7 @@ export class WorldRenderer {
     ctx.save();
     const font = bubble.speaker ? '12px Verdana, sans-serif' : '11px Verdana, sans-serif';
     ctx.font = font;
-    const limit = bubble.speaker ? 4 : 3;
+    const limit = bubble.speaker || bubble.seated ? 4 : 3;
     let row = '';
     for (const word of words) {
       const next = row ? `${row} ${word}` : word;

@@ -1,7 +1,7 @@
 import { CAMPUS } from '../data/campus.js';
 import { windowLight } from './weather.js';
 import { dusk, viewMinute, DAWN } from '../day.js';
-import { texture, drawPaintings } from './habitat.js';
+import { texture, drawPaintings, prepareTextures, beginVisit } from './habitat.js';
 import { HALL, drawShelfSigns } from '../world/reading-hall.js';
 
 // The first three numbers locate world (0, 0) and the projection scale on
@@ -23,7 +23,7 @@ const plans = {
   linda_office: [500, 251, 1.239, 'bookshelf plant'],
   conference_room: [485, 237, 1.1014, 'plant'],
   great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
-  courtroom: [493, 196, 0.5589, 'drape marblecolumn flag'],
+  courtroom: [493, 196, 0.5589, 'drape marblecolumn'],
   district_court: [493, 177, 0.5605, 'bronzedoors flag'],
   steakhouse: [489, 220, 0.9691, 'grillpass sconce drape plant'],
   barbershop: [520, 239, 1.2124, 'barbermirror benchv plant'],
@@ -56,6 +56,15 @@ export function paintInterior(ctx,image,room) {
     // Swap the shelving and launch pad window around the floor's centre.
     ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
   }else ctx.drawImage(image,x,y,w,h);
+  if (room === INTERIORS.courtroom) {
+    // Continue the existing drapery, brass rail and marble across the two
+    // painted standards. The rail drops half a pixel per horizontal pixel.
+    ctx.save();ctx.translate(x,y);ctx.scale(w/1586,h/992);
+    for (const [left,top,offset] of [[913,304,31],[1188,446,-32]]) {
+      ctx.drawImage(image,left+offset,top+offset/2,30,141,left,top,30,141);
+    }
+    ctx.restore();
+  }
   if (room === INTERIORS.apartment) {
     // The right bay ends just above the wardrobe. Both dawn and night use
     // the same camera. Light the pictures along with the rest of the room.
@@ -148,10 +157,8 @@ function widgetInlay(ctx) {
 
 // Warm only destinations that the player is about to use. The arrival
 // sequence and hover time overlap the network and decode work.
-const warmed=new Set();
-export function warmRoom(id){
-  if(!CAMPUS[id]||warmed.has(id)||globalThis.navigator?.connection?.saveData)return;
-  warmed.add(id);
+function roomFiles(id){
+  if(!CAMPUS[id])return [];
   const files=id==='street'?['ground','civic','market','orbital','east','garden','orchard','port','widget']
     : INTERIORS[id]?[INTERIORS[id].file]
     : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
@@ -159,5 +166,19 @@ export function warmRoom(id){
   if(id==='hallway')files.push('room-lobby');
   if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
   if(id==='defenders_lobby')files.push('chesterfield');
-  for(const name of new Set(files))if(name)texture(name);
+  return [...new Set(files.filter(Boolean))];
+}
+export function warmRoom(id){
+  if(!globalThis.navigator?.connection?.saveData)prepareTextures(roomFiles(id));
+}
+export async function prepareRoom(id){
+  const files=roomFiles(id);
+  const required=id==='street'?files.filter(f=>!['garden','orchard'].includes(f))
+    :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
+  prepareTextures(files,undefined,true);
+  let deadline;
+  try{
+    await Promise.race([prepareTextures(required),new Promise(resolve=>{deadline=setTimeout(resolve,3200);})]);
+  }finally{clearTimeout(deadline);}
+  return ()=>beginVisit(required);
 }

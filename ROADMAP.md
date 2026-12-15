@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 13, 2026 · Release 0.26.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 14, 2026 · Release 0.27.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -25,17 +25,18 @@ choose a case or suggest another one. Use public requests to prioritize the
 next simulation. Verify captions and counsel changes in both modes and test
 late gallery arrivals in multiplayer before marking each case playable.
 
-## Ask the Justices · 0.26.0
+## Courtroom and office interactions · 0.27.0
 
-During recess, ask any of the nine robots a question in private chat. The
-[player guide](docs/PLAYING.md) walks through an exchange with Thomas.
-The player sees “Judge Thomas is thinking” before the reply. For a
-hypothetical the robot starts with “I would argue that…” and makes its
-case. A verified quotation from the Justice’s writing follows, with a link
-to the page. Choose **AI scenario**, then **Change the facts** to test
-the argument. All 54 prepared exchanges work offline. The online firm
-can [enable original questions](docs/ONLINE.md#ask-the-justices) with a
-single Worker secret.
+During recess, approach a robot and choose **Ask a question**. The reply
+appears above the robot. Open the source to read the passage. All 54
+suggestions work offline. In multiplayer, everyone in the firm sees new
+questions and answers in chat. [Custom questions](docs/ONLINE.md#ask-the-justices)
+go to Anthropic. Leave out client details.
+
+At the Conference Room cabinet, choose **Review file** to study objections.
+The panel below the table explains each call. **Off the record** sends the
+parties out through the door. The [player guide](docs/PLAYING.md) also
+covers the DA’s private meeting, seated desk work and timed BarMail.
 
 ## Robot justices · 0.23.0
 
@@ -161,10 +162,9 @@ Expanding reviewed question packs remains separate work.
   and an operations console that streams LawScape's own code. The Sidebar is
   now **Shannon's**, with a brass plaque for its namesake and a second arcade
   cabinet, **Paper Stack**. The Tudor's lobby has a lift and mailboxes.
-- **Derek Balam, Bailiff** guides visitors through the courtroom. In a connected
-  online firm, **Justice Holmes** answers from chambers when the operator sets
-  an Anthropic key. Questions have per-player and firm-wide daily caps. Live
-  hearings are still planned.
+- **Derek Balam, Bailiff** guides visitors through the courtroom. The nine
+  robots answer questions during recess. Custom questions have per-player
+  and firm-wide daily caps. Visit the Great Hall for oral arguments.
 - Detailed desks and computer equipment, bound treatise shelves, drawer
   cabinets, upholstered chairs and sofa, conference/counsel tables and seating.
 - **Unified BarMail:** open subject lines for practice questions or partner

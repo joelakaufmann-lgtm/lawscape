@@ -57,20 +57,13 @@ export function meOf(doc, email) {
   return { ok: true, email, name: character?.name ?? null, hasCharacter: !!character, runStatus: character?.runStatus ?? null };
 }
 
-// What the bench may know about the attorney: name, Ethics and study pack.
-export function benchContextOf(doc) {
-  const character = doc.character;
-  if (!character) return null;
-  return { name: character.name, ethics: character.ethics ?? null, practicePack: character.practicePack ?? null };
-}
-
 export function presenceOf(doc) {
   const character = doc.character;
   if (!character) return { ...DEFAULT_PRESENCE };
   const s=character.deposition;
   return {
     name: character.name,
-    table:character.zone==='conference_room'&&s&&!s.done?{id:s.id,mode:s.mode,startedAt:s.startedAt,paused:s.paused,introduced:s.introduced}:null,
+    table:character.zone==='conference_room'&&s&&(!s.done||s.awaitingExit)?{id:s.id,mode:s.mode,startedAt:s.startedAt,paused:s.paused,introduced:s.introduced}:null,
     riding:!!(hasBoard(character)&&character.riding&&!character.fishing.cast),zone:character.zone,visited:character.visited,
     teleport:character.teleport === true,
     look: { ...normalizeAppearance(character), equipped: [...(character.apprenticeship?.equipped ?? [])] },
@@ -116,26 +109,6 @@ export function depoRowOf(character) {
   const n = (key) => (Number.isInteger(stats[key]) && stats[key] > 0 ? stats[key] : 0);
   const calls = n('calls'), caught = n('caught');
   return { points: caught + n('asked'), caught, calls, runs: n('runs'), accuracy: calls ? Math.round(((caught + n('passed')) / calls) * 100) : 0 };
-}
-
-export const HOLMES_MAIL_LIMIT = 20;
-
-// A reply from chambers, written by the Holmes service (never by a client
-// action, so an answer cannot be forged from the browser).
-export function deliverHolmesMail(doc, mail, now) {
-  const character = doc.character;
-  if (!character || !mail || typeof mail !== 'object') return false;
-  const entry = {
-    id: String(mail.id || `h-${now}`).slice(0, 40),
-    q: String(mail.q || '').slice(0, 600),
-    a: String(mail.a || '').slice(0, 4200),
-    kind: ['answer', 'refused', 'error'].includes(mail.kind) ? mail.kind : 'answer',
-    truncated: !!mail.truncated, at: now, read: false,
-  };
-  const list = Array.isArray(character.holmesMail) ? character.holmesMail : [];
-  if (list.some((item) => item.id === entry.id)) return false;
-  character.holmesMail = [entry, ...list].slice(0, HOLMES_MAIL_LIMIT);
-  return true;
 }
 
 // Settle due partner replies before handing the document to a reader.

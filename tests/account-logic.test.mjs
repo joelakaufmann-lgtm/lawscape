@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  freshDoc, loadDoc, createMemoryLedger, applyAccountAction, settleOnRead, presenceOf, meOf, validateEnvelope, benchContextOf, boardRowOf,
+  freshDoc, loadDoc, createMemoryLedger, applyAccountAction, settleOnRead, presenceOf, meOf, validateEnvelope, boardRowOf,
 } from '../server/account-logic.mjs';
 import { encodeStackLog } from '../js/paperstack.js';
 import { botLog } from './helpers/paperstack-bot.mjs';
@@ -199,15 +199,14 @@ test('loadDoc normalises partial documents from storage', () => {
   assert.equal(loadDoc(undefined, 'y@example.com', T0).character, null);
 });
 
-test('benchContextOf exposes only what the bench may know about the attorney', () => {
-  const { doc, act, create } = account();
-  assert.equal(benchContextOf(doc), null);
+test('legacy chambers mail is never part of public presence or the board', () => {
+  const {doc,create}=account();
   create();
-  act({ type: 'set_practice_pack', id: 'sqe' });
-  const context = benchContextOf(doc);
-  assert.deepEqual(context, { name: 'Ada Counsel', ethics: doc.character.ethics, practicePack: 'sqe' });
-  assert.equal(typeof context.ethics, 'number');
-  assert.equal('email' in context, false);
+  doc.character.holmesMail=[{id:'legacy',q:'personal question',a:'personal answer',read:false}];
+  const old=loadDoc(doc,doc.email,Date.now());
+  assert.equal(old.character.holmesMail[0].id,'legacy');
+  assert.doesNotMatch(JSON.stringify([presenceOf(old),boardRowOf(old)]),/personal|holmesMail/);
+  assert.equal(validateEnvelope({clientId:'legacy-read',seq:1,action:{type:'read_holmes_mail'}}),null);
 });
 
 test('the board row carries the Paper Stack best once a game has been verified by the account', () => {

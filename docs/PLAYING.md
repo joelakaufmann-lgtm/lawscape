@@ -63,8 +63,11 @@ opening answers pay 217 gold together, enough for the watch and a fishing rod.
 
 ## Choose a jurisdiction
 
-Mail arrives one message at a time. Choose **Receive all** or search the folder
-to see the remaining messages immediately. Only time spent in an eligible open
+Your first scored question arrives immediately. The next questions arrive
+one at a time, every 30–60 seconds of active play, even with BarMail closed.
+A ding and the unread count announce each arrival. Opening a question marks
+it read. It stays in your inbox until you answer it. The inbox keeps this
+reading progress on the current device. Only time spent in an eligible open
 message counts toward billable study time.
 
 New attorneys get three **Mixed MPRE** emails. Reply to all three to start
@@ -157,11 +160,13 @@ the bailiff, where everyone sits.
 During **recess**, robot versions of the nine U.S. justices walk around the courtroom. Tap a robot
 to walk over, press **E** when you’re beside one, or choose **Meet the
 justices** and pick someone to talk to. The robot waits for you and answers
-in a speech bubble. Choose **Ask a question** for a private text conversation.
+in a speech bubble. Choose **Ask a question** to open the composer. In an online
+firm everyone connected sees the submitted question and reply in chat, including
+people in other rooms. Unsent drafts stay on your device.
 
 Try **AI scenario → Send**, then **Change the facts → Send**. For example,
 Thomas considers whether an AI forecast supports an injunction and what
-changes once workers actually lose shifts. Watch for **Judge Thomas is thinking**.
+changes once workers actually lose shifts. Watch for **Justice Joel is thinking…** above the robot.
 The robot makes a hypothetical argument, then quotes a real opinion. Select
 the case link to read the page. **Case question** starts with the source.
 **Hypothetical** offers another pair of fact patterns. Each robot has six
@@ -172,8 +177,9 @@ suggested question. Press **Enter** or **Send**. New or edited questions go to
 Anthropic, so leave out personal and client information. Each question stands
 alone. Include the facts you want the robot to consider. The answers draw on
 selected writings and can contain mistakes. The robots are fictional, and
-their arguments are educational simulations. Close the panel to clear the
-conversation. Your regular chat is separate.
+their arguments are educational simulations. Select **Read exchange** for the source. Closing
+the composer clears your copy there. The exchange remains in the temporary
+firm chat. Ordinary chat reaches only the room you’re in.
 
 The Mars court sits for an hour at 9 AM, 11 AM, 1 PM and 3 PM each sol.
 At **All rise**, conversations end and the justices return to their assigned
@@ -187,9 +193,6 @@ as of December 2026. Use the arrow keys or tap a portrait to see each justice’
 name, title and date of joining the Court. During recess, select **Talk to**
 to walk over to that same robot. When the court sits, you can still read
 the profiles and see a sample greeting.
-
-In a connected online firm, you can still send questions to **Justice Holmes**
-in chambers and receive answers by BarMail (see [Playing online](#playing-online)).
 
 At the **Information Desk** in the Great Hall, select **Yes, start the argument**
 to walk into the courtroom with three robot advocates. You take a seat behind
@@ -205,7 +208,7 @@ speed or seeking through the recording does not move the sol clock.
 In the online firm, entering the courtroom during the recording seats you beside
 other listeners and joins the argument in progress. Everyone shares one clock.
 Volume, camera and transcript search are personal. Select **Listen live** if your
-browser needs a click to play sound. **Leave courtroom** returns to the Great Hall.
+browser needs a click to play sound. **Leave courtroom** takes you through the doors into the Great Hall. Use **Skip exit** to return immediately. Other listeners can keep listening.
 
 Choose **Request an oral argument** at the same desk to suggest a future
 hearing. Search the 2026 Term by case, docket or date, or select **Request a
@@ -220,13 +223,18 @@ The live multiplayer court follows its own schedule.
 
 ### Practice a deposition
 
+Visit the **Review file** cabinet for objection types, examples and clues for the
+selected rules. The reference is also available during setup and breaks.
 At the **conference table**, choose a file, a side and the federal or
 California exercise. Select **Begin** to bring in the witness, opposing
 counsel and S.T.E.N.O., the robot court reporter. Skip their entrance or watch
 them take their seats. In Settings you can turn speech on or off.
 
 - **Defend** the witness. You have 20 seconds to object or deliberately choose
-  **No objection**. The available grounds depend on the exercise.
+  **No objection**. Click a choice or use its number. Chat is covered while
+  the table is in use. Compare **Your call**, **Correct call** and **Why**
+  before continuing. Select **Off the record** at the end to watch the
+  parties leave and see the summary.
 - **Take** the deposition. Ask a clean question or respond to opposing counsel.
   There is no countdown on this side.
 - **Earn 100 gold** per correct decision or clean question, including repeat
@@ -318,7 +326,8 @@ and choose its colors for free. A confirmed fitting costs **100 gold** for the
 first fitting of each combination. Wear purchased looks again free from your
 wardrobe to the right of your apartment coffee machine or **Shipping Depot → Owned**. Use **Journal → Wardrobe** for character edits, earned
 pieces and the saved look from an earlier version. **Tailor → Accessories**
-has caps, fedoras, sun hats, shades and a watch.
+has shades and a watch. Try the **Hat rack** for a Mars cap (40 gold), soft
+fedora (65) or Dome sun hat (80). Buying a hat equips it immediately.
 
 Head east past The Tudor, the Supreme Court of Mars and Shannon’s. At
 **Mothership Cafe**, pick one of two chairs at a table. Copper will take your order.
@@ -421,8 +430,9 @@ client or a witness. Notes and press decisions stay separate by role.
 Select John Adams to read about the Ares Square Massacre or Preet Bharara
 to read about the fictional case against Mr. Moneybags.
 
-In the DA’s office, Mateo warns you that the case is confidential. You
-can walk away for free. Choose **Insist** to hear what the witness saw
+Rosa greets you at reception. Entering the DA’s privileged meeting costs
+**50 Ethics** each visit. Staying outside costs nothing. Once inside,
+Mateo’s disclosure is a separate choice. Choose **Insist** to hear what the witness saw
 and lose **75 Ethics**. At 75 Ethics or less, this ends your run. Online,
 you’ll arrive at the jail with Officer C.O.P.P.E.R. Choose **Start a new
 attorney** to begin again.
@@ -447,8 +457,7 @@ review. Keep documents, client information and credentials out of the game.
 Email instructions are also available. The developer verifies licensure
 and identity. Track or withdraw the request in **My jurisdictions and reviews**.
 
-Both Mars courts display the U.S., Canadian and UK flags. Look to the right
-of the District Court judge or along the Supreme Court wall. Approved licenses
+The U.S., Canadian and UK flags stand to the right of the District Court judge. Approved licenses
 add flags for the represented jurisdictions in the online firm. These flags
 carry no names. Choose separately whether to show your jurisdiction on your
 name tag. You can also review matching questions privately.
@@ -593,18 +602,9 @@ sends a one-time code to your invited email; nothing else is collected.
 - Signing in from a second tab or device moves your attorney there and ends
   the first session. If your sign-in expires, the game asks you to sign in
   again; nothing is lost.
-- **Justice Holmes at the bench.** When the firm's operator has connected an
-  AI key, Justice Holmes answers from chambers. Choose **Court docket** and
-  **Ask Justice Holmes** to ask about a dilemma, a rule, or how Holmes
-  would reason about a problem in law and machines. The Court does not answer
-  from the bench. It takes the question under advisement and sends its ruling
-  to your BarMail, in a folder called Chambers; a badge on the BarMail button
-  tells you it has arrived, and it opens at your desk on the Associates'
-  Floor. One question at a time. Replies are generated by a Claude model in a
-  Holmes-inspired voice. Seats are limited: a few questions
-  per attorney per day and a daily cap for the whole firm, resetting at
-  midnight UTC. The bench never grades you or touches your gold or Ethics, and
-  nothing it says is legal advice. The Mars robots have separate scripted conversations.
+- **Ask a Justice at recess.** Everyone connected to the firm sees each new
+  exchange. Custom questions use the firm’s Anthropic allowance. Prepared
+  questions are free. Leave out personal information and client details.
 - AI grading, live hearings and other AI agents are not part of this pilot.
   Chat is not moderated or saved.
 

@@ -1,5 +1,14 @@
 # LawScape changelog
 
+## 0.27.0 — December 14, 2026 · At the table and in court
+
+- Review objections at the Conference Room file cabinet. Choose a response below the table, compare your call with the answer and read why. Watch the parties leave when you go off the record.
+- Walk out through the courtroom doors after oral argument. The opening goes straight into play, and doors wait for room artwork to load before revealing the destination.
+- Talk to NPCs in speech bubbles. Rosa greets you at DA reception. Entering a privileged meeting after the warning costs 50 Ethics.
+- **Online Judge questions are visible to the whole firm.** Read answers above the robot during recess and open the source for details. Custom questions go to Anthropic. Leave out client information. All 54 suggestions remain available offline. Ask Holmes has retired.
+- See coworkers seated at their desks. BarMail delivers an initial practice question and another every 30–60 seconds of active play. New arrivals and correct answers have distinct sounds.
+- Try on hats at the Tailor, hear Mars Mission Techno outdoors and explore the updated courtrooms and sidewalks.
+
 ## 0.26.0 — December 13, 2026 · Ask the Justices
 
 - Ask any of the nine courtroom robots a question during recess. Each has two case questions, two hypotheticals and two AI scenarios. Try **Change the facts** to see how the argument changes.

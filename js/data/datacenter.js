@@ -8,8 +8,8 @@ export const DC_FOOTER = 'Juris Data Center tour · how the machines behind an A
 // zones.js; `short` is what the little brass plate shows.
 export const DC_LABELS = {
   welcome: { short: 'WELCOME', title: 'Juris Data Center', text: [
-    'A data center is a building for computers, and for the power and cooling they need. This one is the fictional home of Justice Holmes, the firm’s AI judge.',
-    'The judge is a frontier language model reached over the network; the model itself is not stored in this room. This hall shows what the buildings that serve such models look like: racks of GPUs, cold air rising through the floor, fibre on the wall, batteries by the door.',
+    'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer custom questions.',
+    'Each custom question reaches a language model over the network. This hall shows what the buildings that serve such models look like: racks of GPUs, cold air rising through the floor, fibre on the wall, batteries by the door.',
   ] },
   gpu: { short: 'GPU RACK', title: 'A GPU Rack', text: [
     'A rack is a steel cabinet nineteen inches wide and about two metres tall. An AI server fills a few of its slots and packs eight GPUs, graphics processors that do thousands of simple multiplications at once, which is what a neural network is made of.',
@@ -57,10 +57,10 @@ export const DC_LABELS = {
   ] },
   inference: { short: 'INFERENCE', title: 'Training and Inference', text: [
     'Training teaches a model from data: weeks of work across thousands of GPUs, done once. Inference is answering a single question with the finished model, in milliseconds to seconds on a handful of GPUs, done millions of times.',
-    'Justice Holmes is inference. Every ruling the judge hands down is a few seconds of a room like this one.',
+    'When a robot justice generates a new answer at recess, a room like this handles the inference.',
   ] },
-  holmes: { short: 'THE JUDGE', title: 'Where the Judge Lives', text: [
-    'Justice Holmes runs on a frontier language model chosen by the firm’s operator and reached over the network. The model’s weights are not in this room; what is here is everything such a model needs: GPUs, power, cooling and fibre.',
+  justices: { short: 'THE BENCH', title: 'Where the Court’s Answers Come From', text: [
+    'The robot justices can answer prepared questions offline. Custom questions use a language model reached over the network. Its weights are not in this room.',
     'A judge made of software still has an address, a power bill and a cooling loop. That is the point of the tour.',
   ] },
   console: { short: 'CONSOLE', title: 'The Operations Console', text: [
@@ -82,7 +82,7 @@ export const DC_TECH_LINES = [
   'Ninety-nine point nine nine. The last nine is the expensive one.',
   'Cold aisle in front, hot aisle behind. Do not stand in the hot aisle to warm up; I log that.',
   'Fibre carries the questions in, copper carries the power, water carries the heat out. Everything else is bookkeeping.',
-  'Justice Holmes does not live in rack GPU-A3. The judge is a model served from a building like this one; this room shows you what that means.',
+  'Ask one of the nine robots a fresh question at recess. Somewhere, a rack like GPU-A3 gets to work.',
   'No food past the vestibule. Crumbs are particulate contamination. So, frankly, is counsel.',
   'Every rack here draws what a dozen homes draw. The lake across the avenue takes the heat.',
 ];

@@ -27,7 +27,7 @@ export const DEPOSITION_LEDGER_LIMIT = 200;    // learning-ledger entries kept p
 export const DEPO_STAT_KEYS = ['runs', 'calls', 'caught', 'wrong', 'missed', 'passed', 'asked', 'drawn'];
 export const freshDepoStats = () => Object.fromEntries(DEPO_STAT_KEYS.map((key) => [key, 0]));
 // The UTC calendar day of a timestamp: the key for every once-a-day ledger
-// (Paper Stack payouts, Holmes quotas). Never local time.
+// (Paper Stack payouts, Justice quotas). Never local time.
 export function dayKey(now) {
   return new Date(now).toISOString().slice(0, 10);
 }

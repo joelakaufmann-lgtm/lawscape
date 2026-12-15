@@ -250,6 +250,25 @@ export class FirmRoom extends DurableObject {
     this.ctx.storage.sql.exec('UPDATE justice_asks SET until_ms=0 WHERE owner=? AND token=?', owner, token);
   }
 
+  // Only the Worker may publish a complete exchange. Use the authenticated
+  // socket for attribution. No question, answer or source enters storage.
+  publishJustice(email,exchange){
+    const {room,sockets}=this.rebuild();
+    const owner=this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn&&!a.closed);
+    const sender=room.conns.get(owner?.cid);
+    const now=Date.now();
+    if(!canVisitJustice(sender,this.session(),now))return 'closed';
+    const recent=sender.justiceIds||[];
+    if(recent.includes(exchange.requestId))return 'duplicate';
+    if(exchange.prepared&&now-(sender.lastSuggestion||0)<850)return 'busy';
+    if(exchange.prepared)sender.lastSuggestion=now;
+    sender.justiceIds=[...recent.slice(-31),exchange.requestId];
+    const msg={v:1,t:'justice',seq:++room.seq,pid:sender.pid,name:sender.name,...exchange};
+    for(const [cid,ws] of sockets)if(room.conns.get(cid)?.joined)this.send(ws,msg);
+    this.persist(room,sockets);
+    return null;
+  }
+
   async ensureAlarm() {
     const at=await this.ctx.storage.getAlarm();
     const next=Math.min(Date.now()+SWEEP_MS,...[...this.rebuild().room.conns.values()].map(c=>c.hearing?.until||c.student?.until||Infinity));
@@ -273,16 +292,6 @@ export class FirmRoom extends DurableObject {
     }
 
     if (request.method === 'GET' && url.pathname === '/internal/board') return json({ ok: true, rows: this.boardRows(), stack: this.stackRows(), depo: this.depoRows(), you: await pidFor(email) });
-
-    // A short notice for one player's open sockets (new BarMail from chambers).
-    if (request.method === 'POST' && url.pathname === '/internal/notify') {
-      let body;
-      try { body = await request.json(); } catch { return json({ ok: false, code: 'bad_request' }, 400); }
-      const kind = body?.kind === 'mail' ? 'mail' : null;
-      if (!kind) return json({ ok: false, code: 'bad_request' }, 400);
-      for (const ws of this.ctx.getWebSockets(`email:${email}`)) this.send(ws, { v: 1, t: kind, from: 'holmes' });
-      return json({ ok: true });
-    }
 
     if (url.pathname === '/ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       let presence = { ...DEFAULT_PRESENCE };

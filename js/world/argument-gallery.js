@@ -128,6 +128,39 @@ function tag(view,at,text,lift,color,below=false) {
 
 const clamp=n=>Math.max(0,Math.min(1,n));
 const ease=n=>n*n*(3-2*n);
+// Restore the cutaway's foreground doors as the viewer leaves the gallery.
+function exitDoors(view,opening,player){
+  const {ctx,viewScale}=view;
+  const p=view.worldToScreen(12,20);
+  const viewer=view.worldToScreen(player.x,player.y);
+  ctx.save();ctx.setTransform(view.dpr,0,0,view.dpr,0,0);ctx.translate(p.x,p.y);ctx.scale(viewScale,viewScale);
+  ctx.transform(1,.5,0,1,0,0);
+  ctx.shadowColor='#13050399';ctx.shadowBlur=6;
+  const trim=ctx.createLinearGradient(0,-139,0,0);
+  trim.addColorStop(0,'#f7ca7d');trim.addColorStop(.15,'#a46a35');trim.addColorStop(1,'#48210e');
+  ctx.fillStyle=trim;
+  ctx.fillRect(-61,-143,122,11);
+  for(const side of [-1,1]){
+    // Cut away the near jamb while it crosses the viewer’s line of sight.
+    const distance=Math.abs((viewer.x-p.x)/viewScale-side*50);
+    ctx.globalAlpha=.12+.88*ease(clamp((distance-26)/28));
+    ctx.fillRect(side*55-6,-136,12,141);
+    ctx.save();ctx.translate(side*49,0);
+    const angle=ease(clamp(opening))*1.47;
+    ctx.transform(-side*Math.cos(angle)-Math.sin(angle)*.28,Math.sin(angle)*.55,0,1,0,0);
+    ctx.fillStyle='#422012';ctx.fillRect(0,-132,49,132);
+    ctx.strokeStyle='#dcaa68';ctx.lineWidth=2;
+    ctx.strokeRect(2,-129,45,125);
+    for(const top of [-122,-61]){
+      ctx.fillStyle='#67351e';ctx.fillRect(8,top,32,51);ctx.strokeRect(8,top,32,51);
+      ctx.strokeStyle='#311408';ctx.strokeRect(12,top+4,24,43);ctx.strokeStyle='#bf915a';
+    }
+    ctx.fillStyle='#ffcc67';ctx.fillRect(41,-74,4,15);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export function argumentGallery(canvas,options) {
   const {assets,online,player=new Actor(5,17,{skin:2,hairStyle:5,suit:'#255165',tie:'#f1c579'}),direct}=options;
   const framing={assets};
@@ -255,8 +288,39 @@ export function argumentGallery(canvas,options) {
       notice:joined?seatedMessage+' Counsel are taking their places.':'You walk down the aisle to the gallery behind the brass rail.',
       names:posse,seat:own.seat,seated:joined};
   }
+  let departure;
+  function walkOut(now){
+    if(reduced||!entered)return true;
+    if(!departure){
+      const path=audiencePath(Number(canvas.dataset.seat)||0).reverse();
+      // Only backtrack the part already walked during an early exit.
+      if(!joined){
+        if(player.x===12)path.splice(0,2);
+        else if(player.y>=path[1][1])path.shift();
+        path[0]=[player.x,player.y];
+      }
+      path.push([12,21.5]);
+      const speed=2.7;
+      departure={start:now,path,speed,duration:path.slice(1).reduce((sum,[x,y],i)=>sum+Math.hypot(x-path[i][0],y-path[i][1])/speed,0)};
+    }
+    const {start:pathStart,path,duration}=departure;
+    const seconds=(now-pathStart)/1000,walk=seconds-.26;
+    const outside=walk>=duration;
+    if(!outside&&joined&&walk<0)player.seatProgress=1-ease(clamp(seconds/.26));
+    else if(!outside)followRoute(player,path,walk,departure.speed);
+    else followRoute(player,[[4,1],[4,online?3:17],...(online?[]:[[5,17]])],walk-duration,6);
+    const pos=gridToScreen(player.x,player.y);
+    const phase=outside?'leaving-hall':'leaving-court';
+    frame(.03,phase,{x:pos.x,y:pos.y-60,width:490,height:278});
+    canvas.dataset.phase=phase;
+    canvas.dataset.activity=player.walking?'walking':'standing';
+    view.render(outside?hall:room,player,outside?[]:[...officials,...observers,...lawyers],null,now/1000);
+    if(!outside)exitDoors(view,(walk-duration+2.9)/.8,player);
+    tag(view,player,'You',-4,'#ffdc8b',true);
+    return outside&&walk-duration>(online ? .62 : 2.84);
+  }
   return {
-    render, setView(value){mode=value;}, skip(){if(!online)skip=true;},
+    walkOut,render, setView(value){mode=value;}, skip(){if(!online)skip=true;},
     stop(){
       player.stop();player.activity=null;player.backView=false;player.seatProgress=1;
       if(entered)Object.assign(player,room.spawn);

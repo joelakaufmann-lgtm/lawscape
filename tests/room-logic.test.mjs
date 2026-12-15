@@ -67,7 +67,7 @@ test('walkability skips per-player upgrade props and blocks solid shared furnitu
   assert.equal(walkable('office', 6, 1), true, 'the office computer exists only in solo play');
   assert.equal(walkable('office', 2, 1), false, 'the case board is shared furniture');
   assert.equal(walkable('street', 4, 6), true, 'street spawn');
-  assert.equal(walkable('street', 0, 6), false, 'tree at the west end');
+  for(const [x,y] of [[0,6],[1,11],[0,13],[1,18]])assert.equal(walkable('street',x,y),true,'cleared west sidewalk');
   assert.equal(walkable('street', 16, 0), false, 'the Court facade');
   assert.equal(walkable('street', 1, 5), true, 'no wall rim outdoors');
   assert.equal(walkable('street', 4, 4), false, 'facade');

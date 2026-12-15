@@ -167,7 +167,12 @@ export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
       player.look = msg.look || null;
       return [{ type: 'look', pid: player.pid }];
     }
-    // Room-scoped or personal notices: no sequence number, nothing to reconcile.
+    // Firm exchanges use the broadcast sequence, but never enter the saved roster.
+    case 'justice':
+      if(typeof msg.requestId!=='string'||typeof msg.question!=='string'||msg.question.length>500||
+         typeof msg.text!=='string'||msg.text.length>900)return [];
+      return [{type:'justice',mine:!!mine,exchange:msg}];
+    // Room-scoped or personal notices have no sequence number.
     case 'chat':
       return [{ type: 'chat', pid: String(msg.pid), mine: !!mine, name: clampLabel(msg.name || 'Attorney'), text: sanitizeChat(msg.text), at: Number(msg.at) || 0 }];
     case 'scene':
@@ -186,8 +191,6 @@ export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
       return [{ type: 'admitted', unit: Number(msg.unit) || 0, ok: !!msg.ok, host: clampLabel(msg.host || 'Attorney'), home: msg.home && typeof msg.home === 'object' ? msg.home : null }];
     case 'evict':
       return [{ type: 'evict', zone: String(msg.zone || 'hallway'), inst: Number(msg.inst) || 1, x: Number(msg.x) || 0, y: Number(msg.y) || 0, host: clampLabel(msg.host || 'Your host') }];
-    case 'mail':
-      return [{ type: 'mail', from: String(msg.from || '') }];
     case 'error':
       return [{ type: 'error', code: String(msg.code || 'error'), detail: String(msg.detail || '') }];
     default:

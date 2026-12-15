@@ -114,7 +114,7 @@ test('status labels are composed from trusted numbers and derived from interface
   assert.equal(activityForStatus('review', false), 'reviewing'); assert.equal(activityForStatus('idle', true), 'sitting'); assert.equal(activityForStatus('idle', false), null);
 });
 
-test('room notices: chat lines, the apartment register, doorbells and chambers mail become effects', () => {
+test('room notices: chat lines, the apartment register, doorbells and retired chambers mail', () => {
   const room = newRoom();
   applyRoomMessage(room, { t: 'snapshot', seq: 3, you: { pid: 'me', name: 'Me', unit: 4 }, players: [player('a', { zone: 'hallway', inst: 2 })], desks: {}, units: { 4: 'Me', 3: 'Attorney a', x: 'junk' } });
   assert.equal(room.me.unit, 4); assert.deepEqual(room.units, { 3: 'Attorney a', 4: 'Me' });
@@ -129,7 +129,7 @@ test('room notices: chat lines, the apartment register, doorbells and chambers m
   assert.deepEqual(applyRoomMessage(room, { t: 'rung', unit: 3, home: false }), [{ type: 'rung', unit: 3, home: false }]);
   assert.equal(applyRoomMessage(room, { t: 'admitted', unit: 3, ok: true, host: 'Attorney a', home: { upgrades: [], pet: null } })[0].ok, true);
   assert.deepEqual(applyRoomMessage(room, { t: 'evict', zone: 'hallway', inst: 2, x: 5, y: 2, host: 'Attorney a' }), [{ type: 'evict', zone: 'hallway', inst: 2, x: 5, y: 2, host: 'Attorney a' }]);
-  assert.deepEqual(applyRoomMessage(room, { t: 'mail', from: 'holmes' }), [{ type: 'mail', from: 'holmes' }]);
+  assert.deepEqual(applyRoomMessage(room, { t: 'mail', from: 'holmes' }), [], 'retired mail stays private');
   applyRoomMessage(room, { t: 'zone', seq: 4, pid: 'a', zone: 'apartment', inst: 3, x: 4, y: 7 });
   assert.deepEqual([room.players.a.zone, room.players.a.inst], ['apartment', 3]);
 });

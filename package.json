@@ -1,11 +1,11 @@
 {
   "name": "lawscape",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "private": true,
   "description": "A browser-based legal ethics RPG.",
   "type": "module",
   "scripts": {
-    "prebuild": "npm run rules:build && npm run mpre:build && npm run sqe:build && npm run states:build && node scripts/build-guides.mjs && node scripts/build-canada.mjs && node scripts/build-canada-review.mjs && npm run holmes:build && node scripts/build-registry.mjs",
+    "prebuild": "npm run rules:build && npm run mpre:build && npm run sqe:build && npm run states:build && node scripts/build-guides.mjs && node scripts/build-canada.mjs && node scripts/build-canada-review.mjs && node scripts/build-registry.mjs",
     "build": "node scripts/build.mjs && node scripts/package-site.mjs",
     "check": "node scripts/build-registry.mjs --check && node scripts/check.mjs",
     "release:check": "node scripts/check-release.mjs",
@@ -19,8 +19,7 @@
     "online:dev": "npm run build && wrangler dev",
     "online:check": "node --test tests/justice-sdk.mjs && node scripts/check-online.mjs",
     "online:smoke": "node tests/online-smoke.mjs",
-    "online:deploy": "npm run build && npm test && npm run release:check && npm run online:check && wrangler deploy",
-    "holmes:build": "node scripts/build-holmes.mjs"
+    "online:deploy": "npm run build && npm test && npm run release:check && npm run online:check && wrangler deploy"
   },
   "engines": {
     "node": ">=22"

@@ -152,7 +152,7 @@ function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
     animateUntil=performance.now()+800;
     for(const other of cameras.children)other.setAttribute('aria-pressed',String(other===button));
   };
-  let waiting=true,liveSeconds=0,animateUntil=0,lastRender=-Infinity,notice='',lastAudioCheck=0;
+  let waiting=true,leaving=false,liveSeconds=0,animateUntil=0,lastRender=-Infinity,notice='',lastAudioCheck=0;
   const transport=[...dialog.querySelectorAll('[data-step],.arg-progress input,.arg-transport select')];
   for (const control of transport) {
     control.disabled=true;
@@ -214,7 +214,7 @@ function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
     } catch { /* Playback still works without browser storage. */ }
   }
   function sync(force=false) {
-    if (closed || waiting) return;
+    if (closed || waiting || leaving) return;
     // Caption exactly what is coming out of this device. When a browser has
     // blocked or stalled sound the captions can still follow the firm.
     const silent=audio.paused || audio.seeking || audio.readyState<2;
@@ -250,6 +250,10 @@ function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
   function paint(now) {
     if(closed)return;
     frame=requestAnimationFrame(paint);
+    if(leaving){
+      if(gallery.walkOut(now))leave();
+      return;
+    }
     // The shared clock keeps moving during buffering and local muting.
     if(now-lastRender>=(waiting?16:now<animateUntil?32:105)){
       lastRender=now;
@@ -310,7 +314,7 @@ function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
   }
   function pauseOnHide() {
     if(document.hidden) {audio.pause();savePosition();}
-    else if(online && !waiting) {lastRender=-Infinity;listen();}
+    else if(online && !waiting && !leaving) {lastRender=-Infinity;listen();}
   }
   function stop() {
     if(closed) return;
@@ -322,7 +326,17 @@ function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
     document.removeEventListener('visibilitychange',pauseOnHide);
     audio.dispose();
   }
-  get('[data-leave]').onclick=leave;
+  get('[data-leave]').onclick=()=>{
+    if(leaving)return leave();
+    leaving=true;
+    savePosition();audio.pause();
+    get('[data-leave]').textContent='Skip exit';
+    for(const part of ['.arg-script','.arg-controls','.arg-views'])get(part).inert=true;
+    cameras.hidden=true;
+    get('[data-words]').textContent='You leave the gallery through the courtroom doors.';
+    get('[data-speaker]').textContent='Returning to the Great Hall';
+    get('[data-source]').textContent='';
+  };
   play.onclick=()=>waiting?gallery.skip():(audio.paused || !error.hidden ? listen() : audio.pause());
   for(const step of dialog.querySelectorAll('[data-step]')) step.onclick=()=>seek(audio.currentTime+Number(step.dataset.step));
   scrub.oninput=()=>seek(Number(scrub.value));
@@ -335,7 +349,7 @@ function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
   volume.oninput=()=>{audio.volume=Number(volume.value);audio.muted=!audio.volume;soundLabel();};
   dialog.onkeydown=e=>{
     e.stopPropagation();
-    if(e.target.matches('input,select') || e.metaKey || e.altKey || e.ctrlKey) return;
+    if(leaving || e.target.matches('input,select') || e.metaKey || e.altKey || e.ctrlKey) return;
     if(e.key.toLowerCase()==='m') mute.click();
     if(e.key==='ArrowLeft'||e.key==='ArrowRight') {e.preventDefault();seek(audio.currentTime+(e.key==='ArrowLeft'?-10:10));}
   };
