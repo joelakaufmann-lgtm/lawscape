@@ -137,8 +137,14 @@ own headphones.
 The Great Hall and both courtrooms pause headphones and remind you to take
 them off. Use **Take off** on the reminder or remove them in Settings.
 Otherwise, your track resumes on exit.
-The Great Hall stays silent. Courtrooms stay silent until court is in session.
+The Great Hall stays silent. Courtroom music and effects wait until court is in session.
 Recordings and depositions take priority over music.
+
+At recess, each of the nine Mars justices has a short, fictional greeting
+in a synthetic voice. Only the player who starts the conversation hears it.
+Select **▶ Robot voice** in the bubble to hear it again. Questions and answers
+stay in text. **Settings → Character voices** controls both these greetings
+and deposition voices. Use **M** to mute the whole game.
 
 ### Around the Dome
 

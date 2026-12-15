@@ -1,5 +1,6 @@
 // Readable, paged dialogue anchored to the animated actor in world space.
 import { splitSpeech } from '../deposition-scene.js';
+import { playJusticeGreeting, stopJusticeGreeting } from '../audio/music.js';
 
 const speakers=new Map();
 let identify;
@@ -7,6 +8,7 @@ export function connectSpeakers(fn){identify=fn;}
 export function dismissSpeech(id){
   const prior=speakers.get(id);
   if(!prior)return;
+  if(prior.greeting)stopJusticeGreeting();
   clearTimeout(prior.timer);
   prior.node.remove();
   speakers.delete(id);
@@ -41,7 +43,25 @@ export function showSpeech(id,actor,name,text,ms=0){
     page(0);
   }
   document.getElementById('game').append(node);
-  speakers.set(id,{actor,node,timer:ms?setTimeout(()=>dismissSpeech(id),ms):null});
+  speakers.set(id,{actor,node,label,text,timer:ms?setTimeout(()=>dismissSpeech(id),ms):null});
+}
+
+// Only a local introduction opts in. Replacement bubbles (including replies
+// in the same conversation) discard the button and stop the previous clip.
+export function voiceGreeting(id, justiceId) {
+  const bubble = speakers.get(id);
+  if (!bubble || bubble.greeting) return;
+  const play = () => playJusticeGreeting(justiceId, bubble.text);
+  if (!play()) return;
+  bubble.greeting = true;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'play-greeting';
+  button.textContent = '▶ Robot voice';
+  button.title = 'Replay synthetic greeting';
+  button.setAttribute('aria-label', button.title);
+  button.onclick = play;
+  bubble.label.append(button);
 }
 export function speakDialogue(name,text){
   const actor=identify?.(name);

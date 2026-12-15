@@ -12,14 +12,14 @@
     // ethics minigame, document review, shops, rest, rule research, travel, and
     // disbarment.
 
-    const { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech } = require("js/ui/speech.js");
+    const { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech, voiceGreeting } = require("js/ui/speech.js");
     const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack, inMansion } = require("js/state.js");
     const { renderWishes } = require("js/ui/collectibles.js");
     const { domeActivities } = require("js/ui/dome.js");
     const { personalDay } = require("js/ui/day.js");
     const { now } = require("js/clock.js");
     const { prefs, setPref, ZOOM_MIN, ZOOM_MAX } = require("js/prefs.js");
-    const { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, sfx } = require("js/audio/music.js");
+    const { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, stopJusticeGreeting, sfx } = require("js/audio/music.js");
     const { showMusicDevice, headphoneSettings } = require("js/ui/soundtrack.js");
     const { speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } = require("js/audio/voice.js");
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
@@ -723,7 +723,8 @@
 
     function syncRoomAudio(onEntry = false) {
       const scene = setMusicZone(zone.id, {
-        phase: zone.id === 'courtroom' ? court?.phase : undefined,
+        phase: zone.id === 'courtroom' ? court?.phase
+          : zone.id === 'supreme_chambers' && visitingGroup >= 0 ? 'recess' : undefined,
         upgrades: state.upgrades, listening: state.listening,
         homeTrack: visitingHome() ? homeSpeakerTrack() : undefined,
       });
@@ -805,9 +806,11 @@
       const row = (id, label, value) => `<label class="settings-row" for="${id}"><span>${label}</span><input id="${id}" type="range" min="0" max="100" value="${Math.round(value * 100)}"><output>${Math.round(value * 100)}%</output></label>`;
       body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-ambience', 'Ambience', prefs.ambience)}${row('set-sfx', 'Sound effects', prefs.sfx)}
         <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
-        <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
+        <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Press M to silence music, voices and effects.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
         <div id="headphone-settings" class="row-item"></div>
-        <div class="row-item"><div class="grow"><h4>Deposition voices</h4><p>${voicesAvailable() ? 'Hear the witness, opposing counsel and court reporter. Bubbles stay visible when voices are off. Court recess is text only.' : 'This browser has no speech voices. The lines still appear as bubbles.'}</p><p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test voices</button></div></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
+        <div class="row-item"><div class="grow"><h4>Character voices</h4><p>The nine Mars justices use synthetic voices for greetings only. Their answers stay in text.</p>
+          <p>${voicesAvailable() ? 'Also hear the witness, opposing counsel and reporter during depositions.' : 'Deposition voices are unavailable in this browser.'} Speech bubbles stay visible with sound off.</p>
+          <p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test deposition voices</button></div></div><button id="set-voices" type="button">${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
         <p class="settings-note">Ambience controls room sounds like the Data Center fans. Volume and zoom stay in this browser. Your attorney keeps equipment and music choices.</p>`;
       headphoneSettings($('headphone-settings'), () => openMusic('headphones'));
       const bind = (id, apply) => $(id).addEventListener('input', (event) => {
@@ -820,7 +823,7 @@
       bind('set-sfx', (value) => { setPref('sfx', value); applyAudioPrefs(); sfx('click'); });
       bind('set-zoom', (value) => setZoom(value));
       $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
-      $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
+      $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); applyAudioPrefs(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
       // The test speaks a witness line and a reporter line from the click itself,
       // then reports which voices were used and whether the browser refused.
       $('set-voices-test').addEventListener('click', () => {
@@ -2320,7 +2323,7 @@
       $('dialogue-choices').querySelector('button')?.focus({preventScroll:true});
       if (bubbles.delete('bench')) hush();
 
-      // During recess the justices converse in speech bubbles only.
+      voiceGreeting('dialogue', def.justiceId);
     }
 
     function closeJusticeChat() {
@@ -2346,6 +2349,8 @@
         onBench: room ? () => openBench(room.bench, member.def.seat) : null,
         onClose: () => $('panel-close').click(),
       });
+      // Chambers opens straight into chat. On the floor we already said hello.
+      if (zone.id === 'supreme_chambers') voiceGreeting('justice', member.def.justiceId);
     }
 
     function courtChanged() {
@@ -4362,6 +4367,7 @@
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' || !inGame) return;
+      stopJusticeGreeting();
       dayCycle.tick(performance.now(),true);
       if (online) flushStudy({ beacon: true }); else save();
     });
@@ -4426,6 +4432,7 @@
   "js/ui/speech.js": (exports, require) => {
     // Readable, paged dialogue anchored to the animated actor in world space.
     const { splitSpeech } = require("js/deposition-scene.js");
+    const { playJusticeGreeting, stopJusticeGreeting } = require("js/audio/music.js");
 
     const speakers=new Map();
     let identify;
@@ -4433,6 +4440,7 @@
     function dismissSpeech(id){
       const prior=speakers.get(id);
       if(!prior)return;
+      if(prior.greeting)stopJusticeGreeting();
       clearTimeout(prior.timer);
       prior.node.remove();
       speakers.delete(id);
@@ -4467,7 +4475,25 @@
         page(0);
       }
       document.getElementById('game').append(node);
-      speakers.set(id,{actor,node,timer:ms?setTimeout(()=>dismissSpeech(id),ms):null});
+      speakers.set(id,{actor,node,label,text,timer:ms?setTimeout(()=>dismissSpeech(id),ms):null});
+    }
+
+    // Only a local introduction opts in. Replacement bubbles (including replies
+    // in the same conversation) discard the button and stop the previous clip.
+    function voiceGreeting(id, justiceId) {
+      const bubble = speakers.get(id);
+      if (!bubble || bubble.greeting) return;
+      const play = () => playJusticeGreeting(justiceId, bubble.text);
+      if (!play()) return;
+      bubble.greeting = true;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'play-greeting';
+      button.textContent = '▶ Robot voice';
+      button.title = 'Replay synthetic greeting';
+      button.setAttribute('aria-label', button.title);
+      button.onclick = play;
+      bubble.label.append(button);
     }
     function speakDialogue(name,text){
       const actor=identify?.(name);
@@ -4495,7 +4521,7 @@
         boxes.push({left,top,w,h});
       }
     }
-    Object.assign(exports, { connectSpeakers, dismissSpeech, clearSpeech, showSpeech, speakDialogue, speakerFrame, positionSpeech });
+    Object.assign(exports, { connectSpeakers, dismissSpeech, clearSpeech, showSpeech, voiceGreeting, speakDialogue, speakerFrame, positionSpeech });
   },
   "js/deposition-scene.js": (exports, require) => {
     // Deposition scene helpers: how a transcript becomes speech bubbles over the
@@ -5594,6 +5620,722 @@
     const ZEN_COOLDOWN_MS = 5 * 60 * 1000;
     Object.assign(exports, { DOC_REVIEW_CYCLE_MS, DOC_REVIEW_REWARD, COFFEE_ETHICS_RESTORE, APARTMENT_FOOD_COST, RAMEN_ETHICS_RESTORE, COOKED_MEAL_ETHICS_RESTORE, LINDA_TIP_COST, RILEY_HINT_COST, WHISKEY_ETHICS_DAMAGE, WHISKEY_SLOW_MS, MONEYBAGS_SAFE_GOLD, MONEYBAGS_ETHICS_DAMAGE, MONEYBAGS_GRACE_PURCHASES, ARCADE_PLAY_COST, ARCADE_ROUNDS_PER_PLAY, ARCADE_GAMES, PAPERSTACK_GOLD_PER_LINE, PAPERSTACK_DAILY_CAP, DEPOSITION_GOLD_PER_POINT, DEPOSITION_ETHICS_DAMAGE, DEPOSITION_OBJECTION_MS, DEPOSITION_MS_MAX, DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, dayKey, ESPRESSO_ETHICS_RESTORE, ESPRESSO_COOLDOWN_MS, SNACK_ETHICS_RESTORE, SNACK_COOLDOWN_MS, DRUNK_AT_WORK_ETHICS_DAMAGE, DRUNK_PENALTY_ZONES, STREAK_GOLD_STEP, STREAK_GOLD_CAP, LAWYER_ASSISTANCE_PHONE, LAWYER_ASSISTANCE_URL, ETHICS_TIPS, rileyHintEligible, wrongAnswerDamage, streakMultiplier, moneybagsAuditTriggered, formatBillableTime, ZEN_ETHICS_RESTORE, ZEN_COOLDOWN_MS });
   },
+  "js/audio/music.js": (exports, require) => {
+    // A Web Audio mixer for the recorded Dome track and the synthesized room
+    // scores. The original street theme also covers unavailable media.
+    // Browsers only allow sound after a user gesture, so nothing starts until
+    // unlockAudio() runs from a click or key press.
+
+    const { prefs } = require("js/prefs.js");
+    const { BENCH_GREETINGS, US_BENCH } = require("js/data/court.js");
+    const { resolveScene } = require("js/audio/scene.js");
+
+    let ctx = null;
+    let musicBus = null, ambienceBus = null, sfxBus = null;
+    let current = null;
+    let headphoneBookmark = null;
+    let finishFade = null;
+    const loops = new Map();
+    let scene = resolveScene('office');
+    let paused = false;      // the deposition table asks for silence
+    let recording = false;   // the arrival film and courtroom recording have their own audio
+    let greeting = null;
+
+    const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
+
+    // Chords are MIDI note lists; `lead` holds one melody note (or 0 for a rest)
+    // per eighth note, eight to the bar, looping over the whole progression.
+    const THEMES = {
+      // Warm and unhurried: the firm's main floor.
+      office: {
+        bpm: 84, swing: 0, pad: 'triangle', leadWave: 'triangle', drums: 'soft',
+        chords: [[53, 57, 60, 64], [50, 53, 57, 60], [55, 58, 62, 65], [48, 52, 55, 58]],
+        lead: [72, 0, 69, 0, 65, 0, 69, 72, 74, 0, 72, 0, 69, 0, 0, 0, 70, 0, 67, 0, 65, 0, 62, 65, 67, 0, 64, 0, 60, 0, 0, 0],
+      },
+      // Corner offices: slower, darker wood, a little gravitas.
+      partner: {
+        bpm: 72, swing: 0, pad: 'sawtooth', leadWave: 'sine', drums: 'none',
+        chords: [[50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 59], [45, 49, 52, 55]],
+        lead: [69, 0, 0, 65, 0, 0, 62, 0, 65, 0, 0, 0, 0, 0, 0, 0, 67, 0, 0, 64, 0, 0, 60, 0, 61, 0, 0, 64, 0, 0, 0, 0],
+      },
+      // Associates' Floor: a steady study beat.
+      associates: {
+        bpm: 78, swing: 0.12, pad: 'triangle', leadWave: 'sine', drums: 'lofi',
+        chords: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]],
+        lead: [76, 0, 72, 0, 0, 69, 0, 0, 72, 0, 0, 0, 69, 0, 67, 0, 71, 0, 67, 0, 0, 64, 0, 0, 67, 0, 0, 0, 62, 0, 0, 0],
+      },
+      // The Judicial Dome: old brass town meets neon — brisk, in a minor key.
+      street: {
+        bpm: 104, swing: 0, pad: 'sawtooth', leadWave: 'square', drums: 'drive',
+        chords: [[50, 53, 57, 60], [50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 58]],
+        lead: [74, 0, 0, 72, 0, 69, 0, 0, 65, 0, 69, 0, 72, 0, 0, 0, 74, 0, 0, 77, 0, 74, 0, 0, 72, 0, 67, 0, 69, 0, 0, 0],
+      },
+      // Courtroom: slow organ, room for the echo.
+      courtroom: {
+        bpm: 58, swing: 0, pad: 'square', leadWave: 'triangle', drums: 'none',
+        chords: [[45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59], [40, 47, 52, 56]],
+        lead: [0, 0, 69, 0, 0, 0, 72, 0, 0, 0, 69, 0, 65, 0, 0, 0, 0, 0, 67, 0, 0, 0, 71, 0, 0, 0, 68, 0, 64, 0, 0, 0],
+      },
+      // Shannon’s: after-hours swing with a walking bass.
+      sidebar: {
+        bpm: 112, swing: 0.3, pad: 'triangle', leadWave: 'triangle', drums: 'swing', walk: true,
+        chords: [[50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59], [45, 49, 52, 55]],
+        lead: [0, 72, 0, 74, 77, 0, 74, 0, 71, 0, 0, 67, 0, 71, 74, 0, 0, 72, 0, 67, 64, 0, 67, 0, 69, 0, 0, 64, 0, 61, 0, 0],
+      },
+      // Home: a music-box lullaby.
+      apartment: {
+        bpm: 70, swing: 0, pad: 'sine', leadWave: 'sine', drums: 'none', high: true,
+        chords: [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]],
+        lead: [76, 0, 79, 0, 76, 0, 72, 0, 76, 0, 72, 0, 69, 0, 0, 0, 77, 0, 72, 0, 69, 0, 72, 0, 74, 0, 71, 0, 67, 0, 0, 0],
+      },
+    };
+
+    function levels() {
+      if (!greetingsAllowed()) stopJusticeGreeting();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      // Cut even queued notes, effects and delay tails at a silence boundary.
+      function mix(bus, volume, fade) {
+        if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
+        else bus.gain.setTargetAtTime(volume, t, fade);
+      }
+      if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * .5;
+      mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
+      mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
+      mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
+    }
+
+    function setRecordingActive(value) { recording=value; levels(); }
+    function gameVoicesAllowed() { return !recording && !scene.quiet && !prefs.muted && prefs.voices; }
+    function audioScene() { return scene; }
+
+    function greetingsAllowed() {
+      return scene.justiceGreetings && !recording && !prefs.muted && prefs.voices && !globalThis.document?.hidden;
+    }
+
+    function stopJusticeGreeting() {
+      if (!greeting) return;
+      greeting.pause();
+      greeting = null;
+    }
+
+    // Only the nine fixed clips can play. The bubble text is a consistency check,
+    // never input to a speech engine or part of a file name.
+    function playJusticeGreeting(justiceId, caption) {
+      const member = US_BENCH.find(j => j.justiceId === justiceId);
+      if (!member || caption !== BENCH_GREETINGS[member.surname] || !greetingsAllowed() || !globalThis.Audio) return false;
+      stopJusticeGreeting();
+      try {
+        const clip = new Audio('assets/mars/justice-greetings/' + member.justiceId + '.mp3');
+        greeting = clip;
+        const release = () => { if (greeting === clip) greeting = null; };
+        clip.onended = clip.onerror = release;
+        // A walk may outlast the browser's activation window. The bubble offers
+        // a direct play button even if this first attempt is blocked.
+        clip.play().catch(release);
+        return true;
+      } catch {
+        stopJusticeGreeting();
+        return false;
+      }
+    }
+
+    // Call after changing the browser mix.
+    function applyAudioPrefs() { levels(); }
+
+    function audioContext() { return ctx; }
+    function sfxOutput() { return sfxBus; }
+
+    // Start (or resume) the audio engine. Safe to call on every gesture.
+    function unlockAudio() {
+      const AudioCtor = globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (!AudioCtor) return false;
+      if (!ctx) {
+        ctx = new AudioCtor();
+        const out = ctx.createDynamicsCompressor();
+        out.connect(ctx.destination);
+        const bus = () => {
+          const node = ctx.createGain();
+          node.gain.value = 0;
+          node.connect(out);
+          return node;
+        };
+        musicBus = bus();
+        ambienceBus = bus();
+        sfxBus = bus();
+        syncSources(scene);
+        levels();
+        setInterval(schedule, 60);
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return true;
+    }
+
+    // Re-evaluate on entry, device changes, guest updates and court phase changes.
+    function setMusicZone(zoneId, options) {
+      const previous = scene;
+      scene = resolveScene(zoneId, options);
+      if (ctx) syncSources(previous);
+      levels();
+      return scene;
+    }
+    function setMusicPaused(on) { paused = !!on; levels(); }
+    function musicPaused() { return paused; }
+
+    function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0.2, cutoff = 0, detune = 0 } = {}) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = wave; osc.frequency.value = freq; osc.detune.value = detune;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(level, at + attack);
+      gain.gain.setValueAtTime(level, at + Math.max(attack, length - release * 0.5));
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + length + release);
+      let node = osc;
+      if (cutoff) {
+        const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = cutoff;
+        osc.connect(filter); node = filter;
+      }
+      node.connect(gain); gain.connect(dest);
+      osc.start(at); osc.stop(at + length + release + 0.05);
+    }
+
+    let noiseBuffer = null, ambientBuffer = null;
+    function whiteNoise(seconds) {
+      const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      return buffer;
+    }
+    function noise(at, length, level, dest, highpass = 6000) {
+      if (!noiseBuffer) noiseBuffer = whiteNoise(0.5);
+      const src = ctx.createBufferSource(); src.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = highpass;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(level, at);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+      src.connect(filter); filter.connect(gain); gain.connect(dest);
+      src.start(at); src.stop(at + length + 0.02);
+    }
+
+    function kick(at, level, dest) {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.setValueAtTime(120, at); osc.frequency.exponentialRampToValueAtTime(42, at + 0.14);
+      gain.gain.setValueAtTime(level, at); gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+      osc.connect(gain); gain.connect(dest); osc.start(at); osc.stop(at + 0.25);
+    }
+
+    // One eighth-note step of a theme.
+    function playStep(track, step, at) {
+      const { theme, gain, echo } = track;
+      const eighth = 30 / theme.bpm;
+      const bars = theme.chords.length;
+      const bar = Math.floor(step / 8) % bars, beat = step % 8;
+      const chord = theme.chords[bar];
+      const when = at + (beat % 2 ? theme.swing * eighth : 0);
+      const lift = theme.high ? 12 : 0;
+
+      if (beat === 0) {
+        chord.forEach((note, i) => {
+          voice(theme.pad, midi(note + lift), when, eighth * 7.4, 0.05, gain, { attack: 0.5, release: 0.9, cutoff: 1400, detune: i % 2 ? 6 : -6 });
+        });
+        voice(theme.pad, midi(chord[0] + lift), when, eighth * 7.4, 0.02, echo, { attack: 0.6, release: 1, cutoff: 900 });
+      }
+      // Bass: roots on the strong beats, or a walking line through the chord.
+      if (theme.walk) {
+        if (beat % 2 === 0) {
+          const walk = [chord[0], chord[1], chord[2], chord[1] + 1][beat / 2] - 12;
+          voice('triangle', midi(walk), when, eighth * 1.6, 0.16, gain, { attack: 0.01, release: 0.12, cutoff: 700 });
+        }
+      } else if (beat === 0 || beat === 5) {
+        voice('triangle', midi(chord[0] - 12), when, eighth * (beat ? 2.4 : 4), 0.15, gain, { attack: 0.02, release: 0.25, cutoff: 600 });
+      }
+      const note = theme.lead[step % theme.lead.length];
+      if (note) {
+        voice(theme.leadWave, midi(note + lift), when, eighth * 1.5, theme.leadWave === 'square' ? 0.035 : 0.075, gain, { attack: 0.015, release: 0.3, cutoff: 3200 });
+        voice(theme.leadWave, midi(note + lift), when, eighth * 1.2, 0.03, echo, { attack: 0.02, release: 0.3, cutoff: 2400 });
+      }
+      switch (theme.drums) {
+        case 'soft': if (beat % 4 === 2) noise(when, 0.05, 0.03, gain, 7000); break;
+        case 'lofi':
+          if (beat === 0 || beat === 5) kick(when, 0.3, gain);
+          if (beat === 2 || beat === 6) noise(when, 0.12, 0.09, gain, 2500);
+          noise(when, 0.03, 0.03, gain, 8000);
+          break;
+        case 'drive':
+          if (beat % 4 === 0) kick(when, 0.3, gain);
+          if (beat % 4 === 2) noise(when, 0.1, 0.07, gain, 3000);
+          if (beat % 2) noise(when, 0.03, 0.035, gain, 9000);
+          break;
+        case 'swing':
+          noise(when, beat % 2 ? 0.04 : 0.09, beat % 4 === 2 ? 0.07 : 0.04, gain, 6500);
+          if (beat === 0) kick(when, 0.16, gain);
+          break;
+        default: break;
+      }
+    }
+
+    // Air moving through the racks, with a low fan resonance. No pitched voices,
+    // rhythmic modulation or reverb send.
+    function startFans(output) {
+      if (!ambientBuffer) ambientBuffer = whiteNoise(6);
+      const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
+      const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 520; low.Q.value = 0.7;
+      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 134; band.Q.value = 3;
+      const nGain = ctx.createGain(); nGain.gain.value = 0.28;
+      src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(output);
+      src.start();
+      return src;
+    }
+
+    // A loop factory receives its own gain node and returns a stoppable source.
+    const AMBIENT_SOURCES = { fans: startFans };
+
+    function fadeIn(output, seconds) {
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + seconds);
+      gain.connect(output);
+      return gain;
+    }
+
+    function startTrack(id) {
+      if (id !== 'street' || typeof Audio === 'undefined') return synthTrack(id);
+      const audio = new Audio('assets/mars/mars-mission.mp3');
+      audio.loop = true;
+      const gain = fadeIn(musicBus, 1.6);
+      // Browsers block Web Audio access to local-file media. Native playback
+      // still works when opening the standalone game directly from disk.
+      const direct = location.protocol === 'file:';
+      const source = direct ? null : ctx.createMediaElementSource(audio);
+      source?.connect(gain);
+      const track = {id, audio, gain, direct, stop() {
+        audio.onerror = null;
+        audio.pause();
+        source?.disconnect();
+        gain.disconnect();
+      }};
+      const fallback = () => {
+        if (current !== track) return;
+        track.stop();
+        current = synthTrack(id);
+      };
+      audio.onerror = fallback;
+      audio.play().catch(fallback);
+      return track;
+    }
+
+    function synthTrack(id) {
+      const gain = fadeIn(musicBus, 1.6);
+      // Keep the existing echo inside the track so a previous room cannot
+      // leak into a hearing or reappear when leaving a silent room.
+      const echo = ctx.createGain(); echo.gain.value = 0.28;
+      const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
+      const feedback = ctx.createGain(); feedback.gain.value = 0.34;
+      const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
+      echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(gain);
+      return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
+    }
+
+    function syncSources(previous) {
+      const crossingCourt = scene.court !== previous.court;
+      if (scene.headphonesPaused && previous.source === 'headphones' && current) {
+        headphoneBookmark = { id: current.id, step: current.step, time: current.audio?.currentTime };
+      }
+      // Holding the same selection keeps the same sequencer and playhead.
+      if (crossingCourt || (current?.id ?? null) !== scene.music) {
+        finishFade?.();
+        if (current) {
+          const {gain, feedback, stop, direct} = current;
+          const disconnect = stop || (() => { feedback.disconnect(); gain.disconnect(); });
+          if (crossingCourt || !scene.music || direct) disconnect();
+          else {
+            gain.gain.cancelScheduledValues(ctx.currentTime);
+            gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
+            finishFade = () => { clearTimeout(timer); disconnect(); finishFade = null; };
+            const timer = setTimeout(finishFade, 4000);
+          }
+        }
+        current = scene.music && THEMES[scene.music] ? startTrack(scene.music) : null;
+        if (current && scene.source === 'headphones' && headphoneBookmark?.id === current.id) {
+          if (current.audio) current.audio.currentTime = headphoneBookmark.time || 0;
+          else current.step = headphoneBookmark.step || 0;
+        }
+      }
+      if (!scene.headphonesPaused) headphoneBookmark = null;
+      for (const [id, loop] of loops) {
+        if (scene.ambience.includes(id)) continue;
+        loop.source.stop();
+        loop.gain.disconnect();
+        loops.delete(id);
+      }
+      for (const id of scene.ambience) {
+        if (loops.has(id) || !AMBIENT_SOURCES[id]) continue;
+        const gain = fadeIn(ambienceBus, 0.35);
+        loops.set(id, { gain, source: AMBIENT_SOURCES[id](gain) });
+      }
+    }
+
+    function schedule() {
+      if (!ctx || ctx.state !== 'running') return;
+      if (!current || current.audio || paused || recording) return;
+      // A background tab throttles timers; skip ahead instead of bunching notes.
+      if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
+      const eighth = 30 / current.theme.bpm;
+      while (current.nextAt < ctx.currentTime + 0.25) {
+        playStep(current, current.step, current.nextAt);
+        current.step += 1;
+        current.nextAt += eighth;
+      }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Sound effects: short synthesized cues on their own volume bus.
+    // ---------------------------------------------------------------------------
+    const lastPlayed = {};
+
+    function sfx(name) {
+      if (!ctx || ctx.state !== 'running' || recording || prefs.muted || prefs.sfx <= 0) return;
+      if (scene.effects !== 'all' && scene.effects !== name) return;
+      const t = ctx.currentTime;
+      if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
+      lastPlayed[name] = t;
+      const out = sfxBus;
+      const tone = (wave, note, at, length, level, opts) => voice(wave, midi(note), t + at, length, level, out, opts);
+      switch (name) {
+        case 'storm': tone('triangle',65,0,.38,.4);tone('triangle',72,.42,.5,.4);break;
+        case 'heel':
+          noise(t,.025,.09,out,2600);
+          tone('triangle',71,0,.036,.11,{attack:.001,release:.035});
+          tone('triangle',56,.035,.04,.07,{attack:.001,release:.04});
+          break;
+        case 'step': noise(t, 0.05, 0.05, out, 1800); break;
+        case 'click': tone('square', 84, 0, 0.03, 0.05, { attack: 0.002, release: 0.03 }); break;
+        case 'door':
+          tone('triangle', 43, 0, 0.12, 0.3, { attack: 0.005, release: 0.2, cutoff: 500 });
+          noise(t + 0.02, 0.14, 0.08, out, 900);
+          break;
+        case 'mail': tone('sine', 81, 0, 0.12, 0.16); tone('sine', 88, 0.11, 0.22, 0.16); break;
+        case 'coin': tone('square', 88, 0, 0.05, 0.06); tone('square', 93, 0.06, 0.16, 0.06); break;
+        case 'good': tone('triangle', 72, 0, 0.1, 0.14); tone('triangle', 76, 0.09, 0.1, 0.14); tone('triangle', 79, 0.18, 0.3, 0.14); break;
+        case 'bad': tone('sawtooth', 50, 0, 0.18, 0.1, { cutoff: 700 }); tone('sawtooth', 46, 0.16, 0.36, 0.1, { cutoff: 600 }); break;
+        case 'gavel':
+          for (const at of [0, 0.22]) { voice('triangle', 150, t + at, 0.05, 0.4, out, { attack: 0.002, release: 0.12, cutoff: 900 }); noise(t + at, 0.05, 0.14, out, 1200); }
+          break;
+        case 'bell': tone('sine', 76, 0, 0.3, 0.2, { release: 0.6 }); tone('sine', 72, 0.34, 0.5, 0.2, { release: 0.9 }); break;
+        case 'chat': tone('sine', 86, 0, 0.05, 0.08, { attack: 0.004, release: 0.08 }); break;
+        case 'rake': noise(t, 0.22, 0.05, out, 3000); break;
+        case 'chime': tone('sine', 84, 0, 0.5, 0.12, { release: 1.2 }); tone('sine', 91, 0.02, 0.5, 0.06, { release: 1.2 }); break;
+        case 'disbar':
+          for (let i = 0; i < 4; i++) tone('sawtooth', 57 - i * 4, i * 0.24, 0.3, 0.12, { cutoff: 800 });
+          break;
+        default: break;
+      }
+    }
+    Object.assign(exports, { setRecordingActive, gameVoicesAllowed, audioScene, stopJusticeGreeting, playJusticeGreeting, applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
+  },
+  "js/prefs.js": (exports, require) => {
+    // Per-browser preferences: zoom, sound levels, the name on your desk plate.
+    // Kept apart from the character save so a reset, a disbarment or the online
+    // account never touches them.
+
+    const PREFS_KEY = 'lawscape_prefs_v1';
+    const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', committee: true, voices: true, depoRules: 'federal', depoFile: 'demo' };
+
+    const ZOOM_MIN = 0.6;
+    const ZOOM_MAX = 2;
+
+    const clamp = (value, low, high, fallback) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : fallback;
+    };
+
+    function normalizePrefs(raw = {}) {
+      const source = raw && typeof raw === 'object' ? raw : {};
+      return {
+        zoom: clamp(source.zoom, ZOOM_MIN, ZOOM_MAX, DEFAULTS.zoom),
+        music: clamp(source.music, 0, 1, DEFAULTS.music),
+        // Keep the existing fan level when migrating a browser's two-slider mix.
+        ambience: clamp(source.ambience ?? source.sfx, 0, 1, DEFAULTS.sfx),
+        sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
+        muted: !!source.muted,
+        deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
+        committee: typeof source.committee==='boolean' ? source.committee : DEFAULTS.committee,
+        voices: source.voices === undefined ? DEFAULTS.voices : !!source.voices,
+        depoRules: source.depoRules === 'california' ? 'california' : 'federal',
+        depoFile: typeof source.depoFile === 'string' && /^[a-z0-9_-]{1,24}$/.test(source.depoFile) ? source.depoFile : 'demo',
+      };
+    }
+
+    function read() {
+      try { return normalizePrefs(JSON.parse(globalThis.localStorage?.getItem(PREFS_KEY) || '{}')); }
+      catch { return normalizePrefs(); }
+    }
+
+    // One shared object: callers read fields directly and write through setPref.
+    const prefs = read();
+
+    function setPref(key, value) {
+      Object.assign(prefs, normalizePrefs({ ...prefs, [key]: value }));
+      try { globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode: keep the session value */ }
+      return prefs[key];
+    }
+    Object.assign(exports, { ZOOM_MIN, ZOOM_MAX, normalizePrefs, prefs, setPref });
+  },
+  "js/data/court.js": (exports, require) => {
+    // The Supreme Court tour: text for the busts in the Great Hall, the lettered
+    // sections of the courtroom and the plaques outside. Short, sourced from the
+    // Court's own building pages and SCOTUSblog's 2020 seating guide; the counts are
+    // approximate and change from term to term. zones.js maps these into props.
+
+    // December 2026, from the gallery facing the bench. The center seat is always
+    // the Chief's. This is a different order from the workshop production schedule.
+    // https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7
+    // https://www.supremecourt.gov/about/biographies.aspx
+    const US_BENCH = [
+      ['Amy Coney Barrett', 'Barrett', 'October 27, 2020', 'scj-115'],
+      ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017', 'scj-113'],
+      ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009', 'scj-111'],
+      ['Clarence Thomas', 'Thomas', 'October 23, 1991', 'scj-106'],
+      ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005', 'scj-109'],
+      ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006', 'scj-110'],
+      ['Elena Kagan', 'Kagan', 'August 7, 2010', 'scj-112'],
+      ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018', 'scj-114'],
+      ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022', 'scj-116'],
+    ].map(([name, surname, since, justiceId], seat) => ({
+      name, surname, since, justiceId, look: { robotJustice: surname },
+      role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
+    }));
+
+    // Fictional robot greetings used both on the floor and in the bench profiles.
+    const BENCH_GREETINGS = {
+      Barrett: 'Hello, counsel! How was the trip to Mars?',
+      Gorsuch: 'Welcome, counsel. Did you see the Great Hall?',
+      Sotomayor: 'Hello, counsel! Come a little closer.',
+      Thomas: 'Good to see you, counsel.',
+      Roberts: 'Welcome to the Supreme Court of Mars.',
+      Alito: 'Good day, counsel. Have you seen the lectern?',
+      Kagan: 'Hello there! Have you met our bailiff?',
+      Kavanaugh: 'Welcome, counsel. Make yourself at home.',
+      Jackson: 'Hello, counsel! Glad you could join us.',
+    };
+
+    // Every former Chief Justice, in order. The Great Hall of the real building
+    // keeps a marble bust of each along its side walls. `look` hints the likeness
+    // (wig, beard, moustache, bald); the rest are plain heads.
+    const CHIEF_JUSTICES = [
+      { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
+      { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
+      { name: 'Oliver Ellsworth', look: { wig: true }, short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
+      { name: 'John Marshall', short: 'MARSHALL', years: '1801–1835', note: 'The longest-serving Chief Justice. Marbury v. Madison (1803) established that the Court may strike down laws that conflict with the Constitution.' },
+      { name: 'Roger B. Taney', short: 'TANEY', years: '1836–1864', note: 'Author of Dred Scott v. Sandford (1857), widely regarded as the worst decision in the Court’s history.' },
+      { name: 'Salmon P. Chase', look: { bald: true }, short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
+      { name: 'Morrison R. Waite', look: { beard: true }, short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
+      { name: 'Melville W. Fuller', look: { moustache: true }, short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
+      { name: 'Edward D. White', look: { bald: true }, short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
+      { name: 'William Howard Taft', look: { moustache: true }, short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
+      { name: 'Charles Evans Hughes', look: { beard: true, bald: true }, short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
+      { name: 'Harlan F. Stone', short: 'STONE', years: '1941–1946', note: 'As an associate justice he wrote footnote four of Carolene Products (1938), the seed of modern equal-protection review.' },
+      { name: 'Fred M. Vinson', look: { bald: true }, short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
+      { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
+      { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
+      { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
+    ];
+
+    // The courtroom sections, lettered as in the SCOTUSblog seating diagram, plus
+    // the fixtures a visitor asks about.
+    const COURT_SECTIONS = {
+      A: { letter: 'A', title: 'The Justices’ Bench', text: [
+        'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
+        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At recess, six robots walk the courtroom and three visit Judge’s Chambers to the right of the bench. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
+      ] },
+      B: { letter: 'B', title: 'Clerk of the Court', text: [
+        'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
+      ] },
+      C: { letter: 'C', title: 'Marshal of the Court', text: [
+        'At the audience’s right sits the Marshal, who keeps order, times each argument with the white and red lights on the lectern, and opens every session with the traditional cry: “Oyez! Oyez! Oyez!”',
+      ] },
+      D: { letter: 'D', title: 'Arguing Counsel Tables and Lectern', text: [
+        'Counsel for each side sit at tables facing the bench. The lawyer arguing stands at the lectern between them, usually for thirty minutes a side. A white light means five minutes remain; a red light means time is up, even mid-sentence.',
+        'Lawyers wear dark business dress. Attorneys from the Office of the Solicitor General still argue in morning coats.',
+      ] },
+      E: { letter: 'E', title: 'Press Section', text: [
+        'Reporters who cover the Court sit along the left wall, perpendicular to the bench: about 36 seats. For the biggest arguments there are overflow press seats between the columns, where you can hear but barely see.',
+      ] },
+      F: { letter: 'F', title: 'Justices’ Box', text: [
+        'Across from the press, along the right wall, are seats for the justices’ guests: retired justices, spouses and invited visitors, about 37 seats. The justices’ law clerks sit farther back on the same side, about 27 of them.',
+      ] },
+      G: { letter: 'G', title: 'Bar Section', text: [
+        'Members of the Supreme Court Bar sit in about 78 chairs in the middle of the room, behind counsel and in front of the brass rail. Lawyers being admitted that morning, and those moving their admission, are seated first; on a big day more than half of these seats are gone before the bar line reaches the door.',
+      ] },
+      H: { letter: 'H', title: 'Public Gallery', text: [
+        'Behind the brass rail are benches for everyone else: about 50 seats for the public line, more reserved for school groups and guests of the arguing lawyers, and at the very back the “three-minute line”, about 25 seats where visitors rotate through for a few minutes each.',
+        'On an average argument day the room seats about 439 people.',
+      ] },
+      columns: { letter: '', title: 'The Twenty-Four Columns', text: [
+        'Twenty-four columns of Old Convent Quarry Siena marble from Liguria, Italy, ring the courtroom. The walls and friezes above them are ivory vein marble from Alicante, Spain, and the floor borders are Italian and African marble.',
+        'The friezes carry eighteen lawgivers, from Hammurabi and Moses to Napoleon and John Marshall.',
+      ] },
+      drapes: { letter: '', title: 'The Drapes and Flags', text: [
+        'Heavy red velvet drapes hang behind the bench. At ten o’clock the Marshal’s gavel falls, everyone rises, and the justices enter through the openings in the curtain. The flag of the United States stands at either end of the bench.',
+      ] },
+    };
+
+    // Plaques outside the courtroom: the statues and the information desk.
+    const COURT_PLAQUES = {
+      contemplation: { title: 'Contemplation of Justice', text: [
+        'James Earle Fraser, 1935. The seated female figure on the north side of the steps holds a small figure of blindfolded Justice in her right hand and a book of laws in her left.',
+      ] },
+      authority: { title: 'Authority of Law', text: [
+        'James Earle Fraser, 1935. The seated male figure on the south side of the steps holds a tablet of laws inscribed LEX, backed by a sheathed sword.',
+      ] },
+      building: { title: 'Supreme Court of Mars — West Front', text: [
+        'In 2026, humans decided to model the Supreme Court of Mars on the United States Supreme Court in Washington, D.C. They wanted the first lawyers on Mars to recognize its marble steps and the promise carved above them.',
+        'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
+      ] },
+      lines: { title: 'Visiting the Court — the Lines', text: [
+        'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',
+        'Bar line: for members of the Supreme Court Bar. On quiet days it forms inside behind a desk; on big days it starts outside, sometimes overnight. Membership is checked on a computer before a ticket is issued. Lawyers who miss out can listen from the Lawyers’ Lounge.',
+        'Three-minute line: a second public line for about twenty-five seats at the back of the courtroom. Visitors rotate through for three to five minutes each, so the odds of getting in are better but the stay is short.',
+        'Most of the remaining seats are reserved: school groups, one guest for each newly admitted lawyer, six for each arguing lawyer, and guests of the Court. Unused reserved seats go to the public line.',
+      ] },
+    };
+
+    // The seating overview the bailiff can recite.
+    const COURT_SEATING = Object.values(COURT_SECTIONS).filter((section) => section.letter).map((section) => `${section.letter}. ${section.title}: ${section.text[0]}`);
+    Object.assign(exports, { US_BENCH, BENCH_GREETINGS, CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
+  },
+  "js/audio/scene.js": (exports, require) => {
+    const { AMBIENCE, PLAYABLE_TRACKS, SOUND_PROFILES, hasDevice, normalizeListening, validSelection } = require("js/data/soundtrack.js");
+
+    // Room choices belong to the listener, except at a host's apartment. Passing
+    // null explicitly means the resident has no stereo, even if the guest owns one.
+    function resolveScene(zone, { phase, upgrades = [], listening, homeTrack } = {}) {
+      const room = SOUND_PROFILES[zone] ?? {};
+      const court = !!room.court;
+      const quiet = court && (room.court !== 'session' || phase !== 'session');
+      const choices = normalizeListening(listening, upgrades);
+      let music = room.music;
+      let source = 'room';
+      if (zone === 'apartment' && homeTrack !== undefined) {
+        if (validSelection(homeTrack)) {
+          music = homeTrack;
+          source = room.device;
+        }
+      } else if (room.device && hasDevice(upgrades, room.device)) {
+        music = choices[room.device];
+        source = room.device;
+      }
+      if (quiet) music = null;
+      // Headphones replace the score, never the room's effects or ambience.
+      const headphonesPaused = court && choices.headphones !== 'off';
+      if (!headphonesPaused && choices.headphones !== 'off') {
+        music = choices.headphones;
+        source = 'headphones';
+      }
+      return {
+        source, court, quiet, headphonesPaused,
+        // A personal hello at recess never enables the room's other sound effects.
+        justiceGreetings: phase === 'recess' && (zone === 'courtroom' || zone === 'supreme_chambers'),
+        music: PLAYABLE_TRACKS.includes(music) ? music : null,
+        ambience: quiet ? [] : (room.ambience || []).filter(id => AMBIENCE[id] && !AMBIENCE[id].planned),
+        effects: quiet ? 'none' : room.effects || 'all',
+      };
+    }
+    Object.assign(exports, { resolveScene });
+  },
+  "js/data/soundtrack.js": (exports, require) => {
+    // Stable IDs shared by the player, the account service and the audio engine.
+    // Only tracks with a recording or synthesized arrangement are playable.
+    const TRACKS = {
+      sidebar:    { title: 'Last Call for Counsel', style: 'After-hours swing' },
+      associates: { title: 'Billable Hours', style: 'Lo-fi study beat' },
+      office:     { title: 'Morning Docket', style: 'Warm keys' },
+      street:     { title: 'Mars Mission Techno', style: 'Extended mix' },
+      partner:    { title: 'Corner Office', style: 'Slow analog chords' },
+      apartment:  { title: 'Goodnight, Tudor', style: 'Music-box lullaby' },
+      courtroom:  { title: 'All Rise', style: 'Chamber organ' },
+      assembly:   { title: 'Built to Order', style: 'Light techno', planned: true },
+    };
+
+    const AMBIENCE = {
+      fans: { title: 'Data Center fans' },
+      drill: { title: 'Intermittent precision drilling', planned: true },
+      buzz: { title: 'Assembly machinery buzz', planned: true },
+    };
+
+    const PLAYABLE_TRACKS = Object.keys(TRACKS).filter(id => !TRACKS[id].planned);
+
+    // The jukebox is free. All other device keys are upgrade IDs.
+    const MUSIC_DEVICES = {
+      jukebox: { name: 'Shannon’s Jukebox', zone: 'sidebar', initial: 'sidebar' },
+      associates_speakers: { name: 'Associates’ Floor Speakers', zone: 'associates', initial: 'associates' },
+      apartment_speakers: { name: 'Apartment Speakers', zone: 'apartment', initial: 'apartment' },
+      headphones: { name: 'Headphones', initial: 'off' },
+    };
+
+    function hasDevice(upgrades, device) {
+      return device === 'jukebox' || (Object.hasOwn(MUSIC_DEVICES, device) && upgrades.includes(device));
+    }
+
+    function validSelection(track) {
+      return track === 'off' || PLAYABLE_TRACKS.includes(track);
+    }
+
+    function normalizeListening(raw, upgrades = []) {
+      return Object.fromEntries(Object.entries(MUSIC_DEVICES).map(([id, {initial}]) => [
+        id, hasDevice(upgrades, id) && validSelection(raw?.[id]) ? raw[id] : initial,
+      ]));
+    }
+
+    // All campus destinations are explicit. Rooms can share the current score
+    // until their own cues are ready. A room can run several independent loops.
+    const SOUND_PROFILES = {
+      street:           { music: 'street' },
+      law_library:      { music: 'partner' },
+      lq_lobby:         { music: 'associates' },
+      lq_hq:            { music: 'associates' },
+      lq_lab:           { music: 'associates' },
+      lq_conference:    { music: 'partner' },
+      datacenter:       { ambience: ['fans'], effects: 'storm' },
+
+      law_school:       { music: 'office' },
+      jail:             { music: 'office' },
+      defenders_lobby:  { music: 'office' },
+      defender:         { music: 'office' },
+      attorneys_lobby:  { music: 'office' },
+      prosecutor:       { music: 'office' },
+      newsroom:         { music: 'office' },
+      registry:         { music: 'office' },
+
+      widget:           { music: 'associates' },
+      widget_sales:     { music: 'office' },
+      widget_legal:     { music: 'office' },
+      widget_exec:      { music: 'office' },
+      widget_board:     { music: 'office' },
+
+      office:           { music: 'office' },
+      corner_office:    { music: 'partner' },
+      linda_office:     { music: 'partner' },
+      conference_room:  { music: 'office' },
+      associates:       { music: 'associates', device: 'associates_speakers' },
+
+      great_hall:       { court: 'silent' },
+      courtroom:        { court: 'session', music: 'courtroom' },
+      supreme_chambers: { music: 'partner' },
+      district_court:   { court: 'session', music: 'courtroom' },
+      judges_chambers:  { music: 'assembly', ambience: ['drill', 'buzz'] },
+
+      lobby:            { music: 'apartment' },
+      hallway:          { music: 'apartment' },
+      apartment:        { music: 'apartment', device: 'apartment_speakers' },
+      sidebar:          { music: 'sidebar', device: 'jukebox' },
+      steakhouse:       { music: 'sidebar' },
+      depot:            { music: 'associates' },
+      tailor:           { music: 'apartment' },
+      barbershop:       { music: 'apartment' },
+    };
+    Object.assign(exports, { TRACKS, AMBIENCE, PLAYABLE_TRACKS, MUSIC_DEVICES, hasDevice, validSelection, normalizeListening, SOUND_PROFILES });
+  },
   "js/state.js": (exports, require) => {
     // Player state + persistence. Single mutable `state` object, saved to localStorage.
     //
@@ -6035,99 +6777,6 @@
       return via[id]||'Follow the '+CAMPUS[id][1]+' sign on the street.';
     }
     Object.assign(exports, { DISTRICTS, CAMPUS, travelImage, directions });
-  },
-  "js/data/soundtrack.js": (exports, require) => {
-    // Stable IDs shared by the player, the account service and the audio engine.
-    // Only tracks with a recording or synthesized arrangement are playable.
-    const TRACKS = {
-      sidebar:    { title: 'Last Call for Counsel', style: 'After-hours swing' },
-      associates: { title: 'Billable Hours', style: 'Lo-fi study beat' },
-      office:     { title: 'Morning Docket', style: 'Warm keys' },
-      street:     { title: 'Mars Mission Techno', style: 'Extended mix' },
-      partner:    { title: 'Corner Office', style: 'Slow analog chords' },
-      apartment:  { title: 'Goodnight, Tudor', style: 'Music-box lullaby' },
-      courtroom:  { title: 'All Rise', style: 'Chamber organ' },
-      assembly:   { title: 'Built to Order', style: 'Light techno', planned: true },
-    };
-
-    const AMBIENCE = {
-      fans: { title: 'Data Center fans' },
-      drill: { title: 'Intermittent precision drilling', planned: true },
-      buzz: { title: 'Assembly machinery buzz', planned: true },
-    };
-
-    const PLAYABLE_TRACKS = Object.keys(TRACKS).filter(id => !TRACKS[id].planned);
-
-    // The jukebox is free. All other device keys are upgrade IDs.
-    const MUSIC_DEVICES = {
-      jukebox: { name: 'Shannon’s Jukebox', zone: 'sidebar', initial: 'sidebar' },
-      associates_speakers: { name: 'Associates’ Floor Speakers', zone: 'associates', initial: 'associates' },
-      apartment_speakers: { name: 'Apartment Speakers', zone: 'apartment', initial: 'apartment' },
-      headphones: { name: 'Headphones', initial: 'off' },
-    };
-
-    function hasDevice(upgrades, device) {
-      return device === 'jukebox' || (Object.hasOwn(MUSIC_DEVICES, device) && upgrades.includes(device));
-    }
-
-    function validSelection(track) {
-      return track === 'off' || PLAYABLE_TRACKS.includes(track);
-    }
-
-    function normalizeListening(raw, upgrades = []) {
-      return Object.fromEntries(Object.entries(MUSIC_DEVICES).map(([id, {initial}]) => [
-        id, hasDevice(upgrades, id) && validSelection(raw?.[id]) ? raw[id] : initial,
-      ]));
-    }
-
-    // All campus destinations are explicit. Rooms can share the current score
-    // until their own cues are ready. A room can run several independent loops.
-    const SOUND_PROFILES = {
-      street:           { music: 'street' },
-      law_library:      { music: 'partner' },
-      lq_lobby:         { music: 'associates' },
-      lq_hq:            { music: 'associates' },
-      lq_lab:           { music: 'associates' },
-      lq_conference:    { music: 'partner' },
-      datacenter:       { ambience: ['fans'], effects: 'storm' },
-
-      law_school:       { music: 'office' },
-      jail:             { music: 'office' },
-      defenders_lobby:  { music: 'office' },
-      defender:         { music: 'office' },
-      attorneys_lobby:  { music: 'office' },
-      prosecutor:       { music: 'office' },
-      newsroom:         { music: 'office' },
-      registry:         { music: 'office' },
-
-      widget:           { music: 'associates' },
-      widget_sales:     { music: 'office' },
-      widget_legal:     { music: 'office' },
-      widget_exec:      { music: 'office' },
-      widget_board:     { music: 'office' },
-
-      office:           { music: 'office' },
-      corner_office:    { music: 'partner' },
-      linda_office:     { music: 'partner' },
-      conference_room:  { music: 'office' },
-      associates:       { music: 'associates', device: 'associates_speakers' },
-
-      great_hall:       { court: 'silent' },
-      courtroom:        { court: 'session', music: 'courtroom' },
-      supreme_chambers: { music: 'partner' },
-      district_court:   { court: 'session', music: 'courtroom' },
-      judges_chambers:  { music: 'assembly', ambience: ['drill', 'buzz'] },
-
-      lobby:            { music: 'apartment' },
-      hallway:          { music: 'apartment' },
-      apartment:        { music: 'apartment', device: 'apartment_speakers' },
-      sidebar:          { music: 'sidebar', device: 'jukebox' },
-      steakhouse:       { music: 'sidebar' },
-      depot:            { music: 'associates' },
-      tailor:           { music: 'apartment' },
-      barbershop:       { music: 'apartment' },
-    };
-    Object.assign(exports, { TRACKS, AMBIENCE, PLAYABLE_TRACKS, MUSIC_DEVICES, hasDevice, validSelection, normalizeListening, SOUND_PROFILES });
   },
   "js/data/paintings.js": (exports, require) => {
     // Stable upgrade IDs and local framed images shared by the Depot, apartment and firm.
@@ -27181,129 +27830,6 @@
     }
     Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, chambersGroup, chamberVisitors, justiceZone, courtPeriod, chairRow });
   },
-  "js/data/court.js": (exports, require) => {
-    // The Supreme Court tour: text for the busts in the Great Hall, the lettered
-    // sections of the courtroom and the plaques outside. Short, sourced from the
-    // Court's own building pages and SCOTUSblog's 2020 seating guide; the counts are
-    // approximate and change from term to term. zones.js maps these into props.
-
-    // December 2026, from the gallery facing the bench. The center seat is always
-    // the Chief's. This is a different order from the workshop production schedule.
-    // https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7
-    // https://www.supremecourt.gov/about/biographies.aspx
-    const US_BENCH = [
-      ['Amy Coney Barrett', 'Barrett', 'October 27, 2020', 'scj-115'],
-      ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017', 'scj-113'],
-      ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009', 'scj-111'],
-      ['Clarence Thomas', 'Thomas', 'October 23, 1991', 'scj-106'],
-      ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005', 'scj-109'],
-      ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006', 'scj-110'],
-      ['Elena Kagan', 'Kagan', 'August 7, 2010', 'scj-112'],
-      ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018', 'scj-114'],
-      ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022', 'scj-116'],
-    ].map(([name, surname, since, justiceId], seat) => ({
-      name, surname, since, justiceId, look: { robotJustice: surname },
-      role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
-    }));
-
-    // Fictional robot greetings used both on the floor and in the bench profiles.
-    const BENCH_GREETINGS = {
-      Barrett: 'Hello, counsel! How was the trip to Mars?',
-      Gorsuch: 'Welcome, counsel. Did you see the Great Hall?',
-      Sotomayor: 'Hello, counsel! Come a little closer.',
-      Thomas: 'Good to see you, counsel.',
-      Roberts: 'Welcome to the Supreme Court of Mars.',
-      Alito: 'Good day, counsel. Have you seen the lectern?',
-      Kagan: 'Hello there! Have you met our bailiff?',
-      Kavanaugh: 'Welcome, counsel. Make yourself at home.',
-      Jackson: 'Hello, counsel! Glad you could join us.',
-    };
-
-    // Every former Chief Justice, in order. The Great Hall of the real building
-    // keeps a marble bust of each along its side walls. `look` hints the likeness
-    // (wig, beard, moustache, bald); the rest are plain heads.
-    const CHIEF_JUSTICES = [
-      { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
-      { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
-      { name: 'Oliver Ellsworth', look: { wig: true }, short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
-      { name: 'John Marshall', short: 'MARSHALL', years: '1801–1835', note: 'The longest-serving Chief Justice. Marbury v. Madison (1803) established that the Court may strike down laws that conflict with the Constitution.' },
-      { name: 'Roger B. Taney', short: 'TANEY', years: '1836–1864', note: 'Author of Dred Scott v. Sandford (1857), widely regarded as the worst decision in the Court’s history.' },
-      { name: 'Salmon P. Chase', look: { bald: true }, short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
-      { name: 'Morrison R. Waite', look: { beard: true }, short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
-      { name: 'Melville W. Fuller', look: { moustache: true }, short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
-      { name: 'Edward D. White', look: { bald: true }, short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
-      { name: 'William Howard Taft', look: { moustache: true }, short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
-      { name: 'Charles Evans Hughes', look: { beard: true, bald: true }, short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
-      { name: 'Harlan F. Stone', short: 'STONE', years: '1941–1946', note: 'As an associate justice he wrote footnote four of Carolene Products (1938), the seed of modern equal-protection review.' },
-      { name: 'Fred M. Vinson', look: { bald: true }, short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
-      { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
-      { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
-      { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
-    ];
-
-    // The courtroom sections, lettered as in the SCOTUSblog seating diagram, plus
-    // the fixtures a visitor asks about.
-    const COURT_SECTIONS = {
-      A: { letter: 'A', title: 'The Justices’ Bench', text: [
-        'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At recess, six robots walk the courtroom and three visit Judge’s Chambers to the right of the bench. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
-      ] },
-      B: { letter: 'B', title: 'Clerk of the Court', text: [
-        'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
-      ] },
-      C: { letter: 'C', title: 'Marshal of the Court', text: [
-        'At the audience’s right sits the Marshal, who keeps order, times each argument with the white and red lights on the lectern, and opens every session with the traditional cry: “Oyez! Oyez! Oyez!”',
-      ] },
-      D: { letter: 'D', title: 'Arguing Counsel Tables and Lectern', text: [
-        'Counsel for each side sit at tables facing the bench. The lawyer arguing stands at the lectern between them, usually for thirty minutes a side. A white light means five minutes remain; a red light means time is up, even mid-sentence.',
-        'Lawyers wear dark business dress. Attorneys from the Office of the Solicitor General still argue in morning coats.',
-      ] },
-      E: { letter: 'E', title: 'Press Section', text: [
-        'Reporters who cover the Court sit along the left wall, perpendicular to the bench: about 36 seats. For the biggest arguments there are overflow press seats between the columns, where you can hear but barely see.',
-      ] },
-      F: { letter: 'F', title: 'Justices’ Box', text: [
-        'Across from the press, along the right wall, are seats for the justices’ guests: retired justices, spouses and invited visitors, about 37 seats. The justices’ law clerks sit farther back on the same side, about 27 of them.',
-      ] },
-      G: { letter: 'G', title: 'Bar Section', text: [
-        'Members of the Supreme Court Bar sit in about 78 chairs in the middle of the room, behind counsel and in front of the brass rail. Lawyers being admitted that morning, and those moving their admission, are seated first; on a big day more than half of these seats are gone before the bar line reaches the door.',
-      ] },
-      H: { letter: 'H', title: 'Public Gallery', text: [
-        'Behind the brass rail are benches for everyone else: about 50 seats for the public line, more reserved for school groups and guests of the arguing lawyers, and at the very back the “three-minute line”, about 25 seats where visitors rotate through for a few minutes each.',
-        'On an average argument day the room seats about 439 people.',
-      ] },
-      columns: { letter: '', title: 'The Twenty-Four Columns', text: [
-        'Twenty-four columns of Old Convent Quarry Siena marble from Liguria, Italy, ring the courtroom. The walls and friezes above them are ivory vein marble from Alicante, Spain, and the floor borders are Italian and African marble.',
-        'The friezes carry eighteen lawgivers, from Hammurabi and Moses to Napoleon and John Marshall.',
-      ] },
-      drapes: { letter: '', title: 'The Drapes and Flags', text: [
-        'Heavy red velvet drapes hang behind the bench. At ten o’clock the Marshal’s gavel falls, everyone rises, and the justices enter through the openings in the curtain. The flag of the United States stands at either end of the bench.',
-      ] },
-    };
-
-    // Plaques outside the courtroom: the statues and the information desk.
-    const COURT_PLAQUES = {
-      contemplation: { title: 'Contemplation of Justice', text: [
-        'James Earle Fraser, 1935. The seated female figure on the north side of the steps holds a small figure of blindfolded Justice in her right hand and a book of laws in her left.',
-      ] },
-      authority: { title: 'Authority of Law', text: [
-        'James Earle Fraser, 1935. The seated male figure on the south side of the steps holds a tablet of laws inscribed LEX, backed by a sheathed sword.',
-      ] },
-      building: { title: 'Supreme Court of Mars — West Front', text: [
-        'In 2026, humans decided to model the Supreme Court of Mars on the United States Supreme Court in Washington, D.C. They wanted the first lawyers on Mars to recognize its marble steps and the promise carved above them.',
-        'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
-      ] },
-      lines: { title: 'Visiting the Court — the Lines', text: [
-        'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',
-        'Bar line: for members of the Supreme Court Bar. On quiet days it forms inside behind a desk; on big days it starts outside, sometimes overnight. Membership is checked on a computer before a ticket is issued. Lawyers who miss out can listen from the Lawyers’ Lounge.',
-        'Three-minute line: a second public line for about twenty-five seats at the back of the courtroom. Visitors rotate through for three to five minutes each, so the odds of getting in are better but the stay is short.',
-        'Most of the remaining seats are reserved: school groups, one guest for each newly admitted lawyer, six for each arguing lawyer, and guests of the Court. Unused reserved seats go to the public line.',
-      ] },
-    };
-
-    // The seating overview the bailiff can recite.
-    const COURT_SEATING = Object.values(COURT_SECTIONS).filter((section) => section.letter).map((section) => `${section.letter}. ${section.title}: ${section.text[0]}`);
-    Object.assign(exports, { US_BENCH, BENCH_GREETINGS, CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
-  },
   "js/world/prices.js": (exports, require) => {
     // Deterministic decorative quotes. No balances or trades.
     function marketPrices(t){
@@ -27869,54 +28395,6 @@
       return {actions,founder};
     }
     Object.assign(exports, { legalQuants });
-  },
-  "js/prefs.js": (exports, require) => {
-    // Per-browser preferences: zoom, sound levels, the name on your desk plate.
-    // Kept apart from the character save so a reset, a disbarment or the online
-    // account never touches them.
-
-    const PREFS_KEY = 'lawscape_prefs_v1';
-    const DEFAULTS = { zoom: 1, music: 0.6, sfx: 0.7, muted: false, deskLabel: '', committee: true, voices: true, depoRules: 'federal', depoFile: 'demo' };
-
-    const ZOOM_MIN = 0.6;
-    const ZOOM_MAX = 2;
-
-    const clamp = (value, low, high, fallback) => {
-      const n = Number(value);
-      return Number.isFinite(n) ? Math.max(low, Math.min(high, n)) : fallback;
-    };
-
-    function normalizePrefs(raw = {}) {
-      const source = raw && typeof raw === 'object' ? raw : {};
-      return {
-        zoom: clamp(source.zoom, ZOOM_MIN, ZOOM_MAX, DEFAULTS.zoom),
-        music: clamp(source.music, 0, 1, DEFAULTS.music),
-        // Keep the existing fan level when migrating a browser's two-slider mix.
-        ambience: clamp(source.ambience ?? source.sfx, 0, 1, DEFAULTS.sfx),
-        sfx: clamp(source.sfx, 0, 1, DEFAULTS.sfx),
-        muted: !!source.muted,
-        deskLabel: typeof source.deskLabel === 'string' ? source.deskLabel.slice(0, 24) : '',
-        committee: typeof source.committee==='boolean' ? source.committee : DEFAULTS.committee,
-        voices: source.voices === undefined ? DEFAULTS.voices : !!source.voices,
-        depoRules: source.depoRules === 'california' ? 'california' : 'federal',
-        depoFile: typeof source.depoFile === 'string' && /^[a-z0-9_-]{1,24}$/.test(source.depoFile) ? source.depoFile : 'demo',
-      };
-    }
-
-    function read() {
-      try { return normalizePrefs(JSON.parse(globalThis.localStorage?.getItem(PREFS_KEY) || '{}')); }
-      catch { return normalizePrefs(); }
-    }
-
-    // One shared object: callers read fields directly and write through setPref.
-    const prefs = read();
-
-    function setPref(key, value) {
-      Object.assign(prefs, normalizePrefs({ ...prefs, [key]: value }));
-      try { globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode: keep the session value */ }
-      return prefs[key];
-    }
-    Object.assign(exports, { ZOOM_MIN, ZOOM_MAX, normalizePrefs, prefs, setPref });
   },
   "js/data/legalquants.js": (exports, require) => {
     // The lobby stays public. Keep membership separate from a firm invitation,
@@ -32428,422 +32906,6 @@
 
     function clockOffset() { return offset; }
     Object.assign(exports, { now, setServerNow, clockOffset });
-  },
-  "js/audio/music.js": (exports, require) => {
-    // A Web Audio mixer for the recorded Dome track and the synthesized room
-    // scores. The original street theme also covers unavailable media.
-    // Browsers only allow sound after a user gesture, so nothing starts until
-    // unlockAudio() runs from a click or key press.
-
-    const { prefs } = require("js/prefs.js");
-    const { resolveScene } = require("js/audio/scene.js");
-
-    let ctx = null;
-    let musicBus = null, ambienceBus = null, sfxBus = null;
-    let current = null;
-    let headphoneBookmark = null;
-    let finishFade = null;
-    const loops = new Map();
-    let scene = resolveScene('office');
-    let paused = false;      // the deposition table asks for silence
-    let recording = false;   // the arrival film and courtroom recording have their own audio
-
-    const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
-
-    // Chords are MIDI note lists; `lead` holds one melody note (or 0 for a rest)
-    // per eighth note, eight to the bar, looping over the whole progression.
-    const THEMES = {
-      // Warm and unhurried: the firm's main floor.
-      office: {
-        bpm: 84, swing: 0, pad: 'triangle', leadWave: 'triangle', drums: 'soft',
-        chords: [[53, 57, 60, 64], [50, 53, 57, 60], [55, 58, 62, 65], [48, 52, 55, 58]],
-        lead: [72, 0, 69, 0, 65, 0, 69, 72, 74, 0, 72, 0, 69, 0, 0, 0, 70, 0, 67, 0, 65, 0, 62, 65, 67, 0, 64, 0, 60, 0, 0, 0],
-      },
-      // Corner offices: slower, darker wood, a little gravitas.
-      partner: {
-        bpm: 72, swing: 0, pad: 'sawtooth', leadWave: 'sine', drums: 'none',
-        chords: [[50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 59], [45, 49, 52, 55]],
-        lead: [69, 0, 0, 65, 0, 0, 62, 0, 65, 0, 0, 0, 0, 0, 0, 0, 67, 0, 0, 64, 0, 0, 60, 0, 61, 0, 0, 64, 0, 0, 0, 0],
-      },
-      // Associates' Floor: a steady study beat.
-      associates: {
-        bpm: 78, swing: 0.12, pad: 'triangle', leadWave: 'sine', drums: 'lofi',
-        chords: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]],
-        lead: [76, 0, 72, 0, 0, 69, 0, 0, 72, 0, 0, 0, 69, 0, 67, 0, 71, 0, 67, 0, 0, 64, 0, 0, 67, 0, 0, 0, 62, 0, 0, 0],
-      },
-      // The Judicial Dome: old brass town meets neon — brisk, in a minor key.
-      street: {
-        bpm: 104, swing: 0, pad: 'sawtooth', leadWave: 'square', drums: 'drive',
-        chords: [[50, 53, 57, 60], [50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 58]],
-        lead: [74, 0, 0, 72, 0, 69, 0, 0, 65, 0, 69, 0, 72, 0, 0, 0, 74, 0, 0, 77, 0, 74, 0, 0, 72, 0, 67, 0, 69, 0, 0, 0],
-      },
-      // Courtroom: slow organ, room for the echo.
-      courtroom: {
-        bpm: 58, swing: 0, pad: 'square', leadWave: 'triangle', drums: 'none',
-        chords: [[45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59], [40, 47, 52, 56]],
-        lead: [0, 0, 69, 0, 0, 0, 72, 0, 0, 0, 69, 0, 65, 0, 0, 0, 0, 0, 67, 0, 0, 0, 71, 0, 0, 0, 68, 0, 64, 0, 0, 0],
-      },
-      // Shannon’s: after-hours swing with a walking bass.
-      sidebar: {
-        bpm: 112, swing: 0.3, pad: 'triangle', leadWave: 'triangle', drums: 'swing', walk: true,
-        chords: [[50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59], [45, 49, 52, 55]],
-        lead: [0, 72, 0, 74, 77, 0, 74, 0, 71, 0, 0, 67, 0, 71, 74, 0, 0, 72, 0, 67, 64, 0, 67, 0, 69, 0, 0, 64, 0, 61, 0, 0],
-      },
-      // Home: a music-box lullaby.
-      apartment: {
-        bpm: 70, swing: 0, pad: 'sine', leadWave: 'sine', drums: 'none', high: true,
-        chords: [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]],
-        lead: [76, 0, 79, 0, 76, 0, 72, 0, 76, 0, 72, 0, 69, 0, 0, 0, 77, 0, 72, 0, 69, 0, 72, 0, 74, 0, 71, 0, 67, 0, 0, 0],
-      },
-    };
-
-    function levels() {
-      if (!ctx) return;
-      const t = ctx.currentTime;
-      // Cut even queued notes, effects and delay tails at a silence boundary.
-      function mix(bus, volume, fade) {
-        if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
-        else bus.gain.setTargetAtTime(volume, t, fade);
-      }
-      if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * .5;
-      mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
-      mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
-      mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
-    }
-
-    function setRecordingActive(value) { recording=value; levels(); }
-    function gameVoicesAllowed() { return !recording && !scene.quiet && !prefs.muted && prefs.voices; }
-    function audioScene() { return scene; }
-
-    // Call after changing the browser mix.
-    function applyAudioPrefs() { levels(); }
-
-    function audioContext() { return ctx; }
-    function sfxOutput() { return sfxBus; }
-
-    // Start (or resume) the audio engine. Safe to call on every gesture.
-    function unlockAudio() {
-      const AudioCtor = globalThis.AudioContext || globalThis.webkitAudioContext;
-      if (!AudioCtor) return false;
-      if (!ctx) {
-        ctx = new AudioCtor();
-        const out = ctx.createDynamicsCompressor();
-        out.connect(ctx.destination);
-        const bus = () => {
-          const node = ctx.createGain();
-          node.gain.value = 0;
-          node.connect(out);
-          return node;
-        };
-        musicBus = bus();
-        ambienceBus = bus();
-        sfxBus = bus();
-        syncSources(scene);
-        levels();
-        setInterval(schedule, 60);
-      }
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-      return true;
-    }
-
-    // Re-evaluate on entry, device changes, guest updates and court phase changes.
-    function setMusicZone(zoneId, options) {
-      const previous = scene;
-      scene = resolveScene(zoneId, options);
-      if (ctx) syncSources(previous);
-      levels();
-      return scene;
-    }
-    function setMusicPaused(on) { paused = !!on; levels(); }
-    function musicPaused() { return paused; }
-
-    function voice(wave, freq, at, length, level, dest, { attack = 0.02, release = 0.2, cutoff = 0, detune = 0 } = {}) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = wave; osc.frequency.value = freq; osc.detune.value = detune;
-      gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(level, at + attack);
-      gain.gain.setValueAtTime(level, at + Math.max(attack, length - release * 0.5));
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + length + release);
-      let node = osc;
-      if (cutoff) {
-        const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = cutoff;
-        osc.connect(filter); node = filter;
-      }
-      node.connect(gain); gain.connect(dest);
-      osc.start(at); osc.stop(at + length + release + 0.05);
-    }
-
-    let noiseBuffer = null, ambientBuffer = null;
-    function whiteNoise(seconds) {
-      const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      return buffer;
-    }
-    function noise(at, length, level, dest, highpass = 6000) {
-      if (!noiseBuffer) noiseBuffer = whiteNoise(0.5);
-      const src = ctx.createBufferSource(); src.buffer = noiseBuffer;
-      const filter = ctx.createBiquadFilter(); filter.type = 'highpass'; filter.frequency.value = highpass;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(level, at);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-      src.connect(filter); filter.connect(gain); gain.connect(dest);
-      src.start(at); src.stop(at + length + 0.02);
-    }
-
-    function kick(at, level, dest) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.frequency.setValueAtTime(120, at); osc.frequency.exponentialRampToValueAtTime(42, at + 0.14);
-      gain.gain.setValueAtTime(level, at); gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
-      osc.connect(gain); gain.connect(dest); osc.start(at); osc.stop(at + 0.25);
-    }
-
-    // One eighth-note step of a theme.
-    function playStep(track, step, at) {
-      const { theme, gain, echo } = track;
-      const eighth = 30 / theme.bpm;
-      const bars = theme.chords.length;
-      const bar = Math.floor(step / 8) % bars, beat = step % 8;
-      const chord = theme.chords[bar];
-      const when = at + (beat % 2 ? theme.swing * eighth : 0);
-      const lift = theme.high ? 12 : 0;
-
-      if (beat === 0) {
-        chord.forEach((note, i) => {
-          voice(theme.pad, midi(note + lift), when, eighth * 7.4, 0.05, gain, { attack: 0.5, release: 0.9, cutoff: 1400, detune: i % 2 ? 6 : -6 });
-        });
-        voice(theme.pad, midi(chord[0] + lift), when, eighth * 7.4, 0.02, echo, { attack: 0.6, release: 1, cutoff: 900 });
-      }
-      // Bass: roots on the strong beats, or a walking line through the chord.
-      if (theme.walk) {
-        if (beat % 2 === 0) {
-          const walk = [chord[0], chord[1], chord[2], chord[1] + 1][beat / 2] - 12;
-          voice('triangle', midi(walk), when, eighth * 1.6, 0.16, gain, { attack: 0.01, release: 0.12, cutoff: 700 });
-        }
-      } else if (beat === 0 || beat === 5) {
-        voice('triangle', midi(chord[0] - 12), when, eighth * (beat ? 2.4 : 4), 0.15, gain, { attack: 0.02, release: 0.25, cutoff: 600 });
-      }
-      const note = theme.lead[step % theme.lead.length];
-      if (note) {
-        voice(theme.leadWave, midi(note + lift), when, eighth * 1.5, theme.leadWave === 'square' ? 0.035 : 0.075, gain, { attack: 0.015, release: 0.3, cutoff: 3200 });
-        voice(theme.leadWave, midi(note + lift), when, eighth * 1.2, 0.03, echo, { attack: 0.02, release: 0.3, cutoff: 2400 });
-      }
-      switch (theme.drums) {
-        case 'soft': if (beat % 4 === 2) noise(when, 0.05, 0.03, gain, 7000); break;
-        case 'lofi':
-          if (beat === 0 || beat === 5) kick(when, 0.3, gain);
-          if (beat === 2 || beat === 6) noise(when, 0.12, 0.09, gain, 2500);
-          noise(when, 0.03, 0.03, gain, 8000);
-          break;
-        case 'drive':
-          if (beat % 4 === 0) kick(when, 0.3, gain);
-          if (beat % 4 === 2) noise(when, 0.1, 0.07, gain, 3000);
-          if (beat % 2) noise(when, 0.03, 0.035, gain, 9000);
-          break;
-        case 'swing':
-          noise(when, beat % 2 ? 0.04 : 0.09, beat % 4 === 2 ? 0.07 : 0.04, gain, 6500);
-          if (beat === 0) kick(when, 0.16, gain);
-          break;
-        default: break;
-      }
-    }
-
-    // Air moving through the racks, with a low fan resonance. No pitched voices,
-    // rhythmic modulation or reverb send.
-    function startFans(output) {
-      if (!ambientBuffer) ambientBuffer = whiteNoise(6);
-      const src = ctx.createBufferSource(); src.buffer = ambientBuffer; src.loop = true;
-      const low = ctx.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 520; low.Q.value = 0.7;
-      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 134; band.Q.value = 3;
-      const nGain = ctx.createGain(); nGain.gain.value = 0.28;
-      src.connect(low); src.connect(band); low.connect(nGain); band.connect(nGain); nGain.connect(output);
-      src.start();
-      return src;
-    }
-
-    // A loop factory receives its own gain node and returns a stoppable source.
-    const AMBIENT_SOURCES = { fans: startFans };
-
-    function fadeIn(output, seconds) {
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + seconds);
-      gain.connect(output);
-      return gain;
-    }
-
-    function startTrack(id) {
-      if (id !== 'street' || typeof Audio === 'undefined') return synthTrack(id);
-      const audio = new Audio('assets/mars/mars-mission.mp3');
-      audio.loop = true;
-      const gain = fadeIn(musicBus, 1.6);
-      // Browsers block Web Audio access to local-file media. Native playback
-      // still works when opening the standalone game directly from disk.
-      const direct = location.protocol === 'file:';
-      const source = direct ? null : ctx.createMediaElementSource(audio);
-      source?.connect(gain);
-      const track = {id, audio, gain, direct, stop() {
-        audio.onerror = null;
-        audio.pause();
-        source?.disconnect();
-        gain.disconnect();
-      }};
-      const fallback = () => {
-        if (current !== track) return;
-        track.stop();
-        current = synthTrack(id);
-      };
-      audio.onerror = fallback;
-      audio.play().catch(fallback);
-      return track;
-    }
-
-    function synthTrack(id) {
-      const gain = fadeIn(musicBus, 1.6);
-      // Keep the existing echo inside the track so a previous room cannot
-      // leak into a hearing or reappear when leaving a silent room.
-      const echo = ctx.createGain(); echo.gain.value = 0.28;
-      const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
-      const feedback = ctx.createGain(); feedback.gain.value = 0.34;
-      const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
-      echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(gain);
-      return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
-    }
-
-    function syncSources(previous) {
-      const crossingCourt = scene.court !== previous.court;
-      if (scene.headphonesPaused && previous.source === 'headphones' && current) {
-        headphoneBookmark = { id: current.id, step: current.step, time: current.audio?.currentTime };
-      }
-      // Holding the same selection keeps the same sequencer and playhead.
-      if (crossingCourt || (current?.id ?? null) !== scene.music) {
-        finishFade?.();
-        if (current) {
-          const {gain, feedback, stop, direct} = current;
-          const disconnect = stop || (() => { feedback.disconnect(); gain.disconnect(); });
-          if (crossingCourt || !scene.music || direct) disconnect();
-          else {
-            gain.gain.cancelScheduledValues(ctx.currentTime);
-            gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-            finishFade = () => { clearTimeout(timer); disconnect(); finishFade = null; };
-            const timer = setTimeout(finishFade, 4000);
-          }
-        }
-        current = scene.music && THEMES[scene.music] ? startTrack(scene.music) : null;
-        if (current && scene.source === 'headphones' && headphoneBookmark?.id === current.id) {
-          if (current.audio) current.audio.currentTime = headphoneBookmark.time || 0;
-          else current.step = headphoneBookmark.step || 0;
-        }
-      }
-      if (!scene.headphonesPaused) headphoneBookmark = null;
-      for (const [id, loop] of loops) {
-        if (scene.ambience.includes(id)) continue;
-        loop.source.stop();
-        loop.gain.disconnect();
-        loops.delete(id);
-      }
-      for (const id of scene.ambience) {
-        if (loops.has(id) || !AMBIENT_SOURCES[id]) continue;
-        const gain = fadeIn(ambienceBus, 0.35);
-        loops.set(id, { gain, source: AMBIENT_SOURCES[id](gain) });
-      }
-    }
-
-    function schedule() {
-      if (!ctx || ctx.state !== 'running') return;
-      if (!current || current.audio || paused || recording) return;
-      // A background tab throttles timers; skip ahead instead of bunching notes.
-      if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
-      const eighth = 30 / current.theme.bpm;
-      while (current.nextAt < ctx.currentTime + 0.25) {
-        playStep(current, current.step, current.nextAt);
-        current.step += 1;
-        current.nextAt += eighth;
-      }
-    }
-
-    // ---------------------------------------------------------------------------
-    // Sound effects: short synthesized cues on their own volume bus.
-    // ---------------------------------------------------------------------------
-    const lastPlayed = {};
-
-    function sfx(name) {
-      if (!ctx || ctx.state !== 'running' || recording || prefs.muted || prefs.sfx <= 0) return;
-      if (scene.effects !== 'all' && scene.effects !== name) return;
-      const t = ctx.currentTime;
-      if (lastPlayed[name] && t - lastPlayed[name] < 0.06) return;
-      lastPlayed[name] = t;
-      const out = sfxBus;
-      const tone = (wave, note, at, length, level, opts) => voice(wave, midi(note), t + at, length, level, out, opts);
-      switch (name) {
-        case 'storm': tone('triangle',65,0,.38,.4);tone('triangle',72,.42,.5,.4);break;
-        case 'heel':
-          noise(t,.025,.09,out,2600);
-          tone('triangle',71,0,.036,.11,{attack:.001,release:.035});
-          tone('triangle',56,.035,.04,.07,{attack:.001,release:.04});
-          break;
-        case 'step': noise(t, 0.05, 0.05, out, 1800); break;
-        case 'click': tone('square', 84, 0, 0.03, 0.05, { attack: 0.002, release: 0.03 }); break;
-        case 'door':
-          tone('triangle', 43, 0, 0.12, 0.3, { attack: 0.005, release: 0.2, cutoff: 500 });
-          noise(t + 0.02, 0.14, 0.08, out, 900);
-          break;
-        case 'mail': tone('sine', 81, 0, 0.12, 0.16); tone('sine', 88, 0.11, 0.22, 0.16); break;
-        case 'coin': tone('square', 88, 0, 0.05, 0.06); tone('square', 93, 0.06, 0.16, 0.06); break;
-        case 'good': tone('triangle', 72, 0, 0.1, 0.14); tone('triangle', 76, 0.09, 0.1, 0.14); tone('triangle', 79, 0.18, 0.3, 0.14); break;
-        case 'bad': tone('sawtooth', 50, 0, 0.18, 0.1, { cutoff: 700 }); tone('sawtooth', 46, 0.16, 0.36, 0.1, { cutoff: 600 }); break;
-        case 'gavel':
-          for (const at of [0, 0.22]) { voice('triangle', 150, t + at, 0.05, 0.4, out, { attack: 0.002, release: 0.12, cutoff: 900 }); noise(t + at, 0.05, 0.14, out, 1200); }
-          break;
-        case 'bell': tone('sine', 76, 0, 0.3, 0.2, { release: 0.6 }); tone('sine', 72, 0.34, 0.5, 0.2, { release: 0.9 }); break;
-        case 'chat': tone('sine', 86, 0, 0.05, 0.08, { attack: 0.004, release: 0.08 }); break;
-        case 'rake': noise(t, 0.22, 0.05, out, 3000); break;
-        case 'chime': tone('sine', 84, 0, 0.5, 0.12, { release: 1.2 }); tone('sine', 91, 0.02, 0.5, 0.06, { release: 1.2 }); break;
-        case 'disbar':
-          for (let i = 0; i < 4; i++) tone('sawtooth', 57 - i * 4, i * 0.24, 0.3, 0.12, { cutoff: 800 });
-          break;
-        default: break;
-      }
-    }
-    Object.assign(exports, { setRecordingActive, gameVoicesAllowed, audioScene, applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
-  },
-  "js/audio/scene.js": (exports, require) => {
-    const { AMBIENCE, PLAYABLE_TRACKS, SOUND_PROFILES, hasDevice, normalizeListening, validSelection } = require("js/data/soundtrack.js");
-
-    // Room choices belong to the listener, except at a host's apartment. Passing
-    // null explicitly means the resident has no stereo, even if the guest owns one.
-    function resolveScene(zone, { phase, upgrades = [], listening, homeTrack } = {}) {
-      const room = SOUND_PROFILES[zone] ?? {};
-      const court = !!room.court;
-      const quiet = court && (room.court !== 'session' || phase !== 'session');
-      const choices = normalizeListening(listening, upgrades);
-      let music = room.music;
-      let source = 'room';
-      if (zone === 'apartment' && homeTrack !== undefined) {
-        if (validSelection(homeTrack)) {
-          music = homeTrack;
-          source = room.device;
-        }
-      } else if (room.device && hasDevice(upgrades, room.device)) {
-        music = choices[room.device];
-        source = room.device;
-      }
-      if (quiet) music = null;
-      // Headphones replace the score, never the room's effects or ambience.
-      const headphonesPaused = court && choices.headphones !== 'off';
-      if (!headphonesPaused && choices.headphones !== 'off') {
-        music = choices.headphones;
-        source = 'headphones';
-      }
-      return {
-        source, court, quiet, headphonesPaused,
-        music: PLAYABLE_TRACKS.includes(music) ? music : null,
-        ambience: quiet ? [] : (room.ambience || []).filter(id => AMBIENCE[id] && !AMBIENCE[id].planned),
-        effects: quiet ? 'none' : room.effects || 'all',
-      };
-    }
-    Object.assign(exports, { resolveScene });
   },
   "js/progress.js": (exports, require) => {
     // Client-side progress dispatch.

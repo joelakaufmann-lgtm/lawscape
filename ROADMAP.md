@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 14, 2026 · Release 0.28.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 14, 2026 · Release 0.29.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -24,6 +24,12 @@ At the Great Hall Information Desk, **Request an oral argument** lets players
 choose a case or suggest another one. Use public requests to prioritize the
 next simulation. Verify captions and counsel changes in both modes and test
 late gallery arrivals in multiplayer before marking each case playable.
+
+## Hello, counsel! · 0.29.0
+
+Each of the nine Supreme Court robots has a synthetic greeting during recess
+in solo and multiplayer. Only the visitor hears it. Replay the line from
+the speech bubble or turn off **Character voices** in Settings.
 
 ## In chambers · 0.28.0
 

@@ -1,5 +1,10 @@
 # LawScape changelog
 
+## 0.29.0 — December 14, 2026 · Hello, counsel!
+
+- Meet the nine Supreme Court robots at recess in the courtroom or chambers. Each has a short, fictional greeting in a distinct synthetic voice. In the online firm, only the player who starts the conversation hears it.
+- Select **▶ Robot voice** to replay a greeting. **Settings → Character voices** controls greetings and deposition voices. Press **M** to mute everything. Questions, answers and follow-ups stay in text.
+
 ## 0.28.0 — December 14, 2026 · In chambers
 
 - Walk through the new door to the right of the Supreme Court bench. Three Justices rotate through Judge’s Chambers at recess. Find them in the bench directory or take a seat at the table. Solid panels now flank the courtroom entrance in the Great Hall.

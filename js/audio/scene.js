@@ -27,6 +27,8 @@ export function resolveScene(zone, { phase, upgrades = [], listening, homeTrack 
   }
   return {
     source, court, quiet, headphonesPaused,
+    // A personal hello at recess never enables the room's other sound effects.
+    justiceGreetings: phase === 'recess' && (zone === 'courtroom' || zone === 'supreme_chambers'),
     music: PLAYABLE_TRACKS.includes(music) ? music : null,
     ambience: quiet ? [] : (room.ambience || []).filter(id => AMBIENCE[id] && !AMBIENCE[id].planned),
     effects: quiet ? 'none' : room.effects || 'all',

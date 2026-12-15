@@ -3,14 +3,14 @@
 // ethics minigame, document review, shops, rest, rule research, travel, and
 // disbarment.
 
-import { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech } from './ui/speech.js';
+import { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech, voiceGreeting } from './ui/speech.js';
 import { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack, inMansion } from './state.js';
 import { renderWishes } from './ui/collectibles.js';
 import { domeActivities } from './ui/dome.js';
 import { personalDay } from './ui/day.js';
 import { now } from './clock.js';
 import { prefs, setPref, ZOOM_MIN, ZOOM_MAX } from './prefs.js';
-import { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, sfx } from './audio/music.js';
+import { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, stopJusticeGreeting, sfx } from './audio/music.js';
 import { showMusicDevice, headphoneSettings } from './ui/soundtrack.js';
 import { speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } from './audio/voice.js';
 import { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } from './progress.js';
@@ -734,7 +734,8 @@ function refreshZoomTools() {
 
 function syncRoomAudio(onEntry = false) {
   const scene = setMusicZone(zone.id, {
-    phase: zone.id === 'courtroom' ? court?.phase : undefined,
+    phase: zone.id === 'courtroom' ? court?.phase
+      : zone.id === 'supreme_chambers' && visitingGroup >= 0 ? 'recess' : undefined,
     upgrades: state.upgrades, listening: state.listening,
     homeTrack: visitingHome() ? homeSpeakerTrack() : undefined,
   });
@@ -816,9 +817,11 @@ function openSettings() {
   const row = (id, label, value) => `<label class="settings-row" for="${id}"><span>${label}</span><input id="${id}" type="range" min="0" max="100" value="${Math.round(value * 100)}"><output>${Math.round(value * 100)}%</output></label>`;
   body.innerHTML = `${row('set-music', 'Music', prefs.music)}${row('set-ambience', 'Ambience', prefs.ambience)}${row('set-sfx', 'Sound effects', prefs.sfx)}
     <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
-    <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Silences music and effects. Shortcut: M.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
+    <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Press M to silence music, voices and effects.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
     <div id="headphone-settings" class="row-item"></div>
-    <div class="row-item"><div class="grow"><h4>Deposition voices</h4><p>${voicesAvailable() ? 'Hear the witness, opposing counsel and court reporter. Bubbles stay visible when voices are off. Court recess is text only.' : 'This browser has no speech voices. The lines still appear as bubbles.'}</p><p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test voices</button></div></div><button id="set-voices" type="button" ${voicesAvailable() ? '' : 'disabled'}>${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
+    <div class="row-item"><div class="grow"><h4>Character voices</h4><p>The nine Mars justices use synthetic voices for greetings only. Their answers stay in text.</p>
+      <p>${voicesAvailable() ? 'Also hear the witness, opposing counsel and reporter during depositions.' : 'Deposition voices are unavailable in this browser.'} Speech bubbles stay visible with sound off.</p>
+      <p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test deposition voices</button></div></div><button id="set-voices" type="button">${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
     <p class="settings-note">Ambience controls room sounds like the Data Center fans. Volume and zoom stay in this browser. Your attorney keeps equipment and music choices.</p>`;
   headphoneSettings($('headphone-settings'), () => openMusic('headphones'));
   const bind = (id, apply) => $(id).addEventListener('input', (event) => {
@@ -831,7 +834,7 @@ function openSettings() {
   bind('set-sfx', (value) => { setPref('sfx', value); applyAudioPrefs(); sfx('click'); });
   bind('set-zoom', (value) => setZoom(value));
   $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
-  $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
+  $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); applyAudioPrefs(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
   // The test speaks a witness line and a reporter line from the click itself,
   // then reports which voices were used and whether the browser refused.
   $('set-voices-test').addEventListener('click', () => {
@@ -2331,7 +2334,7 @@ function talkToJustice(member) {
   $('dialogue-choices').querySelector('button')?.focus({preventScroll:true});
   if (bubbles.delete('bench')) hush();
 
-  // During recess the justices converse in speech bubbles only.
+  voiceGreeting('dialogue', def.justiceId);
 }
 
 function closeJusticeChat() {
@@ -2357,6 +2360,8 @@ function askJusticeAt(member) {
     onBench: room ? () => openBench(room.bench, member.def.seat) : null,
     onClose: () => $('panel-close').click(),
   });
+  // Chambers opens straight into chat. On the floor we already said hello.
+  if (zone.id === 'supreme_chambers') voiceGreeting('justice', member.def.justiceId);
 }
 
 function courtChanged() {
@@ -4373,6 +4378,7 @@ window.addEventListener('beforeunload', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' || !inGame) return;
+  stopJusticeGreeting();
   dayCycle.tick(performance.now(),true);
   if (online) flushStudy({ beacon: true }); else save();
 });

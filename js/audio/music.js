@@ -4,6 +4,7 @@
 // unlockAudio() runs from a click or key press.
 
 import { prefs } from '../prefs.js';
+import { BENCH_GREETINGS, US_BENCH } from '../data/court.js';
 import { resolveScene } from './scene.js';
 
 let ctx = null;
@@ -15,6 +16,7 @@ const loops = new Map();
 let scene = resolveScene('office');
 let paused = false;      // the deposition table asks for silence
 let recording = false;   // the arrival film and courtroom recording have their own audio
+let greeting = null;
 
 const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
 
@@ -66,6 +68,7 @@ const THEMES = {
 };
 
 function levels() {
+  if (!greetingsAllowed()) stopJusticeGreeting();
   if (!ctx) return;
   const t = ctx.currentTime;
   // Cut even queued notes, effects and delay tails at a silence boundary.
@@ -82,6 +85,37 @@ function levels() {
 export function setRecordingActive(value) { recording=value; levels(); }
 export function gameVoicesAllowed() { return !recording && !scene.quiet && !prefs.muted && prefs.voices; }
 export function audioScene() { return scene; }
+
+function greetingsAllowed() {
+  return scene.justiceGreetings && !recording && !prefs.muted && prefs.voices && !globalThis.document?.hidden;
+}
+
+export function stopJusticeGreeting() {
+  if (!greeting) return;
+  greeting.pause();
+  greeting = null;
+}
+
+// Only the nine fixed clips can play. The bubble text is a consistency check,
+// never input to a speech engine or part of a file name.
+export function playJusticeGreeting(justiceId, caption) {
+  const member = US_BENCH.find(j => j.justiceId === justiceId);
+  if (!member || caption !== BENCH_GREETINGS[member.surname] || !greetingsAllowed() || !globalThis.Audio) return false;
+  stopJusticeGreeting();
+  try {
+    const clip = new Audio('assets/mars/justice-greetings/' + member.justiceId + '.mp3');
+    greeting = clip;
+    const release = () => { if (greeting === clip) greeting = null; };
+    clip.onended = clip.onerror = release;
+    // A walk may outlast the browser's activation window. The bubble offers
+    // a direct play button even if this first attempt is blocked.
+    clip.play().catch(release);
+    return true;
+  } catch {
+    stopJusticeGreeting();
+    return false;
+  }
+}
 
 // Call after changing the browser mix.
 export function applyAudioPrefs() { levels(); }

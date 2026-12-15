@@ -959,6 +959,8 @@
 .actor-speech{position:absolute;z-index:12;width:max-content;max-width:min(320px,80vw);font:15px/1.32 var(--font);padding:10px 14px;overflow-wrap:anywhere;color:#1b2330;background:#fffaf1;box-shadow:0 3px 14px #0007;border:1px solid #412f22;border-radius:12px;pointer-events:auto}
 .actor-speech::after{position:absolute;left:var(--tail);bottom:-6px;content:'';width:11px;height:11px;background:#fffaf1;transform:translateX(-50%) rotate(45deg)}
 .actor-speech strong{display:block;font-size:12px;color:#8a4515;margin-bottom:4px}
+.actor-speech .play-greeting{margin-left:8px;padding:4px 7px;font:600 11px var(--font);color:#603710;background:#faecd6;border:1px solid #d9b989;border-radius:6px;white-space:nowrap}
+.actor-speech .play-greeting:is(:hover,:focus-visible){color:#fffaf1;background:#754118}
 .actor-speech footer{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-top:6px}
 .actor-speech footer button{padding:4px 10px;font:600 13px var(--font);border:1px solid #ccad88;background:#f5e3cb;color:#452b19}
 #dialogue[data-speaking] :is(#dialogue-name,#dialogue-text),#game:has(#dialogue[data-speaking]) #station-tools{display:none}
