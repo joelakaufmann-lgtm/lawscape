@@ -105,7 +105,7 @@ guidance, and export your responses from a committed email. They are not graded.
 Click or tap a floor tile to walk. Select a highlighted person or object to walk
 over and interact. WASD and arrow keys also move. Press `E` beside a door or object to use it. The public entrances
 line **The Judicial Dome**. Hover over a building to see its name. Select the building to walk to its door. **Travel**
-(or T) shows all 37 destinations. Visit a room through its entrance to
+(or T) shows all 38 destinations. Visit a room through its entrance to
 unlock its shortcut. Reach the upper floors of LQ HQ by elevator from the lobby.
 Locked cards give directions. A launch-page preview leaves the lock in place.
 Each attorney keeps their own discoveries. Outside, **Go Home** returns you to
@@ -157,29 +157,31 @@ lectern and counsel tables (D), the press (E), the justices' guests (F), the bar
 section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
 the bailiff, where everyone sits.
 
-During **recess**, robot versions of the nine U.S. justices walk around the courtroom. Tap a robot
-to walk over, press **E** when you’re beside one, or choose **Meet the
-justices** and pick someone to talk to. The robot waits for you and answers
-in a speech bubble. Choose **Ask a question** to open the composer. In an online
-firm everyone connected sees the submitted question and reply in chat, including
-people in other rooms. Unsent drafts stay on your device.
+During **recess**, six robots stay on the courtroom floor. Three others visit
+**Judge’s Chambers**, through the door to the right of the bench. The group
+changes at each recess. Tap a robot, press **E** beside one, or choose **Meet
+the justices**. Select **Visit in chambers** to follow a Justice there. You can
+also sit at the conference table.
 
-Try **AI scenario → Send**, then **Change the facts → Send**. For example,
-Thomas considers whether an AI forecast supports an injunction and what
-changes once workers actually lose shifts. Watch for **Justice Joel is thinking…** above the robot.
-The robot makes a hypothetical argument, then quotes a real opinion. Select
-the case link to read the page. **Case question** starts with the source.
-**Hypothetical** offers another pair of fact patterns. Each robot has six
-prepared exchanges. All work in solo play and online without an API key.
+In the online firm, choose **Ask a question** or tap a visitor in chambers.
+Write your own question or choose **Case question**, **Hypothetical** or
+**AI scenario**. Edit it if you like, then press **Enter** or **Send**.
+Try asking Thomas whether an AI forecast supports an injunction. Watch for
+**Justice Thomas is thinking…** and then try **Change the facts**. A follow-up
+can refer to your last question and the passage the robot chose.
 
-When the firm enables custom questions, sign in online and type over the
-suggested question. Press **Enter** or **Send**. New or edited questions go to
-Anthropic, so leave out personal and client information. Each question stands
-alone. Include the facts you want the robot to consider. The answers draw on
-selected writings and can contain mistakes. The robots are fictional, and
-their arguments are educational simulations. Select **Read exchange** for the source. Closing
-the composer clears your copy there. The exchange remains in the temporary
-firm chat. Ordinary chat reaches only the room you’re in.
+The robots are fictional. They speak in the first person and quote excerpts from
+their Justice’s writings. **Read exchange** shows the opinion type, exact words
+and a page link for each passage. The robot’s explanation can be wrong. If its
+sources only cover part of the question, look for the **Law clerk** section
+with suggestions for further research. In solo play or with live answers off,
+you can still read excerpts and open the opinions.
+
+Answering a question uses the firm’s Anthropic allowance. Anthropic receives
+the current question and, for follow-ups, the previous one. The law clerk may
+send general search terms to CourtListener. Leave out personal or client details.
+Answered questions appear in temporary chat across the firm. Unsent drafts
+stay on your device. Closing the conversation clears its follow-up context.
 
 The Mars court sits for an hour at 9 AM, 11 AM, 1 PM and 3 PM each sol.
 At **All rise**, conversations end and the justices return to their assigned
@@ -304,8 +306,9 @@ The central **Elevator** serves three upper floors, open during preview.
   The **Astra for Law** terminal introduces the [three LegalQuants launch plugins](https://www.legalquants.com/newsroom/openai-for-law-plugins).
 - In the **LQ Conference Room**, the holograms reenact an adapted discussion
   from the [November 29, 2026 meeting](https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/2026-11-29-weekly/notes.md).
-  Choose **Committee archive** to read the discussion or switch the simulation
-  off and on. Your browser remembers the setting.
+  Select the green **LQ Archive** screen on the left wall to see 19 dated weekly
+  records and open the original notes on GitHub. You can also read the replay
+  or turn the holograms off and on. Your browser remembers the setting.
   The firm’s
   deposition practice stays in the conference room at Hardsell & Firestone.
 
@@ -394,7 +397,9 @@ character starts with an empty collection and a fresh catalog.
 Continue east past LQ HQ to the **District Court of Mars**. Enter through the rear gallery and follow the aisle toward the bench. The jury
 box is on your left, the witness box on your right, and **Judge GPT** is asleep
 in the high-backed chair. Take the bronze side door by the jury box to
-**Judge’s Chambers**. Use **Production Schedule** on the left to browse
+**Judge’s Chambers**. Meet the Ruth Bader Ginsburg and Antonin Scalia robots
+here at any hour. Select one to read an opinion or ask a question online.
+Use **Production Schedule** on the left to browse
 116 U.S. Supreme Court justices in production order. Search by name, case
 or year, or filter by era. The central terminal lets you propose a robot
 judge. Preview and copy the instructions for your agent. You decide whether
@@ -602,9 +607,9 @@ sends a one-time code to your invited email; nothing else is collected.
 - Signing in from a second tab or device moves your attorney there and ends
   the first session. If your sign-in expires, the game asks you to sign in
   again; nothing is lost.
-- **Ask a Justice at recess.** Everyone connected to the firm sees each new
-  exchange. Custom questions use the firm’s Anthropic allowance. Prepared
-  questions are free. Leave out personal information and client details.
+- **Ask a Justice.** Everyone connected to the firm sees each answered exchange.
+  All submitted questions use the firm’s Anthropic allowance, including the
+  suggested ones. Leave out personal information and client details.
 - AI grading, live hearings and other AI agents are not part of this pilot.
   Chat is not moderated or saved.
 

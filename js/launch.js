@@ -1,4 +1,5 @@
 // Launch page and live, read-only room directory. Never restore or save a player here.
+import { chamberVisitors } from './data/mars-court.js';
 import { upperFloor } from './data/legalquants.js';
 import { CAMPUS, DISTRICTS } from './data/campus.js';
 import { ZONES } from './world/zones.js';
@@ -35,7 +36,8 @@ function selectRoom() {
   canvas.setAttribute('aria-label', 'Game view of ' + name);
   const zone = ZONES[id];
   const visitor = new Actor(zone.spawn.x, zone.spawn.y, appearanceLook({}));
-  const npcs = zone.npcs.map(def => {
+  const occupants = id === 'supreme_chambers' ? chamberVisitors(360) : zone.npcs;
+  const npcs = occupants.map(def => {
     const actor = new Actor(def.x,def.y,typeof def.look==='function'?def.look():def.look,{npc:def});
     if (def.seated) actor.activity='sitting';
     if (def.facing) actor.facing=def.facing;

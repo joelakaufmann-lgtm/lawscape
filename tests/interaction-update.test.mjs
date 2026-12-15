@@ -8,6 +8,7 @@ import { createDelivery } from '../js/ui/inbox.js';
 import { ZONES } from '../js/world/zones.js';
 import { walkable } from '../server/movement.mjs';
 import { presenceOf } from '../server/account-logic.mjs';
+import { JUSTICE_SKILLS } from '../server/justice-bank.mjs';
 import { handleFirmJustice } from '../server/justice.mjs';
 import { JUSTICE_QUESTIONS } from '../js/data/justice-questions.js';
 import { newRoom, applyRoomMessage } from '../js/online/room.js';
@@ -157,30 +158,44 @@ test('three hats charge once, swap headwear and survive a remote appearance refr
   assert.throws(() => act(p,{type:'apprenticeship_buy_cosmetic',id:'hat-wizard'}), /Unknown/);
 });
 
-const visitor = {atCourt:async()=>true};
+const visitor = {atCourt:async()=>'courtroom'};
 const endpoint = {share:'firm',justiceId:'scj-106',requestId:'test_request_1234'};
 const sender = 'actor@example.com';
-test('all 54 suggested questions are server-authored and free, including with custom questions disabled', async () => {
-  const sent = [];
-  const room = {publishJustice:async (who,data)=>{assert.equal(who,sender);sent.push(data);}};
+test('all 66 starter questions use the named skill and the same live provider as typed questions', async () => {
+  const sent = [], env = {JUSTICES_API_KEY:'local-fixture'};
+  let calls=0, releases=0;
+  const room = {
+    reserveJustice:async()=>({ok:true,remaining:9}),
+    finishJustice:async()=>{releases++;},
+    publishJustice:async (who,data)=>{assert.equal(who,sender);sent.push(data);},
+  };
   for (const [justiceId,groups] of Object.entries(JUSTICE_QUESTIONS)) {
-    for (const [suggestion,turn] of Object.values(groups).flat().entries()) {
-      const body = {...endpoint,justiceId,suggestion,requestId:'test_request_'+sent.length};
-      const response = await handleFirmJustice({}, sender, body, visitor, room);
+    for (const question of Object.values(groups).flat()) {
+      const body = {...endpoint,justiceId,question,requestId:'test_request_'+sent.length};
+      const response = await handleFirmJustice(env, sender, body, visitor, room, async (_,params)=>{
+        calls++;
+        assert.ok(params.system.includes(JUSTICE_SKILLS[justiceId].name));
+        assert.equal(JSON.parse(params.messages[0].content).question,question);
+        const passageId=params.output_config.format.schema.properties.passageId.enum[1];
+        return {stop_reason:'end_turn',content:[{type:'text',text:JSON.stringify({
+          mode:'record',passageId,text:'I would start with the evidence.',references:[],research:'',
+        })}]};
+      });
       assert.equal(response.status, 200);
       const pair = sent.at(-1);
-      assert.equal(pair.question,turn.q);
+      assert.equal(pair.question,question);
       assert.equal(pair.text,response.body.text);
-      assert.ok(pair.prepared && pair.source.url.startsWith('https://'));
+      assert.ok(pair.source.url.startsWith('https://'));
       assert.ok(!JSON.stringify(pair).includes(sender));
     }
   }
-  assert.equal(sent.length,54);
-  for (const extra of [{share:undefined},{suggestion:6},{name:'Other player'},{question:'Substitute text'},{justiceId:'unknown'}]) {
-    const response = await handleFirmJustice({},sender,{...endpoint,suggestion:1,...extra},visitor,room);
+  assert.deepEqual([sent.length,calls,releases],[66,66,66]);
+  for (const extra of [{share:undefined},{suggestion:0},{name:'Other player'},{question:undefined},{justiceId:'unknown'}]) {
+    const response = await handleFirmJustice(env,sender,{...endpoint,question:'Any guidance?',...extra},visitor,room);
     assert.equal(response.status,400);
   }
-  assert.equal(sent.length,54);
+  assert.equal((await handleFirmJustice({},sender,{...endpoint,question:'Any guidance?'},visitor,room)).status,503);
+  assert.equal(sent.length,66);
 });
 
 test('an unsupported answer, an exhausted allowance or a lost seat never posts an exchange', async () => {
@@ -193,7 +208,7 @@ test('an unsupported answer, an exhausted allowance or a lost seat never posts a
   const body = {...endpoint, question:'An unrelated fictional scenario?'};
   const ask = () => handleFirmJustice({JUSTICES_API_KEY:'local-fixture'},sender,body,visitor,room,
     async()=>{calls++;return {stop_reason:'refusal'};});
-  assert.equal((await ask()).body.code,'unsupported');
+  assert.equal((await ask()).body.mode,'unsupported');
   assert.equal(releases,1);
   for (const code of ['quota','duplicate','closed']) {
     room.reserveJustice = async()=>({ok:false,code});

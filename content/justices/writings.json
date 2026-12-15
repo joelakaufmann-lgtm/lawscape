@@ -1,0 +1,147 @@
+{
+  "scj-107": [
+    {
+      "id": "virginia",
+      "report": "518-515",
+      "page": 19,
+      "title": "United States v. Virginia",
+      "date": "1996-06-26",
+      "dockets": [
+        "94-1941",
+        "94-2107"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Public military education. Virginia did not give an exceedingly persuasive justification for the classification or offer a genuinely equal remedy.",
+      "quote": "",
+      "sha256": "acd78992e2dcf7a1ff53c9306eb25c11e1a0372bf15ee0905feeb00d8740468e"
+    },
+    {
+      "id": "ledbetter",
+      "report": "550-618",
+      "page": 28,
+      "title": "Ledbetter v. Goodyear Tire & Rubber Co.",
+      "date": "2007-05-29",
+      "dockets": [
+        "05-1074"
+      ],
+      "role": "Dissent",
+      "scope": "Would consider discriminatory paychecks within the charging period. Compare concealed cumulative differences to discrete acts. Historical dissent, later legislation requires separate verification.",
+      "quote": "cause to suspect that discrimination is at work develops only over time.",
+      "sha256": "95022574fb346591817972e44afe933db58f3ca2cc3abed2c3328163e0fc559a"
+    },
+    {
+      "id": "shelby",
+      "report": "570-529",
+      "page": 62,
+      "title": "Shelby County v. Holder",
+      "date": "2013-06-25",
+      "dockets": [
+        "12-96"
+      ],
+      "role": "Dissent",
+      "scope": "Defended congressional renewal of the Voting Rights Act coverage formula. Reduced discrimination might evidence successful deterrence. The majority invalidated the formula.",
+      "quote": "throwing away your umbrella in a rainstorm because you are not getting wet.",
+      "sha256": "2183c82ed9fa5431d2596dc00ececdcfdf9019d311411c8467a8d5886d6ab48a"
+    },
+    {
+      "id": "olmstead",
+      "report": "527-581",
+      "page": 17,
+      "title": "Olmstead v. L. C.",
+      "date": "1999-06-22",
+      "dockets": [
+        "98-536"
+      ],
+      "role": "Opinion of the Court in part",
+      "scope": "ADA Title II and community placement. Account for professional assessment, patient preference and reasonable modifications. The separate Part III–B discussion of the defense lacked a majority.",
+      "quote": "Unjustified isolation, we hold, is properly regarded as discrimination based on disability.",
+      "sha256": "191476fbd841760823bb26df4a0802957216a4659e70b445d461f815869a1ae3"
+    },
+    {
+      "id": "timbs",
+      "report": "586-146",
+      "page": 8,
+      "title": "Timbs v. Indiana",
+      "date": "2019-02-20",
+      "dockets": [
+        "17-1091"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Excessive Fines Clause applies to states through due process. Excessiveness of the vehicle forfeiture itself remained unresolved.",
+      "quote": "Exorbitant tolls undermine other constitutional liberties.",
+      "sha256": "868c39c94f230da0528a7fdeb5606e7e14dfdb27f021c6ee18da55e36e8ac256"
+    }
+  ],
+  "scj-103": [
+    {
+      "id": "crawford",
+      "report": "541-36",
+      "page": 26,
+      "title": "Crawford v. Washington",
+      "date": "2004-03-08",
+      "dockets": [
+        "02-9410"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Confrontation Clause. Testimonial police interview of an absent witness. Ordinarily requires unavailability and prior opportunity to cross-examine. Reliability alone is insufficient. No exhaustive definition of testimonial.",
+      "quote": "",
+      "sha256": "f750d1c22eead620d469001116c908b1116cbb342145916c47776b91920ae693"
+    },
+    {
+      "id": "jones",
+      "report": "565-400",
+      "page": 5,
+      "title": "United States v. Jones",
+      "date": "2012-01-23",
+      "dockets": [
+        "10-1259"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Attaching a GPS device to a vehicle and using it to monitor movement constituted a search. Did not decide tracking without physical intrusion or resolve reasonableness.",
+      "quote": "The Government physically occupied private property for the purpose of obtaining information.",
+      "sha256": "7bde0d3752a02dd38e6752a4fd7adeb86f1b86ca1cc77b121beec3796ff71c03"
+    },
+    {
+      "id": "kyllo",
+      "report": "533-27",
+      "page": 14,
+      "title": "Kyllo v. United States",
+      "date": "2001-06-11",
+      "dockets": [
+        "99-8508"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Thermal imaging revealed details of the home previously unknowable without physical intrusion. The device was outside general public use. Search, remanded.",
+      "quote": "the Government uses a device that is not in general public use",
+      "sha256": "a6f1d094a87ea05223ce7bfe9dd3284e9b8c49f6847d0c0fe9a4f75bdcf2ded1"
+    },
+    {
+      "id": "morrison",
+      "report": "487-654",
+      "page": 46,
+      "title": "Morrison v. Olson",
+      "date": "1988-06-29",
+      "dockets": [
+        "87-1279"
+      ],
+      "role": "Dissent",
+      "scope": "Opposed the independent counsel structure as dividing executive power. The Court upheld the law.",
+      "quote": "But this wolf comes as a wolf.",
+      "sha256": "7da6550faea8b9e33968e3f644e4fbdf76b323586263bcc0227518fdf45c8dc8"
+    },
+    {
+      "id": "oncale",
+      "report": "523-75",
+      "page": 6,
+      "title": "Oncale v. Sundowner Offshore Services, Inc.",
+      "date": "1998-03-04",
+      "dockets": [
+        "96-568"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Same-sex workplace harassment can violate Title VII. Examine the social context and proof of discrimination because of sex. No finding of liability on this record.",
+      "quote": "Title VII does not prohibit all verbal or physical harassment in the workplace",
+      "sha256": "2cd9f7c6f0c181f390be5430a94ce7be9fb759e23380c43c45d14cc9539f029c"
+    }
+  ]
+}

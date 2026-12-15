@@ -20,7 +20,7 @@ import { DC_FOOTER } from '../js/data/datacenter.js';
 test('the local world includes all public and interior destinations', () => {
   assert.deepEqual(
     Object.keys(ZONES).sort(),
-    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'datacenter', 'lobby', 'hallway', 'apartment', 'barbershop', 'steakhouse', 'district_court', 'lq_lobby', 'lq_hq', 'lq_lab', 'lq_conference', 'law_library','widget','depot','tailor','law_school','jail','defenders_lobby','defender','attorneys_lobby','prosecutor','newsroom','registry','widget_sales','widget_exec','widget_legal','widget_board','judges_chambers'].sort(),
+    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'datacenter', 'lobby', 'hallway', 'apartment', 'barbershop', 'steakhouse', 'district_court', 'lq_lobby', 'lq_hq', 'lq_lab', 'lq_conference', 'law_library','widget','depot','tailor','law_school','jail','defenders_lobby','defender','attorneys_lobby','prosecutor','newsroom','registry','widget_sales','widget_exec','widget_legal','widget_board','judges_chambers','supreme_chambers'].sort(),
   );
 });
 

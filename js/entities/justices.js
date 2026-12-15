@@ -13,6 +13,8 @@ const models = {
   Kagan:     { shell: '#e6c6a2', hair: '#81442e', pearls: 1, width: 1.04, smile: 1.2 },
   Kavanaugh: { shell: '#debea9', hair: '#51322a', tie: '#38669f', width: 1.05, smile: .95 },
   Jackson:   { shell: '#b57d59', hair: '#282333', pearls: 3, glasses: '#87492e', width: 1, smile: 1.25 },
+  Ginsburg:  { shell: '#ded7bc', hair:'#81797a', glasses:'#392337', lace:true, pearls:1, width:.91, smile:.45 },
+  Scalia:    { shell: '#c8ac91', hair:'#322f34', tie:'#9a2736', stripe:'#edb353', width:1.17, smile:.7 },
 };
 
 const sides = [-1, 1];
@@ -88,6 +90,14 @@ function robe(ctx, m, seated, stride = 0, armOffset = 0) {
     polygon(ctx,[[-1.35,-59],[1.35,-59],[.83,-56.9],[1.6,-53.5],[0,-51],[-1.6,-53.5],[-.83,-56.9]],m.tie);
     if (m.stripe) for (const y of [-56,-54]) line(ctx,[[-1,y+1],[1,y]],m.stripe,.65);
     line(ctx,[[-.7,-57],[.7,-57]],shade(m.tie,-.15),.5);
+  } else if(m.lace) {
+    for(let i=-6;i<=6;i++){
+      const x=i*1.22, y=-49-Math.abs(i)*1.35;
+      line(ctx,[[i*.78,-61],[x,y]],pearl,1.55);
+      oval(ctx,x,y,1.15,1.16,'#fffcf5');
+      oval(ctx,x*.9,y-2,.42,.42,'#957c64');
+    }
+    oval(ctx,0,-59,1.8,1.8,'#f2bc65');
   } else {
     polygon(ctx,[[-5,-62],[0,-60],[5,-62],[0,-53.5]],m.pearls===2 ? '#c4d9ec' : '#141c29');
     for (let row=0;row<m.pearls;row++) {
@@ -128,7 +138,11 @@ function curl(ctx, x, y, r, color) {
 }
 
 function rearHair(ctx, id, hair) {
-  if (id === 'Barrett') {
+  if(id==='Ginsburg'){
+    oval(ctx,0,-9,5.2,4.6,hair);
+    line(ctx,[[-3,-10],[0,-12],[2,-11]],'#d9d1bc',.9);
+    rounded(ctx,-8,-9,16,14,6,hair);
+  } else if (id === 'Barrett') {
     hairPiece(ctx,hair,[-7,-3],[-7,-10,1,-10],[8,-10,8,-2],[8,9,11,15],
       [6,18,-9,16],[-12,16],[-8,9,-7,-3]);
     for (const s of sides) line(ctx,[[s*6,-1],[s*6,7],[s*8.4,14]],shade(hair,.17),1.7);
@@ -153,6 +167,16 @@ function rearHair(ctx, id, hair) {
 function fringe(ctx, id, hair) {
   const light = shade(hair,.16), shadow = shade(hair,-.12);
   switch (id) {
+    case 'Ginsburg':
+      hairPiece(ctx,hair,[-7,0],[-10,-11,0,-10],[9,-10,7,0],[4,-6,0,-7],[-5,-6,-7,0]);
+      for(const s of sides)line(ctx,[[0,-8],[s*3.8,-7],[s*6.4,-4]],'#d3cabe',1.1);
+      break;
+    case 'Scalia':
+      hairPiece(ctx,hair,[-7,0],[-9,-8,-6,-8],[0,-12,6,-8],[8,-6,7,0],
+        [5,-2,5,-5],[2,-4,0,-6],[-4,-5,-5,-5.6],[-7,0]);
+      for(const s of sides)line(ctx,[[s*6.9,-.8],[s*6.5,-3.8],[s*5.9,-5]],'#e2d4c5',1.2);
+      line(ctx,[[-4,-7],[0,-8.5],[4,-7.6]],light,1);
+      break;
     case 'Barrett':
       hairPiece(ctx,hair,[-7.8,2],[-9,-10,-2,-10],[-.8,-10,1,-9.5],[9,-11,8,1],
         [6,-4,1,-7],[0,-5,-4,-4],[-6,-3,-7.8,2]);

@@ -1,8 +1,30 @@
-// Reviewed excerpts shared by the private chat and the Worker. Source revision
+// Reviewed excerpts shared by the game and the Worker. Sitting bench revision
 // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
 // Each link uses PDF pagination. The visible pin uses the printed slip page.
 // The keys are permanent skill IDs, independent of seating and player saves.
 export const JUSTICE_SOURCES = {
+  'scj-107': {
+    id:'scj-107',surname:'Ginsburg',title:'Justice Ginsburg',source:'virginia',
+    short:'Virginia',caption:'United States v. Virginia',credit:'Opinion of the Court',
+    docket:'Nos. 94-1941 & 94-2107',date:'June 26, 1996',
+    facts:'Virginia reserved admission to its military institute for men. The state proposed a separate program for women.',
+    url:'https://www.govinfo.gov/content/pkg/USREPORTS-518/pdf/USREPORTS-518-515.pdf',
+    passages:{
+      justification:{quote:'The justification must be genuine, not hypothesized or invented post hoc in response to litigation.',pin:'518 U.S. 533',page:19},
+      generalizations:{quote:'it must not rely on overbroad generalizations',pin:'518 U.S. 533',page:19},
+    },
+  },
+  'scj-103': {
+    id:'scj-103',surname:'Scalia',title:'Justice Scalia',source:'crawford',
+    short:'Crawford',caption:'Crawford v. Washington',credit:'Opinion of the Court',
+    docket:'No. 02-9410',date:'March 8, 2004',
+    facts:'Prosecutors played a recorded police interview for a jury. The accused had no opportunity to cross-examine the witness.',
+    url:'https://www.govinfo.gov/content/pkg/USREPORTS-541/pdf/USREPORTS-541-36.pdf',
+    passages:{
+      confrontation:{quote:'It commands, not that evidence be reliable, but that reliability be assessed in a particular manner',pin:'541 U.S. 61',page:26},
+      testing:{quote:'by testing in the crucible of cross-examination.',pin:'541 U.S. 61',page:26},
+    },
+  },
   "scj-115": {
     "id": "scj-115",
     "surname": "Barrett",
@@ -248,4 +270,25 @@ export function justiceCitation(justiceId, passageId) {
     pin: p.pin, quote: p.quote, context: p.context || ',',
     url: source.url + '#page=' + p.page,
   };
+}
+
+// Only trusted source metadata speaks in the first person about past writing.
+// The simulation's new reasoning always follows the closing quotation mark.
+export function writingIntro(source) {
+  const separate=!source.credit.startsWith('Opinion of the Court');
+  const writing=(separate?'my '+source.credit.toLowerCase()+' in ':'')+source.caption;
+  // Some excerpts start mid-sentence. Supply the missing subject outside the quote.
+  if(source.context && source.context!==',')return 'As I wrote in '+writing+source.context;
+  return separate?'In '+writing+', I wrote,':'I wrote in '+writing+',';
+}
+
+export function spokenJusticeReply(reply) {
+  if(!reply.source)return reply.text;
+  const {source}=reply;
+  const stop=/[.?!]$/.test(source.quote)?'':'.';
+  return writingIntro(source)+' “'+source.quote+'”'+stop+' '+reply.text;
+}
+
+export function officialOpinion(link){
+  return typeof link==='string' && /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link);
 }

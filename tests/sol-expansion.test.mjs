@@ -217,10 +217,10 @@ test('instant feedback and review identify missed, unnecessary and wrong objecti
   assert.ok(groups.flatMap(g=>g.items).every(i=>i.heading&&i.expected&&i.why));
 });
 
-test('all 37 locations, station approach squares and physical exits remain reachable',()=>{
+test('all 38 locations, station approach squares and physical exits remain reachable',()=>{
   const destinations=new Set(['apartment']);
   for(const from of destinations)for(const id in ZONES)if(connectedRooms(from,id))destinations.add(id);
-  assert.equal(destinations.size,37);
+  assert.equal(destinations.size,38);
   assert.deepEqual([...destinations].sort(),Object.keys(ZONES).sort());
   const key=(x,y)=>x+','+y;
   for(const [id,zone] of Object.entries(ZONES)){

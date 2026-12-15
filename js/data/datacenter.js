@@ -8,8 +8,8 @@ export const DC_FOOTER = 'Juris Data Center tour · how the machines behind an A
 // zones.js; `short` is what the little brass plate shows.
 export const DC_LABELS = {
   welcome: { short: 'WELCOME', title: 'Juris Data Center', text: [
-    'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer custom questions.',
-    'Each custom question reaches a language model over the network. This hall shows what the buildings that serve such models look like: racks of GPUs, cold air rising through the floor, fibre on the wall, batteries by the door.',
+    'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer questions.',
+    'Each question reaches a language model over the network. This hall shows the equipment that keeps those models running, from the racks of GPUs to the batteries by the door.',
   ] },
   gpu: { short: 'GPU RACK', title: 'A GPU Rack', text: [
     'A rack is a steel cabinet nineteen inches wide and about two metres tall. An AI server fills a few of its slots and packs eight GPUs, graphics processors that do thousands of simple multiplications at once, which is what a neural network is made of.',
@@ -60,7 +60,7 @@ export const DC_LABELS = {
     'When a robot justice generates a new answer at recess, a room like this handles the inference.',
   ] },
   justices: { short: 'THE BENCH', title: 'Where the Court’s Answers Come From', text: [
-    'The robot justices can answer prepared questions offline. Custom questions use a language model reached over the network. Its weights are not in this room.',
+    'Each robot draws on its own set of opinions. Live answers use a language model reached over the network. Its weights are not in this room.',
     'A judge made of software still has an address, a power bill and a cooling loop. That is the point of the tour.',
   ] },
   console: { short: 'CONSOLE', title: 'The Operations Console', text: [

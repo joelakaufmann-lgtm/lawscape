@@ -1,5 +1,5 @@
-import { JUSTICE_QUESTIONS, preparedAnswer } from '../js/data/justice-questions.js';
-import { justiceCitation, JUSTICE_SOURCES } from '../js/data/justice-sources.js';
+import { JUSTICE_SOURCES } from '../js/data/justice-sources.js';
+import { researchOpinions } from './justice-clerk.mjs';
 import { justicesEnabled, justiceStub, justiceRequest, parseJusticeResponse, validateJusticeRequest } from './justice-logic.mjs';
 
 const failure = (status, code) => ({ status, body: { ok: false, code } });
@@ -7,16 +7,17 @@ const failure = (status, code) => ({ status, body: { ok: false, code } });
 function rehearsal(id) {
   const passageId = Object.keys(JUSTICE_SOURCES[id].passages)[0];
   const text = 'This is a local test. The source below comes from the selected Justice’s writing. No model was called.';
-  return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ mode: 'record', passageId, text }) }] };
+  return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ mode: 'record', passageId, text, references:[], research:'' }) }] };
 }
 
 export async function handleJustice(env, email, body, account, room, provider) {
   const input = validateJusticeRequest(body);
   if (!input) return failure(400, 'bad_request');
   if (!justicesEnabled(env)) return failure(503, 'disabled');
-  if (!await account.atCourt()) return failure(409, 'closed');
+  const savedZone=await account.atCourt();
+  if (!savedZone) return failure(409, 'closed');
   const { justiceId, requestId } = input;
-  const slot = await room.reserveJustice(email, requestId);
+  const slot = await room.reserveJustice(email, requestId, justiceId, savedZone);
   if (!slot.ok) return failure(slot.code === 'closed' || slot.code === 'duplicate' ? 409 : 429, slot.code);
   try {
     const stub = justiceStub(env);
@@ -26,7 +27,9 @@ export async function handleJustice(env, email, body, account, room, provider) {
       console.warn('justice-service', raw?.stop_reason === 'max_tokens' ? 'output_limit' : 'invalid_response');
       return failure(502, 'provider_error');
     }
-    return { status: 200, body: { ok: true, requestId, justiceId, ...answer, remaining: slot.remaining, stub } };
+    const {research,...reply}=answer;
+    if(research && !stub)reply.leads=await researchOpinions(env, research);
+    return { status: 200, body: { ok: true, requestId, justiceId, ...reply, remaining: slot.remaining, stub } };
   } catch (error) {
     // Never log or forward provider exceptions, credentials or the question.
     const timeout = error?.name === 'APIConnectionTimeoutError';
@@ -44,26 +47,14 @@ export async function handleJustice(env, email, body, account, room, provider) {
 export async function handleFirmJustice(env,email,body,account,room,provider) {
   if(body?.share!=='firm')return failure(400,'sharing_required');
   const {share,...payload}=body;
-  const {requestId,justiceId,suggestion}=payload;
-  let result;
-  if(Object.hasOwn(payload,'suggestion')){
-    const valid=validateJusticeRequest({requestId,justiceId,question:'suggestion'});
-    if(!valid||Object.keys(payload).length!==3||!Number.isInteger(suggestion))return failure(400,'bad_request');
-    const turn=Object.values(JUSTICE_QUESTIONS[justiceId]).flat()[suggestion];
-    if(!turn)return failure(400,'bad_request');
-    if(!await account.atCourt())return failure(409,'closed');
-    payload.question=turn.q;
-    const reply=preparedAnswer(justiceId,turn.q);
-    result={status:200,body:{ok:true,requestId,justiceId,...reply,source:justiceCitation(justiceId,reply.passageId),prepared:true}};
-  }else{
-    result=await handleJustice(env,email,payload,account,room,provider);
-    if(!result.body.ok)return result;
-    if(result.body.mode==='unsupported')return failure(422,'unsupported');
-  }
-  const {mode,text,source,prepared,stub}=result.body;
+  const {requestId,justiceId}=payload;
+  const result=await handleJustice(env,email,payload,account,room,provider);
+  // Refusals and questions that cannot be grounded stay with the asker.
+  if(!result.body.ok || result.body.mode==='unsupported')return result;
+  const {mode,text,source,references,stub}=result.body;
   const problem=await room.publishJustice(email,{
     requestId,justiceId,question:payload.question.trim(),mode,text,source:source||null,
-    prepared:!!prepared,stub:!!stub,
+    references:references||[],stub:!!stub,
   });
   if(problem)return failure(problem==='busy'?429:409,problem);
   return result;

@@ -3,39 +3,59 @@ import { US_BENCH, BENCH_GREETINGS } from './court.js';
 // The route belongs to the seat, the artwork and greeting to the justice.
 // These are fictional lines for the robots in the Judicial Dome.
 const recess = [
-  [[[6,12],[7,13],[8,12],[7,11]],
-    'Where can I watch?', 'Take a seat behind the brass rail. The center aisle has a good view.'],
-  [[[8,9],[7,8],[8,7],[8,10]],
-    'Where can I study?', 'Visit the Law Library across the dome. Pick a jurisdiction at the atlas.'],
-  [[[5,6],[6,7],[6,9],[5,8]],
-    'Who is reporting?', 'That’s Iris by the press seats. Ask her what’s happening on Mars.'],
-  [[[6,3],[6,4],[5,4],[6,5]],
-    'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left.'],
-  [[[11,5],[10,5],[9,4],[11,3]],
-    'Why the center chair?', 'I chair the Mars bench. Four colleagues sit on either side of me.'],
-  [[[15,4],[16,3],[14,3],[13,4]],
-    'What do the lights do?', 'At the lectern, white means five minutes left. Red means time is up.'],
-  [[[18,6],[19,7],[18,8],[19,5]],
-    'Who calls us back?', 'Derek keeps order. When he calls us back, we take the two side aisles.'],
-  [[[16,8],[15,7],[16,6],[17,7]],
-    'Where can I practice?', 'Try a deposition in the conference room. You can take or defend testimony.'],
-  [[[17,12],[18,13],[19,12],[17,10]],
-    'What’s in the Great Hall?', 'Look for the busts of former chief justices. Each one has a story.'],
+  [[6,12],[7,13],[8,12],[7,11]],
+  [[8,9],[7,8],[8,7],[8,10]],
+  [[5,6],[6,7],[6,9],[5,8]],
+  [[6,3],[6,4],[5,4],[6,5]],
+  [[11,5],[10,5],[9,4],[11,3]],
+  [[15,4],[16,3],[14,3],[13,4]],
+  [[18,6],[19,7],[18,8],[19,5]],
+  [[16,8],[15,7],[16,6],[17,7]],
+  [[17,12],[18,13],[19,12],[17,10]],
 ];
 
 export const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
-  const [circuit, question, answer] = recess[seat];
+  const circuit = recess[seat];
   const { surname, role } = justice;
   return {
     ...justice, seat, id: 'mars_justice_' + seat, fullName: justice.name,
     name: (role === 'Chief Justice' ? role : 'Justice') + ' ' + surname,
-    circuit, greeting: BENCH_GREETINGS[surname], question, answer,
+    circuit, greeting: BENCH_GREETINGS[surname],
     talk: 'mars_justice', icon: 'dot',
   };
 });
 
 export const COURT_LABELS = { recess: 'Recess', returning: 'All rise', session: 'In session' };
 export const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 1 to 2 PM and 3 to 4 PM.';
+
+export const DISTRICT_VISITORS = [
+  ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
+  ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
+].map(([justiceId,fullName,surname,x,y,greeting])=>({
+  justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
+  icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:surname==='Scalia'?-1:1,
+}));
+
+// Rotate three visitors at each recess. Both rooms and the firm use the same clock.
+const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];
+const loungeSpots = [[4,7],[8,3],[13,7]];
+export function chambersGroup(minute) {
+  if(courtPeriod(minute)!=='recess')return -1;
+  return [600,720,840,960].filter(end=>minute>=end).length%3;
+}
+export function chamberVisitors(minute) {
+  return (recessGroups[chambersGroup(minute)]||[]).map((seat,index)=>{
+    const [x,y]=loungeSpots[index];
+    return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
+  });
+}
+export function justiceZone(id,minute) {
+  if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
+  const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
+  const group=chambersGroup(minute);
+  if(seat<0 || group<0)return null;
+  return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
+}
 
 // Use the same local sol as the HUD. A ten-minute call gives the judges
 // about eight real seconds to walk back, including the last lap of the aisle.

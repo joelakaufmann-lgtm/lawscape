@@ -71,11 +71,12 @@ export function showBench(openPanel, court, initial, greet, portraits = false) {
     const key = status + member.place;
     if (key === lastStatus) return;
     lastStatus = key;
-    const location = available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
+    const visiting = member.place==='chambers' && court.phase==='recess';
+    const location = visiting ? 'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
     profile.querySelector('p').textContent = 'Seat ' + (selected + 1) + ' · ' +
       (portraits ? 'On the Court since ' + member.def.since : location);
-    hello.disabled = !available;
-    hello.textContent = available ? 'Talk to ' + member.def.surname
+    hello.disabled = !available && !visiting;
+    hello.textContent = visiting ? 'Visit in chambers' : available ? 'Talk to ' + member.def.surname
       : court.phase === 'recess' ? 'Leaving bench…' : status;
     statusLine.textContent = status + ' · ' + (court.phase === 'recess'
       ? 'Fictional robot dialogue' : 'Conversations resume at recess');

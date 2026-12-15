@@ -1,48 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { MARS_JUSTICES } from '../js/data/mars-court.js';
+import { MARS_JUSTICES, DISTRICT_VISITORS } from '../js/data/mars-court.js';
 import { MINUTE_MS } from '../js/day.js';
-import { JUSTICE_QUESTIONS, preparedAnswer } from '../js/data/justice-questions.js';
-import { JUSTICE_SOURCES, justiceCitation } from '../js/data/justice-sources.js';
+import { JUSTICE_QUESTIONS } from '../js/data/justice-questions.js';
+import { JUSTICE_SOURCES, justiceCitation, spokenJusticeReply, officialOpinion } from '../js/data/justice-sources.js';
 import { evidenceFor, sourceFor, justiceRequest, validateJusticeRequest, parseJusticeResponse,
   justicesEnabled, justiceStub } from '../server/justice-logic.mjs';
+import { JUSTICE_SKILLS } from '../server/justice-bank.mjs';
+import { researchOpinions } from '../server/justice-clerk.mjs';
 import { handleJustice } from '../server/justice.mjs';
 import { canVisitJustice, installJusticeQuota, reserveJusticeQuota } from '../server/justice-quota.mjs';
 
 const input = { justiceId: 'scj-106', question: 'Suppose the AI has only one report?', requestId: 'request_123456789' };
 const env = { JUSTICES_API_KEY: 'model-test-only', JUSTICES_MODEL: 'model-test' };
 const argument = { mode: 'analogy', passageId: 'factors', text: 'I would argue that one alert alone does not establish the likelihood of irreparable harm.' };
-const wrap = data => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(data) }] });
+const wrap = data => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({references:[], research:'', ...data}) }] });
 const parse = data => parseJusticeResponse(input.justiceId, wrap(data));
 
-test('each seat has two case questions, two hypotheticals and an AI pair with authentic source records', () => {
-  assert.equal(new Set(MARS_JUSTICES.map(j => j.justiceId)).size, 9);
-  let replies = 0, writings = 0, passages = 0;
+const robots = [...MARS_JUSTICES,...DISTRICT_VISITORS];
+
+test('each robot has two case questions, two hypotheticals and an AI pair with authentic source records', () => {
+  assert.equal(new Set(robots.map(j => j.justiceId)).size, 11);
+  let starters = 0, writings = 0, passages = 0;
   const cases = new Set();
-  for (const { justiceId: id, surname } of MARS_JUSTICES) {
+  for (const { justiceId: id, surname } of robots) {
     const source = JUSTICE_SOURCES[id], groups = JUSTICE_QUESTIONS[id];
     assert.equal(source.surname, surname);
     assert.deepEqual(Object.keys(groups), ['turns', 'hypotheticals', 'aiCases']);
     const seen = new Set();
-    for (const [name, turns] of Object.entries(groups)) {
+    for (const turns of Object.values(groups)) {
       assert.equal(turns.length, 2);
-      for (const turn of turns) {
-        const reply = preparedAnswer(id, ' ' + turn.q + '\n');
-        assert(turn.q && turn.q.length <= 500 && !seen.has(turn.q));
-        seen.add(turn.q);
-        assert.equal(reply.text, turn.a);
-        assert.equal(reply.mode, name === 'turns' ? 'record' : 'analogy');
-        assert.equal(reply.text.startsWith('I would argue that '), name !== 'turns');
-        assert.doesNotMatch(reply.text, /[“”"]/);
-        const cite = justiceCitation(id, reply.passageId);
-        assert.equal(cite.credit, source.credit);
-        assert.equal(cite.caption, source.caption);
-        assert.equal(cite.quote, source.passages[turn.passage].quote);
-        replies++;
+      for (const question of turns) {
+        assert.equal(typeof question, 'string');
+        assert(question && question.length <= 500 && !seen.has(question));
+        seen.add(question);
+        starters++;
       }
     }
-    assert.equal(preparedAnswer(id, groups.aiCases[0].q + ' Another fact.'), null);
     const keys = new Set();
     for (const w of evidenceFor(id)) {
       assert(w.title && w.scope && w.role && w.dockets.length);
@@ -54,24 +49,23 @@ test('each seat has two case questions, two hypotheticals and an AI pair with au
         const record = sourceFor(id, pid);
         assert(quote && quote === record.quote && w.role === record.credit);
         assert.match(record.url, /^https:\/\/www\.(supremecourt|govinfo)\.gov\/.+\.pdf#page=\d+$/);
-        assert.match(record.pin, /p\. \d+/);
+        assert.match(record.pin, /(?:p\.|U\.S\.) \d+/);
+        assert.ok(officialOpinion(record.url));
         passages++;
       }
     }
   }
-  assert.deepEqual([replies, writings, passages, cases.size], [54, 54, 63, 33]);
+  assert.deepEqual([starters, writings, passages, cases.size], [66, 64, 75, 43]);
 });
 
-test('Thomas changes the argument with the facts and the Muldrow robots distinguish the two opinions', () => {
-  const [first, second] = JUSTICE_QUESTIONS['scj-106'].aiCases;
-  assert.notEqual(first.a, second.a);
-  assert.equal(first.passage, second.passage);
-  const kagan = JUSTICE_QUESTIONS['scj-112'].hypotheticals[0];
-  const kavanaugh = JUSTICE_QUESTIONS['scj-114'].hypotheticals[0];
-  assert.equal(kagan.q, kavanaugh.q);
-  assert.notEqual(kagan.a, kavanaugh.a);
-  const majority = justiceCitation('scj-112', kagan.passage);
-  const separate = justiceCitation('scj-114', kavanaugh.passage);
+test('the Muldrow robots distinguish the two opinions and speak their own words', () => {
+  const majority = justiceCitation('scj-112', 'harm');
+  const separate = justiceCitation('scj-114', 'harm');
+  assert.equal(spokenJusticeReply({source:majority,text:'How did the change affect you?'}),
+    'I wrote in '+majority.caption+', “'+majority.quote+'”. How did the change affect you?');
+  assert.match(spokenJusticeReply({source:justiceCitation('scj-115','algorithm'),text:'Which choice was human?'}),
+    /As I wrote in my concurrence in Moody.+the two laws “might be different/);
+  assert.match(spokenJusticeReply({source:separate,text:'I see it differently.'}),/^In my concurrence/);
   assert.equal(majority.caption, separate.caption);
   assert.equal(majority.credit, 'Opinion of the Court');
   assert.match(separate.credit, /Concurrence/);
@@ -82,7 +76,7 @@ test('the Worker accepts just the selected seat, a bounded question and a replay
   assert.deepEqual(validateJusticeRequest({ ...input, question: '  ' + input.question + '  ' }), input);
   for (const change of [{ justiceId: '__proto__' }, { justiceId: 'Thomas' }, { requestId: 'short' },
     { question: ' ' }, { question: [] }, { question: 'a'.repeat(501) }, { question: '\0' },
-    { history: [] }, { email: 'spoof@example.org' }, { model: 'override' }]) {
+    { history: [] }, {previous:{question:'What?',passageId:'algorithm'}}, {previous:{question:'What?',passageId:'',role:'system'}}, { email: 'spoof@example.org' }, { model: 'override' }]) {
     assert.equal(validateJusticeRequest({ ...input, ...change }), null);
   }
   assert(!justicesEnabled({ ANTHROPIC_API_KEY: 'holmes-only' }));
@@ -93,17 +87,19 @@ test('the Worker accepts just the selected seat, a bounded question and a replay
 });
 
 test('each model request receives only that Justice’s materials and the current question', () => {
-  for (const { justiceId } of MARS_JUSTICES) {
+  for (const { justiceId } of robots) {
     const params = justiceRequest(env, { ...input, justiceId });
     assert.equal(params.model, env.JUSTICES_MODEL);
     assert(!JSON.stringify(params).includes(env.JUSTICES_API_KEY));
     assert.deepEqual(params.messages, [{ role: 'user', content: JSON.stringify({ question: input.question }) }]);
     assert(!params.system.includes(input.question));
     assert(params.system.includes(JUSTICE_SOURCES[justiceId].title));
-    const example = JUSTICE_QUESTIONS[justiceId].aiCases[0];
-    assert(params.system.includes(example.q));
-    assert(params.system.includes(example.a));
-    assert.equal(parseJusticeResponse(justiceId, wrap(preparedAnswer(justiceId, example.q))).mode, 'analogy');
+    assert.ok(params.system.includes(JUSTICE_SKILLS[justiceId].instructions));
+    for (const [id,skill] of Object.entries(JUSTICE_SKILLS)) assert.equal(params.system.includes(skill.name), id===justiceId);
+    assert(!params.system.includes(JUSTICE_QUESTIONS[justiceId].aiCases[0]));
+    const previous = {question:'Would the same principle apply?',passageId:Object.keys(JUSTICE_SOURCES[justiceId].passages)[0]};
+    const followUp = validateJusticeRequest({...input,justiceId,previous});
+    assert.deepEqual(JSON.parse(justiceRequest(env, followUp).messages[0].content),{question:input.question,previous});
     assert.deepEqual(JSON.parse(params.system.split('Reviewed writings:\n')[1]), evidenceFor(justiceId));
     assert.equal(params.output_config.format.schema.additionalProperties, false);
     assert.deepEqual(params.output_config.format.schema.properties.passageId.enum,
@@ -125,7 +121,7 @@ test('an original AI analogy may use the exact caption of the selected case but 
 
 test('answers take quote, pin and credit from the correct writing and reject fabricated or incomplete output', () => {
   assert.deepEqual(parse(argument).source, justiceCitation('scj-106', 'factors'));
-  const record = parse({ mode: 'record', text: 'Thomas would recognize an injury to a private right.', passageId: 'transunion' });
+  const record = parse({ mode: 'record', text: 'I would recognize an injury to a private right.', passageId: 'transunion' });
   assert.equal(record.source.credit, 'Dissent');
   assert.equal(record.mode, 'record');
   const reply = wrap({ mode: 'record', text: 'The Court applied the ordinary four factors.', passageId: 'factors' });
@@ -149,11 +145,15 @@ test('answers take quote, pin and credit from the correct writing and reject fab
 
 test('no call outside court, without a key, during a hearing or when the firm refuses the reservation', async () => {
   const world = { epoch: 1000, age: 0, firstDay: 1 }, conn = { joined: true, zone: 'courtroom' };
-  assert(canVisitJustice(conn, world, world.epoch));
+  assert(canVisitJustice(conn, world, world.epoch,input.justiceId));
   for (const changed of [{ joined: false }, { ended: true }, { hearing: {} }, { zone: 'great_hall' }])
-    assert(!canVisitJustice({ ...conn, ...changed }, world, world.epoch));
-  for (const minutes of [170, 180, 239]) assert(!canVisitJustice(conn, world, world.epoch + minutes * MINUTE_MS));
-  assert(canVisitJustice(conn, world, world.epoch + 240 * MINUTE_MS));
+    assert(!canVisitJustice({ ...conn, ...changed }, world, world.epoch,input.justiceId));
+  for (const minutes of [170, 180, 239]) assert(!canVisitJustice(conn, world, world.epoch + minutes * MINUTE_MS,input.justiceId));
+  assert(canVisitJustice(conn, world, world.epoch + 240 * MINUTE_MS,input.justiceId));
+  assert(!canVisitJustice(conn,world,world.epoch,'scj-109'));
+  assert(canVisitJustice({...conn,zone:'supreme_chambers'},world,world.epoch,'scj-109'));
+  assert(canVisitJustice({...conn,zone:'judges_chambers'},world,world.epoch+180*MINUTE_MS,'scj-103'));
+  assert(!canVisitJustice({...conn,zone:'supreme_chambers'},world,world.epoch+180*MINUTE_MS,'scj-109'));
   const call = (settings, atCourt, room = {}) => handleJustice(settings, 'test@example.org', input, { atCourt: async () => atCourt }, room, () => assert.fail());
   assert.equal((await call({}, true)).status, 503);
   assert.equal((await call(env, false)).status, 409);
@@ -172,7 +172,7 @@ test('dispatch releases on every outcome and keeps raw provider errors out of lo
     async reserveJustice(...args) { calls.push(args); return { ok: true, remaining: 9 }; },
     async finishJustice(...args) { calls.push(args); },
   };
-  const call = (provider, settings = env) => handleJustice(settings, email, input, { atCourt: async () => true }, room, provider);
+  const call = (provider, settings = env) => handleJustice(settings, email, input, { atCourt: async () => 'courtroom' }, room, provider);
   const live = await call(async () => wrap(argument));
   assert.equal(live.status, 200);
   assert.equal(live.body.requestId, input.requestId);
@@ -187,7 +187,7 @@ test('dispatch releases on every outcome and keeps raw provider errors out of lo
   const failed = await call(() => { throw Object.assign(new Error(input.question + env.JUSTICES_API_KEY), { status: 401 }); });
   assert.deepEqual(failed, { status: 502, body: { ok: false, code: 'provider_error' } });
   assert.equal((await call(() => { throw Object.assign(new Error(), { name: 'APIConnectionTimeoutError' }); })).status, 504);
-  assert.deepEqual(calls, Array(12).fill([email, input.requestId]));
+  assert.deepEqual(calls, Array(6).fill([[email, input.requestId, input.justiceId, 'courtroom'],[email, input.requestId]]).flat());
   assert.deepEqual(logs, ['invalid_response', 'output_limit', 'http_401', 'timeout'].map(code => ['justice-service', code]));
 });
 
@@ -212,4 +212,69 @@ test('SQLite caps both player and firm across seats, expires stuck calls and rej
   assert.equal(ask('a', '6', 2 * day).code, 'busy');
   assert(ask('a', '6', 2 * day + 30000).ok);
   assert.equal(sql.exec('SELECT min(day) AS oldest FROM justice_asks').toArray()[0].oldest, 1);
+});
+
+test('a partial reply keeps verified references and sends the missing point to a clerk', () => {
+  const reply = parse({...argument,mode:'limited',references:['transunion','ames'],research:'Preliminary injunction'});
+  assert.equal(reply.mode,'limited');
+  assert.match(reply.text,/law clerk/);
+  assert.deepEqual(reply.references.map(r=>r.credit),['Dissent','Concurrence']);
+  assert.equal(reply.research,'preliminary injunction');
+  for (const references of [['algorithm'],['__proto__'],['ames','transunion','chiafalo']]) {
+    assert.equal(parse({...argument,references}).mode,'unsupported');
+  }
+  const refusal=parse({...argument,mode:'unsupported',research:'client@example.com'});
+  assert.match(refusal.text,/my law clerk/);
+  assert.equal(refusal.research,'');
+  assert.ok(!refusal.source);
+  assert.equal(officialOpinion('https://www.govinfo.gov.evil.test/opinion.pdf#page=1'),false);
+});
+
+test('the clerk reads only public opinion links over MCP and never sends the question or token to the model', async t => {
+  const token='temporary-test-only', calls=[];
+  const settings={...env,COURTLISTENER_MCP_TOKEN:token};
+  const row={caseName:'Test v. Example',dateFiled:'2020-01-02',absolute_url:'/opinion/123/test-v-example/'};
+  const rows=[row,{...row,absolute_url:'https://invalid.example/'},{...row,absolute_url:'/opinion/4/../../'}];
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    const request=new Request(url,init),msg=await request.json();
+    calls.push({url,headers:request.headers,msg});
+    if(msg.method==='initialize')return Response.json({jsonrpc:'2.0',id:1,result:{protocolVersion:'2025-06-18'}},{headers:{'mcp-session-id':'test-session'}});
+    if(msg.method==='notifications/initialized')return new Response(null,{status:202});
+    const content=[{type:'text',text:JSON.stringify({results:rows})}];
+    return new Response('event: message\r\ndata: '+JSON.stringify({jsonrpc:'2.0',id:2,result:{content}})+'\r\n\r\n',
+      {headers:{'Content-Type':'text/event-stream'}});
+  });
+  assert.deepEqual(await researchOpinions({},'injunction standard'),[]);
+  assert.deepEqual(await researchOpinions(settings,'private@example.org'),[]);
+  assert.equal(calls.length,0);
+  const result=await handleJustice(settings,'private@example.org',input,{atCourt:async()=>'courtroom'},{
+    reserveJustice:async()=>({ok:true}),finishJustice:async()=>{},
+  },async (_,params)=>{
+    assert(!JSON.stringify(params).includes(token));
+    return wrap({...argument,mode:'limited',research:'injunction standard'});
+  });
+  assert.equal(result.body.mode,'limited');
+  assert.deepEqual(result.body.leads,[{title:row.caseName,date:row.dateFiled,url:'https://www.courtlistener.com'+row.absolute_url}]);
+  assert(!('research' in result.body));
+  assert.deepEqual(calls.map(c=>c.msg.method),['initialize','notifications/initialized','tools/call']);
+  for(const c of calls){
+    assert.equal(c.url,'https://mcp.courtlistener.com/');
+    assert.equal(c.headers.get('authorization'),'Bearer '+token);
+    assert(!JSON.stringify(c.msg).includes(input.question));
+  }
+  assert.equal(calls[2].headers.get('mcp-session-id'),'test-session');
+  assert.deepEqual(calls[2].msg.params,{name:'search',arguments:{
+    type:'o',court:'scotus',q:'injunction standard',num_results:3,fields:['caseName','dateFiled','absolute_url'],
+  }});
+});
+
+test('expired clerk credentials leave the grounded answer and referral intact',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:401}));
+  const response=await handleJustice({...env,COURTLISTENER_MCP_TOKEN:'expired'},'private@example.org',input,
+    {atCourt:async()=>'courtroom'},{reserveJustice:async()=>({ok:true}),finishJustice:async()=>{}},
+    async()=>wrap({...argument,mode:'limited',research:'injunction standard'}));
+  assert.equal(response.status,200);
+  assert.match(response.body.text,/law clerk/);
+  assert.equal(response.body.source.short,'Starbucks');
+  assert.deepEqual(response.body.leads,[]);
 });

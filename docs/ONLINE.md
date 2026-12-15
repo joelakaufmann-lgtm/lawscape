@@ -108,8 +108,8 @@ exporting the accounts first.
 - WebSocket messages count as requests at 20:1 for incoming messages; the hibernation
   ping/pong pair is answered without waking the object and is not billed as a request.
 - Each submitted Justice question uses one Worker request. A successful
-  exchange produces one WebSocket message per connected player. Prepared
-  questions do not use the model allowance.
+  exchange produces one WebSocket message per connected player. All live
+  questions count toward the model allowance, including suggested ones.
 - A chat line is one incoming WebSocket message and one outgoing message per attorney in
   the same room. Chat is limited to 5 lines per 10 s per connection and 200 characters.
 - A deposition at the conference table sends `scene` messages: up to six timed lines
@@ -271,13 +271,12 @@ only the introduced exhibit IDs and the public table state.
 
 ## Ask the Justices
 
-All nine courtroom robots share **one Anthropic API key** for original questions.
-The 54 prepared exchanges work offline. Online, the Worker resolves each
-prepared suggestion by its index and the selected Justice. No model call
-or key is required for these exchanges. All new online submissions require
-`share: "firm"`. Older clients must reload before asking a question.
+The eleven robots share **one Anthropic API key**. Every submission sends
+question text, including the six editable starters for each Justice. The
+Worker requires `share: "firm"` and rejects legacy suggestion indices.
+Without the key, players can read selected excerpts and open the opinions.
 
-### Turn on custom questions
+### Turn on live questions
 
 1. Deploy the game and Worker containing this feature using the [deploy gate](#deploy-gate).
 2. In Cloudflare, go to **Workers & Pages → lawscape → Settings → Variables and Secrets
@@ -289,7 +288,7 @@ or key is required for these exchanges. All new online submissions require
    It does not upload local source changes.
 3. Reload the firm. Confirm `/health` reports `justices: true`. This checks
    configuration only. Sign in, approach a Justice at recess and select
-   **Ask a question**. Edit the suggested text to try a live request. Check its
+   **Ask a question**. Send a short case question to try a live request. Check its
    source and the provider's usage dashboard. Players never enter a key.
 
 Keep the key out of Git, the browser, chat and `wrangler.jsonc`. To test locally,
@@ -302,35 +301,54 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
 
 ### Limits and source coverage
 
-- Set `JUSTICES_ENABLED` to `"0"` in [wrangler.jsonc](../wrangler.jsonc)
-  and redeploy to suspend generated answers. The defaults allow 10 custom
-  requests per player and 100 firm-wide per UTC day across all seats. One
-  request per player and two firm-wide can run at once. A dispatched request
-  counts even if the player cancels or the provider fails. The Worker makes
-  one call with a 20-second deadline and a 400-token output limit. Set a
-  provider spending limit appropriate for the firm.
+- Set `JUSTICES_ENABLED` to `"0"` and redeploy to suspend live replies. All
+  questions share a daily allowance of 10 per player and 100 per firm, reset
+  at midnight UTC. One request per player and two firm-wide can run at once.
+  Cancellation or provider failure after dispatch still consumes a request.
+  Each request allows one 20-second model call with up to 900 output tokens.
 - The same-origin `POST /api/ask-justice` requires Access, an active character
-  and a connected player in the courtroom during recess. The Worker sends
-  a custom question (up to 500 characters) and the selected Justice's study materials
-  to Anthropic. Prior turns, identity and game state stay out of the prompt.
-  The sender receives a response with `Cache-Control: no-store`. FirmRoom
-  sends the question, answer, source and speaker together to every joined
-  player in the firm. The game keeps the chat in memory. FirmRoom
-  records hashed player and request IDs, UTC day and slot expiry in
-  `justice_asks`. Each reservation discards entries older than the previous
-  UTC day. LawScape saves no transcript.
+  and a connected player. The saved location and socket must agree. At recess,
+  six Justices stay on the floor and three rotate through `supreme_chambers`.
+  Ginsburg and Scalia stay in the District Court’s `judges_chambers` all day.
+  The server checks the Justice’s location again before publication.
+- Anthropic receives up to 500 characters of question text, the selected skill
+  materials and that Justice’s evidence. A follow-up includes the preceding
+  question and its selected passage ID. The browser clears context on close.
+  Identity and other game data stay out of the prompt. The reply carries
+  `Cache-Control: no-store`. FirmRoom sends the speaker, question, answer and
+  citations to every joined player. Unsupported replies and clerk search
+  results stay with the asker. LawScape saves no transcript. The quota table
+  holds only hashed player and request IDs, UTC day and expiry through the
+  following UTC day.
 - [Ask Supreme Court](https://github.com/joelakaufmann-lgtm/ask-supreme-court/tree/50a94d006caa8217a0ed4696da6654c2945d0efa)
-  supplies 54 authored writings in 33 decisions, through June 2025. The Worker
-  provides the selected Justice's scopes and excerpts to the model, which
-  chooses a passage ID and supplies the explanation. The game inserts the
-  actual quotation, opinion type and page link from verified records.
-  A verified quotation does not guarantee the model's interpretation.
-  Review sample responses before a broad rollout.
-- To recheck sources, run `node scripts/build-justice-sources.mjs ../ask-supreme-court --check`
-  with the pinned sibling checkout, Python 3 and Poppler's `pdftotext`. The
-  script checks authorship, PDF hashes, pages and all 63 passages. Run without
-  `--check` to rebuild [the Worker bank](../server/justice-bank.mjs) after review.
-  Regular builds use local data and require no checkout or credentials.
+  supplies nine individual skill checklists, profile findings and 54 writings
+  through June 2025. [Local profiles](../content/justices) cover Ginsburg and
+  Scalia with five additional writings each. The Worker inserts the selected
+  profile’s reasoning instructions into a first-person simulation prompt.
+  The model selects up to three passage IDs from that author’s record. The
+  game supplies exact quotations, case names, opinion roles and pages from
+  75 passages across 64 writings in 43 cases. Verify the model’s interpretation
+  against the linked pages before relying on it.
+- To verify the bank, run
+  `node scripts/build-justice-sources.mjs ../ask-supreme-court --check --reports=/path/to/reports`
+  with the pinned sibling checkout, Python 3 and Poppler’s `pdftotext`. For each
+  entry in [writings.json](../content/justices/writings.json), save the GovInfo
+  PDF from `https://www.govinfo.gov/content/pkg/USREPORTS-VOLUME/pdf/USREPORTS-REPORT.pdf`
+  under its `id` plus `.pdf`. For example, save report 518-515 as `virginia.pdf`.
+  Omitting `--reports` skips historical PDF checks. Omit `--check` after review to
+  regenerate [the Worker bank](../server/justice-bank.mjs). Normal builds use
+  the checked-in bank.
+
+### Optional CourtListener searches
+
+A partial answer includes what the robot can support and points to its law
+clerk. If the firm supplies a valid [CourtListener MCP](https://mcp.courtlistener.com/)
+OAuth access token in the Worker secret `COURTLISTENER_MCP_TOKEN`, the clerk
+can run one Supreme Court opinion search with 2–8 model-selected keywords.
+The search has a four-second deadline and returns up to three links to the
+asker for independent review. Search results never become attributed quotes.
+The Worker does not refresh OAuth tokens. If credentials expire or search
+fails, the player still gets a CourtListener link and the available analysis.
 
 ## Known limitations
 

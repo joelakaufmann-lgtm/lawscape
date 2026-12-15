@@ -46,9 +46,37 @@ export const LQ_STORIES = [
 ];
 export const LQ_AI = 'https://www.legalquants.com/lqai';
 
+// Public weekly records in LegalQuants/lq-ai-community at f99bc96.
+// Short subject labels come from the decision log, including the two cancellations.
+export const MEETING_INDEX = 'https://github.com/LegalQuants/lq-ai-community/tree/main/meetings';
+export const MEETINGS = [
+  ['11-29','Document intake'],
+  ['11-22','New interface'],
+  ['11-15','Progress videos'],
+  ['11-08','Project direction'],
+  ['11-01','Gateway proposal'],
+  ['10-25','Release 0.9.1'],
+  ['10-18','Workspace events'],
+  ['10-11','Canceled'],
+  ['10-04','Contributor stories'],
+  ['09-27','Canceled'],
+  ['09-20','Request budgets'],
+  ['09-13','Review process'],
+  ['09-06','Survey proposals'],
+  ['08-30','Operator trust'],
+  ['08-23','Release timing'],
+  ['08-16','Document tools'],
+  ['08-09','Version policy'],
+  ['07-26','Governance'],
+  ['07-19','Decision process'],
+].map(([day,topic])=>{
+  const date='2026-'+day;
+  return {date,topic,url:'https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/'+date+'-weekly/notes.md'};
+});
+
 // Original dialogue dramatizing the published, anonymous committee summary.
 export const COMMITTEE_DATE='November 29, 2026';
-export const DISCUSSION_RECORD='https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/2026-11-29-weekly/notes.md';
+export const DISCUSSION_RECORD=MEETINGS.find(record=>record.date==='2026-11-29').url;
 export const DISCUSSION=[
   [0,'What should a new contributor try first?'],
   [1,'Start in Labs. A small project makes a good introduction.'],
@@ -61,9 +89,9 @@ export const DISCUSSION=[
   [2,'I’ll ask who still wants to pick up an open task.'],
 ];
 export const HOLOGRAMS=[
-  {x:3,y:5,facing:1,style:6},
+  {x:5,y:3,facing:1,style:6},
   {x:10,y:6,facing:-1,style:3},
-  {x:6,y:2,facing:-1,style:9},
+  {x:9,y:3,facing:-1,style:9},
 ];
 export function conferenceLine(t){
   const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];

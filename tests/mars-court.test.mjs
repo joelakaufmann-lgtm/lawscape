@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BENCH_GREETINGS, US_BENCH } from '../js/data/court.js';
-import { courtPeriod } from '../js/data/mars-court.js';
+import { courtPeriod, justiceZone, chamberVisitors, DISTRICT_VISITORS } from '../js/data/mars-court.js';
 import { MINUTE_MS } from '../js/day.js';
 import { createCourt } from '../js/world/court.js';
 import { ZONES } from '../js/world/zones.js';
@@ -82,12 +82,16 @@ test('each justice takes walkable paths during recess and waits for an approachi
   for (let i = 0; i < 600; i++) {
     court.update(1 / 60, 630, player, false);
     for (const m of court.members) {
+      if (m.place === 'chambers') {
+        assert.ok(!court.canTalk(m) && !m.def.visible());
+        continue;
+      }
       assert.ok(court.canTalk(m) && m.def.visible());
       assert.ok(floor(m.actor.tileX, m.actor.tileY), m.def.name);
       if (m.actor.walking) moved.add(m.def.id);
     }
   }
-  assert.equal(moved.size, 9);
+  assert.equal(moved.size, 6);
   const justice = court.members.find(m => m.actor.walking);
   court.hold(justice);
   const expected = [justice.actor.tileX, justice.actor.tileY];
@@ -103,7 +107,7 @@ test('each justice takes walkable paths during recess and waits for an approachi
 test('a call ends conversations, routes both aisles, seats the bench and releases it at recess', () => {
   const court = courtAt(529);
   tick(court, 2, 529);
-  court.hold(court.members[0]);
+  court.hold(court.members[1]);
   const aisle = new Set();
   for (let i = 0; i < 10 * MINUTE_MS / 1000 * 60; i++) {
     court.update(1 / 60, 530, player, true);
@@ -122,7 +126,8 @@ test('a call ends conversations, routes both aisles, seats the bench and release
   checkSeats(court);
   tick(court, 6, 600);
   assert.equal(court.phase, 'recess');
-  assert.ok(court.members.every(m => court.canTalk(m) && m.actor.activity === null));
+  assert.equal(court.members.filter(m => court.canTalk(m) && m.actor.activity === null).length, 6);
+  assert.equal(court.members.filter(m=>m.place==='chambers').length, 3);
 });
 
 test('entering during session, calling the robots back mid-exit and changing the schedule', () => {
@@ -141,12 +146,12 @@ test('entering during session, calling the robots back mid-exit and changing the
 });
 
 test('each side of the procession leaves room for robots waiting at the aisle', () => {
-  for (const elapsed of [0, 3, 7, 12, 18, 23]) {
-    const court = courtAt(630);
-    tick(court, elapsed, 630);
+  for (const minute of [360,630,750]) for (const elapsed of [0, 3, 7, 12, 18, 23]) {
+    const court = courtAt(minute);
+    tick(court, elapsed, minute);
     court.call('session');
     for (let frame = 0; frame < 360 && court.phase !== 'session'; frame++) {
-      court.update(1 / 60, 630, player, false);
+      court.update(1 / 60, minute, player, false);
       for (const [i, a] of court.members.entries()) {
         for (const b of court.members.slice(i + 1)) {
           const distance = Math.hypot(a.actor.x - b.actor.x, a.actor.y - b.actor.y);
@@ -161,12 +166,38 @@ test('each side of the procession leaves room for robots waiting at the aisle', 
 test('reduced motion keeps each recess conversation available and skips the walk', () => {
   const court = courtAt(630, true);
   tick(court, 10, 630);
-  assert.ok(court.members.every(m => court.canTalk(m) && !m.actor.walking));
+  assert.equal(court.members.filter(m => court.canTalk(m) && !m.actor.walking).length, 6);
   court.hold(court.members[0], 2);
   assert.equal(court.members[0].actor.speechLeft, 0);
   court.call('session');
   checkSeats(court);
   assert.equal(court.phase, 'session');
   court.call('recess');
-  assert.ok(court.members.every(m => court.canTalk(m) && !m.actor.walking));
+  assert.equal(court.members.filter(m => court.canTalk(m) && !m.actor.walking).length, 6);
+});
+
+test('the recess rotation visits all nine justices, with no duplicates and two permanent District guests', () => {
+  const visitors = new Set();
+  for (const minute of [360,600,720,840,960]) {
+    const court = courtAt(minute);
+    const lounge = chamberVisitors(minute);
+    assert.equal(lounge.length, 3);
+    for (const j of lounge) {
+      assert.ok(walkable('supreme_chambers', j.x, j.y));
+      assert.equal(justiceZone(j.justiceId,minute), 'supreme_chambers');
+      visitors.add(j.justiceId);
+    }
+    for (const m of court.members) {
+      const inChambers = lounge.some(j=>j.justiceId===m.def.justiceId);
+      assert.equal(court.canTalk(m), !inChambers);
+      assert.equal(m.def.visible(), !inChambers);
+    }
+  }
+  assert.equal(visitors.size,9);
+  for (const minute of [530,540,650,779,900]) assert.deepEqual(chamberVisitors(minute), []);
+  for (const j of DISTRICT_VISITORS) {
+    assert.ok(ZONES.judges_chambers.npcs.some(n=>n.justiceId===j.justiceId));
+    assert.equal(justiceZone(j.justiceId,540),'judges_chambers');
+    assert.equal(j.look.robotJustice,j.surname);
+  }
 });

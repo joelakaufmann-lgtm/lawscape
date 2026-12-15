@@ -6,10 +6,12 @@
 ACCESS_AUD=
 DEV_IDENTITY_EMAIL=dev@example.com
 
-# Ask the Justices. An Anthropic key powers custom questions only.
+# Ask the Justices. An Anthropic key powers every submitted question.
 # To test for free locally, use JUSTICES_STUB=1 instead of the key.
 # JUSTICES_API_KEY=
 JUSTICES_STUB=1
+# Optional CourtListener MCP OAuth access token for opinion searches.
+# COURTLISTENER_MCP_TOKEN=
 
 # Optional authenticated firm features. Store production values as Worker secrets.
 # TYPESAFE_API_KEY=

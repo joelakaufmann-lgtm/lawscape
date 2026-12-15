@@ -75,6 +75,7 @@ export const SOUND_PROFILES = {
 
   great_hall:       { court: 'silent' },
   courtroom:        { court: 'session', music: 'courtroom' },
+  supreme_chambers: { music: 'partner' },
   district_court:   { court: 'session', music: 'courtroom' },
   judges_chambers:  { music: 'assembly', ambience: ['drill', 'buzz'] },
 

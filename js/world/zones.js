@@ -332,6 +332,7 @@ export const ZONES = {
     },
     props: [
       ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
+      { type:'entry',x:20,y:0,plate:'Chambers' },
       { type: 'scotusbench', x: 8, y: 1, seats: MARS_JUSTICES,
         interact: { label: 'Meet the justices', action: 'judge', standAt: { x: 12, y: 3 } } },
       courtDesk(4, 2, 'B'),
@@ -358,6 +359,7 @@ export const ZONES = {
     ],
     portals: [
       { x: 12, y: 20, label: 'Leave the Courtroom — to the Great Hall', to: 'great_hall', dest: { x: 4, y: 2 } },
+      { x:21,y:1,station:'Judge’s Chambers',label:'Right door · Judge’s Chambers',to:'supreme_chambers',dest:{x:8,y:12} },
     ],
     npcs: [
       correspondent('iris',3,7),
@@ -365,6 +367,25 @@ export const ZONES = {
         look: { suit: '#1f3a5f', shirt: '#c8d8e6', tie: '#34363c', skin: 3, hair: 6, hairStyle: 6, eye: 0, facialHair: 2, faceShape: 1, silhouette: 'relaxed', outfit: 'trousers', badge: true },
         icon: 'dot', talk: 'bailiff' },
     ],
+  },
+
+  supreme_chambers:{
+    id:'supreme_chambers',name:'Supreme Court of Mars — Judge’s Chambers',
+    w:17,h:14,walls:'wood',spawn:{x:8,y:12},
+    tile(x,y){return inRect(x,y,3,3,14,10)?'r':'w';},
+    light:{pool:'255,207,119',poolAlpha:.14,dark:.25},
+    props:[
+      {type:'plant',x:1,y:1},{type:'plant',x:15,y:2},{type:'plant',x:2,y:11},
+      {type:'chesterfield_side',x:1,y:4},{type:'mahogany',x:3,y:5},
+      {type:'chesterfield',x:6,y:1},{type:'chesterfield',x:11,y:1},
+      {type:'floorlamp',x:1,y:8},{type:'floorlamp',x:10,y:1},{type:'floorlamp',x:15,y:5},
+      {type:'boardtable',x:6,y:6},
+      ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===5?'s':'n',
+        interact:{label:'Take a seat in chambers',action:'sit',standAt:{x,y:y===5?4:9}}}))),
+      {type:'mahogany',x:14,y:8},{type:'plant',x:15,y:11},
+    ],
+    portals:[{x:8,y:13,to:'courtroom',label:'Return to the Supreme Court',station:'Return to court',dest:{x:21,y:2}}],
+    npcs:[],
   },
 
   district_court: DISTRICT_COURT,

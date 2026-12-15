@@ -20,12 +20,18 @@
 .jc-note,.jc-scroll summary{font:13px/1.32 var(--font);color:#c4d2dd}
 .jc-note{margin-top:5px}
 .jc-scroll summary{cursor:pointer;color:#a9dbd6;padding:4px 0}
-.jc-scroll[open]{max-height:22dvh;overflow:auto;background:#0d2230;padding:6px}
+.jc-scroll[open]{background:#0d2230;padding:0 6px}
+.jc-pages{position:relative;max-height:18dvh;overflow:auto;overflow-anchor:none;overscroll-behavior:contain}
 .jc-scroll article{margin:10px 0}
 .jc-scroll small,.jc-thinking{color:#ffca92;font:600 13px var(--font)}
 .jc-thinking{color:#9ee0c8}
 .jc-source{border-left:3px solid #cca45c;padding:6px 12px}
-.jc-source a{color:#92e7d1}
+.jc-source a,.jc-clerk a{color:#92e7d1}
+.jc-source+.jc-source,.jc-clerk{margin-top:10px}
+.jc-clerk a{display:block;padding:5px 0}
+.jc-clerk strong{color:#ffcf92}
+.jc-start h3{margin:6px 0}
+.jc-start p,.jc-clerk p{margin:6px 0}
 .jc-source blockquote{font:italic 18px var(--serif);margin:8px}
 @media(max-width:1190px){#game:has(.justice-chat) #chat{display:none}}
 @media(max-width:620px),(max-height:550px){

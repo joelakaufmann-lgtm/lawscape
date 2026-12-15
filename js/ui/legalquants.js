@@ -1,7 +1,7 @@
 import { prefs, setPref } from '../prefs.js';
 import { state } from '../state.js';
 import { CAMPUS } from '../data/campus.js';
-import { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION } from '../data/legalquants.js';
+import { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, MEETINGS, MEETING_INDEX } from '../data/legalquants.js';
 
 export function legalQuants({page,add,button,link,card,go,close,refreshStations}) {
   function lift(){
@@ -118,8 +118,8 @@ export function legalQuants({page,add,button,link,card,go,close,refreshStations}
     link(box,'Explore LQAI at LegalQuants ↗',LQ_AI);
   }
   function meeting(){
-    const box=page('LQ HQ · Conference Room','LQ-AI committee archive  /  7 AM Pacific',COMMITTEE_DATE,
-      'The holograms act out a conversation adapted from the approved public minutes. Playback changes only in this browser.');
+    const box=page('LQ Archive','LQ-AI  /  Weekly committee meetings','Public minutes',
+      'Open a dated record on GitHub or watch the holograms replay a scene adapted from the '+COMMITTEE_DATE+' meeting.');
     const toggle=button(box,prefs.committee?'Turn simulation off':'Turn simulation on',()=>{
       setPref('committee',!prefs.committee);
       refreshStations();
@@ -127,7 +127,10 @@ export function legalQuants({page,add,button,link,card,go,close,refreshStations}
     },'primary');
     toggle.setAttribute('aria-pressed',String(prefs.committee));
     toggle.focus({preventScroll:true});
-    add(box,'h4','Simulated discussion');
+    const list=add(box,'div',null,'meeting-index');
+    for(const {date,topic,url} of MEETINGS)link(list,date+'   '+topic+' ↗',url);
+    link(box,'All records on GitHub ↗',MEETING_INDEX);
+    add(box,'h4',COMMITTEE_DATE+' · Simulated discussion');
     for(const [i,line] of DISCUSSION)card(box,['Counsel','Developer','Volunteer'][i],line);
     link(box,'Read the public record ↗',DISCUSSION_RECORD);
   }

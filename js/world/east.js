@@ -1,3 +1,5 @@
+import { DISTRICT_VISITORS } from '../data/mars-court.js';
+
 // Public thresholds, interiors and approach tiles share one source of truth.
 export const EAST_LOTS=[
   [84,'law_school','Law School',7],
@@ -131,6 +133,7 @@ for(const [i,name] of ['Mr. Moneybags · CEO','Larry Smellison · CTO'].entries(
       'The DA wants our shipping records. Tell Larry to preserve the original log, including that gap at 16:40.'});
 
 const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
+chambers.npcs.push(...DISTRICT_VISITORS);
 chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
   fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
 for(const [i,x] of [2,6,10].entries()){

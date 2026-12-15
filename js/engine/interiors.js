@@ -46,6 +46,31 @@ for (const [id,[x,y,scale,fixtures]] of Object.entries(plans)) {
 let wakeUntil=0;
 export function wakeAtSunrise(){wakeUntil=performance.now()+20000;}
 
+// Two solid, bronze-edged marble bays flank the interior courtroom door.
+// Keep the original stone surrounds, lamps and exterior wall to the left.
+function hallPanels(ctx) {
+  for(const [x,y,w] of [[1017,341,62],[1218,436,63]]){
+    ctx.save();
+    ctx.transform(1,.455,0,1,x,y);
+    ctx.beginPath();
+    ctx.moveTo(0,0);ctx.lineTo(0,-145);
+    ctx.bezierCurveTo(0,-202,w,-202,w,-145);
+    ctx.lineTo(w,0);ctx.closePath();
+    const marble=ctx.createLinearGradient(0,0,w,0);
+    for(const [t,c] of [[0,'#57361f'],[.1,'#ae8056'],[.28,'#e5be8a'],[.63,'#d3a97a'],[.92,'#bc8850'],[1,'#644423']])marble.addColorStop(t,c);
+    ctx.fillStyle=marble;ctx.fill();
+    ctx.strokeStyle='#60381c';ctx.lineWidth=3;ctx.stroke();ctx.clip();
+    ctx.strokeStyle='#6c431f';ctx.lineWidth=2;ctx.strokeRect(8,-144,w-16,136);
+    ctx.strokeStyle='#ffe2a6';ctx.lineWidth=1.5;ctx.strokeRect(10,-142,w-20,132);
+    ctx.translate(w/2,-163);
+    for(const [r,c] of [[14,'#654121'],[12,'#f1ba60'],[10,'#805020']]){
+      ctx.fillStyle=c;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+    }
+    ctx.fillStyle='#ffdf8e';ctx.font='20px Georgia';ctx.textAlign='center';ctx.fillText('✦',0,7);
+    ctx.restore();
+  }
+}
+
 // Architectural cutaways are lit against black, fading out into Martian soil.
 export function paintInterior(ctx,image,room) {
   const {x,y,w,h}=room.bounds;
@@ -56,6 +81,9 @@ export function paintInterior(ctx,image,room) {
     // Swap the shelving and launch pad window around the floor's centre.
     ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
   }else ctx.drawImage(image,x,y,w,h);
+  if(room===INTERIORS.great_hall){
+    ctx.save();ctx.translate(x,y);ctx.scale(w/1586,h/992);hallPanels(ctx);ctx.restore();
+  }
   if (room === INTERIORS.courtroom) {
     // Continue the existing drapery, brass rail and marble across the two
     // painted standards. The rail drops half a pixel per horizontal pixel.
@@ -165,7 +193,7 @@ function roomFiles(id){
   if(id==='apartment')files.push('sunrise','tudorbed');
   if(id==='hallway')files.push('room-lobby');
   if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
-  if(id==='defenders_lobby')files.push('chesterfield');
+  if(id==='defenders_lobby'||id==='supreme_chambers')files.push('chesterfield');
   return [...new Set(files.filter(Boolean))];
 }
 export function warmRoom(id){

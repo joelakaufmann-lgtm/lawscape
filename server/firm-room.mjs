@@ -237,11 +237,11 @@ export class FirmRoom extends DurableObject {
 
   // RPC receives no conversation text. Recheck the live socket after all
   // awaits, then check and debit both allowances in the same transaction.
-  async reserveJustice(email, requestId) {
+  async reserveJustice(email, requestId, justiceId, savedZone) {
     const [owner, token] = await Promise.all([accountKey(email), accountKey(requestId)]);
     const conn = this.ctx.getWebSockets('email:' + email).map(readAttachment).find(a => a?.conn && !a.closed)?.conn;
     const now = Date.now();
-    if (!canVisitJustice(conn, this.session(), now)) return { ok: false, code: 'closed' };
+    if (conn?.zone!==savedZone || !canVisitJustice(conn, this.session(), now, justiceId)) return { ok: false, code: 'closed' };
     return this.ctx.storage.transactionSync(() => reserveJusticeQuota(this.ctx.storage.sql, owner, token, now, this.env));
   }
 
@@ -257,11 +257,9 @@ export class FirmRoom extends DurableObject {
     const owner=this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn&&!a.closed);
     const sender=room.conns.get(owner?.cid);
     const now=Date.now();
-    if(!canVisitJustice(sender,this.session(),now))return 'closed';
+    if(!canVisitJustice(sender,this.session(),now,exchange.justiceId))return 'closed';
     const recent=sender.justiceIds||[];
     if(recent.includes(exchange.requestId))return 'duplicate';
-    if(exchange.prepared&&now-(sender.lastSuggestion||0)<850)return 'busy';
-    if(exchange.prepared)sender.lastSuggestion=now;
     sender.justiceIds=[...recent.slice(-31),exchange.requestId];
     const msg={v:1,t:'justice',seq:++room.seq,pid:sender.pid,name:sender.name,...exchange};
     for(const [cid,ws] of sockets)if(room.conns.get(cid)?.joined)this.send(ws,msg);

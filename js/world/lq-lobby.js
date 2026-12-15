@@ -51,7 +51,7 @@ export const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
 ]);
 
 export const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
-  terminal(1,8,'meeting','LQ-AI archive'),
+  {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
   {type:'boardtable',x:4,y:5},
   ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
   ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',

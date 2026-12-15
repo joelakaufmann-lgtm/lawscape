@@ -5,6 +5,7 @@
 // `?dev_email=` can impersonate several players.
 
 import process from 'node:process';
+import { ZONES } from '../js/world/zones.js';
 import { CUSTODY_POS } from '../js/world/east.js';
 import { assignedDesk,deskSeats,LIMITS, CLOSE_CODES } from '../js/online/protocol.js';
 
@@ -290,7 +291,7 @@ await check('chat reaches the same room only', async () => {
   await sleep(300);
 });
 
-await check('ask-justice requires identity, same origin, an active player and a live courtroom socket', async () => {
+await check('ask-justice requires identity, same origin, an active player and a live socket in the selected Justice’s room', async () => {
   const origin = new URL(BASE).origin;
   const who = email(61);
   const path = '/api/ask-justice';
@@ -306,7 +307,7 @@ await check('ask-justice requires identity, same origin, an active player and a 
   const closed = await send();
   expect(closed.status === (health.justices ? 409 : 503), 'closed or disabled');
   if (!health.justices) {
-    expect((await closed.json()).code === 'disabled', 'suggestions only');
+    expect((await closed.json()).code === 'disabled', 'reading only');
     return;
   }
   // Only the isolated, free local stub exercises successful generation.
@@ -332,26 +333,44 @@ await check('ask-justice requires identity, same origin, an active player and a 
     const res = await send(), body = await res.json();
     expect(body.ok && body.stub && body.requestId === payload.requestId && body.justiceId === payload.justiceId, 'source reply ' + res.status);
     expect(res.headers.get('Cache-Control') === 'no-store' && body.source?.short === 'Starbucks', 'uncached response');
-    async function pair(result,prepared) {
+    async function pair(result,question) {
       for(const socket of [visitor,observer,away]){
         const exchange=await socket.next(is('justice'));
         expect(exchange.pid===visitorInfo.you.pid && exchange.name==='Recess Visitor', 'speaker identified by server');
-        expect(exchange.requestId===result.requestId && exchange.text===result.text && exchange.prepared===prepared, 'paired once for each recipient');
-        expect(exchange.question && (prepared || exchange.question===payload.question) && exchange.source?.short==='Starbucks','question and citation');
+        expect(exchange.requestId===result.requestId && exchange.text===result.text && exchange.stub, 'paired once for each recipient');
+        expect(exchange.question===question && exchange.source?.url===result.source.url && exchange.justiceId===result.justiceId,'question and citation');
         expect(!JSON.stringify(exchange).includes('@example.com'),'no account identifiers');
       }
     }
-    await pair(body,false);
-    const prepared={justiceId:payload.justiceId,share:'firm',suggestion:0,requestId:'prepared-'+RUN};
-    const suggestion=await (await send(who,prepared)).json();
-    expect(suggestion.ok && suggestion.prepared && !suggestion.stub,'server resolved the suggestion');
-    await pair(suggestion,true);
-    expect((await send(who,prepared)).status===409,'no repeated suggestion');
+    await pair(body,payload.question);
+    expect((await send(who,{...payload,suggestion:0})).status===400,'obsolete suggestion index refused');
     const replay = await send();
     expect(replay.status === 409 && (await replay.json()).code === 'duplicate', 'do not dispatch twice');
+    const roberts={...payload,justiceId:'scj-109',requestId:'chief-'+RUN};
+    expect((await send(who,roberts)).status===409,'the Chief is in chambers during the first recess');
+    let seq=actions.length;
+    async function move(zone) {
+      const response=await post('/api/account/act',who,{clientId,seq:++seq,action:{type:'set_zone',zone}});
+      const result=await response.json();
+      expect(result.ok,'travel to '+zone+' '+(result.error||''));
+      const {x,y}=ZONES[zone].spawn;
+      visitor.send({t:'zone',zone,x,y,inst:0});
+      await sleep(150);
+    }
+    await move('supreme_chambers');
+    const chief=await (await send(who,roberts)).json();
+    expect(chief.ok && chief.stub,'Chief Justice receives visitors in chambers '+chief.code);
+    await pair(chief,roberts.question);
+    for(const zone of ['courtroom','great_hall','street','district_court','judges_chambers'])await move(zone);
+    for (const justiceId of ['scj-107','scj-103']) {
+      const question='What should I check in the record?';
+      const result=await (await send(who,{...payload,justiceId,question,requestId:justiceId+'-guest-'+RUN})).json();
+      expect(result.ok && result.stub && result.source.url.includes('govinfo.gov'),'District Court visitor '+justiceId+' '+result.code);
+      await pair(result,question);
+    }
     const saved = await (await api('/api/account/state', who)).text();
     await sleep(150);
-    expect(!saved.includes(payload.question) && !saved.includes(body.text) && !saved.includes(suggestion.text),'transcript excluded from save');
+    expect(!saved.includes(payload.question) && !saved.includes(body.text) && !saved.includes(chief.text),'transcript excluded from save');
     for(const socket of [visitor,observer,away])expect(!socket.inbox.some(is('justice')),'no extra exchange');
   } finally { visitor.close(); observer.close(); away.close(); }
 });

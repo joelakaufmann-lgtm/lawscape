@@ -56,9 +56,8 @@ export async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 
 }
 
 export function fetchBoard() { return apiFetch('api/board'); }
-export function askJustice(justiceId, question, requestId, signal, suggestion = -1) {
-  const message = suggestion >= 0 ? { suggestion } : { question };
-  return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, ...message }, signal });
+export function askJustice(justiceId, question, requestId, signal, previous) {
+  return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, question, previous }, signal });
 }
 
 export function loginUrl() { return url('api/login').href; }

@@ -62,7 +62,7 @@ export const CHIEF_JUSTICES = [
 export const COURT_SECTIONS = {
   A: { letter: 'A', title: 'The Justices’ Bench', text: [
     'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. On Mars, the robot justices walk the courtroom during recess. Choose Meet the justices to talk to one, or U.S. bench to see the portraits. Choose Ask a question to talk at recess. Everyone in the online firm sees each exchange.',
+    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At recess, six robots walk the courtroom and three visit Judge’s Chambers to the right of the bench. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
   ] },
   B: { letter: 'B', title: 'Clerk of the Court', text: [
     'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',

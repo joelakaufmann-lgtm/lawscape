@@ -108,7 +108,9 @@ export function elevation(ctx,zone) {
   for (const side of [-1,1]) {
     const length = ((side===1 ? zone.w : zone.h)-1)*32;
     ctx.save(); ctx.transform(side,.5,0,1,0,16);
-    if(zone.id==='law_school'){
+    if(zone.id==='lq_conference' && side<0){
+      ctx.fillStyle='#091f1e';ctx.fillRect(0,-H,length,H);
+    }else if(zone.id==='law_school'){
       const plaster=ctx.createLinearGradient(0,-H,0,0);
       plaster.addColorStop(0,'#9d9183');plaster.addColorStop(.6,'#d3c8ae');plaster.addColorStop(1,'#a7967c');
       ctx.fillStyle=plaster;ctx.fillRect(0,-H,length,H);

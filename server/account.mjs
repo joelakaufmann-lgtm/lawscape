@@ -73,7 +73,8 @@ export class Account extends DurableObject {
 
   async atCourt() {
     const character = (await this.ctx.storage.get('doc'))?.character;
-    return character?.zone === 'courtroom' && character.runStatus !== 'ended';
+    return character?.runStatus !== 'ended' && ['courtroom','supreme_chambers','judges_chambers'].includes(character?.zone)
+      ? character.zone : null;
   }
 
   async fetch(request) {

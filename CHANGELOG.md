@@ -1,5 +1,13 @@
 # LawScape changelog
 
+## 0.28.0 — December 14, 2026 · In chambers
+
+- Walk through the new door to the right of the Supreme Court bench. Three Justices rotate through Judge’s Chambers at recess. Find them in the bench directory or take a seat at the table. Solid panels now flank the courtroom entrance in the Great Hall.
+- Visit the Ginsburg and Scalia robots in the District Court’s Judge’s Chambers at any hour.
+- Ask a question or follow up online. The selected robot uses its Justice’s reasoning profile, speaks in the first person and quotes the linked opinion. The 11 profiles draw on 75 checked passages. Partial answers point to the law clerk for further research.
+- All 66 suggested questions are editable and use the same model allowance as typed questions. Answered exchanges are visible to the firm. In solo play, read excerpts and open the cited pages.
+- Open 19 weekly committee records from the green LQ Archive screen on the Conference Room’s left wall at LQ HQ.
+
 ## 0.27.0 — December 14, 2026 · At the table and in court
 
 - Review objections at the Conference Room file cabinet. Choose a response below the table, compare your call with the answer and read why. Watch the parties leave when you go off the record.

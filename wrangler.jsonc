@@ -9,8 +9,8 @@
 //     `npx wrangler secret put ACCESS_AUD` (a secret overrides the empty var).
 //   Leave both empty for local development; never put the dev identity e-mail here (it belongs
 //   in the gitignored .dev.vars file, see .dev.vars.example).
-//   - JUSTICES_API_KEY: separate Anthropic Worker secret for firm-wide recess
-//     questions. Suggested questions also work offline.
+//   - JUSTICES_API_KEY: Anthropic Worker secret for every live Justice question.
+//   - COURTLISTENER_MCP_TOKEN: optional OAuth access token for law clerk searches.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "lawscape",

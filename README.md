@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 37 destinations. Choose **Launch to Mars** to play. Version 0.27.0
+game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.28.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Open **Shipping Depot → Collectibles** to try on gear and save goals to
@@ -22,13 +22,15 @@ At the **Great Hall Information Desk**, choose **Request an oral argument**.
 Search the [2026 Term docket](planning/mars/oral-arguments-2026.md) or suggest a
 different case. Copy the request or review it on GitHub before posting.
 
-Visit the **Supreme Court of Mars** during recess to meet the nine robot
-versions of the U.S. justices. Tap a robot or select **Talk to** in its
-**U.S. bench** profile. Select **Ask a question → AI scenario → Send**, then
-**Change the facts**. The robot makes an argument and quotes a real opinion
-with a link to the page. The dialogue is fictional. All 54 prepared exchanges
-work offline. In the online firm, sign in and type over a suggestion to ask
-your own question. The firm can see your question and the answer. Check **Court docket** for the sitting hours.
+At recess, six robots stay on the **Supreme Court of Mars** floor. Three visit
+**Judge’s Chambers** through the door to the right of the bench. **Meet the
+justices** shows where to find them. For Ginsburg and Scalia, go to the
+**District Court of Mars → Judge’s Chambers**.
+
+In the online firm, type a question or try **AI scenario → Send**, then
+**Change the facts**. The selected robot responds in the first person and
+can quote its Justice’s opinions. Follow the page links to check each excerpt.
+The conversation is a simulation. In solo play, select **Read the opinion**.
 
 Collect 20 paintings at the **Shipping Depot** for 200 gold each. Hang up to
 three in your apartment at **The Tudor** and swap them for free. In the online
@@ -48,7 +50,8 @@ Visit the public **Law Library** for searchable rule collections, comparison exe
 [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
 At **LQ HQ**, read the founders’ biographies or use the lobby computers to
 explore LQ Assess, the Residency and Foundations. The elevator serves the
-Observatory, LQ Laboratory and Conference Room. All floors are open in preview.
+Observatory, LQ Laboratory and Conference Room. Select the green **LQ Archive**
+screen on the conference room’s left wall to open the weekly meeting records.
 Ask LQ-AI answers common questions locally. The live globe opens
 only when selected. See the [curriculum roadmap](ROADMAP.md).
 
@@ -73,7 +76,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.27.0** includes lighting, zoom, an
+Version **0.28.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -94,7 +97,7 @@ twelve U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look fi
 | **Sign-in** | None | Emailed one-time code (Cloudflare Access) | Your choice |
 | **Progress** | Saved in your browser | Saved on the server, per account | Depends on how you run it |
 | **Other players** | No | Yes: shared rooms, room chat, named desks, apartments you can visit | Yes, if you run the Worker |
-| **Ask the Justices at recess** | Six prepared exchanges per Justice | Prepared and custom exchanges shared with the firm | [Enable custom questions](docs/ONLINE.md#ask-the-justices) |
+| **Ask the Justices** | Read opinion excerpts | Live questions, follow-ups and firm chat | [Enable live questions](docs/ONLINE.md#ask-the-justices) |
 
 ### 1. Play solo, no account
 
@@ -116,9 +119,10 @@ the main office: BarMail runs at those desks. Each attorney has an apartment in
 The Tudor (ten units, two to a floor) and can ring a neighbour's bell to visit.
 Every rule (gold, Ethics, purchases, arcade credits) runs on the server, so the
 browser only sends what you did, never what it is worth.
-During recess, each submitted Justice question and answer appears in the
-temporary chat of every connected player. Custom questions go to Anthropic.
-Leave out client details. Ordinary chat stays in the room.
+Each answered Justice question appears in temporary firm chat. Anthropic
+receives the question and one prior question from this conversation. When
+enabled, CourtListener receives search keywords for the law clerk. Leave out
+client details. Ordinary chat stays in the room.
 
 To join, ask the maintainer to add your email to the allow list, then open the
 link above and choose **Play online · invite only**. Your solo save is untouched.
@@ -148,7 +152,7 @@ npm start                     # http://127.0.0.1:8000
   a small group. The step-by-step runbook is [docs/ONLINE.md](docs/ONLINE.md):
   `npm install` (Wrangler and `jose` only), create the Access application, set
   the team domain and audience in `wrangler.jsonc`, then `npm run online:deploy`.
-  See [Ask the Justices](docs/ONLINE.md#ask-the-justices) for custom
+  See [Ask the Justices](docs/ONLINE.md#ask-the-justices) for live
   questions and usage limits.
 - **Your own questions:** packs are Markdown and JSON under `content/` compiled
   by the `scripts/build-*.mjs` scripts, with source notes and review status.

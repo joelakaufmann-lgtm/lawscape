@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 14, 2026 · Release 0.27.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 14, 2026 · Release 0.28.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -25,13 +25,19 @@ choose a case or suggest another one. Use public requests to prioritize the
 next simulation. Verify captions and counsel changes in both modes and test
 late gallery arrivals in multiplayer before marking each case playable.
 
-## Courtroom and office interactions · 0.27.0
+## In chambers · 0.28.0
 
-During recess, approach a robot and choose **Ask a question**. The reply
-appears above the robot. Open the source to read the passage. All 54
-suggestions work offline. In multiplayer, everyone in the firm sees new
-questions and answers in chat. [Custom questions](docs/ONLINE.md#ask-the-justices)
-go to Anthropic. Leave out client details.
+The bench directory now leads to six Justices on the floor and three in
+the Supreme Court’s new chambers at recess. Visit Ginsburg and Scalia in
+the District Court’s chambers. Solo players can read selected passages.
+[Online questions](docs/ONLINE.md#ask-the-justices) use the selected robot’s
+profile and count toward the firm’s model allowance. Answered exchanges
+appear in firm chat. Keep client details out of questions.
+
+The LQ Archive on the Conference Room wall at LQ HQ links to 19 weekly
+records through November 29, 2026.
+
+## Courtroom and office interactions · 0.27.0
 
 At the Conference Room cabinet, choose **Review file** to study objections.
 The panel below the table explains each call. **Off the record** sends the

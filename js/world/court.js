@@ -1,6 +1,6 @@
 import { Actor } from '../entities/actor.js';
 import { findPath } from '../engine/pathfind.js';
-import { chairRow, courtPeriod } from '../data/mars-court.js';
+import { chairRow, courtPeriod, justiceZone, chambersGroup } from '../data/mars-court.js';
 
 const WALK = 1.85, PROCESSION = 3.65;
 const at = ([x, y]) => ({ x, y });
@@ -9,7 +9,8 @@ const at = ([x, y]) => ({ x, y });
 // depth sorting. Behind the desk the bench paints it between chair and wood.
 export function createCourt(zone, walkable, minute, reducedMotion = false) {
   const bench = zone.props.find(p => p.type === 'scotusbench');
-  let period = courtPeriod(minute), wanted = period;
+  let period = courtPeriod(minute), wanted = period, group=chambersGroup(minute);
+  const door=zone.portals.find(p=>p.to==='supreme_chambers');
   const members = bench.seats.map(def => {
     const { seat } = def;
     const side = seat < 5 ? -1 : 1;
@@ -70,10 +71,20 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
       for (const a of waiting) if (a.tileX === x && a.tileY === y) return false;
       return true;
     };
+    // Visitors come in from the right door behind the bench, far seat first.
+    const visitors = members.filter(m=>m.place==='chambers');
     for (const m of centerFirst) {
       const { actor, side } = m;
       waiting.delete(actor);
       if (reducedMotion || m.place === 'seat') { seat(m); continue; }
+      if(m.place==='chambers'){
+        const index=visitors.indexOf(m);
+        const row = bench.y - 1.1;
+        Object.assign(actor, {x:door.x+index, y:door.y, speed:4.6});
+        m.delay = 1.9 + index * .35;
+        actor.setPath([{x:door.x,y:door.y}, {x:bench.x+8.6,y:row}, {x:m.chair.x,y:row}, m.chair], () => seat(m));
+        continue;
+      }
       if (m.place === 'aisle') {
         m.delay = 0;
         actor.setPath([m.aisle[1], m.chair], () => seat(m));
@@ -95,6 +106,11 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     actor.activity = null;
     m.rest = 1;
     m.stop = 0;
+    if(justiceZone(m.def.justiceId,minute)==='supreme_chambers'){
+      m.place='chambers';
+      m.delay=0;
+      return;
+    }
     if (reducedMotion || m.place === 'floor') {
       if (reducedMotion) Object.assign(actor, m.home);
       actor.speed = WALK;
@@ -122,23 +138,26 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
       court.phase = mode === 'session' && members.every(m => m.place === 'seat') ? 'session' : 'returning';
     }
   }
-  function update(dt, minute, player, talking) {
+  function update(dt, currentMinute, player, talking) {
+    minute=currentMinute;
     const scheduled = courtPeriod(minute);
-    if (scheduled !== period) {
+    if (scheduled !== period || chambersGroup(minute)!==group) {
       period = scheduled;
+      group=chambersGroup(minute);
       change(period);
     }
     if (court.held && !player.walking && !talking) court.held = null;
     const occupied = (x,y) => (x === player.tileX && y === player.tileY)
       || zone.npcs.some(n => n.x === x && n.y === y)
-      || members.some(({actor}) => (actor.tileX === x && actor.tileY === y)
-        || actor.path.some(p => p.x === x && p.y === y));
+      || members.some(({actor,place}) => place !== 'chambers' && ((actor.tileX === x && actor.tileY === y)
+        || actor.path.some(p => p.x === x && p.y === y)));
     for (const m of members) {
       const { actor } = m;
       m.def.icon = court.canTalk(m) && court.held !== m ? 'dot' : null;
       actor.speechLeft = m === court.held && talking ? Math.max(0, actor.speechLeft - dt) : 0;
       actor.waiting = m.delay > 0;
       if (actor.waiting) { m.delay -= dt; continue; }
+      if(m.place==='chambers' && wanted!=='recess')m.place='aisle';
       actor.update(dt);
       if (reducedMotion || !court.canTalk(m) || actor.walking || m === court.held) continue;
       m.rest -= dt;
@@ -157,5 +176,6 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     members.forEach(seat);
     court.phase = 'session';
   } else if (period === 'returning') change(period);
+  else for(const m of members)if(justiceZone(m.def.justiceId,minute)==='supreme_chambers')leaveBench(m);
   return court;
 }

@@ -6,7 +6,7 @@
 //   t      — time in seconds, for subtle animation (water, glows)
 
 import { neon, diploma, aquarium, mansionModel } from './luxury.js';
-import { LQ_STORIES } from '../data/legalquants.js';
+import { LQ_STORIES, MEETINGS } from '../data/legalquants.js';
 import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawJudgeChair, drawSleepingJudge } from '../entities/robots.js';
 import { drawRobotJustice, drawAssemblyJudge } from '../entities/justices.js';
@@ -730,10 +730,6 @@ export const PROPS = {
           ctx.strokeRect(5+5*i,-28+4*i,14,14);
         }
         ctx.fillStyle='#b5ffe4';ctx.fillRect(19,-14,6,2);ctx.fillRect(21,-16,2,6);
-      }else if(prop.interact?.action==='meeting'){
-        ellipse(ctx,17,-17,12,12,'#5be7b4',1);
-        ctx.fillStyle='#d1fff1';ctx.beginPath();
-        ctx.moveTo(14,-23);ctx.lineTo(23,-17);ctx.lineTo(14,-11);ctx.fill();
       }else{
         ellipse(ctx,17,-17,12,12,'#5be7b4',1);
         ellipse(ctx,17,-17,12,4,'#5be7b4',.6);
@@ -2679,6 +2675,40 @@ Object.assign(PROPS,{
       }
     });
   }),
+  meeting_wall:{
+    w:1,h:10,solid:false,noShadow:true,backdrop:true,
+    draw(ctx,x,y,prop,t){
+      const fixed=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const pages=Math.ceil(MEETINGS.length/5), page=fixed?0:Math.floor(t/9)%pages;
+      faceU(ctx,x,y,.51,9,19,()=>{
+        ctx.translate(0,-186);
+        frame(ctx,0,0,288,186,6,'#466159');
+        ctx.fillStyle='#03120e';ctx.fillRect(0,0,288,186);
+        ctx.strokeStyle='#42cb86';ctx.lineWidth=1;ctx.strokeRect(1,1,286,184);
+        ctx.fillStyle='#103728';ctx.fillRect(3,3,282,32);
+        ctx.font='bold 18px monospace';ctx.fillStyle='#97ffbc';
+        ctx.fillText('> LQ ARCHIVE',12,25);
+        ctx.font='bold 12px monospace';ctx.textAlign='right';
+        ctx.fillText('LQ-AI  //  0'+(page+1)+'/0'+pages,276,23);ctx.textAlign='left';
+        ctx.fillStyle='#65bd8b';ctx.font='bold 11px monospace';
+        ctx.fillText('DATE          WEEKLY COMMITTEE',13,51);
+        ctx.font='bold 14px monospace';
+        for(const [i,record] of MEETINGS.slice(page*5,page*5+5).entries()){
+          const y=71+i*21;
+          ctx.fillStyle='#52ec91';ctx.fillText(record.date,13,y);
+          ctx.fillStyle=record.topic==='Canceled'?'#89ac9a':'#b1ffca';
+          ctx.fillText(record.topic,106,y,172);
+        }
+        ctx.fillStyle='#53fe97';ctx.font='bold 12px monospace';
+        ctx.fillText('$ open minutes',13,176);
+        if(fixed||t%1.2<.8)ctx.fillRect(120,166,7,11);
+        ctx.fillRect(168,171,105*(fixed?1:t%9/9),2);
+        ctx.fillStyle='#89ffae09';
+        for(let i=3;i<184;i+=3)ctx.fillRect(3,i,282,1);
+      });
+    },
+    hitTest:wallDisplayHit(.51,9,288,19,186,true),
+  },
   newswire:{
     w:1,h:11,solid:false,noShadow:true,
     draw(ctx,x,y,prop,t){

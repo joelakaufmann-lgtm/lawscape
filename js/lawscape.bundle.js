@@ -41,6 +41,7 @@
     const { openDarts } = require("js/ui/darts.js");
     const { openCampus } = require("js/ui/campus.js");
     const { showBench } = require("js/ui/bench.js");
+    const { spokenJusticeReply } = require("js/data/justice-sources.js");
     const { openJusticeChat } = require("js/ui/justice-chat.js");
     const { oralArgument } = require("js/ui/oral-argument.js");
     const { openArgumentDesk } = require("js/ui/argument.js");
@@ -83,7 +84,7 @@
     const { depositionRoles, depositionFile } = require("js/deposition.js");
     const { buildDepositionLedger, ledgerSummary,ledgerRuns,reviewGroups } = require("js/deposition-ledger.js");
     const { COURT_SEATING } = require("js/data/court.js");
-    const { COURT_HOURS, COURT_LABELS, MARS_JUSTICES } = require("js/data/mars-court.js");
+    const { COURT_HOURS, COURT_LABELS, MARS_JUSTICES, DISTRICT_VISITORS, chambersGroup, chamberVisitors } = require("js/data/mars-court.js");
     const { createCourt } = require("js/world/court.js");
     const { createDelivery, filterInbox } = require("js/ui/inbox.js");
     const { viewMinute, clockText } = require("js/day.js");
@@ -118,6 +119,7 @@
     let player = null;
     let npcs = [];
     let court = null;
+    let visitingGroup = -1;
     let refreshBench = null;
     let justiceChat = null;
     let traffic = null;       // driverless cars, on zones that have a road
@@ -247,7 +249,10 @@
       }
       for (const board of zone.props.filter((prop) => prop.interact?.action === 'high_scores')) board.entries = board.board === 'depo' ? depoBoardEntries() : boardEntries();
       const empty=zone.id==='conference_room'&&(!table||table.done&&!table.awaitingExit);
-      npcs = (empty?[]:zone.npcs || []).map((def) => {
+      const minute=inGame ? viewMinute() : state.clock.minute;
+      visitingGroup=chambersGroup(minute);
+      const occupants=zone.id==='supreme_chambers'?chamberVisitors(minute):zone.npcs;
+      npcs = (empty?[]:occupants || []).map((def) => {
         if(zone.id==='conference_room'&&!state.deposition&&def.id!=='depo_reporter'){
           const role=depositionRoles(table)[def.id==='depo_witness'?'witness':'counsel'];
           def={...def,look:role.look,name:role.name};
@@ -258,7 +263,7 @@
         return { def, actor, wander: def.wander ? { nextAt: 0 } : null, routine: def.routine ? { phase: 'seated', nextAt: now() + def.routine.firstAfterMs } : null };
       });
       if (zone.id === 'courtroom') {
-        court ??= createCourt(zone, isWalkable, inGame ? viewMinute() : state.clock.minute, renderer.reducedMotion?.matches);
+        court ??= createCourt(zone, isWalkable, minute, renderer.reducedMotion?.matches);
         court.bench.getCourt = () => court;
         npcs.push(...court.members);
       } else if (court) {
@@ -303,6 +308,13 @@
 
     function updateNpcs(dt) {
       const t = now();
+      if(zone.id==='supreme_chambers' && visitingGroup!==chambersGroup(viewMinute())){
+        if(justiceChat)$('panel-close').click();
+        buildNpcs();
+        syncRoomAudio();
+        refreshStations(true);
+        toast(visitingGroup<0?'The justices have returned to court.':'Recess. The justices are in chambers.');
+      }
       if (court && zone.id === 'courtroom') {
         const talking = !!justiceChat || (dialogueOpen() && !!$('dialogue').dataset.justice);
         if (!talking && bubbles.delete('bench')) hush();
@@ -921,7 +933,8 @@
       law_library: {treatise:'Treatises',reports:'My Library',notes:'My Notes',rules:'Search Rules',compare:'Case study',us_atlas:'U.S. sources',world_atlas:'World'},
       lq_lobby:{lq_assess:'Take LQ Assess',lq_join:'Join Us'},
       lq_lab:{lq_review:'Tabular review',lq_playbook:'Playbooks',lq_routing:'Model routing',lq_plugins:'Astra for Law'},
-      lq_conference:{sit:'Take a seat',meeting:'Committee archive'},
+      lq_conference:{sit:'Take a seat',meeting:'LQ Archive'},
+      supreme_chambers:{sit:'Take a seat'},
       linda_office:{sit:'Take a seat'},
       barbershop:{sit:'Sit on the bench'},
       lq_hq: {ask_lq:'Ask LQ-AI',lq_terminal:'Find LQ · Discovery Terminal'},
@@ -967,7 +980,7 @@
       if(zone.id==='lq_conference'){
         const stamp=document.createElement('span');
         stamp.className='archive-stamp';
-        stamp.textContent='LQ-AI archive · '+COMMITTEE_DATE+' · '+(prefs.committee?'Playing':'Off');
+        stamp.textContent='Replay · '+COMMITTEE_DATE+' · '+(prefs.committee?'Playing':'Off');
         bar.append(stamp);
       }
       if (zone.id === 'street') {
@@ -1015,6 +1028,24 @@
           hideDialogue();
           if(player.activity==='sitting')stopWatchingTV();
           approachTarget({walkOnto:true,approach:door,run:()=>useDoor(door)});
+        };
+        bar.append(b);
+      }
+      if(zone.id==='supreme_chambers' && !npcs.length){
+        const status=document.createElement('span');
+        status.className='archive-stamp';
+        status.textContent='The justices will be back at recess.';
+        bar.append(status);
+      }
+      for(const npc of npcs.filter(n=>n.def.talk==='chambers_justice')){
+        const b=document.createElement('button');
+        b.type='button';b.dataset.station=npc.def.justiceId;
+        b.textContent=npc.def.name;b.title='Ask '+npc.def.fullName;
+        b.onclick=()=>{
+          if(overlayOpen())return;
+          hideDialogue();
+          if(player.activity==='sitting')stopWatchingTV();
+          approachTarget(speakerTarget(npc));
         };
         bar.append(b);
       }
@@ -1197,7 +1228,8 @@
           const choices=[{label:'Stay seated'},{label:'Stand up',fn:stopWatchingTV}];
           if(linda)choices.unshift({label:'Talk to Linda',fn:()=>talkToLinda(zone.npcs[0])});
           showDialogue({name:linda||barber?zone.npcs[0].name:zone.name,choices,
-            text:linda?'“Please, have a seat. Let’s go over your cases.”':barber?'“Make yourself comfortable. I’ll be with you in a minute.”':'You take a seat overlooking the District Court.'});
+            text:linda?'“Please, have a seat. Let’s go over your cases.”':barber?'“Make yourself comfortable. I’ll be with you in a minute.”':
+              zone.id==='supreme_chambers'?'You settle in at the justices’ conference table.':zone.id==='lq_conference'?'You take a seat at the committee table.':'You take a seat overlooking the District Court.'});
           break;
         }
         case 'garden_seat':
@@ -1285,6 +1317,11 @@
       if(invitation&&!(def.talk==='press'&&zone.id==='courtroom'&&!state.mineral.role))
         return showDialogue({name:def.name,text:invitation[0],choices:[{label:invitation[1],fn:()=>def.talk==='sidebar_host'?openBartender():runAction(def.talk)},{label:'Goodbye'}]});
       if (def.talk === 'mars_justice') return talkToJustice(court?.members[def.seat]);
+      if (def.talk === 'chambers_justice') {
+        const member=npcs.find(n=>n.def===def);
+        if(!member)return toast('The justices have returned to court.');
+        return askJusticeAt(member);
+      }
       if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
       if(def.talk==='da_clerk')return talkToClerk(def);
       if(def.talk==='tribute')return runAction('tribute');
@@ -1302,7 +1339,7 @@
       } else if (def.talk === 'bailiff') {
         showDialogue({
           name: def.name,
-          text: court.phase === 'recess' ? 'Welcome, counsel. During recess you can talk to any robot justice on the floor. Tap one or choose Meet the justices.'
+          text: court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find six justices on the floor and three in chambers through the right door. Choose Meet the justices to find one.'
             : 'Please keep the center aisle clear. You can talk to the justices at the next recess.',
           choices: [
             ...courtControls(),
@@ -2248,6 +2285,14 @@
       player.stop();
       function greet(i) {
         const member = court?.members[i];
+        if(member?.place==='chambers' && court.phase==='recess'){
+          $('panel-close').click();
+          const door=zone.portals.find(p=>p.to==='supreme_chambers');
+          return approachTarget({walkOnto:true,approach:door,run:()=>enterZone(door.to,door.dest,0,()=>{
+            const visitor=npcs.find(n=>n.def.justiceId===member.def.justiceId);
+            if(visitor)approachTarget(speakerTarget(visitor));
+          })});
+        }
         if (!court?.canTalk(member)) return;
         $('panel-close').click();
         approachTarget(speakerTarget(member));
@@ -2255,25 +2300,21 @@
       refreshBench = showBench(openPanel, court, seat, greet, portraits);
     }
 
-    function talkToJustice(member, line = null) {
+    function talkToJustice(member) {
       if (!court?.canTalk(member)) return toast('The court is assembling. Please wait for recess.');
       const { actor, def } = member;
       if (Math.max(Math.abs(player.tileX-actor.tileX), Math.abs(player.tileY-actor.tileY)) > 1) {
         return approachTarget(speakerTarget(member));
       }
-      const text = line || def.greeting;
+      const text = def.greeting;
       court.hold(member, speechMs(text) / 1000);
       actor.facing = player.x - player.y < actor.x - actor.y ? -1 : 1;
       player.facing = -actor.facing;
-      const again = answer => () => talkToJustice(member, answer);
       const choices = [
-        { label: def.question, answer: def.answer },
-        { label: 'When does court sit?', answer: COURT_HOURS },
-        { label: 'Where’s your seat?', answer: def.seat === 4 ? 'In the center, right across from the lectern.'
-          : 'Facing the bench, count from the left. My chair is number ' + (def.seat+1) + '.' },
-      ].filter(choice => choice.answer !== text).map(choice => ({ label: choice.label, fn: again(choice.answer) }));
-      choices.unshift({ label: 'Ask a question', fn: () => askOnRecess(member) });
-      choices.push({ label: 'Goodbye' });
+        { label: online && serverFeatures?.justices ? 'Ask a question' : 'Read the opinion', fn: () => askJusticeAt(member) },
+        { label: 'Court docket', fn: openJudgeStatus },
+        { label: 'Goodbye' },
+      ];
       showDialogue({ name: def.name, text, choices });
       $('dialogue').dataset.justice = def.id;
       $('dialogue-choices').querySelector('button')?.focus({preventScroll:true});
@@ -2289,20 +2330,20 @@
       $('chat').inert = false;
     }
 
-    function askOnRecess(member) {
+    function askJusticeAt(member) {
       const room = court;
       dismissSpeech('visitor-question');dismissSpeech('visitor-reply');
-      const canAsk = () => inGame && !attending && court === room && room.canTalk(member);
+      const canAsk = () => inGame && !attending && court === room && (room?room.canTalk(member):npcs.includes(member));
       if (!canAsk()) return toast('Conversations resume at recess.');
       if (bubbles.delete('bench')) hush();
       const body = openPanel('Ask the Justices');
-      room.hold(member);
+      room?.hold(member);
       $('chat-input').blur();
       justiceChat = openJusticeChat(body, member.def, {
         live: !!(online?.client?.connected && serverFeatures?.justices),
         shared:!!online, actor:member.actor, player,
         canAsk,
-        onBench: () => openBench(room.bench, member.def.seat),
+        onBench: room ? () => openBench(room.bench, member.def.seat) : null,
         onClose: () => $('panel-close').click(),
       });
     }
@@ -3269,13 +3310,13 @@
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Claus in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 37 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Look for Judge’s Chambers by the District Court jury box. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Find Ginsburg and Scalia behind the District Court jury box. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat and the shared board are available online. During recess, ask the robots on the Supreme Court floor. The whole firm sees each submitted question and reply. At the Great Hall Information Desk, attend the full oral argument in Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat and the shared board are available online. During recess, visit the robots on the Supreme Court floor or in chambers. In the online firm, everyone sees each answered question. In solo play, read excerpts from the opinions. At the Great Hall Information Desk, attend the full oral argument in Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
     }
 
@@ -4051,23 +4092,25 @@
           if(online.exchanges.has(key))break;
           online.exchanges.add(key);
           if(online.exchanges.size>100)online.exchanges.delete(online.exchanges.values().next().value);
-          const def=MARS_JUSTICES.find(j=>j.justiceId===entry.justiceId);
+          const def=[...MARS_JUSTICES,...DISTRICT_VISITORS].find(j=>j.justiceId===entry.justiceId);
           if(!def)break;
           chatLine({name:entry.name+' → '+def.name,text:entry.question,mine:effect.mine});
-          const speaker=def.name+' · Robot simulation · '+(entry.prepared?'Prepared':entry.stub?'Test':'AI')+(entry.mode==='analogy'?' · Hypothetical':'');
-          chatLine({name:speaker,text:entry.text,source:entry.source});
-          if(!effect.mine && zone?.id==='courtroom' && !attending && !justiceChat && !dialogueOpen()){
-            const member=court?.members[def.seat];
-            if(!court?.canTalk(member))break;
+          const speaker=def.name+' · Robot simulation · '+(entry.stub?'Test':'AI')+(entry.mode==='analogy'?' · Hypothetical':'');
+          const reply=spokenJusticeReply(entry);
+          chatLine({name:speaker,text:reply,source:entry.source,references:entry.references});
+          if(!effect.mine && !attending && !justiceChat && !dialogueOpen()){
+            const member=npcs.find(n=>n.def.justiceId===def.justiceId);
+            const present=()=>member && npcs.includes(member) && (member.def.talk==='chambers_justice'||court?.canTalk(member));
+            if(!present())break;
             const previous=online.nextSpeech||0, start=Math.max(performance.now(),previous);
             online.nextSpeech=start+6500;
             setTimeout(()=>{
-              if(court?.members[def.seat]!==member||!court.canTalk(member)||justiceChat||dialogueOpen()||attending)return;
+              if(!present()||justiceChat||dialogueOpen()||attending)return;
               const asker=online?.remotes.get(entry.pid)?.actor;
               if(asker)showSpeech('visitor-question',asker,entry.name,entry.question,2200);
               setTimeout(()=>{
-                if(court?.members[def.seat]!==member||!court.canTalk(member)||justiceChat||dialogueOpen()||attending)return;
-                showSpeech('visitor-reply',member.actor,speaker,entry.text,4100);
+                if(!present()||justiceChat||dialogueOpen()||attending)return;
+                showSpeech('visitor-reply',member.actor,speaker,reply,4100);
               },2200);
             },start-performance.now());
           }
@@ -5924,7 +5967,7 @@
       lq_lobby:        ['campus', 'LQ HQ Lobby', 'Founders & admissions', 'social3', 'archive2', 215, 'lobby-vista'],
       lq_hq:           ['campus', 'LQ Observatory', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'observatory'],
       lq_lab:          ['campus', 'LQ Laboratory', 'Interactive LQAI exhibits', 'chambers2','chambers3',222],
-      lq_conference:   ['campus', 'LQ Conference Room', 'Meet at the table','chambers1','chambers3',224],
+      lq_conference:   ['campus', 'LQ Conference Room', 'LQ Archive & committee replay','chambers3','chambers3',224],
       datacenter:      ['campus', 'Data Center', 'Operations console', 'justice3', 'archive2', 196],
       law_school: ['east','Law School','Professor Claus · The missing mugs','district0','district0',252],
       jail: ['east','Jail','Private interviews','district1','district1',178],
@@ -5946,7 +5989,8 @@
       associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
       great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
       courtroom:       ['courts', 'Supreme Court of Mars', 'Meet the nine justices', 'justice0', 'justice1', 275],
-      judges_chambers: ['courts','Judge’s Chambers','Judge design & production schedule','justice2','widgetoffice0',200],
+      supreme_chambers:['courts','Judge’s Chambers · Supreme Court','Meet the justices at recess','chambers1','chambers0',210],
+      judges_chambers: ['courts','Judge’s Chambers · District Court','Ginsburg, Scalia & judicial assembly','justice2','widgetoffice0',200],
       district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
       lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
       hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
@@ -5972,6 +6016,7 @@
         lq_lab:'Choose LQ Laboratory in the LQ HQ elevator.',
         lq_conference:'Choose the Conference Room in the LQ HQ elevator.',
         judges_chambers:'Use the bronze side door behind the District Court jury box.',
+        supreme_chambers:'Take the door to the right of the Supreme Court bench.',
         great_hall:'Climb the Supreme Court steps at the crosswalk.',
         courtroom:'Walk through the Great Hall of the Supreme Court.',
         prosecutor:'Take the right door in the DA’s lobby.',
@@ -6069,6 +6114,7 @@
 
       great_hall:       { court: 'silent' },
       courtroom:        { court: 'session', music: 'courtroom' },
+      supreme_chambers: { music: 'partner' },
       district_court:   { court: 'session', music: 'courtroom' },
       judges_chambers:  { music: 'assembly', ambience: ['drill', 'buzz'] },
 
@@ -19248,6 +19294,8 @@
       Kagan:     { shell: '#e6c6a2', hair: '#81442e', pearls: 1, width: 1.04, smile: 1.2 },
       Kavanaugh: { shell: '#debea9', hair: '#51322a', tie: '#38669f', width: 1.05, smile: .95 },
       Jackson:   { shell: '#b57d59', hair: '#282333', pearls: 3, glasses: '#87492e', width: 1, smile: 1.25 },
+      Ginsburg:  { shell: '#ded7bc', hair:'#81797a', glasses:'#392337', lace:true, pearls:1, width:.91, smile:.45 },
+      Scalia:    { shell: '#c8ac91', hair:'#322f34', tie:'#9a2736', stripe:'#edb353', width:1.17, smile:.7 },
     };
 
     const sides = [-1, 1];
@@ -19323,6 +19371,14 @@
         polygon(ctx,[[-1.35,-59],[1.35,-59],[.83,-56.9],[1.6,-53.5],[0,-51],[-1.6,-53.5],[-.83,-56.9]],m.tie);
         if (m.stripe) for (const y of [-56,-54]) line(ctx,[[-1,y+1],[1,y]],m.stripe,.65);
         line(ctx,[[-.7,-57],[.7,-57]],shade(m.tie,-.15),.5);
+      } else if(m.lace) {
+        for(let i=-6;i<=6;i++){
+          const x=i*1.22, y=-49-Math.abs(i)*1.35;
+          line(ctx,[[i*.78,-61],[x,y]],pearl,1.55);
+          oval(ctx,x,y,1.15,1.16,'#fffcf5');
+          oval(ctx,x*.9,y-2,.42,.42,'#957c64');
+        }
+        oval(ctx,0,-59,1.8,1.8,'#f2bc65');
       } else {
         polygon(ctx,[[-5,-62],[0,-60],[5,-62],[0,-53.5]],m.pearls===2 ? '#c4d9ec' : '#141c29');
         for (let row=0;row<m.pearls;row++) {
@@ -19363,7 +19419,11 @@
     }
 
     function rearHair(ctx, id, hair) {
-      if (id === 'Barrett') {
+      if(id==='Ginsburg'){
+        oval(ctx,0,-9,5.2,4.6,hair);
+        line(ctx,[[-3,-10],[0,-12],[2,-11]],'#d9d1bc',.9);
+        rounded(ctx,-8,-9,16,14,6,hair);
+      } else if (id === 'Barrett') {
         hairPiece(ctx,hair,[-7,-3],[-7,-10,1,-10],[8,-10,8,-2],[8,9,11,15],
           [6,18,-9,16],[-12,16],[-8,9,-7,-3]);
         for (const s of sides) line(ctx,[[s*6,-1],[s*6,7],[s*8.4,14]],shade(hair,.17),1.7);
@@ -19388,6 +19448,16 @@
     function fringe(ctx, id, hair) {
       const light = shade(hair,.16), shadow = shade(hair,-.12);
       switch (id) {
+        case 'Ginsburg':
+          hairPiece(ctx,hair,[-7,0],[-10,-11,0,-10],[9,-10,7,0],[4,-6,0,-7],[-5,-6,-7,0]);
+          for(const s of sides)line(ctx,[[0,-8],[s*3.8,-7],[s*6.4,-4]],'#d3cabe',1.1);
+          break;
+        case 'Scalia':
+          hairPiece(ctx,hair,[-7,0],[-9,-8,-6,-8],[0,-12,6,-8],[8,-6,7,0],
+            [5,-2,5,-5],[2,-4,0,-6],[-4,-5,-5,-5.6],[-7,0]);
+          for(const s of sides)line(ctx,[[s*6.9,-.8],[s*6.5,-3.8],[s*5.9,-5]],'#e2d4c5',1.2);
+          line(ctx,[[-4,-7],[0,-8.5],[4,-7.6]],light,1);
+          break;
         case 'Barrett':
           hairPiece(ctx,hair,[-7.8,2],[-9,-10,-2,-10],[-.8,-10,1,-9.5],[9,-11,8,1],
             [6,-4,1,-7],[0,-5,-4,-4],[-6,-3,-7.8,2]);
@@ -26884,6 +26954,8 @@
     Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, scenarioMatchesPack, inMpreIntro, practiceInbox, billableMessageOpen });
   },
   "js/world/east.js": (exports, require) => {
+    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
+
     // Public thresholds, interiors and approach tiles share one source of truth.
     const EAST_LOTS=[
       [84,'law_school','Law School',7],
@@ -27017,6 +27089,7 @@
           'The DA wants our shipping records. Tell Larry to preserve the original log, including that gap at 16:40.'});
 
     const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
+    chambers.npcs.push(...DISTRICT_VISITORS);
     chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
       fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
     for(const [i,x] of [2,6,10].entries()){
@@ -27031,6 +27104,205 @@
     chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
     EAST_ZONES.judges_chambers=chambers;
     Object.assign(exports, { EAST_LOTS, FLOORS_WIDGET, widgetLift, correspondent, EAST_ZONES, EAST_DOORS, EAST_GARDEN, CUSTODY_POS });
+  },
+  "js/data/mars-court.js": (exports, require) => {
+    const { US_BENCH, BENCH_GREETINGS } = require("js/data/court.js");
+
+    // The route belongs to the seat, the artwork and greeting to the justice.
+    // These are fictional lines for the robots in the Judicial Dome.
+    const recess = [
+      [[6,12],[7,13],[8,12],[7,11]],
+      [[8,9],[7,8],[8,7],[8,10]],
+      [[5,6],[6,7],[6,9],[5,8]],
+      [[6,3],[6,4],[5,4],[6,5]],
+      [[11,5],[10,5],[9,4],[11,3]],
+      [[15,4],[16,3],[14,3],[13,4]],
+      [[18,6],[19,7],[18,8],[19,5]],
+      [[16,8],[15,7],[16,6],[17,7]],
+      [[17,12],[18,13],[19,12],[17,10]],
+    ];
+
+    const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
+      const circuit = recess[seat];
+      const { surname, role } = justice;
+      return {
+        ...justice, seat, id: 'mars_justice_' + seat, fullName: justice.name,
+        name: (role === 'Chief Justice' ? role : 'Justice') + ' ' + surname,
+        circuit, greeting: BENCH_GREETINGS[surname],
+        talk: 'mars_justice', icon: 'dot',
+      };
+    });
+
+    const COURT_LABELS = { recess: 'Recess', returning: 'All rise', session: 'In session' };
+    const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 1 to 2 PM and 3 to 4 PM.';
+
+    const DISTRICT_VISITORS = [
+      ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
+      ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
+    ].map(([justiceId,fullName,surname,x,y,greeting])=>({
+      justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
+      icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:surname==='Scalia'?-1:1,
+    }));
+
+    // Rotate three visitors at each recess. Both rooms and the firm use the same clock.
+    const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];
+    const loungeSpots = [[4,7],[8,3],[13,7]];
+    function chambersGroup(minute) {
+      if(courtPeriod(minute)!=='recess')return -1;
+      return [600,720,840,960].filter(end=>minute>=end).length%3;
+    }
+    function chamberVisitors(minute) {
+      return (recessGroups[chambersGroup(minute)]||[]).map((seat,index)=>{
+        const [x,y]=loungeSpots[index];
+        return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
+      });
+    }
+    function justiceZone(id,minute) {
+      if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
+      const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
+      const group=chambersGroup(minute);
+      if(seat<0 || group<0)return null;
+      return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
+    }
+
+    // Use the same local sol as the HUD. A ten-minute call gives the judges
+    // about eight real seconds to walk back, including the last lap of the aisle.
+    function courtPeriod(minute) {
+      for (const start of [540, 660, 780, 900]) {
+        if (minute >= start && minute < start + 60) return 'session';
+        if (minute >= start - 10 && minute < start) return 'returning';
+      }
+      return 'recess';
+    }
+
+    // Tile row behind the three sloping faces, relative to the bench origin.
+    function chairRow(seat) {
+      return -.30 + Math.max(0, Math.abs(seat - 4) - 1.5) * .11;
+    }
+    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, chambersGroup, chamberVisitors, justiceZone, courtPeriod, chairRow });
+  },
+  "js/data/court.js": (exports, require) => {
+    // The Supreme Court tour: text for the busts in the Great Hall, the lettered
+    // sections of the courtroom and the plaques outside. Short, sourced from the
+    // Court's own building pages and SCOTUSblog's 2020 seating guide; the counts are
+    // approximate and change from term to term. zones.js maps these into props.
+
+    // December 2026, from the gallery facing the bench. The center seat is always
+    // the Chief's. This is a different order from the workshop production schedule.
+    // https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7
+    // https://www.supremecourt.gov/about/biographies.aspx
+    const US_BENCH = [
+      ['Amy Coney Barrett', 'Barrett', 'October 27, 2020', 'scj-115'],
+      ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017', 'scj-113'],
+      ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009', 'scj-111'],
+      ['Clarence Thomas', 'Thomas', 'October 23, 1991', 'scj-106'],
+      ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005', 'scj-109'],
+      ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006', 'scj-110'],
+      ['Elena Kagan', 'Kagan', 'August 7, 2010', 'scj-112'],
+      ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018', 'scj-114'],
+      ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022', 'scj-116'],
+    ].map(([name, surname, since, justiceId], seat) => ({
+      name, surname, since, justiceId, look: { robotJustice: surname },
+      role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
+    }));
+
+    // Fictional robot greetings used both on the floor and in the bench profiles.
+    const BENCH_GREETINGS = {
+      Barrett: 'Hello, counsel! How was the trip to Mars?',
+      Gorsuch: 'Welcome, counsel. Did you see the Great Hall?',
+      Sotomayor: 'Hello, counsel! Come a little closer.',
+      Thomas: 'Good to see you, counsel.',
+      Roberts: 'Welcome to the Supreme Court of Mars.',
+      Alito: 'Good day, counsel. Have you seen the lectern?',
+      Kagan: 'Hello there! Have you met our bailiff?',
+      Kavanaugh: 'Welcome, counsel. Make yourself at home.',
+      Jackson: 'Hello, counsel! Glad you could join us.',
+    };
+
+    // Every former Chief Justice, in order. The Great Hall of the real building
+    // keeps a marble bust of each along its side walls. `look` hints the likeness
+    // (wig, beard, moustache, bald); the rest are plain heads.
+    const CHIEF_JUSTICES = [
+      { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
+      { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
+      { name: 'Oliver Ellsworth', look: { wig: true }, short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
+      { name: 'John Marshall', short: 'MARSHALL', years: '1801–1835', note: 'The longest-serving Chief Justice. Marbury v. Madison (1803) established that the Court may strike down laws that conflict with the Constitution.' },
+      { name: 'Roger B. Taney', short: 'TANEY', years: '1836–1864', note: 'Author of Dred Scott v. Sandford (1857), widely regarded as the worst decision in the Court’s history.' },
+      { name: 'Salmon P. Chase', look: { bald: true }, short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
+      { name: 'Morrison R. Waite', look: { beard: true }, short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
+      { name: 'Melville W. Fuller', look: { moustache: true }, short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
+      { name: 'Edward D. White', look: { bald: true }, short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
+      { name: 'William Howard Taft', look: { moustache: true }, short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
+      { name: 'Charles Evans Hughes', look: { beard: true, bald: true }, short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
+      { name: 'Harlan F. Stone', short: 'STONE', years: '1941–1946', note: 'As an associate justice he wrote footnote four of Carolene Products (1938), the seed of modern equal-protection review.' },
+      { name: 'Fred M. Vinson', look: { bald: true }, short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
+      { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
+      { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
+      { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
+    ];
+
+    // The courtroom sections, lettered as in the SCOTUSblog seating diagram, plus
+    // the fixtures a visitor asks about.
+    const COURT_SECTIONS = {
+      A: { letter: 'A', title: 'The Justices’ Bench', text: [
+        'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
+        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At recess, six robots walk the courtroom and three visit Judge’s Chambers to the right of the bench. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
+      ] },
+      B: { letter: 'B', title: 'Clerk of the Court', text: [
+        'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
+      ] },
+      C: { letter: 'C', title: 'Marshal of the Court', text: [
+        'At the audience’s right sits the Marshal, who keeps order, times each argument with the white and red lights on the lectern, and opens every session with the traditional cry: “Oyez! Oyez! Oyez!”',
+      ] },
+      D: { letter: 'D', title: 'Arguing Counsel Tables and Lectern', text: [
+        'Counsel for each side sit at tables facing the bench. The lawyer arguing stands at the lectern between them, usually for thirty minutes a side. A white light means five minutes remain; a red light means time is up, even mid-sentence.',
+        'Lawyers wear dark business dress. Attorneys from the Office of the Solicitor General still argue in morning coats.',
+      ] },
+      E: { letter: 'E', title: 'Press Section', text: [
+        'Reporters who cover the Court sit along the left wall, perpendicular to the bench: about 36 seats. For the biggest arguments there are overflow press seats between the columns, where you can hear but barely see.',
+      ] },
+      F: { letter: 'F', title: 'Justices’ Box', text: [
+        'Across from the press, along the right wall, are seats for the justices’ guests: retired justices, spouses and invited visitors, about 37 seats. The justices’ law clerks sit farther back on the same side, about 27 of them.',
+      ] },
+      G: { letter: 'G', title: 'Bar Section', text: [
+        'Members of the Supreme Court Bar sit in about 78 chairs in the middle of the room, behind counsel and in front of the brass rail. Lawyers being admitted that morning, and those moving their admission, are seated first; on a big day more than half of these seats are gone before the bar line reaches the door.',
+      ] },
+      H: { letter: 'H', title: 'Public Gallery', text: [
+        'Behind the brass rail are benches for everyone else: about 50 seats for the public line, more reserved for school groups and guests of the arguing lawyers, and at the very back the “three-minute line”, about 25 seats where visitors rotate through for a few minutes each.',
+        'On an average argument day the room seats about 439 people.',
+      ] },
+      columns: { letter: '', title: 'The Twenty-Four Columns', text: [
+        'Twenty-four columns of Old Convent Quarry Siena marble from Liguria, Italy, ring the courtroom. The walls and friezes above them are ivory vein marble from Alicante, Spain, and the floor borders are Italian and African marble.',
+        'The friezes carry eighteen lawgivers, from Hammurabi and Moses to Napoleon and John Marshall.',
+      ] },
+      drapes: { letter: '', title: 'The Drapes and Flags', text: [
+        'Heavy red velvet drapes hang behind the bench. At ten o’clock the Marshal’s gavel falls, everyone rises, and the justices enter through the openings in the curtain. The flag of the United States stands at either end of the bench.',
+      ] },
+    };
+
+    // Plaques outside the courtroom: the statues and the information desk.
+    const COURT_PLAQUES = {
+      contemplation: { title: 'Contemplation of Justice', text: [
+        'James Earle Fraser, 1935. The seated female figure on the north side of the steps holds a small figure of blindfolded Justice in her right hand and a book of laws in her left.',
+      ] },
+      authority: { title: 'Authority of Law', text: [
+        'James Earle Fraser, 1935. The seated male figure on the south side of the steps holds a tablet of laws inscribed LEX, backed by a sheathed sword.',
+      ] },
+      building: { title: 'Supreme Court of Mars — West Front', text: [
+        'In 2026, humans decided to model the Supreme Court of Mars on the United States Supreme Court in Washington, D.C. They wanted the first lawyers on Mars to recognize its marble steps and the promise carved above them.',
+        'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
+      ] },
+      lines: { title: 'Visiting the Court — the Lines', text: [
+        'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',
+        'Bar line: for members of the Supreme Court Bar. On quiet days it forms inside behind a desk; on big days it starts outside, sometimes overnight. Membership is checked on a computer before a ticket is issued. Lawyers who miss out can listen from the Lawyers’ Lounge.',
+        'Three-minute line: a second public line for about twenty-five seats at the back of the courtroom. Visitors rotate through for three to five minutes each, so the odds of getting in are better but the stay is short.',
+        'Most of the remaining seats are reserved: school groups, one guest for each newly admitted lawyer, six for each arguing lawyer, and guests of the Court. Unused reserved seats go to the public line.',
+      ] },
+    };
+
+    // The seating overview the bailiff can recite.
+    const COURT_SEATING = Object.values(COURT_SECTIONS).filter((section) => section.letter).map((section) => `${section.letter}. ${section.title}: ${section.text[0]}`);
+    Object.assign(exports, { US_BENCH, BENCH_GREETINGS, CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
   },
   "js/world/prices.js": (exports, require) => {
     // Deterministic decorative quotes. No balances or trades.
@@ -27459,7 +27731,7 @@
     const { prefs, setPref } = require("js/prefs.js");
     const { state } = require("js/state.js");
     const { CAMPUS } = require("js/data/campus.js");
-    const { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION } = require("js/data/legalquants.js");
+    const { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, MEETINGS, MEETING_INDEX } = require("js/data/legalquants.js");
 
     function legalQuants({page,add,button,link,card,go,close,refreshStations}) {
       function lift(){
@@ -27576,8 +27848,8 @@
         link(box,'Explore LQAI at LegalQuants ↗',LQ_AI);
       }
       function meeting(){
-        const box=page('LQ HQ · Conference Room','LQ-AI committee archive  /  7 AM Pacific',COMMITTEE_DATE,
-          'The holograms act out a conversation adapted from the approved public minutes. Playback changes only in this browser.');
+        const box=page('LQ Archive','LQ-AI  /  Weekly committee meetings','Public minutes',
+          'Open a dated record on GitHub or watch the holograms replay a scene adapted from the '+COMMITTEE_DATE+' meeting.');
         const toggle=button(box,prefs.committee?'Turn simulation off':'Turn simulation on',()=>{
           setPref('committee',!prefs.committee);
           refreshStations();
@@ -27585,7 +27857,10 @@
         },'primary');
         toggle.setAttribute('aria-pressed',String(prefs.committee));
         toggle.focus({preventScroll:true});
-        add(box,'h4','Simulated discussion');
+        const list=add(box,'div',null,'meeting-index');
+        for(const {date,topic,url} of MEETINGS)link(list,date+'   '+topic+' ↗',url);
+        link(box,'All records on GitHub ↗',MEETING_INDEX);
+        add(box,'h4',COMMITTEE_DATE+' · Simulated discussion');
         for(const [i,line] of DISCUSSION)card(box,['Counsel','Developer','Volunteer'][i],line);
         link(box,'Read the public record ↗',DISCUSSION_RECORD);
       }
@@ -27692,9 +27967,37 @@
     ];
     const LQ_AI = 'https://www.legalquants.com/lqai';
 
+    // Public weekly records in LegalQuants/lq-ai-community at f99bc96.
+    // Short subject labels come from the decision log, including the two cancellations.
+    const MEETING_INDEX = 'https://github.com/LegalQuants/lq-ai-community/tree/main/meetings';
+    const MEETINGS = [
+      ['11-29','Document intake'],
+      ['11-22','New interface'],
+      ['11-15','Progress videos'],
+      ['11-08','Project direction'],
+      ['11-01','Gateway proposal'],
+      ['10-25','Release 0.9.1'],
+      ['10-18','Workspace events'],
+      ['10-11','Canceled'],
+      ['10-04','Contributor stories'],
+      ['09-27','Canceled'],
+      ['09-20','Request budgets'],
+      ['09-13','Review process'],
+      ['09-06','Survey proposals'],
+      ['08-30','Operator trust'],
+      ['08-23','Release timing'],
+      ['08-16','Document tools'],
+      ['08-09','Version policy'],
+      ['07-26','Governance'],
+      ['07-19','Decision process'],
+    ].map(([day,topic])=>{
+      const date='2026-'+day;
+      return {date,topic,url:'https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/'+date+'-weekly/notes.md'};
+    });
+
     // Original dialogue dramatizing the published, anonymous committee summary.
     const COMMITTEE_DATE='November 29, 2026';
-    const DISCUSSION_RECORD='https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/2026-11-29-weekly/notes.md';
+    const DISCUSSION_RECORD=MEETINGS.find(record=>record.date==='2026-11-29').url;
     const DISCUSSION=[
       [0,'What should a new contributor try first?'],
       [1,'Start in Labs. A small project makes a good introduction.'],
@@ -27707,15 +28010,15 @@
       [2,'I’ll ask who still wants to pick up an open task.'],
     ];
     const HOLOGRAMS=[
-      {x:3,y:5,facing:1,style:6},
+      {x:5,y:3,facing:1,style:6},
       {x:10,y:6,facing:-1,style:3},
-      {x:6,y:2,facing:-1,style:9},
+      {x:9,y:3,facing:-1,style:9},
     ];
     function conferenceLine(t){
       const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];
       return {...HOLOGRAMS[index],index,text,lift:98};
     }
-    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
+    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, MEETING_INDEX, MEETINGS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
   },
   "js/ui/clinic.js": (exports, require) => {
     const { showDialogue } = require("js/ui/dialogue.js");
@@ -29547,9 +29850,8 @@
     }
 
     function fetchBoard() { return apiFetch('api/board'); }
-    function askJustice(justiceId, question, requestId, signal, suggestion = -1) {
-      const message = suggestion >= 0 ? { suggestion } : { question };
-      return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, ...message }, signal });
+    function askJustice(justiceId, question, requestId, signal, previous) {
+      return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, question, previous }, signal });
     }
 
     function loginUrl() { return url('api/login').href; }
@@ -30295,6 +30597,7 @@
         },
         props: [
           ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
+          { type:'entry',x:20,y:0,plate:'Chambers' },
           { type: 'scotusbench', x: 8, y: 1, seats: MARS_JUSTICES,
             interact: { label: 'Meet the justices', action: 'judge', standAt: { x: 12, y: 3 } } },
           courtDesk(4, 2, 'B'),
@@ -30321,6 +30624,7 @@
         ],
         portals: [
           { x: 12, y: 20, label: 'Leave the Courtroom — to the Great Hall', to: 'great_hall', dest: { x: 4, y: 2 } },
+          { x:21,y:1,station:'Judge’s Chambers',label:'Right door · Judge’s Chambers',to:'supreme_chambers',dest:{x:8,y:12} },
         ],
         npcs: [
           correspondent('iris',3,7),
@@ -30328,6 +30632,25 @@
             look: { suit: '#1f3a5f', shirt: '#c8d8e6', tie: '#34363c', skin: 3, hair: 6, hairStyle: 6, eye: 0, facialHair: 2, faceShape: 1, silhouette: 'relaxed', outfit: 'trousers', badge: true },
             icon: 'dot', talk: 'bailiff' },
         ],
+      },
+
+      supreme_chambers:{
+        id:'supreme_chambers',name:'Supreme Court of Mars — Judge’s Chambers',
+        w:17,h:14,walls:'wood',spawn:{x:8,y:12},
+        tile(x,y){return inRect(x,y,3,3,14,10)?'r':'w';},
+        light:{pool:'255,207,119',poolAlpha:.14,dark:.25},
+        props:[
+          {type:'plant',x:1,y:1},{type:'plant',x:15,y:2},{type:'plant',x:2,y:11},
+          {type:'chesterfield_side',x:1,y:4},{type:'mahogany',x:3,y:5},
+          {type:'chesterfield',x:6,y:1},{type:'chesterfield',x:11,y:1},
+          {type:'floorlamp',x:1,y:8},{type:'floorlamp',x:10,y:1},{type:'floorlamp',x:15,y:5},
+          {type:'boardtable',x:6,y:6},
+          ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===5?'s':'n',
+            interact:{label:'Take a seat in chambers',action:'sit',standAt:{x,y:y===5?4:9}}}))),
+          {type:'mahogany',x:14,y:8},{type:'plant',x:15,y:11},
+        ],
+        portals:[{x:8,y:13,to:'courtroom',label:'Return to the Supreme Court',station:'Return to court',dest:{x:21,y:2}}],
+        npcs:[],
       },
 
       district_court: DISTRICT_COURT,
@@ -30824,185 +31147,6 @@
     }
     Object.assign(exports, { tileBlocked, ZONES, MANSION, seatFacingAt, connectedRooms });
   },
-  "js/data/court.js": (exports, require) => {
-    // The Supreme Court tour: text for the busts in the Great Hall, the lettered
-    // sections of the courtroom and the plaques outside. Short, sourced from the
-    // Court's own building pages and SCOTUSblog's 2020 seating guide; the counts are
-    // approximate and change from term to term. zones.js maps these into props.
-
-    // December 2026, from the gallery facing the bench. The center seat is always
-    // the Chief's. This is a different order from the workshop production schedule.
-    // https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7
-    // https://www.supremecourt.gov/about/biographies.aspx
-    const US_BENCH = [
-      ['Amy Coney Barrett', 'Barrett', 'October 27, 2020', 'scj-115'],
-      ['Neil M. Gorsuch', 'Gorsuch', 'April 10, 2017', 'scj-113'],
-      ['Sonia Sotomayor', 'Sotomayor', 'August 8, 2009', 'scj-111'],
-      ['Clarence Thomas', 'Thomas', 'October 23, 1991', 'scj-106'],
-      ['John G. Roberts, Jr.', 'Roberts', 'September 29, 2005', 'scj-109'],
-      ['Samuel A. Alito, Jr.', 'Alito', 'January 31, 2006', 'scj-110'],
-      ['Elena Kagan', 'Kagan', 'August 7, 2010', 'scj-112'],
-      ['Brett M. Kavanaugh', 'Kavanaugh', 'October 6, 2018', 'scj-114'],
-      ['Ketanji Brown Jackson', 'Jackson', 'June 30, 2022', 'scj-116'],
-    ].map(([name, surname, since, justiceId], seat) => ({
-      name, surname, since, justiceId, look: { robotJustice: surname },
-      role: seat === 4 ? 'Chief Justice' : 'Associate Justice',
-    }));
-
-    // Fictional robot greetings used both on the floor and in the bench profiles.
-    const BENCH_GREETINGS = {
-      Barrett: 'Hello, counsel! How was the trip to Mars?',
-      Gorsuch: 'Welcome, counsel. Did you see the Great Hall?',
-      Sotomayor: 'Hello, counsel! Come a little closer.',
-      Thomas: 'Good to see you, counsel.',
-      Roberts: 'Welcome to the Supreme Court of Mars.',
-      Alito: 'Good day, counsel. Have you seen the lectern?',
-      Kagan: 'Hello there! Have you met our bailiff?',
-      Kavanaugh: 'Welcome, counsel. Make yourself at home.',
-      Jackson: 'Hello, counsel! Glad you could join us.',
-    };
-
-    // Every former Chief Justice, in order. The Great Hall of the real building
-    // keeps a marble bust of each along its side walls. `look` hints the likeness
-    // (wig, beard, moustache, bald); the rest are plain heads.
-    const CHIEF_JUSTICES = [
-      { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
-      { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
-      { name: 'Oliver Ellsworth', look: { wig: true }, short: 'ELLSWORTH', years: '1796–1800', note: 'As a senator he was the principal drafter of the Judiciary Act of 1789, which built the federal courts.' },
-      { name: 'John Marshall', short: 'MARSHALL', years: '1801–1835', note: 'The longest-serving Chief Justice. Marbury v. Madison (1803) established that the Court may strike down laws that conflict with the Constitution.' },
-      { name: 'Roger B. Taney', short: 'TANEY', years: '1836–1864', note: 'Author of Dred Scott v. Sandford (1857), widely regarded as the worst decision in the Court’s history.' },
-      { name: 'Salmon P. Chase', look: { bald: true }, short: 'CHASE', years: '1864–1873', note: 'Lincoln’s Treasury Secretary before the bench. He presided over the Senate impeachment trial of President Andrew Johnson.' },
-      { name: 'Morrison R. Waite', look: { beard: true }, short: 'WAITE', years: '1874–1888', note: 'Munn v. Illinois (1877) upheld state regulation of businesses “affected with a public interest”.' },
-      { name: 'Melville W. Fuller', look: { moustache: true }, short: 'FULLER', years: '1888–1910', note: 'Presided for twenty-two years. Plessy v. Ferguson (1896) was decided under him and later overruled by Brown.' },
-      { name: 'Edward D. White', look: { bald: true }, short: 'WHITE', years: '1910–1921', note: 'The first associate justice elevated to Chief. His Standard Oil opinion gave antitrust law its “rule of reason”.' },
-      { name: 'William Howard Taft', look: { moustache: true }, short: 'TAFT', years: '1921–1930', note: 'The only person to serve as both President and Chief Justice. He persuaded Congress to give the Court this building of its own.' },
-      { name: 'Charles Evans Hughes', look: { beard: true, bald: true }, short: 'HUGHES', years: '1930–1941', note: 'Led the Court through the New Deal cases and the 1937 court-packing fight, and moved it into this building in 1935.' },
-      { name: 'Harlan F. Stone', short: 'STONE', years: '1941–1946', note: 'As an associate justice he wrote footnote four of Carolene Products (1938), the seed of modern equal-protection review.' },
-      { name: 'Fred M. Vinson', look: { bald: true }, short: 'VINSON', years: '1946–1953', note: 'Youngstown Sheet & Tube v. Sawyer (1952), the steel seizure case, limited presidential power during his term.' },
-      { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
-      { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
-      { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
-    ];
-
-    // The courtroom sections, lettered as in the SCOTUSblog seating diagram, plus
-    // the fixtures a visitor asks about.
-    const COURT_SECTIONS = {
-      A: { letter: 'A', title: 'The Justices’ Bench', text: [
-        'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. On Mars, the robot justices walk the courtroom during recess. Choose Meet the justices to talk to one, or U.S. bench to see the portraits. Choose Ask a question to talk at recess. Everyone in the online firm sees each exchange.',
-      ] },
-      B: { letter: 'B', title: 'Clerk of the Court', text: [
-        'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
-      ] },
-      C: { letter: 'C', title: 'Marshal of the Court', text: [
-        'At the audience’s right sits the Marshal, who keeps order, times each argument with the white and red lights on the lectern, and opens every session with the traditional cry: “Oyez! Oyez! Oyez!”',
-      ] },
-      D: { letter: 'D', title: 'Arguing Counsel Tables and Lectern', text: [
-        'Counsel for each side sit at tables facing the bench. The lawyer arguing stands at the lectern between them, usually for thirty minutes a side. A white light means five minutes remain; a red light means time is up, even mid-sentence.',
-        'Lawyers wear dark business dress. Attorneys from the Office of the Solicitor General still argue in morning coats.',
-      ] },
-      E: { letter: 'E', title: 'Press Section', text: [
-        'Reporters who cover the Court sit along the left wall, perpendicular to the bench: about 36 seats. For the biggest arguments there are overflow press seats between the columns, where you can hear but barely see.',
-      ] },
-      F: { letter: 'F', title: 'Justices’ Box', text: [
-        'Across from the press, along the right wall, are seats for the justices’ guests: retired justices, spouses and invited visitors, about 37 seats. The justices’ law clerks sit farther back on the same side, about 27 of them.',
-      ] },
-      G: { letter: 'G', title: 'Bar Section', text: [
-        'Members of the Supreme Court Bar sit in about 78 chairs in the middle of the room, behind counsel and in front of the brass rail. Lawyers being admitted that morning, and those moving their admission, are seated first; on a big day more than half of these seats are gone before the bar line reaches the door.',
-      ] },
-      H: { letter: 'H', title: 'Public Gallery', text: [
-        'Behind the brass rail are benches for everyone else: about 50 seats for the public line, more reserved for school groups and guests of the arguing lawyers, and at the very back the “three-minute line”, about 25 seats where visitors rotate through for a few minutes each.',
-        'On an average argument day the room seats about 439 people.',
-      ] },
-      columns: { letter: '', title: 'The Twenty-Four Columns', text: [
-        'Twenty-four columns of Old Convent Quarry Siena marble from Liguria, Italy, ring the courtroom. The walls and friezes above them are ivory vein marble from Alicante, Spain, and the floor borders are Italian and African marble.',
-        'The friezes carry eighteen lawgivers, from Hammurabi and Moses to Napoleon and John Marshall.',
-      ] },
-      drapes: { letter: '', title: 'The Drapes and Flags', text: [
-        'Heavy red velvet drapes hang behind the bench. At ten o’clock the Marshal’s gavel falls, everyone rises, and the justices enter through the openings in the curtain. The flag of the United States stands at either end of the bench.',
-      ] },
-    };
-
-    // Plaques outside the courtroom: the statues and the information desk.
-    const COURT_PLAQUES = {
-      contemplation: { title: 'Contemplation of Justice', text: [
-        'James Earle Fraser, 1935. The seated female figure on the north side of the steps holds a small figure of blindfolded Justice in her right hand and a book of laws in her left.',
-      ] },
-      authority: { title: 'Authority of Law', text: [
-        'James Earle Fraser, 1935. The seated male figure on the south side of the steps holds a tablet of laws inscribed LEX, backed by a sheathed sword.',
-      ] },
-      building: { title: 'Supreme Court of Mars — West Front', text: [
-        'In 2026, humans decided to model the Supreme Court of Mars on the United States Supreme Court in Washington, D.C. They wanted the first lawyers on Mars to recognize its marble steps and the promise carved above them.',
-        'The west front has sixteen Corinthian columns in a double row, a pediment by Robert Aitken with Liberty Enthroned at its centre, and the words EQUAL JUSTICE UNDER LAW cut into the architrave. Forty-four marble steps climb from the plaza to the doors.',
-      ] },
-      lines: { title: 'Visiting the Court — the Lines', text: [
-        'Public line: forms on the sidewalk in front of the building. Around 7:30 a.m. on argument days the police hand out at least fifty tickets; ticket holders wait inside, then form a second line for the courtroom. More tickets go out between 9:30 and 10 if seats remain.',
-        'Bar line: for members of the Supreme Court Bar. On quiet days it forms inside behind a desk; on big days it starts outside, sometimes overnight. Membership is checked on a computer before a ticket is issued. Lawyers who miss out can listen from the Lawyers’ Lounge.',
-        'Three-minute line: a second public line for about twenty-five seats at the back of the courtroom. Visitors rotate through for three to five minutes each, so the odds of getting in are better but the stay is short.',
-        'Most of the remaining seats are reserved: school groups, one guest for each newly admitted lawyer, six for each arguing lawyer, and guests of the Court. Unused reserved seats go to the public line.',
-      ] },
-    };
-
-    // The seating overview the bailiff can recite.
-    const COURT_SEATING = Object.values(COURT_SECTIONS).filter((section) => section.letter).map((section) => `${section.letter}. ${section.title}: ${section.text[0]}`);
-    Object.assign(exports, { US_BENCH, BENCH_GREETINGS, CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING });
-  },
-  "js/data/mars-court.js": (exports, require) => {
-    const { US_BENCH, BENCH_GREETINGS } = require("js/data/court.js");
-
-    // The route belongs to the seat, the artwork and greeting to the justice.
-    // These are fictional lines for the robots in the Judicial Dome.
-    const recess = [
-      [[[6,12],[7,13],[8,12],[7,11]],
-        'Where can I watch?', 'Take a seat behind the brass rail. The center aisle has a good view.'],
-      [[[8,9],[7,8],[8,7],[8,10]],
-        'Where can I study?', 'Visit the Law Library across the dome. Pick a jurisdiction at the atlas.'],
-      [[[5,6],[6,7],[6,9],[5,8]],
-        'Who is reporting?', 'That’s Iris by the press seats. Ask her what’s happening on Mars.'],
-      [[[6,3],[6,4],[5,4],[6,5]],
-        'Where is the clerk?', 'Face the bench. The clerk’s desk is on your left.'],
-      [[[11,5],[10,5],[9,4],[11,3]],
-        'Why the center chair?', 'I chair the Mars bench. Four colleagues sit on either side of me.'],
-      [[[15,4],[16,3],[14,3],[13,4]],
-        'What do the lights do?', 'At the lectern, white means five minutes left. Red means time is up.'],
-      [[[18,6],[19,7],[18,8],[19,5]],
-        'Who calls us back?', 'Derek keeps order. When he calls us back, we take the two side aisles.'],
-      [[[16,8],[15,7],[16,6],[17,7]],
-        'Where can I practice?', 'Try a deposition in the conference room. You can take or defend testimony.'],
-      [[[17,12],[18,13],[19,12],[17,10]],
-        'What’s in the Great Hall?', 'Look for the busts of former chief justices. Each one has a story.'],
-    ];
-
-    const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
-      const [circuit, question, answer] = recess[seat];
-      const { surname, role } = justice;
-      return {
-        ...justice, seat, id: 'mars_justice_' + seat, fullName: justice.name,
-        name: (role === 'Chief Justice' ? role : 'Justice') + ' ' + surname,
-        circuit, greeting: BENCH_GREETINGS[surname], question, answer,
-        talk: 'mars_justice', icon: 'dot',
-      };
-    });
-
-    const COURT_LABELS = { recess: 'Recess', returning: 'All rise', session: 'In session' };
-    const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 1 to 2 PM and 3 to 4 PM.';
-
-    // Use the same local sol as the HUD. A ten-minute call gives the judges
-    // about eight real seconds to walk back, including the last lap of the aisle.
-    function courtPeriod(minute) {
-      for (const start of [540, 660, 780, 900]) {
-        if (minute >= start && minute < start + 60) return 'session';
-        if (minute >= start - 10 && minute < start) return 'returning';
-      }
-      return 'recess';
-    }
-
-    // Tile row behind the three sloping faces, relative to the bench origin.
-    function chairRow(seat) {
-      return -.30 + Math.max(0, Math.abs(seat - 4) - 1.5) * .11;
-    }
-    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, courtPeriod, chairRow });
-  },
   "js/world/reading-hall.js": (exports, require) => {
     const { goldPlaque } = require("js/world/signs.js");
 
@@ -31155,8 +31299,8 @@
     // zones.js; `short` is what the little brass plate shows.
     const DC_LABELS = {
       welcome: { short: 'WELCOME', title: 'Juris Data Center', text: [
-        'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer custom questions.',
-        'Each custom question reaches a language model over the network. This hall shows what the buildings that serve such models look like: racks of GPUs, cold air rising through the floor, fibre on the wall, batteries by the door.',
+        'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer questions.',
+        'Each question reaches a language model over the network. This hall shows the equipment that keeps those models running, from the racks of GPUs to the batteries by the door.',
       ] },
       gpu: { short: 'GPU RACK', title: 'A GPU Rack', text: [
         'A rack is a steel cabinet nineteen inches wide and about two metres tall. An AI server fills a few of its slots and packs eight GPUs, graphics processors that do thousands of simple multiplications at once, which is what a neural network is made of.',
@@ -31207,7 +31351,7 @@
         'When a robot justice generates a new answer at recess, a room like this handles the inference.',
       ] },
       justices: { short: 'THE BENCH', title: 'Where the Court’s Answers Come From', text: [
-        'The robot justices can answer prepared questions offline. Custom questions use a language model reached over the network. Its weights are not in this room.',
+        'Each robot draws on its own set of opinions. Live answers use a language model reached over the network. Its weights are not in this room.',
         'A judge made of software still has an address, a power bill and a cooling loop. That is the point of the tour.',
       ] },
       console: { short: 'CONSOLE', title: 'The Operations Console', text: [
@@ -31725,7 +31869,7 @@
     ]);
 
     const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
-      terminal(1,8,'meeting','LQ-AI archive'),
+      {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
       {type:'boardtable',x:4,y:5},
       ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
       ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
@@ -31940,7 +32084,9 @@
       for (const side of [-1,1]) {
         const length = ((side===1 ? zone.w : zone.h)-1)*32;
         ctx.save(); ctx.transform(side,.5,0,1,0,16);
-        if(zone.id==='law_school'){
+        if(zone.id==='lq_conference' && side<0){
+          ctx.fillStyle='#091f1e';ctx.fillRect(0,-H,length,H);
+        }else if(zone.id==='law_school'){
           const plaster=ctx.createLinearGradient(0,-H,0,0);
           plaster.addColorStop(0,'#9d9183');plaster.addColorStop(.6,'#d3c8ae');plaster.addColorStop(1,'#a7967c');
           ctx.fillStyle=plaster;ctx.fillRect(0,-H,length,H);
@@ -35408,6 +35554,7 @@
   "js/ui/chat.js": (exports, require) => {
     // Solo, class and firm chat share a short in-memory log and a one-line input.
     const { sanitizeChat } = require("js/online/protocol.js");
+    const { officialOpinion } = require("js/data/justice-sources.js");
 
     const $ = (id) => document.getElementById(id);
     const MAX_LINES = 60;
@@ -35423,10 +35570,11 @@
         who.textContent = `${line.name}: `;
         if (line.mine) who.className = 'chat-mine';
         row.append(who, document.createTextNode(line.text));
-        if(line.source && /^https:\/\/(?:www\.supremecourt\.gov|www\.govinfo\.gov)\//.test(line.source.url)){
+        for(const source of [line.source,...line.references]){
+          if(!officialOpinion(source?.url))continue;
           const link=document.createElement('a');
-          link.href=line.source.url;link.target='_blank';link.rel='noopener noreferrer';
-          link.textContent=line.source.short+' · '+line.source.pin+' ↗';
+          link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';
+          link.textContent=source.short+' · '+source.credit+' · '+source.pin+' ↗';
           row.append(' ',link);
         }
         return row;
@@ -35434,8 +35582,8 @@
       log.scrollTop = log.scrollHeight;
     }
 
-    function chatLine({ name, text, mine = false, source=null }) {
-      lines.push({ name, text, mine, source });
+    function chatLine({ name, text, mine = false, source=null, references=[] }) {
+      lines.push({ name, text, mine, source, references });
       if (lines.length > MAX_LINES) lines.shift();
       render();
     }
@@ -35508,6 +35656,303 @@
       });
     }
     Object.assign(exports, { chatLine, chatNotice, chatReward, showChat, chatFocused, focusChat, mountChat });
+  },
+  "js/data/justice-sources.js": (exports, require) => {
+    // Reviewed excerpts shared by the game and the Worker. Sitting bench revision
+    // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
+    // Each link uses PDF pagination. The visible pin uses the printed slip page.
+    // The keys are permanent skill IDs, independent of seating and player saves.
+    const JUSTICE_SOURCES = {
+      'scj-107': {
+        id:'scj-107',surname:'Ginsburg',title:'Justice Ginsburg',source:'virginia',
+        short:'Virginia',caption:'United States v. Virginia',credit:'Opinion of the Court',
+        docket:'Nos. 94-1941 & 94-2107',date:'June 26, 1996',
+        facts:'Virginia reserved admission to its military institute for men. The state proposed a separate program for women.',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-518/pdf/USREPORTS-518-515.pdf',
+        passages:{
+          justification:{quote:'The justification must be genuine, not hypothesized or invented post hoc in response to litigation.',pin:'518 U.S. 533',page:19},
+          generalizations:{quote:'it must not rely on overbroad generalizations',pin:'518 U.S. 533',page:19},
+        },
+      },
+      'scj-103': {
+        id:'scj-103',surname:'Scalia',title:'Justice Scalia',source:'crawford',
+        short:'Crawford',caption:'Crawford v. Washington',credit:'Opinion of the Court',
+        docket:'No. 02-9410',date:'March 8, 2004',
+        facts:'Prosecutors played a recorded police interview for a jury. The accused had no opportunity to cross-examine the witness.',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-541/pdf/USREPORTS-541-36.pdf',
+        passages:{
+          confrontation:{quote:'It commands, not that evidence be reliable, but that reliability be assessed in a particular manner',pin:'541 U.S. 61',page:26},
+          testing:{quote:'by testing in the crucible of cross-examination.',pin:'541 U.S. 61',page:26},
+        },
+      },
+      "scj-115": {
+        "id": "scj-115",
+        "surname": "Barrett",
+        "title": "Justice Barrett",
+        "source": "moody",
+        "short": "Moody",
+        "caption": "Moody v. NetChoice, LLC",
+        "credit": "Concurrence",
+        "docket": "Nos. 22-277 & 22-555",
+        "date": "July 1, 2024",
+        "facts": "Florida and Texas passed laws limiting how social media companies could moderate content on their platforms.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-277_d18f.pdf",
+        "passages": {
+          "algorithm": {
+            "quote": "might be different for that kind of algorithm.",
+            "pin": "slip p. 2",
+            "page": 39,
+            "context": ", the First Amendment implications of the two laws"
+          },
+          "scope": {
+            "quote": "the dangers of bringing a facial challenge",
+            "pin": "slip p. 1",
+            "page": 38,
+            "context": ", the cases illustrate"
+          },
+          "editorial": {
+            "quote": "the First Amendment protects their exercise of editorial judgment",
+            "pin": "slip p. 2",
+            "page": 39,
+            "context": " about human editors using algorithms,"
+          }
+        }
+      },
+      "scj-113": {
+        "id": "scj-113",
+        "surname": "Gorsuch",
+        "title": "Justice Gorsuch",
+        "source": "coinbase",
+        "short": "Coinbase",
+        "caption": "Coinbase, Inc. v. Suski",
+        "credit": "Concurrence",
+        "docket": "No. 23-3",
+        "date": "May 23, 2024",
+        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
+        "passages": {
+          "agreements": {
+            "quote": "the primacy of the parties’ agreements",
+            "pin": "slip p. 2",
+            "page": 12,
+            "context": ", the Court reaffirmed"
+          },
+          "result": {
+            "quote": "does not endorse the reasoning",
+            "pin": "slip p. 2",
+            "page": 12,
+            "context": ", the Court affirmed the result but"
+          }
+        }
+      },
+      "scj-111": {
+        "id": "scj-111",
+        "surname": "Sotomayor",
+        "title": "Justice Sotomayor",
+        "source": "cunningham",
+        "short": "Cunningham",
+        "caption": "Cunningham v. Cornell University",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-1007",
+        "date": "April 17, 2025",
+        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
+        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
+        "passages": {
+          "defenses": {
+            "quote": "the §1108 exemptions must be pleaded and proved by the defendant",
+            "pin": "slip p. 8",
+            "page": 11
+          },
+          "allegations": {
+            "quote": "Section 1106(a)(1)(C) contains three elements.",
+            "pin": "slip p. 6",
+            "page": 9
+          }
+        }
+      },
+      "scj-106": {
+        "id": "scj-106",
+        "surname": "Thomas",
+        "title": "Justice Thomas",
+        "source": "starbucks",
+        "short": "Starbucks",
+        "caption": "Starbucks Corp. v. McKinney",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-367",
+        "date": "June 13, 2024",
+        "facts": "The National Labor Relations Board (NLRB) asked a judge to put fired Starbucks employees back to work while their case was pending.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-367_f3b7.pdf",
+        "passages": {
+          "factors": {
+            "quote": "district courts must apply the traditional four factors articulated in Winter",
+            "pin": "slip p. 11",
+            "page": 14
+          },
+          "threshold": {
+            "quote": "it substantively lowers the bar for securing a preliminary injunction",
+            "pin": "slip p. 8",
+            "page": 11,
+            "context": " about the reasonable-cause test,"
+          }
+        }
+      },
+      "scj-109": {
+        "id": "scj-109",
+        "surname": "Roberts",
+        "title": "Chief Justice Roberts",
+        "source": "bissonnette",
+        "short": "Bissonnette",
+        "caption": "Bissonnette v. LePage Bakeries",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-51",
+        "date": "April 12, 2024",
+        "facts": "Two drivers who distributed baked goods wanted a court to hear their wage claims. Their contracts called for arbitration.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-51_6647.pdf",
+        "passages": {
+          "reserved": {
+            "quote": "We do not decide those issues.",
+            "pin": "slip p. 5 n. 2",
+            "page": 8
+          },
+          "industry": {
+            "quote": "A transportation worker need not work in the transportation industry",
+            "pin": "slip p. 9",
+            "page": 12
+          }
+        }
+      },
+      "scj-110": {
+        "id": "scj-110",
+        "surname": "Alito",
+        "title": "Justice Alito",
+        "source": "cunningham",
+        "short": "Cunningham",
+        "caption": "Cunningham v. Cornell University",
+        "credit": "Concurrence",
+        "docket": "No. 23-1007",
+        "date": "April 17, 2025",
+        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
+        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
+        "passages": {
+          "reply": {
+            "quote": "District courts should strongly consider utilizing this option",
+            "pin": "slip p. 3",
+            "page": 21,
+            "context": " about ordering a reply,"
+          }
+        }
+      },
+      "scj-112": {
+        "id": "scj-112",
+        "surname": "Kagan",
+        "title": "Justice Kagan",
+        "source": "muldrow",
+        "short": "Muldrow",
+        "caption": "Muldrow v. City of St. Louis",
+        "credit": "Opinion of the Court",
+        "docket": "No. 22-193",
+        "date": "April 17, 2024",
+        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
+        "passages": {
+          "harm": {
+            "quote": "a transferee must show some harm",
+            "pin": "slip p. 6",
+            "page": 9
+          },
+          "schedule": {
+            "quote": "Her schedule became less regular",
+            "pin": "slip p. 10",
+            "page": 13
+          }
+        }
+      },
+      "scj-114": {
+        "id": "scj-114",
+        "surname": "Kavanaugh",
+        "title": "Justice Kavanaugh",
+        "source": "muldrow",
+        "short": "Muldrow",
+        "caption": "Muldrow v. City of St. Louis",
+        "credit": "Concurrence in the judgment",
+        "docket": "No. 22-193",
+        "date": "April 17, 2024",
+        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
+        "passages": {
+          "harm": {
+            "quote": "The discrimination is harm.",
+            "pin": "slip p. 2",
+            "page": 21
+          },
+          "damages": {
+            "quote": "can affect the amount of any damages",
+            "pin": "slip p. 2",
+            "page": 21,
+            "context": ", a transfer without a pay cut"
+          }
+        }
+      },
+      "scj-116": {
+        "id": "scj-116",
+        "surname": "Jackson",
+        "title": "Justice Jackson",
+        "source": "coinbase",
+        "short": "Coinbase",
+        "caption": "Coinbase, Inc. v. Suski",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-3",
+        "date": "May 23, 2024",
+        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
+        "passages": {
+          "judge": {
+            "quote": "a court must decide which contract governs.",
+            "pin": "slip p. 8",
+            "page": 10
+          },
+          "reserved": {
+            "quote": "We decline to consider auxiliary questions",
+            "pin": "slip p. 8",
+            "page": 10
+          }
+        }
+      }
+    };
+
+    // Only trusted passage records supply quotations, attribution and URLs.
+    function justiceCitation(justiceId, passageId) {
+      const source = JUSTICE_SOURCES[justiceId];
+      if (!source || !Object.hasOwn(source.passages, passageId)) return null;
+      const p = source.passages[passageId];
+      return {
+        caption: source.caption, short: source.short, credit: source.credit,
+        pin: p.pin, quote: p.quote, context: p.context || ',',
+        url: source.url + '#page=' + p.page,
+      };
+    }
+
+    // Only trusted source metadata speaks in the first person about past writing.
+    // The simulation's new reasoning always follows the closing quotation mark.
+    function writingIntro(source) {
+      const separate=!source.credit.startsWith('Opinion of the Court');
+      const writing=(separate?'my '+source.credit.toLowerCase()+' in ':'')+source.caption;
+      // Some excerpts start mid-sentence. Supply the missing subject outside the quote.
+      if(source.context && source.context!==',')return 'As I wrote in '+writing+source.context;
+      return separate?'In '+writing+', I wrote,':'I wrote in '+writing+',';
+    }
+
+    function spokenJusticeReply(reply) {
+      if(!reply.source)return reply.text;
+      const {source}=reply;
+      const stop=/[.?!]$/.test(source.quote)?'':'.';
+      return writingIntro(source)+' “'+source.quote+'”'+stop+' '+reply.text;
+    }
+
+    function officialOpinion(link){
+      return typeof link==='string' && /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link);
+    }
+    Object.assign(exports, { JUSTICE_SOURCES, justiceCitation, writingIntro, spokenJusticeReply, officialOpinion });
   },
   "js/ui/online.js": (exports, require) => {
     // Online HUD indicator and the "Who's in" roster panel.
@@ -36251,6 +36696,31 @@
     let wakeUntil=0;
     function wakeAtSunrise(){wakeUntil=performance.now()+20000;}
 
+    // Two solid, bronze-edged marble bays flank the interior courtroom door.
+    // Keep the original stone surrounds, lamps and exterior wall to the left.
+    function hallPanels(ctx) {
+      for(const [x,y,w] of [[1017,341,62],[1218,436,63]]){
+        ctx.save();
+        ctx.transform(1,.455,0,1,x,y);
+        ctx.beginPath();
+        ctx.moveTo(0,0);ctx.lineTo(0,-145);
+        ctx.bezierCurveTo(0,-202,w,-202,w,-145);
+        ctx.lineTo(w,0);ctx.closePath();
+        const marble=ctx.createLinearGradient(0,0,w,0);
+        for(const [t,c] of [[0,'#57361f'],[.1,'#ae8056'],[.28,'#e5be8a'],[.63,'#d3a97a'],[.92,'#bc8850'],[1,'#644423']])marble.addColorStop(t,c);
+        ctx.fillStyle=marble;ctx.fill();
+        ctx.strokeStyle='#60381c';ctx.lineWidth=3;ctx.stroke();ctx.clip();
+        ctx.strokeStyle='#6c431f';ctx.lineWidth=2;ctx.strokeRect(8,-144,w-16,136);
+        ctx.strokeStyle='#ffe2a6';ctx.lineWidth=1.5;ctx.strokeRect(10,-142,w-20,132);
+        ctx.translate(w/2,-163);
+        for(const [r,c] of [[14,'#654121'],[12,'#f1ba60'],[10,'#805020']]){
+          ctx.fillStyle=c;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+        }
+        ctx.fillStyle='#ffdf8e';ctx.font='20px Georgia';ctx.textAlign='center';ctx.fillText('✦',0,7);
+        ctx.restore();
+      }
+    }
+
     // Architectural cutaways are lit against black, fading out into Martian soil.
     function paintInterior(ctx,image,room) {
       const {x,y,w,h}=room.bounds;
@@ -36261,6 +36731,9 @@
         // Swap the shelving and launch pad window around the floor's centre.
         ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
       }else ctx.drawImage(image,x,y,w,h);
+      if(room===INTERIORS.great_hall){
+        ctx.save();ctx.translate(x,y);ctx.scale(w/1586,h/992);hallPanels(ctx);ctx.restore();
+      }
       if (room === INTERIORS.courtroom) {
         // Continue the existing drapery, brass rail and marble across the two
         // painted standards. The rail drops half a pixel per horizontal pixel.
@@ -36370,7 +36843,7 @@
       if(id==='apartment')files.push('sunrise','tudorbed');
       if(id==='hallway')files.push('room-lobby');
       if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
-      if(id==='defenders_lobby')files.push('chesterfield');
+      if(id==='defenders_lobby'||id==='supreme_chambers')files.push('chesterfield');
       return [...new Set(files.filter(Boolean))];
     }
     function warmRoom(id){
@@ -39999,11 +40472,12 @@
         const key = status + member.place;
         if (key === lastStatus) return;
         lastStatus = key;
-        const location = available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
+        const visiting = member.place==='chambers' && court.phase==='recess';
+        const location = visiting ? 'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
         profile.querySelector('p').textContent = 'Seat ' + (selected + 1) + ' · ' +
           (portraits ? 'On the Court since ' + member.def.since : location);
-        hello.disabled = !available;
-        hello.textContent = available ? 'Talk to ' + member.def.surname
+        hello.disabled = !available && !visiting;
+        hello.textContent = visiting ? 'Visit in chambers' : available ? 'Talk to ' + member.def.surname
           : court.phase === 'recess' ? 'Leaving bench…' : status;
         statusLine.textContent = status + ' · ' + (court.phase === 'recess'
           ? 'Fictional robot dialogue' : 'Conversations resume at recess');
@@ -40038,22 +40512,21 @@
     Object.assign(exports, { paintAvatar, showBench });
   },
   "js/ui/justice-chat.js": (exports, require) => {
-    const { JUSTICE_QUESTIONS, preparedAnswer } = require("js/data/justice-questions.js");
-    const { JUSTICE_SOURCES, justiceCitation } = require("js/data/justice-sources.js");
+    const { JUSTICE_QUESTIONS } = require("js/data/justice-questions.js");
+    const { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } = require("js/data/justice-sources.js");
     const { askJustice } = require("js/online/client.js");
     const { showSpeech, dismissSpeech } = require("js/ui/speech.js");
 
     const failures = {
-      disabled: 'Custom questions are off. The suggested questions still work.',
+      disabled: 'Live answers are off. You can still read the opinion.',
       expired: 'Your sign-in expired. Sign in again to ask a new question.',
       busy: 'Another question is still being answered. Please wait a moment.',
       duplicate: 'That question has already been submitted.',
-      closed: 'Custom questions are available on the courtroom floor during recess.',
-      quota: 'Today’s question allowance is used up. It resets at midnight UTC. Suggestions still work.',
+      closed: 'This Justice is no longer here. Check the bench directory at recess.',
+      quota: 'Today’s question allowance is used up. It resets at midnight UTC.',
       timeout: 'The answer took too long. Your question is back in the box.',
       network: 'The connection was interrupted. Your question is back in the box.',
-      unsupported: 'The selected writings don’t support an answer. Try a different question or choose a suggestion.',
-      provider_error: 'The service could not answer just now. You can still try the suggested questions.',
+      provider_error: 'The service could not answer just now. Please try again.',
     };
 
     function element(tag, className, text) {
@@ -40063,16 +40536,29 @@
       return node;
     }
 
-    function sourceBlock(title, source) {
+    function sourceBlock(source, primary=false) {
       const block = element('div', 'jc-source');
       const intro = element('div', 'jc-author');
-      intro.append('As ' + title + ' wrote in ', element('em', '', source.short), source.context);
+      intro.textContent=primary?writingIntro(source):source.credit+' · '+source.short;
       const quote = element('blockquote', '', '“' + source.quote + '”');
       const link = element('a', '', [source.caption, source.credit, source.pin].join(' · ') + ' ↗');
       link.href = quote.cite = source.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       block.append(intro, quote, link);
+      return block;
+    }
+
+    function clerkBlock(leads) {
+      const block=element('div','jc-clerk');
+      block.append(element('strong','','Law clerk · Further research'));
+      const records=leads?.filter(item=>/^https:\/\/www\.courtlistener\.com\/opinion\/\d+\/[\w-]*\/?$/.test(item?.url))||[];
+      block.append(element('p','',records.length?'CourtListener search results. Check the opinions before relying on them.':'Check the controlling jurisdiction, decision date and later treatment on CourtListener.'));
+      for(const item of records.length?records:[{url:'https://www.courtlistener.com/',title:'Search CourtListener'}]){
+        const link=element('a','',item.title+(item.date?' · '+item.date:'')+' ↗');
+        link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';
+        block.append(link);
+      }
       return block;
     }
 
@@ -40083,7 +40569,7 @@
       const guide = JUSTICE_SOURCES[id];
       const groups = JUSTICE_QUESTIONS[id];
       const next = { turns: 0, hypotheticals: 0, aiCases: 0 };
-      let pending = null, disposed = false, activeGroup = null;
+      let pending = null, disposed = false, activeGroup = null, previous;
       let available = canAsk();
       body.innerHTML = `
         <section class="justice-chat" aria-label="Ask a Justice">
@@ -40093,8 +40579,10 @@
               <button type="button" class="jc-done">Done</button>
             </div>
             <details class="jc-scroll"><summary>Case and sources</summary>
-              <div class="jc-start"><h3></h3><p></p></div>
-              <div class="jc-log" role="log" aria-label="Conversation"></div>
+              <div class="jc-pages" tabindex="0" aria-label="Opinion excerpts and answers">
+                <div class="jc-start"><h3></h3><p></p></div>
+                <div class="jc-log" role="log" aria-label="Conversation"></div>
+              </div>
             </details>
             <div class="jc-thinking" role="status" aria-atomic="true"></div>
             <form class="jc-form" autocomplete="off">
@@ -40114,26 +40602,40 @@
         </section>`;
       const $ = selector => body.querySelector(selector);
       const root = $('.justice-chat'), form = $('.jc-form'), input = $('#justice-question');
-      const log = $('.jc-log'), scroll = $('.jc-scroll'), thinking = $('.jc-thinking');
+      const log = $('.jc-log'), scroll = $('.jc-scroll'), pages = $('.jc-pages'), thinking = $('.jc-thinking');
       const notice = $('.jc-note'), send = $('.jc-send'), cancel = $('.jc-cancel');
       const buttons = [...form.querySelectorAll('[data-group]')];
-      const speaker = guide.title + ' · Robot';
-      $('.jc-bar strong').textContent=guide.title+' · Robot · '+(shared?'Firm Q&A':'Solo practice');
+      // A transcript can reflow as the opinion font loads or the phone rotates.
+      // Follow the new reply until the player scrolls back to an earlier turn.
+      let anchor=null, anchoredAt=0;
+      function alignReply(){
+        if (!anchor || !scroll.open || disposed) return;
+        pages.scrollTop=anchor.offsetTop-6;
+        anchoredAt=pages.scrollTop;
+      }
+      const transcriptSize=new ResizeObserver(alignReply);
+      transcriptSize.observe(log);
+      pages.onscroll=()=>{if(Math.abs(pages.scrollTop-anchoredAt)>1)anchor=null;};
+      const speaker = guide.title + ' · Robot simulation';
+      $('.jc-bar strong').textContent=speaker;
       $('.jc-start h3').textContent = guide.caption;
       $('.jc-start p').textContent = guide.facts;
+      for(const key of Object.keys(guide.passages))$('.jc-start').append(sourceBlock(justiceCitation(id,key)));
+      scroll.open=!live;
       showSpeech('justice',actor,guide.title,def.greeting);
       $('.jc-bench').onclick = onBench;
+      $('.jc-bench').hidden = !onBench;
       $('.jc-done').onclick = onClose;
       input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
-      input.value = groups.turns[0].q;
-      input.placeholder = live ? 'Ask about an opinion or try a hypothetical…' : 'Choose another suggestion above';
+      input.placeholder='Ask about an opinion or try a hypothetical…';
       body.scrollTop = 0;
 
       function controls() {
         const busy = !!pending;
         input.readOnly = busy || !live || !available;
         send.hidden = busy;
-        send.disabled = busy || !available || !input.value.trim();
+        send.disabled = busy || !available || !live || !input.value.trim();
+        $('.jc-choices').hidden = $('.jc-compose').hidden = !live;
         cancel.hidden = !busy;
         for (const button of buttons) {
           const group = button.dataset.group;
@@ -40143,38 +40645,42 @@
             : group === 'turns' ? 'Case question' : 'Hypothetical';
         }
         notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
-          : !shared ? 'Solo practice · Choose a suggestion. Custom questions are available online.'
-          : 'Everyone in the firm can see your question and the answer. '+(live?'Custom questions go to Anthropic. Leave out client details.':'Suggestions only. Custom questions are off.');
-        notice.textContent += ' Educational simulation.';
+          : !shared ? 'Solo reading room · Join the online firm to talk to this robot.'
+          : !live ? failures.disabled
+          : 'Firm-wide Q&A · Anthropic receives your question and the previous question here. Legal keywords may go to CourtListener. Leave out client details.';
       }
 
       for (const button of buttons) button.onclick = () => {
         if (pending || !available) return;
         activeGroup = button.dataset.group;
         const options = groups[activeGroup];
-        const current = options.findIndex(t => t.q === input.value);
-        input.value = options[current < 0 ? next[activeGroup] : (current + 1) % options.length].q;
+        const current = options.indexOf(input.value);
+        input.value = options[current < 0 ? next[activeGroup] : (current + 1) % options.length];
         controls();
         if (live) { input.focus({ preventScroll: true }); input.select(); }
       };
       input.oninput = () => { activeGroup = null; controls(); };
 
-      function addReply(result, local) {
+      function addReply(result) {
         const row = element('article', 'jc-answer');
         const who = element('small', '', speaker);
         const analogy = result.mode === 'analogy';
         if (analogy) who.append(element('span', 'jc-mode', ' · Hypothetical'));
-        if (!local) who.append(element('span', 'jc-mode', result.stub ? ' · Test' : ' · AI'));
+        who.append(element('span', 'jc-mode', result.stub ? ' · Test' : ' · AI'));
         const text = element('p', '', result.text);
         row.append(who);
-        if (result.source) {
-          const evidence = sourceBlock(guide.title, result.source);
-          if (analogy) row.append(text, evidence);
-          else row.append(evidence, text);
-        } else row.append(text);
+        if (result.source) row.append(sourceBlock(result.source,true));
+        row.append(text);
+        for(const reference of result.references||[])row.append(sourceBlock(reference));
+        const clerk=['unsupported','limited'].includes(result.mode);
+        if(clerk)row.append(clerkBlock(result.leads));
         log.append(row);
-        $('summary').textContent=result.source?'Read exchange · '+result.source.short+' · '+result.source.pin:'Read exchange';
-        scroll.scrollTop=0;
+        $('summary').textContent=(clerk?'Law clerk · ':'')+(result.source?'Read exchange · '+(1+(result.references?.length||0))+' cited passage'+(result.references?.length?'s':''):'Read exchange');
+        scroll.ontoggle=()=>{
+          anchor=row.querySelector('.jc-clerk') || row;
+          alignReply();
+        };
+        if(clerk)scroll.open=true;
       }
 
       function finish(request, result, error) {
@@ -40186,18 +40692,20 @@
         dismissSpeech('justice');
         if (error) {
           request.row.remove();
+          $('.jc-start').hidden=!!log.childElementCount;
           input.value = request.question;
           if (error === 'disabled') live = false;
           thinking.textContent = failures[error] || failures.provider_error;
-          scroll.scrollTop = scroll.scrollHeight;
         } else {
           if (request.group) {
             const options = groups[request.group];
-            next[request.group] = (options.findIndex(t => t.q === request.question) + 1) % options.length;
+            next[request.group] = (options.indexOf(request.question) + 1) % options.length;
           }
-          addReply(result, !!request.group);
-          const label=result.stub?'Test':request.group?'Prepared':'AI';
-          showSpeech('justice',actor,guide.title+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),result.text);
+          previous={question:request.question,passageId:result.passageId||''};
+          input.placeholder='Ask a follow-up or change the facts…';
+          addReply(result);
+          const label=result.stub?'Test':'AI';
+          showSpeech('justice',actor,speaker+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),spokenJusticeReply(result));
         }
         controls();
       }
@@ -40222,10 +40730,7 @@
 
       async function submit() {
         const question = input.value.trim();
-        if (!question || disposed || pending || !canAsk()) return;
-        const local = preparedAnswer(id, question);
-        if (!local && !live) return;
-        activeGroup = Object.keys(groups).find(group => groups[group].some(t => t.q === question));
+        if (!live || !question || disposed || pending || !canAsk()) return;
         const row = element('article', 'jc-mine');
         row.append(element('small', '', 'You'), element('p', '', question));
         $('.jc-start').hidden = true;
@@ -40236,29 +40741,25 @@
         input.value = '';
         scroll.open=false;
         dismissSpeech('justice');
-        showSpeech('justice',actor,guide.title,'Justice Joel is thinking…');
+        thinking.textContent = guide.title+' is thinking…';
+        showSpeech('justice',actor,guide.title,thinking.textContent);
         showSpeech('question',player,'You',question);
-        thinking.textContent = 'Justice Joel is thinking…';
         controls();
-        scroll.scrollTop = scroll.scrollHeight;
-        if (local && !shared) {
-          request.timer = setTimeout(() => finish(request, { ...local, source: justiceCitation(id, local.passageId) }), 1200);
-          return;
-        }
         const started = performance.now();
         request.timer = setTimeout(() => {
           request.controller.abort();
           finish(request, null, 'timeout');
-        }, 25000);
+        }, 29000);
         try {
           const requestId = crypto.randomUUID();
-          const suggestion=Object.values(groups).flat().findIndex(item=>item.q===question);
-          const reply = await askJustice(id,question,requestId,request.controller.signal,suggestion);
+          const reply = await askJustice(id,question,requestId,request.controller.signal,previous);
           const data = reply.data;
           if (reply.expired) return finish(request, null, 'expired');
           if (!reply.ok || !data?.ok) return finish(request, null, data?.code || 'provider_error');
           if (data.requestId !== requestId || data.justiceId !== id || !data.text
-              || (data.source && !/^https:\/\/(?:www\.supremecourt\.gov|www\.govinfo\.gov)\/.+\.pdf#page=\d+$/.test(data.source.url))) {
+              || (data.source && !officialOpinion(data.source.url))
+              || (data.references && (!Array.isArray(data.references) || data.references.some(r=>!officialOpinion(r?.url))))
+              || (data.leads && !Array.isArray(data.leads))) {
             return finish(request, null, 'provider_error');
           }
           if (pending !== request || disposed) return;
@@ -40276,8 +40777,7 @@
         }
       };
       controls();
-      (live ? input : send).focus({ preventScroll: true });
-      if (live) input.select();
+      (live ? input : $('summary')).focus({ preventScroll: true });
       return {
         refresh() {
           if (available !== canAsk()) { available = canAsk(); controls(); }
@@ -40285,6 +40785,7 @@
         close() {
           dismissSpeech('question');dismissSpeech('justice');
           disposed = true;
+          transcriptSize.disconnect();
           stop();
           input.value = '';
           root.remove();
@@ -40294,617 +40795,164 @@
     Object.assign(exports, { openJusticeChat });
   },
   "js/data/justice-questions.js": (exports, require) => {
-    // Local examples. Each pair changes a fact or asks a second question.
-    // Fictional arguments stay separate from the attributed passages.
+    // Editable conversation starters. Every submission goes to the selected robot’s live service.
     const JUSTICE_QUESTIONS = {
       "scj-115": {
         "turns": [
-          {
-            "q": "Did Moody protect every algorithm that ranks posts?",
-            "a": "Barrett left open how the First Amendment applies to software that predicts what a reader might like. She distinguished it from software that carries out an editor’s express choice to exclude a message.",
-            "passage": "algorithm"
-          },
-          {
-            "q": "Why did Barrett suggest a narrower challenge in Moody?",
-            "a": "Barrett joined the Court. She explained that a challenge to the law as applied to a particular service, such as a news feed, would allow closer study of that service’s editorial decisions.",
-            "passage": "scope"
-          }
+          "Did Moody protect every algorithm that ranks posts?",
+          "Why did you suggest a narrower challenge in Moody?"
         ],
         "hypotheticals": [
-          {
-            "q": "What if an AI picks the front page of a newspaper on Mars?",
-            "a": "I would argue that the key question is who chose what belongs on the front page. An AI that carries out an editor’s selections looks like an editorial tool. A system that simply predicts clicks makes that argument harder.",
-            "passage": "algorithm"
-          },
-          {
-            "q": "What if newspaper editors tell the AI to remove every campaign ad?",
-            "a": "I would argue that the editors made the expressive choice when they excluded campaign ads. The AI finds and removes the ads, but the editors still decide what their paper will publish.",
-            "passage": "editorial"
-          }
+          "What if an AI picks the front page of a newspaper on Mars?",
+          "What if newspaper editors tell the AI to remove every campaign ad?"
         ],
         "aiCases": [
-          {
-            "q": "A news app uses AI to remove a fake speech under an editor’s deepfake ban. Is that editorial judgment?",
-            "a": "I would argue that the editor made the decisive choice by banning fabricated speeches. If the AI simply identifies clips that break that rule, the editor is still deciding what the app will publish.",
-            "passage": "editorial"
-          },
-          {
-            "q": "What if the news app’s AI buries the same fake speech just to maximize watch time?",
-            "a": "I would argue that burying the same clip tells us less about editorial judgment here. A system chasing watch time might promote the very same fake speech tomorrow if it drew a bigger audience.",
-            "passage": "algorithm"
-          }
+          "A news app uses AI to remove a fake speech under an editor’s deepfake ban. Is that editorial judgment?",
+          "What if the news app’s AI buries the same fake speech just to maximize watch time?"
         ]
       },
       "scj-113": {
         "turns": [
-          {
-            "q": "Could different contract language change the result in Coinbase?",
-            "a": "Gorsuch imagined an agreement expressly giving an arbitrator authority over disputes about future contracts. That could change who decides if later agreements leave the clause intact.",
-            "passage": "agreements"
-          },
-          {
-            "q": "Did Gorsuch endorse the lower court’s reasoning in Coinbase?",
-            "a": "Gorsuch joined the Court’s decision that a judge had to decide. He emphasized that affirming the result left the Ninth Circuit’s state contract law analysis open to question.",
-            "passage": "result"
-          }
+          "Could different contract language change the result in Coinbase?",
+          "Did you endorse the lower court’s reasoning in Coinbase?"
         ],
         "hypotheticals": [
-          {
-            "q": "Game terms let an arbitrator decide where disputes go. What if tournament rules name a court?",
-            "a": "I would argue that naming a court for lawsuits may leave the arbitrator’s role intact. The decisive wording is whether the parties gave the arbitrator power over later agreements and then changed that promise.",
-            "passage": "agreements"
-          },
-          {
-            "q": "What if the tournament rules expressly cancel the earlier arbitration clause?",
-            "a": "I would argue that a cancellation both sides accepted should control if it expressly withdraws the arbitrator’s authority. A promise covering future tournaments can itself be amended.",
-            "passage": "agreements"
-          }
+          "Game terms let an arbitrator decide where disputes go. What if tournament rules name a court?",
+          "What if the tournament rules expressly cancel the earlier arbitration clause?"
         ],
         "aiCases": [
-          {
-            "q": "An AI app lets an arbitrator decide what goes to arbitration. A paid upgrade gives that role to a court. Who decides?",
-            "a": "I would argue that the upgrade can change who decides if both sides agreed to replace the original clause. I’d check that the new language actually covers the power to decide arbitrability.",
-            "passage": "agreements"
-          },
-          {
-            "q": "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?",
-            "a": "I would argue that the arbitrator should decide. The original clause expressly covered future plans, and the upgrade kept it in force. A later agreement withdrawing that authority would change my answer.",
-            "passage": "agreements"
-          }
+          "An AI app lets an arbitrator decide what goes to arbitration. A paid upgrade gives that role to a court. Who decides?",
+          "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?"
         ]
       },
       "scj-111": {
         "turns": [
-          {
-            "q": "Who had to prove an ERISA exemption in Cunningham?",
-            "a": "A defendant relying on an ERISA exemption had to raise and prove it. The plan participants could bring a prohibited-transaction claim without first ruling out each exemption.",
-            "passage": "defenses"
-          },
-          {
-            "q": "What did the complaint have to allege in Cunningham?",
-            "a": "The participants had to allege that a fiduciary caused the plan to enter a transaction and knew or should have known it involved providing goods, services or facilities between the plan and a party in interest, directly or indirectly.",
-            "passage": "allegations"
-          }
+          "Who had to prove an ERISA exemption in Cunningham?",
+          "What did the complaint have to allege in Cunningham?"
         ],
         "hypotheticals": [
-          {
-            "q": "What if a pension plan hires an AI adviser and the trustees claim an ERISA exemption?",
-            "a": "I would argue that hiring an AI adviser leaves the trustees responsible for proving the exemption they claim. The workers still need to allege the underlying transaction and explain how the vendor qualifies as a party in interest.",
-            "passage": "defenses"
-          },
-          {
-            "q": "What if the pension plan’s AI contract is secret when participants sue under ERISA?",
-            "a": "I would argue that workers can plead a covered transaction without seeing every contract term. They still need facts connecting the vendor to the plan. The trustees bear the burden on any exemption they invoke.",
-            "passage": "allegations"
-          }
+          "What if a pension plan hires an AI adviser and the trustees claim an ERISA exemption?",
+          "What if the pension plan’s AI contract is secret when participants sue under ERISA?"
         ],
         "aiCases": [
-          {
-            "q": "A pension trustee claims an exemption for an AI vendor’s fees. Must workers disprove it before seeing the invoices?",
-            "a": "I would argue that workers needn’t disprove the exemption to get past the pleading stage. They still have to allege a covered transaction. The trustee who relies on the exemption must establish it.",
-            "passage": "defenses"
-          },
-          {
-            "q": "What if workers have invoices showing the pension plan’s AI vendor billed twice for one service?",
-            "a": "I would argue that the duplicate bills may weaken the trustee’s defense, but they leave the burden of proof in the same place. The trustee must still establish the exemption.",
-            "passage": "defenses"
-          }
+          "A pension trustee claims an exemption for an AI vendor’s fees. Must workers disprove it before seeing the invoices?",
+          "What if workers have invoices showing the pension plan’s AI vendor billed twice for one service?"
         ]
       },
       "scj-106": {
         "turns": [
-          {
-            "q": "What did the NLRB have to show in Starbucks?",
-            "a": "The NLRB had to show likely success and likely irreparable harm without prompt relief. The balance of hardships and the public interest also had to favor an injunction. The labor charge itself remained open.",
-            "passage": "factors"
-          },
-          {
-            "q": "Why wasn’t reasonable cause enough in Starbucks?",
-            "a": "The reasonable-cause test gave too much weight to the labor board’s early assessment. A judge had to evaluate the board’s likelihood of success independently before granting temporary relief.",
-            "passage": "threshold"
-          }
+          "What did the NLRB have to show in Starbucks?",
+          "Why wasn’t reasonable cause enough in Starbucks?"
         ],
         "hypotheticals": [
-          {
-            "q": "What if a Mars labor board seeks an injunction because AI predicts mass firings during a union drive?",
-            "a": "I would argue that the AI forecast alone falls short. Even a perfect prediction of firings leaves out what happens to the union drive while the workers are gone. That’s the harm a later order might never undo.",
-            "passage": "factors"
-          },
-          {
-            "q": "What if the employer will demolish the union’s only meeting hall before the labor hearing?",
-            "a": "I would argue that the board has a stronger case for acting now. Rebuilding the only meeting hall after the hearing won’t restore the meetings workers missed. An available replacement space could weaken that argument.",
-            "passage": "factors"
-          }
+          "What if a Mars labor board seeks an injunction because AI predicts mass firings during a union drive?",
+          "What if the employer will demolish the union’s only meeting hall before the labor hearing?"
         ],
         "aiCases": [
-          {
-            "q": "Can a labor board get an injunction if AI warns that union organizers may lose their shifts?",
-            "a": "I would argue that the alert alone is too little for an injunction. A forecast can flag a risk, but the board still needs evidence that the cuts are likely and that waiting would cause harm a later order couldn’t repair.",
-            "passage": "factors"
-          },
-          {
-            "q": "What if AI already cut every union organizer’s shifts days before the election?",
-            "a": "I would argue that the lost organizing time makes a stronger case for immediate relief. Back pay can replace wages. It can’t give organizers back the last days before an election. The other three factors still matter.",
-            "passage": "factors"
-          }
+          "Can a labor board get an injunction if AI warns that union organizers may lose their shifts?",
+          "What if AI already cut every union organizer’s shifts days before the election?"
         ]
       },
       "scj-109": {
         "turns": [
-          {
-            "q": "Did the bakery drivers win an exemption in Bissonnette?",
-            "a": "The bakery drivers won another chance. Their employer’s industry couldn’t disqualify them. Whether they were transportation workers engaged in interstate commerce remained open.",
-            "passage": "reserved"
-          },
-          {
-            "q": "What mattered more than the employer’s industry in Bissonnette?",
-            "a": "The work mattered. The Court looked at what workers in that class actually do, even if their employer sells baked goods. The drivers still had to establish a sufficient connection to interstate transportation.",
-            "passage": "industry"
-          }
+          "Did the bakery drivers win an exemption in Bissonnette?",
+          "What mattered more than the employer’s industry in Bissonnette?"
         ],
         "hypotheticals": [
-          {
-            "q": "Is a hospital courier who takes blood across state lines exempt from arbitration?",
-            "a": "I would argue that the courier has a strong claim if workers in that job regularly carry blood across state lines. A hospital can employ transportation workers just as a bakery can.",
-            "passage": "industry"
-          },
-          {
-            "q": "What if a hospital nurse takes a blood sample across state lines just once a year?",
-            "a": "I would argue that one trip a year is thin evidence. I’d look at what nurses in that role ordinarily do. A rare delivery during a shift tells us little about the work of the group.",
-            "passage": "industry"
-          }
+          "Is a hospital courier who takes blood across state lines exempt from arbitration?",
+          "What if a hospital nurse takes a blood sample across state lines just once a year?"
         ],
         "aiCases": [
-          {
-            "q": "Drivers for an AI company haul servers across state lines daily. Could they be exempt from arbitration?",
-            "a": "I would argue that the drivers have a strong claim to the exemption. Moving servers across state lines is their daily work. Their employer’s business of selling AI services doesn’t change what the drivers do.",
-            "passage": "industry"
-          },
-          {
-            "q": "What if the AI company’s engineers transport servers across state lines once a year and install them the rest of the time?",
-            "a": "I would argue that the engineers have a weaker claim. Installing equipment occupies most of their year. One interstate trip says little about whether this class of employees regularly moves goods in interstate commerce.",
-            "passage": "industry"
-          }
+          "Drivers for an AI company haul servers across state lines daily. Could they be exempt from arbitration?",
+          "What if the AI company’s engineers transport servers across state lines once a year and install them the rest of the time?"
         ]
       },
       "scj-110": {
         "turns": [
-          {
-            "q": "What could a judge ask for after the answer in Cunningham?",
-            "a": "Once a defendant raises an ERISA exemption in its answer, Alito suggested the judge could order the plaintiff to file a reply. That would allow an early look at the defense.",
-            "passage": "reply"
-          },
-          {
-            "q": "Did Alito require a reply in every Cunningham case?",
-            "a": "The trial judge has a choice. Alito encouraged judges to consider ordering a reply after a defendant raises an exemption. His concurrence left the original pleading burden unchanged.",
-            "passage": "reply"
-          }
+          "What could a judge ask for after the answer in Cunningham?",
+          "Did you require a reply in every Cunningham case?"
         ],
         "hypotheticals": [
-          {
-            "q": "What if a pension plan hires an AI adviser and the trustees claim an ERISA exemption?",
-            "a": "I would argue that the judge should consider asking workers for a short reply once the trustees raise the exemption. A focused response could reveal exactly which fees are disputed before the parties spend money on discovery.",
-            "passage": "reply"
-          },
-          {
-            "q": "What if the pension plan’s AI contract is secret when participants sue under ERISA?",
-            "a": "I would argue that ordering an immediate reply may accomplish little if only the trustees can see the contract. The judge has discretion to wait until the workers can identify the charges they dispute.",
-            "passage": "reply"
-          }
+          "What if a pension plan hires an AI adviser and the trustees claim an ERISA exemption?",
+          "What if the pension plan’s AI contract is secret when participants sue under ERISA?"
         ],
         "aiCases": [
-          {
-            "q": "A pension trustee claims an exemption for an AI vendor’s fees. Must workers disprove it before seeing the invoices?",
-            "a": "I would argue that the judge should wait before ordering a detailed reply on fees if the workers lack the invoices. A reply is useful only if workers have enough information to explain what they dispute.",
-            "passage": "reply"
-          },
-          {
-            "q": "What if workers have invoices showing the pension plan’s AI vendor billed twice for one service?",
-            "a": "I would argue that this is a good time to order a focused reply once the trustee raises the exemption. Workers can identify the two charges and explain why they appear to cover a single service.",
-            "passage": "reply"
-          }
+          "A pension trustee claims an exemption for an AI vendor’s fees. Must workers disprove it before seeing the invoices?",
+          "What if workers have invoices showing the pension plan’s AI vendor billed twice for one service?"
         ]
       },
       "scj-112": {
         "turns": [
-          {
-            "q": "In Muldrow, could a transfer cause harm with no pay cut?",
-            "a": "Yes. A discriminatory transfer must leave the employee worse off in some term or condition of work. Even a modest disadvantage can count while pay stays the same.",
-            "passage": "harm"
-          },
-          {
-            "q": "What changed in Muldrow’s day-to-day work?",
-            "a": "Muldrow described more weekend shifts, lower-profile assignments and the loss of her take-home car. The lower courts still had to address proof and which arguments she had preserved.",
-            "passage": "schedule"
-          }
+          "In Muldrow, could a transfer cause harm with no pay cut?",
+          "What changed in Muldrow’s day-to-day work?"
         ],
         "hypotheticals": [
-          {
-            "q": "What if a sex-based transfer blocks access to flight training but leaves pay unchanged?",
-            "a": "I would argue that losing access to flight training can leave the worker worse off even at the same salary. I’d want to know whether the worker actually qualified for the course before the transfer.",
-            "passage": "harm"
-          },
-          {
-            "q": "What if the sex-based transfer preserves flight training but moves the worker to nights?",
-            "a": "I would argue that a forced move to nights can be a real disadvantage. Losing reliable childcare would make that concrete. If the worker preferred nights, the argument would be weaker.",
-            "passage": "schedule"
-          }
+          "What if a sex-based transfer blocks access to flight training but leaves pay unchanged?",
+          "What if the sex-based transfer preserves flight training but moves the worker to nights?"
         ],
         "aiCases": [
-          {
-            "q": "An employer uses AI to transfer women out of jobs eligible for promotion. Does unchanged pay matter?",
-            "a": "I would argue that losing a real chance at promotion can make a job worse even if today’s paycheck stays the same. The strongest evidence would be a promotion the employee could pursue before the transfer but can no longer seek.",
-            "passage": "harm"
-          },
-          {
-            "q": "What if the same sex-based AI transfer leaves pay, duties and promotion prospects equal?",
-            "a": "I would argue that the record still needs some disadvantage. If the two jobs really offer equal prospects, I’d look for a change in hours, responsibilities or benefits that left the employee worse off.",
-            "passage": "harm"
-          }
+          "An employer uses AI to transfer women out of jobs eligible for promotion. Does unchanged pay matter?",
+          "What if the same sex-based AI transfer leaves pay, duties and promotion prospects equal?"
         ]
       },
       "scj-114": {
         "turns": [
-          {
-            "q": "In Muldrow, could a transfer cause harm with no pay cut?",
-            "a": "Yes. Kavanaugh agreed with the result and went further. He considered a discriminatory transfer itself enough. The Court required some disadvantage to a term or condition of work.",
-            "passage": "harm"
-          },
-          {
-            "q": "Why could pay still matter in Muldrow?",
-            "a": "In Kavanaugh’s view, a discriminatory transfer itself established the violation. Whether compensation changed could still affect how much the employee recovered.",
-            "passage": "damages"
-          }
+          "In Muldrow, could a transfer cause harm with no pay cut?",
+          "Why could pay still matter in Muldrow?"
         ],
         "hypotheticals": [
-          {
-            "q": "What if a sex-based transfer blocks access to flight training but leaves pay unchanged?",
-            "a": "I would argue that the employer injured the worker by using sex to decide the transfer. Under the concurrence’s approach, the lost training could affect damages even though the transfer itself supplies the harm.",
-            "passage": "harm"
-          },
-          {
-            "q": "What if the sex-based transfer preserves flight training but moves the worker to nights?",
-            "a": "I would argue that the discriminatory transfer itself is the injury, even if the worker prefers nights. That’s where the separate opinion goes further than the Court’s requirement of some job disadvantage.",
-            "passage": "harm"
-          }
+          "What if a sex-based transfer blocks access to flight training but leaves pay unchanged?",
+          "What if the sex-based transfer preserves flight training but moves the worker to nights?"
         ],
         "aiCases": [
-          {
-            "q": "An employer uses AI to transfer women out of jobs eligible for promotion. Does unchanged pay matter?",
-            "a": "I would argue that using sex to decide who gets transferred is itself the injury. The lost chance at promotion could affect damages. On the concurrence’s reasoning, the worker needn’t prove that extra loss.",
-            "passage": "harm"
-          },
-          {
-            "q": "What if the same sex-based AI transfer leaves pay, duties and promotion prospects equal?",
-            "a": "I would argue that even two equally desirable jobs can be assigned discriminatorily. The employer used sex to transfer the employee. On this separate view, that is enough, even if pay and prospects stayed exactly the same.",
-            "passage": "harm"
-          }
+          "An employer uses AI to transfer women out of jobs eligible for promotion. Does unchanged pay matter?",
+          "What if the same sex-based AI transfer leaves pay, duties and promotion prospects equal?"
         ]
       },
       "scj-116": {
         "turns": [
-          {
-            "q": "Who decided which contract controlled in Coinbase?",
-            "a": "A judge had to resolve the conflict first. The user agreement and sweepstakes rules pointed in different directions about who could decide whether the dispute belonged in arbitration.",
-            "passage": "judge"
-          },
-          {
-            "q": "Did the Supreme Court pick the winning contract in Coinbase?",
-            "a": "The Court settled who could decide the conflict. It left open whether the sweepstakes rules had replaced the earlier agreement’s delegation clause under state law.",
-            "passage": "reserved"
-          }
+          "Who decided which contract controlled in Coinbase?",
+          "Did the Supreme Court pick the winning contract in Coinbase?"
         ],
         "hypotheticals": [
-          {
-            "q": "Game terms let an arbitrator decide where disputes go. What if tournament rules name a court?",
-            "a": "I would argue that a judge should first decide which agreement controls. Sending the case straight to arbitration would assume the game terms already won. The key is whether the tournament rules cover that same decision.",
-            "passage": "judge"
-          },
-          {
-            "q": "What if the tournament rules expressly cancel the earlier arbitration clause?",
-            "a": "I would argue that an agreed cancellation could remove the conflict. I’d first check whether both sides accepted the new rules and whether they also canceled the arbitrator’s power to decide where the dispute belongs.",
-            "passage": "reserved"
-          }
+          "Game terms let an arbitrator decide where disputes go. What if tournament rules name a court?",
+          "What if the tournament rules expressly cancel the earlier arbitration clause?"
         ],
         "aiCases": [
-          {
-            "q": "An AI app lets an arbitrator decide what goes to arbitration. A paid upgrade gives that role to a court. Who decides?",
-            "a": "I would argue that a judge must settle which agreement controls first. Handing the conflict to the arbitrator would assume that the original terms survived the upgrade. That is exactly what the parties dispute.",
-            "passage": "judge"
-          },
-          {
-            "q": "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?",
-            "a": "I would argue that the reason for a judge to choose between agreements disappears if both sides accepted the upgrade. Both versions now give the same decision to the arbitrator.",
-            "passage": "judge"
-          }
+          "An AI app lets an arbitrator decide what goes to arbitration. A paid upgrade gives that role to a court. Who decides?",
+          "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?"
+        ]
+      },
+      "scj-107": {
+        "turns": [
+          "Why did you reject Virginia’s justification for excluding women from VMI?",
+          "What did you see in the pay records in Ledbetter that the majority missed?"
+        ],
+        "hypotheticals": [
+          "Can a public academy exclude every woman because the average applicant might struggle?",
+          "What if the academy offers women the same classes but a different alumni network?"
+        ],
+        "aiCases": [
+          "A state academy uses AI to predict success based on average scores by sex. What would you ask about its admissions decisions?",
+          "What if the model only looks at individual performance, but its training group excluded women?"
+        ]
+      },
+      "scj-103": {
+        "turns": [
+          "Why wasn’t a finding of reliability enough in Crawford?",
+          "What made the GPS tracking in Jones a search?"
+        ],
+        "hypotheticals": [
+          "May a prosecutor use a recorded police interview if the witness cannot appear?",
+          "What if defense counsel had a chance to cross-examine that witness at an earlier hearing?"
+        ],
+        "aiCases": [
+          "Can an AI reliability score replace cross-examination of an absent witness who gave a statement to police?",
+          "What if the AI merely transcribes a witness who testifies in person?"
         ]
       }
     };
-
-    function preparedAnswer(id, question) {
-      const sets = JUSTICE_QUESTIONS[id];
-      if (!sets) return null;
-      for (const [group, turns] of Object.entries(sets)) {
-        const turn = turns.find(item => item.q === question.trim());
-        if (turn) return { mode: group === 'turns' ? 'record' : 'analogy', passageId: turn.passage, text: turn.a };
-      }
-      return null;
-    }
-    Object.assign(exports, { JUSTICE_QUESTIONS, preparedAnswer });
-  },
-  "js/data/justice-sources.js": (exports, require) => {
-    // Reviewed excerpts shared by the private chat and the Worker. Source revision
-    // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
-    // Each link uses PDF pagination. The visible pin uses the printed slip page.
-    // The keys are permanent skill IDs, independent of seating and player saves.
-    const JUSTICE_SOURCES = {
-      "scj-115": {
-        "id": "scj-115",
-        "surname": "Barrett",
-        "title": "Justice Barrett",
-        "source": "moody",
-        "short": "Moody",
-        "caption": "Moody v. NetChoice, LLC",
-        "credit": "Concurrence",
-        "docket": "Nos. 22-277 & 22-555",
-        "date": "July 1, 2024",
-        "facts": "Florida and Texas passed laws limiting how social media companies could moderate content on their platforms.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/22-277_d18f.pdf",
-        "passages": {
-          "algorithm": {
-            "quote": "might be different for that kind of algorithm.",
-            "pin": "slip p. 2",
-            "page": 39,
-            "context": ", the First Amendment implications of the two laws"
-          },
-          "scope": {
-            "quote": "the dangers of bringing a facial challenge",
-            "pin": "slip p. 1",
-            "page": 38,
-            "context": ", the cases illustrate"
-          },
-          "editorial": {
-            "quote": "the First Amendment protects their exercise of editorial judgment",
-            "pin": "slip p. 2",
-            "page": 39,
-            "context": " about human editors using algorithms,"
-          }
-        }
-      },
-      "scj-113": {
-        "id": "scj-113",
-        "surname": "Gorsuch",
-        "title": "Justice Gorsuch",
-        "source": "coinbase",
-        "short": "Coinbase",
-        "caption": "Coinbase, Inc. v. Suski",
-        "credit": "Concurrence",
-        "docket": "No. 23-3",
-        "date": "May 23, 2024",
-        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
-        "passages": {
-          "agreements": {
-            "quote": "the primacy of the parties’ agreements",
-            "pin": "slip p. 2",
-            "page": 12,
-            "context": ", the Court reaffirmed"
-          },
-          "result": {
-            "quote": "does not endorse the reasoning",
-            "pin": "slip p. 2",
-            "page": 12,
-            "context": ", the Court affirmed the result but"
-          }
-        }
-      },
-      "scj-111": {
-        "id": "scj-111",
-        "surname": "Sotomayor",
-        "title": "Justice Sotomayor",
-        "source": "cunningham",
-        "short": "Cunningham",
-        "caption": "Cunningham v. Cornell University",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-1007",
-        "date": "April 17, 2025",
-        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
-        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
-        "passages": {
-          "defenses": {
-            "quote": "the §1108 exemptions must be pleaded and proved by the defendant",
-            "pin": "slip p. 8",
-            "page": 11
-          },
-          "allegations": {
-            "quote": "Section 1106(a)(1)(C) contains three elements.",
-            "pin": "slip p. 6",
-            "page": 9
-          }
-        }
-      },
-      "scj-106": {
-        "id": "scj-106",
-        "surname": "Thomas",
-        "title": "Justice Thomas",
-        "source": "starbucks",
-        "short": "Starbucks",
-        "caption": "Starbucks Corp. v. McKinney",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-367",
-        "date": "June 13, 2024",
-        "facts": "The National Labor Relations Board (NLRB) asked a judge to put fired Starbucks employees back to work while their case was pending.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-367_f3b7.pdf",
-        "passages": {
-          "factors": {
-            "quote": "district courts must apply the traditional four factors articulated in Winter",
-            "pin": "slip p. 11",
-            "page": 14
-          },
-          "threshold": {
-            "quote": "it substantively lowers the bar for securing a preliminary injunction",
-            "pin": "slip p. 8",
-            "page": 11,
-            "context": " about the reasonable-cause test,"
-          }
-        }
-      },
-      "scj-109": {
-        "id": "scj-109",
-        "surname": "Roberts",
-        "title": "Chief Justice Roberts",
-        "source": "bissonnette",
-        "short": "Bissonnette",
-        "caption": "Bissonnette v. LePage Bakeries",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-51",
-        "date": "April 12, 2024",
-        "facts": "Two drivers who distributed baked goods wanted a court to hear their wage claims. Their contracts called for arbitration.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-51_6647.pdf",
-        "passages": {
-          "reserved": {
-            "quote": "We do not decide those issues.",
-            "pin": "slip p. 5 n. 2",
-            "page": 8
-          },
-          "industry": {
-            "quote": "A transportation worker need not work in the transportation industry",
-            "pin": "slip p. 9",
-            "page": 12
-          }
-        }
-      },
-      "scj-110": {
-        "id": "scj-110",
-        "surname": "Alito",
-        "title": "Justice Alito",
-        "source": "cunningham",
-        "short": "Cunningham",
-        "caption": "Cunningham v. Cornell University",
-        "credit": "Concurrence",
-        "docket": "No. 23-1007",
-        "date": "April 17, 2025",
-        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
-        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
-        "passages": {
-          "reply": {
-            "quote": "District courts should strongly consider utilizing this option",
-            "pin": "slip p. 3",
-            "page": 21,
-            "context": " about ordering a reply,"
-          }
-        }
-      },
-      "scj-112": {
-        "id": "scj-112",
-        "surname": "Kagan",
-        "title": "Justice Kagan",
-        "source": "muldrow",
-        "short": "Muldrow",
-        "caption": "Muldrow v. City of St. Louis",
-        "credit": "Opinion of the Court",
-        "docket": "No. 22-193",
-        "date": "April 17, 2024",
-        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
-        "passages": {
-          "harm": {
-            "quote": "a transferee must show some harm",
-            "pin": "slip p. 6",
-            "page": 9
-          },
-          "schedule": {
-            "quote": "Her schedule became less regular",
-            "pin": "slip p. 10",
-            "page": 13
-          }
-        }
-      },
-      "scj-114": {
-        "id": "scj-114",
-        "surname": "Kavanaugh",
-        "title": "Justice Kavanaugh",
-        "source": "muldrow",
-        "short": "Muldrow",
-        "caption": "Muldrow v. City of St. Louis",
-        "credit": "Concurrence in the judgment",
-        "docket": "No. 22-193",
-        "date": "April 17, 2024",
-        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
-        "passages": {
-          "harm": {
-            "quote": "The discrimination is harm.",
-            "pin": "slip p. 2",
-            "page": 21
-          },
-          "damages": {
-            "quote": "can affect the amount of any damages",
-            "pin": "slip p. 2",
-            "page": 21,
-            "context": ", a transfer without a pay cut"
-          }
-        }
-      },
-      "scj-116": {
-        "id": "scj-116",
-        "surname": "Jackson",
-        "title": "Justice Jackson",
-        "source": "coinbase",
-        "short": "Coinbase",
-        "caption": "Coinbase, Inc. v. Suski",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-3",
-        "date": "May 23, 2024",
-        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
-        "passages": {
-          "judge": {
-            "quote": "a court must decide which contract governs.",
-            "pin": "slip p. 8",
-            "page": 10
-          },
-          "reserved": {
-            "quote": "We decline to consider auxiliary questions",
-            "pin": "slip p. 8",
-            "page": 10
-          }
-        }
-      }
-    };
-
-    // Only trusted passage records supply quotations, attribution and URLs.
-    function justiceCitation(justiceId, passageId) {
-      const source = JUSTICE_SOURCES[justiceId];
-      if (!source || !Object.hasOwn(source.passages, passageId)) return null;
-      const p = source.passages[passageId];
-      return {
-        caption: source.caption, short: source.short, credit: source.credit,
-        pin: p.pin, quote: p.quote, context: p.context || ',',
-        url: source.url + '#page=' + p.page,
-      };
-    }
-    Object.assign(exports, { JUSTICE_SOURCES, justiceCitation });
+    Object.assign(exports, { JUSTICE_QUESTIONS });
   },
   "js/ui/oral-argument.js": (exports, require) => {
     // An invented rule and a closed record. The player can argue either side.
@@ -46417,7 +46465,7 @@
     //   t      — time in seconds, for subtle animation (water, glows)
 
     const { neon, diploma, aquarium, mansionModel } = require("js/world/luxury.js");
-    const { LQ_STORIES } = require("js/data/legalquants.js");
+    const { LQ_STORIES, MEETINGS } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawJudgeChair, drawSleepingJudge } = require("js/entities/robots.js");
     const { drawRobotJustice, drawAssemblyJudge } = require("js/entities/justices.js");
@@ -47141,10 +47189,6 @@
               ctx.strokeRect(5+5*i,-28+4*i,14,14);
             }
             ctx.fillStyle='#b5ffe4';ctx.fillRect(19,-14,6,2);ctx.fillRect(21,-16,2,6);
-          }else if(prop.interact?.action==='meeting'){
-            ellipse(ctx,17,-17,12,12,'#5be7b4',1);
-            ctx.fillStyle='#d1fff1';ctx.beginPath();
-            ctx.moveTo(14,-23);ctx.lineTo(23,-17);ctx.lineTo(14,-11);ctx.fill();
           }else{
             ellipse(ctx,17,-17,12,12,'#5be7b4',1);
             ellipse(ctx,17,-17,12,4,'#5be7b4',.6);
@@ -49090,6 +49134,40 @@
           }
         });
       }),
+      meeting_wall:{
+        w:1,h:10,solid:false,noShadow:true,backdrop:true,
+        draw(ctx,x,y,prop,t){
+          const fixed=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          const pages=Math.ceil(MEETINGS.length/5), page=fixed?0:Math.floor(t/9)%pages;
+          faceU(ctx,x,y,.51,9,19,()=>{
+            ctx.translate(0,-186);
+            frame(ctx,0,0,288,186,6,'#466159');
+            ctx.fillStyle='#03120e';ctx.fillRect(0,0,288,186);
+            ctx.strokeStyle='#42cb86';ctx.lineWidth=1;ctx.strokeRect(1,1,286,184);
+            ctx.fillStyle='#103728';ctx.fillRect(3,3,282,32);
+            ctx.font='bold 18px monospace';ctx.fillStyle='#97ffbc';
+            ctx.fillText('> LQ ARCHIVE',12,25);
+            ctx.font='bold 12px monospace';ctx.textAlign='right';
+            ctx.fillText('LQ-AI  //  0'+(page+1)+'/0'+pages,276,23);ctx.textAlign='left';
+            ctx.fillStyle='#65bd8b';ctx.font='bold 11px monospace';
+            ctx.fillText('DATE          WEEKLY COMMITTEE',13,51);
+            ctx.font='bold 14px monospace';
+            for(const [i,record] of MEETINGS.slice(page*5,page*5+5).entries()){
+              const y=71+i*21;
+              ctx.fillStyle='#52ec91';ctx.fillText(record.date,13,y);
+              ctx.fillStyle=record.topic==='Canceled'?'#89ac9a':'#b1ffca';
+              ctx.fillText(record.topic,106,y,172);
+            }
+            ctx.fillStyle='#53fe97';ctx.font='bold 12px monospace';
+            ctx.fillText('$ open minutes',13,176);
+            if(fixed||t%1.2<.8)ctx.fillRect(120,166,7,11);
+            ctx.fillRect(168,171,105*(fixed?1:t%9/9),2);
+            ctx.fillStyle='#89ffae09';
+            for(let i=3;i<184;i+=3)ctx.fillRect(3,i,282,1);
+          });
+        },
+        hitTest:wallDisplayHit(.51,9,288,19,186,true),
+      },
       newswire:{
         w:1,h:11,solid:false,noShadow:true,
         draw(ctx,x,y,prop,t){
@@ -53877,7 +53955,7 @@
   "js/world/court.js": (exports, require) => {
     const { Actor } = require("js/entities/actor.js");
     const { findPath } = require("js/engine/pathfind.js");
-    const { chairRow, courtPeriod } = require("js/data/mars-court.js");
+    const { chairRow, courtPeriod, justiceZone, chambersGroup } = require("js/data/mars-court.js");
 
     const WALK = 1.85, PROCESSION = 3.65;
     const at = ([x, y]) => ({ x, y });
@@ -53886,7 +53964,8 @@
     // depth sorting. Behind the desk the bench paints it between chair and wood.
     function createCourt(zone, walkable, minute, reducedMotion = false) {
       const bench = zone.props.find(p => p.type === 'scotusbench');
-      let period = courtPeriod(minute), wanted = period;
+      let period = courtPeriod(minute), wanted = period, group=chambersGroup(minute);
+      const door=zone.portals.find(p=>p.to==='supreme_chambers');
       const members = bench.seats.map(def => {
         const { seat } = def;
         const side = seat < 5 ? -1 : 1;
@@ -53947,10 +54026,20 @@
           for (const a of waiting) if (a.tileX === x && a.tileY === y) return false;
           return true;
         };
+        // Visitors come in from the right door behind the bench, far seat first.
+        const visitors = members.filter(m=>m.place==='chambers');
         for (const m of centerFirst) {
           const { actor, side } = m;
           waiting.delete(actor);
           if (reducedMotion || m.place === 'seat') { seat(m); continue; }
+          if(m.place==='chambers'){
+            const index=visitors.indexOf(m);
+            const row = bench.y - 1.1;
+            Object.assign(actor, {x:door.x+index, y:door.y, speed:4.6});
+            m.delay = 1.9 + index * .35;
+            actor.setPath([{x:door.x,y:door.y}, {x:bench.x+8.6,y:row}, {x:m.chair.x,y:row}, m.chair], () => seat(m));
+            continue;
+          }
           if (m.place === 'aisle') {
             m.delay = 0;
             actor.setPath([m.aisle[1], m.chair], () => seat(m));
@@ -53972,6 +54061,11 @@
         actor.activity = null;
         m.rest = 1;
         m.stop = 0;
+        if(justiceZone(m.def.justiceId,minute)==='supreme_chambers'){
+          m.place='chambers';
+          m.delay=0;
+          return;
+        }
         if (reducedMotion || m.place === 'floor') {
           if (reducedMotion) Object.assign(actor, m.home);
           actor.speed = WALK;
@@ -53999,23 +54093,26 @@
           court.phase = mode === 'session' && members.every(m => m.place === 'seat') ? 'session' : 'returning';
         }
       }
-      function update(dt, minute, player, talking) {
+      function update(dt, currentMinute, player, talking) {
+        minute=currentMinute;
         const scheduled = courtPeriod(minute);
-        if (scheduled !== period) {
+        if (scheduled !== period || chambersGroup(minute)!==group) {
           period = scheduled;
+          group=chambersGroup(minute);
           change(period);
         }
         if (court.held && !player.walking && !talking) court.held = null;
         const occupied = (x,y) => (x === player.tileX && y === player.tileY)
           || zone.npcs.some(n => n.x === x && n.y === y)
-          || members.some(({actor}) => (actor.tileX === x && actor.tileY === y)
-            || actor.path.some(p => p.x === x && p.y === y));
+          || members.some(({actor,place}) => place !== 'chambers' && ((actor.tileX === x && actor.tileY === y)
+            || actor.path.some(p => p.x === x && p.y === y)));
         for (const m of members) {
           const { actor } = m;
           m.def.icon = court.canTalk(m) && court.held !== m ? 'dot' : null;
           actor.speechLeft = m === court.held && talking ? Math.max(0, actor.speechLeft - dt) : 0;
           actor.waiting = m.delay > 0;
           if (actor.waiting) { m.delay -= dt; continue; }
+          if(m.place==='chambers' && wanted!=='recess')m.place='aisle';
           actor.update(dt);
           if (reducedMotion || !court.canTalk(m) || actor.walking || m === court.held) continue;
           m.rest -= dt;
@@ -54034,6 +54131,7 @@
         members.forEach(seat);
         court.phase = 'session';
       } else if (period === 'returning') change(period);
+      else for(const m of members)if(justiceZone(m.def.justiceId,minute)==='supreme_chambers')leaveBench(m);
       return court;
     }
     Object.assign(exports, { createCourt });
@@ -54198,6 +54296,7 @@
   },
   "js/launch.js": (exports, require) => {
     // Launch page and live, read-only room directory. Never restore or save a player here.
+    const { chamberVisitors } = require("js/data/mars-court.js");
     const { upperFloor } = require("js/data/legalquants.js");
     const { CAMPUS, DISTRICTS } = require("js/data/campus.js");
     const { ZONES } = require("js/world/zones.js");
@@ -54234,7 +54333,8 @@
       canvas.setAttribute('aria-label', 'Game view of ' + name);
       const zone = ZONES[id];
       const visitor = new Actor(zone.spawn.x, zone.spawn.y, appearanceLook({}));
-      const npcs = zone.npcs.map(def => {
+      const occupants = id === 'supreme_chambers' ? chamberVisitors(360) : zone.npcs;
+      const npcs = occupants.map(def => {
         const actor = new Actor(def.x,def.y,typeof def.look==='function'?def.look():def.look,{npc:def});
         if (def.seated) actor.activity='sitting';
         if (def.facing) actor.facing=def.facing;

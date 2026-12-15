@@ -553,6 +553,10 @@
 .lq-statue img {display:block;width:100%}
 .lq-bio p:first-child {margin-top:0}
 .lq-lift button {display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 14px}
+.meeting-index{margin:16px 0;padding:6px 14px;background:#031510;border:1px solid #377655;border-radius:6px}
+.meeting-index a{margin:0;padding:10px 0;color:#9bf9b7;font:600 14px/1.4 monospace;white-space:pre-wrap;text-decoration:none}
+.meeting-index a+a{border-top:1px solid #17362b}
+.meeting-index a:is(:hover,:focus-visible){color:#fff;text-decoration:underline}
 .lq-lift button span {color:#96e8d2;font-weight:400}
 .lq-matrix {text-align:left;width:100%;border-spacing:6px}
 .lq-matrix th {font:600 14px var(--font);color:#eed4a2}

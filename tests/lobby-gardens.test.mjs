@@ -9,7 +9,7 @@ import { PROPS } from '../js/world/props.js';
 import { CUSTODY_POS } from '../js/world/east.js';
 import { CAMPUS } from '../js/data/campus.js';
 import { ZONES, connectedRooms } from '../js/world/zones.js';
-import { LQ_FLOORS, LQ_PROGRAMS, LQ_STORIES, FOUNDERS, allowsLQEntry } from '../js/data/legalquants.js';
+import { LQ_FLOORS, LQ_PROGRAMS, LQ_STORIES, FOUNDERS, MEETINGS, allowsLQEntry } from '../js/data/legalquants.js';
 import { deskSeats } from '../js/online/protocol.js';
 import { newRoom, applyRoomMessage } from '../js/online/room.js';
 import { SHELVES, hallTarget } from '../js/world/reading-hall.js';
@@ -111,7 +111,17 @@ test('the lobby, simulated lab, MBC and the three shelf signs have separate work
   const plates=id=>ZONES[id].props.filter(p=>p.type==='lq_desk').map(p=>p.plate);
   assert.deepEqual(plates('lq_lobby'),['Take LQ Assess','Join Us']);
   assert.deepEqual(plates('lq_lab'),['Tabular review','Playbooks','Model routing','Astra for Law']);
-  assert.deepEqual(terminals('lq_conference'),['meeting']);
+  assert.deepEqual(terminals('lq_conference'),[]);
+  const wall = ZONES.lq_conference.props.find(p=>p.type==='meeting_wall');
+  assert.equal(wall.x,0);
+  assert.equal(wall.interact.action,'meeting');
+  assert.ok(walkable('lq_conference',wall.interact.standAt.x,wall.interact.standAt.y));
+  assert.equal(new Set(MEETINGS.map(m=>m.date)).size,19);
+  assert.equal(MEETINGS.filter(m=>m.topic==='Canceled').length,2);
+  for (const {date,topic,url} of MEETINGS) {
+    assert.ok(topic.length>0);
+    assert.equal(url,'https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/'+date+'-weekly/notes.md');
+  }
   for(const zone of LQ_FLOORS)for(const p of ZONES[zone].props.filter(p=>p.type==='lq_desk')){
     const {x,y}=p.interact.standAt;
     assert.ok(walkable(zone,x,y),p.plate);
