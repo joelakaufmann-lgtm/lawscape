@@ -1,5 +1,7 @@
 import { JUSTICE_ERAS, JUSTICE_SCHEDULE } from '../data/justice-schedule.js';
+import { JUSTICE_AVATARS } from '../data/mars-court.js';
 import { PROJECT_REPO_URL } from '../data/feedback.js';
+import { paintAvatar } from './bench.js';
 
 const fields=['Judge name','Court','Subject area','Personality','Robot appearance','Sample exchange','What will players learn?'];
 
@@ -55,35 +57,49 @@ export function productionSchedule({page,add}){
   const era=add(controls,'select');
   era.setAttribute('aria-label','Court era');
   for(const text of ['All eras',...JUSTICE_ERAS])add(era,'option',text);
-  const count=add(box,'p',null,'schedule-count');
+  const summary=add(box,'div',null,'schedule-summary');
+  const count=add(summary,'p',null,'schedule-count');
   count.setAttribute('role','status');
+  const label=add(summary,'label');
+  const avatarsOnly=add(label,'input');
+  avatarsOnly.type='checkbox';
+  label.append(' Show avatars only');
   const list=add(box,'ol',null,'justice-schedule');
   list.setAttribute('aria-label','Production order');
   list.tabIndex=0;
   const normalize=s=>s.toLowerCase().replace(/[’'.]/g,'');
   const rows=JUSTICE_SCHEDULE.map(({name,years,era,role,cases},i)=>{
     const row=add(list,'li');
-    add(row,'span',String(i+1).padStart(3,'0'));
+    const number=String(i+1).padStart(3,'0');
+    const badge=add(row,'span',number);
+    const look=JUSTICE_AVATARS.get('scj-'+number);
+    if(look){
+      const canvas=add(badge,'canvas');
+      canvas.setAttribute('role','img');
+      canvas.setAttribute('aria-label',name+' robot avatar');
+      paintAvatar(canvas,look,false,4);
+    }
     const who=add(row,'div');
     add(who,'strong',name);
     add(who,'div',years);
     if(role)add(who,'em',role);
     const works=add(row,'div');
     for(const title of cases)add(works,'div',title);
-    return {row,era,index:normalize([name,years,role,...cases].join(' '))};
+    return {row,era,look,index:normalize([name,years,role,...cases].join(' '))};
   });
   function filter(){
     const terms=normalize(search.value).trim().split(/\s+/);
     let visible=0;
     for(const item of rows){
-      item.row.hidden=(era.selectedIndex>0&&item.era!==era.selectedIndex-1)||!terms.every(t=>item.index.includes(t));
+      item.row.hidden=(avatarsOnly.checked&&!item.look)||(era.selectedIndex>0&&item.era!==era.selectedIndex-1)||!terms.every(t=>item.index.includes(t));
       if(!item.row.hidden)visible++;
     }
     list.scrollTop=0;
     count.textContent=visible?visible+' of '+rows.length+' in production order   ·   Service years and notable cases':
-      'No matches. Try a different name, case or era.';
+      'No matches. Try another search or change the filters.';
   }
   search.addEventListener('input',filter);
   era.addEventListener('change',filter);
+  avatarsOnly.addEventListener('change',filter);
   filter();
 }

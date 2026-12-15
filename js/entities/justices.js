@@ -15,6 +15,9 @@ const models = {
   Jackson:   { shell: '#b57d59', hair: '#282333', pearls: 3, glasses: '#87492e', width: 1, smile: 1.25 },
   Ginsburg:  { shell: '#ded7bc', hair:'#81797a', glasses:'#392337', lace:true, pearls:1, width:.91, smile:.45 },
   Scalia:    { shell: '#c8ac91', hair:'#322f34', tie:'#9a2736', stripe:'#edb353', width:1.17, smile:.7 },
+  Kennedy:   { shell: '#dec4a9', hair: '#97958b', wire: '#b48645', tie: '#213e64', stripe: '#96bdd7', width: 1.03, smile: .1 },
+  Breyer:    { shell: '#e3c4a0', hair: '#969aa2', tie: '#dc5341', check: '#ffd089', shirt: '#c4e1f6', width: .93, smile: 1.25 },
+  Stevens:   { shell: '#e4d4ba', hair: '#f5f3e8', bow: '#a44130', width: 1.06, smile: .5 },
 };
 
 const sides = [-1, 1];
@@ -39,6 +42,18 @@ function legs(ctx, stride = 0, legOffset = 0) {
     line(ctx, [[x-2+side,-3],[x+2+side,-3]], '#4c5862', .8);
     ctx.restore();
   }
+}
+
+function bowTie(ctx, color) {
+  for (const s of sides) {
+    polygon(ctx,[[0,-58.5],[s*4.4,-60.5],[s*4.7,-58],[s*4.4,-55.5],[0,-57.2]],color);
+    line(ctx,[[s*1,-57.8],[s*3.6,-57.1]],shade(color,-.16),.65);
+    // A curl and a brass dot suggest the paisley at portrait scale.
+    line(ctx,[[s*2,-58.4],[s*3.5,-59.1],[s*3.7,-58.3]],'#283957',.7);
+    oval(ctx,s*3.5,-56.7,.45,.45,'#f2b35f');
+  }
+  rounded(ctx,-1.05,-59,2.1,2.4,.6,shade(color,-.18));
+  rounded(ctx,-.85,-59,1.7,1.95,.5,shade(color,.09));
 }
 
 function robe(ctx, m, seated, stride = 0, armOffset = 0) {
@@ -85,11 +100,19 @@ function robe(ctx, m, seated, stride = 0, armOffset = 0) {
   rounded(ctx,-2.6,-67,5.2,8,1,'#667984');
   rounded(ctx,-1.6,-66,2.2,6,.5,'#c3cdc8');
   line(ctx,[[-2.4,-62.2],[2.4,-62.2]],'#344252',1);
+  if (m.tie || m.bow) {
+    polygon(ctx,[[-4.9,-61.8],[0,-59.2],[4.9,-61.8],[0,-50.4]],m.shirt || '#f9f2e3');
+  }
   if (m.tie) {
-    polygon(ctx,[[-4.9,-61.8],[0,-59.2],[4.9,-61.8],[0,-50.4]],'#f9f2e3');
     polygon(ctx,[[-1.35,-59],[1.35,-59],[.83,-56.9],[1.6,-53.5],[0,-51],[-1.6,-53.5],[-.83,-56.9]],m.tie);
     if (m.stripe) for (const y of [-56,-54]) line(ctx,[[-1,y+1],[1,y]],m.stripe,.65);
+    if (m.check) for (const y of [-56,-54]) {
+      line(ctx,[[-1,y+1.3],[1,y]],m.check,.36);
+      line(ctx,[[1,y+1.3],[-1,y]],m.check,.36);
+    }
     line(ctx,[[-.7,-57],[.7,-57]],shade(m.tie,-.15),.5);
+  } else if (m.bow) {
+    oval(ctx,0,-53.8,.55,.55,'#c4bba6');
   } else if(m.lace) {
     for(let i=-6;i<=6;i++){
       const x=i*1.22, y=-49-Math.abs(i)*1.35;
@@ -111,6 +134,7 @@ function robe(ctx, m, seated, stride = 0, armOffset = 0) {
     polygon(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*3.8,-54.5],[0,-50.3]],'#364053');
     line(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*6,-56.5]],'#596475',.65);
   }
+  if (m.bow) bowTie(ctx,m.bow);
 }
 
 // Coordinates below are relative to the visor. A single outline cuts each
@@ -176,6 +200,29 @@ function fringe(ctx, id, hair) {
         [5,-2,5,-5],[2,-4,0,-6],[-4,-5,-5,-5.6],[-7,0]);
       for(const s of sides)line(ctx,[[s*6.9,-.8],[s*6.5,-3.8],[s*5.9,-5]],'#e2d4c5',1.2);
       line(ctx,[[-4,-7],[0,-8.5],[4,-7.6]],light,1);
+      break;
+    case 'Kennedy':
+      hairPiece(ctx,hair,[-7.2,-.5],[-8,-9,-.7,-8.6],[6.9,-8.9,7.2,-2],[7,.2],
+        [6.1,-1.5,5.7,-4.3],[4.8,-7.9,-.5,-7.7],[-5.6,-7.7,-5.9,-3.8],[-7.2,-.5]);
+      line(ctx,[[-5.8,-5.1],[-4.6,-6.9],[-1.6,-8]],light,.72);
+      line(ctx,[[1.2,-8.1],[4.4,-7.2],[6.3,-5.1]],light,.65);
+      break;
+    case 'Breyer':
+      for (const s of sides) {
+        hairPiece(ctx,hair,[s*7.1,-.6],[s*8.3,-5.3,s*5.3,-6.2],
+          [s*6,-4.6,s*5.95,-2.8],[s*7.1,-.6]);
+        line(ctx,[[s*6.9,-2.4],[s*6.7,-4.2],[s*6.2,-5]],light,.64);
+      }
+      break;
+    case 'Stevens':
+      hairPiece(ctx,shadow,[-7.2,.3],[-8,-8,-5,-8],[4,-9],[8.4,-8,7.1,.3],
+        [5.6,-1.5,5.3,-5.7],[0,-7],[-5.1,-5.7],[-7.2,.3]);
+      hairPiece(ctx,hair,[-7,-2.4],[-8.7,-9,-3.9,-9.3],[1,-10.8,4.3,-8.9],
+        [7.2,-9,7.2,-3.3],[5.8,-5.6,4,-6.6],[1.1,-6.2,-2.8,-5.4],
+        [-4.3,-5.4,-5.1,-6.2],[-6.3,-5.3,-7,-2.4]);
+      line(ctx,[[-5.2,-7.6],[-2.2,-8.6],[1.7,-8.7]],light,1.15);
+      line(ctx,[[-3.8,-6.2],[-.7,-6.9],[3.6,-8.4]],shadow,.83);
+      line(ctx,[[4.5,-8.3],[5.8,-7],[6.6,-5.7]],light,.8);
       break;
     case 'Barrett':
       hairPiece(ctx,hair,[-7.8,2],[-9,-10,-2,-10],[-.8,-10,1,-9.5],[9,-11,8,1],
@@ -271,7 +318,17 @@ function head(ctx, id, m, voice) {
       ctx.stroke();
       line(ctx,[[s*1.4,-2.6],[s*6.4,-3.1]],id==='Jackson'?'#d68f48':'#595c63',.75);
     }
+    if (m.wire) {
+      line(ctx,[[s*5.7,-1.1],[s*7.1,-1.6]],m.wire,.62);
+      ctx.beginPath();
+      ctx.ellipse(s*3.1,.05,2.75,2.5,0,0,Math.PI*2);
+      ctx.strokeStyle = m.wire;
+      ctx.lineWidth = .58;
+      ctx.stroke();
+      line(ctx,[[s*1.9,-2.2],[s*3.1,-2.45],[s*4.6,-2.05]],'#ffe29d',.38);
+    }
   }
+  if (m.wire) line(ctx,[[-.6,-.9],[0,-1.15],[.6,-.9]],m.wire,.62);
   if (id === 'Thomas') line(ctx,[[-2.65,4],[0,3.6],[2.65,4]],'#63504a',.85);
   const smileY = id === 'Thomas' ? 4.85 : 4.25;
   if (voice) {
@@ -282,7 +339,8 @@ function head(ctx, id, m, voice) {
       rounded(ctx,bar*1.4-.45,smileY+.4-h/2,.9,h,.35,'#8cf3e0');
     }
   } else {
-    line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
+    const corner = id === 'Breyer' ? 2.9 : 2.15;
+    line(ctx,[[-corner,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[corner,smileY]],
       id==='Sotomayor'?'#953d37':'#33414a',.94);
   }
   if(hair)fringe(ctx, id, hair);

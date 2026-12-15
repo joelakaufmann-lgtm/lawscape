@@ -583,9 +583,10 @@
           return {tiles:null,label:prop.interact.label,walkOnto:true,approach:prop.interact.standAt,run:()=>runAction('darts',prop)};
       }
 
-      // Moving clerks may be between tiles when the player taps their face.
+      // Hit the visible actor first. A chamber guest's face can sit over a terminal,
+      // and a moving clerk can be between tiles.
       for (const npc of npcs) {
-        if (!npc.wander || npc.def.talk === 'pet') continue;
+        if ((!npc.wander && npc.def.talk !== 'chambers_justice') || npc.def.talk === 'pet') continue;
         const point = renderer.worldToScreen(npc.actor.x, npc.actor.y);
         const dy = (my-point.y)/renderer.viewScale;
         if (Math.abs(mx-point.x) <= 14*renderer.viewScale && dy >= -82 && dy <= 3) return speakerTarget(npc);
@@ -3315,7 +3316,7 @@
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Claus in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Find Ginsburg and Scalia behind the District Court jury box. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
@@ -6732,7 +6733,7 @@
       great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
       courtroom:       ['courts', 'Supreme Court of Mars', 'Meet the nine justices', 'justice0', 'justice1', 275],
       supreme_chambers:['courts','Judge’s Chambers · Supreme Court','Meet the justices at recess','chambers1','chambers0',210],
-      judges_chambers: ['courts','Judge’s Chambers · District Court','Ginsburg, Scalia & judicial assembly','justice2','widgetoffice0',200],
+      judges_chambers: ['courts','Judge’s Chambers · District Court','Five former Justices & judicial assembly','justice2','widgetoffice0',200],
       district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
       lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
       hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
@@ -19945,6 +19946,9 @@
       Jackson:   { shell: '#b57d59', hair: '#282333', pearls: 3, glasses: '#87492e', width: 1, smile: 1.25 },
       Ginsburg:  { shell: '#ded7bc', hair:'#81797a', glasses:'#392337', lace:true, pearls:1, width:.91, smile:.45 },
       Scalia:    { shell: '#c8ac91', hair:'#322f34', tie:'#9a2736', stripe:'#edb353', width:1.17, smile:.7 },
+      Kennedy:   { shell: '#dec4a9', hair: '#97958b', wire: '#b48645', tie: '#213e64', stripe: '#96bdd7', width: 1.03, smile: .1 },
+      Breyer:    { shell: '#e3c4a0', hair: '#969aa2', tie: '#dc5341', check: '#ffd089', shirt: '#c4e1f6', width: .93, smile: 1.25 },
+      Stevens:   { shell: '#e4d4ba', hair: '#f5f3e8', bow: '#a44130', width: 1.06, smile: .5 },
     };
 
     const sides = [-1, 1];
@@ -19969,6 +19973,18 @@
         line(ctx, [[x-2+side,-3],[x+2+side,-3]], '#4c5862', .8);
         ctx.restore();
       }
+    }
+
+    function bowTie(ctx, color) {
+      for (const s of sides) {
+        polygon(ctx,[[0,-58.5],[s*4.4,-60.5],[s*4.7,-58],[s*4.4,-55.5],[0,-57.2]],color);
+        line(ctx,[[s*1,-57.8],[s*3.6,-57.1]],shade(color,-.16),.65);
+        // A curl and a brass dot suggest the paisley at portrait scale.
+        line(ctx,[[s*2,-58.4],[s*3.5,-59.1],[s*3.7,-58.3]],'#283957',.7);
+        oval(ctx,s*3.5,-56.7,.45,.45,'#f2b35f');
+      }
+      rounded(ctx,-1.05,-59,2.1,2.4,.6,shade(color,-.18));
+      rounded(ctx,-.85,-59,1.7,1.95,.5,shade(color,.09));
     }
 
     function robe(ctx, m, seated, stride = 0, armOffset = 0) {
@@ -20015,11 +20031,19 @@
       rounded(ctx,-2.6,-67,5.2,8,1,'#667984');
       rounded(ctx,-1.6,-66,2.2,6,.5,'#c3cdc8');
       line(ctx,[[-2.4,-62.2],[2.4,-62.2]],'#344252',1);
+      if (m.tie || m.bow) {
+        polygon(ctx,[[-4.9,-61.8],[0,-59.2],[4.9,-61.8],[0,-50.4]],m.shirt || '#f9f2e3');
+      }
       if (m.tie) {
-        polygon(ctx,[[-4.9,-61.8],[0,-59.2],[4.9,-61.8],[0,-50.4]],'#f9f2e3');
         polygon(ctx,[[-1.35,-59],[1.35,-59],[.83,-56.9],[1.6,-53.5],[0,-51],[-1.6,-53.5],[-.83,-56.9]],m.tie);
         if (m.stripe) for (const y of [-56,-54]) line(ctx,[[-1,y+1],[1,y]],m.stripe,.65);
+        if (m.check) for (const y of [-56,-54]) {
+          line(ctx,[[-1,y+1.3],[1,y]],m.check,.36);
+          line(ctx,[[1,y+1.3],[-1,y]],m.check,.36);
+        }
         line(ctx,[[-.7,-57],[.7,-57]],shade(m.tie,-.15),.5);
+      } else if (m.bow) {
+        oval(ctx,0,-53.8,.55,.55,'#c4bba6');
       } else if(m.lace) {
         for(let i=-6;i<=6;i++){
           const x=i*1.22, y=-49-Math.abs(i)*1.35;
@@ -20041,6 +20065,7 @@
         polygon(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*3.8,-54.5],[0,-50.3]],'#364053');
         line(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*6,-56.5]],'#596475',.65);
       }
+      if (m.bow) bowTie(ctx,m.bow);
     }
 
     // Coordinates below are relative to the visor. A single outline cuts each
@@ -20106,6 +20131,29 @@
             [5,-2,5,-5],[2,-4,0,-6],[-4,-5,-5,-5.6],[-7,0]);
           for(const s of sides)line(ctx,[[s*6.9,-.8],[s*6.5,-3.8],[s*5.9,-5]],'#e2d4c5',1.2);
           line(ctx,[[-4,-7],[0,-8.5],[4,-7.6]],light,1);
+          break;
+        case 'Kennedy':
+          hairPiece(ctx,hair,[-7.2,-.5],[-8,-9,-.7,-8.6],[6.9,-8.9,7.2,-2],[7,.2],
+            [6.1,-1.5,5.7,-4.3],[4.8,-7.9,-.5,-7.7],[-5.6,-7.7,-5.9,-3.8],[-7.2,-.5]);
+          line(ctx,[[-5.8,-5.1],[-4.6,-6.9],[-1.6,-8]],light,.72);
+          line(ctx,[[1.2,-8.1],[4.4,-7.2],[6.3,-5.1]],light,.65);
+          break;
+        case 'Breyer':
+          for (const s of sides) {
+            hairPiece(ctx,hair,[s*7.1,-.6],[s*8.3,-5.3,s*5.3,-6.2],
+              [s*6,-4.6,s*5.95,-2.8],[s*7.1,-.6]);
+            line(ctx,[[s*6.9,-2.4],[s*6.7,-4.2],[s*6.2,-5]],light,.64);
+          }
+          break;
+        case 'Stevens':
+          hairPiece(ctx,shadow,[-7.2,.3],[-8,-8,-5,-8],[4,-9],[8.4,-8,7.1,.3],
+            [5.6,-1.5,5.3,-5.7],[0,-7],[-5.1,-5.7],[-7.2,.3]);
+          hairPiece(ctx,hair,[-7,-2.4],[-8.7,-9,-3.9,-9.3],[1,-10.8,4.3,-8.9],
+            [7.2,-9,7.2,-3.3],[5.8,-5.6,4,-6.6],[1.1,-6.2,-2.8,-5.4],
+            [-4.3,-5.4,-5.1,-6.2],[-6.3,-5.3,-7,-2.4]);
+          line(ctx,[[-5.2,-7.6],[-2.2,-8.6],[1.7,-8.7]],light,1.15);
+          line(ctx,[[-3.8,-6.2],[-.7,-6.9],[3.6,-8.4]],shadow,.83);
+          line(ctx,[[4.5,-8.3],[5.8,-7],[6.6,-5.7]],light,.8);
           break;
         case 'Barrett':
           hairPiece(ctx,hair,[-7.8,2],[-9,-10,-2,-10],[-.8,-10,1,-9.5],[9,-11,8,1],
@@ -20201,7 +20249,17 @@
           ctx.stroke();
           line(ctx,[[s*1.4,-2.6],[s*6.4,-3.1]],id==='Jackson'?'#d68f48':'#595c63',.75);
         }
+        if (m.wire) {
+          line(ctx,[[s*5.7,-1.1],[s*7.1,-1.6]],m.wire,.62);
+          ctx.beginPath();
+          ctx.ellipse(s*3.1,.05,2.75,2.5,0,0,Math.PI*2);
+          ctx.strokeStyle = m.wire;
+          ctx.lineWidth = .58;
+          ctx.stroke();
+          line(ctx,[[s*1.9,-2.2],[s*3.1,-2.45],[s*4.6,-2.05]],'#ffe29d',.38);
+        }
       }
+      if (m.wire) line(ctx,[[-.6,-.9],[0,-1.15],[.6,-.9]],m.wire,.62);
       if (id === 'Thomas') line(ctx,[[-2.65,4],[0,3.6],[2.65,4]],'#63504a',.85);
       const smileY = id === 'Thomas' ? 4.85 : 4.25;
       if (voice) {
@@ -20212,7 +20270,8 @@
           rounded(ctx,bar*1.4-.45,smileY+.4-h/2,.9,h,.35,'#8cf3e0');
         }
       } else {
-        line(ctx,[[-2.15,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[2.15,smileY]],
+        const corner = id === 'Breyer' ? 2.9 : 2.15;
+        line(ctx,[[-corner,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[corner,smileY]],
           id==='Sotomayor'?'#953d37':'#33414a',.94);
       }
       if(hair)fringe(ctx, id, hair);
@@ -27788,10 +27847,16 @@
     const DISTRICT_VISITORS = [
       ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
       ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
+      ['scj-104','Anthony Kennedy','Kennedy',9,5,'Counsel, what freedom does your client stand to lose?'],
+      ['scj-108','Stephen Breyer','Breyer',13,9,'Who would carry out your rule, counsel? Walk me through it.'],
+      ['scj-101','John Paul Stevens','Stevens',14,5,'Counsel, what is the narrowest question we need to decide?'],
     ].map(([justiceId,fullName,surname,x,y,greeting])=>({
       justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
-      icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:surname==='Scalia'?-1:1,
+      icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:x>=12?-1:1,
     }));
+
+    // Use production IDs since several justices share a surname.
+    const JUSTICE_AVATARS = new Map([...US_BENCH, ...DISTRICT_VISITORS].map(j => [j.justiceId, j.look]));
 
     // Rotate three visitors at each recess. Both rooms and the firm use the same clock.
     const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];
@@ -27828,7 +27893,7 @@
     function chairRow(seat) {
       return -.30 + Math.max(0, Math.abs(seat - 4) - 1.5) * .11;
     }
-    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, chambersGroup, chamberVisitors, justiceZone, courtPeriod, chairRow });
+    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, JUSTICE_AVATARS, chambersGroup, chamberVisitors, justiceZone, courtPeriod, chairRow });
   },
   "js/world/prices.js": (exports, require) => {
     // Deterministic decorative quotes. No balances or trades.
@@ -28896,7 +28961,9 @@
   },
   "js/ui/chambers.js": (exports, require) => {
     const { JUSTICE_ERAS, JUSTICE_SCHEDULE } = require("js/data/justice-schedule.js");
+    const { JUSTICE_AVATARS } = require("js/data/mars-court.js");
     const { PROJECT_REPO_URL } = require("js/data/feedback.js");
+    const { paintAvatar } = require("js/ui/bench.js");
 
     const fields=['Judge name','Court','Subject area','Personality','Robot appearance','Sample exchange','What will players learn?'];
 
@@ -28952,36 +29019,50 @@
       const era=add(controls,'select');
       era.setAttribute('aria-label','Court era');
       for(const text of ['All eras',...JUSTICE_ERAS])add(era,'option',text);
-      const count=add(box,'p',null,'schedule-count');
+      const summary=add(box,'div',null,'schedule-summary');
+      const count=add(summary,'p',null,'schedule-count');
       count.setAttribute('role','status');
+      const label=add(summary,'label');
+      const avatarsOnly=add(label,'input');
+      avatarsOnly.type='checkbox';
+      label.append(' Show avatars only');
       const list=add(box,'ol',null,'justice-schedule');
       list.setAttribute('aria-label','Production order');
       list.tabIndex=0;
       const normalize=s=>s.toLowerCase().replace(/[’'.]/g,'');
       const rows=JUSTICE_SCHEDULE.map(({name,years,era,role,cases},i)=>{
         const row=add(list,'li');
-        add(row,'span',String(i+1).padStart(3,'0'));
+        const number=String(i+1).padStart(3,'0');
+        const badge=add(row,'span',number);
+        const look=JUSTICE_AVATARS.get('scj-'+number);
+        if(look){
+          const canvas=add(badge,'canvas');
+          canvas.setAttribute('role','img');
+          canvas.setAttribute('aria-label',name+' robot avatar');
+          paintAvatar(canvas,look,false,4);
+        }
         const who=add(row,'div');
         add(who,'strong',name);
         add(who,'div',years);
         if(role)add(who,'em',role);
         const works=add(row,'div');
         for(const title of cases)add(works,'div',title);
-        return {row,era,index:normalize([name,years,role,...cases].join(' '))};
+        return {row,era,look,index:normalize([name,years,role,...cases].join(' '))};
       });
       function filter(){
         const terms=normalize(search.value).trim().split(/\s+/);
         let visible=0;
         for(const item of rows){
-          item.row.hidden=(era.selectedIndex>0&&item.era!==era.selectedIndex-1)||!terms.every(t=>item.index.includes(t));
+          item.row.hidden=(avatarsOnly.checked&&!item.look)||(era.selectedIndex>0&&item.era!==era.selectedIndex-1)||!terms.every(t=>item.index.includes(t));
           if(!item.row.hidden)visible++;
         }
         list.scrollTop=0;
         count.textContent=visible?visible+' of '+rows.length+' in production order   ·   Service years and notable cases':
-          'No matches. Try a different name, case or era.';
+          'No matches. Try another search or change the filters.';
       }
       search.addEventListener('input',filter);
       era.addEventListener('change',filter);
+      avatarsOnly.addEventListener('change',filter);
       filter();
     }
     Object.assign(exports, { judgeBrief, judgeTerminal, productionSchedule });
@@ -29190,6 +29271,119 @@
       return `${PROJECT_ISSUES_URL}/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
     }
     Object.assign(exports, { GAME_VERSION, PROJECT_REPO_URL, PROJECT_ISSUES_URL, HR_CATEGORIES, findHrCategory, hrReportText, hrIssueUrl });
+  },
+  "js/ui/bench.js": (exports, require) => {
+    const { Actor } = require("js/entities/actor.js");
+    const { COURT_LABELS } = require("js/data/mars-court.js");
+
+    // The portrait and the row of chairs use the live actors' artwork without
+    // disturbing their current walk, seating or conversation.
+    function paintAvatar(canvas, look, seated, scale = 10) {
+      const height = seated ? 48 : 92;
+      canvas.width = 40 * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      const portrait = new Actor(0, 0, look);
+      if (seated) portrait.activity = 'sitting';
+      portrait.draw(ctx, 20, seated ? 94 : 86, 0);
+    }
+
+    function showBench(openPanel, court, initial, greet, portraits = false) {
+      let selected = initial;
+      const body = openPanel('Supreme Court of Mars');
+      body.closest('#panel-inner').classList.add('campus-panel');
+      body.innerHTML = `
+        <section class="bench-view">
+          <div class="bench-profile">
+            <canvas aria-hidden="true"></canvas>
+            <div aria-live="polite" aria-atomic="true">
+              <small></small>
+              <h2></h2>
+              <p></p>
+              <blockquote hidden></blockquote>
+            </div>
+          </div>
+          <div class="bench-seats bench-portraits" role="group" aria-label="Choose a justice, from left to right as you face the bench"></div>
+          <footer>
+            <span></span>
+            <button type="button" class="bench-switch"></button>
+            <button type="button" class="bench-greet"></button>
+          </footer>
+        </section>`;
+      const profile = body.querySelector('.bench-profile');
+      const greeting = profile.querySelector('blockquote');
+      const row = body.querySelector('.bench-seats');
+      const hello = body.querySelector('.bench-greet');
+      const toggle = body.querySelector('.bench-switch');
+      const statusLine = body.querySelector('footer span');
+      const buttons = court.members.map(({ def }, i) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        const avatar = document.createElement('canvas');
+        avatar.setAttribute('aria-hidden', 'true');
+        const plate = document.createElement('span');
+        button.setAttribute('aria-label', def.role + ' ' + def.fullName);
+        paintAvatar(avatar, def.look, true);
+        plate.textContent = def.surname;
+        button.append(avatar, plate);
+        row.append(button);
+        button.onclick = () => select(i);
+        button.onkeydown = event => {
+          const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+          if (!step) return;
+          event.preventDefault();
+          select((i + step + buttons.length) % buttons.length);
+        };
+        return button;
+      });
+
+      let lastStatus;
+      function refresh() {
+        const member = court.members[selected];
+        const available = court.canTalk(member);
+        const status = COURT_LABELS[court.phase];
+        const key = status + member.place;
+        if (key === lastStatus) return;
+        lastStatus = key;
+        const visiting = member.place==='chambers' && court.phase==='recess';
+        const location = visiting ? 'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
+        profile.querySelector('p').textContent = 'Seat ' + (selected + 1) + ' · ' +
+          (portraits ? 'On the Court since ' + member.def.since : location);
+        hello.disabled = !available && !visiting;
+        hello.textContent = visiting ? 'Visit in chambers' : available ? 'Talk to ' + member.def.surname
+          : court.phase === 'recess' ? 'Leaving bench…' : status;
+        statusLine.textContent = status + ' · ' + (court.phase === 'recess'
+          ? 'Fictional robot dialogue' : 'Conversations resume at recess');
+      }
+      function select(i) {
+        selected = i;
+        lastStatus = null;
+        const { def } = court.members[i];
+        paintAvatar(profile.querySelector('canvas'), def.look, false);
+        profile.querySelector('small').textContent = def.role;
+        profile.querySelector('h2').textContent = def.fullName;
+        greeting.hidden = !portraits;
+        greeting.textContent = portraits ? def.greeting : '';
+        buttons.forEach((button, j) => button.setAttribute('aria-pressed', String(i === j)));
+        buttons[i].focus({ preventScroll: true });
+        refresh();
+      }
+
+      function render() {
+        body.closest('#panel-inner').querySelector('#panel-title').textContent = portraits
+          ? 'Supreme Court of the United States' : 'Supreme Court of Mars';
+        toggle.textContent = portraits ? 'Meet the justices' : 'U.S. bench';
+        select(selected);
+      }
+      hello.onclick = () => greet(selected);
+      toggle.onclick = () => { portraits = !portraits; render(); };
+
+      body.scrollTop = 0;
+      render();
+      return refresh;
+    }
+    Object.assign(exports, { paintAvatar, showBench });
   },
   "js/ui/registry.js": (exports, require) => {
     const { REGISTRY_EDITIONS } = require("js/data/registry-editions.js");
@@ -32661,12 +32855,17 @@
       const trim = art && !hall ? art.h*.021 : 0;
       const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
       const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
-      const inset = renderer.directory ? 0 : Math.min(h*.22,w<740?130:76);
-      const stations = ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
-      const bottom = renderer.directory ? 0 : w<740 ? (stations ? 122:84) : stations ? 48:10;
+      const chambers = zone.id === 'judges_chambers';
+      // On short landscape phones the seven controls share a single row.
+      const compact = chambers && w>=480 && w<=730 && h<=500;
+      const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
+      const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+      const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
       const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
-      // On narrow screens keep all three monitors and the conference seats in view.
-      const floorMin=zone.id==='lq_lab'||zone.id==='lq_conference' ? Math.min(.85,(w-24)/596) : .85;
+      // Fit the entrance and all five District visitors together on narrow phones.
+      const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference' ? 596 : 0;
+      const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
+        : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
       // On a phone, leave room for the full right wall and the attorney at
       // the apartment door. At higher zoom the camera follows the player.
       const apartment = art && zone.id === 'apartment';
@@ -32680,11 +32879,12 @@
       renderer.viewScale=scale;
       const center=(start,end,size,focus)=>size/2-Math.max(Math.min(focus,end-size/2),start+size/2);
       const vw=w/scale,vh=(h-inset-bottom)/scale;
-      const focusX = apartment && renderer.zoom <= 1
-        ? renderer.focus.x + Math.max(0,Math.min(.22*vw,320-vw/2-renderer.focus.x))
+      const focusX = (apartment || chambers) && renderer.zoom <= 1
+        ? renderer.focus.x + Math.max(0,Math.min((chambers ? .36 : .22)*vw,320-vw/2-renderer.focus.x))
         : renderer.focus.x;
+      const focusY = renderer.focus.y - (compact ? 8 : chambers ? 38 : 74);
       renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,focusX);
-      renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,renderer.focus.y-74));
+      renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,focusY));
     }
     Object.assign(exports, { texture, prepareTextures, beginVisit, drawPaintings, landscape, elevation, flooring, frameInterior });
   },
@@ -35722,9 +35922,42 @@
   "js/data/justice-sources.js": (exports, require) => {
     // Reviewed excerpts shared by the game and the Worker. Sitting bench revision
     // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
-    // Each link uses PDF pagination. The visible pin uses the printed slip page.
+    // Links use PDF pagination. Pins use the printed slip or U.S. Reports page.
     // The keys are permanent skill IDs, independent of seating and player saves.
     const JUSTICE_SOURCES = {
+      'scj-104': {
+        id:'scj-104',surname:'Kennedy',title:'Justice Kennedy',source:'obergefell',
+        short:'Obergefell',caption:'Obergefell v. Hodges',credit:'Opinion of the Court',
+        docket:'Nos. 14-556, 14-562, 14-571 & 14-574',date:'June 26, 2015',
+        facts:'Same-sex couples asked their states to let them marry or recognize their marriages from other states. How should history inform the scope of the right?',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-576/pdf/USREPORTS-576-644.pdf',
+        passages:{
+          history:{quote:'History and tradition guide and discipline this inquiry but do not set its outer boundaries.',pin:'576 U.S. 664',page:21},
+          marriage:{quote:'the right to marry is protected by the Constitution.',pin:'576 U.S. 664',page:21,context:', the Court has long held'},
+        },
+      },
+      'scj-108': {
+        id:'scj-108',surname:'Breyer',title:'Justice Breyer',source:'booker',
+        short:'Booker',caption:'United States v. Booker',credit:'Opinion of the Court on the remedy',
+        docket:'Nos. 04-104 & 04-105',date:'January 12, 2005',
+        facts:'After the Court found a Sixth Amendment problem with mandatory federal sentencing guidelines, Justice Breyer wrote the opinion on the remedy. What would judges still have to consider?',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-543/pdf/USREPORTS-543-220.pdf',
+        passages:{
+          advisory:{quote:'makes the Guidelines effectively advisory.',pin:'543 U.S. 245',page:26,context:', the modified sentencing statute'},
+          ranges:{quote:'It requires a sentencing court to consider Guidelines ranges',pin:'543 U.S. 245',page:26},
+        },
+      },
+      'scj-101': {
+        id:'scj-101',surname:'Stevens',title:'Justice Stevens',source:'apprendi',
+        short:'Apprendi',caption:'Apprendi v. New Jersey',credit:'Opinion of the Court',
+        docket:'No. 99-478',date:'June 26, 2000',
+        facts:'A judge found a biased purpose and imposed a sentence above the usual maximum. Who must find a disputed fact that raises that ceiling? The Court made an exception for the fact of a prior conviction.',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-530/pdf/USREPORTS-530-466.pdf',
+        passages:{
+          jury:{quote:'must be submitted to a jury, and proved beyond a reasonable doubt.',pin:'530 U.S. 490',page:25,context:', apart from a prior conviction, a fact that raises the statutory maximum'},
+          maximum:{quote:'beyond the prescribed statutory maximum',pin:'530 U.S. 490',page:25,context:', the issue was whether the fact increased the penalty'},
+        },
+      },
       'scj-107': {
         id:'scj-107',surname:'Ginsburg',title:'Justice Ginsburg',source:'virginia',
         short:'Virginia',caption:'United States v. Virginia',credit:'Opinion of the Court',
@@ -40460,119 +40693,6 @@
     ];
     Object.assign(exports, { STUDY_CASES });
   },
-  "js/ui/bench.js": (exports, require) => {
-    const { Actor } = require("js/entities/actor.js");
-    const { COURT_LABELS } = require("js/data/mars-court.js");
-
-    // The portrait and the row of chairs use the live actors' artwork without
-    // disturbing their current walk, seating or conversation.
-    function paintAvatar(canvas, look, seated) {
-      const height = seated ? 48 : 92;
-      canvas.width = 400;
-      canvas.height = height * 10;
-      const ctx = canvas.getContext('2d');
-      ctx.scale(10, 10);
-      const portrait = new Actor(0, 0, look);
-      if (seated) portrait.activity = 'sitting';
-      portrait.draw(ctx, 20, seated ? 94 : 86, 0);
-    }
-
-    function showBench(openPanel, court, initial, greet, portraits = false) {
-      let selected = initial;
-      const body = openPanel('Supreme Court of Mars');
-      body.closest('#panel-inner').classList.add('campus-panel');
-      body.innerHTML = `
-        <section class="bench-view">
-          <div class="bench-profile">
-            <canvas aria-hidden="true"></canvas>
-            <div aria-live="polite" aria-atomic="true">
-              <small></small>
-              <h2></h2>
-              <p></p>
-              <blockquote hidden></blockquote>
-            </div>
-          </div>
-          <div class="bench-seats bench-portraits" role="group" aria-label="Choose a justice, from left to right as you face the bench"></div>
-          <footer>
-            <span></span>
-            <button type="button" class="bench-switch"></button>
-            <button type="button" class="bench-greet"></button>
-          </footer>
-        </section>`;
-      const profile = body.querySelector('.bench-profile');
-      const greeting = profile.querySelector('blockquote');
-      const row = body.querySelector('.bench-seats');
-      const hello = body.querySelector('.bench-greet');
-      const toggle = body.querySelector('.bench-switch');
-      const statusLine = body.querySelector('footer span');
-      const buttons = court.members.map(({ def }, i) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        const avatar = document.createElement('canvas');
-        avatar.setAttribute('aria-hidden', 'true');
-        const plate = document.createElement('span');
-        button.setAttribute('aria-label', def.role + ' ' + def.fullName);
-        paintAvatar(avatar, def.look, true);
-        plate.textContent = def.surname;
-        button.append(avatar, plate);
-        row.append(button);
-        button.onclick = () => select(i);
-        button.onkeydown = event => {
-          const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-          if (!step) return;
-          event.preventDefault();
-          select((i + step + buttons.length) % buttons.length);
-        };
-        return button;
-      });
-
-      let lastStatus;
-      function refresh() {
-        const member = court.members[selected];
-        const available = court.canTalk(member);
-        const status = COURT_LABELS[court.phase];
-        const key = status + member.place;
-        if (key === lastStatus) return;
-        lastStatus = key;
-        const visiting = member.place==='chambers' && court.phase==='recess';
-        const location = visiting ? 'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
-        profile.querySelector('p').textContent = 'Seat ' + (selected + 1) + ' · ' +
-          (portraits ? 'On the Court since ' + member.def.since : location);
-        hello.disabled = !available && !visiting;
-        hello.textContent = visiting ? 'Visit in chambers' : available ? 'Talk to ' + member.def.surname
-          : court.phase === 'recess' ? 'Leaving bench…' : status;
-        statusLine.textContent = status + ' · ' + (court.phase === 'recess'
-          ? 'Fictional robot dialogue' : 'Conversations resume at recess');
-      }
-      function select(i) {
-        selected = i;
-        lastStatus = null;
-        const { def } = court.members[i];
-        paintAvatar(profile.querySelector('canvas'), def.look, false);
-        profile.querySelector('small').textContent = def.role;
-        profile.querySelector('h2').textContent = def.fullName;
-        greeting.hidden = !portraits;
-        greeting.textContent = portraits ? def.greeting : '';
-        buttons.forEach((button, j) => button.setAttribute('aria-pressed', String(i === j)));
-        buttons[i].focus({ preventScroll: true });
-        refresh();
-      }
-
-      function render() {
-        body.closest('#panel-inner').querySelector('#panel-title').textContent = portraits
-          ? 'Supreme Court of the United States' : 'Supreme Court of Mars';
-        toggle.textContent = portraits ? 'Meet the justices' : 'U.S. bench';
-        select(selected);
-      }
-      hello.onclick = () => greet(selected);
-      toggle.onclick = () => { portraits = !portraits; render(); };
-
-      body.scrollTop = 0;
-      render();
-      return refresh;
-    }
-    Object.assign(exports, { paintAvatar, showBench });
-  },
   "js/ui/justice-chat.js": (exports, require) => {
     const { JUSTICE_QUESTIONS } = require("js/data/justice-questions.js");
     const { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } = require("js/data/justice-sources.js");
@@ -40983,6 +41103,48 @@
         "aiCases": [
           "An AI app lets an arbitrator decide what goes to arbitration. A paid upgrade gives that role to a court. Who decides?",
           "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?"
+        ]
+      },
+      "scj-104": {
+        "turns": [
+          "In Obergefell, why did the history of marriage matter without settling the question?",
+          "What question about recognition of relationships did Lawrence leave open?"
+        ],
+        "hypotheticals": [
+          "A state offers same-sex couples every financial benefit of marriage but denies them a marriage license. What is still at stake?",
+          "What if the state issues licenses but refuses to recognize a same-sex marriage lawfully celebrated in another state?"
+        ],
+        "aiCases": [
+          "A state uses AI trained on older marriage records to reject every application from a same-sex couple. What would you ask the state?",
+          "What if the AI only flags those applications for manual review and the couples must wait six extra months?"
+        ]
+      },
+      "scj-108": {
+        "turns": [
+          "In Booker, why keep the federal sentencing guidelines after making them advisory?",
+          "What practical difficulty did you see for juries in your Apprendi dissent?"
+        ],
+        "hypotheticals": [
+          "A sentencing judge says the federal guidelines are advisory and refuses to look at them. How does that fit Booker?",
+          "What if the judge considers the guidelines and explains why the facts call for a different sentence within the statutory limits?"
+        ],
+        "aiCases": [
+          "A sentencing program uses AI to recommend a guideline range. A judge can depart from it only with a supervisor’s approval. How much discretion is left?",
+          "What if the judge can reject the AI recommendation after hearing both sides and independently considering the guidelines?"
+        ]
+      },
+      "scj-101": {
+        "turns": [
+          "Why did the higher statutory maximum matter in Apprendi?",
+          "Which parts of the dispute did you think the Court could leave undecided in Citizens United?"
+        ],
+        "hypotheticals": [
+          "A jury convicts on an offense carrying five years. A judge then finds a disputed motive that raises the maximum to ten years. Who should decide motive?",
+          "What if the motive affects only the choice between two and four years, with the five-year maximum unchanged?"
+        ],
+        "aiCases": [
+          "An AI report infers a disputed motive from messages. A judge uses it to double the statutory maximum without a jury finding. What matters under Apprendi?",
+          "What if the jury finds that motive beyond a reasonable doubt and the AI only helps organize the exhibits?"
         ]
       },
       "scj-107": {

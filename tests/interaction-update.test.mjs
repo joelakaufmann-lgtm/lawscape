@@ -161,7 +161,7 @@ test('three hats charge once, swap headwear and survive a remote appearance refr
 const visitor = {atCourt:async()=>'courtroom'};
 const endpoint = {share:'firm',justiceId:'scj-106',requestId:'test_request_1234'};
 const sender = 'actor@example.com';
-test('all 66 starter questions use the named skill and the same live provider as typed questions', async () => {
+test('all 84 starter questions use the named skill and the same provider as typed questions', async () => {
   const sent = [], env = {JUSTICES_API_KEY:'local-fixture'};
   let calls=0, releases=0;
   const room = {
@@ -189,13 +189,13 @@ test('all 66 starter questions use the named skill and the same live provider as
       assert.ok(!JSON.stringify(pair).includes(sender));
     }
   }
-  assert.deepEqual([sent.length,calls,releases],[66,66,66]);
+  assert.deepEqual([sent.length,calls,releases],[84,84,84]);
   for (const extra of [{share:undefined},{suggestion:0},{name:'Other player'},{question:undefined},{justiceId:'unknown'}]) {
     const response = await handleFirmJustice(env,sender,{...endpoint,question:'Any guidance?',...extra},visitor,room);
     assert.equal(response.status,400);
   }
   assert.equal((await handleFirmJustice({},sender,{...endpoint,question:'Any guidance?'},visitor,room)).status,503);
-  assert.equal(sent.length,66);
+  assert.equal(sent.length,84);
 });
 
 test('an unsupported answer, an exhausted allowance or a lost seat never posts an exchange', async () => {

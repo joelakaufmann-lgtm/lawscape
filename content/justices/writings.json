@@ -143,5 +143,229 @@
       "quote": "Title VII does not prohibit all verbal or physical harassment in the workplace",
       "sha256": "2cd9f7c6f0c181f390be5430a94ce7be9fb759e23380c43c45d14cc9539f029c"
     }
+  ],
+  "scj-104": [
+    {
+      "id": "obergefell",
+      "report": "576-644",
+      "page": 21,
+      "title": "Obergefell v. Hodges",
+      "date": "2015-06-26",
+      "dockets": [
+        "14-556",
+        "14-562",
+        "14-571",
+        "14-574"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "State marriage licensing and recognition. History informs the inquiry into liberty without fixing its limits. The Fourteenth Amendment protects same-sex couples’ access to marriage and recognition of lawful out-of-state marriages under the Due Process and Equal Protection Clauses.",
+      "quote": "",
+      "sha256": "c928ebdd3454f37d39ffded5b89eb7eb927a9508c8a46db15c21012cb43a8a89"
+    },
+    {
+      "id": "lawrence",
+      "report": "539-558",
+      "page": 21,
+      "title": "Lawrence v. Texas",
+      "date": "2003-06-26",
+      "dockets": [
+        "02-102"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Texas criminalized private consensual intimacy between adults of the same sex. The Court invalidated the law on liberty grounds. It left formal recognition of relationships open.",
+      "quote": "The petitioners are entitled to respect for their private lives.",
+      "sha256": "d293bb902540510485fb527464e42ce21a3e73dd39e3d2f5a544d0288d426556"
+    },
+    {
+      "id": "boumediene",
+      "report": "553-723",
+      "page": 57,
+      "title": "Boumediene v. Bush",
+      "date": "2008-06-12",
+      "dockets": [
+        "06-1195",
+        "06-1196"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Guantánamo detainees had a constitutional right to habeas review. The statutory substitute was inadequate. Examine the opportunity to contest legal and factual errors and the court’s power to grant relief. No individual release was ordered here.",
+      "quote": "the habeas court must have the power to order the conditional release of an individual unlawfully detained",
+      "sha256": "194828ab4dcb8a8ce6f5ed6226c23b2d0688b835494fa05b9c50c09191688e84"
+    },
+    {
+      "id": "citizens",
+      "report": "558-310",
+      "page": 56,
+      "title": "Citizens United v. Federal Election Commission",
+      "date": "2010-01-21",
+      "dockets": [
+        "08-205"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Independent political expenditures by corporations. The Court rejected the expenditure ban and sustained disclosure and disclaimer requirements as applied. Direct contributions to candidates raise a different issue.",
+      "quote": "the Government may not suppress political speech on the basis of the speaker’s corporate identity.",
+      "sha256": "7cca28e8dc48a7cdc691ec12bf8e35fb8506e3e99e9ee69c3fcb8e9797e74fda"
+    },
+    {
+      "id": "lujan",
+      "report": "504-555",
+      "page": 26,
+      "title": "Lujan v. Defenders of Wildlife",
+      "date": "1992-06-12",
+      "dockets": [
+        "90-1424"
+      ],
+      "role": "Concurrence in part and in the judgment",
+      "scope": "The plaintiffs failed to demonstrate concrete injury. Kennedy declined to reach redressability. Congress could recognize harms and causal links but had to identify an injury and connect it to the class permitted to sue.",
+      "quote": "I would not reach the issue of redressability",
+      "sha256": "7478fdb265a1c57c8c61cea884d31d202de16c6805e7ea77dad7341bd6ac4229"
+    }
+  ],
+  "scj-108": [
+    {
+      "id": "booker",
+      "report": "543-220",
+      "page": 26,
+      "title": "United States v. Booker",
+      "date": "2005-01-12",
+      "dockets": [
+        "04-104",
+        "04-105"
+      ],
+      "role": "Opinion of the Court on the remedy",
+      "scope": "Stevens wrote the separate Sixth Amendment holding. Breyer wrote the remedial majority. Severing the mandatory provision and a related review provision left advisory federal Guidelines. Judges had to consider the range along with other statutory factors and retained sentencing discretion subject to appellate review for reasonableness.",
+      "quote": "",
+      "sha256": "47ca784f4b516d3c24edc42d86a181a839b53e541aee875fa432ed581a4923ba"
+    },
+    {
+      "id": "apprendi",
+      "report": "530-466",
+      "page": 92,
+      "title": "Apprendi v. New Jersey",
+      "date": "2000-06-26",
+      "dockets": [
+        "99-478"
+      ],
+      "role": "Dissent",
+      "scope": "Breyer questioned the practicality of jury findings on numerous sentencing considerations. The Court, through Stevens, required a jury finding beyond a reasonable doubt for facts raising the statutory maximum, except the fact of a prior conviction.",
+      "quote": "far too many potentially relevant sentencing factors",
+      "sha256": "2042e375903c67cef39aee9cc0bf3753c7650277218a072dabdc82b4a4beaed2"
+    },
+    {
+      "id": "parents",
+      "report": "551-701",
+      "page": 103,
+      "title": "Parents Involved in Community Schools v. Seattle School District No. 1",
+      "date": "2007-06-28",
+      "dockets": [
+        "05-908",
+        "05-915"
+      ],
+      "role": "Dissent",
+      "scope": "Seattle and Louisville school assignment plans. Breyer defended the districts’ integration efforts in light of local history. His position did not prevail.",
+      "quote": "These cases consider the longstanding efforts of two local school boards to integrate their public schools.",
+      "sha256": "8705fd5728fc49df198d5d63d0bfa9c0f701d97f35c43d8b9c20939cee39585e"
+    },
+    {
+      "id": "noel",
+      "report": "573-513",
+      "page": 38,
+      "title": "NLRB v. Noel Canning",
+      "date": "2014-06-26",
+      "dockets": [
+        "12-1281"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Recess appointments. Historical practice informed interpretation. The Senate retained the capacity to do business at pro forma sessions and the resulting three-day recess was too short for these appointments.",
+      "quote": "the Senate is in session when it says it is, provided that, under its own rules, it retains the capacity to transact Senate business.",
+      "sha256": "5756e1b8e2d2886a37f7b27d53f042b196372545c6b88a6e66988305170ffb63"
+    },
+    {
+      "id": "whole",
+      "report": "579-582",
+      "page": 27,
+      "title": "Whole Woman’s Health v. Hellerstedt",
+      "date": "2016-06-27",
+      "dockets": [
+        "15-274"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Historical review of Texas clinic rules. The Court examined evidence of actual burdens and claimed benefits under Casey. Dobbs later overruled Roe and Casey. Limit this comparison to the historical treatment of evidence.",
+      "quote": "considerable weight upon evidence and argument presented in judicial proceedings.",
+      "sha256": "d0185b54c6aaaf5cee9be164117049f95a14e56d392d8c2055166b985282a3e1"
+    }
+  ],
+  "scj-101": [
+    {
+      "id": "apprendi",
+      "report": "530-466",
+      "page": 25,
+      "title": "Apprendi v. New Jersey",
+      "date": "2000-06-26",
+      "dockets": [
+        "99-478"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "A judge’s finding of biased purpose raised the maximum on a count from ten years to twenty. Except for the fact of a prior conviction, a fact raising the statutory maximum must go to the jury and be proved beyond a reasonable doubt. Distinguish selecting a sentence within the authorized range.",
+      "quote": "",
+      "sha256": "2042e375903c67cef39aee9cc0bf3753c7650277218a072dabdc82b4a4beaed2"
+    },
+    {
+      "id": "chevron",
+      "report": "467-837",
+      "page": 7,
+      "title": "Chevron U.S.A. Inc. v. Natural Resources Defense Council, Inc.",
+      "date": "1984-06-25",
+      "dockets": [
+        "82-1005",
+        "82-1247",
+        "82-1591"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Historical approach to a statute administered by an agency. Ask whether Congress answered the precise question, then whether the agency’s construction was permissible if the statute left a gap. Loper Bright overruled Chevron in 2024. Do not apply Chevron as a current rule.",
+      "quote": "must give effect to the unambiguously expressed intent of Congress.",
+      "sha256": "c30e24c0f697bf8591dd498171040531400871f274cdb5c05424de3221c4aaf2"
+    },
+    {
+      "id": "hamdan",
+      "report": "548-557",
+      "page": 38,
+      "title": "Hamdan v. Rumsfeld",
+      "date": "2006-06-29",
+      "dockets": [
+        "05-184"
+      ],
+      "role": "Opinion of the Court in part",
+      "scope": "The military commission as constituted could not proceed. In Part IV the Court found no expansion of statutory authorization in the cited enactments. Other portions of Stevens’s analysis lacked a majority. Avoid generalizing to all military commissions.",
+      "quote": "the DTA cannot be read to authorize this commission.",
+      "sha256": "bf6908373fca071833278354910dbadf429cadea097af6393b08c57a26e391eb"
+    },
+    {
+      "id": "mass",
+      "report": "549-497",
+      "page": 28,
+      "title": "Massachusetts v. EPA",
+      "date": "2007-04-02",
+      "dockets": [
+        "05-1120"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Greenhouse gas regulation. The Court gave Massachusetts special solicitude in the standing analysis. Incremental reductions could partially redress an injury. The remand required EPA to ground its response in the statute, without dictating an emissions standard.",
+      "quote": "Agencies, like legislatures, do not generally resolve massive problems in one fell regulatory swoop.",
+      "sha256": "0610140213e361f0afb996c88cf5014af75ecb63318b987269ba9d08aacc0603"
+    },
+    {
+      "id": "citizens",
+      "report": "558-310",
+      "page": 85,
+      "title": "Citizens United v. Federal Election Commission",
+      "date": "2010-01-21",
+      "dockets": [
+        "08-205"
+      ],
+      "role": "Concurrence in part and dissent in part",
+      "scope": "Stevens agreed on disclosure and disclaimers but objected to the breadth of the Court’s ruling and its treatment of independent spending by corporate speakers. He would have resolved the film dispute more narrowly. Kennedy wrote for the Court.",
+      "quote": "the distinction between corporate and human speakers is significant.",
+      "sha256": "7cca28e8dc48a7cdc691ec12bf8e35fb8506e3e99e9ee69c3fcb8e9797e74fda"
+    }
   ]
 }

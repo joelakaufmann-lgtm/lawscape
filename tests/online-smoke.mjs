@@ -7,6 +7,8 @@
 import process from 'node:process';
 import { ZONES } from '../js/world/zones.js';
 import { CUSTODY_POS } from '../js/world/east.js';
+import { DISTRICT_VISITORS } from '../js/data/mars-court.js';
+import { JUSTICE_SOURCES, justiceCitation } from '../js/data/justice-sources.js';
 import { assignedDesk,deskSeats,LIMITS, CLOSE_CODES } from '../js/online/protocol.js';
 
 const BASE = process.env.LAWSCAPE_ONLINE_URL || 'http://localhost:8787';
@@ -362,10 +364,12 @@ await check('ask-justice requires identity, same origin, an active player and a 
     expect(chief.ok && chief.stub,'Chief Justice receives visitors in chambers '+chief.code);
     await pair(chief,roberts.question);
     for(const zone of ['courtroom','great_hall','street','district_court','judges_chambers'])await move(zone);
-    for (const justiceId of ['scj-107','scj-103']) {
+    for (const {justiceId} of DISTRICT_VISITORS) {
       const question='What should I check in the record?';
       const result=await (await send(who,{...payload,justiceId,question,requestId:justiceId+'-guest-'+RUN})).json();
-      expect(result.ok && result.stub && result.source.url.includes('govinfo.gov'),'District Court visitor '+justiceId+' '+result.code);
+      const opening=justiceCitation(justiceId,Object.keys(JUSTICE_SOURCES[justiceId].passages)[0]);
+      expect(result.ok && result.stub && result.justiceId===justiceId && result.source?.url===opening.url &&
+        result.source.quote===opening.quote,'District Court visitor '+justiceId+' '+result.code);
       await pair(result,question);
     }
     const saved = await (await api('/api/account/state', who)).text();

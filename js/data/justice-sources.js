@@ -1,8 +1,41 @@
 // Reviewed excerpts shared by the game and the Worker. Sitting bench revision
 // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
-// Each link uses PDF pagination. The visible pin uses the printed slip page.
+// Links use PDF pagination. Pins use the printed slip or U.S. Reports page.
 // The keys are permanent skill IDs, independent of seating and player saves.
 export const JUSTICE_SOURCES = {
+  'scj-104': {
+    id:'scj-104',surname:'Kennedy',title:'Justice Kennedy',source:'obergefell',
+    short:'Obergefell',caption:'Obergefell v. Hodges',credit:'Opinion of the Court',
+    docket:'Nos. 14-556, 14-562, 14-571 & 14-574',date:'June 26, 2015',
+    facts:'Same-sex couples asked their states to let them marry or recognize their marriages from other states. How should history inform the scope of the right?',
+    url:'https://www.govinfo.gov/content/pkg/USREPORTS-576/pdf/USREPORTS-576-644.pdf',
+    passages:{
+      history:{quote:'History and tradition guide and discipline this inquiry but do not set its outer boundaries.',pin:'576 U.S. 664',page:21},
+      marriage:{quote:'the right to marry is protected by the Constitution.',pin:'576 U.S. 664',page:21,context:', the Court has long held'},
+    },
+  },
+  'scj-108': {
+    id:'scj-108',surname:'Breyer',title:'Justice Breyer',source:'booker',
+    short:'Booker',caption:'United States v. Booker',credit:'Opinion of the Court on the remedy',
+    docket:'Nos. 04-104 & 04-105',date:'January 12, 2005',
+    facts:'After the Court found a Sixth Amendment problem with mandatory federal sentencing guidelines, Justice Breyer wrote the opinion on the remedy. What would judges still have to consider?',
+    url:'https://www.govinfo.gov/content/pkg/USREPORTS-543/pdf/USREPORTS-543-220.pdf',
+    passages:{
+      advisory:{quote:'makes the Guidelines effectively advisory.',pin:'543 U.S. 245',page:26,context:', the modified sentencing statute'},
+      ranges:{quote:'It requires a sentencing court to consider Guidelines ranges',pin:'543 U.S. 245',page:26},
+    },
+  },
+  'scj-101': {
+    id:'scj-101',surname:'Stevens',title:'Justice Stevens',source:'apprendi',
+    short:'Apprendi',caption:'Apprendi v. New Jersey',credit:'Opinion of the Court',
+    docket:'No. 99-478',date:'June 26, 2000',
+    facts:'A judge found a biased purpose and imposed a sentence above the usual maximum. Who must find a disputed fact that raises that ceiling? The Court made an exception for the fact of a prior conviction.',
+    url:'https://www.govinfo.gov/content/pkg/USREPORTS-530/pdf/USREPORTS-530-466.pdf',
+    passages:{
+      jury:{quote:'must be submitted to a jury, and proved beyond a reasonable doubt.',pin:'530 U.S. 490',page:25,context:', apart from a prior conviction, a fact that raises the statutory maximum'},
+      maximum:{quote:'beyond the prescribed statutory maximum',pin:'530 U.S. 490',page:25,context:', the issue was whether the fact increased the penalty'},
+    },
+  },
   'scj-107': {
     id:'scj-107',surname:'Ginsburg',title:'Justice Ginsburg',source:'virginia',
     short:'Virginia',caption:'United States v. Virginia',credit:'Opinion of the Court',

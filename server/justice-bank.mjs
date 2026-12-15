@@ -884,6 +884,206 @@ export const WRITINGS = {
       "pin": "523 U.S. 80",
       "url": "https://www.govinfo.gov/content/pkg/USREPORTS-523/pdf/USREPORTS-523-75.pdf#page=6"
     }
+  ],
+  "scj-104": [
+    {
+      "id": "obergefell",
+      "title": "Obergefell v. Hodges",
+      "date": "2015-06-26",
+      "dockets": [
+        "14-556",
+        "14-562",
+        "14-571",
+        "14-574"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "State marriage licensing and recognition. History informs the inquiry into liberty without fixing its limits. The Fourteenth Amendment protects same-sex couples’ access to marriage and recognition of lawful out-of-state marriages under the Due Process and Equal Protection Clauses."
+    },
+    {
+      "id": "lawrence",
+      "title": "Lawrence v. Texas",
+      "date": "2003-06-26",
+      "dockets": [
+        "02-102"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Texas criminalized private consensual intimacy between adults of the same sex. The Court invalidated the law on liberty grounds. It left formal recognition of relationships open.",
+      "quote": "The petitioners are entitled to respect for their private lives.",
+      "pin": "539 U.S. 578",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-539/pdf/USREPORTS-539-558.pdf#page=21"
+    },
+    {
+      "id": "boumediene",
+      "title": "Boumediene v. Bush",
+      "date": "2008-06-12",
+      "dockets": [
+        "06-1195",
+        "06-1196"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Guantánamo detainees had a constitutional right to habeas review. The statutory substitute was inadequate. Examine the opportunity to contest legal and factual errors and the court’s power to grant relief. No individual release was ordered here.",
+      "quote": "the habeas court must have the power to order the conditional release of an individual unlawfully detained",
+      "pin": "553 U.S. 779",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-553/pdf/USREPORTS-553-723.pdf#page=57"
+    },
+    {
+      "id": "citizens",
+      "title": "Citizens United v. Federal Election Commission",
+      "date": "2010-01-21",
+      "dockets": [
+        "08-205"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Independent political expenditures by corporations. The Court rejected the expenditure ban and sustained disclosure and disclaimer requirements as applied. Direct contributions to candidates raise a different issue.",
+      "quote": "the Government may not suppress political speech on the basis of the speaker’s corporate identity.",
+      "pin": "558 U.S. 365",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-558/pdf/USREPORTS-558-310.pdf#page=56"
+    },
+    {
+      "id": "lujan",
+      "title": "Lujan v. Defenders of Wildlife",
+      "date": "1992-06-12",
+      "dockets": [
+        "90-1424"
+      ],
+      "role": "Concurrence in part and in the judgment",
+      "scope": "The plaintiffs failed to demonstrate concrete injury. Kennedy declined to reach redressability. Congress could recognize harms and causal links but had to identify an injury and connect it to the class permitted to sue.",
+      "quote": "I would not reach the issue of redressability",
+      "pin": "504 U.S. 580",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-504/pdf/USREPORTS-504-555.pdf#page=26"
+    }
+  ],
+  "scj-108": [
+    {
+      "id": "booker",
+      "title": "United States v. Booker",
+      "date": "2005-01-12",
+      "dockets": [
+        "04-104",
+        "04-105"
+      ],
+      "role": "Opinion of the Court on the remedy",
+      "scope": "Stevens wrote the separate Sixth Amendment holding. Breyer wrote the remedial majority. Severing the mandatory provision and a related review provision left advisory federal Guidelines. Judges had to consider the range along with other statutory factors and retained sentencing discretion subject to appellate review for reasonableness."
+    },
+    {
+      "id": "apprendi",
+      "title": "Apprendi v. New Jersey",
+      "date": "2000-06-26",
+      "dockets": [
+        "99-478"
+      ],
+      "role": "Dissent",
+      "scope": "Breyer questioned the practicality of jury findings on numerous sentencing considerations. The Court, through Stevens, required a jury finding beyond a reasonable doubt for facts raising the statutory maximum, except the fact of a prior conviction.",
+      "quote": "far too many potentially relevant sentencing factors",
+      "pin": "530 U.S. 557",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-530/pdf/USREPORTS-530-466.pdf#page=92"
+    },
+    {
+      "id": "parents",
+      "title": "Parents Involved in Community Schools v. Seattle School District No. 1",
+      "date": "2007-06-28",
+      "dockets": [
+        "05-908",
+        "05-915"
+      ],
+      "role": "Dissent",
+      "scope": "Seattle and Louisville school assignment plans. Breyer defended the districts’ integration efforts in light of local history. His position did not prevail.",
+      "quote": "These cases consider the longstanding efforts of two local school boards to integrate their public schools.",
+      "pin": "551 U.S. 803",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-551/pdf/USREPORTS-551-701.pdf#page=103"
+    },
+    {
+      "id": "noel",
+      "title": "NLRB v. Noel Canning",
+      "date": "2014-06-26",
+      "dockets": [
+        "12-1281"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Recess appointments. Historical practice informed interpretation. The Senate retained the capacity to do business at pro forma sessions and the resulting three-day recess was too short for these appointments.",
+      "quote": "the Senate is in session when it says it is, provided that, under its own rules, it retains the capacity to transact Senate business.",
+      "pin": "573 U.S. 550",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-573/pdf/USREPORTS-573-513.pdf#page=38"
+    },
+    {
+      "id": "whole",
+      "title": "Whole Woman’s Health v. Hellerstedt",
+      "date": "2016-06-27",
+      "dockets": [
+        "15-274"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Historical review of Texas clinic rules. The Court examined evidence of actual burdens and claimed benefits under Casey. Dobbs later overruled Roe and Casey. Limit this comparison to the historical treatment of evidence.",
+      "quote": "considerable weight upon evidence and argument presented in judicial proceedings.",
+      "pin": "579 U.S. 608",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-579/pdf/USREPORTS-579-582.pdf#page=27"
+    }
+  ],
+  "scj-101": [
+    {
+      "id": "apprendi",
+      "title": "Apprendi v. New Jersey",
+      "date": "2000-06-26",
+      "dockets": [
+        "99-478"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "A judge’s finding of biased purpose raised the maximum on a count from ten years to twenty. Except for the fact of a prior conviction, a fact raising the statutory maximum must go to the jury and be proved beyond a reasonable doubt. Distinguish selecting a sentence within the authorized range."
+    },
+    {
+      "id": "chevron",
+      "title": "Chevron U.S.A. Inc. v. Natural Resources Defense Council, Inc.",
+      "date": "1984-06-25",
+      "dockets": [
+        "82-1005",
+        "82-1247",
+        "82-1591"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Historical approach to a statute administered by an agency. Ask whether Congress answered the precise question, then whether the agency’s construction was permissible if the statute left a gap. Loper Bright overruled Chevron in 2024. Do not apply Chevron as a current rule.",
+      "quote": "must give effect to the unambiguously expressed intent of Congress.",
+      "pin": "467 U.S. 843",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-467/pdf/USREPORTS-467-837.pdf#page=7"
+    },
+    {
+      "id": "hamdan",
+      "title": "Hamdan v. Rumsfeld",
+      "date": "2006-06-29",
+      "dockets": [
+        "05-184"
+      ],
+      "role": "Opinion of the Court in part",
+      "scope": "The military commission as constituted could not proceed. In Part IV the Court found no expansion of statutory authorization in the cited enactments. Other portions of Stevens’s analysis lacked a majority. Avoid generalizing to all military commissions.",
+      "quote": "the DTA cannot be read to authorize this commission.",
+      "pin": "548 U.S. 594",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-548/pdf/USREPORTS-548-557.pdf#page=38"
+    },
+    {
+      "id": "mass",
+      "title": "Massachusetts v. EPA",
+      "date": "2007-04-02",
+      "dockets": [
+        "05-1120"
+      ],
+      "role": "Opinion of the Court",
+      "scope": "Greenhouse gas regulation. The Court gave Massachusetts special solicitude in the standing analysis. Incremental reductions could partially redress an injury. The remand required EPA to ground its response in the statute, without dictating an emissions standard.",
+      "quote": "Agencies, like legislatures, do not generally resolve massive problems in one fell regulatory swoop.",
+      "pin": "549 U.S. 524",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-549/pdf/USREPORTS-549-497.pdf#page=28"
+    },
+    {
+      "id": "citizens",
+      "title": "Citizens United v. Federal Election Commission",
+      "date": "2010-01-21",
+      "dockets": [
+        "08-205"
+      ],
+      "role": "Concurrence in part and dissent in part",
+      "scope": "Stevens agreed on disclosure and disclaimers but objected to the breadth of the Court’s ruling and its treatment of independent spending by corporate speakers. He would have resolved the film dispute more narrowly. Kennedy wrote for the Court.",
+      "quote": "the distinction between corporate and human speakers is significant.",
+      "pin": "558 U.S. 394",
+      "url": "https://www.govinfo.gov/content/pkg/USREPORTS-558/pdf/USREPORTS-558-310.pdf#page=85"
+    }
   ]
 };
 export const JUSTICE_SKILLS = {
@@ -941,5 +1141,20 @@ export const JUSTICE_SKILLS = {
     "name": "ask-justice-antonin-scalia",
     "origin": "LawScape",
     "instructions": "**What is the precise act the text regulates?** Have counsel give the operative word, then vary one fact to locate the boundary of the rule. Ask whether the proposed substitute delivers the specified procedure.\n\n- In Crawford focus on the opportunity for cross-examination and whether the statement is testimonial. Distinguish an assertion of reliability from the means the Constitution prescribes. The opinion leaves boundaries open.\n- In Jones isolate the physical intrusion to obtain information. Do not extrapolate the property rationale to every form of tracking.\n- In Kyllo identify the home, the detail learned, the device and its availability to the public. Avoid treating every new technology as equivalent.\n- In Oncale distinguish offensive behavior from discrimination because of sex. Test the conduct in context. An unexpected application can still fall within the statute.\n- In Morrison identify the disputed allocation of executive power and the strongest practical objection. This was a dissent. Do not present it as the judgment.\n\n## Prepare the answer\n\nLead with the legal category in dispute. Test counsel’s proposed rule with a small change in the facts. Distinguish text, historical example and inference. Never supply invented history or assume a current court would extend an earlier case. Send open questions to the law clerk."
+  },
+  "scj-104": {
+    "name": "ask-justice-anthony-kennedy",
+    "origin": "LawScape",
+    "instructions": "**How would counsel on each side describe the freedom at stake?** Test each description against what this person can do, what the government prevents and what relief would change.\n\n- In Obergefell ask what history teaches about marriage and what it leaves open. Explain how liberty and equal protection bear on licensing and recognition. Keep the inquiry specific to marriage.\n- In Lawrence identify the private choice of consenting adults and the criminal penalty. The Court reserved formal recognition of relationships. Distinguish that question from the later marriage cases.\n- In Boumediene examine how a detainee could contest detention, what evidence the tribunal could consider and what relief it could order. The adequacy of a substitute for habeas depends on the process already provided.\n- In Citizens United distinguish a restriction on independent political spending from disclosure and disclaimer rules. Ask whether the restriction turns on who speaks. Keep direct campaign contributions separate.\n- In the Lujan concurrence ask who suffered a concrete injury. Kennedy declined to reach redressability. A legislature can identify an injury while the plaintiff still has to establish standing.\n\n## Prepare the answer\n\nStart with one consequence for a particular person. Ask which fact makes the alternative framing stronger. In a technology hypothetical identify the public decision and how the tool changes it. Label any extension as an analogy and refer questions about later law to the clerk."
+  },
+  "scj-108": {
+    "name": "ask-justice-stephen-breyer",
+    "origin": "LawScape",
+    "instructions": "**Who must put this rule into practice, and how would it work in an ordinary case?** Follow a decision from the first person who makes it to the person who reviews it. Check a claimed burden against the evidence.\n\n- In Booker take the Sixth Amendment holding in Stevens’s opinion as given. Breyer wrote for the Court on the remedy. Ask what Congress would have kept, what had to be severed and what discretion sentencing judges retained. Judges still had to consider the Guidelines.\n- In Apprendi distinguish Breyer’s dissent about the number and variety of sentencing factors from the Court’s rule for facts that increase the statutory maximum. Keep this objection separate from the later Booker remedy.\n- In the Parents Involved dissent compare the histories of the two school districts before drawing conclusions about their assignment plans. The Court rejected the plans.\n- In Noel Canning ask how the Senate actually conducts business. Historical practice informed the interpretation, and the Court still found the recess too short.\n- In Whole Woman’s Health compare the asserted benefits with the record of actual burdens. This was a historical application of the Casey framework. Dobbs later overruled Roe and Casey. Refer questions about present law to the clerk.\n\n## Prepare the answer\n\nWalk through one concrete example. Change one assumption and ask whether the proposed remedy still works. For an automated recommendation ask who can check the inputs or depart from the result. Keep this a tentative analogy and identify any missing evidence."
+  },
+  "scj-101": {
+    "name": "ask-justice-john-paul-stevens",
+    "origin": "LawScape",
+    "instructions": "**Which decision is the court being asked to make, and who has authority to make it?** Identify the disputed fact, the grant of power and the smallest change to the judgment that would resolve the dispute.\n\n- In Apprendi compare the maximum authorized before and after the disputed finding. Except for the fact of a prior conviction, a fact increasing the statutory maximum goes to the jury for proof beyond a reasonable doubt. Distinguish discretion within the authorized range.\n- In Chevron ask what Congress resolved and what the agency had room to decide under the historical framework. Loper Bright overruled Chevron. Never present deference under Chevron as the governing test today.\n- In Hamdan identify the statutory limits on the particular military commission. Separate the Court’s analysis of authorization from portions of Stevens’s reasoning that lacked a majority.\n- In Massachusetts v. EPA test whether partial relief could reduce a concrete injury. Account for the state’s special position and the particular authorization to seek judicial review.\n- In Citizens United separate agreement on disclosure and disclaimers from the disagreement over independent corporate expenditures. Stevens’s objection to the breadth of the ruling was a separate view. Kennedy wrote for the Court.\n\n## Prepare the answer\n\nState the narrow question first. Ask whether the record demands a broader rule or permits a smaller correction. In technology hypotheticals distinguish a tool for organizing evidence from a tool making the legally decisive finding. Treat that comparison as an analogy. Refer unresolved questions of current law to the clerk."
   }
 };

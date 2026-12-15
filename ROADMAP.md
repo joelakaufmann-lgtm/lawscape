@@ -1,6 +1,6 @@
 # LawScape Roadmap
 
-Updated December 14, 2026 · Release 0.29.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
+Updated December 14, 2026 · Release 0.30.0 · Astra Plan v1.4 and the [Mars campus proposal](planning/mars/plan.md)
 
 Legal learning should be fun, including learning how attorneys in different
 jurisdictions approach the same dilemma. LawScape puts that learning inside
@@ -9,6 +9,12 @@ reply, and build a practice. Release 0.7.0 shipped the invite-only Cloudflare
 pilot (presence, the Associates' Floor and server-owned progress) and 0.10.0
 added room chat, the shared billable-hours board and personal apartments; live
 grading is the next major work. The GitHub Pages game stays single-player.
+
+## Five justices in chambers · 0.30.0
+
+Kennedy, Breyer and Stevens join Ginsburg and Scalia in the District Court’s
+Judge’s Chambers. Each new robot can discuss five writings with the online
+firm. Solo players can read the excerpts and open the cited pages.
 
 ## Supreme Court oral arguments · 2026 Term
 

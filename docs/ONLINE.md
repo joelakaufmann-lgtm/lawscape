@@ -271,7 +271,7 @@ only the introduced exhibit IDs and the public table state.
 
 ## Ask the Justices
 
-The eleven robots share **one Anthropic API key**. Every submission sends
+The fourteen robots share **one Anthropic API key**. Every submission sends
 question text, including the six editable starters for each Justice. The
 Worker requires `share: "firm"` and rejects legacy suggestion indices.
 Without the key, players can read selected excerpts and open the opinions.
@@ -309,7 +309,8 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
 - The same-origin `POST /api/ask-justice` requires Access, an active character
   and a connected player. The saved location and socket must agree. At recess,
   six Justices stay on the floor and three rotate through `supreme_chambers`.
-  Ginsburg and Scalia stay in the District Court’s `judges_chambers` all day.
+  Ginsburg, Scalia, Kennedy, Breyer and Stevens stay in the District Court’s
+  `judges_chambers` all day.
   The server checks the Justice’s location again before publication.
 - Anthropic receives up to 500 characters of question text, the selected skill
   materials and that Justice’s evidence. A follow-up includes the preceding
@@ -322,12 +323,14 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
   following UTC day.
 - [Ask Supreme Court](https://github.com/joelakaufmann-lgtm/ask-supreme-court/tree/50a94d006caa8217a0ed4696da6654c2945d0efa)
   supplies nine individual skill checklists, profile findings and 54 writings
-  through June 2025. [Local profiles](../content/justices) cover Ginsburg and
-  Scalia with five additional writings each. The Worker inserts the selected
-  profile’s reasoning instructions into a first-person simulation prompt.
+  through June 2025. [Local profiles](../content/justices) cover Ginsburg,
+  Scalia, Kennedy, Breyer and Stevens with five writings each. The Kennedy,
+  Breyer and Stevens profiles draw on the [associate justice research](https://github.com/joelakaufmann-lgtm/ask-supreme-court/tree/27944c24b650f462e51d775b497765f3a7ce9f33/research/associates).
+  The Worker inserts the selected profile’s reasoning instructions into a
+  first-person simulation prompt.
   The model selects up to three passage IDs from that author’s record. The
   game supplies exact quotations, case names, opinion roles and pages from
-  75 passages across 64 writings in 43 cases. Verify the model’s interpretation
+  93 passages across 79 writings in 56 cases. Verify the model’s interpretation
   against the linked pages before relying on it.
 - To verify the bank, run
   `node scripts/build-justice-sources.mjs ../ask-supreme-court --check --reports=/path/to/reports`

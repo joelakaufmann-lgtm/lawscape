@@ -21,7 +21,7 @@ const parse = data => parseJusticeResponse(input.justiceId, wrap(data));
 const robots = [...MARS_JUSTICES,...DISTRICT_VISITORS];
 
 test('each robot has two case questions, two hypotheticals and an AI pair with authentic source records', () => {
-  assert.equal(new Set(robots.map(j => j.justiceId)).size, 11);
+  assert.equal(new Set(robots.map(j => j.justiceId)).size, 14);
   let starters = 0, writings = 0, passages = 0;
   const cases = new Set();
   for (const { justiceId: id, surname } of robots) {
@@ -55,7 +55,23 @@ test('each robot has two case questions, two hypotheticals and an AI pair with a
       }
     }
   }
-  assert.deepEqual([starters, writings, passages, cases.size], [66, 64, 75, 43]);
+  assert.deepEqual([starters, writings, passages, cases.size], [84, 79, 93, 56]);
+});
+
+test('Chambers attributes each side of Citizens United and Apprendi to the selected author', () => {
+  for (const [justiceId, passageId, credit, pin] of [
+    ['scj-104', 'citizens', 'Opinion of the Court', '558 U.S. 365'],
+    ['scj-101', 'citizens', 'Concurrence in part and dissent in part', '558 U.S. 394'],
+    ['scj-101', 'jury', 'Opinion of the Court', '530 U.S. 490'],
+    ['scj-108', 'apprendi', 'Dissent', '530 U.S. 557'],
+    ['scj-108', 'advisory', 'Opinion of the Court on the remedy', '543 U.S. 245'],
+  ]) {
+    const reply = parseJusticeResponse(justiceId, wrap({ ...argument, passageId }));
+    assert.equal(reply.source.credit, credit);
+    assert.equal(reply.source.pin, pin);
+  }
+  const previous = {question:'Who decided the disputed fact?', passageId:'jury'};
+  assert.equal(validateJusticeRequest({...input, justiceId:'scj-104', previous}), null);
 });
 
 test('the Muldrow robots distinguish the two opinions and speak their own words', () => {
@@ -152,7 +168,11 @@ test('no call outside court, without a key, during a hearing or when the firm re
   assert(canVisitJustice(conn, world, world.epoch + 240 * MINUTE_MS,input.justiceId));
   assert(!canVisitJustice(conn,world,world.epoch,'scj-109'));
   assert(canVisitJustice({...conn,zone:'supreme_chambers'},world,world.epoch,'scj-109'));
-  assert(canVisitJustice({...conn,zone:'judges_chambers'},world,world.epoch+180*MINUTE_MS,'scj-103'));
+  for (const { justiceId } of DISTRICT_VISITORS) {
+    assert(canVisitJustice({...conn,zone:'judges_chambers'},world,world.epoch+180*MINUTE_MS,justiceId));
+    assert(!canVisitJustice({...conn,zone:'supreme_chambers'},world,world.epoch,justiceId));
+    assert(!canVisitJustice(conn,world,world.epoch,justiceId));
+  }
   assert(!canVisitJustice({...conn,zone:'supreme_chambers'},world,world.epoch+180*MINUTE_MS,'scj-109'));
   const call = (settings, atCourt, room = {}) => handleJustice(settings, 'test@example.org', input, { atCourt: async () => atCourt }, room, () => assert.fail());
   assert.equal((await call({}, true)).status, 503);

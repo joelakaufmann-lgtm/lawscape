@@ -33,7 +33,7 @@ export const CAMPUS = {
   great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
   courtroom:       ['courts', 'Supreme Court of Mars', 'Meet the nine justices', 'justice0', 'justice1', 275],
   supreme_chambers:['courts','Judge’s Chambers · Supreme Court','Meet the justices at recess','chambers1','chambers0',210],
-  judges_chambers: ['courts','Judge’s Chambers · District Court','Ginsburg, Scalia & judicial assembly','justice2','widgetoffice0',200],
+  judges_chambers: ['courts','Judge’s Chambers · District Court','Five former Justices & judicial assembly','justice2','widgetoffice0',200],
   district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
   lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
   hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],

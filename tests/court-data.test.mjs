@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { BENCH_GREETINGS, CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES, COURT_SEATING, US_BENCH } from '../js/data/court.js';
 import { Actor } from '../js/entities/actor.js';
 import { JUSTICE_SCHEDULE } from '../js/data/justice-schedule.js';
+import { JUSTICE_AVATARS, DISTRICT_VISITORS } from '../js/data/mars-court.js';
 
 test('the U.S. bench faces the gallery in seating order with the Chief in the center', () => {
   assert.deepEqual(US_BENCH.map(j => j.surname), [
@@ -22,10 +23,23 @@ test('the U.S. bench faces the gallery in seating order with the Chief in the ce
   }
 });
 
-test('all nine robots have distinct, self-contained standing and seated drawings', () => {
+test('the assembly previews use the same robots as the bench and District Court visitors', () => {
+  for (const j of [...US_BENCH, ...DISTRICT_VISITORS]) {
+    assert.deepEqual(JUSTICE_AVATARS.get(j.justiceId), j.look);
+  }
+  for (const [name, surname] of [['John Paul Stevens','Stevens'], ['Anthony Kennedy','Kennedy'], ['Stephen Breyer','Breyer']]) {
+    const number = JUSTICE_SCHEDULE.findIndex(j => j.name === name) + 1;
+    const id = 'scj-' + String(number).padStart(3,'0');
+    assert.equal(JUSTICE_AVATARS.get(id)?.robotJustice, surname);
+    assert.equal(DISTRICT_VISITORS.find(j => j.justiceId === id)?.fullName, name);
+    assert.ok(!US_BENCH.some(j => j.justiceId === id));
+  }
+});
+
+test('all robot avatars have distinct, self-contained standing and seated drawings', () => {
   for (const pose of ['sitting', null]) {
     const figures = new Set();
-    for (const { name, look } of US_BENCH) {
+    for (const [name, look] of JUSTICE_AVATARS) {
       let depth = 0;
       const drawing = [];
       const context = new Proxy({}, {
@@ -43,7 +57,7 @@ test('all nine robots have distinct, self-contained standing and seated drawings
       assert.ok(!drawing.some(([op]) => op === 'drawImage'), 'no external portrait needed');
       figures.add(JSON.stringify(drawing));
     }
-    assert.equal(figures.size, 9);
+    assert.equal(figures.size, JUSTICE_AVATARS.size);
   }
 });
 

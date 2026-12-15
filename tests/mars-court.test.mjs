@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { BENCH_GREETINGS, US_BENCH } from '../js/data/court.js';
 import { courtPeriod, justiceZone, chamberVisitors, DISTRICT_VISITORS } from '../js/data/mars-court.js';
 import { MINUTE_MS } from '../js/day.js';
+import { frameInterior } from '../js/engine/habitat.js';
+import { gridToScreen } from '../js/engine/iso.js';
+import { adjacentTile, findPath } from '../js/engine/pathfind.js';
 import { createCourt } from '../js/world/court.js';
 import { ZONES } from '../js/world/zones.js';
 import { walkable } from '../server/movement.mjs';
@@ -176,7 +179,7 @@ test('reduced motion keeps each recess conversation available and skips the walk
   assert.equal(court.members.filter(m => court.canTalk(m) && !m.actor.walking).length, 6);
 });
 
-test('the recess rotation visits all nine justices, with no duplicates and two permanent District guests', () => {
+test('the recess rotation visits all nine justices without duplicates', () => {
   const visitors = new Set();
   for (const minute of [360,600,720,840,960]) {
     const court = courtAt(minute);
@@ -195,9 +198,35 @@ test('the recess rotation visits all nine justices, with no duplicates and two p
   }
   assert.equal(visitors.size,9);
   for (const minute of [530,540,650,779,900]) assert.deepEqual(chamberVisitors(minute), []);
+});
+
+test('all five District guests are present all day and reachable from the entrance', () => {
+  const { npcs, w, h, spawn } = ZONES.judges_chambers;
+  assert.deepEqual(npcs.filter(n => n.justiceId).map(n => n.surname).sort(),
+    ['Breyer','Ginsburg','Kennedy','Scalia','Stevens']);
+  const free = (x, y) => walkable('judges_chambers', x, y) && !npcs.some(n => n.x === x && n.y === y);
   for (const j of DISTRICT_VISITORS) {
-    assert.ok(ZONES.judges_chambers.npcs.some(n=>n.justiceId===j.justiceId));
-    assert.equal(justiceZone(j.justiceId,540),'judges_chambers');
+    assert.ok(walkable('judges_chambers', j.x, j.y), j.surname);
+    assert.deepEqual(npcs.filter(n => n.x === j.x && n.y === j.y).map(n => n.justiceId), [j.justiceId]);
+    const beside = (x, y) => x - j.x !== y - j.y && free(x, y);
+    const tile = adjacentTile(beside, w, h, j.x, j.y, spawn.x, spawn.y);
+    assert.ok(tile && findPath(free, w, h, spawn.x, spawn.y, tile.x, tile.y), j.surname);
+    for (const minute of [360,530,540,960,1320]) assert.equal(justiceZone(j.justiceId,minute),'judges_chambers');
     assert.equal(j.look.robotJustice,j.surname);
+  }
+});
+
+test('entering District chambers frames the attorney and all five visitors above the controls', () => {
+  const zone = ZONES.judges_chambers;
+  for (const [width, height, bottom] of [[320,568,95], [390,844,95], [568,320,52], [844,390,52], [1320,850,60]]) {
+    const view = { zoom:1, cam:{}, focus:gridToScreen(zone.spawn.x,zone.spawn.y) };
+    frameInterior(view, zone, width, height);
+    for (const person of [zone.spawn, ...DISTRICT_VISITORS]) {
+      const at = gridToScreen(person.x, person.y);
+      const x = (at.x + view.cam.x) * view.viewScale, y = (at.y + view.cam.y) * view.viewScale;
+      const label = (person.surname || 'Attorney') + ' at ' + width + '×' + height;
+      assert.ok(x >= 16 && x <= width - 16, label);
+      assert.ok(y - 82 * view.viewScale >= 120 && y <= height - bottom, label);
+    }
   }
 });

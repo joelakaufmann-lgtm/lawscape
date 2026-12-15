@@ -31,10 +31,16 @@ export const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 
 export const DISTRICT_VISITORS = [
   ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
   ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
+  ['scj-104','Anthony Kennedy','Kennedy',9,5,'Counsel, what freedom does your client stand to lose?'],
+  ['scj-108','Stephen Breyer','Breyer',13,9,'Who would carry out your rule, counsel? Walk me through it.'],
+  ['scj-101','John Paul Stevens','Stevens',14,5,'Counsel, what is the narrowest question we need to decide?'],
 ].map(([justiceId,fullName,surname,x,y,greeting])=>({
   justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
-  icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:surname==='Scalia'?-1:1,
+  icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:x>=12?-1:1,
 }));
+
+// Use production IDs since several justices share a surname.
+export const JUSTICE_AVATARS = new Map([...US_BENCH, ...DISTRICT_VISITORS].map(j => [j.justiceId, j.look]));
 
 // Rotate three visitors at each recess. Both rooms and the firm use the same clock.
 const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];

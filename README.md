@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.29.0
+game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.30.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Open **Shipping Depot → Collectibles** to try on gear and save goals to
@@ -26,8 +26,8 @@ At recess, six robots stay on the **Supreme Court of Mars** floor. Three visit
 **Judge’s Chambers** through the door to the right of the bench. **Meet the
 justices** shows where to find them. Each of the nine robots greets you in
 its own synthetic voice. Select **▶ Robot voice** to replay the greeting.
-Questions and answers stay in text. For Ginsburg and Scalia, go to the
-**District Court of Mars → Judge’s Chambers**.
+Questions and answers stay in text. Visit Ginsburg, Scalia, Kennedy, Breyer
+and Stevens at any hour in **District Court of Mars → Judge’s Chambers**.
 
 In the online firm, type a question or try **AI scenario → Send**, then
 **Change the facts**. The selected robot responds in the first person and
@@ -78,7 +78,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.29.0** includes lighting, zoom, an
+Version **0.30.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,

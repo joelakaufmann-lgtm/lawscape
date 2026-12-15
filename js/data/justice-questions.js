@@ -126,6 +126,48 @@ export const JUSTICE_QUESTIONS = {
       "What if the AI upgrade keeps the original clause letting the arbitrator decide for all future plans?"
     ]
   },
+  "scj-104": {
+    "turns": [
+      "In Obergefell, why did the history of marriage matter without settling the question?",
+      "What question about recognition of relationships did Lawrence leave open?"
+    ],
+    "hypotheticals": [
+      "A state offers same-sex couples every financial benefit of marriage but denies them a marriage license. What is still at stake?",
+      "What if the state issues licenses but refuses to recognize a same-sex marriage lawfully celebrated in another state?"
+    ],
+    "aiCases": [
+      "A state uses AI trained on older marriage records to reject every application from a same-sex couple. What would you ask the state?",
+      "What if the AI only flags those applications for manual review and the couples must wait six extra months?"
+    ]
+  },
+  "scj-108": {
+    "turns": [
+      "In Booker, why keep the federal sentencing guidelines after making them advisory?",
+      "What practical difficulty did you see for juries in your Apprendi dissent?"
+    ],
+    "hypotheticals": [
+      "A sentencing judge says the federal guidelines are advisory and refuses to look at them. How does that fit Booker?",
+      "What if the judge considers the guidelines and explains why the facts call for a different sentence within the statutory limits?"
+    ],
+    "aiCases": [
+      "A sentencing program uses AI to recommend a guideline range. A judge can depart from it only with a supervisor’s approval. How much discretion is left?",
+      "What if the judge can reject the AI recommendation after hearing both sides and independently considering the guidelines?"
+    ]
+  },
+  "scj-101": {
+    "turns": [
+      "Why did the higher statutory maximum matter in Apprendi?",
+      "Which parts of the dispute did you think the Court could leave undecided in Citizens United?"
+    ],
+    "hypotheticals": [
+      "A jury convicts on an offense carrying five years. A judge then finds a disputed motive that raises the maximum to ten years. Who should decide motive?",
+      "What if the motive affects only the choice between two and four years, with the five-year maximum unchanged?"
+    ],
+    "aiCases": [
+      "An AI report infers a disputed motive from messages. A judge uses it to double the statutory maximum without a jury finding. What matters under Apprendi?",
+      "What if the jury finds that motive beyond a reasonable doubt and the AI only helps organize the exhibits?"
+    ]
+  },
   "scj-107": {
     "turns": [
       "Why did you reject Virginia’s justification for excluding women from VMI?",

@@ -207,12 +207,17 @@ export function frameInterior(renderer, zone, w, h, room) {
   const trim = art && !hall ? art.h*.021 : 0;
   const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
   const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
-  const inset = renderer.directory ? 0 : Math.min(h*.22,w<740?130:76);
-  const stations = ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
-  const bottom = renderer.directory ? 0 : w<740 ? (stations ? 122:84) : stations ? 48:10;
+  const chambers = zone.id === 'judges_chambers';
+  // On short landscape phones the seven controls share a single row.
+  const compact = chambers && w>=480 && w<=730 && h<=500;
+  const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
+  const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+  const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
   const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
-  // On narrow screens keep all three monitors and the conference seats in view.
-  const floorMin=zone.id==='lq_lab'||zone.id==='lq_conference' ? Math.min(.85,(w-24)/596) : .85;
+  // Fit the entrance and all five District visitors together on narrow phones.
+  const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference' ? 596 : 0;
+  const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
+    : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
   // On a phone, leave room for the full right wall and the attorney at
   // the apartment door. At higher zoom the camera follows the player.
   const apartment = art && zone.id === 'apartment';
@@ -226,9 +231,10 @@ export function frameInterior(renderer, zone, w, h, room) {
   renderer.viewScale=scale;
   const center=(start,end,size,focus)=>size/2-Math.max(Math.min(focus,end-size/2),start+size/2);
   const vw=w/scale,vh=(h-inset-bottom)/scale;
-  const focusX = apartment && renderer.zoom <= 1
-    ? renderer.focus.x + Math.max(0,Math.min(.22*vw,320-vw/2-renderer.focus.x))
+  const focusX = (apartment || chambers) && renderer.zoom <= 1
+    ? renderer.focus.x + Math.max(0,Math.min((chambers ? .36 : .22)*vw,320-vw/2-renderer.focus.x))
     : renderer.focus.x;
+  const focusY = renderer.focus.y - (compact ? 8 : chambers ? 38 : 74);
   renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,focusX);
-  renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,renderer.focus.y-74));
+  renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,focusY));
 }

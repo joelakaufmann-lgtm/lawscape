@@ -403,11 +403,14 @@ character starts with an empty collection and a fresh catalog.
 Continue east past LQ HQ to the **District Court of Mars**. Enter through the rear gallery and follow the aisle toward the bench. The jury
 box is on your left, the witness box on your right, and **Judge GPT** is asleep
 in the high-backed chair. Take the bronze side door by the jury box to
-**Judge’s Chambers**. Meet the Ruth Bader Ginsburg and Antonin Scalia robots
-here at any hour. Select one to read an opinion or ask a question online.
+**Judge’s Chambers**. The Ruth Bader Ginsburg, Antonin Scalia, Anthony Kennedy,
+Stephen Breyer and John Paul Stevens robots are here at any hour. Select one
+to read an opinion in solo play. Online, choose one of six starter questions
+or type your own, then ask a follow-up. The firm can see the exchange.
 Use **Production Schedule** on the left to browse
 116 U.S. Supreme Court justices in production order. Search by name, case
-or year, or filter by era. The central terminal lets you propose a robot
+or year, or filter by era. Choose **Show avatars only** to see the 14 robot designs.
+The central terminal lets you propose a robot
 judge. Preview and copy the instructions for your agent. You decide whether
 to submit the proposed public issue.
 

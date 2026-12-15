@@ -1,5 +1,11 @@
 # LawScape changelog
 
+## 0.30.0 — December 14, 2026 · Five justices in chambers
+
+- Visit Anthony Kennedy, Stephen Breyer and John Paul Stevens alongside Ruth Bader Ginsburg and Antonin Scalia in the District Court’s Judge’s Chambers at any hour. Tap a robot or choose its name.
+- Read opinion excerpts in solo play. Online, each new robot has six editable questions and accepts custom questions and follow-ups. Answered exchanges appear in firm chat. The robots draw on 15 additional writings with links to the quoted pages.
+- Select **Show avatars only** in the Production Schedule to see all 14 robot designs. The Chambers view keeps the five visitors and their controls in reach on phones.
+
 ## 0.29.0 — December 14, 2026 · Hello, counsel!
 
 - Meet the nine Supreme Court robots at recess in the courtroom or chambers. Each has a short, fictional greeting in a distinct synthetic voice. In the online firm, only the player who starts the conversation hears it.
