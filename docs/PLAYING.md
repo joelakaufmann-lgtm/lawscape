@@ -161,7 +161,8 @@ laid out like the real one. Select a plaque, bust or statue to read about
 the nine-seat bench (A), the Clerk (B) and the Marshal (C), the
 lectern and counsel tables (D), the press (E), the justices' guests (F), the bar
 section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
-the bailiff, where everyone sits.
+the bailiff, where everyone sits. Choose **Ask about the Supreme Court** for
+the U.S. Court’s procedures, opinions, argument audio or Mars recess hours.
 
 During **recess**, six robots stay on the courtroom floor. Three others visit
 **Judge’s Chambers**, through the door to the right of the bench. The group
@@ -255,7 +256,7 @@ them take their seats. In Settings you can turn speech on or off.
 
 Five **files** are on the table: *Penrose v. Juris Stationers* and four adapted
 from the author's [Depo Doom](https://github.com/joelakaufmann-lgtm/depo-doom)
-(*Nguyen v. Holloway*, *Sandoval v. QuickShip Logistics*, *Warehouse Partners
+(*Nguyen v. Holloway*, *Sandoval v. QuickShip Logistics, LLC*, *Warehouse Partners
 v. Nightwatch Security* and *Bhatt v. Deeds Realty*), each with its own witness
 and opposing counsel.
 
@@ -282,6 +283,10 @@ either statue to read its story or climb the steps to the Great Hall. Farther ea
 server hall; every rack and plaque explains what it is, W.A.T.T., the robot
 facilities technician, will talk, and the **Operations Console** streams the
 code that runs LawScape with a link to each file on GitHub.
+
+Meet **Mara Calder** near the entrance or select **Mara · Mining crew**.
+She’s the human supervisor of the robot miners terraforming Mars. Ask about
+Spade and Rill, then check the shift log to see what’s coming by rover.
 
 ### Visit the Law Library
 
@@ -354,7 +359,12 @@ Firestone also offers a seat in her office. Choose **Talk to Linda** from
 either chair to change assignments. In multiplayer, stand up or walk
 away to free your seat.
 
-Between the barber and LQ HQ, enter the **Shipping Depot** and select the gold
+Between the barber and LQ HQ, visit the **Shipping Depot**, owned by
+**QuickShip Logistics, LLC**. Select **Bobby · Rover Driver** to ask
+Bobby “Big Rig” Benson about deliveries to pods without tunnels. His
+Sandoval deposition is in the firm’s conference room.
+
+To shop, select the gold
 **Shipping Department** plaque on the counter. Open the catalog to order a
 **400-gold leather couch**, other apartment furnishings, a watch or a fishing
 rod. Deliveries appear at home immediately. A leather couch replaces the
@@ -378,7 +388,8 @@ replies from this attorney count, including those in Mixed practice.
 - Bring home the Objection! Neon Sign for **350**, dress your adopted cat or
   dog for **500**, or display each fish species you’ve caught in the **750**
   gold Martian Aquarium. The Personal Robot Butler serves coffee for a
-  one-time purchase of **3,000**. After **100 correct answers** across all
+  one-time purchase of **3,000**. Name it at checkout or rename it for free in
+  **Collectibles** or at home. Guests see your choice in either home. After **100 correct answers** across all
   scored packs, frame your Golden Law Degree for **1,000**.
 - Own Redacre and spend **25,000 gold** to build a second home. Enter at the
   lot on Juris Avenue for the private library, terrace and rooftop pool.
@@ -401,8 +412,12 @@ attorney on the same account inherits the collection in storage. Each solo
 character starts with an empty collection and a fresh catalog.
 
 Continue east past LQ HQ to the **District Court of Mars**. Enter through the rear gallery and follow the aisle toward the bench. The jury
-box is on your left, the witness box on your right, and **Judge GPT** is asleep
-in the high-backed chair. Take the bronze side door by the jury box to
+box is on your left and the witness box on your right. Use **Select judge**
+at the empty bench or **Ask to preside** in chambers. In *Mars v. Moneybags*,
+question Hem and the defendant, respond to objections and compare two
+exhibits. Copperfield keeps notes for this private, ungraded session.
+Close the panel to view the courtroom, then return to the bench to resume.
+Adjourning or reloading ends the exercise. Take the bronze side door by the jury box to
 **Judge’s Chambers**. The Ruth Bader Ginsburg, Antonin Scalia, Anthony Kennedy,
 Stephen Breyer and John Paul Stevens robots are here at any hour. Select one
 to read an opinion in solo play. Online, choose one of six starter questions
@@ -423,15 +438,22 @@ counsel career is coming soon.
 
 Take the gold elevator to Sales on 2 for the sales robots and the wall-mounted
 Martian Stock Exchange. Inspect the desks and contract on 3, meet CEO
-**Mr. Moneybags** and CTO **Larry Smellison** on 4, then see the boardroom
+**Mr. Moneybags** and CTO **Goldie Sachs** on 4, then see the boardroom
 on 5. The market is a simulation.
 
 ### East of Widget
 
-Sit at a **Law School** bench to join Professor Claus’s class. Answer in chat
+Sit at a **Law School** bench to join Professor Jev’s class. Answer in chat
 or type **Pass**. Online, the professor rotates among seated students.
-Read the agreement and
-carrier receipt. Switch the delivery term to see how it changes the missing
+Choose **Ask about ethics** for office hours, then pick a state to see
+the matching library entry and its [Ethics Check source](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
+On a configured firm server, **Ask Jev** sends just the typed question for
+topic matching at TypeSafe. Use fictional questions without client details.
+The professor and Derek share a limit of 30 questions per day per account.
+Their topic buttons and offline search run on your device. Lessons are
+study aids. Check the publisher for current rules.
+
+Read the agreement and carrier receipt. Switch the delivery term to see how it changes the missing
 mugs exercise. This fictional classroom case is ungraded and links to
 [UCC § 2-504](https://www.law.cornell.edu/ucc/2/2-504) and
 [§ 2-509](https://www.law.cornell.edu/ucc/2/2-509). Replay at the Law Library.
@@ -440,11 +462,20 @@ Pass the **Jail** to find the **Public Defenders Office of Mars** and the
 **District Attorneys Office of Mars**. In either lobby, take the paneled
 doors on the right. Pick up the missing mineral sample file from the
 lawyer’s desk, then use the jail’s **Visiting table** to interview the
-client or a witness. Notes and press decisions stay separate by role.
+client Lithy-Um or a witness. Notes and press decisions stay separate by role.
 Select John Adams to read about the Ares Square Massacre or Preet Bharara
 to read about the fictional case against Mr. Moneybags.
 
-Rosa greets you at reception. Entering the DA’s privileged meeting costs
+**Ask about case law** with Nora in the defense office or choose **Call Mateo · Case law**
+at DA reception. Both robot law clerks can look up 11 Supreme Court cases
+locally. Try “When can I cross-examine a witness?” or “What must a jury decide?”
+Read the cited passage, then follow its link to the opinion. The private search
+panel never posts to firm chat. Review the public terms and court selection
+before searching CourtListener. Omit client information. If the firm’s MCP
+connection is offline, the button opens the search on CourtListener instead.
+
+Rosa greets you at reception. Calling Mateo from here costs nothing.
+Entering the DA’s privileged meeting costs
 **50 Ethics** each visit. Staying outside costs nothing. Once inside,
 Mateo’s disclosure is a separate choice. Choose **Insist** to hear what the witness saw
 and lose **75 Ethics**. At 75 Ethics or less, this ends your run. Online,

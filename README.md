@@ -10,8 +10,14 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.30.0
+game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.31.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
+
+Try **District Court → Select judge** to question Hem and Mr. Moneybags.
+Ask Professor Jev about ethics, visit Nora in the defense office or call
+Mateo from DA reception to look up public cases. At the Shipping Depot,
+meet Bobby the rover driver, then ask Mara in the Data Center about the
+robot miners terraforming Mars.
 
 Open **Shipping Depot → Collectibles** to try on gear and save goals to
 a private wishlist. Track your progress as you answer BarMail. Ten correct
@@ -43,7 +49,7 @@ fast travel except on the upper floors of LQ HQ. Use the elevator there.
 A full Martian sol takes 24 hours, 39 minutes and 35 seconds.
 Sleep is optional, with no penalty for staying up. Look for blue sunsets, dust storms, strange fish at Tudor Pond
 and a hoverboard at the Shipping Depot. Meet the sales robots at Widget,
-answer Professor Claus in chat and follow the trail east to Redacre.
+answer Professor Jev in chat and follow the trail east to Redacre.
 The [player guide](docs/PLAYING.md) explains the shared firm clock, repeat
 deposition rewards, Judge’s Chambers and the State Bar of Mars.
 
@@ -78,7 +84,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.30.0** includes lighting, zoom, an
+Version **0.31.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -123,8 +129,11 @@ Every rule (gold, Ethics, purchases, arcade credits) runs on the server, so the
 browser only sends what you did, never what it is worth.
 Each answered Justice question appears in temporary firm chat. Anthropic
 receives the question and one prior question from this conversation. When
-enabled, CourtListener receives search keywords for the law clerk. Leave out
-client details. Ordinary chat stays in the room.
+enabled, CourtListener receives search keywords for justice referrals.
+Nora in the defense office and Mateo at DA reception answer from 11 local
+cases. Their [private CourtListener search](docs/ONLINE.md#optional-courtlistener-searches)
+sends only reviewed public terms and the court selection. Leave out client details.
+Ordinary chat stays in the room.
 
 To join, ask the maintainer to add your email to the allow list, then open the
 link above and choose **Play online · invite only**. Your solo save is untouched.
@@ -184,7 +193,8 @@ collect on your study list, which you can export from **Record**. **Law Library
 → My Notes** keeps the underlying principles after you correct those replies.
 
 The [online setup guide](docs/ONLINE.md#optional-jev-name-suggestions) covers
-Jev name suggestions, the private attorney registry and courtroom flags.
+Jev name suggestions, Professor Jev’s ethics lessons, Derek Balam’s Supreme Court
+answers, the private attorney registry and courtroom flags.
 
 ## Jurisdictions and practice
 

@@ -8,7 +8,7 @@
 import { neon, diploma, aquarium, mansionModel } from './luxury.js';
 import { LQ_STORIES, MEETINGS } from '../data/legalquants.js';
 import { PAL, shade, litGradient } from '../engine/palette.js';
-import { drawJudgeChair, drawSleepingJudge } from '../entities/robots.js';
+import { drawJudgeChair } from '../entities/robots.js';
 import { drawRobotJustice, drawAssemblyJudge } from '../entities/justices.js';
 import { chairRow } from '../data/mars-court.js';
 import { texture } from '../engine/habitat.js';
@@ -842,13 +842,14 @@ export const PROPS = {
   },
   districtwitnessbox: {
     w: 2, h: 2, solid: true,
-    draw(ctx, ox, oy) {
+    draw(ctx, ox, oy, prop) {
       const wood = '#98724e';
       box(ctx, ox, oy, -.43, -.43, 1.85, 1.85, 5, '#b29370');
       box(ctx, ox, oy, -.43, -.43, 1.85, .13, 36, wood, 5);
       box(ctx, ox, oy, 1.28, -.32, .14, 1.65, 35, wood, 5);
       const chair = p(ox, oy, .55, .1);
       PROPS.clientchair.draw(ctx, chair.x, chair.y - 4, { facing: 'n' });
+      prop?.trial?.witness?.draw(ctx,chair.x,chair.y-5,0);
       box(ctx, ox, oy, -.43, 1.21, 1.85, .2, 27, wood, 5);
       box(ctx, ox, oy, -.46, 1.18, 1.91, .26, 3, '#c8a277', 32);
       face(ctx, ox, oy, -.41, 1.42, 22, () => {
@@ -861,7 +862,9 @@ export const PROPS = {
     draw(ctx, ox, oy, prop, t) {
       box(ctx, ox, oy, -.45, -.45, 4.9, 1.9, 8, '#8a654a');
       const chair = p(ox, oy, 2, -.05);
-      drawSleepingJudge(ctx, chair.x, chair.y - 8, t, false);
+      const judge=prop?.trial?.judge;
+      if(judge) drawRobotJustice(ctx,chair.x,chair.y-8,judge.surname,{seated:true});
+      else drawJudgeChair(ctx,chair.x,chair.y-8);
       box(ctx, ox, oy, -.4, .4, 4.8, .68, 42, '#7c533b', 8);
       box(ctx, ox, oy, -.43, .37, 4.86, .74, 4, '#a9845c', 50);
       face(ctx, ox, oy, -.4, 1.08, 8, () => {
@@ -869,7 +872,7 @@ export const PROPS = {
           ctx.strokeStyle = '#b18a66'; ctx.strokeRect(3 + 30 * i, -36, 26, 30);
           ctx.strokeStyle = '#604332'; ctx.strokeRect(5 + 30 * i, -34, 22, 26);
         }
-        goldPlaque(ctx,76,-29,52,12,'JUDGE GPT',7);
+        goldPlaque(ctx,76,-29,72,12,judge ? judge.surname.toUpperCase() : 'SELECT JUDGE',7);
       });
     },
   },
@@ -1601,7 +1604,10 @@ export const PROPS = {
       const dx=(mx-pt.x)/renderer.viewScale,dy=(my-pt.y)/renderer.viewScale;
       return dy>=-54&&dy<=9&&Math.abs(dx)<22;
     },
-    draw(ctx,ox,oy,prop) { clientChairAt(ctx,ox,oy,0,prop?.facing==='n'); },
+    draw(ctx,ox,oy,prop) {
+      clientChairAt(ctx,ox,oy,0,prop?.facing==='n');
+      prop?.trial?.atTable(prop.party)?.draw(ctx,ox,oy,0);
+    },
   },
   // Three client chairs side by side: the courtroom's bar section.
   chairrow: {

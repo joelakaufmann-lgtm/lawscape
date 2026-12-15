@@ -20,7 +20,7 @@ import { CANADA_PACK } from './data/canada.js';
 import { COSMETICS } from './data/apprenticeship.js';
 import { pendingAttempt, grantUnlocks } from './apprenticeship.js';
 import { findHrCategory } from './data/feedback.js';
-import { PET_COST, petKind, sanitizePetName } from './data/pets.js';
+import { cleanButlerName, PET_COST, petKind, sanitizePetName } from './data/pets.js';
 import { allowsLQEntry } from './data/legalquants.js';
 import { ZONES, connectedRooms } from './world/zones.js';
 import { STACK, replayPaperStack } from './paperstack.js';
@@ -485,6 +485,15 @@ export function adoptPet(player, { kind, name } = {}) {
   player.gold -= PET_COST;
   player.pet = { kind, name: sanitizePetName(name), adoptedAt: 0 };
   return { ...player.pet, cost: PET_COST };
+}
+
+export function nameButler(player, value) {
+  activeRun(player);
+  if (!playerHasUpgrade(player,'butler')) throw new Error('Buy the Personal Robot Butler first.');
+  const name = cleanButlerName(value);
+  if (!name) throw new Error('Enter a name for your butler.');
+  player.butlerName = name;
+  return { name };
 }
 
 export function drinkCoffee(player, butler = false, ctx = {}) {

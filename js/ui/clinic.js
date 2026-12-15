@@ -19,10 +19,10 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
   function clause(){
     const box=page('Widget · In-house legal','CONTRACT 14  /  MARKUP','From Earth to Mars','The buyer wants a different delivery promise. Does moving a single verb shift the transit risk?');
     add(box,'del',terms[0]);add(box,'ins',terms[1]);
-    button(box,'Discuss with Professor Claus',()=>go('law_school'));
+    button(box,'Discuss with Professor Jev',()=>go('law_school'));
   }
   function lesson(term=0,step=0){
-    const box=page('Law School · Professor Claus','MODEL UCC  /  UNGRADED','The missing mugs','Mothership Cafe buys 120 mugs from Widget. The conforming goods disappear in transit from Earth. Assume no breach, insurance dispute or separate agreement about risk.');
+    const box=page('Law School · Professor Jev','MODEL UCC  /  UNGRADED','The missing mugs','Mothership Cafe buys 120 mugs from Widget. The conforming goods disappear in transit from Earth. Assume no breach, insurance dispute or separate agreement about risk.');
     const docs=add(box,'div',null,'dome-grid');
     const sale=card(docs,'Sales agreement');
     add(sale,step?'mark':'p',terms[term]);add(sale,'p','Invoice payable in 30 days.');
@@ -30,7 +30,7 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     const checks=['Reasonable carrier and transport arrangements confirmed.','All documents required for possession were provided.','The buyer received prompt notice of shipment.'];
     checks.slice(0,step-1).forEach(text=>{if(step>1)add(slip,'p','✓ '+text);});
     const hint=add(box,'p',null,'clinic-hint');hint.setAttribute('role','status');
-    const retry=text=>{hint.textContent='Claus · '+text;};
+    const retry=text=>{hint.textContent='Jev · '+text;};
     if(!step){
       add(box,'h4','What did Widget promise to do?');
       for(const [i,t] of terms.entries())button(box,t,()=>i===term?lesson(term,1):retry('Read the delivery verb in the signed agreement. Does it require arrival?'));
@@ -46,7 +46,7 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     link(box,'UCC § 2-504 · Shipment by seller ↗','https://www.law.cornell.edu/ucc/2/2-504');
   }
   function debrief(term){
-    const box=page('Professor Claus · Debrief','THE MISSING MUGS  /  UNGRADED',term?'Widget bears the loss':'Mothership bears the loss','The same receipt can lead to different results. The delivery clause tells us where to look.');
+    const box=page('Professor Jev · Debrief','THE MISSING MUGS  /  UNGRADED',term?'Widget bears the loss':'Mothership bears the loss','The same receipt can lead to different results. The delivery clause tells us where to look.');
     card(box,terms[0],'Shipment contract · Proper handoff to the carrier shifted transit risk to the buyer.');
     card(box,terms[1],'Destination contract · Widget still bore the risk. The goods never reached the dock for proper tender to the buyer there.');
     link(box,'UCC § 2-509(1), (4) · Risk of loss ↗','https://www.law.cornell.edu/ucc/2/2-509');
@@ -65,16 +65,16 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
   function tribute(){
     const defense=state.zone==='defender', name=defense?'John Adams':'Preet Bharara';
     close();
-    const file={label:'Open Courier 17',fn:intake};
+    const file={label:'Open Lithy-Um',fn:intake};
     showDialogue({name,text:defense?'I defended the Martian soldiers after the Ares Square Massacre.':'We’re investigating Mr. Moneybags over a disputed shipping record.',
       choices:[{label:defense?'Why defend an unpopular client?':'What does the lost record prove?',fn:()=>showDialogue({
         name,text:defense?'The crowd had already decided what happened. My job was to ask what each witness actually saw and what each soldier actually did.':
-          'A gap at 16:40 is a question. Before I make an accusation, I want the scanner log and Larry Smellison’s account of the outage.',
+          'A gap at 16:40 is a question. Before I make an accusation, I want the scanner log and Goldie Sachs’s account of the outage.',
         choices:[file,{label:'Goodbye'}]})},file,{label:'Goodbye'}]});
   }
   function intake(){
     const role=state.zone==='defender'?'defense':'prosecution';
-    const box=page('The missing mineral sample',role.toUpperCase()+'  /  FICTIONAL MARS FILE','Courier 17',files[role]);
+    const box=page('The missing mineral sample',role.toUpperCase()+'  /  FICTIONAL MARS FILE','Lithy-Um',files[role]);
     button(box,role==='defense'?'Ask John Adams about Ares Square':'Preet Bharara’s file · Mars v. Moneybags',tribute);
     card(box,'Public notice','Hearing Thursday at 9 AM. Both sides may confirm the schedule. All interviews stay private.');
     notes(box,role);
@@ -93,14 +93,14 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     const box=page('Jail · Visiting room','PRIVATE INTERVIEW  /  '+(role||'NO FILE').toUpperCase(),'The missing mineral sample',files[role]);
     if(!role)return choose(box);
     if(place===4 && role!=='defense'){
-      card(box,'Private client table','Courier 17 meets with defense counsel here. The loading assistant is available at the other table.');
+      card(box,'Private client table','Lithy-Um meets with defense counsel here. The loading assistant is available at the other table.');
       button(box,'Stand up',close);return;
     }
     seat(place);onDispose(stand);
     if(!subject){
       for(const person of subjects(role))button(box,'Speak to the '+person,()=>interview(person,person==='client'?4:8));
     }else{
-      add(box,'h4',subject==='client'?'Defense client · Courier 17':'Witness · Loading assistant');
+      add(box,'h4',subject==='client'?'Defense client · Lithy-Um':'Witness · Loading assistant');
       questions.forEach((q,question)=>button(box,q,async()=>{
         await act({type:'interview',subject,question});interview(subject,place);
       }));

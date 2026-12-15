@@ -44,10 +44,10 @@ for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
   EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
 EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
 const school=EAST_ZONES.law_school;
-school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Claus',8,3),
+school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Jev',8,3),
   {type:'lectern',x:8,y:4},{type:'plant',x:1,y:1},{type:'plant',x:15,y:1});
-for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Claus'),level:(y-6)/2});
-school.npcs.push({id:'claus',name:'Professor Claus',x:7,y:3,talk:'class',icon:'dot',look:{claus:true}});
+for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Jev'),level:(y-6)/2});
+school.npcs.push({id:'claus',name:'Professor Jev',x:7,y:3,talk:'class',icon:'dot',look:{professor:true}});
 
 const jail=EAST_ZONES.jail;
 const cell={type:'cell',x:12,y:1};
@@ -57,11 +57,11 @@ jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',i
   line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
 jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
   {type:'visitorchair',x:8,y:7,facing:'n'},{type:'visitorchair',x:8,y:5,facing:'s'},
-  fixture('visiting',3,6,'prisoner_interview','Courier 17 · Client interview',4,7),
+  fixture('visiting',3,6,'prisoner_interview','Lithy-Um · Client interview',4,7),
   {type:'visitorchair',x:4,y:7,facing:'n'},{type:'visitorchair',x:4,y:5,facing:'s'},
   {type:'wallclock',x:8,y:0});
-jail.npcs.push({id:'courier17',name:'Courier 17',x:4,y:5,seated:true,icon:'dot',talk:'prisoner_interview',
-  look:{suit:'#ba5129',shirt:'#f9dab7',hair:2,skin:3,hairStyle:4,silhouette:'relaxed'}});
+jail.npcs.push({id:'courier17',name:'Lithy-Um',x:4,y:4,speed:6,wander:true,route:[[2,4],[6,4],[4,4]],icon:'dot',talk:'prisoner_interview',
+  look:{lithium:true}});
 
 for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
   const lobby=EAST_ZONES[id],defense=office==='defender';
@@ -71,10 +71,10 @@ for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attor
   if(defense){
     lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'mahogany',x:3,y:4},{type:'floorlamp',x:1,y:6});
   }else{
-    lobby.props.push({type:'desk',x:2,y:4,screen:'n'},{type:'officechair',x:3,y:3});
+    lobby.props.push({...fixture('desk',2,4,'mateo_line','Call Mateo · Public case law',3,5),screen:'n'},{type:'officechair',x:3,y:3});
     lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
       look:{suit:'#374644',gender:'female',skin:3,hair:1,hairStyle:3,eye:2},
-      line:'Welcome to the District Attorney’s Office. The door on the right leads to the prosecutor. You’ll find the Courier 17 file on the desk.'});
+      line:'Welcome to the District Attorney’s Office. For case law, I can put you through to Mateo right here. The door on the right leads to the prosecutor and the Lithy-Um file.'});
   }
   lobby.portals.push({x:8,y:1,to:office,station:defense?'Defense office':'DA’s office',
     label:defense?'Right door · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
@@ -90,8 +90,8 @@ for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attor
     x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense
       ? {portrait:'adams',wig:true,faceShape:2,suit:'#25334c',shirt:'#faf1da',tie:'#f8e5bc',silhouette:'relaxed'}
       : {portrait:'bharara',skin:3,hair:0,hairStyle:6,faceShape:1,suit:'#213758',shirt:'#f6fbff',tie:'#9a3241',silhouette:'relaxed'}},
-    {id:office+'_clerk',name:defense?'Nora · Law clerk':'Mateo · Law clerk',x:2,y:5,talk:defense?'about':'da_clerk',icon:'dot',wander:true,speed:1.55,
-      look:{suit:defense?'#396050':'#5f3940',gender:defense?'female':'male',tie:'#c09361',skin:2,hair:1,hairStyle:defense?3:2},
+    {id:office+'_clerk',name:defense?'Nora · Robot law clerk':'Mateo · Robot law clerk',x:2,y:5,talk:defense?'defense_clerk':'da_clerk',icon:'dot',wander:true,speed:1.55,
+      look:{robotLawClerk:defense?'nora':'mateo'},
       line:defense?'The interview notes are on the desk. I’m checking the courier’s timeline.':'I really shouldn’t tell you about this case.'});
   z.portals.push({x:5,y:8,to:id,dest:{x:8,y:2},label:'Back to reception'});
   EAST_ZONES[office]=z;
@@ -126,11 +126,13 @@ for(const [i,line] of [
   'Do we promise to ship on Earth or deliver on Mars? In-house legal has the markup upstairs.',
   'My order has been in transit for three sols. The tracker just sent me a postcard from Phobos.'
 ].entries()) sales.npcs.push({id:'sales'+i,name:['P.I.T.C.H.','P.A.C.K.','R.M.A.'][i]+' · Sales',x:[3,6,11][i],y:5,talk:'about',look:{robotTech:true},icon:'dot',line});
-for(const [i,name] of ['Mr. Moneybags · CEO','Larry Smellison · CTO'].entries())
+for(const [i,name] of ['Mr. Moneybags · CEO','Goldie Sachs · CTO'].entries())
   EAST_ZONES.widget_exec.npcs.push({id:i?'larry':'moneybags',name,x:5,y:2+5*i,icon:'dot',talk:'about',
-    look:{suit:i?'#285568':'#613051',tie:i?'#8cc9ac':'#f4b447',shirt:'#fff7e1',hairStyle:i?3:5,skin:i?3:1,hair:2},
+    look:i?{suit:'#164957',shirt:'#fdf1d4',tie:'#d49a45',gender:'female',hairStyle:11,skin:5,hair:0,eye:0,
+      faceShape:2,silhouette:'slim',outfit:'skirt',earrings:'#ffd264',watch:'#e2b358'}:
+      {suit:'#613051',tie:'#f4b447',shirt:'#fff7e1',hairStyle:5,skin:1,hair:2},
     line:i?'One scanner went offline at 16:40. I can recover its timestamps. I can’t tell you what was in the crate.':
-      'The DA wants our shipping records. Tell Larry to preserve the original log, including that gap at 16:40.'});
+      'The DA wants our shipping records. Tell Goldie to preserve the original log, including that gap at 16:40.'});
 
 const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
 chambers.npcs.push(...DISTRICT_VISITORS);
@@ -138,7 +140,7 @@ chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal
   fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
 for(const [i,x] of [2,6,10].entries()){
   chambers.props.push({type:'assembly',x,y:2,stage:i});
-  chambers.npcs.push({id:'builder'+i,name:['Chassis fitter','Arm technician','Head technician'][i],x,y:3,
+  chambers.npcs.push({id:'builder'+i,name:['Rivet · Chassis fitter','Torque · Arm technician','Head technician'][i],x,y:3,
     look:{robotTech:true},icon:'dot',talk:'about',line:[
       'I’m fitting the legs. The balance test comes before the walk to the bench.',
       'A steady hand starts at the shoulder. Watch the arm lock into place.',

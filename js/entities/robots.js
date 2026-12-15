@@ -1,4 +1,4 @@
-// Original character art: scripted personalities, with no live AI service.
+// Original character art.
 export function line(ctx, points, color, width=1) {
   ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round'; ctx.beginPath();
   points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.stroke();
@@ -6,6 +6,63 @@ export function line(ctx, points, color, width=1) {
 export function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
 export function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
 export function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
+
+// Court records staff. Nora has brass readers and a green casebook. Mateo
+// has a red scanning visor, a bow tie and a stack of tabbed slip opinions.
+export function drawLawClerk(ctx,x,y,t,id,facing,walking) {
+  const nora=id==='nora', enamel=nora?'#1a8079':'#9c3945', trim=nora?'#ffc16a':'#cfe4ed';
+  const ink='#172535', light='#f5e8ca', glow=nora?'#79ffed':'#ffe186';
+  const step=walking?Math.sin(t*11):0;
+  ctx.save();
+  ctx.translate(x,y);
+  oval(ctx,0,0,15,4,'#11182955');
+  ctx.scale(facing<0?-1:1,1);
+  for(const s of [-1,1]){
+    const foot=s*6+s*step*3, lift=Math.min(0,s*step*5);
+    line(ctx,[[s*5,-28],[foot,-6+lift]],ink,6);
+    rounded(ctx,foot-3,-17+lift,6,10,2,trim);
+    rounded(ctx,foot-4,-8+lift,10,8,3,ink);
+    rounded(ctx,foot-3,-8+lift,9,5,2,enamel);
+  }
+  ctx.translate(0,Math.sin(t*3)*.7-Math.abs(step)*1.5);
+  rounded(ctx,-6,-54,12,12,3,ink);
+  rounded(ctx,-11,-47,22,24,6,ink);
+  rounded(ctx,-10,-47,20,21,5,enamel);
+  polygon(ctx,[[-8,-47],[8,-47],[0,-35]],light);
+  if(nora)oval(ctx,0,-42,3,3,trim);
+  else for(const s of [-1,1])polygon(ctx,[[0,-43],[s*6,-46],[s*6,-40]],'#422039');
+  for(const s of [-1,1]){
+    line(ctx,[[s*11,-41],[s*15,-32],[s*9,-24]],ink,5);
+    oval(ctx,s*11,-41,3.8,4,trim);
+    oval(ctx,s*15,-32,2.5,2.6,trim);
+  }
+  ctx.save();ctx.rotate(-.16);
+  rounded(ctx,-6,-35,20,15,1,ink);
+  rounded(ctx,-5,-34,18,13,1,nora?'#175047':'#dca96c');
+  rounded(ctx,-3,-34,16,2,.5,light);
+  for(let i=0;i<3;i++)rounded(ctx,nora?-1:1,-30+i*3,nora?10-i*2:13,1,.5,nora?trim:light);
+  if(!nora)for(let i=0;i<2;i++)rounded(ctx,13,-30+i*4,3,2,.5,i?enamel:'#58b9c4');
+  ctx.restore();
+  for(const s of [-1,1])oval(ctx,s*9,-25,3,3,trim);
+  ctx.translate(0,Math.sin(t*2)*.6);
+  line(ctx,[[-8,-68],[-11,-78]],ink,2);
+  oval(ctx,-11,-78,2.7,2.7,trim);
+  oval(ctx,-11,-78,1.6,1.6,glow);
+  rounded(ctx,-15,-70,30,21,nora?10:5,ink);
+  rounded(ctx,-14,-71,28,20,nora?9:5,nora?light:'#95acbc');
+  rounded(ctx,-11,-67,24,13,5,ink);
+  rounded(ctx,-17,-64,5,10,2,enamel);
+  if(nora)line(ctx,[[-4,-61],[8,-61]],trim,1.5);
+  for(const eye of [-4,7]){
+    if(nora){
+      oval(ctx,eye,-61,5.5,5.6,trim);
+      oval(ctx,eye,-61,4.3,4.4,ink);
+    }
+    oval(ctx,eye+.5,-61,1.8,Math.sin(t*2.8)>.985?.5:3,glow);
+  }
+  if(!nora)rounded(ctx,-10,-66+9*(.5+.5*Math.sin(t*3)),22,1,1,'#ff715eaa');
+  ctx.restore();
+}
 
 // A wheeled courier in its van's livery. The parcel rides between the forks.
 export function drawCourier(ctx, x, y, t, color) {
@@ -93,6 +150,44 @@ export function drawRobotButler(ctx,x,y,t,tray='drink') {
 }
 
 // W.A.T.T., the data center's technician wears a hi-vis vest and headlamp.
+// Professor Jev carries his casebook and a brass pointer into the tiered hall.
+export function drawProfessor(ctx,x,y) {
+  ctx.save();ctx.translate(x,y);
+  const gown='#17394a',brass='#e7b75f',steel='#b2cdd1',ink='#132534';
+  oval(ctx,0,1,16,4,'#10191844');
+  for(const side of [-1,1]) {
+    rounded(ctx,side*6-3,-34,6,32,2,ink);
+    rounded(ctx,side*7-5,-6,10,6,2,'#17232b');
+    rounded(ctx,side*7-4,-6,8,1,1,brass);
+  }
+  polygon(ctx,[[-11,-57],[-5,-62],[5,-62],[11,-57],[15,-13],[-15,-13]],gown);
+  for(const s of [-1,1]) {
+    polygon(ctx,[[s*6,-61],[s*2,-54],[s*4,-16],[s*10,-16],[s*7,-55]],'#357b81');
+    line(ctx,[[s*5,-60],[s*1,-54],[s*3,-16]],brass,1);
+    line(ctx,[[s*10,-54],[s*16,-37]],gown,8);
+    line(ctx,[[s*11,-41],[s*18,-44]],brass,1.8);
+  }
+  polygon(ctx,[[-4,-61],[4,-61],[0,-51]],'#fff2da');
+  rounded(ctx,-20,-49,16,19,2,'#893638');
+  rounded(ctx,-19,-48,14,3,1,'#f8eaca');
+  ctx.textAlign='center';ctx.font='bold 9px Georgia';ctx.fillStyle=brass;ctx.fillText('§',-12,-35);
+  oval(ctx,-18,-35,3,4,steel);
+  line(ctx,[[12,-34],[34,-65]],brass,1.8);oval(ctx,34,-65,1.6,1.6,'#fff7b5');
+  oval(ctx,16,-40,4,4,steel);
+  rounded(ctx,-10,-79,20,18,4,steel);
+  rounded(ctx,-9,-75,18,9,3,ink);
+  for(const s of [-1,1]){
+    ctx.strokeStyle=brass;ctx.lineWidth=1.25;ctx.beginPath();ctx.arc(s*4.5,-70.5,4.1,0,Math.PI*2);ctx.stroke();
+    oval(ctx,s*4.5,-70.5,1.3,2,'#9cfff5');
+  }
+  line(ctx,[[-2,-64],[2,-64]],ink,1);
+  rounded(ctx,-9,-82,18,6,1,gown);
+  polygon(ctx,[[-15,-82],[0,-88],[15,-82],[0,-78]],ink);
+  line(ctx,[[0,-83],[12,-81],[12,-72]],brass,1);
+  rounded(ctx,10.6,-73,3,6,1,brass);
+  ctx.restore();
+}
+
 export function drawRobotTech(ctx,x,y,t) {
   ctx.save(); ctx.translate(x,y);
   oval(ctx,0,2,15,5,'#10191840');
@@ -245,35 +340,76 @@ export function drawJudgeChair(ctx,x,y) {
   ctx.restore();
 }
 
-// Judge GPT in District Court.
-export function drawSleepingJudge(ctx,x,y,t,awake=false,seat=4) {
-  drawJudgeChair(ctx,x,y);
-  ctx.save();ctx.translate(x,y);
-  polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
-  for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
-  polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');
-  ctx.save();ctx.translate(1,-70+Math.sin(t*.9)*.8);
-  ctx.rotate(awake?0:(seat%2?-1:1)*(.19+Math.sin(t*.9)*.05));
-  const metal=['#abbaba','#cdab88','#c6d7e0','#9b9ea9','#e2c595'][seat%5];
-  rounded(ctx,-10,-20,20,21,5,metal); rounded(ctx,-8,-18,16,15,3,'#c5cfce');
-  if (awake) {
-    // Lit eyes on an attentive faceplate, the standby light now green.
-    rounded(ctx,-6,-13,12,6,2,'#1d3a40');
-    oval(ctx,-3,-10,1.6,1.3,'#a6eee0');oval(ctx,3,-10,1.6,1.3,'#a6eee0');
-    line(ctx,[[-2,-4],[2,-4]],'#8fb0ad',.8);
-  } else {
-    // Closed eyelids on a dim robot faceplate.
-    rounded(ctx,-6,-13,12,6,2,'#34505a');
-    line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
-    line(ctx,[[-2,-4],[2,-4]],'#637978',.8);
+// Lithy-Um carries a lidded espresso, even on the sprint to the filing desk.
+export function drawLithium(ctx,x,y,t,facing=1,running=false) {
+  ctx.save();
+  ctx.translate(x,y);
+  oval(ctx,0,0,17,4,'#241f3452');
+  const step = running ? Math.sin(t*24) : 0;
+  for (const side of [-1,1]) {
+    const foot = side*(7+step*7), lift = Math.max(0,step*side*6);
+    line(ctx,[[side*6,-14],[foot,-4-lift]],'#7e989e',5);
+    rounded(ctx,foot-5,-6-lift,11,6,2,'#1c3441');
+    rounded(ctx,foot-4,-6-lift,9,2,1,'#ffd358');
   }
+  ctx.translate(Math.sin(t*28)*.8,-Math.abs(step)*3);
+  ctx.rotate(facing*(running ? .12 : .02));
+  const ink='#132b36',gold='#ffbb41';
+  line(ctx,[[-11,-40],[-23,-30],[-26,-43]],ink,4);
+  polygon(ctx,[[-33,-48],[-20,-48],[-22,-35],[-31,-35]],'#fff3d2');
+  rounded(ctx,-34,-50,15,4,1,ink);
+  oval(ctx,-26,-42,2,3,'#a35530');
+  line(ctx,[[11,-39],[22,-33],[23,-24]],ink,4);
+  rounded(ctx,15,-28,16,13,2,'#d48c45');
+  rounded(ctx,21,-28,4,13,1,'#ffe2a4');
+  rounded(ctx,-15,-70,30,60,7,ink);
+  rounded(ctx,-14,-71,28,20,5,gold);
+  oval(ctx,0,-69,14,4,'#ffe691');
+  rounded(ctx,-6,-77,12,8,2,'#83999f');
+  oval(ctx,0,-76,6,2,'#edf9ef');
+  rounded(ctx,-12,-66,3,51,1,'#fcfff02a');
+  rounded(ctx,-13,-55,26,13,4,'#42616a');
+  for (const dx of [-6,6]) {
+    oval(ctx,dx,-49,4.6,5,'#edfffc');
+    oval(ctx,dx+facing,-49,2,3,ink);
+  }
+  line(ctx,[[-5,-39],[-2,-37],[1,-39],[5,-37]],gold,1.4);
+  ctx.textAlign='center';ctx.font='bold 10px sans-serif';ctx.fillStyle=gold;
+  ctx.fillText('+',0,-57);ctx.fillText('AA',0,-26);
+  ctx.font='bold 8px monospace';ctx.fillStyle='#ff8864';ctx.fillText('5:00',0,-16);
   ctx.restore();
-  oval(ctx,-11,-38,3,2,'#bcc9c6');oval(ctx,11,-38,3,2,'#bcc9c6');
-  oval(ctx,0,-45,1.4,1.4,awake?'#7be3a2':'#b7a65a');
-  if (!awake) {
-    ctx.shadowColor='#12111f';ctx.shadowBlur=4;
-    ctx.fillStyle='#ffdfaf';ctx.font='italic bold 14px Georgia';ctx.textAlign='center';
-    ctx.fillText('z',5,-96-Math.sin(t)*2);ctx.fillText('Z',11,-106-Math.sin(t)*2);
+}
+
+// Two banks of six independently striking keys, under a crown of copper wire.
+export function drawCopperfield(ctx,x,y,t) {
+  ctx.save();ctx.translate(x,y);
+  const ink='#26333c', copper='#dd743c', brass='#ffc580', enamel='#368786';
+  for (const s of [-1,1]) {
+    line(ctx,[[s*6,-27],[s*10,-16],[s*8,-5]],ink,6);
+    rounded(ctx,s*8-6,-8,13,7,3,'#32464a');
+    line(ctx,[[s*9,-48],[s*22,-41],[s*14,-34]],copper,6);
+    oval(ctx,s*21,-41,4,4,brass);
+  }
+  rounded(ctx,-14,-52,28,29,6,ink);rounded(ctx,-12,-51,24,26,5,enamel);
+  for(let i=0;i<10;i++){
+    const dx=Math.cos(i*.83)*14,dy=-73+Math.sin(i*1.8)*6;
+    line(ctx,[[dx,-64],[dx/2,-79],[dx,dy]],copper,2);
+    ctx.strokeStyle=i%2?'#ff9c48':'#bf522b';ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.ellipse(dx,dy,5,7,i*.91,0,Math.PI*2);ctx.stroke();
+  }
+  rounded(ctx,-14,-70,28,22,6,copper);rounded(ctx,-12,-67,24,16,5,ink);
+  for(const s of [-1,1]){
+    oval(ctx,s*6,-60,5.5,5.5,brass);oval(ctx,s*6,-60,4.4,4.4,ink);
+    oval(ctx,s*6,-59,1.8,2.6,'#94fff3');
+  }
+  rounded(ctx,-7,-48,14,11,1,'#fff1ca');
+  for(let j=0;j<3;j++)rounded(ctx,-5,-46+j*3,9,1,.3,ink);
+  rounded(ctx,-22,-33,44,14,3,ink);rounded(ctx,-21,-23,42,3,1,enamel);
+  for(const s of [-1,1]) for(let i=0;i<6;i++){
+    const dx=s*(2+i*3.25),hit=Math.sin(t*18+s*i*2.2)>0;
+    const tip=hit?-25:-29;
+    line(ctx,[[s*14,-37],[dx,tip]],i%2?brass:copper,1.8);
+    rounded(ctx,dx-1.3,tip-1,2.6,3,.6,hit?'#fff9ce':'#dbc7ad');
   }
   ctx.restore();
 }

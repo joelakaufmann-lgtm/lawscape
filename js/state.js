@@ -14,7 +14,7 @@ import { freshApprenticeship, grantUnlocks } from './apprenticeship.js';
 import { newDay, restoreDay, MINUTE_MS } from './day.js';
 import { normalizeAppearance, CLOTHING } from './data/appearance.js';
 import { freshCanadaProgress, normalizeCanadaProgress } from './canada.js';
-import { petKind, sanitizePetName } from './data/pets.js';
+import { DEFAULT_BUTLER_NAME, cleanButlerName, petKind, sanitizePetName } from './data/pets.js';
 import { ARCADE_GAMES } from './data/work.js';
 import { DEPOSITIONS, OBJECTION_KEYS } from './data/deposition.js';
 import { DEPOSITION_OBJECTION_MS,DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, DEPOSITION_MS_MAX } from './data/work.js';
@@ -104,6 +104,7 @@ export function freshState() {
     holmesMail: [],        // Older saves may contain private chambers mail. Never show or publish it.
     noteIds: [],           // retained after a correct reply resolves the study item
     missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
+    butlerName: '',
     pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
     upgrades: [],
     listening: normalizeListening(),
@@ -168,6 +169,7 @@ export function setHomeView(home) {
   homeView = home && typeof home === 'object' ? {
     upgrades,
     listening: normalizeListening({ apartment_speakers: home.speakerTrack }, upgrades),
+    butlerName: cleanButlerName(home.butlerName),
     pet: home.pet || null, atMansion: home.atMansion === true,
     fish: home.fish || [], diploma: home.diploma || '', paintingSlots: paintingSlots(home.paintingSlots),
   } : null;
@@ -178,6 +180,7 @@ export function homeSpeakerTrack() {
 }
 export function visitingHome() { return !!homeView; }
 export function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
+export function homeButlerName() { return (homeView || state).butlerName || DEFAULT_BUTLER_NAME; }
 export function homePet() {
   if (homeView) return homeView.pet;
   return state.pet && state.petAttire !== 'off' ? {...state.pet, attire:state.petAttire} : state.pet;
@@ -298,6 +301,7 @@ export function normalizeSave(data) {
     ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
     : null;
   next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
+  next.butlerName = next.upgrades.includes('butler') ? cleanButlerName(data.butlerName) : '';
   next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
   next.riding = hasBoard(next) && data.riding === true;
   // Credit practice done before the Depot opened. Never spend gold on migration.

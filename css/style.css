@@ -1128,3 +1128,41 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #lq-globe .lq-globe-frame { height: min(72dvh, 760px); background: #000; border: 1px solid #135f2c; }
 #lq-globe iframe { display: block; width: 100%; height: 100%; border: 0; background: #000; }
 #lq-globe .lq-globe-status { min-height: 1.2em; color: #00ff41; }
+
+/* Private lessons, home naming and the District Court practice record. */
+.npc-panel, .npc-panel form, .npc-panel label, .npc-card, .district-choices {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+}
+.npc-panel { font-size: 16px; line-height: 1.43; overflow-wrap: anywhere; color: #263748; }
+.npc-panel :is(p,form) { margin: 0; }
+.npc-panel > strong { font: bold 21px var(--serif); }
+.npc-panel :is(input,select,textarea) {
+  width: 100%; min-width: 0; font: 16px/1.38 var(--serif); color: #192c40; background: #fffdf6;
+  padding: 9px 10px; border: 1px solid #9f895b; border-radius: 5px; resize: vertical;
+}
+.npc-panel small { display: block; color: #5a5749; font: 13px/1.42 system-ui,sans-serif; }
+.npc-panel :empty:is(small,div) { display: none; }
+.npc-panel form button { justify-self: start; }
+.npc-panel button { min-height: 38px; padding: 7px 12px; white-space: normal; text-align: left; font-size: 15px; }
+.npc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.npc-panel a { color: #185761; text-underline-offset: 3px; font-weight: bold; }
+.npc-card, .npc-panel details {
+  background: #fffaf0; border: 1px solid #ceb888; border-radius: 7px; padding: 13px;
+}
+.npc-panel summary { color: #713735; font-weight: bold; cursor: pointer; }
+.npc-panel details :is(p,small) { margin-top: 9px; }
+.clerk-fields, .clerk-notes { display: grid; gap: 10px; min-width: 0; }
+.clerk-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.clerk-notes { grid-template-columns: minmax(0,1fr); }
+.clerk-panel blockquote {
+  margin: 0; padding: 6px 12px; border-left: 3px solid var(--brass); font-style: italic;
+}
+.clerk-panel .district-speaker strong { font: bold 20px var(--serif); }
+.npc-rule { white-space: pre-wrap; margin-top: 8px; max-height: 27vh; overflow-y: auto; }
+.district-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(min(100%,264px),1fr)); }
+.district-grid button, .district-speaker { display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 10px; align-items: center; }
+.district-grid button { background: #183b46; border: 1px solid #bd975e; color: #fff8e7; }
+.district-grid button:hover { background: #24515d; }
+.district-grid small { color: #d6e9e8; font-size: 12px; margin-top: 4px; }
+.npc-panel canvas { width: 58px; height: auto; background: #ede4cc; border-radius: 6px; }
+.district-speaker p { margin-top: 4px; font-size: 19px; }

@@ -650,7 +650,7 @@ function classroom(room,fx,msg){
   for(const other of room.conns.values())if(other.zone==='law_school')unicast(fx,other.cid,msg);
 }
 function professor(room,fx,text){
-  classroom(room,fx,{t:'chat',pid:'npc:claus',name:'Professor Claus',text});
+  classroom(room,fx,{t:'chat',pid:'npc:claus',name:'Professor Jev',text});
 }
 function rotate(room,fx,prev,index,now,reply=''){
   if(prev?.student){
@@ -674,7 +674,7 @@ function takeSeat(room,fx,c,{x,y},now){
   if(!seated.length)rotate(room,fx,null,0,now,'The missing mugs. Widget promised to ship by carrier from Earth.');
   else{
     const next=seated[0];
-    unicast(fx,c.cid,{t:'chat',pid:'npc:claus',name:'Professor Claus',text:coldCall(next.name,next.student.index)});
+    unicast(fx,c.cid,{t:'chat',pid:'npc:claus',name:'Professor Jev',text:coldCall(next.name,next.student.index)});
   }
   return fx;
 }

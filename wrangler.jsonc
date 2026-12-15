@@ -10,7 +10,8 @@
 //   Leave both empty for local development; never put the dev identity e-mail here (it belongs
 //   in the gitignored .dev.vars file, see .dev.vars.example).
 //   - JUSTICES_API_KEY: Anthropic Worker secret for every live Justice question.
-//   - COURTLISTENER_MCP_TOKEN: optional OAuth access token for law clerk searches.
+//   - COURTLISTENER_API_TOKEN: optional CourtListener MCP service credential.
+//   - COURTLISTENER_MCP_TOKEN: alternative MCP OAuth access token.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "lawscape",

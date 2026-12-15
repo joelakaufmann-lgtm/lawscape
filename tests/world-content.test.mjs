@@ -408,10 +408,10 @@ test('The Judicial Dome has a road only cars use, four crosswalks, and a park wi
   assert.ok(!walk(47, 16), 'the lake is water');
 });
 
-test('the District Court matches the entrance seating plan and has its own sleeping bench', () => {
+test('the District Court matches the entrance seating plan and offers judge selection at the bench', () => {
   const room = ZONES.district_court;
   const bench = room.props.find(prop => prop.interact?.action === 'district_judge');
-  assert.equal(bench.interact.label, 'Inspect Judge GPT');
+  assert.equal(bench.interact.label, 'Select judge');
   assert.ok(!room.props.some(prop => prop.interact?.action === 'judge'));
   const { x, y } = bench.interact.standAt;
   assert.ok(findPath(walkIn(room), room.w, room.h, room.spawn.x, room.spawn.y, x, y));

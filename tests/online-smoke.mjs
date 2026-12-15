@@ -80,6 +80,34 @@ await check('health is public', async () => {
   expect(typeof body.justices === 'boolean', 'health.justices reports availability');
 });
 
+await check('NPC lessons enforce same-origin JSON, valid roles and safe fallback without Jev', async () => {
+  const ask=(body,origin=BASE)=>api('/api/ask-npc',email(1),{
+    method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  const sample={role:'balam',question:'What is a quorum?'};
+  expect((await ask(sample,'https://example.invalid')).status===400,'wrong origin');
+  expect((await ask({...sample,role:'unknown'})).status===400,'unknown guide');
+  expect((await ask({...sample,question:' '.repeat(5)})).status===400,'empty question');
+  const health=await (await fetch(BASE+'/health')).json();
+  if(!health.jev)expect((await ask(sample)).status===503,'unconfigured lessons');
+});
+
+await check('case searches stay private to the caller and require reviewed terms', async () => {
+  const ask=(body,origin=BASE)=>api('/api/ask-clerk',email(1),{
+    method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  const sample={clerk:'nora',scope:'all',terms:'transportation workers'};
+  expect((await ask(sample,'https://example.invalid')).status===400,'wrong origin');
+  expect((await ask({...sample,clerk:'outsider'})).status===400,'unknown clerk');
+  expect((await ask({...sample,scope:'dockets'})).status===400,'wrong search type');
+  expect((await ask({...sample,question:'private notes'})).status===400,'private data rejected');
+  const health=await (await fetch(BASE+'/health')).json();
+  expect(typeof health.courtListener==='boolean','court search status');
+  if(!health.courtListener)for(const clerk of ['nora','mateo']){
+    expect((await ask({...sample,clerk})).status===503,'unconfigured searches');
+  }
+});
+
 await check('me reports the dev identity', async () => {
   const res = await api('/api/me', email(1));
   expect(res.status === 200, `status ${res.status}`);

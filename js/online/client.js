@@ -31,7 +31,7 @@ export async function detectServer() {
     const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) return false;
     const data = await response.json();
-    return data?.online === true ? { online: true, jev: data.jev === true, justices: data.justices === true } : false;
+    return data?.online === true ? { online: true, jev: data.jev === true, courtListener: data.courtListener === true, justices: data.justices === true } : false;
   } catch { return false; } finally { clearTimeout(timer); }
 }
 

@@ -12,11 +12,12 @@
 // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
 // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
 
-import { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack } from '../state.js';
+import { hasUpgrade, state, persistenceMode, homeHas, homeButlerName, homePet, homeFish, homeDiploma, homeSpeakerTrack } from '../state.js';
 import { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } from '../data/court.js';
 import { MARS_JUSTICES } from '../data/mars-court.js';
 import { hallTile, SHELVES } from './reading-hall.js';
 import { DISTRICT_COURT } from './district-court.js';
+import { QUICKSHIP, ROVER_CREW } from '../data/rover.js';
 import { DC_LABELS, DC_FOOTER } from '../data/datacenter.js';
 import { EAST_GARDEN, EAST_DOORS, EAST_ZONES, widgetLift, correspondent } from './east.js';
 import { AVENUE_ROAD } from './avenue-road.js';
@@ -77,13 +78,13 @@ export const ZONES = {
     portals:[{x:4,y:8,label:'Leave Tailor',to:'street',dest:{x:9,y:6}}],
   },
   depot: {
-    id:'depot', name:'Shipping Depot', w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
+    id:'depot', name:'Shipping Depot', owner:QUICKSHIP, w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
     tile(){return 'f';},
     props:[
       {type:'dispatchcounter',x:3,y:2,plate:'Shipping Department',interact:{label:'Shipping Department · Browse the Shipping Depot catalog',action:'shop_apartment',standAt:{x:4,y:3}}},
       {type:'freight',x:7,y:2}, {type:'freight',x:7,y:3},
     ],
-    npcs:[],
+    npcs:[ROVER_CREW.driver],
     portals:[{x:4,y:6,label:'Leave Shipping Depot',to:'street',dest:{x:54,y:6}}],
   },
   barbershop: {
@@ -718,6 +719,7 @@ export const ZONES = {
     ],
     portals: [{ x: 9, y: 14, label: 'Leave the Data Center — to The Judicial Dome', to: 'street', dest: { x: 46, y: 6 } }],
     npcs: [
+      ROVER_CREW.supervisor,
       { id: 'dc_tech', name: 'W.A.T.T., Robot Facilities Technician', x: 11, y: 13, look: { robotTech: true }, icon: 'dot', talk: 'dc_tech', wander: true, speed: 2 },
     ],
   },
@@ -817,7 +819,7 @@ export const ZONES = {
       { x: 4, y: 8, label: 'Leave the Apartment — to the hallway', to: 'hallway' },
     ],
     npcs: [
-      { id:'butler', name:'Personal Robot Butler', x:6, y:3, talk:'butler', icon:'dot',
+      { id:'butler', get name() { return homeButlerName(); }, x:6, y:3, talk:'butler', icon:'dot',
         look:{robotButler:true,coffee:true},visible:()=>homeHas('butler') },
       // The adopted pet wanders the apartment once `adopt_pet` has run.
       { id: 'pet', get name() { return homePet()?.name || 'Pet'; }, x: 6, y: 6,
@@ -845,7 +847,7 @@ export const MANSION = {
     {type:'lamptable',x:3,y:5},
     stereo(8, 2, true),
   ],
-  npcs:[{id:'butler', name:'Personal Robot Butler',x:5,y:6,talk:'butler',icon:'dot',
+  npcs:[{id:'butler', get name() { return homeButlerName(); },x:5,y:6,talk:'butler',icon:'dot',
     look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
   portals:[{x:4,y:8,label:'Leave Redacre',to:'street',dest:{x:120,y:5}}],
 };

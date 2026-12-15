@@ -1,5 +1,13 @@
 # LawScape changelog
 
+## 0.31.0 — December 15, 2026 · Meet the Mars crew
+
+- Invite one of five visiting judges to preside over *Mars v. Moneybags*. Question Hem and Mr. Moneybags, handle objections and examine two exhibits with Copperfield keeping the record.
+- Ask Professor Jev about ethics or Derek Balam about the Supreme Court. Explore written answers offline and use Jev topic matching on a configured firm server.
+- Ask Nora in the defense office or call Mateo from DA reception. The robot law clerks offer 11 cited case notes and a CourtListener web search. In-game searches require a configured CourtListener MCP connection.
+- Visit Bobby “Big Rig” Benson at QuickShip Logistics, LLC’s Shipping Depot and Mara Calder at the Data Center. Follow the rover route through their stories about terraforming Mars.
+- Meet Lithy-Um in jail, Goldie Sachs at Widget, and Rivet and Torque in chambers. Name your robot butler when you unlock it and rename it at home or in Collectibles.
+
 ## 0.30.0 — December 14, 2026 · Five justices in chambers
 
 - Visit Anthony Kennedy, Stephen Breyer and John Paul Stevens alongside Ruth Bader Ginsburg and Antonin Scalia in the District Court’s Judge’s Chambers at any hour. Tap a robot or choose its name.

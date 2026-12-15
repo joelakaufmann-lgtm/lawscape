@@ -50,7 +50,7 @@ function clerkBlock(leads) {
 
 // Keep the court visible. The server supplies the firm chat pair, while
 // this composer owns the local pending state and the citation disclosure.
-export function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onClose }) {
+export function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
   const id = def.justiceId;
   const guide = JUSTICE_SOURCES[id];
   const groups = JUSTICE_QUESTIONS[id];
@@ -109,8 +109,9 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   for(const key of Object.keys(guide.passages))$('.jc-start').append(sourceBlock(justiceCitation(id,key)));
   scroll.open=!live;
   showSpeech('justice',actor,guide.title,def.greeting);
-  $('.jc-bench').onclick = onBench;
-  $('.jc-bench').hidden = !onBench;
+  $('.jc-bench').onclick = onPreside || onBench;
+  $('.jc-bench').hidden = !onBench && !onPreside;
+  if (onPreside) $('.jc-bench').textContent = 'Ask to preside';
   $('.jc-done').onclick = onClose;
   input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
   input.placeholder='Ask about an opinion or try a hypothetical…';

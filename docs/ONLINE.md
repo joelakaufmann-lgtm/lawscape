@@ -177,6 +177,26 @@ stay outside the prompt. The Worker allows 12 requests per identity per UTC
 day and a minimum gap of 1.5 seconds. Static builds and unsuccessful requests
 use the local name generator.
 
+### Professor Jev and Derek Balam
+
+The same secret enables **Ask Jev** in the Law School and at the Supreme Court.
+The authenticated Worker accepts a same-origin JSON POST at `/api/ask-npc`
+with a role (`professor` or `balam`) and a question of up to 360 characters.
+Use only fictional prompts. TypeSafe receives the question and the speaker’s
+written lesson options. The Worker stores a separate per-identity counter
+for this route, with a 1.5-second cooldown and 30 calls per UTC day shared
+across the two guides. No question enters the game save or shared chat.
+
+The Worker accepts only a listed topic key. A confidence below 0.65 or
+an out-of-scope question prompts clarification. That cutoff is an initial
+tuning choice. An outage falls back to local topic search. The browser
+uses [the shared lessons](../js/data/npc-lessons.js) and the selected state’s
+[rule shelf](../js/data/rules.js) and [Ethics Check source](../js/data/ethics-atlas.js).
+Topic buttons are local on every platform. Static solo copies use local search.
+The Justice profile route and its quota remain separate.
+
+### Production key
+
 For a production release, store the key as a [Worker secret](https://developers.cloudflare.com/workers/configuration/secrets/)
 named `TYPESAFE_API_KEY`. The interactive command `npx wrangler secret put TYPESAFE_API_KEY`
 updates the deployed Worker immediately. Keep credentials out of client files,
@@ -344,10 +364,32 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
 
 ### Optional CourtListener searches
 
-A partial answer includes what the robot can support and points to its law
-clerk. If the firm supplies a valid [CourtListener MCP](https://mcp.courtlistener.com/)
-OAuth access token in the Worker secret `COURTLISTENER_MCP_TOKEN`, the clerk
-can run one Supreme Court opinion search with 2–8 model-selected keywords.
+For shared software, [check Free Law Project’s access terms](https://free.law/membership/allowed-api-usage/)
+and arrange coverage for the deployment. Keep personal research credentials
+and other organizations’ tokens separate from the game.
+
+Use a [CourtListener service API token](https://wiki.free.law/c/courtlistener/help/api/mcp/machine-to-machine-m2m-access-with-api-tokens)
+in `COURTLISTENER_API_TOKEN` or the existing OAuth secret
+`COURTLISTENER_MCP_TOKEN`. If both exist, the service token takes precedence.
+For local development, set the variable in the gitignored `.dev.vars`.
+For a live Worker use `npx wrangler secret put COURTLISTENER_API_TOKEN`.
+Keep these credentials out of the browser and committed files. The
+`courtListener` flag on `/health` reports configuration only.
+
+**Nora and Mateo** use private, authenticated `POST /api/ask-clerk`.
+The player’s question is matched to 11 cited cases in the browser.
+Only pressing Search submits the reviewed terms and scope. The Worker
+allows 1–12 terms (100 characters), a recognized clerk and either all courts
+or the U.S. Supreme Court. It sends one read-only MCP opinion search
+with an 8.5-second deadline. Up to three results include the caption, filing
+date, link and any available court, citation and excerpt. These search
+leads stay out of the game save, chat and justice history. Both clerks
+share a 20-search daily limit per Access identity, a 1.5-second cooldown
+and a midnight UTC reset. A failure still permits direct website searches.
+Static solo builds provide the local notes and website link.
+
+**Justice referrals** use a separate path. A partial answer points to a law
+clerk who can run one Supreme Court opinion search with 2–8 model-selected keywords.
 The search has a four-second deadline and returns up to three links to the
 asker for independent review. Search results never become attributed quotes.
 The Worker does not refresh OAuth tokens. If credentials expire or search

@@ -130,6 +130,7 @@ export function openCollectibles(ui, tab='All', focus=null, scroll=0) {
         ui.reportPurchase({name:item.label},result);
       }
       refresh();
+      if (action.type==='buy_upgrade' && item.id==='butler' && box.isConnected) return ui.openButlerName();
       if(box.isConnected&&!box.closest('.hidden'))openCollectibles(ui,tab,item.id,body.scrollTop);
     };
     if (!bought) {
@@ -143,6 +144,9 @@ export function openCollectibles(ui, tab='All', focus=null, scroll=0) {
       }
     } else if(item.look) {
       button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
+    } else if(item.id==='butler') {
+      if (state.butlerName) add(text,'strong',state.butlerName);
+      button(actions,state.butlerName?'Rename butler':'Name butler',ui.openButlerName);
     } else if(item.id==='pet-suit') petButtons(ui,actions,run);
     else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
   }

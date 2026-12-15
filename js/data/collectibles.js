@@ -19,7 +19,7 @@ export const COLLECTIBLES = [
   { id:'aquarium', label:'Martian Aquarium', price:750,
     note:'A living hologram of each species you’ve caught at Tudor Pond. The fish stay in the pond.' },
   { id:'butler', label:'Personal Robot Butler', price:3000,
-    note:'Greets guests at home and serves you coffee. “Good morning, Counselor.”' },
+    note:'Choose a name for your butler. Greets visitors and serves you coffee at either home.' },
   { id:'degree', label:'Golden Law Degree', price:1000, unlock:{correct:100},
     note:'Your name on a framed University of Mars School of Law diploma.' },
   { id:'mansion', label:'Redacre Luxury Mansion', price:25000, requires:'redacre',

@@ -10,7 +10,9 @@ DEV_IDENTITY_EMAIL=dev@example.com
 # To test for free locally, use JUSTICES_STUB=1 instead of the key.
 # JUSTICES_API_KEY=
 JUSTICES_STUB=1
-# Optional CourtListener MCP OAuth access token for opinion searches.
+# Optional CourtListener MCP service token. Use one of the two options.
+# COURTLISTENER_API_TOKEN=
+# Or an OAuth access token for opinion searches.
 # COURTLISTENER_MCP_TOKEN=
 
 # Optional authenticated firm features. Store production values as Worker secrets.

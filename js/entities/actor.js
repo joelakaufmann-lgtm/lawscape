@@ -5,7 +5,7 @@ import { cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, l
 import { PAL, shade } from '../engine/palette.js';
 import { drawRobotJustice } from './justices.js';
 import { drawCounselHead } from './advocates.js';
-import { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
+import { drawLawClerk, drawProfessor, drawLithium, drawCopperfield, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
 
 // A seated figure is drawn from behind when the renderer asks for the back
 // view (a seat that faces into the scene). Robots and pets ignore it.
@@ -97,18 +97,15 @@ export class Actor {
     const look = this.look;
     // The two office portraits use a fixed pose in the same style as the avatar creator.
     const automaton=look.portrait==='adams';
-    if (look.media || look.claus){
+    if (look.professor) { drawProfessor(ctx,sx,sy); return; }
+    if (look.media){
       drawRobotTech(ctx,sx,sy,t);
       ctx.save();ctx.translate(sx,sy);ctx.lineWidth=2;
-      ctx.strokeStyle='#dbad64';ctx.beginPath();ctx.moveTo(10,-43);ctx.lineTo(look.claus?37:18,-65);ctx.stroke();
-      ctx.fillStyle=look.claus?'#fff7e9':'#98dffd';ctx.fillRect(-8,-74,17,5);
-      if(look.media){
-        ctx.fillStyle='#c45137';ctx.fillRect(11,-61,16,10);ctx.fillStyle='white';ctx.font='bold 7px Verdana';ctx.fillText('TV',13,-53);
-        ctx.fillStyle='#213448';ctx.beginPath();ctx.arc(17,-65,6,0,Math.PI*2);ctx.fill();
-        ctx.fillStyle='#a8eff7';ctx.fillRect(15,-68,3,3);
-      }else{
-        for(const u of [-10,10]){ctx.fillStyle='#f0c686';ctx.beginPath();ctx.arc(u,-47,4,0,Math.PI*2);ctx.fill();}
-      }
+      ctx.strokeStyle='#dbad64';ctx.beginPath();ctx.moveTo(10,-43);ctx.lineTo(18,-65);ctx.stroke();
+      ctx.fillStyle='#98dffd';ctx.fillRect(-8,-74,17,5);
+      ctx.fillStyle='#c45137';ctx.fillRect(11,-61,16,10);ctx.fillStyle='white';ctx.font='bold 7px Verdana';ctx.fillText('TV',13,-53);
+      ctx.fillStyle='#213448';ctx.beginPath();ctx.arc(17,-65,6,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#a8eff7';ctx.fillRect(15,-68,3,3);
       ctx.restore();return;
     }
     if (look.counselBot && this.recordingTime!=null) t=this.recordingTime;
@@ -130,7 +127,10 @@ export class Actor {
       ctx.fillRect(-15,-75,30,9);ctx.fillRect(-18,-67,36,3);ctx.fillRect(-13,-46,26,19);
       ctx.fillStyle='#ffda77';ctx.font='bold 11px Georgia';ctx.fillText('★',-5,-66);ctx.fillText('★',2,-34);ctx.restore();return;
     }
+    if (look.robotLawClerk) { drawLawClerk(ctx,sx,sy,t,look.robotLawClerk,this.facing,this.walking); return; }
     if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
+    if (look.lithium) { drawLithium(ctx,sx,sy,t,this.facing,this.walking); return; }
+    if (look.copperfield) { drawCopperfield(ctx,sx,sy,t); return; }
     if (look.robotReporter) { drawRobotReporter(ctx,sx,sy,t); return; }
     if (look.robotBarber) { drawRobotBarber(ctx,sx,sy,t); return; }
     if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
@@ -151,6 +151,16 @@ export class Actor {
     const shirt = tux ? '#f7f4ec' : (look.shirt || '#f3eee1');
     const tie = look.tie || PAL.burgundy;
     function headwear(){
+      if(look.hardHat){
+        const x=back?0:headX;
+        round(x-9,-87,18,11,5,'#e49521');
+        round(x-7,-87,14,9,5,'#ffd45a');
+        round(x-1.8,-88,3.6,10,1,'#ea9a26');
+        ellipse(x+1,-77,12,1.8,'#ffbc33');
+        round(x+1,-84,6.5,6,2,'#33404a');
+        ellipse(x+4.4,-81,2.1,2,'#fffed8');
+        return;
+      }
       if(!look.hat)return;
       const sun=look.hat==='sun',cap=look.hat==='cap';
       const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
@@ -329,6 +339,26 @@ export class Actor {
       poly([[0,-57],[shoulder-1.4,-57],[waist+1,-36],[0,-36]],gownLight);
       line([[-shoulder+2,-57],[-shoulder+3,-61]],gownColor,.8); line([[shoulder-2,-57],[shoulder-3,-61]],gownColor,.8);
       line([[-waist-1,-36.5],[waist+1,-36.5]],gownDark,.6);
+    } else if (look.workwear) {
+      const mining=look.workwear==='mining';
+      const vest=mining?'#d9662e':'#b27a47', tape=mining?'#f7efb0':'#f6cd84';
+      poly([[-4,-62],[-shoulder,-58],[-waist-1,-33],[waist+1,-33],[shoulder,-58],[4,-62]],vest);
+      poly([[-4,-61],[0,-52],[4,-61]],shirt);
+      line([[0,-52],[0,-34]],shade(vest,-.45),.8);
+      for(const s of [-1,1]){
+        line([[s*5,-60],[s*5.5,-44]],tape,1.7);
+        round(s*4.6-2.8,-53,5.6,6.5,1,shade(vest,-.27));
+        round(s*4.6-2.8,-53,5.6,1.8,.3,shade(vest,.1));
+        ellipse(s*4.6,-52,0.5,0.5,tape);
+      }
+      round(-waist-1,-43,waist*2+2,2,0,tape);
+      round(-waist-1,-36,waist*2+2,3,1,'#332d29');
+      round(-2.4,-36,4.8,3,.6,'#d3a761');
+      if(mining){
+        line([[-6,-52],[-6,-59]],'#253744',1);
+        round(-7.5,-52,5.2,8,1,'#253744');
+        round(-6.5,-50,3.2,2,.4,'#8ee2d3');
+      }
     } else {
       // Jacket shoulders taper into the waist. The shirt is a real inset layer.
       poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[0,-33],[waist+1,-32],[waist,-36],[shoulder-.8,-49],[shoulder,-58],[4.5,-62]],suit);

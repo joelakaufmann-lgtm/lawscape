@@ -4,6 +4,10 @@
 // disbarment.
 
 import { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech, voiceGreeting } from './ui/speech.js';
+import { createDistrictTrial } from './ui/district-trial.js';
+import { openCaseLaw } from './ui/case-law.js';
+import { openNpcLessons } from './ui/npc-lessons.js';
+import { cleanButlerName, DEFAULT_BUTLER_NAME } from './data/pets.js';
 import { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack, inMansion } from './state.js';
 import { renderWishes } from './ui/collectibles.js';
 import { domeActivities } from './ui/dome.js';
@@ -226,7 +230,7 @@ function isWalkable(x, y) {
 connectSpeakers(name=>{
   if(typeof name!=='string'||!name||!zone||zone.id==='conference_room')return;
   const target=npcs.find(n=>n.def.name===name||
-    (name==='Professor Claus'&&n.def.id==='claus')||
+    (name==='Professor Jev'&&n.def.id==='claus')||
     (name.startsWith('Linda ')&&n.def.id==='linda')||
     (n.def.talk==='pet'&&typeof n.def.name==='function'&&name.startsWith(homePet()?.name+' ')));
   return target?.actor;
@@ -242,14 +246,22 @@ function greeting(intrusion=false){
     };
     if(delay)setTimeout(speak,delay);else speak();
   };
+  if(prefix==='depot')say('benson_defend','Rover to Greenhouse Pod leaves in ten!');
+  if(prefix==='datacenter')say('mara_calder','Rill, hold the pipe steady. Spade’s waiting on parts.');
   if(prefix==='attorneys_lobby')say('da_secretary','Hey, are you here for the files for Mr. Moneybags’ case?');
   if(intrusion){
     say('prosecutor_clerk','I believe we could indict Mr. Moneybags for fraud!');
     say('preet_bharara','What are you doing here?',3000);
   }
 }
+const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click());
 let spectator=null;
 function buildNpcs() {
+  if(zone.id==='district_court') {
+    for(const prop of zone.props) {
+      if(prop.party || prop.type==='districtbench' || prop.type==='districtwitnessbox') prop.trial=districtTrial;
+    }
+  }
   const table=state.deposition||spectator?.table;
   if(zone.id==='conference_room')zone.props.find(p=>p.type==='exhibits').session=()=>state.deposition||spectator?.table;
   traffic = createTraffic(zone, now());
@@ -344,6 +356,7 @@ function updateNpcs(dt) {
       }
       continue;
     }
+    if (npc.def.route && (renderer.reducedMotion?.matches || dialogueOpen() || overlayOpen())) continue;
     if (npc.routine) { updateRoutine(npc, dt, t); continue; }
     if (!npc.wander || (npc.def.visible && !npc.def.visible())) continue;
     npc.actor.update(dt);
@@ -352,6 +365,17 @@ function updateNpcs(dt) {
       npc.wander.nextAt = t + 1200;
     }
     if (npc.actor.walking || t < npc.wander.nextAt) continue;
+    if (npc.def.route) {
+      const i = npc.wander.stop || 0;
+      const [x,y] = npc.def.route[i];
+      npc.wander.stop = (i + 1) % npc.def.route.length;
+      npc.wander.nextAt = t + 950;
+      if (x !== player.tileX || y !== player.tileY) {
+        const path = findPath(isWalkable, zone.w, zone.h, npc.actor.tileX, npc.actor.tileY, x, y);
+        if (path?.length) npc.actor.setPath(path);
+      }
+      continue;
+    }
     for (let tries = 0; tries < 20; tries++) {
       const x = 1 + Math.floor(Math.random() * Math.max(1, zone.w - 2)), y = 1 + Math.floor(Math.random() * Math.max(1, zone.h - 2));
       if (!isWalkable(x, y) || (x === player.tileX && y === player.tileY) || zone.portals.some((portal) => portal.x === x && portal.y === y)) continue;
@@ -934,14 +958,16 @@ const stationNames = {
   tailor: {tailoring:'Try on a suit',hat_rack:'Hat rack',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
   office:{research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
   apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
-  law_school:{class:'Professor Claus'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
-  defender:{tribute:'John Adams',case_file:'Client file'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Law clerk'},
-  courtroom:{judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{chambers:'Judge’s Chambers',press:'Talk to the press'},
+  law_school:{class:'Professor Jev',ethics_question:'Ask about ethics'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
+  attorneys_lobby:{mateo_line:'Call Mateo · Case law'},
+  defender:{tribute:'John Adams',case_file:'Client file',defense_clerk:'Nora · Case law'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Mateo · Case law'},
+  courtroom:{bailiff:'Derek Balam',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',chambers:'Judge’s Chambers',press:'Talk to the press'},
   newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
   widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
   widget_legal:{widget_lift:'Elevator'},
   widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
-  depot: {shop_apartment:'Shop catalog',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
+  datacenter: {mining_crew:'Mara · Mining crew',ops_console:'Operations console'},
+  depot: {shop_apartment:'Shop catalog',rover_driver:'Bobby · Rover Driver',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
   widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
   conference_room: {deposition:'Deposition training',review_objections:'Review file',exhibit_tv:'Exhibits'},
   sidebar: {darts:'Play darts',jukebox:'Jukebox'},
@@ -1114,7 +1140,7 @@ function updateQuickActions() {
 // Interactions
 // ---------------------------------------------------------------------------
 const activities=domeActivities({
-  catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,
+  catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,openButlerName,
   mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,{mansion:true});},
   refreshStations:()=>refreshStations(true),
   act,openPanel,refresh:()=>{
@@ -1130,7 +1156,7 @@ const activities=domeActivities({
 });
 let student=null,soloTurn=0,classTimer=null;
 function professorLine(text){
-  chatLine({name:'Professor Claus',text});
+  chatLine({name:'Professor Jev',text});
   bubbles.set('npc:claus',{text,until:performance.now()+9500});
 }
 function askStudent(){
@@ -1156,15 +1182,23 @@ function approachSeat(){
   approachTarget({walkOnto:true,approach:chair.interact.standAt,run:()=>runAction('sit',chair)});
 }
 
+function askGuide(role) {
+  const title=role==='professor'?'Professor Jev':'Derek Balam';
+  openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev);
+}
+
 function runAction(action, prop = null) {
+  if(action==='mateo_line' && zone.id==='attorneys_lobby') return askLawClerk('mateo');
+  if(action==='ethics_question' && zone.id==='law_school') return askGuide('professor');
   if(action==='press'&&zone.id==='courtroom'&&!state.mineral.role){
     return showDialogue({name:zone.npcs.find(n=>n.talk==='press').name,
       text:'“if you’re not a criminal lawyer, we don’t have anything to talk about”'});
   }
   if(action==='class'&&zone.id==='law_school'){
-    if(student)return focusChat();
-    return showDialogue({name:'Professor Claus',text:'Take a seat. I’ll call on you by name. Answer in chat or type Pass.',
-      choices:[{label:'Take a seat',fn:()=>{
+    if(student)return showDialogue({name:'Professor Jev',text:'You’re seated. You can return to class chat or ask a private ethics question.',
+      choices:[{label:'Class chat',fn:focusChat},{label:'Ask about ethics',fn:()=>askGuide('professor')}]});
+    return showDialogue({name:'Professor Jev',text:'Take a seat. I’ll call on you by name. Answer in chat or type Pass.',
+      choices:[{label:'Ask about ethics',fn:()=>askGuide('professor')},{label:'Take a seat',fn:()=>{
         const bench=zone.props.find(p=>p.type==='tier'&&!Object.values(online?.room.players||{}).some(s=>s.zone===zone.id&&s.x===p.x&&s.y===p.y));
         if(!bench)return toast('Every seat is taken. Watch the discussion in chat.');
         approachTarget({walkOnto:true,approach:bench.interact.standAt,run:()=>runAction('class_seat',bench)});
@@ -1230,7 +1264,7 @@ function runAction(action, prop = null) {
     case 'us_bench': openBench(court.bench, 4, true); break;
     case 'lq_terminal': openLQGlobe(action); break;
     case 'district_judge':
-      showDialogue({ name: 'Judge GPT', text: 'Judge GPT is asleep at the bench. Court is in recess.' });
+      if (zone.id==='district_court') districtTrial.open();
       break;
     case 'sit': {
       stopWatchingTV();
@@ -1262,7 +1296,7 @@ function runAction(action, prop = null) {
       player.x = prop.x; player.y = prop.y;
       player.facing = 1;
       player.activity = 'sitting';
-      showDialogue({ name: prop.section + ' · Gallery', text: 'From this bench you face Judge GPT, with the jury to your left and the witness box to your right.',
+      showDialogue({ name: prop.section + ' · Gallery', text: (districtTrial.judge ? districtTrial.judge.name+' is presiding.' : 'Select a judge at the empty bench.')+' The jury sits to your left and the witness box to your right.',
         choices: [{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
       break;
     case 'flavor_coffee':
@@ -1304,12 +1338,20 @@ function runAction(action, prop = null) {
 
 function npcName(def) { return typeof def.name === 'function' ? def.name() : def.name; }
 
+function askLawClerk(id){
+  openCaseLaw(openPanel('Case law · '+(id==='nora'?'Nora':'Mateo')),id,!!serverFeatures?.courtListener);
+}
+
 function talkToClerk(def){
-  const name=def.name;
-  showDialogue({name,text:def.line,choices:[
+  const id=def.look.robotLawClerk, name=def.name;
+  const ask={label:'Ask about case law',fn:()=>askLawClerk(id)};
+  if(id==='nora')return showDialogue({name,text:def.line,
+    choices:[ask,{label:'Goodbye'}]});
+  showDialogue({name,text:def.line+' I can help you research public opinions.',choices:[
+    ask,
     {label:'I understand. Keep it private.'},
     {label:'Insist · −'+CLERK_COST+' Ethics'+(state.ethics<=CLERK_COST?' · Ends your run':''),fn:async()=>{
-      const disclosure='The loading assistant saw Courier 17 move a crate, but couldn’t see inside. The scanner lost power before the return entry. We still don’t know if the mineral sample was ever packed.';
+      const disclosure='The loading assistant saw Lithy-Um move a crate, but couldn’t see inside. The scanner lost power before the return entry. We still don’t know if the mineral sample was ever packed.';
       try{
         const {result,ended}=await act({type:'insist_clerk'});
         const consequence='You lost '+result.loss+' Ethics for pressing the clerk.';
@@ -1324,7 +1366,7 @@ function talkTo(def) {
   const invitation={
     tailoring:['Let’s find a suit that fits. You can try hats on the rack by the wall.','Try on a suit'],
     sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
-    prisoner_interview:['I need to talk to my attorney about the missing sample.','Start private interview'],
+    prisoner_interview:['One more espresso. One more filing. The clerk closes at five! Can we speak in private?','Start private interview'],
     registry:['Welcome to the State Bar of Mars. How can I help?','Open registry'],
     press:['Do you have a statement for the record?','Review press questions'],
     interview:['Are you here about the missing sample?','Open interview notes'],
@@ -1338,7 +1380,18 @@ function talkTo(def) {
     return askJusticeAt(member);
   }
   if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
-  if(def.talk==='da_clerk')return talkToClerk(def);
+  if (def.topics) {
+    const name=def.name;
+    const choices=def.topics.map(([label,text])=>({label,fn:()=>showDialogue({
+      name,text,choices:[{label:'Ask another question',fn:()=>talkTo(def)},{label:'Goodbye'}],
+    })}));
+    if(def.talk==='rover_driver')choices.push({label:'Browse the catalog',fn:()=>runAction('shop_apartment')});
+    return showDialogue({name,text:def.line,choices:[...choices,{label:'Goodbye'}]});
+  }
+  if(def.look?.robotLawClerk)return talkToClerk(def);
+  if(def.id==='da_secretary')return showDialogue({name:def.name,text:def.line,choices:[
+    {label:'Call Mateo about case law',fn:()=>askLawClerk('mateo')},{label:'Goodbye'},
+  ]});
   if(def.talk==='tribute')return runAction('tribute');
   if(def.talk==='about')return showDialogue({name:def.name,text:def.line});
   if(['class','press'].includes(def.talk))return runAction(def.talk);
@@ -1349,7 +1402,13 @@ function talkTo(def) {
     else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to Mothership Cafe. Take either open chair at a table. I’ll bring the menu.' });
     return;
   }
-  if (def.talk === 'district_staff' || def.talk === 'staff_note') {
+  if (def.talk === 'district_staff') {
+    const label=districtTrial.judge?'Resume trial':'Select judge';
+    const text=districtTrial.judge && def.id==='district_reporter'
+      ? districtTrial.judge.name+' is presiding. I have your practice notes right here.' : def.note;
+    return showDialogue({name:def.name,text,choices:[{label,fn:districtTrial.open},{label:'Goodbye'}]});
+  }
+  if (def.talk === 'staff_note') {
     showDialogue({ name: def.name, text: def.note });
   } else if (def.talk === 'bailiff') {
     showDialogue({
@@ -1358,6 +1417,7 @@ function talkTo(def) {
         : 'Please keep the center aisle clear. You can talk to the justices at the next recess.',
       choices: [
         ...courtControls(),
+        { label: 'Ask about the Supreme Court', fn: () => askGuide('balam') },
         { label: 'Court docket', fn: openJudgeStatus },
         { label: 'What is planned for court?', fn: () => showDialogue({ name: def.name,
           text: '“Hearings, witnesses, and opportunities to think before you speak. Future exercises will identify the jurisdiction and the record you are working from. For now, practice your written work with Linda and Jim in the journal.”',
@@ -1376,7 +1436,7 @@ function talkTo(def) {
     showDialogue({ name: def.name, text: DC_TECH_LINES[Math.floor(Math.random() * DC_TECH_LINES.length)] });
   } else if (def.talk === 'butler') {
     showDialogue({name:def.name,text:visitingHome()?'Welcome, Counselor. Please enjoy your visit.':'Coffee, Counselor?',
-      choices:visitingHome()?[{label:'Thank you'}]:[{label:'Serve coffee · +2 Ethics',fn:()=>drinkCoffee(true)},{label:'No, thank you'}]});
+      choices:visitingHome()?[{label:'Thank you'}]:[{label:'Serve coffee · +2 Ethics',fn:()=>drinkCoffee(true)},{label:state.butlerName?'Rename butler':'Name butler',fn:openButlerName},{label:'No, thank you'}]});
   } else if (def.talk === 'pet') {
     const pet = homePet();
     if (!pet) return;
@@ -2358,6 +2418,11 @@ function askJusticeAt(member) {
     live: !!(online?.client?.connected && serverFeatures?.justices),
     shared:!!online, actor:member.actor, player,
     canAsk,
+    onPreside: zone.id==='judges_chambers' ? () => {
+      if(!canAsk())return;
+      const invite=()=>districtTrial.invite(member.def);
+      enterZone('district_court',{x:10,y:3},0,invite);
+    } : null,
     onBench: room ? () => openBench(room.bench, member.def.seat) : null,
     onClose: () => $('panel-close').click(),
   });
@@ -2500,6 +2565,10 @@ function openShop(title, catalog) {
   const body = openPanel(title);
   let items=catalog;
   if(catalog===APARTMENT_UPGRADES){
+    const owner = document.createElement('p');
+    owner.className='muted';
+    owner.textContent='Shipping Depot · Owned by '+ZONES.depot.owner;
+    body.append(owner);
     const collection = document.createElement('button');
     collection.className = 'depot-art depot-collection';
     collection.innerHTML = '<b>Collectibles &amp; Luxury Goods</b><span>12 items · '+state.wishlist.length+' on your wishlist</span>';
@@ -2541,6 +2610,7 @@ function openShop(title, catalog) {
         act(u.action || { type: 'buy_upgrade', id: u.id }).then(({ result }) => {
           if(u.action?.type==='apprenticeship_buy_cosmetic'){player.look=playerLook();sendLook();}
           reportPurchase(u, result);
+          if (!result.audit && u.id==='butler') return openButlerName();
           if (!result.audit) openShop(title, catalog);
         }).catch(() => { btn.disabled = state.gold < u.cost; });
       };
@@ -2567,6 +2637,44 @@ function appendPetRow(body) {
   else { btn.textContent = 'Adopt'; btn.disabled = state.gold < PET_COST; btn.onclick = openAdoptionForm; }
   row.appendChild(btn);
   body.appendChild(row);
+}
+
+function openButlerName() {
+  if (!hasUpgrade('butler') || visitingHome()) return;
+  const body = openPanel(state.butlerName ? 'Rename your butler' : 'Name your butler');
+  body.innerHTML = `<form class="npc-panel" autocomplete="off">
+    <p>Your butler serves both homes. Guests will see this name. You can change it for free at home or in Collectibles.</p>
+    <label for="butler-name">Butler name · up to 24 characters</label>
+    <input id="butler-name" type="text" maxlength="48" required>
+    <div class="npc-actions"><button class="primary" type="submit">Save name</button>
+      <button type="button" id="butler-skip">Maybe later</button></div>
+    <p role="status"></p></form>`;
+  const form = body.querySelector('form'), input = $('butler-name');
+  input.placeholder = DEFAULT_BUTLER_NAME;
+  input.value = state.butlerName;
+  input.focus();
+  input.select();
+  $('butler-skip').onclick = () => $('panel-close').click();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const save = form.querySelector('button'), status = form.querySelector('p[role]');
+    if (save.disabled) return;
+    if (!cleanButlerName(input.value) || Array.from(input.value.trim().normalize('NFC')).length > 24) {
+      status.textContent = 'Choose a name between 1 and 24 characters.';
+      return;
+    }
+    save.disabled = true;
+    try {
+      const {result} = await act({type:'name_butler',name:input.value});
+      if (form.isConnected && !form.closest('.hidden')) {
+        $('panel-close').click();
+        toast(result.name + ' is ready to serve.');
+      }
+    } catch {
+      save.disabled = false;
+      status.textContent = 'The name could not be saved. Please try again.';
+    }
+  };
 }
 
 function openAdoptionForm() {
@@ -3324,7 +3432,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Take a break to save the countdown. Review missed objections in Record.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod, gold watch or 2,500-gold hoverboard at Shipping Depot. Find Tailor purchases in Owned and in your wardrobe.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Claus in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
@@ -3776,6 +3884,7 @@ async function startGame() {
   if(trip!==visitNumber)return;
   show();
   court = null;
+  districtTrial.reset();
   visitorChair=null;
   watchReturnPos=null;
   localDinner = null;

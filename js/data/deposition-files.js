@@ -6,6 +6,8 @@
 // documents: `marks` hands a document over, `needs` asks about one that may not
 // be marked yet, and the same witness sits on both sides of each file.
 
+import { BOBBY_BENSON, QUICKSHIP } from './rover.js';
+
 export const DEPO_DOOM_FILES = {
   goodman: {
     id: 'goodman',
@@ -106,7 +108,7 @@ export const DEPO_DOOM_FILES = {
 
   benson: {
     id: 'benson',
-    caption: 'Sandoval v. QuickShip Logistics',
+    caption: 'Sandoval v. '+QUICKSHIP,
     counsel: { name: 'James Boone', role: 'Trial counsel', look: { suit: '#8a6f4d', gender: 'male', skin: 2, hair: 3, hairStyle: 0, eye: 1, facialHair: 2 } },
     court: 'State of Juris District Court · fictional',
     summary: 'A QuickShip delivery van and Ms. Sandoval’s sedan collided at Route 9 and Mill Road at about three on a June afternoon. QuickShip’s witness is another of its drivers, Bobby Benson, who says the sedan was speeding. The company’s own telematics put his rig in a truck-stop lot four tenths of a mile away.',
@@ -117,7 +119,7 @@ export const DEPO_DOOM_FILES = {
     ],
     defend: {
       side: 'You represent QuickShip Logistics and defend the deposition of its driver, Bobby Benson. Opposing counsel, James Boone, for Ms. Sandoval, examines.',
-      witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
+      witness: BOBBY_BENSON,
       examiner: 'James Boone, counsel for Sandoval',
       turns: [
         { q: 'Mr. Benson, you have driven commercial rigs for about twenty-eight years?', flaw: null,
@@ -168,7 +170,7 @@ export const DEPO_DOOM_FILES = {
     },
     take: {
       side: 'You represent Ms. Sandoval and take the deposition of QuickShip’s witness, Bobby Benson. Opposing counsel, James Boone, for QuickShip, defends.',
-      witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
+      witness: BOBBY_BENSON,
       defender: 'James Boone, counsel for QuickShip',
       topics: [
         { topic: 'The run', options: [

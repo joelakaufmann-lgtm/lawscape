@@ -79,6 +79,7 @@ export function homeOf(character) {
   const pet = character?.pet ? { kind: character.pet.kind, name: character.pet.name } : null;
   if (pet && owned.includes('pet-suit') && ['suit','wig'].includes(character.petAttire)) pet.attire = character.petAttire;
   return {
+    ...(owned.includes('butler') && character.butlerName ? {butlerName:character.butlerName} : {}),
     ...(owned.includes('aquarium') ? {fish:Object.keys(character.fishing?.best || {})} : {}),
     ...(owned.includes('degree') ? {diploma:character.name} : {}),
     ...(owned.includes('apartment_speakers') ? {speakerTrack:normalizeListening(character.listening, owned).apartment_speakers} : {}),

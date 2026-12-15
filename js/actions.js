@@ -12,7 +12,7 @@ import { orderBarDrink } from './lounge.js';
 import {
   setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, selectMusic, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop,
   rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen,
-  arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet,
+  arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, nameButler,
   depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit,
 } from './economy.js';
 
@@ -44,6 +44,7 @@ const HANDLERS = {
   deposition_ask: (p, a, ctx) => depositionAsk(p, a.option, a.ms, ctx),
   deposition_resolve: (p, a, ctx) => depositionResolve(p, a.how, a.ms, ctx),
   deposition_quit: (p) => depositionQuit(p),
+  name_butler: (p, a) => nameButler(p, a.name),
   adopt_pet: (p, a) => adoptPet(p, a),
   take_moneybags: (p) => takeMoneybags(p),
   zen_garden: (p, _a, ctx) => settleZenGarden(p, ctx),

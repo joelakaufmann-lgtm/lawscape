@@ -4,11 +4,12 @@
 // Identity comes from Cloudflare Access (see server/access.mjs); the Durable
 // Objects never see client headers, only the ones built here.
 
-import { jevName } from './jev.mjs';
+import { jevName, jevLesson, lessonRequest } from './jev.mjs';
 import { identify } from './access.mjs';
 import { FirmRoom } from './firm-room.mjs';
 import { Account } from './account.mjs';
 import { Holmes } from './holmes.mjs';
+import { clerkRequest, courtListenerEnabled, searchCaseLaw } from './justice-clerk.mjs';
 import { handleFirmJustice } from './justice.mjs';
 import { generateJustice } from './justice-provider.mjs';
 import { justicesEnabled, justiceStub } from './justice-logic.mjs';
@@ -80,6 +81,28 @@ async function handleApi(request, env, ctx, url, identity) {
     return relay(response);
   }
 
+  if (route === 'POST /api/ask-clerk') {
+    if(request.headers.get('Origin')!==url.origin ||
+       request.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json')return badRequest();
+    const input=clerkRequest(await readJsonBody(request));
+    if(!input)return badRequest();
+    if(!courtListenerEnabled(env))return json({ok:false,code:'disabled'},503);
+    if(!await accountFor(env,email).reserveClerkSearch())return json({ok:false},429);
+    const results=await searchCaseLaw(env,input);
+    return results?json({ok:true,results}):json({ok:false,code:'unavailable'},503);
+  }
+
+  if (route === 'POST /api/ask-npc') {
+    if(request.headers.get('Origin')!==url.origin ||
+       request.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json')return badRequest();
+    const input=lessonRequest(await readJsonBody(request));
+    if(!input)return badRequest();
+    if(!env.TYPESAFE_API_KEY)return json({ok:false},503);
+    if(!await accountFor(env,email).reserveNpcQuestion())return json({ok:false},429);
+    const match=await jevLesson(env.TYPESAFE_API_KEY,input);
+    return match?json({ok:true,...match}):json({ok:false},503);
+  }
+
   if (route === 'POST /api/lawyer-name') {
     if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json')return badRequest();
     if(!env.TYPESAFE_API_KEY)return json({ok:false},503);
@@ -149,7 +172,7 @@ export default {
     // the server before anyone logs in; /api/health stays for local tooling.
     if (url.pathname === '/health' || url.pathname === '/api/health') return json({
       ok: true, online: true, v: 1, jev: !!env.TYPESAFE_API_KEY,
-      justices: justicesEnabled(env), ...(justiceStub(env) ? { justicesStub: true } : {}),
+      courtListener: courtListenerEnabled(env), justices: justicesEnabled(env), ...(justiceStub(env) ? { justicesStub: true } : {}),
     });
     if (url.pathname === '/api/logout') return Response.redirect(new URL('/cdn-cgi/access/logout', url).toString(), 302);
 

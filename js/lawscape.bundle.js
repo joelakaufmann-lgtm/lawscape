@@ -13,6 +13,10 @@
     // disbarment.
 
     const { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech, voiceGreeting } = require("js/ui/speech.js");
+    const { createDistrictTrial } = require("js/ui/district-trial.js");
+    const { openCaseLaw } = require("js/ui/case-law.js");
+    const { openNpcLessons } = require("js/ui/npc-lessons.js");
+    const { cleanButlerName, DEFAULT_BUTLER_NAME } = require("js/data/pets.js");
     const { state, save, load, hasSave, reset, hasUpgrade, maxEthics, readLocalSeed, setHomeView, visitingHome, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack, inMansion } = require("js/state.js");
     const { renderWishes } = require("js/ui/collectibles.js");
     const { domeActivities } = require("js/ui/dome.js");
@@ -215,7 +219,7 @@
     connectSpeakers(name=>{
       if(typeof name!=='string'||!name||!zone||zone.id==='conference_room')return;
       const target=npcs.find(n=>n.def.name===name||
-        (name==='Professor Claus'&&n.def.id==='claus')||
+        (name==='Professor Jev'&&n.def.id==='claus')||
         (name.startsWith('Linda ')&&n.def.id==='linda')||
         (n.def.talk==='pet'&&typeof n.def.name==='function'&&name.startsWith(homePet()?.name+' ')));
       return target?.actor;
@@ -231,14 +235,22 @@
         };
         if(delay)setTimeout(speak,delay);else speak();
       };
+      if(prefix==='depot')say('benson_defend','Rover to Greenhouse Pod leaves in ten!');
+      if(prefix==='datacenter')say('mara_calder','Rill, hold the pipe steady. Spade’s waiting on parts.');
       if(prefix==='attorneys_lobby')say('da_secretary','Hey, are you here for the files for Mr. Moneybags’ case?');
       if(intrusion){
         say('prosecutor_clerk','I believe we could indict Mr. Moneybags for fraud!');
         say('preet_bharara','What are you doing here?',3000);
       }
     }
+    const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click());
     let spectator=null;
     function buildNpcs() {
+      if(zone.id==='district_court') {
+        for(const prop of zone.props) {
+          if(prop.party || prop.type==='districtbench' || prop.type==='districtwitnessbox') prop.trial=districtTrial;
+        }
+      }
       const table=state.deposition||spectator?.table;
       if(zone.id==='conference_room')zone.props.find(p=>p.type==='exhibits').session=()=>state.deposition||spectator?.table;
       traffic = createTraffic(zone, now());
@@ -333,6 +345,7 @@
           }
           continue;
         }
+        if (npc.def.route && (renderer.reducedMotion?.matches || dialogueOpen() || overlayOpen())) continue;
         if (npc.routine) { updateRoutine(npc, dt, t); continue; }
         if (!npc.wander || (npc.def.visible && !npc.def.visible())) continue;
         npc.actor.update(dt);
@@ -341,6 +354,17 @@
           npc.wander.nextAt = t + 1200;
         }
         if (npc.actor.walking || t < npc.wander.nextAt) continue;
+        if (npc.def.route) {
+          const i = npc.wander.stop || 0;
+          const [x,y] = npc.def.route[i];
+          npc.wander.stop = (i + 1) % npc.def.route.length;
+          npc.wander.nextAt = t + 950;
+          if (x !== player.tileX || y !== player.tileY) {
+            const path = findPath(isWalkable, zone.w, zone.h, npc.actor.tileX, npc.actor.tileY, x, y);
+            if (path?.length) npc.actor.setPath(path);
+          }
+          continue;
+        }
         for (let tries = 0; tries < 20; tries++) {
           const x = 1 + Math.floor(Math.random() * Math.max(1, zone.w - 2)), y = 1 + Math.floor(Math.random() * Math.max(1, zone.h - 2));
           if (!isWalkable(x, y) || (x === player.tileX && y === player.tileY) || zone.portals.some((portal) => portal.x === x && portal.y === y)) continue;
@@ -923,14 +947,16 @@
       tailor: {tailoring:'Try on a suit',hat_rack:'Hat rack',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
       office:{research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
       apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
-      law_school:{class:'Professor Claus'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
-      defender:{tribute:'John Adams',case_file:'Client file'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Law clerk'},
-      courtroom:{judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{chambers:'Judge’s Chambers',press:'Talk to the press'},
+      law_school:{class:'Professor Jev',ethics_question:'Ask about ethics'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
+      attorneys_lobby:{mateo_line:'Call Mateo · Case law'},
+      defender:{tribute:'John Adams',case_file:'Client file',defense_clerk:'Nora · Case law'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Mateo · Case law'},
+      courtroom:{bailiff:'Derek Balam',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',chambers:'Judge’s Chambers',press:'Talk to the press'},
       newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
-      depot: {shop_apartment:'Shop catalog',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
+      datacenter: {mining_crew:'Mara · Mining crew',ops_console:'Operations console'},
+      depot: {shop_apartment:'Shop catalog',rover_driver:'Bobby · Rover Driver',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
       conference_room: {deposition:'Deposition training',review_objections:'Review file',exhibit_tv:'Exhibits'},
       sidebar: {darts:'Play darts',jukebox:'Jukebox'},
@@ -1103,7 +1129,7 @@
     // Interactions
     // ---------------------------------------------------------------------------
     const activities=domeActivities({
-      catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,
+      catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,openButlerName,
       mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,{mansion:true});},
       refreshStations:()=>refreshStations(true),
       act,openPanel,refresh:()=>{
@@ -1119,7 +1145,7 @@
     });
     let student=null,soloTurn=0,classTimer=null;
     function professorLine(text){
-      chatLine({name:'Professor Claus',text});
+      chatLine({name:'Professor Jev',text});
       bubbles.set('npc:claus',{text,until:performance.now()+9500});
     }
     function askStudent(){
@@ -1145,15 +1171,23 @@
       approachTarget({walkOnto:true,approach:chair.interact.standAt,run:()=>runAction('sit',chair)});
     }
 
+    function askGuide(role) {
+      const title=role==='professor'?'Professor Jev':'Derek Balam';
+      openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev);
+    }
+
     function runAction(action, prop = null) {
+      if(action==='mateo_line' && zone.id==='attorneys_lobby') return askLawClerk('mateo');
+      if(action==='ethics_question' && zone.id==='law_school') return askGuide('professor');
       if(action==='press'&&zone.id==='courtroom'&&!state.mineral.role){
         return showDialogue({name:zone.npcs.find(n=>n.talk==='press').name,
           text:'“if you’re not a criminal lawyer, we don’t have anything to talk about”'});
       }
       if(action==='class'&&zone.id==='law_school'){
-        if(student)return focusChat();
-        return showDialogue({name:'Professor Claus',text:'Take a seat. I’ll call on you by name. Answer in chat or type Pass.',
-          choices:[{label:'Take a seat',fn:()=>{
+        if(student)return showDialogue({name:'Professor Jev',text:'You’re seated. You can return to class chat or ask a private ethics question.',
+          choices:[{label:'Class chat',fn:focusChat},{label:'Ask about ethics',fn:()=>askGuide('professor')}]});
+        return showDialogue({name:'Professor Jev',text:'Take a seat. I’ll call on you by name. Answer in chat or type Pass.',
+          choices:[{label:'Ask about ethics',fn:()=>askGuide('professor')},{label:'Take a seat',fn:()=>{
             const bench=zone.props.find(p=>p.type==='tier'&&!Object.values(online?.room.players||{}).some(s=>s.zone===zone.id&&s.x===p.x&&s.y===p.y));
             if(!bench)return toast('Every seat is taken. Watch the discussion in chat.');
             approachTarget({walkOnto:true,approach:bench.interact.standAt,run:()=>runAction('class_seat',bench)});
@@ -1219,7 +1253,7 @@
         case 'us_bench': openBench(court.bench, 4, true); break;
         case 'lq_terminal': openLQGlobe(action); break;
         case 'district_judge':
-          showDialogue({ name: 'Judge GPT', text: 'Judge GPT is asleep at the bench. Court is in recess.' });
+          if (zone.id==='district_court') districtTrial.open();
           break;
         case 'sit': {
           stopWatchingTV();
@@ -1251,7 +1285,7 @@
           player.x = prop.x; player.y = prop.y;
           player.facing = 1;
           player.activity = 'sitting';
-          showDialogue({ name: prop.section + ' · Gallery', text: 'From this bench you face Judge GPT, with the jury to your left and the witness box to your right.',
+          showDialogue({ name: prop.section + ' · Gallery', text: (districtTrial.judge ? districtTrial.judge.name+' is presiding.' : 'Select a judge at the empty bench.')+' The jury sits to your left and the witness box to your right.',
             choices: [{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
           break;
         case 'flavor_coffee':
@@ -1293,12 +1327,20 @@
 
     function npcName(def) { return typeof def.name === 'function' ? def.name() : def.name; }
 
+    function askLawClerk(id){
+      openCaseLaw(openPanel('Case law · '+(id==='nora'?'Nora':'Mateo')),id,!!serverFeatures?.courtListener);
+    }
+
     function talkToClerk(def){
-      const name=def.name;
-      showDialogue({name,text:def.line,choices:[
+      const id=def.look.robotLawClerk, name=def.name;
+      const ask={label:'Ask about case law',fn:()=>askLawClerk(id)};
+      if(id==='nora')return showDialogue({name,text:def.line,
+        choices:[ask,{label:'Goodbye'}]});
+      showDialogue({name,text:def.line+' I can help you research public opinions.',choices:[
+        ask,
         {label:'I understand. Keep it private.'},
         {label:'Insist · −'+CLERK_COST+' Ethics'+(state.ethics<=CLERK_COST?' · Ends your run':''),fn:async()=>{
-          const disclosure='The loading assistant saw Courier 17 move a crate, but couldn’t see inside. The scanner lost power before the return entry. We still don’t know if the mineral sample was ever packed.';
+          const disclosure='The loading assistant saw Lithy-Um move a crate, but couldn’t see inside. The scanner lost power before the return entry. We still don’t know if the mineral sample was ever packed.';
           try{
             const {result,ended}=await act({type:'insist_clerk'});
             const consequence='You lost '+result.loss+' Ethics for pressing the clerk.';
@@ -1313,7 +1355,7 @@
       const invitation={
         tailoring:['Let’s find a suit that fits. You can try hats on the rack by the wall.','Try on a suit'],
         sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
-        prisoner_interview:['I need to talk to my attorney about the missing sample.','Start private interview'],
+        prisoner_interview:['One more espresso. One more filing. The clerk closes at five! Can we speak in private?','Start private interview'],
         registry:['Welcome to the State Bar of Mars. How can I help?','Open registry'],
         press:['Do you have a statement for the record?','Review press questions'],
         interview:['Are you here about the missing sample?','Open interview notes'],
@@ -1327,7 +1369,18 @@
         return askJusticeAt(member);
       }
       if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
-      if(def.talk==='da_clerk')return talkToClerk(def);
+      if (def.topics) {
+        const name=def.name;
+        const choices=def.topics.map(([label,text])=>({label,fn:()=>showDialogue({
+          name,text,choices:[{label:'Ask another question',fn:()=>talkTo(def)},{label:'Goodbye'}],
+        })}));
+        if(def.talk==='rover_driver')choices.push({label:'Browse the catalog',fn:()=>runAction('shop_apartment')});
+        return showDialogue({name,text:def.line,choices:[...choices,{label:'Goodbye'}]});
+      }
+      if(def.look?.robotLawClerk)return talkToClerk(def);
+      if(def.id==='da_secretary')return showDialogue({name:def.name,text:def.line,choices:[
+        {label:'Call Mateo about case law',fn:()=>askLawClerk('mateo')},{label:'Goodbye'},
+      ]});
       if(def.talk==='tribute')return runAction('tribute');
       if(def.talk==='about')return showDialogue({name:def.name,text:def.line});
       if(['class','press'].includes(def.talk))return runAction(def.talk);
@@ -1338,7 +1391,13 @@
         else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to Mothership Cafe. Take either open chair at a table. I’ll bring the menu.' });
         return;
       }
-      if (def.talk === 'district_staff' || def.talk === 'staff_note') {
+      if (def.talk === 'district_staff') {
+        const label=districtTrial.judge?'Resume trial':'Select judge';
+        const text=districtTrial.judge && def.id==='district_reporter'
+          ? districtTrial.judge.name+' is presiding. I have your practice notes right here.' : def.note;
+        return showDialogue({name:def.name,text,choices:[{label,fn:districtTrial.open},{label:'Goodbye'}]});
+      }
+      if (def.talk === 'staff_note') {
         showDialogue({ name: def.name, text: def.note });
       } else if (def.talk === 'bailiff') {
         showDialogue({
@@ -1347,6 +1406,7 @@
             : 'Please keep the center aisle clear. You can talk to the justices at the next recess.',
           choices: [
             ...courtControls(),
+            { label: 'Ask about the Supreme Court', fn: () => askGuide('balam') },
             { label: 'Court docket', fn: openJudgeStatus },
             { label: 'What is planned for court?', fn: () => showDialogue({ name: def.name,
               text: '“Hearings, witnesses, and opportunities to think before you speak. Future exercises will identify the jurisdiction and the record you are working from. For now, practice your written work with Linda and Jim in the journal.”',
@@ -1365,7 +1425,7 @@
         showDialogue({ name: def.name, text: DC_TECH_LINES[Math.floor(Math.random() * DC_TECH_LINES.length)] });
       } else if (def.talk === 'butler') {
         showDialogue({name:def.name,text:visitingHome()?'Welcome, Counselor. Please enjoy your visit.':'Coffee, Counselor?',
-          choices:visitingHome()?[{label:'Thank you'}]:[{label:'Serve coffee · +2 Ethics',fn:()=>drinkCoffee(true)},{label:'No, thank you'}]});
+          choices:visitingHome()?[{label:'Thank you'}]:[{label:'Serve coffee · +2 Ethics',fn:()=>drinkCoffee(true)},{label:state.butlerName?'Rename butler':'Name butler',fn:openButlerName},{label:'No, thank you'}]});
       } else if (def.talk === 'pet') {
         const pet = homePet();
         if (!pet) return;
@@ -2347,6 +2407,11 @@
         live: !!(online?.client?.connected && serverFeatures?.justices),
         shared:!!online, actor:member.actor, player,
         canAsk,
+        onPreside: zone.id==='judges_chambers' ? () => {
+          if(!canAsk())return;
+          const invite=()=>districtTrial.invite(member.def);
+          enterZone('district_court',{x:10,y:3},0,invite);
+        } : null,
         onBench: room ? () => openBench(room.bench, member.def.seat) : null,
         onClose: () => $('panel-close').click(),
       });
@@ -2489,6 +2554,10 @@
       const body = openPanel(title);
       let items=catalog;
       if(catalog===APARTMENT_UPGRADES){
+        const owner = document.createElement('p');
+        owner.className='muted';
+        owner.textContent='Shipping Depot · Owned by '+ZONES.depot.owner;
+        body.append(owner);
         const collection = document.createElement('button');
         collection.className = 'depot-art depot-collection';
         collection.innerHTML = '<b>Collectibles &amp; Luxury Goods</b><span>12 items · '+state.wishlist.length+' on your wishlist</span>';
@@ -2530,6 +2599,7 @@
             act(u.action || { type: 'buy_upgrade', id: u.id }).then(({ result }) => {
               if(u.action?.type==='apprenticeship_buy_cosmetic'){player.look=playerLook();sendLook();}
               reportPurchase(u, result);
+              if (!result.audit && u.id==='butler') return openButlerName();
               if (!result.audit) openShop(title, catalog);
             }).catch(() => { btn.disabled = state.gold < u.cost; });
           };
@@ -2556,6 +2626,44 @@
       else { btn.textContent = 'Adopt'; btn.disabled = state.gold < PET_COST; btn.onclick = openAdoptionForm; }
       row.appendChild(btn);
       body.appendChild(row);
+    }
+
+    function openButlerName() {
+      if (!hasUpgrade('butler') || visitingHome()) return;
+      const body = openPanel(state.butlerName ? 'Rename your butler' : 'Name your butler');
+      body.innerHTML = `<form class="npc-panel" autocomplete="off">
+        <p>Your butler serves both homes. Guests will see this name. You can change it for free at home or in Collectibles.</p>
+        <label for="butler-name">Butler name · up to 24 characters</label>
+        <input id="butler-name" type="text" maxlength="48" required>
+        <div class="npc-actions"><button class="primary" type="submit">Save name</button>
+          <button type="button" id="butler-skip">Maybe later</button></div>
+        <p role="status"></p></form>`;
+      const form = body.querySelector('form'), input = $('butler-name');
+      input.placeholder = DEFAULT_BUTLER_NAME;
+      input.value = state.butlerName;
+      input.focus();
+      input.select();
+      $('butler-skip').onclick = () => $('panel-close').click();
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const save = form.querySelector('button'), status = form.querySelector('p[role]');
+        if (save.disabled) return;
+        if (!cleanButlerName(input.value) || Array.from(input.value.trim().normalize('NFC')).length > 24) {
+          status.textContent = 'Choose a name between 1 and 24 characters.';
+          return;
+        }
+        save.disabled = true;
+        try {
+          const {result} = await act({type:'name_butler',name:input.value});
+          if (form.isConnected && !form.closest('.hidden')) {
+            $('panel-close').click();
+            toast(result.name + ' is ready to serve.');
+          }
+        } catch {
+          save.disabled = false;
+          status.textContent = 'The name could not be saved. Please try again.';
+        }
+      };
     }
 
     function openAdoptionForm() {
@@ -3313,7 +3421,7 @@
         <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Take a break to save the countdown. Review missed objections in Record.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod, gold watch or 2,500-gold hoverboard at Shipping Depot. Find Tailor purchases in Owned and in your wardrobe.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Claus in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
@@ -3765,6 +3873,7 @@
       if(trip!==visitNumber)return;
       show();
       court = null;
+      districtTrial.reset();
       visitorChair=null;
       watchReturnPos=null;
       localDinner = null;
@@ -5139,6 +5248,8 @@
     // documents: `marks` hands a document over, `needs` asks about one that may not
     // be marked yet, and the same witness sits on both sides of each file.
 
+    const { BOBBY_BENSON, QUICKSHIP } = require("js/data/rover.js");
+
     const DEPO_DOOM_FILES = {
       goodman: {
         id: 'goodman',
@@ -5239,7 +5350,7 @@
 
       benson: {
         id: 'benson',
-        caption: 'Sandoval v. QuickShip Logistics',
+        caption: 'Sandoval v. '+QUICKSHIP,
         counsel: { name: 'James Boone', role: 'Trial counsel', look: { suit: '#8a6f4d', gender: 'male', skin: 2, hair: 3, hairStyle: 0, eye: 1, facialHair: 2 } },
         court: 'State of Juris District Court · fictional',
         summary: 'A QuickShip delivery van and Ms. Sandoval’s sedan collided at Route 9 and Mill Road at about three on a June afternoon. QuickShip’s witness is another of its drivers, Bobby Benson, who says the sedan was speeding. The company’s own telematics put his rig in a truck-stop lot four tenths of a mile away.',
@@ -5250,7 +5361,7 @@
         ],
         defend: {
           side: 'You represent QuickShip Logistics and defend the deposition of its driver, Bobby Benson. Opposing counsel, James Boone, for Ms. Sandoval, examines.',
-          witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
+          witness: BOBBY_BENSON,
           examiner: 'James Boone, counsel for Sandoval',
           turns: [
             { q: 'Mr. Benson, you have driven commercial rigs for about twenty-eight years?', flaw: null,
@@ -5301,7 +5412,7 @@
         },
         take: {
           side: 'You represent Ms. Sandoval and take the deposition of QuickShip’s witness, Bobby Benson. Opposing counsel, James Boone, for QuickShip, defends.',
-          witness: { name: 'Bobby “Big Rig” Benson', role: 'Truck driver, QuickShip Logistics', look: { suit: '#6b4a33', gender: 'male', skin: 2, hair: 1, hairStyle: 0, eye: 0, facialHair: 1 } },
+          witness: BOBBY_BENSON,
           defender: 'James Boone, counsel for QuickShip',
           topics: [
             { topic: 'The run', options: [
@@ -5526,6 +5637,37 @@
       },
     };
     Object.assign(exports, { DEPO_DOOM_FILES });
+  },
+  "js/data/rover.js": (exports, require) => {
+    // Bobby is the same witness in both deposition modes and on the depot floor.
+    const QUICKSHIP = 'QuickShip Logistics, LLC';
+    const BOBBY_BENSON = {
+      name:'Bobby “Big Rig” Benson', role:'Rover Driver',
+      look:{workwear:'freight',suit:'#415263',shirt:'#5d3c34',hat:'cap',boots:true,silhouette:'relaxed',gender:'male',skin:2,hair:1,hairStyle:0,eye:0,facialHair:4},
+    };
+
+    const ROVER_CREW = {
+      driver:{
+        id:'benson_defend', ...BOBBY_BENSON, name:BOBBY_BENSON.name+' · '+BOBBY_BENSON.role,
+        x:6,y:3,facing:-1,icon:'dot',talk:'rover_driver',
+        line:'No tunnel yet? That’s my route. I drive rovers between pods for '+QUICKSHIP+'.',
+        topics:[
+          ['What’s on the rover today?', 'Two new teeth for a digger named Spade and one very small box of peaches. Mara Calder runs the mining crew from the Data Center. The peaches are for her.'],
+          ['Why “Big Rig”?', 'I drove trucks back on Earth. If you’re here about Sandoval, save those questions for my deposition in the firm’s conference room.'],
+        ],
+      },
+      supervisor:{
+        id:'mara_calder',name:'Mara Calder · Mining Supervisor',role:'Mining Supervisor',
+        x:6,y:13,facing:1,icon:'dot',talk:'mining_crew',
+        look:{gender:'female',skin:4,hair:0,hairStyle:10,eye:1,workwear:'mining',suit:'#bf5425',shirt:'#243e4a',hardHat:true,boots:true},
+        line:'My robots dig. I decide where. I’m the human supervisor of the robot miners terraforming Mars.',
+        topics:[
+          ['How does the crew terraform Mars?', 'Spade cuts shallow channels in the ice field. Rill follows with a meltwater pipe. We’re turning a patch of dust at Greenhouse Pod into our first orchard.'],
+          ['Check the shift log', 'Spade is down two teeth. I called Bobby at the Shipping Depot. Until we have a tunnel, he’s the only one who can get the spares out here before sundown.'],
+        ],
+      },
+    };
+    Object.assign(exports, { QUICKSHIP, BOBBY_BENSON, ROVER_CREW });
   },
   "js/data/work.js": (exports, require) => {
     // Shared economy values for the office's repeatable work and NPC interactions.
@@ -6337,6 +6479,2963 @@
     };
     Object.assign(exports, { TRACKS, AMBIENCE, PLAYABLE_TRACKS, MUSIC_DEVICES, hasDevice, validSelection, normalizeListening, SOUND_PROFILES });
   },
+  "js/ui/district-trial.js": (exports, require) => {
+    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
+    const { districtSteps, judges } = require("js/data/district-trial.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { ZONES } = require("js/world/zones.js");
+
+    function add(parent,tag,text,cls) {
+      const node=document.createElement(tag);
+      if (cls) node.className=cls;
+      if (text) node.textContent=text;
+      parent.append(node);
+      return node;
+    }
+
+    function portrait(parent,person) {
+      const canvas=add(parent,'canvas');
+      canvas.width=144;
+      canvas.height=208;
+      canvas.setAttribute('aria-hidden','true');
+      const ctx=canvas.getContext('2d');
+      ctx.scale(2,2);
+      new Actor(0,0,person.look).draw(ctx,36,98,0);
+    }
+    function button(parent,text,fn) {
+      const b=add(parent,'button',text);
+      b.type='button';
+      b.onclick=fn;
+      return b;
+    }
+
+    // One private rehearsal per play session, including on the firm server.
+    // No trial input, ruling or notes enter firm chat or the mineral case file.
+    function createDistrictTrial(openPanel,close) {
+      const actors = new Map(['tailor','prosecutor','defender','widget_exec'].flatMap(room =>
+        ZONES[room].npcs.map(person=>[person.id,person])));
+      const seated=new Map(['tailor','moneybags','preet_bharara','john_adams'].map(id=>{
+        const actor=new Actor(0,0,actors.get(id).look);
+        actor.activity='sitting';
+        actor.backView=id!=='tailor';
+        return [id,actor];
+      }));
+      let judge=null, steps, turn, witness=null, record=[];
+      function reset() {
+        judge=null;
+        steps=null;
+        turn=null;
+        takeStand(null);
+        record=[];
+      }
+      function takeStand(id) {
+        if(witness) witness.backView=true;
+        witness=seated.get(id) || null;
+        if(witness) witness.backView=false;
+      }
+      function advance(next) {
+        if(next==='pick') reset();
+        else {
+          turn=next;
+          if(turn==='direct') takeStand('tailor');
+          if(turn==='defendant') takeStand('moneybags');
+          if(turn==='gap'||turn==='signature') takeStand(null);
+          if(turn==='receipt' && !witness) takeStand('moneybags');
+        }
+        open();
+      }
+      function invite(visitor) {
+        if(judge?.justiceId===visitor.justiceId) return open();
+        reset();
+        judge=visitor;
+        steps=districtSteps(judge.justiceId);
+        advance('call');
+      }
+      function open() {
+        const body=openPanel(judge?'Mars v. Moneybags':'Select judge');
+        body.scrollTop=0;
+        const panel=add(body,'section',null,'npc-panel');
+        add(panel,'small','DISTRICT COURT OF MARS   /   FICTIONAL PRACTICE   /   PRIVATE');
+        if(!judge) {
+          add(panel,'strong','Mars v. Moneybags · The parcel at Gate 4');
+          add(panel,'p','Choose a visiting judge to preside. Direct the DA and defense, question Hem and Mr. Moneybags, and test whether the exhibits support a finding.');
+          const grid=add(panel,'div',null,'district-grid');
+          for (const person of DISTRICT_VISITORS) {
+            const b=button(grid,'',()=>invite(person));
+            portrait(b,person);
+            const text=add(b,'span');
+            add(text,'strong','Ask '+person.name+' to preside');
+            add(text,'small',judges[person.justiceId]);
+          }
+        } else {
+          const [id,line,,prompt,choices,stage]=steps[turn];
+          const person=id===judge.justiceId ? judge : actors.get(id);
+          add(panel,'strong',judge.name+' presiding · '+stage);
+          const card=add(panel,'article',null,'npc-card district-speaker');
+          portrait(card,person);
+          const speech=add(card,'div');
+          add(speech,'small',person.name);
+          add(speech,'p',line);
+          add(panel,'p',prompt);
+          const next=add(panel,'div',null,'district-choices');
+          for(const [key,label] of choices) button(next,label,()=>{
+            record.push(person.name+' — '+line,label);
+            advance(key);
+          });
+        }
+        const facts=add(panel,'details');
+        facts.open=!judge || turn==='call';
+        add(facts,'summary','Gate Rule 4 and exhibits');
+        add(facts,'p','The fictional rule prohibits knowingly moving restricted goods past inspection without a permit. Customs found restricted spores under blue cloth at Gate 4. There was no permit. Identity and knowledge are contested.');
+        add(facts,'p','A · The receipt bears Mr. Moneybags’ signature for blue cloth ordered by Widget. It lists no parcel.');
+        add(facts,'p','B · A still from the gate shows a hooded person pushing a cart carrying the cloth. The face is obscured.');
+        add(facts,'small','Preet Bharara prosecutes. John Adams defends Mr. Moneybags, who elects to testify after Hem. This exercise leaves Lithy-Um’s file unchanged.');
+        if (judge) {
+          const transcript=add(panel,'details');
+          add(transcript,'summary','Copperfield’s practice notes · '+record.length/2+' choices');
+          for (const entry of record) add(transcript,'p',entry);
+          if(!record.length) add(transcript,'p','Ready for your first question, counselor.');
+          const bar=add(panel,'div',null,'npc-actions');
+          button(bar,'View courtroom',close);
+          button(bar,'Adjourn and select judge',()=>advance('pick'));
+          add(panel,'small','Return to the bench to resume this session. Adjourning or reloading clears the notes.');
+        }
+      }
+      function atTable(id) {
+        const actor=seated.get(id);
+        return judge && actor!==witness ? actor : null;
+      }
+      return {open,invite,reset,atTable,get judge(){return judge;},get witness(){return witness;}};
+    }
+    Object.assign(exports, { createDistrictTrial });
+  },
+  "js/data/mars-court.js": (exports, require) => {
+    const { US_BENCH, BENCH_GREETINGS } = require("js/data/court.js");
+
+    // The route belongs to the seat, the artwork and greeting to the justice.
+    // These are fictional lines for the robots in the Judicial Dome.
+    const recess = [
+      [[6,12],[7,13],[8,12],[7,11]],
+      [[8,9],[7,8],[8,7],[8,10]],
+      [[5,6],[6,7],[6,9],[5,8]],
+      [[6,3],[6,4],[5,4],[6,5]],
+      [[11,5],[10,5],[9,4],[11,3]],
+      [[15,4],[16,3],[14,3],[13,4]],
+      [[18,6],[19,7],[18,8],[19,5]],
+      [[16,8],[15,7],[16,6],[17,7]],
+      [[17,12],[18,13],[19,12],[17,10]],
+    ];
+
+    const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
+      const circuit = recess[seat];
+      const { surname, role } = justice;
+      return {
+        ...justice, seat, id: 'mars_justice_' + seat, fullName: justice.name,
+        name: (role === 'Chief Justice' ? role : 'Justice') + ' ' + surname,
+        circuit, greeting: BENCH_GREETINGS[surname],
+        talk: 'mars_justice', icon: 'dot',
+      };
+    });
+
+    const COURT_LABELS = { recess: 'Recess', returning: 'All rise', session: 'In session' };
+    const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 1 to 2 PM and 3 to 4 PM.';
+
+    const DISTRICT_VISITORS = [
+      ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
+      ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
+      ['scj-104','Anthony Kennedy','Kennedy',9,5,'Counsel, what freedom does your client stand to lose?'],
+      ['scj-108','Stephen Breyer','Breyer',13,9,'Who would carry out your rule, counsel? Walk me through it.'],
+      ['scj-101','John Paul Stevens','Stevens',14,5,'Counsel, what is the narrowest question we need to decide?'],
+    ].map(([justiceId,fullName,surname,x,y,greeting])=>({
+      justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
+      icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:x>=12?-1:1,
+    }));
+
+    // Use production IDs since several justices share a surname.
+    const JUSTICE_AVATARS = new Map([...US_BENCH, ...DISTRICT_VISITORS].map(j => [j.justiceId, j.look]));
+
+    // Rotate three visitors at each recess. Both rooms and the firm use the same clock.
+    const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];
+    const loungeSpots = [[4,7],[8,3],[13,7]];
+    function chambersGroup(minute) {
+      if(courtPeriod(minute)!=='recess')return -1;
+      return [600,720,840,960].filter(end=>minute>=end).length%3;
+    }
+    function chamberVisitors(minute) {
+      return (recessGroups[chambersGroup(minute)]||[]).map((seat,index)=>{
+        const [x,y]=loungeSpots[index];
+        return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
+      });
+    }
+    function justiceZone(id,minute) {
+      if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
+      const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
+      const group=chambersGroup(minute);
+      if(seat<0 || group<0)return null;
+      return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
+    }
+
+    // Use the same local sol as the HUD. A ten-minute call gives the judges
+    // about eight real seconds to walk back, including the last lap of the aisle.
+    function courtPeriod(minute) {
+      for (const start of [540, 660, 780, 900]) {
+        if (minute >= start && minute < start + 60) return 'session';
+        if (minute >= start - 10 && minute < start) return 'returning';
+      }
+      return 'recess';
+    }
+
+    // Tile row behind the three sloping faces, relative to the bench origin.
+    function chairRow(seat) {
+      return -.30 + Math.max(0, Math.abs(seat - 4) - 1.5) * .11;
+    }
+    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, JUSTICE_AVATARS, chambersGroup, chamberVisitors, justiceZone, courtPeriod, chairRow });
+  },
+  "js/data/district-trial.js": (exports, require) => {
+    // Fictional, ungraded practice record shared with Voices of Mars.
+    const judges={
+     'scj-107':'Which fact links the person at the gate to this defendant?',
+     'scj-103':'Which word in the permit rule requires knowledge?',
+     'scj-104':'How can we test what the witness could see without assuming identity?',
+     'scj-108':'Walk me through the route from the tailor’s window to the inspection gate.',
+     'scj-101':'What is the narrowest finding this record permits?'
+    };
+
+    // Each turn supplies a speaker, line, optional audition, prompt, choices and stage.
+    function districtSteps(bench) {
+     return {
+      call:[bench,'I’ll preside. '+judges[bench],'','The clerk calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
+      direct:['preet_bharara','Hem, let’s start at your shop window.','','Choose the prosecution’s first question.',[['seen','What did you see near the inspection gate?'],['leading','You saw Mr. Moneybags smuggle those spores, correct?']],'DA · Direct'],
+      leading:['john_adams','Objection. That supplies the identity and the contents.','','The judge sustains the objection under the exercise rules. The question is excluded. Try a neutral question.',[['seen','What did the person do with the parcel?']],'Defense · Objection'],
+      seen:['tailor',"I saw the red seal go under a roll of blue cloth.",'hem_seen','The cart passed Gate 4. Test identification on cross-examination.',[['limit','Exhibit B shows a hood. Could you see a face?'],['story','Did you know the person intended to break the law?']],'Hem · Under oath'],
+      story:[bench,'Sustained. The witness cannot tell us what another person intended.','','Preet objects to speculation. Return to what Hem could see.',[['limit','From your window, could you identify the carrier?']],'Ruling'],
+      limit:['tailor',"No. From my window, I couldn’t see a face.",'hem_limit','Hem steps down. John Adams calls his client, who has chosen to testify.',[['defendant','Mr. Moneybags, what did you sign for?']],'Defense · Cross'],
+      defendant:['moneybags',"I signed for the fabric. I never saw the parcel.",'moneybags','The defendant is now on the stand. Preet can challenge his account.',[['receipt','Exhibit A bears your signature. Did you direct the gate crossing?'],['attack','Why should we believe a wealthy executive?']],'Defense · Direct'],
+      attack:[bench,'Sustained. Ask about the order, counsel.','','Adams objects. Wealth alone does not identify the person at the gate.',[['receipt','Who authorized the shipment listed on Exhibit A?']],'Ruling'],
+      receipt:['moneybags','I approved the cloth order. I gave no instructions to bypass inspection.','','Compare the signature with Hem’s view. What finding can you defend?', [['gap','The crossing is established. Identity and knowledge remain unproved.'],['signature','The signature alone establishes knowing smuggling.']],'DA · Cross'],
+      gap:[bench,'You separated the unlawful crossing from the identity of the person responsible.','','A supportable finding. The receipt proves an order for cloth. No admitted fact establishes that Moneybags knew what was beneath it.',[['pick','Try another judge']],'Debrief'],
+      signature:[bench,'Point to the part of the receipt that identifies the parcel.','','The signature is real, but the receipt lists only cloth. Identify the missing link before drawing a conclusion.',[['receipt','Weigh the record again']],'Debrief']
+     };
+    }
+    Object.assign(exports, { judges, districtSteps });
+  },
+  "js/entities/actor.js": (exports, require) => {
+    // Actors: the player and NPCs. Position is fractional grid coords; movement
+    // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
+
+    const { cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
+    const { PAL, shade } = require("js/engine/palette.js");
+    const { drawRobotJustice } = require("js/entities/justices.js");
+    const { drawCounselHead } = require("js/entities/advocates.js");
+    const { drawLawClerk, drawProfessor, drawLithium, drawCopperfield, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } = require("js/entities/robots.js");
+
+    // A seated figure is drawn from behind when the renderer asks for the back
+    // view (a seat that faces into the scene). Robots and pets ignore it.
+    function facesAway(activity, backView) { return !!backView && ['reviewing','watching','sitting'].includes(activity); }
+
+    class Actor {
+      constructor(x, y, look = {}, opts = {}) {
+        this.x = x;
+        this.y = y;
+        this.look = look;             // { suit, skin (index), hair (index) }
+        this.npc = opts.npc || null;  // zone npc def, if any
+        this.speed = opts.speed || 3; // tiles per second
+        this.path = [];
+        this.facing = 1;              // -1 left, 1 right (screen-space flip)
+        this.onArrive = null;         // callback when path completes
+        this.activity = null;
+        this.rise = 1;                // 0 to 1 as a passenger stands up behind the cab
+        this.backView = false;        // renderer sets it; seated figures then face away from the camera
+      }
+
+      get walking() { return this.path.length > 0; }
+      get tileX() { return Math.round(this.x); }
+      get tileY() { return Math.round(this.y); }
+      get flying() { return !!(this.riding && this.look.broom); }
+
+      // Extra space above the head in mirrors and multiplayer name tags.
+      get height() {
+        const head = this.look.hat === 'wizard' ? 105 : this.look.hat === 'cowboy' ? 90 : 85;
+        return head + (this.flying ? 14 : this.riding ? 9 : 0);
+      }
+
+      setPath(path, onArrive = null) {
+        this.path = path || [];
+        this.onArrive = onArrive;
+      }
+
+      stop() {
+        this.path = [];
+        this.onArrive = null;
+      }
+
+      update(dt) {
+        if (!this.path.length) return;
+        const target = this.path[0];
+        const dx = target.x - this.x, dy = target.y - this.y;
+        const dist = Math.hypot(dx, dy);
+        const step = this.speed * dt;
+        // screen-space horizontal direction decides the sprite flip
+        const sdx = (dx - dy);
+        if (Math.abs(sdx) > 0.01) this.facing = sdx > 0 ? 1 : -1;
+        if (dist <= step) {
+          this.x = target.x;
+          this.y = target.y;
+          this.path.shift();
+          if (!this.path.length && this.onArrive) {
+            const cb = this.onArrive;
+            this.onArrive = null;
+            cb();
+          }
+        } else {
+          this.x += (dx / dist) * step;
+          this.y += (dy / dist) * step;
+        }
+      }
+
+      // Original articulated figure shared by portraits, the creator and the world.
+      // Adult proportions: a small head, visible neck, tapered torso and long legs.
+      draw(ctx, sx, sy, t, isPlayer = false) {
+        if (this.activity === 'riding') return;
+        if (this.sparkleAt != null) {
+          const age = (t - this.sparkleAt) / .85;
+          if (age >= 1) this.sparkleAt = null;
+          else if (age >= 0) stardust(ctx,sx,sy,age);
+        }
+        const flying = this.flying;
+        if(this.riding && !flying){
+          ctx.save();ctx.translate(sx,sy-3);ctx.rotate(.22*this.facing);
+          ctx.fillStyle='#0a223779';ctx.beginPath();ctx.ellipse(0,5,29,6,0,0,Math.PI*2);ctx.fill();
+          if (this.look.sunsetBoard) sunsetDeck(ctx, this.facing || 1);
+          else {
+            ctx.shadowColor='#41faff';ctx.shadowBlur=10;
+            for(const [h,color] of [[0,'#76ffff'],[-3,'#1e3450'],[-6,'#d8ad60']]){
+              ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,h,29,6,0,0,Math.PI*2);ctx.fill();
+            }
+            ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);
+          }
+          ctx.restore();sy-=9;
+        }
+        const look = this.look;
+        // The two office portraits use a fixed pose in the same style as the avatar creator.
+        const automaton=look.portrait==='adams';
+        if (look.professor) { drawProfessor(ctx,sx,sy); return; }
+        if (look.media){
+          drawRobotTech(ctx,sx,sy,t);
+          ctx.save();ctx.translate(sx,sy);ctx.lineWidth=2;
+          ctx.strokeStyle='#dbad64';ctx.beginPath();ctx.moveTo(10,-43);ctx.lineTo(18,-65);ctx.stroke();
+          ctx.fillStyle='#98dffd';ctx.fillRect(-8,-74,17,5);
+          ctx.fillStyle='#c45137';ctx.fillRect(11,-61,16,10);ctx.fillStyle='white';ctx.font='bold 7px Verdana';ctx.fillText('TV',13,-53);
+          ctx.fillStyle='#213448';ctx.beginPath();ctx.arc(17,-65,6,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle='#a8eff7';ctx.fillRect(15,-68,3,3);
+          ctx.restore();return;
+        }
+        if (look.counselBot && this.recordingTime!=null) t=this.recordingTime;
+        if (look.robotJustice) {
+          const seated = this.activity === 'sitting';
+          drawRobotJustice(ctx, sx, sy, look.robotJustice, {
+            seated, facing: this.facing,
+            stride: !seated && this.walking && !this.waiting ? Math.sin(t * 9) : 0,
+            voice: this.speechLeft > 0 ? .55 + .45 * Math.sin(t * 19) : 0,
+          });
+          return;
+        }
+        if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
+        if (look.robotButler) { drawRobotButler(ctx,sx,sy,t,look.coffee?'coffee':'drink'); return; }
+        if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
+        if(look.officer){
+          drawRobotTech(ctx,sx,sy,t);
+          ctx.save();ctx.translate(sx,sy);ctx.fillStyle='#172942';
+          ctx.fillRect(-15,-75,30,9);ctx.fillRect(-18,-67,36,3);ctx.fillRect(-13,-46,26,19);
+          ctx.fillStyle='#ffda77';ctx.font='bold 11px Georgia';ctx.fillText('★',-5,-66);ctx.fillText('★',2,-34);ctx.restore();return;
+        }
+        if (look.robotLawClerk) { drawLawClerk(ctx,sx,sy,t,look.robotLawClerk,this.facing,this.walking); return; }
+        if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
+        if (look.lithium) { drawLithium(ctx,sx,sy,t,this.facing,this.walking); return; }
+        if (look.copperfield) { drawCopperfield(ctx,sx,sy,t); return; }
+        if (look.robotReporter) { drawRobotReporter(ctx,sx,sy,t); return; }
+        if (look.robotBarber) { drawRobotBarber(ctx,sx,sy,t); return; }
+        if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
+        const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
+        const back = facesAway(this.activity, this.backView);
+        const walking = !look.portrait && !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
+        const stride = walking ? Math.sin(t * 9) : 0;
+        const breath = look.portrait ? 0 : Math.sin(t * 1.7) * 0.15;
+        const skin = look.counselBot ? look.shell : automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
+        const hair = PAL.hair[look.hair ?? 0] || PAL.hair[0];
+        const eye = PAL.eyes[look.eye ?? 0] || PAL.eyes[0];
+        // Formal wear from the wardrobe replaces the suit while equipped.
+        const tux = look.formal === 'tuxedo', gown = look.formal === 'gown';
+        const suit = tux ? '#141418' : (look.suit || PAL.navy);
+        // shade() takes hex only, so every gown tone derives from the hex suit color.
+        const gownBase = look.suit || PAL.navy;
+        const gownColor = shade(gownBase, -0.08), gownLight = shade(gownBase, -0.01), gownDark = shade(gownBase, -0.28), gownSeam = shade(gownBase, 0.06);
+        const shirt = tux ? '#f7f4ec' : (look.shirt || '#f3eee1');
+        const tie = look.tie || PAL.burgundy;
+        function headwear(){
+          if(look.hardHat){
+            const x=back?0:headX;
+            round(x-9,-87,18,11,5,'#e49521');
+            round(x-7,-87,14,9,5,'#ffd45a');
+            round(x-1.8,-88,3.6,10,1,'#ea9a26');
+            ellipse(x+1,-77,12,1.8,'#ffbc33');
+            round(x+1,-84,6.5,6,2,'#33404a');
+            ellipse(x+4.4,-81,2.1,2,'#fffed8');
+            return;
+          }
+          if(!look.hat)return;
+          const sun=look.hat==='sun',cap=look.hat==='cap';
+          const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
+          const x=back?0:headX;
+          if (look.hat === 'cowboy') return cowboyHat(ctx,x);
+          if (look.hat === 'wizard') return wizardHat(ctx,x,t);
+          round(x-6.7,-85,13.4,9,cap?4:2,felt);
+          if(!cap)round(x-6.8,-80,13.6,2.3,.5,sun?'#864829':'#bd804b');
+          ellipse(x+(cap&&!back?3:0),-77,sun?13:cap?8:10,1.7,felt);
+          if(cap&&!back)ellipse(x+1,-81,1.5,1.5,'#ffd49a');
+        }
+        const wig = !!look.wig;
+        const style = look.hairStyle ?? 0;
+        const beard = look.facialHair ?? 0;
+        const face = look.faceShape ?? 0;
+        const shoulder = look.silhouette === 'relaxed' ? 10.3 : look.silhouette === 'slim' ? 8.3 : 9.3;
+        const waist = shoulder - 2.3;
+        const skirt = look.outfit === 'skirt';
+        const facing = this.facing === 0 ? 0 : 1;
+        const headX = facing * 0.6;
+        const lift = seated ? 18 * (this.seatProgress ?? 1) : walking ? Math.abs(stride) * 0.6 : breath;
+
+        const poly = (points, color) => {
+          ctx.fillStyle = color; ctx.beginPath();
+          points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+          ctx.closePath(); ctx.fill();
+        };
+        const ellipse = (x, y, rx, ry, color) => {
+          ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+        };
+        const line = (points, color, width = 1) => {
+          ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+          ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+        };
+        const round = (x, y, w, h, radius, color) => {
+          ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, radius); ctx.fill();
+        };
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ellipse(0, 2, flying ? 25 : seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
+        if (flying) ctx.translate(0,-11+Math.sin(t*3.2)*1.8);
+        if (this.rise < 1) {
+          ctx.beginPath(); ctx.rect(-40,-100,80,100); ctx.clip();
+          ctx.translate(0, 70 * (1-this.rise) ** 2);
+        }
+        ctx.scale(this.facing < 0 ? -1 : 1, 1);
+        if (seated && (look.previewSeat || this.activity === 'reviewing')) {
+          round(-12, -39, 24, 27, 3, '#60452f');
+          round(-12, -18, 24, 5, 2, '#89673f');
+          line([[-10,-15],[-10,1]], '#3e342b', 2.2);
+          line([[10,-15],[10,1]], '#3e342b', 2.2);
+        }
+        ctx.translate(0, lift);
+
+        // A powdered wig replaces the hair entirely: tail and side rolls behind,
+        // cap and frontal roll in front of the head.
+        if (wig && !back) {
+          round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
+          for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
+          poly([[-5,-65.5],[-1.5,-64],[-5,-62.5]],'#15151a'); poly([[5,-65.5],[1.5,-64],[5,-62.5]],'#15151a');
+        }
+        // Rear hair is attached to the skull and sits behind the shoulders.
+        if (!wig && !back && [1, 8, 10, 11, 15].includes(style)) {
+          const length = style === 8 ? 14 : 24;
+          round(-6.4, -77, 13, length, [6,6,3,3], shade(hair, -0.06));
+          if ([1, 15].includes(style)) {
+            for (const side of [-1,1]) {
+              ctx.fillStyle = hair; ctx.beginPath();
+              ctx.moveTo(side * 4.8, -74);
+              ctx.bezierCurveTo(side * 9, -69, side * 3, -64, side * 8, -59);
+              ctx.bezierCurveTo(side * 10, -53, side * 3, -52, side * 4, -55);
+              ctx.lineTo(side * 2.8,-68); ctx.closePath(); ctx.fill();
+            }
+          }
+          if ([10, 11].includes(style)) {
+            for (const x of [-5.2,-2.8,0,2.8,5.2]) {
+              line([[x,-73],[x + Math.sin(x)*1.2,-64],[x + Math.sin(x+1)*1.5,-54]], shade(hair, x > 0 ? .07 : -.05), style === 10 ? 2.5 : 2.8);
+              if (style === 10) for (let y=-70;y<-55;y+=3) line([[x-0.7,y],[x+0.7,y+1.3]], shade(hair,.14),.55);
+            }
+          }
+        }
+        if (!wig && !back && [2,9].includes(style)) {
+          const rootY = style === 9 ? -77 : -69;
+          const sway = walking ? stride * 1.4 : 0;
+          // Curved taper grows from the back of the head; never a floating rectangle.
+          ctx.fillStyle = shade(hair,-.025); ctx.beginPath();
+          ctx.moveTo(-4.5,rootY-1);
+          ctx.bezierCurveTo(-12,rootY-4,-11+sway,rootY+9,-8+sway,rootY+15);
+          ctx.bezierCurveTo(-7+sway,rootY+19,-8+sway,rootY+22,-6+sway,rootY+22);
+          ctx.bezierCurveTo(-11+sway,rootY+16,-4+sway,rootY+8,-4.5,rootY+2);
+          ctx.closePath(); ctx.fill();
+          ellipse(-5.3,rootY,2,1.2,'#b59458');
+          line([[-7,rootY+2],[-8+sway,rootY+10],[-7+sway,rootY+17]], shade(hair,.12),.65);
+        }
+        if (!wig && !back && style === 3) ellipse(-4.3,-77,3.6,3.5,hair);
+        if (!wig && !back && style === 15) ellipse(-4,-73,2.4,2.5,hair);
+
+        // Legs articulate from the hip, with separate knee and shoe placement.
+        // A skirt shows hosiery-toned legs; a gown covers them to the floor.
+        if (flying) flyingBroom(ctx,t);
+        if (gown) {
+          if (seated) {
+            for (const side of [-1,1]) round(side*8.2-2.8,-21,7.8,4,1.5,'#272b30');
+            poly([[-waist,-37],[waist,-37],[waist+9,-28],[waist+9,-18.5],[-waist-9,-18.5],[-waist-9,-28]],gownColor);
+            poly([[0,-37],[waist,-37],[waist+9,-28],[waist+9,-18.5],[0,-18.5]],gownLight);
+            line([[-waist-9,-18.5],[waist+9,-18.5]],gownDark,.8);
+          } else {
+            for (const side of [-1,1]) round(side*4.4-2.8,-3,7.8,4,1.5,'#272b30');
+            const sway = stride * 1.5;
+            poly([[-waist,-37],[waist,-37],[waist+6+sway,-1.5],[-waist-6+sway,-1.5]],gownColor);
+            poly([[0,-37],[waist,-37],[waist+6+sway,-1.5],[0+sway*.5,-1.5]],gownLight);
+            line([[-waist-6+sway,-1.5],[waist+6+sway,-1.5]],gownDark,.8);
+            line([[1,-34],[1.5+sway*.5,-4]],gownSeam,.5);
+          }
+        }
+        if (back && !gown) {
+          // From behind, the lower legs drop straight from the seat to the floor;
+          // the bench the renderer draws in front hides most of them.
+          for (const side of [-1,1]) {
+            const hipX = side * 3.8;
+            poly([[hipX-3.1,-36],[hipX+3.1,-36],[hipX+2.6,-lift-2],[hipX-2.6,-lift-2]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
+            if(look.boots) boot(ctx,hipX,-lift);
+            else round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
+          }
+        }
+        for (const side of (gown || back) ? [] : [-1,1]) {
+          const step = side * stride;
+          const footY = flying ? -8 + side*2 : seated ? -lift : -Math.max(0, step) * 3.2;
+          const hipX = side * 3.8;
+          const kneeX = flying ? hipX+6 : side * (seated ? 7.5 : 4.1) + step * 1.5;
+          const kneeY = flying ? -24 : seated ? -30 : -17;
+          const footX = flying ? hipX-3 : side * (seated ? 8.2 : 4.4) + step * 2;
+          poly([[hipX-3.1,-36],[hipX+3.1,-36],[kneeX+2.6,kneeY],[footX+2,footY-2],[footX-2.5,footY-2],[kneeX-2.8,kneeY]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
+          if (!skirt) line([[hipX,-32],[kneeX,kneeY],[footX,footY-5]],tux ? '#2a2a33' : shade(suit,side < 0 ? -.10 : .015),tux ? .9 : .6);
+          if(look.boots){boot(ctx,footX,footY);continue;}
+          round(footX-2.8,footY-3,7.8,4,1.5,'#272b30');
+          line([[footX-1.6,footY-2],[footX+3,footY-2]],'#515451',.6);
+        }
+        if (skirt && !gown) {
+          // Pencil skirt: waistband, a slight flare at the hip, knee-length hem.
+          round(-waist-.4,-38.5,waist*2+.8,2.2,.5,shade(suit,-.22));
+          if (seated) {
+            poly([[-waist-.2,-36.5],[waist+.2,-36.5],[waist+5,-30],[waist+4.6,-26],[-waist-4.6,-26],[-waist-5,-30]],shade(suit,-.1));
+            poly([[0,-36.5],[waist+.2,-36.5],[waist+5,-30],[waist+4.6,-26],[0,-26]],shade(suit,-.02));
+            line([[-waist-4.8,-26],[waist+4.8,-26]],shade(suit,-.25),.8);
+          } else {
+            const hem = -16, lead = stride * .5;
+            poly([[-waist-.2,-36.5],[waist+.2,-36.5],[waist+1.1,-28],[waist+.6+lead,hem],[-waist-.6+lead,hem],[-waist-1.1,-28]],shade(suit,-.1));
+            poly([[0,-36.5],[waist+.2,-36.5],[waist+1.1,-28],[waist+.6+lead,hem],[lead*.5,hem]],shade(suit,-.02));
+            line([[0,-34],[lead*.5,hem]],shade(suit,-.16),.5);
+            line([[-waist-.8+lead,hem],[waist+.8+lead,hem]],shade(suit,-.25),.8);
+          }
+        }
+
+        if (back && gown) {
+          // Open back: bare shoulders above the bodice, then the gown's back panel.
+          poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-52],[-shoulder+2,-52]],skin);
+          poly([[-shoulder+1.4,-53],[shoulder-1.4,-53],[waist+1,-36],[-waist-1,-36]],gownColor);
+          poly([[0,-53],[shoulder-1.4,-53],[waist+1,-36],[0,-36]],gownLight);
+          line([[0,-52],[0,-37]],gownDark,.6);
+          line([[-shoulder+2,-53],[-shoulder+3,-61]],gownColor,.8); line([[shoulder-2,-53],[shoulder-3,-61]],gownColor,.8);
+          line([[-waist-1,-36.5],[waist+1,-36.5]],gownDark,.6);
+        } else if (back) {
+          // The back of the jacket: shoulders, a centre seam, shoulder seams and the hem.
+          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[waist+1,-32],[waist,-36],[shoulder-.8,-49],[shoulder,-58],[4.5,-62]],suit);
+          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[0,-32],[0,-62]],shade(suit,-.08));
+          poly([[0,-62],[4.5,-62],[shoulder,-58],[shoulder-2,-50],[0,-52]],shade(suit,.05));
+          line([[0,-60],[0,-33]],shade(suit,-.22),.7);
+          line([[-shoulder+1,-57.5],[-5,-61]],shade(suit,.12),.6); line([[shoulder-1,-57.5],[5,-61]],shade(suit,.12),.6);
+          line([[-waist-1,-32],[waist+1,-32]],shade(suit,-.25),.6);
+        } else if (gown) {
+          // Décolletage, then a fitted bodice with thin straps. No jacket or tie.
+          poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-56],[-shoulder+2,-56]],skin);
+          poly([[-shoulder+1.4,-57],[shoulder-1.4,-57],[waist+1,-36],[-waist-1,-36]],gownColor);
+          poly([[0,-57],[shoulder-1.4,-57],[waist+1,-36],[0,-36]],gownLight);
+          line([[-shoulder+2,-57],[-shoulder+3,-61]],gownColor,.8); line([[shoulder-2,-57],[shoulder-3,-61]],gownColor,.8);
+          line([[-waist-1,-36.5],[waist+1,-36.5]],gownDark,.6);
+        } else if (look.workwear) {
+          const mining=look.workwear==='mining';
+          const vest=mining?'#d9662e':'#b27a47', tape=mining?'#f7efb0':'#f6cd84';
+          poly([[-4,-62],[-shoulder,-58],[-waist-1,-33],[waist+1,-33],[shoulder,-58],[4,-62]],vest);
+          poly([[-4,-61],[0,-52],[4,-61]],shirt);
+          line([[0,-52],[0,-34]],shade(vest,-.45),.8);
+          for(const s of [-1,1]){
+            line([[s*5,-60],[s*5.5,-44]],tape,1.7);
+            round(s*4.6-2.8,-53,5.6,6.5,1,shade(vest,-.27));
+            round(s*4.6-2.8,-53,5.6,1.8,.3,shade(vest,.1));
+            ellipse(s*4.6,-52,0.5,0.5,tape);
+          }
+          round(-waist-1,-43,waist*2+2,2,0,tape);
+          round(-waist-1,-36,waist*2+2,3,1,'#332d29');
+          round(-2.4,-36,4.8,3,.6,'#d3a761');
+          if(mining){
+            line([[-6,-52],[-6,-59]],'#253744',1);
+            round(-7.5,-52,5.2,8,1,'#253744');
+            round(-6.5,-50,3.2,2,.4,'#8ee2d3');
+          }
+        } else {
+          // Jacket shoulders taper into the waist. The shirt is a real inset layer.
+          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[0,-33],[waist+1,-32],[waist,-36],[shoulder-.8,-49],[shoulder,-58],[4.5,-62]],suit);
+          poly([[-shoulder,-58],[-4,-58],[-1,-42],[-2,-33],[-waist-1,-32],[-waist,-44]],shade(suit,-.13));
+          poly([[4,-59],[shoulder,-57],[waist,-42],[waist+1,-32],[1,-34],[1,-47]],shade(suit,.07));
+          poly([[-3.7,-61],[3.7,-61],[2.4,-42],[-2.4,-42]],shirt);
+          poly([[-2.8,-60],[0,-57],[-2.1,-54],[-4.5,-60]],shade(shirt,-.1));
+          poly([[2.8,-60],[0,-57],[2.1,-54],[4.5,-60]],shade(shirt,.025));
+          if (tux) {
+            // Bow tie, shirt studs and satin lapels.
+            poly([[-3.2,-57.6],[-.4,-56.3],[-3.2,-55]],'#111115'); poly([[3.2,-57.6],[.4,-56.3],[3.2,-55]],'#111115');
+            round(-.8,-57.1,1.6,1.6,.4,'#1c1c22');
+            for (const y of [-52,-49,-46]) ellipse(0,y,.55,.55,'#e9e4d6');
+            poly([[-4,-62],[-7,-57],[-4.5,-53],[-5.5,-51],[-1.5,-43],[-2,-53]],'#2a2a33');
+            poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],'#30303a');
+            line([[-6.2,-56],[-2.6,-46]],'#ffffff22',.6); line([[6.2,-56],[2.6,-46]],'#ffffff22',.6);
+          } else {
+            if(look.bolo) bolo(ctx);
+            else {
+              poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
+              poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));
+            }
+            poly([[-4,-62],[-7,-57],[-4.5,-53],[-5.5,-51],[-1.5,-43],[-2,-53]],shade(suit,.15));
+            poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],shade(suit,.19));
+          }
+          line([[.7,-42],[.7,-35]],shade(suit,-.15),.75);
+          ellipse(.7,-39,.65,.65,'#b8ada0');
+          line([[4.6,-48],[7.3,-48]],shade(suit,-.2),.65);
+          poly([[5,-49],[6,-50.3],[7,-49]],look.pocketSquare || shirt);
+          if (look.pocketSquare) poly([[4.6,-49],[5.6,-50.8],[6.6,-49.6],[7.5,-49]],look.pocketSquare);
+          line([[-6,-38],[-3,-38]],shade(suit,-.22),.65);
+        }
+        if (automaton) {
+          // Knee breeches and stockings, a brocade waistcoat and folded linen stock.
+          for(const s of [-1,1]){
+            round(s*4.3-2,-17,4,13,1,'#e7dabe');
+            round(s*4.3-2.6,-19,5.2,3,1,'#ba8040');
+            round(s*4.3-1.4,-3.6,3,1.8,.3,'#edbc60');
+            poly([[s*7,-44],[s*11,-21],[s*6,-23],[s*2,-37]],suit);
+            line([[s*5,-54],[s*4.7,-39],[s*8,-24]],'#c99d56',.95);
+            for (const y of [-53,-49,-45,-41,-37]) ellipse(s*6,y,1,1,'#f5c261');
+          }
+          poly([[-4,-55],[4,-55],[3.3,-33],[0,-35],[-3.3,-33]],'#bc8644');
+          for(const y of [-48,-44,-40,-37])ellipse(0,y,.8,.8,'#ffdf94');
+          round(-4,-62,8,4,1,'#fdf1d5');
+          poly([[-2,-59],[-4,-48],[0,-50],[4,-48],[2,-59]],shirt);
+          line([[0,-58],[1,-51]],'#b1a797',.8);
+        }
+        if (look.necklace && !back) {
+          for (let i = 0; i < 7; i++) {
+            const x = -3.6 + i * 1.2, y = -59.6 + Math.sin(i / 6 * Math.PI) * 2.2;
+            ellipse(x+.2,y+.3,.8,.8,'#00000033'); ellipse(x,y,.8,.8,look.necklace);
+          }
+        }
+
+        // Arms, cuffs and hands are separate tapered shapes, with a restrained swing.
+        for (const side of [-1,1]) {
+          if (back) {
+            // Upper arms hang at the sides; the forearms angle forward into the lap,
+            // so only a sliver of each hand shows past the hip.
+            const elbowX = side * (shoulder + 1.7), handX = side * (waist + 1.6), handY = -37;
+            poly([[side*(shoulder-1),-58],[side*(shoulder+2),-56],[elbowX+side*1.5,-45],[handX+side*1.6,handY],[handX-side*1.8,handY+1],[elbowX-side*2,-45]],gown ? shade(skin,side < 0 ? -.05 : .02) : shade(suit,side < 0 ? -.09 : -.02));
+            ellipse(handX,handY+1.8,1.5,1.3,shade(skin,-.05));
+            continue;
+          }
+          if(side===1&&(this.activity==='fishing' || flying)){
+            const grip=flying?-38:this.gripY,elbow=shoulder+2;
+            const sleeve=gown?skin:suit;
+            poly([[shoulder-1,-58],[shoulder+2,-56],[elbow+2,-44],[elbow-2,-42]],sleeve);
+            poly([[elbow-1.9,-46],[17.9,grip-2],[18.6,grip+1.6],[elbow-1.6,-42]],shade(sleeve,.12));
+            if(!gown)line([[18,grip-1.7],[18.6,grip+1.6]],shirt,1.35);
+            ellipse(20,grip,2.4,2.1,skin);
+            line([[19,grip-.8],[21,grip-.4]],shade(skin,-.17),.6);
+            continue;
+          }
+          const swing = walking ? -side * stride * 2.8 : 0;
+          const elbowX = side * (shoulder + 1.7);
+          const handX = seated ? side * 6 : side * (shoulder + 1.1) + swing * .45;
+          const handY = seated ? -36 : -35 + swing;
+          poly([[side*(shoulder-1),-58],[side*(shoulder+2),-56],[elbowX+side*1.5,-45],[handX+side*1.6,handY],[handX-side*1.8,handY+1],[elbowX-side*2,-45]],gown ? shade(skin,side < 0 ? -.05 : .02) : shade(suit,side < 0 ? -.075 : .025));
+          if (!gown) line([[handX-1.4,handY],[handX+1.5,handY]],shirt,1.5);
+          if (look.watch && side < 0) { round(handX-2.2,handY-.2,4.4,1.6,.5,look.watch); ellipse(handX,handY+.6,1,1,'#efe6c8'); }
+          ellipse(handX,handY+2.2,1.8,3,skin);
+          line([[handX+.8,handY+1],[handX+.8,handY+3]],shade(skin,-.13),.5);
+        }
+
+        if (look.counselBot) {
+          drawCounselHead(ctx,look.counselBot);
+          ctx.restore();
+          return;
+        }
+        if (back) {
+          // Back view: nape, the collar around it, the skull, then the hair mass in
+          // the character's colour. No face: the figure looks into the scene.
+          round(-2,-66,4,6,1.5,shade(skin,-.09));
+          if (!gown) {
+            poly([[-4.2,-63.4],[4.2,-63.4],[3.6,-60.6],[-3.6,-60.6]],shirt);
+            poly([[-5.2,-62.4],[5.2,-62.4],[4.2,-59.8],[-4.2,-59.8]],shade(suit,tux ? .12 : -.2));
+          }
+          ellipse(-5,-70.2,1.1,2.2,shade(skin,-.065)); ellipse(5,-70.2,1.1,2.2,skin);
+          ctx.fillStyle = skin; ctx.beginPath();
+          ctx.moveTo(-4.8,-74.8);
+          ctx.bezierCurveTo(-4.8,-79,4.8,-79,4.8,-74.8);
+          ctx.lineTo(4.6,-68.2);
+          ctx.quadraticCurveTo(3.4,-64.8,0,-64.6);
+          ctx.quadraticCurveTo(-3.4,-64.8,-4.6,-68.2);
+          ctx.closePath(); ctx.fill();
+          poly([[2.5,-74],[4.6,-71],[4.4,-68],[2.2,-65.2],[.5,-65],[1.4,-69]],shade(skin,-.07));
+          if (wig) {
+            // The wig from behind: the queue down the back, side rolls and its black bow.
+            round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
+            round(-5.6,-80.5,11.2,9,[4,4,2,2],'#e8e4da');
+            for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
+            poly([[-3.5,-58.5],[0,-57],[-3.5,-55.5]],'#15151a'); poly([[3.5,-58.5],[0,-57],[3.5,-55.5]],'#15151a'); ellipse(0,-57,.9,.9,'#15151a');
+          } else if (style === 5) {
+            // Bald: the scalp with a soft highlight.
+            ellipse(0,-76.5,2.6,1.3,shade(skin,.07));
+          } else {
+            const long = [1,10,11,15].includes(style), bob = style === 8;
+            const crop = [6,14].includes(style), curly = [4,12].includes(style);
+            // Hair that hangs down the back sits over the collar and the jacket.
+            if (long || bob) {
+              round(-6.4,-77,13,bob ? 13 : 24,[6,6,4,4],shade(hair,-.06));
+              if ([1,15].includes(style)) for (const x of [-4.2,-1.4,1.4,4.2]) line([[x,-70],[x+Math.sin(x)*1.2,-61],[x,-54]],shade(hair,x > 0 ? .08 : -.04),.7);
+              if ([10,11].includes(style)) for (const x of [-5.2,-2.8,0,2.8,5.2]) {
+                line([[x,-73],[x + Math.sin(x)*1.2,-64],[x + Math.sin(x+1)*1.5,-54]], shade(hair, x > 0 ? .07 : -.05), style === 10 ? 2.5 : 2.8);
+                if (style === 10) for (let y=-70;y<-55;y+=3) line([[x-0.7,y],[x+0.7,y+1.3]], shade(hair,.14),.55);
+              }
+            }
+            if ([2,9].includes(style)) {
+              // Ponytail: tied at the crown or the nape, the tail falls straight down.
+              const rootY = style === 9 ? -77 : -68;
+              poly([[-2.4,rootY],[2.4,rootY],[3.2,rootY+16],[-2.2,rootY+16]],shade(hair,-.025));
+              line([[0,rootY+2],[.6,rootY+14]],shade(hair,.12),.6);
+            }
+            // The cap of hair over the skull, down to the nape.
+            const nape = crop ? -68.5 : -66.5, crown = crop ? -79.4 : -80.4;
+            ctx.fillStyle = hair; ctx.beginPath();
+            ctx.moveTo(-5.2,-72);
+            ctx.lineTo(-5.3,-75.5);
+            ctx.bezierCurveTo(-4.8,crown,4.8,crown,5.3,-75.5);
+            ctx.lineTo(5.2,-72);
+            ctx.quadraticCurveTo(4,nape+.4,0,nape);
+            ctx.quadraticCurveTo(-4,nape+.4,-5.2,-72);
+            ctx.closePath(); ctx.fill();
+            line([[-3,-78.6],[0,-79.4],[3,-78.6]],shade(hair,.14),.5);
+            if (curly) for (let i=0;i<7;i++) { const a = Math.PI*(1+i/6); ellipse(Math.cos(a)*5.3,-75+Math.sin(a)*4.6,style===4?2.1:1.5,style===4?2.3:1.5,shade(hair,(i%3)*.03)); }
+            if ([2,9].includes(style)) ellipse(0,style === 9 ? -77 : -68,2,1.2,'#b59458');
+            if (style === 3) { ellipse(0,-76.5,3.6,3.3,hair); ellipse(1,-77.5,1.6,1.2,shade(hair,.12)); }
+            if (style === 15) ellipse(0,-73.5,2.4,2.3,hair);
+            if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[x,-78],[x*.9,-72]],shade(hair,.13),.65);
+          }
+          headwear();
+          if (look.earrings) for (const side of [-1,1]) ellipse(side*5.3,-67.4,.6,.6,look.earrings);
+          ctx.restore();
+          return;
+        }
+
+        // Neck and jaw give the face a distinct silhouette instead of a round mask.
+        round(-2,-66,4,6,1.5,shade(skin,-.09));
+        ellipse(headX-5,-70.2,1.1,2.2,shade(skin,-.065));
+        ellipse(headX+5,-70.2,1.1,2.2,skin);
+        const jaw = face === 1 ? 4 : face === 2 ? 4.5 : 3.1;
+        ctx.fillStyle = skin; ctx.beginPath();
+        ctx.moveTo(headX-4.8,-74.8);
+        ctx.bezierCurveTo(headX-4.8,-79,headX+4.8,-79,headX+4.8,-74.8);
+        ctx.lineTo(headX+4.6,-68.5);
+        ctx.quadraticCurveTo(headX+jaw,-64.7,headX+1,-64.4);
+        ctx.lineTo(headX-1,-64.4);
+        ctx.quadraticCurveTo(headX-jaw,-64.7,headX-4.6,-68.5);
+        ctx.closePath(); ctx.fill();
+        poly([[headX+3.5,-74],[headX+4.6,-71],[headX+4.3,-68],[headX+jaw*.7,-65],[headX+1.3,-65.2],[headX+2.7,-69]],shade(skin,-.07));
+        ellipse(headX-2.8,-68.4,1.3,.6,shade(skin,.022));
+
+        // Narrow almond eyes: subtle sclera, colored iris, pupil, lid and brow.
+        for (const side of [-1,1]) {
+          const x = headX + side * 2.05 + facing * .25;
+          const width = side < 0 && facing ? 1.35 : 1.55;
+          ellipse(x,-71.9,width,.69,'#ede8df');
+          ellipse(x+facing*.25,-71.9,.61,.69,eye);
+          ellipse(x+facing*.3,-71.9,.27,.48,'#20292b');
+          ellipse(x+facing*.3-.17,-72.15,.14,.16,'#faf6ed');
+          line([[x-width,-72],[x-.4,-72.57],[x+.6,-72.5],[x+width,-72]],shade(skin,-.26),.5);
+          line([[x-width,-74],[x-.1,-74.3],[x+width*.8,-74]],hair,.65);
+        }
+        line([[headX+.4,-71],[headX+1,-68.6],[headX+.1,-68.3]],shade(skin,-.18),.55);
+        line([[headX-1.25,-66.8],[headX+.3,-66.55],[headX+1.55,-66.9]],shade(skin,-.22),.65);
+        line([[headX-.6,-66.05],[headX+.8,-66.05]],shade(skin,.06),.5);
+
+        // Facial hair follows jaw contours, keeping lips and the nose readable.
+        if ([1,4,5].includes(beard)) {
+          ctx.save(); ctx.globalAlpha = beard === 1 ? .25 : .9;
+          poly([[headX-4.4,-69.1],[headX-2.7,-67.9],[headX-1.8,-66],[headX+1.8,-66],[headX+2.7,-67.9],[headX+4.4,-69.1],[headX+4,-65.3],[headX+(beard===5?2.8:1.5),beard===5?-60.6:-64],[headX-(beard===5?2.8:1.5),beard===5?-60.6:-64],[headX-4,-65.3]],hair);
+          ctx.restore();
+          if (beard === 5) for (const x of [-2,0,2]) line([[headX+x,-65],[headX+x*.8,-61.6]],shade(hair,.10),.5);
+        }
+        if ([2,4,5,6].includes(beard)) {
+          poly([[headX,-68],[headX-1.6,-68],[headX-3,-66.7],[headX-1,-67],[headX,-67.3],[headX+1,-67],[headX+3,-66.7],[headX+1.6,-68]],hair);
+        }
+        if ([3,6].includes(beard)) poly([[headX-1.5,-66],[headX+1.5,-66],[headX+1.8,-63],[headX,-62.2],[headX-1.8,-63]],hair);
+
+        // Front hair: distinct original silhouettes; scalp/face remain visible.
+        if (wig) {
+          round(headX-5.4,-80.5,10.8,7,[4,4,2,2],'#e8e4da');
+          ellipse(headX,-78.5,5.2,2.2,'#f0ece2');
+          for (const side of [-1,1]) { ellipse(headX+side*5.6,-72.5,2.4,1.9,'#ebe7dd'); ellipse(headX+side*5.8,-69,2.2,1.7,'#e6e2d8'); }
+          line([[headX-4,-77.5],[headX+4,-77.5]],'#d2cdc0',.5);
+        } else if (style !== 5) {
+          const short = style === 6;
+          ctx.fillStyle = hair; ctx.beginPath();
+          ctx.moveTo(headX-5,-70.5);
+          ctx.lineTo(headX-5.2,-75.5);
+          ctx.bezierCurveTo(headX-4.7,short?-79:-80,headX+4.5,short?-79:-80,headX+5.1,-75.5);
+          ctx.lineTo(headX+4.8,-70.5); ctx.lineTo(headX+3.6,-74.5);
+          ctx.quadraticCurveTo(headX+.8,-75.1,headX-1.5,-75.2);
+          ctx.lineTo(headX-3.5,-73.9); ctx.closePath(); ctx.fill();
+          if ([0,7,13,14].includes(style)) {
+            const drop = style === 13 ? -71.7 : -74.5;
+            poly([[headX-4.7,-76],[headX-2,-79.3],[headX+4.4,-77],[headX+4.2,drop],[headX+1.3,-74.8],[headX-2.4,-75.3]],shade(hair,.055));
+            line([[headX-2.7,-78],[headX-.6,-76.6],[headX+2.7,drop-.7]],shade(hair,.15),.5);
+          }
+          if ([4,12,14].includes(style)) {
+            for (let i=0;i<7;i++) {
+              const x = headX-4.5+i*1.5;
+              const y = -77.2-Math.sin(i/6*Math.PI)*(style===4?3.1:1.5);
+              ellipse(x,y,style===4?2.1:1.5,style===4?2.5:1.6,shade(hair,(i%3)*.03));
+            }
+          }
+          if ([1,8,15].includes(style)) line([[headX-.5,-78],[headX-1.3,-75.5],[headX-3.5,-73.6]],shade(hair,.16),.55);
+          if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[headX+x,-77],[headX+x*.8,-75]],shade(hair,.13),.65);
+          if (style===7) for (const x of [-2,0,2]) line([[headX+x,-75.4],[headX+x-1,-77.7]],shade(hair,.13),.6);
+        }
+        if(automaton){
+          round(headX-5,-73.8,10,4.3,1.6,'#3b2818');
+          for(const side of [-1,1]){
+            const x=headX+side*2.4;
+            ellipse(x,-71.7,1.8,1.8,'#f4bd66');
+            ellipse(x,-71.7,1.3,1.3,'#133136');
+            ellipse(x,-71.7,.9,.9,'#8afffa');
+            line([[x+side*1.4,-69.3],[x,-68],[x,-66]],'#805121',.75);
+          }
+          round(headX-1.6,-67.5,3.2,1.1,.5,'#342013');
+        }else if(look.portrait==='bharara'){
+          // Close-cut greying temples and a small enamel lapel pin.
+          for(const s of [-1,1]){
+            poly([[headX+s*5,-76],[headX+s*4.9,-71],[headX+s*3.7,-74.6]],'#adb0aa');
+            line([[headX+s*4.5,-76],[headX+s*2.8,-77]],'#6f736f',.75);
+            line([[headX+s*3,-70],[headX+s*2,-69.9]],'#935f40',.4);
+          }
+          ellipse(6.5,-55,1.1,1.1,'#e7ba62');
+          ellipse(6.5,-55,.55,.55,'#932834');
+        }
+        if (look.earrings) {
+          for (const side of [-1,1]) {
+            line([[headX+side*5.1,-69.4],[headX+side*5.3,-67.4]],look.earrings,.6);
+            ellipse(headX+side*5.3,-66.6,.8,.8,look.earrings);
+          }
+        }
+        headwear();
+        if (look.sunglasses === 'vegas') vegasShades(ctx,headX,t);
+        else if (look.sunglasses) {
+          const lens=look.sunglasses==='amber'?'#a96423':look.sunglasses==='mirror'?'#6cb3d1':'#1a1c20';
+          if(look.sunglasses==='mirror')round(headX-4.6,-73.5,9.2,2.5,1,lens);
+          for (const x of [-2.1,2.1]) { round(headX+x-1.9,-73.3,3.8,2.7,.9,lens); line([[headX+x-1.2,-72.7],[headX+x-.2,-72.7]],'#ffffff55',.5); }
+          line([[headX-.4,-72.4],[headX+.4,-72.4]],'#1a1c20',.6);
+          line([[headX-3.9,-72.2],[headX-5,-72.6]],'#1a1c20',.6);
+        } else if (look.glasses) {
+          ctx.strokeStyle = '#3b3f3d'; ctx.lineWidth = .55;
+          for (const x of [-2.1,2.1]) { ctx.beginPath(); ctx.roundRect(headX+x-1.75,-73,3.5,2.2,.7); ctx.stroke(); }
+          line([[headX-.4,-72.4],[headX+.4,-72.4]],'#3b3f3d',.5);
+          line([[headX-3.9,-72.2],[headX-5,-72.6]],'#3b3f3d',.5);
+        }
+        if (look.badge) {
+          poly([[-6,-53],[-3,-53],[-3.2,-50],[-4.5,-49],[-5.8,-50]],'#cfaf5c');
+          ellipse(-4.5,-51.5,.65,.65,'#f1dfac');
+        }
+        if (isPlayer && !seated && !flying && this.activity!=='fishing') {
+          const handY = -35 + (walking ? -stride*2.8 : 0);
+          line([[shoulder+.1,handY+5],[shoulder+.1,handY+3],[shoulder+4.3,handY+3],[shoulder+4.3,handY+5]],'#594c38',1);
+          if(look.monogram) luxuryCase(ctx,shoulder-3,handY,look.initials,this.facing<0);
+          else {
+            round(shoulder-2,handY+5,11,8.5,1.2,look.briefcase || '#694c35');
+            line([[shoulder-1,handY+7],[shoulder+8,handY+7]],'#aa8453',.7);
+            round(shoulder+2.8,handY+7,1.6,1.5,.3,'#d1b572');
+          }
+        } else if (isPlayer && this.activity === 'reviewing') {
+          poly([[-11,-35],[8,-35],[12,-27],[-8,-27]],PAL.parchment);
+          for (let i=0;i<3;i++) line([[-7+i,-33+i*1.5],[7+i,-33+i*1.5]],'#8b8a7f',.55);
+        }
+        ctx.restore();
+      }
+    }
+    Object.assign(exports, { facesAway, Actor });
+  },
+  "js/entities/regalia.js": (exports, require) => {
+    // Draw at actor scale, including in the magnified Depot fitting mirror.
+    const { line, oval, polygon, rounded } = require("js/entities/robots.js");
+
+    function glint(ctx,x,y,r,color) {
+      polygon(ctx,[[x,y-r],[x+.22*r,y-.24*r],[x+.8*r,y],[x+.22*r,y+.24*r],
+        [x,y+r],[x-.22*r,y+.24*r],[x-.8*r,y],[x-.22*r,y-.24*r]],color);
+    }
+
+    function stardust(ctx,x,y,age) {
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.shadowColor='#c38aff';ctx.shadowBlur=7;
+      ctx.globalAlpha=1-age*age;
+      for(let i=0;i<18;i++){
+        const angle=i*2.4+age*2;
+        const radius=16+22*age+4*Math.sin(i*5);
+        glint(ctx,Math.cos(angle)*radius,Math.sin(angle)*7-92*age-i%4*6,
+          (2+2*Math.sin(i+age*8))*(1-age*.5),i%3?'#ffe59a':'#d7caff');
+      }
+      ctx.restore();
+    }
+
+    function wizardHat(ctx,x,t) {
+      ctx.save();
+      ctx.translate(x,-77);
+      // The point folds to the back, above a row of embroidered stars.
+      oval(ctx,0,.1,15.5,3.2,'#20163d');
+      oval(ctx,0,-.8,15.6,2.9,'#7654bf');
+      polygon(ctx,[[-10,0],[-6,-12],[-4,-19],[-13,-18],[-5,-25],[.5,-24],[5,-15],[10,0]],'#392675');
+      polygon(ctx,[[-9,-2],[-5,-13],[-4,-19],[-10,-19],[-4,-23],[0,-22],[2,-15],[1,-10],[6,-2]],'#6542ad');
+      polygon(ctx,[[-6,-22],[-3,-25],[.5,-24],[3,-19],[-.5,-21]],'#b999fd');
+      line(ctx,[[9,-3],[4.5,-15],[.5,-24],[-5,-25],[-13,-18]],'#ae92ef',.75);
+      line(ctx,[[-6,-11],[-2,-13],[3,-12]],'#392675',1);
+      oval(ctx,-1,-16.6,2.7,2.8,'#ffe39a');
+      oval(ctx,.1,-17.5,2.4,2.6,'#6542ad');
+      for(const [u,v,r] of [[-4,-8,1.9],[3.4,-10,1.5],[.4,-21.8,1.1],[0,-6.8,1.2]])glint(ctx,u,v,r,'#fff4b9');
+      polygon(ctx,[[-8.5,-6],[0,-4.6],[8.5,-6],[9.5,-2],[0,-.6],[-9.5,-2]],'#d5893d');
+      line(ctx,[[-8.5,-5.7],[0,-4.4],[8.5,-5.7]],'#ffdd80',1.2);
+      polygon(ctx,[[1,-3.1],[4,-6.5],[7,-3.1],[4,.3]],'#ffdf8e');
+      polygon(ctx,[[2.1,-3.1],[4,-5.4],[5.9,-3.1],[4,-.8]],'#3ac7c9');
+      line(ctx,[[-15.3,-1],[-10,.5],[0,1.5],[10,.5],[15.3,-1]],'#ffce70',1);
+      glint(ctx,-12.7,-18.2,1.8+.5*Math.sin(3*t),'#fff3ae');
+      ctx.restore();
+    }
+
+    function flyingBroom(ctx,t) {
+      ctx.save();
+      ctx.translate(0,-33);
+      ctx.rotate(-.22);
+      // Carved shaft, brass finial and a bound fan of willow twigs.
+      line(ctx,[[-24,0],[17,0],[28,-2],[33,-1]],'#4b241f',4.3);
+      line(ctx,[[-24,-.6],[17,-.6],[28,-2.6],[33,-1.6]],'#c87638',2.7);
+      line(ctx,[[-22,-1.4],[17,-1.4],[28,-3.4]],'#ffca71',.8);
+      oval(ctx,33,-1.4,2.4,2.5,'#ffce77');
+      oval(ctx,33.5,-1.8,1.4,1.5,'#5dd9d2');
+      polygon(ctx,[[-16,-2],[-29,-7],[-40,-8],[-37,-3],[-44,1],[-39,4],[-42,10],[-28,8],[-16,2]],'#723d24');
+      for(let i=-4;i<=4;i++){
+        const tip = i*2 + Math.sin(t*4+i*.8);
+        line(ctx,[[-17,i*.52],[-28,i*1.35],[-39-(i+4)%3*2,tip]],i%2?'#d8863c':'#ffbf5d',1.7);
+      }
+      rounded(ctx,-22,-4,6,8,1.6,'#593c9c');
+      for(const u of [-22,-17]) line(ctx,[[u,-3.8],[u,3.8]],'#ffd77d',1.4);
+      glint(ctx,-19.5,-.5,2,'#fff5bd');
+      ctx.restore();
+    }
+
+    function cowboyHat(ctx, x) {
+      ctx.save();
+      ctx.translate(x,-77);
+      oval(ctx,0,0,13,2.6,'#724325');
+      polygon(ctx,[[-8,0],[-6.5,-9],[-4.2,-11],[0,-9.7],[4.2,-11],[6.5,-9],[8,0]],'#fff1c9');
+      polygon(ctx,[[-8,0],[-6.5,-9],[-4.2,-11],[-4,-5],[-1,0]],'#dab079');
+      line(ctx,[[-5,-9],[0,-7.6],[5,-9]],'#cba875',.6);
+      line(ctx,[[-7.2,-3.2],[0,-2.4],[7.2,-3.2]],'#5b453d',2.8);
+      line(ctx,[[-7.2,-3.5],[0,-2.7],[7.2,-3.5]],'#ccd9de',1.5);
+      oval(ctx,4.8,-3,1.3,1.5,'#fffcdd');
+      oval(ctx,4.8,-3,.7,.9,'#3b948b');
+      ctx.fillStyle='#f6d9a0';ctx.beginPath();
+      ctx.moveTo(-14,-4);ctx.bezierCurveTo(-10,0,10,0,14,-4);
+      ctx.bezierCurveTo(13,4,-13,4,-14,-4);ctx.fill();
+      line(ctx,[[-14,-4],[-10,-2],[-5,-1.1],[5,-1.1],[10,-2],[14,-4]],'#fff4d4',1);
+      ctx.restore();
+    }
+
+    function vegasShades(ctx, x, t) {
+      const gold='#ffc860';
+      line(ctx,[[x-5.4,-72.7],[x-3,-73.1],[x+3,-73.1],[x+5.4,-72.7]],gold,.8);
+      for (const dx of [-2.4,2.4]) {
+        const u=x+dx;
+        rounded(ctx,u-2.4,-74,4.8,4,1.4,gold);
+        rounded(ctx,u-1.97,-73.6,3.94,3.15,1.1,'#491867');
+        rounded(ctx,u-1.8,-72,3.6,1.4,.65,'#ab53dd');
+        const glint=u+Math.sin(t*2)*.64;
+        line(ctx,[[glint-.8,-71.6],[glint+.2,-73.1]],'#f6ceff',.55);
+      }
+    }
+
+    function boot(ctx, x, y) {
+      ctx.save();ctx.translate(x,y);
+      rounded(ctx,-2.8,-1.2,3.6,2.6,.4,'#3a2418');
+      polygon(ctx,[[-3.3,-14],[0,-12.7],[3,-14],[2,-4],[5.8,-2.1],[5.2,.3],[-2.8,-.1]],'#773a20');
+      polygon(ctx,[[-.5,-11.8],[2.4,-13],[1.5,-3.3],[5.3,-1.8],[.4,-1.5]],'#a85b2c');
+      line(ctx,[[-3,-13.9],[0,-12.5],[2.9,-13.9]],'#e7c494',.75);
+      line(ctx,[[-2,-10.5],[0,-8.3],[1.5,-10.5]],'#fbe0bb',.55);
+      line(ctx,[[-2.6,-4.6],[2.2,-4.1]],'#402217',1.2);
+      oval(ctx,-1,-4.4,.85,.85,'#e4f5ff');
+      polygon(ctx,[[3.4,-2.9],[5.9,-2.2],[6.2,-.6],[4.4,-.6]],'#dbe2dd');
+      line(ctx,[[-2.8,0],[5.8,0]],'#2c2020',.65);ctx.restore();
+    }
+
+    function bolo(ctx) {
+      line(ctx,[[-3,-59],[0,-55],[3,-59]],'#342b27',1.1);
+      for(const s of [-1,1]){
+        line(ctx,[[0,-55],[s*1.2,-47+s]],'#352e29',.78);
+        line(ctx,[[s,-48+s],[s*1.3,-45+s]],'#989ba3',1);
+      }
+      oval(ctx,0,-54.6,2.6,3,'#636d77');
+      oval(ctx,0,-54.8,2.3,2.7,'#f8efdc');
+      oval(ctx,0,-54.8,1.85,2.22,'#138e93');
+      oval(ctx,.38,-55.2,1.25,1.52,'#4be4cf');
+      oval(ctx,.8,-55.9,.5,.6,'#fffeff');
+    }
+
+    function luxuryCase(ctx, x, y, initials, flip) {
+      ctx.save();ctx.translate(x,y);
+      rounded(ctx,-1,4,15,10.4,1.3,'#0d1014');
+      for (let row=0;row<4;row++) for (let col=0;col<5;col++) {
+        rounded(ctx,-.5+col*2.82,4.3+row*2.4,2.48,2,.65,row===0?'#383a3f':'#24282e');
+      }
+      line(ctx,[[-.5,7],[13.4,7]],'#c29243',.55);
+      for(const u of [1,11]) rounded(ctx,u,6.3,1.4,1.8,.2,'#ffdd87');
+      ctx.translate(6.5,12.6);
+      if (flip) ctx.scale(-1,1);
+      ctx.font='bold 5px Georgia';ctx.fillStyle='#ffde89';ctx.textAlign='center';ctx.textBaseline='alphabetic';
+      ctx.fillText(initials || '',0,0,9);ctx.restore();
+    }
+
+    function sunsetDeck(ctx, facing) {
+      const paint=ctx.createLinearGradient(-31*facing,0,31*facing,0);
+      for(const [at,color] of [[0,'#6a33c9'],[.3,'#d2369e'],[.65,'#ff7149'],[1,'#ffdc63']])paint.addColorStop(at,color);
+      ctx.shadowColor='#ff608e';ctx.shadowBlur=12;
+      oval(ctx,0,0,32,6,'#ff89ba');
+      oval(ctx,0,-2,32,6,'#271334');
+      oval(ctx,0,-5,32,6,paint);
+      oval(ctx,facing*21,-5,5,3.7,'#ffe199');
+      for(const s of [-1,1]) rounded(ctx,s*7-5,-9,10,6,2,'#231940');
+      line(ctx,[[-29,-3],[0,-1],[29,-3]],'#fff3aa',1);
+    }
+
+    // Trail segments use recent world positions so the glow follows turns.
+    function boardWake(ctx, actor, t, aspect) {
+      const wake=actor.wake || (actor.wake=[]);
+      const broom=actor.look.broom;
+      if (!actor.riding || !(actor.look.sunsetBoard || broom)) { wake.length=0;return; }
+      while(wake.length && t-wake[0].t>.38) wake.shift();
+      if (actor.walking && (!wake.length || t-wake.at(-1).t>.018)) wake.push({x:actor.x,y:actor.y,t});
+      if(wake.length<2)return;
+      ctx.save();ctx.shadowColor=broom?'#ac86ff':'#fc5d9b';ctx.shadowBlur=8;
+      for (const [i,p] of wake.entries()) {
+        const a=1-(t-p.t)/.38;
+        const x=(p.x-p.y)*32*aspect, y=(p.x+p.y)*16;
+        ctx.globalAlpha=a*.88;
+        if (broom) {
+          glint(ctx,x,y-16-14*a+6*Math.sin(p.t*92),1+3*a,i%2?'#ffe49c':'#c8b5ff');
+          continue;
+        }
+        oval(ctx,x,y,15*a,3*a,i%2?'#ff8c4a':'#fd55cd');
+        oval(ctx,x,y+5*a,1.6,1.6,'#ffe89e');
+      }
+      ctx.restore();
+    }
+    Object.assign(exports, { stardust, wizardHat, flyingBroom, cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck, boardWake });
+  },
+  "js/entities/robots.js": (exports, require) => {
+    // Original character art.
+    function line(ctx, points, color, width=1) {
+      ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round'; ctx.beginPath();
+      points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.stroke();
+    }
+    function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
+    function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
+    function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
+
+    // Court records staff. Nora has brass readers and a green casebook. Mateo
+    // has a red scanning visor, a bow tie and a stack of tabbed slip opinions.
+    function drawLawClerk(ctx,x,y,t,id,facing,walking) {
+      const nora=id==='nora', enamel=nora?'#1a8079':'#9c3945', trim=nora?'#ffc16a':'#cfe4ed';
+      const ink='#172535', light='#f5e8ca', glow=nora?'#79ffed':'#ffe186';
+      const step=walking?Math.sin(t*11):0;
+      ctx.save();
+      ctx.translate(x,y);
+      oval(ctx,0,0,15,4,'#11182955');
+      ctx.scale(facing<0?-1:1,1);
+      for(const s of [-1,1]){
+        const foot=s*6+s*step*3, lift=Math.min(0,s*step*5);
+        line(ctx,[[s*5,-28],[foot,-6+lift]],ink,6);
+        rounded(ctx,foot-3,-17+lift,6,10,2,trim);
+        rounded(ctx,foot-4,-8+lift,10,8,3,ink);
+        rounded(ctx,foot-3,-8+lift,9,5,2,enamel);
+      }
+      ctx.translate(0,Math.sin(t*3)*.7-Math.abs(step)*1.5);
+      rounded(ctx,-6,-54,12,12,3,ink);
+      rounded(ctx,-11,-47,22,24,6,ink);
+      rounded(ctx,-10,-47,20,21,5,enamel);
+      polygon(ctx,[[-8,-47],[8,-47],[0,-35]],light);
+      if(nora)oval(ctx,0,-42,3,3,trim);
+      else for(const s of [-1,1])polygon(ctx,[[0,-43],[s*6,-46],[s*6,-40]],'#422039');
+      for(const s of [-1,1]){
+        line(ctx,[[s*11,-41],[s*15,-32],[s*9,-24]],ink,5);
+        oval(ctx,s*11,-41,3.8,4,trim);
+        oval(ctx,s*15,-32,2.5,2.6,trim);
+      }
+      ctx.save();ctx.rotate(-.16);
+      rounded(ctx,-6,-35,20,15,1,ink);
+      rounded(ctx,-5,-34,18,13,1,nora?'#175047':'#dca96c');
+      rounded(ctx,-3,-34,16,2,.5,light);
+      for(let i=0;i<3;i++)rounded(ctx,nora?-1:1,-30+i*3,nora?10-i*2:13,1,.5,nora?trim:light);
+      if(!nora)for(let i=0;i<2;i++)rounded(ctx,13,-30+i*4,3,2,.5,i?enamel:'#58b9c4');
+      ctx.restore();
+      for(const s of [-1,1])oval(ctx,s*9,-25,3,3,trim);
+      ctx.translate(0,Math.sin(t*2)*.6);
+      line(ctx,[[-8,-68],[-11,-78]],ink,2);
+      oval(ctx,-11,-78,2.7,2.7,trim);
+      oval(ctx,-11,-78,1.6,1.6,glow);
+      rounded(ctx,-15,-70,30,21,nora?10:5,ink);
+      rounded(ctx,-14,-71,28,20,nora?9:5,nora?light:'#95acbc');
+      rounded(ctx,-11,-67,24,13,5,ink);
+      rounded(ctx,-17,-64,5,10,2,enamel);
+      if(nora)line(ctx,[[-4,-61],[8,-61]],trim,1.5);
+      for(const eye of [-4,7]){
+        if(nora){
+          oval(ctx,eye,-61,5.5,5.6,trim);
+          oval(ctx,eye,-61,4.3,4.4,ink);
+        }
+        oval(ctx,eye+.5,-61,1.8,Math.sin(t*2.8)>.985?.5:3,glow);
+      }
+      if(!nora)rounded(ctx,-10,-66+9*(.5+.5*Math.sin(t*3)),22,1,1,'#ff715eaa');
+      ctx.restore();
+    }
+
+    // A wheeled courier in its van's livery. The parcel rides between the forks.
+    function drawCourier(ctx, x, y, t, color) {
+      ctx.save();
+      ctx.translate(x,y);
+      oval(ctx,0,1,15,4,'#26191166');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*8-3,-10,6,11,2,'#1e2629');
+        rounded(ctx,side*8-2,-7+Math.sin(t*19),4,1,0.5,'#768186');
+      }
+      ctx.translate(0,Math.sin(t*9)*0.5);
+      rounded(ctx,-9,-22,18,19,5,'#273846');
+      rounded(ctx,-10,-24,20,18,5,color);
+      rounded(ctx,-7,-28,14,7,2,'#1b2b34');
+      line(ctx,[[-7,-35],[-9,-44]],'#283849',1.6);
+      oval(ctx,-9,-44,2,2,'#ffca6d');
+      rounded(ctx,-11,-40,23,15,6,'#ece3cd');
+      rounded(ctx,-8,-38,19,10,4,'#13252d');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4,-35,2.6,4,1.3,'#80fff1');
+        line(ctx,[[side*9,-21],[side*13,-15],[side*9,-11]],'#223641',4);
+        oval(ctx,side*9,-21,3,3,'#f2e5ce');
+      }
+      rounded(ctx,-8,-22,17,12,1,'#ac6c39');
+      polygon(ctx,[[-8,-22],[6,-22],[9,-25],[-5,-25]],'#ffdb91');
+      rounded(ctx,-8,-22,14,12,1,'#e8aa60');
+      rounded(ctx,-2,-22,3,5,0.5,'#fbeac3');
+      rounded(ctx,-7,-14,5,3,0.5,'#fff1d6');
+      rounded(ctx,-10,-11,21,2,1,'#1c3037');
+      ctx.restore();
+    }
+
+    function drawRobotButler(ctx,x,y,t,tray='drink') {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4-2.5,-36,5,32,2,'#20282e');
+        line(ctx,[[side*4,-32],[side*4,-5]],'#596468',.7);
+        rounded(ctx,side*4-3,-4,9,4,1.5,'#111b23');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#18232a');
+      polygon(ctx,[[-4,-60],[4,-60],[5,-38],[-5,-38]],'#eee9da');
+      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-38],[-2,-54]],'#3c464c');
+      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-38],[2,-54]],'#303b43');
+      for (let yy=-48;yy<-37;yy+=4) oval(ctx,0,yy,.7,.7,'#b9a66c');
+      polygon(ctx,[[-1,-56],[-4,-58],[-4,-54],[0,-55],[4,-54],[4,-58],[1,-56]],'#101a22');
+      line(ctx,[[-9,-56],[-13,-44],[-10,-34]],'#293841',5);
+      oval(ctx,-10,-32,2.3,3.4,'#f5f0dd');
+      line(ctx,[[9,-56],[14,-44],[23,-43]],'#293841',5);
+      oval(ctx,23,-42,3.2,2,'#f5f0dd');
+      if (tray==='tailor') {
+        // Tape measure draped over the shoulders and a folded swatch.
+        line(ctx,[[-6,-38],[-7,-56],[-4,-60],[5,-60],[8,-57],[7,-31]],'#ffca62',2.8);
+        for(let i=0;i<8;i++) line(ctx,[[6,-33-i*3],[7.8,-33-i*3]],'#624220',.6);
+        for(let i=0;i<3;i++)rounded(ctx,16,-47-i*3,15,3,1,['#7b3457','#d5ae83','#344e5d'][i]);
+      } else {
+        oval(ctx,25,-46,12,3,'#8faaa9');
+        line(ctx,[[14,-47],[35,-47]],'#e0e4cd',1.2);
+      }
+      if (tray==='dinner') {
+        oval(ctx,25,-48,10,2.4,'#f8e9d1');oval(ctx,23,-50,6.2,2.5,'#648647');
+        oval(ctx,29,-50.5,1.8,1.3,'#d8b071');oval(ctx,31,-49.2,2,1,'#7c995f');
+      } else if (tray==='menu') {
+        polygon(ctx,[[18,-48],[27,-51],[32,-49],[23,-46]],'#90413a');
+        line(ctx,[[21,-48.5],[26,-50]],'#dfbf85',.7);
+      } else if (tray==='coffee') {
+        oval(ctx,30,-51,3,2.5,'#ffecd4');oval(ctx,30,-51,1.8,1.5,'#644c3d');
+        rounded(ctx,20,-55,9,8,2,'#fff3de');oval(ctx,24.5,-54,4,1.2,'#683820');
+        line(ctx,[[24,-57],[25+Math.sin(t*3),-61],[24,-65]],'#fff4e3a1',1);
+      } else if (tray==='drink') {
+        rounded(ctx,24,-60,6,12,1,'#abc8c67a');
+        rounded(ctx,25,-55,4,6,1,'#ae7134');
+        line(ctx,[[25,-59],[25,-51]],'#e3eeeb',.7);
+      }
+      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
+      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
+      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
+      oval(ctx,-7.5,-72,1.4,2.2,'#6b8585'); oval(ctx,7.5,-72,1.4,2.2,'#6b8585');
+      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#bfe7d4');
+      ctx.restore();
+    }
+
+    // W.A.T.T., the data center's technician wears a hi-vis vest and headlamp.
+    // Professor Jev carries his casebook and a brass pointer into the tiered hall.
+    function drawProfessor(ctx,x,y) {
+      ctx.save();ctx.translate(x,y);
+      const gown='#17394a',brass='#e7b75f',steel='#b2cdd1',ink='#132534';
+      oval(ctx,0,1,16,4,'#10191844');
+      for(const side of [-1,1]) {
+        rounded(ctx,side*6-3,-34,6,32,2,ink);
+        rounded(ctx,side*7-5,-6,10,6,2,'#17232b');
+        rounded(ctx,side*7-4,-6,8,1,1,brass);
+      }
+      polygon(ctx,[[-11,-57],[-5,-62],[5,-62],[11,-57],[15,-13],[-15,-13]],gown);
+      for(const s of [-1,1]) {
+        polygon(ctx,[[s*6,-61],[s*2,-54],[s*4,-16],[s*10,-16],[s*7,-55]],'#357b81');
+        line(ctx,[[s*5,-60],[s*1,-54],[s*3,-16]],brass,1);
+        line(ctx,[[s*10,-54],[s*16,-37]],gown,8);
+        line(ctx,[[s*11,-41],[s*18,-44]],brass,1.8);
+      }
+      polygon(ctx,[[-4,-61],[4,-61],[0,-51]],'#fff2da');
+      rounded(ctx,-20,-49,16,19,2,'#893638');
+      rounded(ctx,-19,-48,14,3,1,'#f8eaca');
+      ctx.textAlign='center';ctx.font='bold 9px Georgia';ctx.fillStyle=brass;ctx.fillText('§',-12,-35);
+      oval(ctx,-18,-35,3,4,steel);
+      line(ctx,[[12,-34],[34,-65]],brass,1.8);oval(ctx,34,-65,1.6,1.6,'#fff7b5');
+      oval(ctx,16,-40,4,4,steel);
+      rounded(ctx,-10,-79,20,18,4,steel);
+      rounded(ctx,-9,-75,18,9,3,ink);
+      for(const s of [-1,1]){
+        ctx.strokeStyle=brass;ctx.lineWidth=1.25;ctx.beginPath();ctx.arc(s*4.5,-70.5,4.1,0,Math.PI*2);ctx.stroke();
+        oval(ctx,s*4.5,-70.5,1.3,2,'#9cfff5');
+      }
+      line(ctx,[[-2,-64],[2,-64]],ink,1);
+      rounded(ctx,-9,-82,18,6,1,gown);
+      polygon(ctx,[[-15,-82],[0,-88],[15,-82],[0,-78]],ink);
+      line(ctx,[[0,-83],[12,-81],[12,-72]],brass,1);
+      rounded(ctx,10.6,-73,3,6,1,brass);
+      ctx.restore();
+    }
+
+    function drawRobotTech(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*5-3,-36,6,32,2,'#232a36');
+        line(ctx,[[side*5,-32],[side*5,-5]],'#5b6674',.7);
+        rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
+      }
+      polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#2a3340');
+      // Hi-vis vest with two reflective bands.
+      polygon(ctx,[[-9,-58],[9,-58],[8,-38],[-8,-38]],'#f2c230');
+      for (const yy of [-52,-45]) { rounded(ctx,-8.5,yy,17,2.6,.6,'#e8e8e8'); rounded(ctx,-8.5,yy+.9,17,.8,.4,'#b9b9b9'); }
+      rounded(ctx,-10,-41,20,4,1,'#111a26');
+      // Cable coil on the belt.
+      for (let k=0;k<3;k++) { ctx.strokeStyle='#e0c43a'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(8,-36+k*1.2,3.2,0,Math.PI*2); ctx.stroke(); }
+      // Left arm hangs; right arm holds a tablet.
+      line(ctx,[[-10,-56],[-14,-44],[-12,-32]],'#2d3545',5);
+      oval(ctx,-12,-30,2.3,3.4,'#dfe3e8');
+      line(ctx,[[10,-56],[15,-47],[8,-42]],'#2d3545',5);
+      rounded(ctx,2,-50,10,13,1.2,'#0f2a3a'); rounded(ctx,3,-49,8,11,.8,'#06100c');
+      for (let k=0;k<3;k++) { ctx.fillStyle='#5ad47a'; ctx.fillRect(4,-47+k*3,3+((Math.floor(t*2)+k)%3)*1.5,.9); }
+      oval(ctx,7,-42,3,2.2,'#dfe3e8');
+      rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
+      rounded(ctx,-7,-80,14,16,4,'#99a6b3');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
+      rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
+      oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
+      // Headlamp with a cone of light, and an antenna with a blue LED.
+      rounded(ctx,-3,-82.5,6,3,1,'#2a3340'); oval(ctx,0,-81,1.6,1.2,'#fff8d6');
+      ctx.globalAlpha=.22; polygon(ctx,[[-1.5,-80],[1.5,-80],[12,-62],[4,-62]],'#fff2b0'); ctx.globalAlpha=1;
+      line(ctx,[[4,-80],[6,-90]],'#6b7a85',.8);
+      ctx.globalAlpha=Math.sin(t*2.6)>.2?1:.25; oval(ctx,6.2,-91,1.5,1.5,'#7fb0ff'); ctx.globalAlpha=1;
+      ctx.restore();
+    }
+
+    // S.T.E.N.O., the conference room's court reporter: the butler's chassis,
+    // seated low, with a headset, a REC light and both hands on a stenotype whose
+    // keys it works whenever anyone speaks. Drawn at the chair's ground point.
+    function drawRobotReporter(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y+6);
+      oval(ctx,0,-2,15,5,'#10191840');
+      // Short seated legs, knees forward.
+      for (const side of [-1,1]) {
+        rounded(ctx,side*5-3,-26,6,14,2,'#20282e');
+        rounded(ctx,side*5-3.5,-13,7,4,1.5,'#111b23');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[9,-38],[11,-24],[3,-28],[0,-34],[-3,-28],[-11,-24],[-9,-38]],'#18232a');
+      polygon(ctx,[[-4,-60],[4,-60],[5,-40],[-5,-40]],'#eee9da');
+      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#3c464c');
+      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-40],[2,-54]],'#303b43');
+      rounded(ctx,-2.2,-50,4.4,6,1,'#7a1f2e');
+      // Stenotype on a short tripod in front; the paper tape curls up behind it.
+      line(ctx,[[-9,-14],[-6,-33]],'#5a6368',1.4); line(ctx,[[1,-14],[-3,-33]],'#5a6368',1.4); line(ctx,[[-13,-16],[-5,-33]],'#5a6368',1.4);
+      rounded(ctx,-13,-41,16,8,2,'#20272c'); rounded(ctx,-12,-40,14,3,1,'#2f3a40');
+      for (let k=0;k<6;k++) { const press=((Math.floor(t*9)+k*2)%5)===0; rounded(ctx,-11.5+k*2.3,press?-36.2:-36.8,1.7,1.6,.4,press?'#c9d6cf':'#8f9ea0'); }
+      rounded(ctx,-8,-46,6,6,1,'#e6e2d8'); line(ctx,[[-5,-46],[-4,-52],[-7,-55]],'#d8d3c6',1.4);
+      // Arms down to the keys; the hands rise and fall with the typing.
+      const tap=Math.sin(t*18)*.8;
+      line(ctx,[[-9,-56],[-13,-47],[-9,-42+tap]],'#293841',5); oval(ctx,-8,-41+tap,2.6,2,'#f5f0dd');
+      line(ctx,[[9,-56],[11,-47],[0,-42-tap]],'#293841',5); oval(ctx,0,-41-tap,2.6,2,'#f5f0dd');
+      // Head with the faceplate, a headset arc and a blinking REC light.
+      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
+      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
+      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
+      const glow=.65+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
+      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
+      ctx.strokeStyle='#39474d'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(0,-74,8.5,Math.PI*1.05,Math.PI*1.95); ctx.stroke();
+      rounded(ctx,-9.5,-76,3,5,1,'#39474d'); rounded(ctx,6.5,-76,3,5,1,'#39474d');
+      line(ctx,[[7.5,-71],[7,-66],[3,-65]],'#39474d',.9); oval(ctx,3,-65,1.1,.9,'#5b6b70');
+      ctx.globalAlpha=Math.sin(t*2.4)>0?1:.2; oval(ctx,-8.5,-78.5,1.3,1.3,'#ff5a4a'); ctx.globalAlpha=1;
+      ctx.restore();
+    }
+
+    // Flo, the The Judicial Dome barber: the butler's chassis in a cream finish with a
+    // red-and-white striped apron, a barber-pole badge on the bib, a comb in one
+    // hand and a pair of scissors in the other that snip as `t` runs.
+    function drawRobotBarber(ctx,x,y,t) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,15,5,'#10191840');
+      for (const side of [-1,1]) {
+        rounded(ctx,side*4-2.5,-36,5,32,2,'#ddd6c2');
+        line(ctx,[[side*4,-32],[side*4,-5]],'#b5ac95',.7);
+        rounded(ctx,side*4-3,-4,9,4,1.5,'#4a3b31');
+      }
+      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#ece6d3');
+      polygon(ctx,[[-5,-58],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#dcd4bd');
+      polygon(ctx,[[5,-58],[9,-55],[4,-47],[0,-40],[2,-54]],'#d3cbb3');
+      // Red bow tie at the collar, then the apron: a white bib with red stripes,
+      // a neck strap and a tie at the hip.
+      polygon(ctx,[[-.8,-58.6],[-3.2,-60],[-3.2,-57.2]],'#c8333a'); polygon(ctx,[[.8,-58.6],[3.2,-60],[3.2,-57.2]],'#c8333a');
+      rounded(ctx,-.8,-59.3,1.6,1.5,.4,'#9e2730');
+      const apron=[[-6,-53],[6,-53],[8,-38],[9,-29],[-9,-29],[-8,-38]];
+      polygon(ctx,apron,'#f7f3ea');
+      ctx.save(); ctx.beginPath(); apron.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
+      for (let sx=-7.5;sx<=7.5;sx+=3) line(ctx,[[sx,-54],[sx*1.15,-28]],'#c8333a',1.3);
+      ctx.restore();
+      line(ctx,[[-5,-53],[-2,-56.2],[2,-56.2],[5,-53]],'#c8333a',.9);
+      line(ctx,[[8.4,-37.5],[12,-35.5],[11,-32.5]],'#c8333a',.9);
+      // Barber-pole badge pinned to the bib: brass caps over a striped cylinder.
+      ctx.save(); ctx.beginPath(); ctx.roundRect(-5.6,-51.6,2.2,5.6,.8); ctx.clip();
+      ctx.fillStyle='#f4f4f4'; ctx.fillRect(-6,-52,3,6.4);
+      for (let k=0;k<5;k++) line(ctx,[[-6.4,-51.2+k*1.5],[-3.2,-52.6+k*1.5]],k%2?'#2b4d9b':'#c8333a',.7);
+      ctx.restore();
+      rounded(ctx,-5.9,-52.2,2.8,.9,.3,'#c9a44a'); rounded(ctx,-5.9,-46.3,2.8,.9,.3,'#c9a44a');
+      // Left arm hangs with a comb; the right is raised with the scissors.
+      line(ctx,[[-9,-56],[-13,-45],[-12,-34]],'#d4ccb4',5);
+      oval(ctx,-12,-32,2.3,3.4,'#f5f0dd');
+      rounded(ctx,-18.5,-33.4,9,2,.6,'#2d3038');
+      for (let k=0;k<8;k++) line(ctx,[[-18+k*1.1,-31.4],[-18+k*1.1,-29.4]],'#2d3038',.6);
+      line(ctx,[[9,-56],[15,-49],[14,-60]],'#d4ccb4',5);
+      oval(ctx,14,-61,2.6,2.6,'#f5f0dd');
+      const open=.22+Math.abs(Math.sin(t*5))*.32;
+      ctx.save(); ctx.translate(14,-64);
+      for (const s of [-1,1]) {
+        ctx.save(); ctx.rotate(s*open);
+        line(ctx,[[0,0],[0,-9]],'#d9dee2',1.6); line(ctx,[[0,-1],[0,-8.5]],'#f6f8f9',.5);
+        ctx.strokeStyle='#3a4047'; ctx.lineWidth=1; ctx.beginPath(); ctx.ellipse(0,3.6,1.5,2.2,0,0,Math.PI*2); ctx.stroke();
+        ctx.restore();
+      }
+      oval(ctx,0,0,.9,.9,'#b59c64');
+      ctx.restore();
+      // Head: cream shell, a rounder visor with two round eyes, a smile and blush.
+      rounded(ctx,-2,-66,4,7,1,'#c9c1a8');
+      rounded(ctx,-7,-80,14,16,4,'#d8d1ba');
+      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#f1ecdd');
+      rounded(ctx,-5,-75.6,10,5,2.2,'#223f45');
+      const glow=.75+Math.sin(t*1.3)*.15;
+      ctx.globalAlpha=glow; oval(ctx,-2.4,-73.1,1.3,1.3,'#a6eee0'); oval(ctx,2.4,-73.1,1.3,1.3,'#a6eee0'); ctx.globalAlpha=1;
+      oval(ctx,-2.8,-73.5,.4,.4,'#ffffff'); oval(ctx,2,-73.5,.4,.4,'#ffffff');
+      oval(ctx,-4.2,-69.6,1,.6,'#efb7ab'); oval(ctx,4.2,-69.6,1,.6,'#efb7ab');
+      ctx.strokeStyle='#526868'; ctx.lineWidth=.9; ctx.lineCap='round'; ctx.beginPath(); ctx.arc(0,-70.2,2,Math.PI*.18,Math.PI*.82); ctx.stroke();
+      oval(ctx,-7.5,-72,1.4,2.2,'#b9b09a'); oval(ctx,7.5,-72,1.4,2.2,'#b9b09a');
+      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#e0575c');
+      ctx.restore();
+    }
+
+
+    // A tall padded judicial chair, seen from the front. The caller draws the bench over it.
+    function drawJudgeChair(ctx,x,y) {
+      ctx.save();ctx.translate(x,y);
+      rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
+      rounded(ctx,-13,-87,26,51,5,'#31483f');
+      for (const xx of [-9,0,9]) for (const yy of [-80,-68,-56]) oval(ctx,xx,yy,.85,.85,'#a39668');
+      line(ctx,[[-18,-49],[-18,-27]],'#8f724c',3);line(ctx,[[18,-49],[18,-27]],'#8f724c',3);
+      ctx.restore();
+    }
+
+    // Lithy-Um carries a lidded espresso, even on the sprint to the filing desk.
+    function drawLithium(ctx,x,y,t,facing=1,running=false) {
+      ctx.save();
+      ctx.translate(x,y);
+      oval(ctx,0,0,17,4,'#241f3452');
+      const step = running ? Math.sin(t*24) : 0;
+      for (const side of [-1,1]) {
+        const foot = side*(7+step*7), lift = Math.max(0,step*side*6);
+        line(ctx,[[side*6,-14],[foot,-4-lift]],'#7e989e',5);
+        rounded(ctx,foot-5,-6-lift,11,6,2,'#1c3441');
+        rounded(ctx,foot-4,-6-lift,9,2,1,'#ffd358');
+      }
+      ctx.translate(Math.sin(t*28)*.8,-Math.abs(step)*3);
+      ctx.rotate(facing*(running ? .12 : .02));
+      const ink='#132b36',gold='#ffbb41';
+      line(ctx,[[-11,-40],[-23,-30],[-26,-43]],ink,4);
+      polygon(ctx,[[-33,-48],[-20,-48],[-22,-35],[-31,-35]],'#fff3d2');
+      rounded(ctx,-34,-50,15,4,1,ink);
+      oval(ctx,-26,-42,2,3,'#a35530');
+      line(ctx,[[11,-39],[22,-33],[23,-24]],ink,4);
+      rounded(ctx,15,-28,16,13,2,'#d48c45');
+      rounded(ctx,21,-28,4,13,1,'#ffe2a4');
+      rounded(ctx,-15,-70,30,60,7,ink);
+      rounded(ctx,-14,-71,28,20,5,gold);
+      oval(ctx,0,-69,14,4,'#ffe691');
+      rounded(ctx,-6,-77,12,8,2,'#83999f');
+      oval(ctx,0,-76,6,2,'#edf9ef');
+      rounded(ctx,-12,-66,3,51,1,'#fcfff02a');
+      rounded(ctx,-13,-55,26,13,4,'#42616a');
+      for (const dx of [-6,6]) {
+        oval(ctx,dx,-49,4.6,5,'#edfffc');
+        oval(ctx,dx+facing,-49,2,3,ink);
+      }
+      line(ctx,[[-5,-39],[-2,-37],[1,-39],[5,-37]],gold,1.4);
+      ctx.textAlign='center';ctx.font='bold 10px sans-serif';ctx.fillStyle=gold;
+      ctx.fillText('+',0,-57);ctx.fillText('AA',0,-26);
+      ctx.font='bold 8px monospace';ctx.fillStyle='#ff8864';ctx.fillText('5:00',0,-16);
+      ctx.restore();
+    }
+
+    // Two banks of six independently striking keys, under a crown of copper wire.
+    function drawCopperfield(ctx,x,y,t) {
+      ctx.save();ctx.translate(x,y);
+      const ink='#26333c', copper='#dd743c', brass='#ffc580', enamel='#368786';
+      for (const s of [-1,1]) {
+        line(ctx,[[s*6,-27],[s*10,-16],[s*8,-5]],ink,6);
+        rounded(ctx,s*8-6,-8,13,7,3,'#32464a');
+        line(ctx,[[s*9,-48],[s*22,-41],[s*14,-34]],copper,6);
+        oval(ctx,s*21,-41,4,4,brass);
+      }
+      rounded(ctx,-14,-52,28,29,6,ink);rounded(ctx,-12,-51,24,26,5,enamel);
+      for(let i=0;i<10;i++){
+        const dx=Math.cos(i*.83)*14,dy=-73+Math.sin(i*1.8)*6;
+        line(ctx,[[dx,-64],[dx/2,-79],[dx,dy]],copper,2);
+        ctx.strokeStyle=i%2?'#ff9c48':'#bf522b';ctx.lineWidth=2.5;
+        ctx.beginPath();ctx.ellipse(dx,dy,5,7,i*.91,0,Math.PI*2);ctx.stroke();
+      }
+      rounded(ctx,-14,-70,28,22,6,copper);rounded(ctx,-12,-67,24,16,5,ink);
+      for(const s of [-1,1]){
+        oval(ctx,s*6,-60,5.5,5.5,brass);oval(ctx,s*6,-60,4.4,4.4,ink);
+        oval(ctx,s*6,-59,1.8,2.6,'#94fff3');
+      }
+      rounded(ctx,-7,-48,14,11,1,'#fff1ca');
+      for(let j=0;j<3;j++)rounded(ctx,-5,-46+j*3,9,1,.3,ink);
+      rounded(ctx,-22,-33,44,14,3,ink);rounded(ctx,-21,-23,42,3,1,enamel);
+      for(const s of [-1,1]) for(let i=0;i<6;i++){
+        const dx=s*(2+i*3.25),hit=Math.sin(t*18+s*i*2.2)>0;
+        const tip=hit?-25:-29;
+        line(ctx,[[s*14,-37],[dx,tip]],i%2?brass:copper,1.8);
+        rounded(ctx,dx-1.3,tip-1,2.6,3,.6,hit?'#fff9ce':'#dbc7ad');
+      }
+      ctx.restore();
+    }
+
+    // Apartment pets. `pet` is { kind: 'cat' | 'dog', name }. Drawn at the
+    // actor's ground point; `facing` flips the sprite and `walking` adds a bob.
+    function drawPet(ctx,x,y,t,pet,facing=1,walking=false) {
+      ctx.save(); ctx.translate(x,y);
+      oval(ctx,0,2,11,3.5,'#10191840');
+      ctx.scale(facing<0?-1:1,1);
+      ctx.translate(0,walking?Math.sin(t*10)*.8:0);
+      const swing=walking?Math.sin(t*10)*2:0;
+      if (pet?.kind==='dog') {
+        const coat='#8b6b4a', dark='#6d5238', light='#a98a66';
+        for (const [lx,s] of [[-6,1],[-2,-1],[3,1],[7,-1]]) rounded(ctx,lx-1.2+s*swing*.5,-6,2.6,6.5,1,dark);
+        const wag=walking?0:Math.sin(t*12)*6;
+        line(ctx,[[-10,-11],[-14,-16+wag]],coat,2.2);
+        oval(ctx,0,-9,11,5.5,coat);
+        oval(ctx,2,-7.5,7,3.2,light);
+        oval(ctx,10,-14,5,4.5,coat);
+        oval(ctx,14,-13,3,2,light);
+        oval(ctx,16.5,-13.5,1.1,.9,'#1d1a1a');
+        oval(ctx,8,-18,2.2,3.4,dark);
+        oval(ctx,11.5,-15.5,.75,.75,'#1d1a1a');
+        rounded(ctx,5,-11,5,1.8,.8,'#b4322e');
+        oval(ctx,8,-8.8,1,1,'#cba64b');
+      } else {
+        const coat='#c9a26a', stripe='#a9834f';
+        for (const [lx,s] of [[-5,1],[-2,-1],[2,1],[5,-1]]) rounded(ctx,lx-1+s*swing*.4,-5,2.2,5.5,1,coat);
+        const sway=Math.sin(t*2)*3;
+        line(ctx,[[-8,-9],[-13,-14+sway],[-11,-20+sway]],coat,1.8);
+        oval(ctx,0,-7.5,9,4.5,coat);
+        for (const sx of [-5,-1,3]) line(ctx,[[sx,-11],[sx+1,-6]],stripe,1.1);
+        oval(ctx,8,-12,4.5,4,coat);
+        polygon(ctx,[[5,-14],[6,-19],[8.5,-15]],coat); polygon(ctx,[[9,-15],[11,-19],[12,-14]],coat);
+        polygon(ctx,[[5.6,-14.6],[6.3,-17.6],[7.8,-15]],'#e4b9b0'); polygon(ctx,[[9.5,-15],[10.8,-17.6],[11.5,-14.6]],'#e4b9b0');
+        oval(ctx,7,-12.5,.7,.9,'#2a5a3a'); oval(ctx,10,-12.5,.7,.9,'#2a5a3a');
+        oval(ctx,11.8,-10.8,.7,.5,'#d58a8a');
+        for (const s of [-1,1]) line(ctx,[[12,-10.5],[15,-11.5+s]],'#e8dcc3',.5);
+      }
+      if (pet?.attire === 'suit' || pet?.attire === 'wig') {
+        ctx.translate(pet.kind === 'dog' ? 1 : 0, pet.kind === 'dog' ? -2 : 0);
+        rounded(ctx,-7,-12,13,9,3,'#182944');
+        polygon(ctx,[[2,-11],[8,-10],[6,-3]],'#fff4db');
+        polygon(ctx,[[-3,-11],[1,-8],[-1,-7],[5,-4],[1,-11]],'#455576');
+        polygon(ctx,[[5,-10],[7,-10],[8,-5],[7,-4]],'#c63339');
+        oval(ctx,1,-5,.7,.7,'#ffd27a');
+        if (pet.attire === 'wig') {
+          oval(ctx,8,-16,5.8,2.8,'#d8d3c2');
+          for (const [u,v] of [[4,-16],[7,-17],[10,-17],[12,-16],[4,-14],[4,-12]]) {
+            oval(ctx,u,v,1.9,1.6,'#d2ccb9'); oval(ctx,u,v-.4,1.6,1.15,'#fff9e8');
+          }
+        }
+      }
+      ctx.restore();
+    }
+    Object.assign(exports, { line, rounded, oval, polygon, drawLawClerk, drawCourier, drawRobotButler, drawProfessor, drawRobotTech, drawRobotReporter, drawRobotBarber, drawJudgeChair, drawLithium, drawCopperfield, drawPet });
+  },
+  "js/engine/palette.js": (exports, require) => {
+    // Single source of truth for every color in the game world (see docs/archive/VISUAL_DESIGN.md §2).
+    const PAL = {
+      marble: '#e8e4da',
+      marbleDark: '#d6d0c2',
+      stone: '#9a958c',
+      stoneDark: '#7d786f',
+      wood: '#8b5e3c',
+      woodLight: '#a97a52',
+      woodDark: '#6b4529',
+      parchment: '#f3e9d2',
+      brass: '#b8912f',
+      brassLight: '#d9b656',
+      navy: '#1f3a5f',
+      navyLight: '#2c5085',
+      burgundy: '#6e2436',
+      burgundyLight: '#8d3449',
+      archiveGreen: '#3f5d4b',
+      archiveGreenLight: '#557a63',
+      ink: '#2b2b33',
+      grass: '#6a8f57',
+      grassDark: '#5a7c49',
+      water: '#5b87a6',
+      skin: ['#f2d6b3', '#e8c39e', '#d4a373', '#c68e5f', '#a06a42', '#8d5a3b', '#5f3d28'],
+      // Append shades so existing saved color indices retain their meaning.
+      hair: ['#2b2b33', '#6b4529', '#b8912f', '#9a958c', '#8c3b2e', '#e8e2d4',
+        '#3a261d', '#8a5434', '#c59b63', '#b96b3d', '#d0ab85', '#69645e',
+        '#4b4650', '#1d2c38', '#592d3b', '#334763', '#715278', '#ad7789'],
+      eyes: ['#4a3728', '#3b6ea5', '#4a7c59', '#8c6b3f', '#7a8288', '#b3541e'],
+      suits: ['#1f3a5f', '#3a3a42', '#6e2436', '#3f5d4b', '#8b5e3c'],
+      ties: ['#6e2436', '#253d65', '#3f6252', '#a68238', '#66537d', '#2f6670', '#b18672', '#34363c', '#bac3d2', '#ece1c5', '#944b3f', '#486886'],
+      shirts: ['#f3eee1', '#c8d8e6', '#d4c6d8', '#e2c9c1', '#d4d9d0', '#363b45'],
+    };
+
+    // Lighten (amt > 0) or darken (amt < 0) a hex color. Results are memoized:
+    // the lit-surface helpers call this several times per face, every frame.
+    const SHADES = new Map();
+    function shade(hex, amt) {
+      const key = hex + amt;
+      let out = SHADES.get(key);
+      if (out) return out;
+      const f = (v) => Math.max(0, Math.min(255, Math.round(v + amt * 255)));
+      let r, g, b;
+      if (hex.charCodeAt(0) === 35) {
+        const n = parseInt(hex.slice(1, 7), 16);
+        r = f((n >> 16) & 255); g = f((n >> 8) & 255); b = f(n & 255);
+      } else {
+        // Already-shaded "rgb(r,g,b)" strings can be shaded again.
+        const parts = hex.match(/\d+/g) || [128, 128, 128];
+        r = f(+parts[0]); g = f(+parts[1]); b = f(+parts[2]);
+      }
+      out = `rgb(${r},${g},${b})`;
+      if (SHADES.size > 4000) SHADES.clear();
+      SHADES.set(key, out);
+      return out;
+    }
+
+    // A two-stop linear gradient between two shades of one hex color.
+    function litGradient(ctx, x0, y0, x1, y1, hex, from, to) {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, shade(hex, from));
+      g.addColorStop(1, shade(hex, to));
+      return g;
+    }
+    Object.assign(exports, { PAL, shade, litGradient });
+  },
+  "js/entities/justices.js": (exports, require) => {
+    // The same 80-unit chassis as the butler and S.T.E.N.O. Hair, faceplates and
+    // collars carry the individual silhouettes at the scale of the courtroom.
+    const { shade } = require("js/engine/palette.js");
+    const { line, rounded, oval, polygon, drawJudgeChair } = require("js/entities/robots.js");
+
+    const models = {
+      Barrett:   { shell: '#e8d8b7', hair: '#ac723d', pearls: 2, width: .96, smile: 1.1 },
+      Gorsuch:   { shell: '#cdd9df', hair: '#e7e6dc', tie: '#9aabc3', width: .97, smile: .35 },
+      Sotomayor: { shell: '#dcb48c', hair: '#292332', drop: true, width: 1.07, smile: 1.3 },
+      Thomas:    { shell: '#af7957', hair: '#bdbab0', tie: '#b84446', stripe: '#6190be', glasses: '#24232b', width: 1.1, smile: 1 },
+      Roberts:   { shell: '#d9d3bc', hair: '#a5abb3', tie: '#bb3840', width: 1, smile: .65 },
+      Alito:     { shell: '#d2c9b4', hair: '#666774', tie: '#a43141', stripe: '#e6c3ac', width: 1, smile: .15 },
+      Kagan:     { shell: '#e6c6a2', hair: '#81442e', pearls: 1, width: 1.04, smile: 1.2 },
+      Kavanaugh: { shell: '#debea9', hair: '#51322a', tie: '#38669f', width: 1.05, smile: .95 },
+      Jackson:   { shell: '#b57d59', hair: '#282333', pearls: 3, glasses: '#87492e', width: 1, smile: 1.25 },
+      Ginsburg:  { shell: '#ded7bc', hair:'#81797a', glasses:'#392337', lace:true, pearls:1, width:.91, smile:.45 },
+      Scalia:    { shell: '#c8ac91', hair:'#322f34', tie:'#9a2736', stripe:'#edb353', width:1.17, smile:.7 },
+      Kennedy:   { shell: '#dec4a9', hair: '#97958b', wire: '#b48645', tie: '#213e64', stripe: '#96bdd7', width: 1.03, smile: .1 },
+      Breyer:    { shell: '#e3c4a0', hair: '#969aa2', tie: '#dc5341', check: '#ffd089', shirt: '#c4e1f6', width: .93, smile: 1.25 },
+      Stevens:   { shell: '#e4d4ba', hair: '#f5f3e8', bow: '#a44130', width: 1.06, smile: .5 },
+    };
+
+    const sides = [-1, 1];
+    const dark = '#111a27', silk = '#293445', trim = '#465364', pearl = '#fff1d7';
+
+    // Standing silhouettes end at the soles. Robes stop above the shin joints.
+    function legs(ctx, stride = 0, legOffset = 0) {
+      oval(ctx, 0, 1.5, 14, 4, '#0b162649');
+      for (const side of sides) {
+        // The boot on the returning leg clears the floor as the planted foot
+        // moves back. The knee joint remains hidden under the robe.
+        ctx.save();
+        if(side>0)ctx.translate(legOffset,0);
+        const step = side * stride;
+        ctx.translate(2.6 * step, -Math.max(0, step) * 3);
+        const x = 4.6 * side;
+        rounded(ctx, x-2.6, -29, 5.2, 27, 2, dark);
+        rounded(ctx, x-2.1, -13, 4.2, 8, 1, '#596a78');
+        rounded(ctx, x-1.8, -12.5, 1.5, 6, .6, '#96a8af');
+        rounded(ctx, x-2.6, -8, 5.2, 1.4, .5, '#202e3e');
+        rounded(ctx, x-4+side, -4.7, 8, 5, 1.6, '#101a24');
+        line(ctx, [[x-2+side,-3],[x+2+side,-3]], '#4c5862', .8);
+        ctx.restore();
+      }
+    }
+
+    function bowTie(ctx, color) {
+      for (const s of sides) {
+        polygon(ctx,[[0,-58.5],[s*4.4,-60.5],[s*4.7,-58],[s*4.4,-55.5],[0,-57.2]],color);
+        line(ctx,[[s*1,-57.8],[s*3.6,-57.1]],shade(color,-.16),.65);
+        // A curl and a brass dot suggest the paisley at portrait scale.
+        line(ctx,[[s*2,-58.4],[s*3.5,-59.1],[s*3.7,-58.3]],'#283957',.7);
+        oval(ctx,s*3.5,-56.7,.45,.45,'#f2b35f');
+      }
+      rounded(ctx,-1.05,-59,2.1,2.4,.6,shade(color,-.18));
+      rounded(ctx,-.85,-59,1.7,1.95,.5,shade(color,.09));
+    }
+
+    function robe(ctx, m, seated, stride = 0, armOffset = 0) {
+      const hem = seated ? -24 : -12;
+      const shoulder = m.width * 9.4;
+      polygon(ctx, [[-4,-62],[-shoulder,-58],[-8.6,-42],[-12,hem],[0,hem+.8],[12,hem],
+        [8.6,-42],[shoulder,-58],[4,-62]], dark);
+      for (const s of sides) {
+        polygon(ctx, [[s*4,-60],[s*shoulder,-58],[s*8,-42],[s*11.4,hem-.6],[s*7,hem]], s<0 ? silk : '#1e2939');
+        polygon(ctx, [[s*3,-53],[s*6,hem],[s*2,hem+.3]], s<0 ? '#263345' : '#1b2534');
+        line(ctx, [[s*6.6,-56],[s*6.3,-42],[s*8.2,hem-1]], '#394456', .65);
+        line(ctx, [[s*2,-52],[s*3,hem-1]], '#344152', .55);
+        // Roomy sleeves and light cuffs echo the office robots' hands.
+        ctx.save();
+        ctx.scale(s, 1);
+        if(s>0)ctx.translate(armOffset,0);
+        if (stride) {
+          ctx.translate(shoulder, -58);
+          ctx.rotate(stride * .14);
+          ctx.translate(-shoulder, 58);
+        }
+        const hand = seated ? [7.3,-43.8] : [12.7,-30.7];
+        const sleeve = seated
+          ? [[shoulder-1,-58.5],[shoulder+2,-56],[15,-44],[14,-40],[9,-40],[8.6,-47],[10.2,-48],[7.5,-54]]
+          : [[shoulder-1,-58.5],[shoulder+2,-56],[14.4,-46],[16.4,-34],[9.8,-33],[9.4,-45],[7.5,-54]];
+        polygon(ctx, sleeve, s<0 ? '#202c3b' : '#192434');
+        line(ctx, [[shoulder,-57],[12.4,-46],seated ? [12.8,-43.8] : [13.8,-36]], trim, .85);
+        const [x,y] = hand;
+        if (seated) {
+          line(ctx, [[9.8,-46],[10.3,-41.8]], '#d8ddda', 1.4);
+          oval(ctx, x, y, 3.3, 2.2, '#afbec1');
+          oval(ctx, x-.6, y-.6, 2.7, 1.5, '#e8eee6');
+        } else {
+          line(ctx, [[10.8,-33.3],[14.8,-34]], '#d8ddda', 1.6);
+          rounded(ctx, x-2.1, y-2.3, 4.5, 6.1, 2, '#a4b1b7');
+          rounded(ctx, x-1.5, y-1.9, 3.5, 4.7, 1.4, '#e4ebe6');
+          oval(ctx, x-1.9, y-.6, 1, 1.7, '#bdc8c6');
+          line(ctx, [[x-1,y+.6],[x+1.7,y+.4]], '#889aa1', .55);
+        }
+        ctx.restore();
+      }
+      line(ctx, [[0,-53],[0,hem-.2]], '#465060', .6);
+      // Neck joint, collar and tie or pearls stay readable above the desktop.
+      rounded(ctx,-2.6,-67,5.2,8,1,'#667984');
+      rounded(ctx,-1.6,-66,2.2,6,.5,'#c3cdc8');
+      line(ctx,[[-2.4,-62.2],[2.4,-62.2]],'#344252',1);
+      if (m.tie || m.bow) {
+        polygon(ctx,[[-4.9,-61.8],[0,-59.2],[4.9,-61.8],[0,-50.4]],m.shirt || '#f9f2e3');
+      }
+      if (m.tie) {
+        polygon(ctx,[[-1.35,-59],[1.35,-59],[.83,-56.9],[1.6,-53.5],[0,-51],[-1.6,-53.5],[-.83,-56.9]],m.tie);
+        if (m.stripe) for (const y of [-56,-54]) line(ctx,[[-1,y+1],[1,y]],m.stripe,.65);
+        if (m.check) for (const y of [-56,-54]) {
+          line(ctx,[[-1,y+1.3],[1,y]],m.check,.36);
+          line(ctx,[[1,y+1.3],[-1,y]],m.check,.36);
+        }
+        line(ctx,[[-.7,-57],[.7,-57]],shade(m.tie,-.15),.5);
+      } else if (m.bow) {
+        oval(ctx,0,-53.8,.55,.55,'#c4bba6');
+      } else if(m.lace) {
+        for(let i=-6;i<=6;i++){
+          const x=i*1.22, y=-49-Math.abs(i)*1.35;
+          line(ctx,[[i*.78,-61],[x,y]],pearl,1.55);
+          oval(ctx,x,y,1.15,1.16,'#fffcf5');
+          oval(ctx,x*.9,y-2,.42,.42,'#957c64');
+        }
+        oval(ctx,0,-59,1.8,1.8,'#f2bc65');
+      } else {
+        polygon(ctx,[[-5,-62],[0,-60],[5,-62],[0,-53.5]],m.pearls===2 ? '#c4d9ec' : '#141c29');
+        for (let row=0;row<m.pearls;row++) {
+          for (let i=-4;i<=4;i++) {
+            const y = -58.2 + row*1.8 - i*i*.165;
+            oval(ctx,i*(1.18+row*.16),y,.76,.76,m.pearls===3 && row===1 ? '#edb964' : pearl);
+          }
+        }
+      }
+      for (const s of sides) {
+        polygon(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*3.8,-54.5],[0,-50.3]],'#364053');
+        line(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*6,-56.5]],'#596475',.65);
+      }
+      if (m.bow) bowTie(ctx,m.bow);
+    }
+
+    // Coordinates below are relative to the visor. A single outline cuts each
+    // hairstyle, with quadratic curves on the swept parts and layered curls.
+    function hairPiece(ctx, color, start, ...segments) {
+      ctx.beginPath();
+      ctx.moveTo(...start);
+      for (const segment of segments) {
+        if (segment.length === 2) ctx.lineTo(...segment);
+        else ctx.quadraticCurveTo(...segment);
+      }
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function curl(ctx, x, y, r, color) {
+      oval(ctx,x,y,r,r,color);
+      ctx.beginPath();
+      ctx.arc(x,y,r*.75,Math.PI,Math.PI*1.65);
+      ctx.lineWidth = .65;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = shade(color,.16);
+      ctx.stroke();
+    }
+
+    function rearHair(ctx, id, hair) {
+      if(id==='Ginsburg'){
+        oval(ctx,0,-9,5.2,4.6,hair);
+        line(ctx,[[-3,-10],[0,-12],[2,-11]],'#d9d1bc',.9);
+        rounded(ctx,-8,-9,16,14,6,hair);
+      } else if (id === 'Barrett') {
+        hairPiece(ctx,hair,[-7,-3],[-7,-10,1,-10],[8,-10,8,-2],[8,9,11,15],
+          [6,18,-9,16],[-12,16],[-8,9,-7,-3]);
+        for (const s of sides) line(ctx,[[s*6,-1],[s*6,7],[s*8.4,14]],shade(hair,.17),1.7);
+      } else if (id === 'Kagan') {
+        rounded(ctx,-8,-9,16,16,6,hair);
+      } else if (id === 'Jackson' || id === 'Sotomayor') {
+        rounded(ctx,-8.4,-9,16.8,17,5,hair);
+        for (const s of sides) {
+          for (let j=0;j<4;j++) curl(ctx, s*(6.9 + (j%2)*.6), -5+j*3.5, 2.9, hair);
+          if (id === 'Jackson') {
+            for (const x of [5.7,8.7]) {
+              const strand = shade(hair,x>6 ? .04 : 0);
+              for (let j=0;j<5;j++) curl(ctx,s*(x+Math.sin(j*1.5)),5+j*2.1,2.1,strand);
+            }
+          } else {
+            curl(ctx,s*5.8,6.7,2.6,hair);
+          }
+        }
+      }
+    }
+
+    function fringe(ctx, id, hair) {
+      const light = shade(hair,.16), shadow = shade(hair,-.12);
+      switch (id) {
+        case 'Ginsburg':
+          hairPiece(ctx,hair,[-7,0],[-10,-11,0,-10],[9,-10,7,0],[4,-6,0,-7],[-5,-6,-7,0]);
+          for(const s of sides)line(ctx,[[0,-8],[s*3.8,-7],[s*6.4,-4]],'#d3cabe',1.1);
+          break;
+        case 'Scalia':
+          hairPiece(ctx,hair,[-7,0],[-9,-8,-6,-8],[0,-12,6,-8],[8,-6,7,0],
+            [5,-2,5,-5],[2,-4,0,-6],[-4,-5,-5,-5.6],[-7,0]);
+          for(const s of sides)line(ctx,[[s*6.9,-.8],[s*6.5,-3.8],[s*5.9,-5]],'#e2d4c5',1.2);
+          line(ctx,[[-4,-7],[0,-8.5],[4,-7.6]],light,1);
+          break;
+        case 'Kennedy':
+          hairPiece(ctx,hair,[-7.2,-.5],[-8,-9,-.7,-8.6],[6.9,-8.9,7.2,-2],[7,.2],
+            [6.1,-1.5,5.7,-4.3],[4.8,-7.9,-.5,-7.7],[-5.6,-7.7,-5.9,-3.8],[-7.2,-.5]);
+          line(ctx,[[-5.8,-5.1],[-4.6,-6.9],[-1.6,-8]],light,.72);
+          line(ctx,[[1.2,-8.1],[4.4,-7.2],[6.3,-5.1]],light,.65);
+          break;
+        case 'Breyer':
+          for (const s of sides) {
+            hairPiece(ctx,hair,[s*7.1,-.6],[s*8.3,-5.3,s*5.3,-6.2],
+              [s*6,-4.6,s*5.95,-2.8],[s*7.1,-.6]);
+            line(ctx,[[s*6.9,-2.4],[s*6.7,-4.2],[s*6.2,-5]],light,.64);
+          }
+          break;
+        case 'Stevens':
+          hairPiece(ctx,shadow,[-7.2,.3],[-8,-8,-5,-8],[4,-9],[8.4,-8,7.1,.3],
+            [5.6,-1.5,5.3,-5.7],[0,-7],[-5.1,-5.7],[-7.2,.3]);
+          hairPiece(ctx,hair,[-7,-2.4],[-8.7,-9,-3.9,-9.3],[1,-10.8,4.3,-8.9],
+            [7.2,-9,7.2,-3.3],[5.8,-5.6,4,-6.6],[1.1,-6.2,-2.8,-5.4],
+            [-4.3,-5.4,-5.1,-6.2],[-6.3,-5.3,-7,-2.4]);
+          line(ctx,[[-5.2,-7.6],[-2.2,-8.6],[1.7,-8.7]],light,1.15);
+          line(ctx,[[-3.8,-6.2],[-.7,-6.9],[3.6,-8.4]],shadow,.83);
+          line(ctx,[[4.5,-8.3],[5.8,-7],[6.6,-5.7]],light,.8);
+          break;
+        case 'Barrett':
+          hairPiece(ctx,hair,[-7.8,2],[-9,-10,-2,-10],[-.8,-10,1,-9.5],[9,-11,8,1],
+            [6,-4,1,-7],[0,-5,-4,-4],[-6,-3,-7.8,2]);
+          line(ctx,[[0,-8.5],[-3.7,-6.8],[-6.3,-4.7]],light,1.4);
+          line(ctx,[[3,-8],[6,-6]],light,1);
+          break;
+        case 'Gorsuch':
+          hairPiece(ctx,shadow,[-7,.2],[-8,-7,-6,-8],[5,-9],[8,-8,6.8,.3],[5,-5,3,-6],[-5,-5],[-7,.2]);
+          hairPiece(ctx,hair,[-7,-2],[-9,-7,-5,-9],[-8,-9],[-1.5,-13,4.9,-10],[8,-11,7,-4],
+            [6,-6.5,4.6,-6.6],[-3,-5,-5,-5],[-7,-2]);
+          line(ctx,[[-6,-6],[-2,-8.6],[2,-9.4]],'#fffdf4',1.5);
+          line(ctx,[[-3.5,-5.5],[2.5,-7.6]],shadow,.9);
+          break;
+        case 'Sotomayor':
+          for (const [x,y,r] of [[-6,-6,3.5],[-4,-8.5,3.3],[-.5,-9.3,3.2],[3.1,-8,3.6],[6.7,-6.2,3.2],[-4.4,-5.8,2.6],[-1.6,-6.2,2.1],[1.7,-6.9,2.6],[4.6,-5.3,2.1]]) curl(ctx,x,y,r,hair);
+          break;
+        case 'Thomas':
+          for (const s of sides) {
+            line(ctx,[[s*6.7,-1.7],[s*6.5,-4],[s*5.4,-5.4]],hair,1.4);
+            line(ctx,[[s*6.7,-2.5],[s*6.4,-4]],light,.65);
+          }
+          break;
+        case 'Roberts':
+          hairPiece(ctx,hair,[-7,-.5],[-8,-7,-5,-8],[-1,-10,4,-8.5],[8,-8,7,0],
+            [5.6,-2,5.2,-5.2],[3,-6.4],[1,-5.4,-4.4,-5.7],[-6,-4,-7,-.5]);
+          line(ctx,[[-5,-6.7],[-1,-7.8],[2.5,-7.6]],light,1.3);
+          line(ctx,[[4.1,-7.3],[6,-5.6],[6.7,-3.6]],shadow,.9);
+          break;
+        case 'Alito':
+          hairPiece(ctx,hair,[-7,-.5],[-8,-9,-2,-8.5],[7,-10,7,-4],[7,-1],
+            [5.2,-1.2,5,-5],[4,-7.9,-2,-6.9],[-5.4,-6.4,-5.5,-3],[-7,-.5]);
+          for (const s of sides) line(ctx,[[s*6.4,-1.8],[s*6,-4],[s*5.3,-5.3]],'#b2b6b9',1);
+          break;
+        case 'Kagan':
+          hairPiece(ctx,hair,[-7.3,.8],[-10,-8,-3,-9.5],[2,-11,4.5,-9.2],[9,-9,7.1,.2],
+            [5.4,-1.2,4.5,-6.3],[1,-3.3,-3.3,-3.4],[-7,-3,-7.3,.8]);
+          line(ctx,[[-6,-5.1],[-2,-7.3],[2.6,-8.1]],light,1.25);
+          line(ctx,[[-4.5,-3.8],[0,-5.1],[3.5,-7]],shadow,.7);
+          break;
+        case 'Kavanaugh':
+          hairPiece(ctx,hair,[-6.8,0],[-10,-8,-5,-9],[-7,-10],[-1,-12,4,-9.8],[9,-10,7.7,-2],
+            [6.5,0],[5.5,-4,3.7,-6.4],[1.2,-4.4,-4.8,-5.2],[-6.4,-4,-6.8,0]);
+          line(ctx,[[-6.5,-6.8],[-3,-8.5],[1.8,-8.8],[4.5,-8.1]],light,1.4);
+          line(ctx,[[-4.3,-5.8],[1,-7]],'#956c53',.7);
+          line(ctx,[[5.2,-7],[6.6,-4]],light,.85);
+          break;
+        case 'Jackson':
+          for (let j=0;j<5;j++) {
+            const x = 3-j*1.65;
+            line(ctx,[[x,-9.4],[x-2,-8.3],[x-4,-6.5],[x-5,-4.7]],hair,2.9);
+            line(ctx,[[x,-10],[x-2,-9],[x-4,-7.5],[x-5,-5.6]],light,.65);
+          }
+          for (const [x,y] of [[4,-8.7],[5.6,-7.4],[6.7,-5.5],[7.3,-3.9]]) curl(ctx,x,y,2.1,hair);
+          break;
+      }
+    }
+
+    function head(ctx, id, m, voice) {
+      const { shell, hair, glasses } = m;
+      const rim = shade(shell,-.19);
+      ctx.save();
+      ctx.translate(0,-72.3);
+      ctx.scale(m.width,1);
+      for (const s of sides) {
+        rounded(ctx,7.15*s-1.4,-2,2.8,5,1.3,'#414f5d');
+        rounded(ctx,7.5*s-1,-1.5,2,3.8,.8,'#c5aa6b');
+        oval(ctx,7.65*s,.2,.65,1.15,'#9cfff0');
+        if (m.drop || m.pearls) {
+          line(ctx,[[7.3*s,2.8],[7.3*s,4.8]],'#dab169',.8);
+          oval(ctx,7.3*s,4.9,1,m.drop?1.5:1,pearl);
+        }
+      }
+      rounded(ctx,-6.95,-7.8,13.9,15.9,[4.8,4.8,4,4],rim);
+      rounded(ctx,-6.7,-7.8,13.4,14.8,[4.7,4.7,4,4],shell);
+      polygon(ctx,[[-5.85,3.3],[-3.5,5],[-3.3,7],[-5.2,6]],shade(shell,-.08));
+      polygon(ctx,[[5.85,3.3],[3.5,5],[3.3,7],[5.2,6]],shade(shell,-.12));
+      line(ctx,[[-5.6,-4.3],[-4.6,-6],[-2.3,-6.7]],shade(shell,.14),.8);
+      // Recessed visor, two mint LEDs and a separate speaker slot.
+      rounded(ctx,-5.97,-2.5,11.94,5.7,2.2,shade(shell,.12));
+      rounded(ctx,-5.97,-2.95,11.94,5.65,2.1,'#142d3c');
+      rounded(ctx,-5.1,-2.25,10.2,1.2,.6,'#315265');
+      for (const s of sides) {
+        const eye = 2.75*s;
+        const narrow = id === 'Alito' || id === 'Gorsuch';
+        rounded(ctx,eye-1.18,narrow?-.85:-1.38,2.36,narrow?1.7:2.75,1,'#8cf3e0');
+        oval(ctx,eye-.29,narrow?-.25:-.68,.55,.47,'#f5fff7');
+        if (glasses) {
+          ctx.strokeStyle = glasses;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(eye-3.05,-2.85,6.1,5.8,id==='Jackson'?[.85,.85,2.7,2.7]:1.35);
+          ctx.stroke();
+          line(ctx,[[s*1.4,-2.6],[s*6.4,-3.1]],id==='Jackson'?'#d68f48':'#595c63',.75);
+        }
+        if (m.wire) {
+          line(ctx,[[s*5.7,-1.1],[s*7.1,-1.6]],m.wire,.62);
+          ctx.beginPath();
+          ctx.ellipse(s*3.1,.05,2.75,2.5,0,0,Math.PI*2);
+          ctx.strokeStyle = m.wire;
+          ctx.lineWidth = .58;
+          ctx.stroke();
+          line(ctx,[[s*1.9,-2.2],[s*3.1,-2.45],[s*4.6,-2.05]],'#ffe29d',.38);
+        }
+      }
+      if (m.wire) line(ctx,[[-.6,-.9],[0,-1.15],[.6,-.9]],m.wire,.62);
+      if (id === 'Thomas') line(ctx,[[-2.65,4],[0,3.6],[2.65,4]],'#63504a',.85);
+      const smileY = id === 'Thomas' ? 4.85 : 4.25;
+      if (voice) {
+        // A pulsing speaker grille lights up for the duration of each line.
+        rounded(ctx,-2.6,smileY-.65,5.2,2.15,1,'#142d3c');
+        for (const bar of [-1,0,1]) {
+          const h = .55 + (bar ? 1 - voice : voice);
+          rounded(ctx,bar*1.4-.45,smileY+.4-h/2,.9,h,.35,'#8cf3e0');
+        }
+      } else {
+        const corner = id === 'Breyer' ? 2.9 : 2.15;
+        line(ctx,[[-corner,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[corner,smileY]],
+          id==='Sotomayor'?'#953d37':'#33414a',.94);
+      }
+      if(hair)fringe(ctx, id, hair);
+      ctx.restore();
+    }
+
+    // The portrait, floor actor and seated justice all share the avatar layers.
+    // Keep the shoes planted while the robe and head rise with the stride.
+    function drawRobotJustice(ctx, x, y, id, { seated = false, facing = 1, stride = 0, voice = 0 } = {}) {
+      const model = models[id];
+      if (seated) drawJudgeChair(ctx,x,y);
+      ctx.save();
+      ctx.translate(x, y);
+      if (facing < 0) ctx.scale(-1, 1);
+      ctx.lineJoin = 'round';
+      if (!seated) legs(ctx, stride);
+      ctx.translate(0, seated ? -5 : -Math.abs(stride) * .65);
+      ctx.save();
+      ctx.translate(0,-72.3);
+      ctx.scale(model.width,1);
+      rearHair(ctx,id,model.hair);
+      ctx.restore();
+      robe(ctx, model, seated, stride);
+      head(ctx, id, model, voice);
+      ctx.restore();
+    }
+
+    // The same joints, boots, sleeves and visor as a finished judicial robot.
+    // On the line the shell has no personal styling or assigned identity.
+    function drawAssemblyJudge(ctx,stage,gap){
+      const model={width:1.06,tie:'#a13d35',shell:'#cedadd',smile:.55};
+      legs(ctx,0,stage===0?gap*20:0);
+      if(stage===0){
+        rounded(ctx,-8,-39,16,19,3,'#435465');
+        for(const x of [-5,0,5])line(ctx,[[x,-37],[x,-24]],'#b3c3c7',1.3);
+        line(ctx,[[0,-35],[0,-62]],'#728797',4);
+        for(const y of [-47,-52,-57])line(ctx,[[-8,y],[8,y]],'#acc3cf',2);
+        oval(ctx,0,-42,2.4,2.4,'#80f7d0');
+        return;
+      }
+      robe(ctx,model,false,0,stage===1?17*gap:0);
+      if(stage===2){
+        ctx.save();ctx.translate(0,-gap*19);head(ctx,'assembly',model,0);ctx.restore();
+      }
+    }
+    Object.assign(exports, { drawRobotJustice, drawAssemblyJudge });
+  },
+  "js/entities/advocates.js": (exports, require) => {
+    // The fictional advocates wear the player wardrobe, with small brass-jointed
+    // helmets that carry the colors and shapes of their Information Desk portraits.
+    const { line, oval, polygon, rounded } = require("js/entities/robots.js");
+    const { shade } = require("js/engine/palette.js");
+
+    const COUNSEL = [
+      {id:'katyal', name:'Neal K. Katyal', side:'Private parties', shell:'#cd7b3d', coat:'#453943', tie:'#b32f42'},
+      {id:'sauer', name:'D. John Sauer', side:'Federal parties', shell:'#c5cde0', coat:'#26375c', tie:'#e9b759'},
+      {id:'gutman', name:'Benjamin N. Gutman', side:'State parties', shell:'#f2e4c2', coat:'#425563', tie:'#409a71'},
+    ];
+
+    const ink='#101723', brass='#deab55';
+    function helmet(ctx,{id,shell}) {
+      const dome=id==='katyal', narrow=id==='gutman', w=narrow?10:dome?14:13;
+      const shadow=shade(shell,-.45),shine=shade(shell,.26);
+      const alloy=ctx.createLinearGradient(-w,-11,w,9);
+      for(const [k,c] of [[0,shadow],[.23,shell],[.41,shine],[.62,shell],[1,shadow]])alloy.addColorStop(k,c);
+      if (dome) {
+        oval(ctx,0,0,14.7,14.7,ink);
+        oval(ctx,0,0,14,14,alloy);
+        line(ctx,[[-11,-7],[-6,-11],[0,-12],[4,-11]],'#ffe4ac',1.2);
+        line(ctx,[[-3,-13],[0,-8],[1,-2]],shadow,1);
+        for(const x of [-7,-4,5,8])oval(ctx,x,8,.8,.8,brass);
+      } else if (narrow) {
+        polygon(ctx,[[-9,-14],[6,-18],[11,-15],[10,5],[4,15],[-6,11],[-11,4]],ink);
+        polygon(ctx,[[-8,-13],[6,-17],[10,-14],[9,5],[4,14],[-5,10],[-10,4]],alloy);
+        line(ctx,[[6,-16],[2,-9],[3,-3]],brass,1.5);
+        polygon(ctx,[[9,4],[3,8],[4,13]],shadow);
+      } else {
+        const shape=[[-14,-8],[-8,-14],[8,-14],[14,-9],[13,7],[7,13],[-9,12],[-14,6]];
+        polygon(ctx,shape,ink);
+        polygon(ctx,shape.map(([x,y])=>[x*.95,y*.95]),alloy);
+        line(ctx,[[-12,-6],[-7,-12],[7,-12]],'#fffbe5',1.2);
+        polygon(ctx,[[-1,-13],[2,-13],[3,-4],[0,-4]],brass);
+        line(ctx,[[-8,6],[-7,10],[5,11]],shadow,1);
+      }
+      for(const s of [1,-1]){
+        const x=w*s;
+        oval(ctx,x,1,s===-1?3.7:2.1,6,ink);
+        oval(ctx,x,1,s===-1?3.1:1.5,5.4,brass);
+        oval(ctx,x-.2,1,1.4,3.8,'#785333');
+      }
+      const visor=w-1;
+      rounded(ctx,1-visor,-4.8,visor*2,10,3,'#594334');
+      rounded(ctx,1.4-visor,-4,visor*2-.8,8.4,2.3,'#071623');
+      line(ctx,[[3-visor,-3.2],[visor-1,-3.2]],'#55727e',.7);
+      ctx.shadowColor='#41ffcc';ctx.shadowBlur=3;
+      for(const x of [-1,1])rounded(ctx,1+x*(narrow?3.4:4.5),-2.3,2.4,5.1,1,'#85ffe2');
+      ctx.shadowBlur=0;
+      for(let i=0;i<4;i++)rounded(ctx,-1+i*1.6,6,.8,3,.3,ink);
+    }
+
+    function counselLook(id) {
+      const {coat,tie,shell}=COUNSEL.find(c=>c.id===id);
+      return {counselBot:id,suit:coat,tie,shirt:'#fff5e3',shell,
+        silhouette:id==='gutman'?'slim':id==='katyal'?'relaxed':'classic'};
+    }
+
+    function drawCounselHead(ctx,id) {
+      const def=COUNSEL.find(c=>c.id===id);
+      ctx.save();
+      rounded(ctx,-2.6,-66,5.2,6,.8,brass);
+      line(ctx,[[-2.5,-63],[2.5,-63]],ink,.75);
+      ctx.translate(.4,-71.4);
+      ctx.scale(.59,.68);
+      ctx.lineJoin='round';
+      helmet(ctx,def);
+      ctx.restore();
+    }
+    Object.assign(exports, { COUNSEL, counselLook, drawCounselHead });
+  },
+  "js/world/zones.js": (exports, require) => {
+    // Zone definitions: floor tiles, props, portals, NPCs, and interaction nodes.
+    // The world is an office suite, apartment, the Supreme Court of Mars, Shannon’s lounge and
+    // the street that joins the buildings. Office portals lead to the partners'
+    // offices and conference room; every building door opens onto the street.
+    //
+    // Tile chars: 'w' wood  'r' rug  'm'/'M' marble  'p' pavement  'a' asphalt
+    //             'c' crosswalk  '.'/',' grass  'd' gravel path  'o' pond
+    //             'P' plaza paving  'f' raised floor  't' perforated cold-aisle grate
+    //             'x' void (never walkable; so are 'a' and 'o', see tileBlocked)
+    // Prop extras: `facing:'n'` (chairs/benches open toward the back wall),
+    // `screen:'n'` (desk monitors face the person seated north of the desk),
+    // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
+    // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
+
+    const { hasUpgrade, state, persistenceMode, homeHas, homeButlerName, homePet, homeFish, homeDiploma, homeSpeakerTrack } = require("js/state.js");
+    const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
+    const { MARS_JUSTICES } = require("js/data/mars-court.js");
+    const { hallTile, SHELVES } = require("js/world/reading-hall.js");
+    const { DISTRICT_COURT } = require("js/world/district-court.js");
+    const { QUICKSHIP, ROVER_CREW } = require("js/data/rover.js");
+    const { DC_LABELS, DC_FOOTER } = require("js/data/datacenter.js");
+    const { EAST_GARDEN, EAST_DOORS, EAST_ZONES, widgetLift, correspondent } = require("js/world/east.js");
+    const { AVENUE_ROAD } = require("js/world/avenue-road.js");
+    const { DINING_TABLES, DINING_SEATS, KITCHEN_PASS } = require("js/steakhouse.js");
+    const { depositionRoles } = require("js/deposition.js");
+    const { AVENUE_WIDTH, BEACH_START, beachTile, STREET_BEDS } = require("js/world/landscape.js");
+    const { plantShape } = require("js/world/planting.js");
+    const { LQ_FLOORS } = require("js/data/legalquants.js");
+    const { LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, LQ_LANDING } = require("js/world/lq-lobby.js");
+    const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
+
+    // The online firm has no computer in the main office: attorneys work from
+    // the Associates' Floor.
+    const onlineFirm = () => persistenceMode() === 'server';
+
+    function stereo(x, y, home = false) {
+      const device = home ? 'apartment_speakers' : 'associates_speakers';
+      return {
+        type: 'speakers', device, x, y,
+        visible: () => home ? homeHas(device) : hasUpgrade(device),
+        on: () => (home ? homeSpeakerTrack() : state.listening[device]) !== 'off',
+        interact: { label: 'Speakers · Choose music', action: 'speakers', standAt: {x: x-1, y} },
+      };
+    }
+
+    const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+
+    // Data center labels: a plaque, or a rack that reads as its own kind of machine.
+    const dcPlaque = (x, y, key, type = 'plaque') => ({ type, x, y, short: DC_LABELS[key].short, title: DC_LABELS[key].title, text: DC_LABELS[key].text, footer: DC_FOOTER, panel: true,
+      interact: { label: DC_LABELS[key].title, action: 'read_plaque' } });
+    const rack = (x, y, kind, id) => ({ type: 'serverrack', x, y, kind, label: id, title: `${id} · ${DC_LABELS[kind].title}`, text: DC_LABELS[kind].text, footer: DC_FOOTER, panel: true,
+      interact: { label: `${id} — ${DC_LABELS[kind].short}`, action: 'read_plaque' } });
+
+    // Tiles nobody can stand on: void, the road (cars only) and open water.
+    function tileBlocked(ch) { return ch === 'x' || ch === 'a' || ch === 'o'; }
+
+    // Courtroom plaques: a museum plaque (or a column or rail that carries one)
+    // explaining a lettered section of the Supreme Court of Mars's seating chart.
+    const courtPlaque = (x, y, key, type = 'plaque') => {
+      const s = COURT_SECTIONS[key];
+      return { type, x, y, section: s.letter, short: s.title, title: `${s.letter ? `${s.letter}. ` : ''}${s.title}`, text: s.text,
+        interact: { label: `${s.title}${s.letter ? ` — ${s.letter}` : ''}`, action: 'court_plaque' } };
+    };
+    // The Clerk's and the Marshal's desks at either end of the bench.
+    const courtDesk = (x, y, key) => ({ ...courtPlaque(x, y, key, 'clerkcounter'), screen: 'n' });
+
+    const ZONES = {
+      ...EAST_ZONES,
+      tailor: {
+        id:'tailor', name:'Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
+        tile(){return 'w';},
+        props:[
+          {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
+          {type:'hatstand',x:7,y:3,interact:{label:'Hat rack · Try on hats',action:'hat_rack',standAt:{x:6,y:4}}},
+          {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
+        ],
+        npcs:[{id:'tailor',name:'Hem, Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
+        portals:[{x:4,y:8,label:'Leave Tailor',to:'street',dest:{x:9,y:6}}],
+      },
+      depot: {
+        id:'depot', name:'Shipping Depot', owner:QUICKSHIP, w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
+        tile(){return 'f';},
+        props:[
+          {type:'dispatchcounter',x:3,y:2,plate:'Shipping Department',interact:{label:'Shipping Department · Browse the Shipping Depot catalog',action:'shop_apartment',standAt:{x:4,y:3}}},
+          {type:'freight',x:7,y:2}, {type:'freight',x:7,y:3},
+        ],
+        npcs:[ROVER_CREW.driver],
+        portals:[{x:4,y:6,label:'Leave Shipping Depot',to:'street',dest:{x:54,y:6}}],
+      },
+      barbershop: {
+        id: 'barbershop', name: 'Juris Barber Shop',
+        w: 9, h: 9, walls: 'wood', spawn: { x: 4, y: 7 },
+        tile(x, y) { return (x + y) % 2 ? 'm' : 'M'; },
+        props: [
+          { type: 'barbermirror', x: 3, y: 1 },
+          { type: 'barberchair', x: 4, y: 3, interact: { label: 'Barber chair — preview a haircut · 100 gold', action: 'haircut' } },
+          { type: 'benchv', x: 1, y: 4, facing: 'e', interact:{label:'Sit on the waiting bench',action:'sit',standAt:{x:2,y:5}} },
+          { type: 'plant', x: 1, y: 8 },
+        ],
+        portals: [{ x: 4, y: 8, label: 'Leave the barber shop — to The Judicial Dome', to: 'street', dest: { x: 51, y: 6 } }],
+        npcs: [{ id: 'juris_barber', name: 'Flo, Robot Barber', x: 5, y: 3, facing: -1, icon: 'dot', talk: 'barber',
+          look: { robotBarber: true } }],
+      },
+      // ------------------------------------------------------------------ OFFICE
+      office: {
+        id: 'office',
+        name: 'Hardsell & Firestone — Main Office',
+        w: 14, h: 12,
+        walls: 'wood',
+        spawn: { x: 6, y: 10 },
+        tile(x, y) {
+          if (inRect(x, y, 4, 3, 8, 6)) return 'r';
+          return 'w';
+        },
+        props: [
+          { type: 'desk', x: 6, y: 1, visible: () => !onlineFirm(),
+            tier: () => (hasUpgrade('subscription') ? 1 : 0),
+            monitors: () => (hasUpgrade('monitor') ? 2 : 1),
+            phone: () => hasUpgrade('work_phone'),
+            interact: { label: 'Your Computer — BarMail', action: 'email' } },
+          { type: 'floorsign', x: 6, y: 1, text: 'WORKSTATIONS', visible: onlineFirm,
+            interact: { label: 'Workstations are on the Associates’ Floor', action: 'go_associates' } },
+          { type: 'caseboard', x: 2, y: 1,
+            interact: { label: 'Case Board — Your Record', action: 'record' } },
+          { type: 'cabinet', x: 3, y: 3,
+            interact: { label: 'Office Upgrades Catalog', action: 'shop_office' } },
+          { type: 'filingstation', x: 1, y: 3,
+            interact: { label: 'Filing Cabinet — Review Documents', action: 'doc_review' } },
+          { type: 'paralegaldesk', x: 1, y: 8 },
+          { type: 'paralegaldesk', x: 9, y: 8, visible: () => hasUpgrade('paralegal') },
+          { type: 'officechair', x: 9, y: 9, visible: () => hasUpgrade('paralegal') },
+          // Liz sits at the screen side of her desk. The chair is broken until the
+          // "Chair for Liz Loza" upgrade replaces it.
+          { type: 'officechair', x: 1, y: 9, broken: () => !hasUpgrade('liz_chair') },
+          { type: 'coffeemachine', x: 12, y: 1, owned: () => true, visible: () => hasUpgrade('espresso'),
+            interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso', standAt: { x: 12, y: 2 } } },
+          { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
+          { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
+          { type: 'fridge', x: 1, y: 5, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
+            interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
+        ],
+        portals: [
+          { x: 13, y: 2, label: 'Jim Hardsell’s Corner Office', to: 'corner_office' },
+          { x: 13, y: 5, label: 'Linda Firestone’s Office', to: 'linda_office' },
+          { x: 13, y: 7, label: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
+          { x: 13, y: 9, label: 'Conference Room', to: 'conference_room' },
+          { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 6 } },
+        ],
+        npcs: [
+          { id: 'secretary', name: 'Liz Loza, Secretary', x: 1, y: 9, seated: true,
+            look: { suit: '#6e2436', gender: 'female', skin: 2, hair: 1, hairStyle: 3, eye: 2 },
+            icon: 'dot', talk: 'secretary' },
+          { id: 'paralegal', name: 'Riley Readsalot, Paralegal', x: 9, y: 9, seated: true,
+            look: { suit: '#3f5d4b', gender: 'nonbinary', skin: 2, hair: 4, hairStyle: 2, eye: 2 },
+            icon: 'dot', talk: 'paralegal',
+            visible: () => hasUpgrade('paralegal') },
+        ],
+      },
+
+      // ---------------------------------------------------------- CORNER OFFICE
+      corner_office: {
+        id: 'corner_office',
+        name: 'Jim Hardsell’s Corner Office',
+        w: 10, h: 8,
+        walls: 'navy',
+        spawn: { x: 5, y: 6 },
+        tile(x, y) {
+          if (inRect(x, y, 3, 3, 6, 5)) return 'r';
+          return 'w';
+        },
+        props: [
+          { type: 'wallwindow', x: 1, y: 0 },
+          { type: 'wallwindow', x: 3, y: 0 },
+          { type: 'wallwindow', x: 5, y: 0 },
+          { type: 'wallwindow', x: 7, y: 0 },
+          { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
+          ...[ [4,2],[3,5],[6,5] ].map(([x,y])=>({type:y===2?'officechair':'clientchair',x,y,
+            facing:y===2?'s':'n',interact:{label:'Sit down',action:'glare'}})),
+          { type: 'safe', x: 1, y: 5, empty: () => state.moneybagsStolen,
+            interact: { label: 'Mr. Hardsell’s Safe — Client Gold', action: 'moneybags_safe' } },
+          { type: 'barcart', x: 8, y: 1,
+            interact: { label: 'Bar Cart — Decanter and Glass', action: 'whiskey' } },
+          { type: 'filecabinet', x: 1, y: 3,
+            interact: { label: 'File Cabinet — Restricted Matter', action: 'conflict_files' } },
+        ],
+        portals: [
+          { x: 5, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 2 } },
+        ],
+        npcs: [
+          { id: 'jim', name: 'Jim Hardsell, Managing Partner', x: 4, y: 2, seated: true,
+            look: { suit: '#2b2b33', gender: 'male', skin: 4, hair: 3, hairStyle: 0, eye: 0 },
+            icon: 'dot', talk: 'jim' },
+        ],
+      },
+
+      // ----------------------------------------------------------- LINDA OFFICE
+      linda_office: {
+        id: 'linda_office',
+        name: 'Linda Firestone’s Office',
+        w: 9, h: 8,
+        walls: 'burgundy',
+        spawn: { x: 4, y: 6 },
+        tile(x, y) {
+          if (inRect(x, y, 2, 3, 6, 5)) return 'r';
+          return 'w';
+        },
+        props: [
+          { type: 'wallwindow', x: 1, y: 0 },
+          { type: 'wallwindow', x: 3, y: 0 },
+          { type: 'wallwindow', x: 5, y: 0 },
+          { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
+          { type: 'officechair', x: 4, y: 2 },
+          ...[3,5].map(x=>({type:'clientchair',x,y:5,facing:'n',interact:{label:'Sit across from Linda',action:'sit',standAt:{x,y:6}}})),
+          { type: 'bookshelf', x: 7, y: 1, full: true, label: 'CASE REPORTS' },
+          { type: 'plant', x: 1, y: 5 },
+          { type: 'zengarden', x: 1, y: 3,
+            interact: { label: 'Zen Garden — Rake the Sand', action: 'zen_garden' } },
+          { type: 'treadmill', x: 7, y: 4,
+            interact: { label: 'Walking Treadmill — Linda’s', action: 'treadmill' } },
+        ],
+        portals: [
+          { x: 4, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 5 } },
+        ],
+        npcs: [
+          { id: 'linda', name: 'Linda Firestone, Partner', x: 4, y: 2, seated: true,
+            look: { suit: '#6e2436', gender: 'female', skin: 1, hair: 2, hairStyle: 1, eye: 1 },
+            icon: 'dot', talk: 'linda',
+            // Every so often Linda leaves her chair for a spell on the walking treadmill.
+            routine: { firstAfterMs: 25000, everyMs: 95000, forMs: 32000, via: { x: 6, y: 5 }, spot: { x: 7, y: 5 }, back: { x: 5, y: 2 }, activity: 'treadmill' } },
+        ],
+      },
+
+      // --------------------------------------------------------- CONFERENCE ROOM
+      conference_room: {
+        id: 'conference_room',
+        name: 'Conference Room',
+        w: 11, h: 9,
+        walls: 'green',
+        spawn: { x: 5, y: 7 },
+        tile(x, y) {
+          if (inRect(x, y, 3, 3, 7, 6)) return 'r';
+          return 'w';
+        },
+        props: [
+          { type:'filecabinet', x:1, y:5, study:true,
+            interact:{label:'Review file · Objections',action:'review_objections',standAt:{x:2,y:5}} },
+          { type:'exhibits',x:2,y:1,session:()=>state.deposition,
+            interact:{label:'Conference display · Exhibits',action:'exhibit_tv',standAt:{x:4,y:2}} },
+          { type: 'scoreboard', x: 7, y: 1, board: 'depo', title: 'DEPOSITIONS',
+            interact: { label: 'Deposition Board — Objections Caught', action: 'high_scores' } },
+          { type: 'conftable', x: 4, y: 4,
+            interact: { label: 'Conference Table — Deposition Practice', action: 'deposition' } },
+          { type: 'clientchair', x: 3, y: 4 },
+          { type: 'clientchair', x: 7, y: 4 },
+          { type: 'clientchair', x: 4, y: 3 },
+          { type: 'clientchair', x: 6, y: 3 },
+          { type: 'clientchair', x: 4, y: 6, facing: 'n' },
+          { type: 'clientchair', x: 6, y: 6, facing: 'n' },
+          { type: 'plant', x: 1, y: 2 },
+          { type: 'plant', x: 1, y: 7 },
+          { type: 'plant', x: 10, y: 2 },
+          { type: 'plant', x: 10, y: 7 },
+        ],
+        portals: [
+          { x: 5, y: 8, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 9 } },
+        ],
+        // The witness and opposing counsel sit on the far side of the table. Who
+        // they are depends on the live deposition (defend or take), so name and
+        // look are resolved when the room is built.
+        npcs: [
+          { id: 'depo_witness', name: () => `${depositionRoles(state.deposition).witness.name}, ${depositionRoles(state.deposition).witness.role}`, x: 4, y: 3, seated: true, facing: 1,
+            look: () => depositionRoles(state.deposition).witness.look, icon: 'dot', talk: 'depo' },
+          { id: 'depo_counsel', name: () => `${depositionRoles(state.deposition).counsel.name}, ${depositionRoles(state.deposition).counsel.role}`, x: 6, y: 3, seated: true, facing: -1,
+            look: () => depositionRoles(state.deposition).counsel.look, icon: 'dot', talk: 'depo' },
+          // The court reporter keeps the record from the west end of the table.
+          { id: 'depo_reporter', name: 'S.T.E.N.O., Robot Court Reporter', x: 3, y: 4, seated: true, facing: 1,
+            look: { robotReporter: true }, icon: 'dot', talk: 'depo_reporter' },
+        ],
+      },
+
+      // ------------------------------------------------------------- COURT PLAZA
+      // The forecourt of the Supreme Court of Mars: the whole west front with its
+      // forty-four steps, the two seated statues, flagpoles, fountains and the
+      // lawns either side. The avenue door opens here; the steps lead inside.
+      // -------------------------------------------------------------- GREAT HALL
+      // The Supreme Court of Mars's entrance hall: a double row of marble columns, busts
+      // of the former Chief Justices along the walls, and the bronze doors into
+      // the courtroom. Every bust and plaque reads aloud.
+      great_hall: {
+        id: 'great_hall',
+        name: 'Supreme Court of Mars — Great Hall',
+        w: 9, h: 19,
+        walls: 'marble',
+        spawn: { x: 4, y: 17 },
+        tile(x) { return x >= 3 && x <= 5 ? 'm' : 'M'; },
+        props: [
+          { type: 'bronzedoors', x: 3, y: 0 },
+          { type: 'sconce', x: 1, y: 0 },
+          { type: 'sconce', x: 7, y: 0 },
+          ...CHIEF_JUSTICES.map((chief, i) => ({
+            type: 'bust', x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short, look: chief.look,
+            title: `${chief.name}, Chief Justice ${chief.years}`, text: [chief.note],
+            interact: { label: `Bust — ${chief.name} (${chief.years})`, action: 'court_plaque' },
+          })),
+          ...[3, 6, 9, 12, 15].flatMap((y) => [{ type: 'marblecolumn', x: 2, y }, { type: 'marblecolumn', x: 6, y }]),
+          { type: 'plaque', x: 2, y: 17, short: 'THE BUILDING', title: COURT_PLAQUES.building.title, text: COURT_PLAQUES.building.text, panel: true,
+            interact: { label: COURT_PLAQUES.building.title, action: 'court_plaque' } },
+          { type: 'clerkcounter', x: 6, y: 17, title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
+            interact: { label: 'Information Desk — Oral argument and visiting the Court', action: 'court_information' } },
+        ],
+        portals: [
+          { x: 4, y: 1, label: 'Enter the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
+          { x: 4, y: 18, label: 'Leave the Court — down the steps to The Judicial Dome', to: 'street', dest: { x: 21, y: 2 } },
+        ],
+        npcs: [],
+      },
+
+      // --------------------------------------------------------------- COURTROOM
+      // Laid out like the Supreme Court of Mars's courtroom (SCOTUSblog's seating chart,
+      // sections A–H): the nine-seat bench under red drapes, the Clerk and the
+      // Marshal at either end, counsel tables and the lectern, press to the left,
+      // the justices' guests to the right, the bar section, then the brass rail
+      // and the public gallery.
+      courtroom: {
+        id: 'courtroom',
+        name: 'Supreme Court of Mars — Courtroom',
+        w: 24, h: 21,
+        walls: 'marble',
+        spawn: { x: 12, y: 19 },
+        tile(x, y) {
+          if (y <= 14 || (x >= 11 && x <= 13)) return 'm';
+          return 'M';
+        },
+        props: [
+          ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
+          { type:'entry',x:20,y:0,plate:'Chambers' },
+          { type: 'scotusbench', x: 8, y: 1, seats: MARS_JUSTICES,
+            interact: { label: 'Meet the justices', action: 'judge', standAt: { x: 12, y: 3 } } },
+          courtDesk(4, 2, 'B'),
+          courtDesk(18, 2, 'C'),
+          ...[3, 8, 13, 18].flatMap((y) => (y === 13 ? [] : [{ type: 'marblecolumn', x: 1, y }]).concat({ type: 'marblecolumn', x: 23, y })),
+          { type: 'lectern', x: 12, y: 5, section: 'D', title: COURT_SECTIONS.D.title, text: COURT_SECTIONS.D.text,
+            interact: { label: 'The Lectern — D', action: 'court_plaque' } },
+          { type: 'counseltable', x: 9, y: 6 },
+          { type: 'counseltable', x: 13, y: 6 },
+          ...[9, 10, 13, 14].map((x) => ({ type: 'clientchair', x, y: 7, facing: 'n' })),
+          ...[5, 7, 9].flatMap((y) => [
+            { type: 'pressbench', x: 2, y, facing: 'e' }, { type: 'pressbench', x: 4, y, facing: 'e' },
+            { type: 'pressbench', x: 20, y, facing: 'w' }, { type: 'pressbench', x: 22, y, facing: 'w' },
+          ]),
+          ...[9, 11, 13].flatMap((y) => [{ type: 'chairrow', x: 9, y, facing: 'n' }, { type: 'chairrow', x: 13, y, facing: 'n' }]),
+          courtPlaque(16, 9, 'G'),
+          courtPlaque(3, 11, 'E'),
+          courtPlaque(21, 11, 'F'),
+          courtPlaque(1, 13, 'columns', 'marblecolumn'),
+          ...[...Array(11)].map((_, i) => ({ type: 'brassrail', x: 1 + i, y: 15 })),
+          ...[...Array(10)].map((_, i) => ({ type: 'brassrail', x: 14 + i, y: 15 })),
+          courtPlaque(13, 15, 'H', 'brassrail'),
+          ...[17, 19].flatMap((y) => [3, 5, 7, 9, 14, 16, 18, 20].map((x) => ({ type: 'bench', x, y, facing: 'n' }))),
+        ],
+        portals: [
+          { x: 12, y: 20, label: 'Leave the Courtroom — to the Great Hall', to: 'great_hall', dest: { x: 4, y: 2 } },
+          { x:21,y:1,station:'Judge’s Chambers',label:'Right door · Judge’s Chambers',to:'supreme_chambers',dest:{x:8,y:12} },
+        ],
+        npcs: [
+          correspondent('iris',3,7),
+          { id: 'derek_balam', name: 'Derek Balam, Bailiff', x: 18, y: 4,
+            look: { suit: '#1f3a5f', shirt: '#c8d8e6', tie: '#34363c', skin: 3, hair: 6, hairStyle: 6, eye: 0, facialHair: 2, faceShape: 1, silhouette: 'relaxed', outfit: 'trousers', badge: true },
+            icon: 'dot', talk: 'bailiff' },
+        ],
+      },
+
+      supreme_chambers:{
+        id:'supreme_chambers',name:'Supreme Court of Mars — Judge’s Chambers',
+        w:17,h:14,walls:'wood',spawn:{x:8,y:12},
+        tile(x,y){return inRect(x,y,3,3,14,10)?'r':'w';},
+        light:{pool:'255,207,119',poolAlpha:.14,dark:.25},
+        props:[
+          {type:'plant',x:1,y:1},{type:'plant',x:15,y:2},{type:'plant',x:2,y:11},
+          {type:'chesterfield_side',x:1,y:4},{type:'mahogany',x:3,y:5},
+          {type:'chesterfield',x:6,y:1},{type:'chesterfield',x:11,y:1},
+          {type:'floorlamp',x:1,y:8},{type:'floorlamp',x:10,y:1},{type:'floorlamp',x:15,y:5},
+          {type:'boardtable',x:6,y:6},
+          ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===5?'s':'n',
+            interact:{label:'Take a seat in chambers',action:'sit',standAt:{x,y:y===5?4:9}}}))),
+          {type:'mahogany',x:14,y:8},{type:'plant',x:15,y:11},
+        ],
+        portals:[{x:8,y:13,to:'courtroom',label:'Return to the Supreme Court',station:'Return to court',dest:{x:21,y:2}}],
+        npcs:[],
+      },
+
+      district_court: DISTRICT_COURT,
+
+      // --------------------------------------------------------------- THE SIDEBAR
+      steakhouse: {
+        id: 'steakhouse', name: 'Mothership Cafe',
+        w: 13, h: 11, walls: 'wood', spawn: { x: 6, y: 9 },
+        light: { pool: '255,194,108', poolAlpha: 0.16, dark: 0.27, backdrop: ['#352626', '#120f12'] },
+        tile(x, y) {
+          if (y <= 2 && x >= 4 && x <= 8) return 'm';
+          return (x >= 5 && x <= 7 && y > 3) ? 'r' : 'w';
+        },
+        props: [
+          { type: 'grillpass', x: 5, y: 2 },
+          { type: 'sconce', x: 2, y: 0 }, { type: 'sconce', x: 10, y: 0 },
+          { type: 'drape', x: 2, y: 0 }, { type: 'drape', x: 10, y: 0 },
+          { type: 'plant', x: 1, y: 3 }, { type: 'plant', x: 11, y: 3 },
+          ...DINING_TABLES.map(booth=>({
+            type:'grilltable', x:Math.min(booth.table.x, DINING_SEATS.find(s=>s.id===booth.id+4).table.x),
+            y:booth.table.y,tableId:booth.id,
+            interact:{label:'Table '+booth.id+' · Dine at Mothership',action:'steakhouse_booth',standAt:booth.seat},
+          })),
+          ...DINING_SEATS.map(({id,seat})=>({
+            type:'grillseat', ...seat, tableId:id,facing:'n',
+            interact:{label:'Table '+((id-1)%4+1)+' · Take a seat', action:'steakhouse_booth',standAt:seat},
+          })),
+        ],
+        portals: [{ x: 6, y: 10, label: 'Leave Mothership Cafe — to The Judicial Dome', to: 'street', dest: { x: 38, y: 6 } }],
+        npcs: [{ id: 'grill_waiter', name: 'Copper, the Robot Waiter', ...KITCHEN_PASS, look: { robotWaiter: true }, icon: 'dot', talk: 'grill_waiter' }],
+      },
+
+      sidebar: {
+        id: 'sidebar', name: 'Shannon’s — Local Lounge',
+        w: 14, h: 12, walls: 'green', spawn: { x: 7, y: 10 },
+        tile(x, y) {
+          if (inRect(x, y, 8, 4, 12, 10) || inRect(x, y, 1, 7, 5, 10)) return 'r';
+          return 'w';
+        },
+        props: [
+          { type: 'sidebarback', x: 2, y: 1 },
+          // The brass plaque above the taps that explains the name.
+          { type: 'dedication', x: 1, y: 0, short: SHANNONS_PLAQUE.short, title: SHANNONS_PLAQUE.title, subtitle: SHANNONS_PLAQUE.subtitle, text: SHANNONS_PLAQUE.text, footer: SHANNONS_PLAQUE.footer, panel: true,
+            interact: { label: 'Brass Plaque — SHANNON’S', action: 'read_plaque',standAt:{x:1,y:2} } },
+          { type: 'sidebarcounter', x: 2, y: 3,
+            interact: { label: 'B.A.R.T. — Order a Drink', action: 'bartender' } },
+          { type: 'barstool', x: 2, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
+          { type: 'barstool', x: 4, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
+          { type: 'barstool', x: 6, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
+          { type: 'barboard', x: 11, y: 0,
+            interact: { label: 'Billable Hours — High Score Board', action: 'high_scores',standAt:{x:11,y:2} } },
+          { type: 'jukebox', device: 'jukebox', x: 10, y: 1, on: () => state.listening.jukebox !== 'off',
+            interact: { label: 'Shannon’s Jukebox · Free play', action: 'jukebox', standAt: {x:10,y:2} } },
+          { type: 'plant', x: 1, y: 6 },
+          { type: 'plant', x: 12, y: 2 },
+          { type: 'floorlamp', x: 1, y: 10 },
+          { type:'lamptable',x:8,y:5 },
+          { type:'chesterfield',x:9,y:5,seat:{x:10,y:5},
+            interact:{label:'Sit on the leather sofa',action:'sidebar_sit',standAt:{x:10,y:6}} },
+          { type:'chesterfield_side',x:8,y:6,seat:{x:8,y:7},
+            interact:{label:'Sit on the leather sofa',action:'sidebar_sit',standAt:{x:9,y:7}} },
+          { type:'dartboard',x:1,y:8,interact:{label:'Play darts — three throws',action:'darts',standAt:{x:2,y:8}} },
+          // The two cabinets share one pocket of credits.
+          { type: 'arcade', game: 'dash', x: 8, y: 1,
+            interact: { label: 'Briefcase Dash — Arcade Cabinet', action: 'arcade' } },
+          { type: 'arcade', game: 'stack', x: 7, y: 1,
+            interact: { label: 'Paper Stack — Arcade Cabinet', action: 'paperstack' } },
+        ],
+        portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 31, y: 6 } }],
+        npcs: [
+          { id: 'sidebar_host', name: 'B.A.R.T., Robotic Butler & Bartender', x: 5, y: 2,
+            look: { robotButler: true },
+            icon: 'dot', talk: 'sidebar_host' },
+        ],
+      },
+
+      // ------------------------------------------------------- ASSOCIATES' FLOOR
+      // Open-plan associate area shared by every attorney at the firm. Desks are
+      // claimed one at a time; the occupant's name appears on the brass plate.
+      associates: {
+        id: 'associates', name: 'Hardsell & Firestone — Associates’ Floor',
+        w: 18, h: 13, walls: 'wood', spawn: { x: 9, y: 11 },
+        tile(x, y) {
+          if (inRect(x, y, 2, 5, 15, 6)) return 'r';
+          return 'w';
+        },
+        props: [
+          ...['A','B'].flatMap((row,i)=>[2,5,8,11,14].map((x,j)=>[row+(j+1),x,3+i*5]))
+            .map(([deskId, x, y]) => ({
+              type: 'opendesk', x, y, deskId, seat: { x, y: y - 1 }, screen: 'n', occupant: null, deskLabel: '', monitors: () => 1,
+              interact: { label: (prop) => prop.assignment || (prop.occupant ? `${prop.deskLabel||'Desk '+deskId} — ${prop.occupant}` : `Open desk ${deskId} — Sit down`), action: 'desk_sit' },
+            })),
+          // One chair per desk, on the seat tile behind it.
+          ...[2,7].flatMap(y=>[2,5,8,11,14].map((x,i)=>({type:'officechair',x,y,
+            forDesk:(y===2?'A':'B')+(i+1)}))),
+          { type:'hourswall', x:0, y:2, current:()=>state.billableStudyMs,
+            interact:{label:'Billable Hours — Firm High Scores',action:'high_scores',standAt:{x:1,y:6}} },
+          { type: 'noticeboard', x: 4, y: 0 },
+          { type: 'wallclock', x: 9, y: 0 },
+          { type: 'coffeemachine', x: 1, y: 11 },
+          { type: 'readingtable', x: 12, y: 11 },
+          stereo(16, 2),
+          { type: 'plant', x: 1, y: 1 },
+          { type: 'plant', x: 16, y: 11 },
+        ],
+        portals: [
+          { x: 17, y: 6, label: 'Main Office', to: 'office', dest: { x: 12, y: 7 } },
+          { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 6 } },
+        ],
+        npcs: [],
+      },
+
+      // ------------------------------------------------------------------ STREET
+      // The Judicial Dome: buildings along the back row, a wide pavement, a two-lane
+      // road for the driverless traffic, and a park on the far side reached by
+      // the crosswalks. The Supreme Court of Mars is set back from the building line
+      // behind its own plaza: rows 0–4 hold the whole west front, its forty-four
+      // steps, fountains, flags and statues, and open straight onto the pavement.
+      street: {
+        id: 'street',
+        name: 'The Judicial Dome',
+        w: AVENUE_WIDTH, h: 20,
+        outdoor: true,
+        spawn: { x: 4, y: 6 },
+        crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }, {x0:84,x1:85,y0:8,y1:9}, {x0:109,x1:110,y0:8,y1:9}],
+        traffic: { road: AVENUE_ROAD, count: 8, speed: 3.4 },
+        tile(x, y) {
+          if (y <= 4) {                                                   // the Court's plaza; Widget has a landscaped forecourt
+            if (x >= 73 && x<=79 && y >= 2) return 'p'; // stone plinth beneath the terraces
+            if (inRect(x,y,62,3,63,4))return '.'; // lawn between LQ HQ and the District Court
+            if (inRect(x,y,119,2,121,4))return 'd'; // Redacre
+            if (y===4 && x>=80 && x<=118) return 'p'; // foundations and planting beds along the east sidewalk
+            if (x < 16 || x > 28) return 'x';
+            const grass = (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
+            if (x > 26) return grass;                                     // the Court's east lawn keeps Shannon's clear of the fountain
+            if ((x === 16 || x === 26) && y >= 2) return grass;
+            if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
+            return 'P';
+          }
+          if (x>=BEACH_START) return beachTile(x,y);
+          if (AVENUE_ROAD.paved(x, y)) {
+            return ([21,22,50,51,84,85,109,110].includes(x)) ? 'c' : 'a';
+          }
+          if (y <= 10 || x <= 1 || x >= 121) return 'p';
+          if(x>=77 && (y===14||y===18||([84,85,109,110,120].includes(x)&&y<=18)))return 'd';
+          if (inRect(x, y, 7, 12, 11, 13)) return 'o';                   // the pond
+          if (inRect(x, y, 45, 15, 50, 18)) return 'o';                  // Holmes Lake
+          if (x>=55 && x<=76 && y>=11) {
+            // Branches of the gravel walk reunite beside the koi pond.
+            const bend = x>=61 && x<=65 ? 15 : x>=68 && x<=73 ? 13 : 14;
+            const crossPath = [56,61,67,73,76].includes(x) && y<=18;
+            if (y===bend || crossPath || (x===65 && y===14) || y===18) return 'd';
+          }
+          if (y === 14 && x >= 2 && x < 55) return 'd';
+          if (y === 17 && x >= 4 && x <= 41) return 'd';                 // the south path
+          if (y === 19 && x >= 40 && x <= 52) return 'd';                // lakeside promenade
+          if ((x === 21 || x === 22) && y >= 11) return 'd';             // central walk
+          if ((x === 50 || x === 51) && y >= 11 && y <= 13) return 'd';  // down from the second crosswalk
+          if (x === 52 && y >= 11) return 'd';                           // east walk
+          if ((x === 12 || x === 33) && y >= 14 && y <= 17) return 'd';  // connectors between the paths
+          if (inRect(x, y, 23, 11, 27, 13) || inRect(x, y, 31, 11, 35, 13)) return 'd';
+          return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
+        },
+        props: [
+          { type: 'bldg_tower', x: 2, y: 4 },
+          { type: 'bldg_tailor', x: 8, y: 4 },
+          { type: 'bldg_tudor', x: 10, y: 4 },
+          // The Supreme Court of Mars, set back behind its plaza.
+          { type: 'bldg_court_plaza', x: 16, y: 0 },
+          { type: 'statue', x: 18, y: 1, variant: 'contemplation', title: COURT_PLAQUES.contemplation.title, text: COURT_PLAQUES.contemplation.text,
+            interact: { label: COURT_PLAQUES.contemplation.title, action: 'court_plaque' } },
+          { type: 'statue', x: 24, y: 1, variant: 'authority', title: COURT_PLAQUES.authority.title, text: COURT_PLAQUES.authority.text,
+            interact: { label: COURT_PLAQUES.authority.title, action: 'court_plaque' } },
+          { type: 'flag', x: 17, y: 1, outdoor: true }, { type: 'flag', x: 25, y: 1, outdoor: true },
+          { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
+          { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
+          { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
+          ...EAST_GARDEN,
+          {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
+            interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
+          { type: 'bldg_tavern', x: 29, y: 4 },
+          { type: 'tree', x: 35, y: 4 },
+          { type: 'bldg_steakhouse', x: 36, y: 4 },
+          { type: 'bldg_library', x: 40, y: 4 },
+          { type: 'lamppost', x: 8, y: 7 },
+          { type: 'lamppost', x: 15, y: 7 },
+          { type: 'lamppost', x: 27, y: 7 },
+          { type: 'lamppost', x: 35, y: 7 },
+          { type: 'lamppost', x: 44, y: 7 },
+          // The park.
+          { type: 'fountain', x: 24, y: 11 },
+          ...STREET_BEDS,
+          {type:'fir',x:2,y:12},{type:'fir',x:5,y:12},
+          {type:'palm',x:124,y:6},{type:'palm',x:123,y:18},
+          {type:'parasol',x:124,y:12},
+          { type: 'lamppost', x: 20, y: 11 },
+          { type: 'lamppost', x: 30, y: 13 },
+          { type: 'lamppost', x: 13, y: 13 },
+          ...[[13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [43, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
+          // The eastern shops and the District Court of Mars.
+          { type: 'bldg_datacenter', x: 44, y: 4 },
+          { type: 'bldg_barber', x: 50, y: 4 },
+          { type: 'bldg_depot', x: 53, y: 4 },
+          { type: 'bldg_lqhq', x: 56, y: 4 },
+          { type: 'bldg_district_court', x: 64, y: 4 },
+          { type: 'bldg_widget', x: 73, y: 2 },
+          { type: 'lamppost', x: 65, y: 5 },
+          { type: 'tree', x: 62, y: 3, species: 2 }, { type: 'tree', x: 62, y: 4 },
+          { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
+          { type: 'lamppost', x: 52, y: 7 },
+          // Botanical garden at the east end. The plants are scenery.
+          ...[[57,11,0],[62,11,2],[68,14,1],[70,11,4],[74,15,6],[58,15,5],[64,16,3]].map(([x,y,variant])=>({type:'gardenisland',x,y,variant})),
+          ...[[57,13],[59,12],[62,13],[62,19],[65,12],[68,11],[74,12],[74,17],[59,19],[65,19],[72,19]]
+            .map(([x,y])=>({type:'perennials',x,y})),
+          ...[[57,17],[60,13],[66,16],[72,12],[75,13]].map(([x,y])=>({type:'gardenlight',x,y})),
+
+          {type:'bench',x:71,y:15,facing:'n',
+            interact:{label:'Sit in the garden',action:'garden_seat',standAt:{x:71,y:14}}},
+          // Holmes Lake.
+          {type:'bench',x:47,y:13,interact:{label:'Sit at Holmes Lake',action:'garden_seat',standAt:{x:47,y:14}}},
+          { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
+          // The south lawn.
+          ...[[10,18],[30,18],[40,16]].map(([x,y])=>({type:'gardenisland',x,y,variant:6})),
+          { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
+          ...[[3,15,1,50],[16,15,3,73],[18,15,5,59],[27,15,2,97],[36,15,4,60],[38,15,0,78]]
+            .map(([x,y,variant,size])=>({type:'tropical',x,y,variant,size})),
+          {type:'bench',x:8,y:15,facing:'n',interact:{label:'Sit beside the pond',action:'garden_seat',standAt:{x:8,y:14}}},
+          {type:'float',x:10,y:13,interact:{label:'Fish at Tudor Pond',action:'fish',standAt:{x:10,y:14}}},
+          ...[[3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
+        ],
+        portals: [
+          { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
+          { x: 9, y: 5, label: 'Enter Tailor', to: 'tailor', dest: { x:4,y:7 } },
+          { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
+          { x: 21, y: 1, label: 'Supreme Court of Mars — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
+          { x: 31, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
+          { x: 38, y: 5, label: 'Enter Mothership Cafe', to: 'steakhouse', dest: { x: 6, y: 9 } },
+          { x: 42, y: 5, label: 'Law Library', to: 'law_library', dest: { x: 13, y: 13 } },
+          { x: 46, y: 5, label: 'Juris Data Center', to: 'datacenter', dest: { x: 9, y: 13 } },
+          { x: 51, y: 5, label: 'Enter the barber shop', to: 'barbershop', dest: { x: 4, y: 7 } },
+          { x: 54, y: 5, label: 'Enter Shipping Depot', to:'depot',dest:{x:4,y:5} },
+          { x: 59, y: 5, label: 'LQ HQ — LegalQuants', to: 'lq_lobby', dest: { x: 13, y: 13 } },
+          { x: 68, y: 5, label: 'Enter District Court of Mars', to: 'district_court', dest: { x: 12, y: 20 } },
+          { x: 76, y: 5, label: 'Enter Widget, Inc. · Lobby', to: 'widget', dest: { x: 8, y: 11 } },
+          ...EAST_DOORS,
+        ],
+        npcs: [],
+      },
+
+      // The paths to each station remain clear on all four sides of the table.
+      law_library: {
+        id: 'law_library', name: 'Law Library',
+        w: 15, h: 15, walls: 'wood', spawn: { x: 13, y: 13 },
+        light: { pool: '255,207,137', poolAlpha: 0.22, dark: 0.32 },
+        tile: hallTile,
+        props: [
+          ...SHELVES.map(({row,action,label})=>({type:'archive',x:2,y:row,interact:{label,action,standAt:{x:3,y:row+1}}})),
+          { type: 'study', x: 6, y: 4, interact: { label: 'One memo, two offices — try the case', action: 'compare', standAt: { x: 10, y: 9 } } },
+          { type: 'catalogue', x: 12, y: 5, interact: { label: 'U.S. sources — 56 jurisdictions', action: 'us_atlas', standAt: { x: 11, y: 6 } } },
+          { type: 'pearl', x: 11, y: 0, interact: { label: 'Pearl reading room — world collections', action: 'world_atlas', standAt: { x: 11, y: 3 } } },
+        ],
+        portals: [{ x: 14, y: 14, label: 'Leave the Law Library', to: 'street', dest: { x: 42, y: 6 } }],
+        npcs: [],
+      },
+
+      lq_lobby: LQ_LOBBY,
+      lq_lab: LQ_LAB,
+      lq_conference: LQ_CONFERENCE,
+      lq_hq: {
+        id: 'lq_hq', name: 'LQ HQ — Observatory',
+        w: 14, h: 11, walls: 'graphite', spawn: { x: 6, y: 9 },
+        light: { pool: '49,245,165', poolAlpha: 0.16, dark: 0.38 },
+        tile() { return 'f'; },
+        props: [
+          { type: 'hologram', x:5,y:2 },
+          { type: 'lq_console', x: 5, y: 6, interact: { label: 'Ask LQ-AI', action: 'ask_lq', standAt: { x: 6, y: 7 } } },
+          {type:'discovery',x:10,y:5,interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal',standAt:{x:11,y:6}}},
+          { type:'plant',x:1,y:1 }, { type:'plant',x:12,y:1 }, { type:'plant',x:12,y:9 },
+        ],
+        portals: [{...LQ_LANDING}],
+        npcs: [],
+      },
+
+      // The preview is local to the sign. This floor has no career or account state.
+      widget: {
+        id:'widget', name:'Widget, Inc.', w:17, h:13, walls:'graphite',
+        spawn:{x:8,y:11},
+        light:{pool:'173,224,239',poolAlpha:.14,dark:.38},
+        tile(){return 'm';},
+        props:[widgetLift(1),{type:'worktop',x:12,y:3},{type:'widgetboard',x:6,y:9,interact:{label:'Widget, Inc. · Preview the in-house role',action:'widget_preview',standAt:{x:7,y:10}}}], npcs:[],
+        portals:[{x:8,y:12,label:'Leave Widget, Inc. — The Judicial Dome',to:'street',dest:{x:76,y:6}}],
+      },
+
+      // ------------------------------------------------------------- DATA CENTER
+      // A walkable model of the building that serves an AI judge: two cold aisles
+      // of GPU, storage and network racks, cooling units along the walls, the
+      // batteries by the door, and a plaque beside every kind of machine.
+      datacenter: {
+        id: 'datacenter',
+        name: 'Juris Data Center',
+        w: 19, h: 15,
+        walls: 'steel',
+        light: { pool: '120,170,255', poolAlpha: 0.14, dark: 0.6, backdrop: ['#111a2c', '#070a10'] },
+        spawn: { x: 9, y: 13 },
+        tile(x, y) { return (y === 4 || y === 9) && x >= 4 && x <= 14 ? 't' : 'f'; },
+        props: [
+          ...[1, 5, 9, 13].map((x, i) => ({ type: 'wallservices', x, y: 0, kind: i % 2 ? 'pipes' : 'cables',
+            title: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, text: DC_LABELS[i % 2 ? 'water' : 'fibre'].text, footer: DC_FOOTER, panel: true,
+            interact: { label: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, action: 'read_plaque' } })),
+          { type: 'crac', x: 3, y: 1 }, { type: 'crac', x: 9, y: 1 }, { type: 'crac', x: 1, y: 4 }, { type: 'crac', x: 1, y: 9 },
+          { type: 'ups', x: 16, y: 1 }, { type: 'ups', x: 17, y: 1 },
+          ...[3, 5, 8, 10].map((y) => ({ type: 'pdu', x: 15, y })),
+          ...[3, 5].flatMap((y) => [
+            ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'A' : 'B'}${i + 1}`)),
+            ...[10, 11, 12, 13, 14].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'C' : 'D'}${i + 1}`)),
+          ]),
+          ...[8, 10].flatMap((y) => [
+            ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 8 ? 'E' : 'F'}${i + 1}`)),
+            ...[10, 11, 12].map((x, i) => rack(x, y, 'storage', `STO-${y === 8 ? 'A' : 'B'}${i + 1}`)),
+            ...[13, 14].map((x, i) => rack(x, y, 'network', `NET-${y === 8 ? 'A' : 'B'}${i + 1}`)),
+          ]),
+          dcPlaque(5, 2, 'fibre'), dcPlaque(12, 2, 'water'), dcPlaque(16, 2, 'ups'),
+          dcPlaque(16, 4, 'coldaisle'), dcPlaque(3, 6, 'hotaisle'), dcPlaque(9, 6, 'gpupod'),
+          dcPlaque(3, 8, 'crac'), dcPlaque(16, 9, 'pdu'),
+          dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'justices'),
+          dcPlaque(7, 12, 'welcome'), dcPlaque(16, 12, 'fire'), dcPlaque(3, 13, 'redundancy'),
+          { type: 'suppression', x: 17, y: 12 },
+          { type: 'consoledesk', x: 12, y: 13, title: DC_LABELS.console.title, text: DC_LABELS.console.text, footer: DC_FOOTER, panel: true, console: true,
+            interact: { label: 'Operations Console — the code that runs LawScape', action: 'ops_console' } },
+        ],
+        portals: [{ x: 9, y: 14, label: 'Leave the Data Center — to The Judicial Dome', to: 'street', dest: { x: 46, y: 6 } }],
+        npcs: [
+          ROVER_CREW.supervisor,
+          { id: 'dc_tech', name: 'W.A.T.T., Robot Facilities Technician', x: 11, y: 13, look: { robotTech: true }, icon: 'dot', talk: 'dc_tech', wander: true, speed: 2 },
+        ],
+      },
+
+      // ------------------------------------------------------------------- LOBBY
+      // The Tudor's ground floor: mailboxes, a lift to the five apartment floors.
+      lobby: {
+        id: 'lobby',
+        name: 'The Tudor — Lobby',
+        w: 9, h: 7,
+        walls: 'burgundy',
+        spawn: { x: 4, y: 5 },
+        tile(x, y) {
+          if (inRect(x, y, 3, 2, 5, 5)) return 'r';
+          return (x + y) % 2 ? 'm' : 'M';
+        },
+        props: [
+          { type: 'elevator', x: 4, y: 0, interact: { label: 'Lift — Choose a Floor', action: 'elevator' } },
+          { type: 'mailboxes', x: 1, y: 0, interact: { label: 'Mailboxes — Who Lives Here', action: 'directory' } },
+          { type: 'sconce', x: 3, y: 0 },
+          { type: 'sconce', x: 6, y: 0 },
+          { type: 'plant', x: 1, y: 5 },
+          { type: 'plant', x: 7, y: 1 },
+          { type: 'floorlamp', x: 7, y: 5 },
+        ],
+        portals: [
+          { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 6 } },
+        ],
+        npcs: [],
+      },
+
+      // ----------------------------------------------------------------- HALLWAY
+      // One corridor per floor (the floor number is the zone instance): two
+      // apartment doors with name plates and the lift between them.
+      hallway: {
+        id: 'hallway',
+        name: 'The Tudor — Hallway',
+        w: 11, h: 5,
+        walls: 'burgundy',
+        spawn: { x: 5, y: 2 },
+        tile(x, y) {
+          if (y === 2 && x >= 1 && x <= 9) return 'r';
+          return 'w';
+        },
+        props: [
+          { type: 'aptdoor', x: 2, y: 0, side: 0, plate: '', interact: { label: (prop) => prop.hover || 'Apartment door', action: 'apt_door' } },
+          { type: 'elevator', x: 5, y: 0, interact: { label: 'Lift — Choose a Floor', action: 'elevator' } },
+          { type: 'aptdoor', x: 8, y: 0, side: 1, plate: '', interact: { label: (prop) => prop.hover || 'Apartment door', action: 'apt_door' } },
+          { type: 'sconce', x: 3, y: 0 },
+          { type: 'sconce', x: 7, y: 0 },
+          { type: 'plant', x: 1, y: 3 },
+          { type: 'plant', x: 9, y: 3 },
+        ],
+        portals: [],
+        npcs: [],
+      },
+
+      // ---------------------------------------------------------------- APARTMENT
+      apartment: {
+        id: 'apartment',
+        name: 'Your Apartment',
+        w: 10, h: 9,
+        walls: 'burgundy',
+        spawn: { x: 4, y: 7 },
+        tile(x, y) {
+          if (inRect(x, y, 3, 3, 6, 5)) return 'r';
+          return 'w';
+        },
+        props: [
+          { type:'neon', x:0, y:4, visible:()=>homeHas('neon') },
+          stereo(8, 6, true),
+          { type:'degree', x:4, y:1, name:homeDiploma, visible:()=>homeHas('degree'),
+            interact:{label:'Golden Law Degree',action:'degree',standAt:{x:4,y:2}} },
+          { type:'aquarium', x:1, y:5, fish:homeFish, visible:()=>homeHas('aquarium'),
+            interact:{label:'Martian Aquarium',action:'aquarium',standAt:{x:2,y:5}} },
+          // Both mattresses run three tiles from headboard to footboard.
+          { type: 'bed', x: 1, y: 1, visible: () => !homeHas('mattress'),
+            interact: { label: 'Bed — Rest', action: 'rest',standAt:{x:2,y:4} } },
+          { type: 'bigbed', x: 1, y: 1, visible: () => homeHas('mattress'),
+            interact: { label: 'Queen Bed — Rest', action: 'rest',standAt:{x:2,y:4} } },
+          { type: 'kitchenette', x: 5, y: 1, visible: () => !homeHas('kitchen'),
+            interact: { label: 'Ramen Noodles — 5 gold / +5 Ethics', action: 'eat_ramen' } },
+          { type: 'stove', x: 5, y: 1, visible: () => homeHas('kitchen'),
+            interact: { label: 'Kitchen — Cook Meal (5 gold / +30 Ethics)', action: 'cook_meal' } },
+          { type: 'fridge', x: 7, y: 1, visible: () => homeHas('kitchen') },
+          { type: 'coffeemachine', x: 8, y: 1, owned: () => homeHas('coffee'),
+            interact: { label: 'Coffee Machine', action: 'flavor_coffee', standAt: { x: 8, y: 2 } } },
+          { type: 'wardrobe', x: 9, y: 1, expanded: () => homeHas('wardrobe_rack'),
+            interact: { label: 'Wardrobe', action: 'wardrobe', standAt: { x: 9, y: 2 } } },
+          { type: 'wallclock', x: 6, y: 0, visible:()=>homeHas('homedesk') },
+          { type: 'wallwindow', x: 3, y: 0, visible: () => homeHas('cityview') },
+          { type: 'sofa', x: 8, y: 3, facing: 'e', leather:()=>homeHas('leather_couch'), visible: () => homeHas('cityview')||homeHas('leather_couch'),
+            interact: { label: 'Sit on the couch', action: 'watch_tv', standAt:{x:7,y:4} } },
+          { type: 'plant', x: 1, y: 7 },
+        ],
+        portals: [
+          { x: 4, y: 8, label: 'Leave the Apartment — to the hallway', to: 'hallway' },
+        ],
+        npcs: [
+          { id:'butler', get name() { return homeButlerName(); }, x:6, y:3, talk:'butler', icon:'dot',
+            look:{robotButler:true,coffee:true},visible:()=>homeHas('butler') },
+          // The adopted pet wanders the apartment once `adopt_pet` has run.
+          { id: 'pet', get name() { return homePet()?.name || 'Pet'; }, x: 6, y: 6,
+            look: () => ({ pet: homePet() }), talk: 'pet', wander: true, speed: 2,
+            visible: () => !!homePet() },
+        ],
+      },
+    };
+
+    // A second interior on the same private home channel. The tenant picks the
+    // destination at the Redacre gate. Admitted visitors see the host's layout.
+    // Keep shared, permanently blocked Tudor tiles occupied in both layouts.
+    const MANSION = {
+      id:'apartment', mansion:true, name:'Redacre Luxury Mansion', walls:'marble',
+      w:10, h:9, spawn:{x:4,y:7},
+      tile(x,y){return inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
+      props:[
+        {type:'bigbed',x:1,y:1,interact:{label:'Rest at Redacre',action:'rest',standAt:{x:2,y:4}}},
+        {type:'bookshelf',x:3,y:1,label:'PRIVATE LIBRARY',interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
+        {type:'bookshelf',x:5,y:1,label:'MARS LAW',interact:{label:'Private library',action:'private_library',standAt:{x:5,y:2}}},
+        {type:'plant',x:7,y:1},{type:'plant',x:8,y:1},
+        {type:'wardrobe',x:9,y:1,expanded:()=>true,interact:{label:'Wardrobe',action:'wardrobe',standAt:{x:9,y:2}}},
+        {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
+        {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
+        {type:'lamptable',x:3,y:5},
+        stereo(8, 2, true),
+      ],
+      npcs:[{id:'butler', get name() { return homeButlerName(); },x:5,y:6,talk:'butler',icon:'dot',
+        look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
+      portals:[{x:4,y:8,label:'Leave Redacre',to:'street',dest:{x:120,y:5}}],
+    };
+
+    for(const zone of [...Object.values(ZONES),MANSION]){
+      for(const prop of zone.props){
+        const shape=plantShape(prop,zone.id);
+        if(shape)prop.growth=shape;
+      }
+    }
+
+    // Which way a seat on this tile faces: 'n' means the sitter looks toward the
+    // back wall (the bench, the judge), so the figure is drawn from behind.
+    // Visitor chairs and gallery seats turn the sitter. Deposition chairs keep the side view.
+    const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair','clientchair','grillseat']);
+    function seatFacingAt(zone, x, y) {
+      for (const prop of zone?.props || []) {
+        if (!SEAT_TYPES.has(prop.type) || !prop.facing) continue;
+        if(prop.type==='clientchair' && prop.interact?.action!=='sit')continue;
+        if (prop.visible && !prop.visible()) continue;
+        const w = prop.type === 'bench' ? 2 : 1;
+        const h = prop.type === 'benchv' || prop.type === 'pressbench' ? 2 : 1;
+        if (x >= prop.x && x < prop.x + w && y >= prop.y && y < prop.y + h) return prop.facing;
+      }
+      return null;
+    }
+
+    // Movement through a door or lift can discover one room at a time.
+    function connectedRooms(from,to) {
+      return from===to || ZONES[from]?.portals.some(p=>p.to===to)
+        || ['hallway','lobby'].includes(from)&&['lobby','hallway','apartment'].includes(to)
+        || LQ_FLOORS.includes(from)&&LQ_FLOORS.includes(to)
+        || /^widget($|_)/.test(from)&&/^widget($|_)/.test(to);
+    }
+    Object.assign(exports, { tileBlocked, ZONES, MANSION, seatFacingAt, connectedRooms });
+  },
   "js/state.js": (exports, require) => {
     // Player state + persistence. Single mutable `state` object, saved to localStorage.
     //
@@ -6354,7 +9453,7 @@
     const { newDay, restoreDay, MINUTE_MS } = require("js/day.js");
     const { normalizeAppearance, CLOTHING } = require("js/data/appearance.js");
     const { freshCanadaProgress, normalizeCanadaProgress } = require("js/canada.js");
-    const { petKind, sanitizePetName } = require("js/data/pets.js");
+    const { DEFAULT_BUTLER_NAME, cleanButlerName, petKind, sanitizePetName } = require("js/data/pets.js");
     const { ARCADE_GAMES } = require("js/data/work.js");
     const { DEPOSITIONS, OBJECTION_KEYS } = require("js/data/deposition.js");
     const { DEPOSITION_OBJECTION_MS,DEPOSITION_LEDGER_LIMIT, DEPO_STAT_KEYS, freshDepoStats, DEPOSITION_MS_MAX } = require("js/data/work.js");
@@ -6444,6 +9543,7 @@
         holmesMail: [],        // Older saves may contain private chambers mail. Never show or publish it.
         noteIds: [],           // retained after a correct reply resolves the study item
         missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
+        butlerName: '',
         pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
         upgrades: [],
         listening: normalizeListening(),
@@ -6508,6 +9608,7 @@
       homeView = home && typeof home === 'object' ? {
         upgrades,
         listening: normalizeListening({ apartment_speakers: home.speakerTrack }, upgrades),
+        butlerName: cleanButlerName(home.butlerName),
         pet: home.pet || null, atMansion: home.atMansion === true,
         fish: home.fish || [], diploma: home.diploma || '', paintingSlots: paintingSlots(home.paintingSlots),
       } : null;
@@ -6518,6 +9619,7 @@
     }
     function visitingHome() { return !!homeView; }
     function homeHas(id) { return homeView ? homeView.upgrades.includes(id) : hasUpgrade(id); }
+    function homeButlerName() { return (homeView || state).butlerName || DEFAULT_BUTLER_NAME; }
     function homePet() {
       if (homeView) return homeView.pet;
       return state.pet && state.petAttire !== 'off' ? {...state.pet, attire:state.petAttire} : state.pet;
@@ -6638,6 +9740,7 @@
         ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
         : null;
       next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
+      next.butlerName = next.upgrades.includes('butler') ? cleanButlerName(data.butlerName) : '';
       next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
       next.riding = hasBoard(next) && data.riding === true;
       // Credit practice done before the Depot opened. Never spend gold on migration.
@@ -6695,7 +9798,7 @@
       try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
       replaceState(freshState());
     }
-    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, homePaintings, homeSpeakerTrack, visitingHome, homeHas, homePet, homeFish, homeDiploma, inMansion, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
+    Object.assign(exports, { SCHEMA_VERSION, setPersistence, persistenceMode, BASE_MAX_ETHICS, MISSED_LIMIT, MONEYBAGS_MAX_ETHICS, freshState, state, replaceState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, hasUpgrade, setHomeView, homePaintings, homeSpeakerTrack, visitingHome, homeHas, homeButlerName, homePet, homeFish, homeDiploma, inMansion, maxEthics, healEthics, damageEthics, save, hasSave, normalizeSave, load, readLocalSeed, reset });
   },
   "js/data/campus.js": (exports, require) => {
     // Printable names, destinations, and paired elevations for each interior.
@@ -6711,12 +9814,12 @@
       lq_hq:           ['campus', 'LQ Observatory', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'observatory'],
       lq_lab:          ['campus', 'LQ Laboratory', 'Interactive LQAI exhibits', 'chambers2','chambers3',222],
       lq_conference:   ['campus', 'LQ Conference Room', 'LQ Archive & committee replay','chambers3','chambers3',224],
-      datacenter:      ['campus', 'Data Center', 'Operations console', 'justice3', 'archive2', 196],
-      law_school: ['east','Law School','Professor Claus · The missing mugs','district0','district0',252],
+      datacenter:      ['campus', 'Data Center', 'Operations & mining', 'justice3', 'archive2', 196],
+      law_school: ['east','Law School','Professor Jev · The missing mugs','district0','district0',252],
       jail: ['east','Jail','Private interviews','district1','district1',178],
       defenders_lobby: ['east','Public Defenders Office of Mars','Double doors on the right','chambers0','chambers1',180],
-      defender: ['east','Defense office','Client file','archive0','firm1',180],
-      attorneys_lobby: ['east','District Attorneys Office of Mars','Office on the right','chambers0','chambers1',180],
+      defender: ['east','Defense office','Nora · Case law','archive0','firm1',180],
+      attorneys_lobby: ['east','District Attorneys Office of Mars','Call Mateo · Case law','chambers0','chambers1',180],
       prosecutor: ['east','DA’s office','Charges & witnesses','chambers1','chambers0',188],
       newsroom: ['east','MBC','TV studio & Earth dispatches','district2','district2',241],
       registry: ['east','State Bar of Mars','Credentials & question reviews','chambers1','chambers1',188],
@@ -6740,7 +9843,7 @@
       apartment:       ['tudor', 'Apartment', 'Rest, wardrobe & paintings', 'tudor2', 'tudor-fallback1', 170],
       sidebar:         ['leisure', 'Shannon’s', 'Jukebox, darts, drinks & arcade', 'social1', 'tudor1', 195],
       steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
-      depot:           ['tudor', 'Shipping Depot', 'Furnish your apartment', 'firm3', 'justice3', 162, 'room-depot'],
+      depot:           ['tudor', 'Shipping Depot', 'QuickShip Logistics, LLC', 'firm3', 'justice3', 162, 'room-depot'],
       tailor:          ['leisure', 'Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
       barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162, 'barber'],
     };
@@ -17906,7 +21009,7 @@
       { id:'aquarium', label:'Martian Aquarium', price:750,
         note:'A living hologram of each species you’ve caught at Tudor Pond. The fish stay in the pond.' },
       { id:'butler', label:'Personal Robot Butler', price:3000,
-        note:'Greets guests at home and serves you coffee. “Good morning, Counselor.”' },
+        note:'Choose a name for your butler. Greets visitors and serves you coffee at either home.' },
       { id:'degree', label:'Golden Law Degree', price:1000, unlock:{correct:100},
         note:'Your name on a framed University of Mars School of Law diploma.' },
       { id:'mansion', label:'Redacre Luxury Mansion', price:25000, requires:'redacre',
@@ -18498,72 +21601,6 @@
     }
     Object.assign(exports, { HAIRCUT_PRICE, TAILOR_PRICE, CLOTHING, HAIR_STYLES, HAIR_COLORS, FACIAL_HAIR, EYE_COLORS, SKIN_COLORS, TIE_COLORS, SUIT_COLORS, SHIRT_COLORS, FACE_SHAPES, OUTFITS, normalizeAppearance, appearanceLook, GENDER_IDS, randomAppearance, randomGender, appearanceDescription });
   },
-  "js/engine/palette.js": (exports, require) => {
-    // Single source of truth for every color in the game world (see docs/archive/VISUAL_DESIGN.md §2).
-    const PAL = {
-      marble: '#e8e4da',
-      marbleDark: '#d6d0c2',
-      stone: '#9a958c',
-      stoneDark: '#7d786f',
-      wood: '#8b5e3c',
-      woodLight: '#a97a52',
-      woodDark: '#6b4529',
-      parchment: '#f3e9d2',
-      brass: '#b8912f',
-      brassLight: '#d9b656',
-      navy: '#1f3a5f',
-      navyLight: '#2c5085',
-      burgundy: '#6e2436',
-      burgundyLight: '#8d3449',
-      archiveGreen: '#3f5d4b',
-      archiveGreenLight: '#557a63',
-      ink: '#2b2b33',
-      grass: '#6a8f57',
-      grassDark: '#5a7c49',
-      water: '#5b87a6',
-      skin: ['#f2d6b3', '#e8c39e', '#d4a373', '#c68e5f', '#a06a42', '#8d5a3b', '#5f3d28'],
-      // Append shades so existing saved color indices retain their meaning.
-      hair: ['#2b2b33', '#6b4529', '#b8912f', '#9a958c', '#8c3b2e', '#e8e2d4',
-        '#3a261d', '#8a5434', '#c59b63', '#b96b3d', '#d0ab85', '#69645e',
-        '#4b4650', '#1d2c38', '#592d3b', '#334763', '#715278', '#ad7789'],
-      eyes: ['#4a3728', '#3b6ea5', '#4a7c59', '#8c6b3f', '#7a8288', '#b3541e'],
-      suits: ['#1f3a5f', '#3a3a42', '#6e2436', '#3f5d4b', '#8b5e3c'],
-      ties: ['#6e2436', '#253d65', '#3f6252', '#a68238', '#66537d', '#2f6670', '#b18672', '#34363c', '#bac3d2', '#ece1c5', '#944b3f', '#486886'],
-      shirts: ['#f3eee1', '#c8d8e6', '#d4c6d8', '#e2c9c1', '#d4d9d0', '#363b45'],
-    };
-
-    // Lighten (amt > 0) or darken (amt < 0) a hex color. Results are memoized:
-    // the lit-surface helpers call this several times per face, every frame.
-    const SHADES = new Map();
-    function shade(hex, amt) {
-      const key = hex + amt;
-      let out = SHADES.get(key);
-      if (out) return out;
-      const f = (v) => Math.max(0, Math.min(255, Math.round(v + amt * 255)));
-      let r, g, b;
-      if (hex.charCodeAt(0) === 35) {
-        const n = parseInt(hex.slice(1, 7), 16);
-        r = f((n >> 16) & 255); g = f((n >> 8) & 255); b = f(n & 255);
-      } else {
-        // Already-shaded "rgb(r,g,b)" strings can be shaded again.
-        const parts = hex.match(/\d+/g) || [128, 128, 128];
-        r = f(+parts[0]); g = f(+parts[1]); b = f(+parts[2]);
-      }
-      out = `rgb(${r},${g},${b})`;
-      if (SHADES.size > 4000) SHADES.clear();
-      SHADES.set(key, out);
-      return out;
-    }
-
-    // A two-stop linear gradient between two shades of one hex color.
-    function litGradient(ctx, x0, y0, x1, y1, hex, from, to) {
-      const g = ctx.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, shade(hex, from));
-      g.addColorStop(1, shade(hex, to));
-      return g;
-    }
-    Object.assign(exports, { PAL, shade, litGradient });
-  },
   "js/canada.js": (exports, require) => {
     const { CANADA_PACK, CANADA_DIGEST } = require("js/data/canada.js");
 
@@ -18612,6 +21649,14 @@
     // Apartment pets: a one-time adoption that adds a wandering companion to the
     // player's apartment. Purely cosmetic; no grading or economy effect after the fee.
 
+    // Personal companions share the same short display-name convention.
+    const DEFAULT_BUTLER_NAME = 'Personal Robot Butler';
+    function cleanButlerName(value) {
+      if (typeof value !== 'string') return '';
+      const name = value.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2066-\u2069\ufeff]/g,'').trim().replace(/\s+/g,' ');
+      return Array.from(name).slice(0,24).join('').trim();
+    }
+
     const PET_COST = 2000;
     const DEFAULT_PET_NAME = 'Counsel';
     const PET_KINDS = [
@@ -18627,2268 +21672,2749 @@
       const clean = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/\s+/g, ' ').slice(0, 24);
       return clean || DEFAULT_PET_NAME;
     }
-    Object.assign(exports, { PET_COST, DEFAULT_PET_NAME, PET_KINDS, petKind, sanitizePetName });
+    Object.assign(exports, { DEFAULT_BUTLER_NAME, cleanButlerName, PET_COST, DEFAULT_PET_NAME, PET_KINDS, petKind, sanitizePetName });
   },
-  "js/ui/collectibles.js": (exports, require) => {
-    const { state } = require("js/state.js");
-    const { COLLECTIBLES, collectible, goalsFor, ownsCollectible } = require("js/data/collectibles.js");
-    const { appearanceLook } = require("js/data/appearance.js");
-    const { outfitWith } = require("js/apprenticeship.js");
-    const { Actor } = require("js/entities/actor.js");
-    const { drawPet, drawRobotButler } = require("js/entities/robots.js");
-    const { neon, aquarium, mansionModel, diploma } = require("js/world/luxury.js");
+  "js/world/reading-hall.js": (exports, require) => {
+    const { goldPlaque } = require("js/world/signs.js");
 
-    const number = n => Math.floor(n).toLocaleString('en-US');
-    const ready = goals => goals.every(g => g.value >= g.target);
+    // The plate uses 80 × 40 diamonds. Keep art, navigation and mouse hits in
+    // the same projection, even when the camera follows a player on a phone.
+    const originX = 860, originY = 217, unit = 32 / 40;
+    const HALL = { x:-originX*unit, y:-originY*unit, w:1774*unit, h:887*unit };
 
-    function renderGoals(parent, goals) {
-      for (const {label,value,target} of goals) {
-        const group = document.createElement('div');
-        group.className='wish-meter';
-        const done = value >= target;
-        const caption = label+' · '+number(Math.min(value,target))+' / '+number(target);
-        group.textContent = target === 1 ? (done?'✓ ':'')+label : caption;
-        if (done) group.classList.add('met');
-        if (target > 1) {
-          const meter=document.createElement('progress');
-          meter.max=target;
-          meter.value=Math.min(value,target);
-          meter.setAttribute('aria-label',caption);
-          group.append(meter);
-        }
-        parent.append(group);
-      }
+    // The tables and shelves are solid props. This mask cuts away the void
+    // beyond the curved perimeter and leaves stairs in front of the entrance.
+    function hallTile(x, y) {
+      if (x === 14 && y === 14) return 'm';
+      if (x < 3 || y < 3 || x > 13 || y > 14) return 'x';
+      if (y === 14 && x < 6) return 'x';
+      if (y === 13 && x < 4) return 'x';
+      return 'm';
     }
 
-    // A compact summary stays above the inbox. Prioritize the pack just answered.
-    // Additional goals expand in place without navigating away from the question.
-    function renderWishes(parent, pack = null, unlocked = []) {
-      const wishes = state.wishlist.map(collectible).filter(Boolean);
-      const earned = unlocked.map(collectible).filter(Boolean);
-      if (!wishes.length && !earned.length) return;
-      const strip = document.createElement('section');
-      strip.className='mail-wishes';
-      for (const item of earned) {
-        const line=document.createElement('strong');
-        line.textContent='Earned · '+item.label+' · Equip in Journal → Wardrobe';
-        strip.append(line);
-      }
-      if (pack) wishes.sort((a,b)=>Number(b.unlock?.pack===pack)-Number(a.unlock?.pack===pack));
-      let more;
-      wishes.forEach((item,index)=>{
-        if (index===1) {
-          more=document.createElement('details');
-          const label=document.createElement('summary');
-          label.textContent='Show '+(wishes.length-1)+' more on your wishlist';
-          more.append(label);strip.append(more);
-        }
-        const row=document.createElement('div');
-        const title=document.createElement('strong');
-        const goals=goalsFor(state,item);
-        title.textContent=(ready(goals)?'Ready at the Depot · ':'Wishlist · ')+item.label;
-        row.append(title);renderGoals(row,goals);
-        (more || strip).append(row);
-      });
-      parent.append(strip);
-    }
-
-    function preview(canvas, item) {
-      canvas.width=560;canvas.height=222;
-      const ctx=canvas.getContext('2d');
-      ctx.translate(280,111);ctx.scale(2,2);
-      if (item.look) {
-        const layers=outfitWith(state.apprenticeship.equipped,item);
-        const actor=new Actor(0,0,appearanceLook(state,layers));
-        actor.riding=item.slot==='board';
-        // Show the full look next to a close-up of this particular piece.
-        const size = Math.min(1.02, 100 / actor.height);
-        ctx.save();ctx.translate(-77,47);ctx.scale(size,size);actor.draw(ctx,0,0,0,true);ctx.restore();
-        const [x,y,scale]={head:[0,-78,4.3],shades:[.5,-73,6],feet:[1,-8,5.3],
-          tie:[0,-52,4.7],case:[12,-25,5],board:[0,-10,2.5]}[item.slot];
-        ctx.translate(47,0);ctx.scale(scale,scale);actor.draw(ctx,-x,-y,0,true);
-      } else if (item.id==='neon') {
-        ctx.scale(1.75,1.75);neon(ctx,0,true);
-      } else if (item.id==='degree') {
-        ctx.scale(1.55,1.55);diploma(ctx,state.name);
-      } else if (item.id==='aquarium') {
-        ctx.scale(1.55,1.55);aquarium(ctx,0,['mud','glass','jaw']);
-      } else if (item.id==='butler') {
-        ctx.scale(1.12,1.12);drawRobotButler(ctx,-9,42,0,'coffee');
-      } else if (item.id==='pet-suit') {
-        ctx.scale(3.6,3.6);drawPet(ctx,0,10,0,{kind:state.pet?.kind||'dog',attire:state.petAttire==='suit'?'suit':'wig'});
-      } else if (item.id==='mansion') {
-        ctx.translate(0,6);ctx.scale(.81,.81);mansionModel(ctx);
-      }
-    }
-
-    function openCollectibles(ui, tab='All', focus=null, scroll=0) {
-      if (state.zone !== 'depot') return;
-      const {page,add,button,act,refresh,sound} = ui;
-      const box=page('Shipping Depot','COLLECTIBLES & LUXURY GOODS   /   '+number(state.gold)+' GOLD',
-        'The collection','Save a goal to follow it in BarMail. Correct answers count in Mixed practice and in each scored pack.');
-      box.classList.add('collectibles');
-      const owned=COLLECTIBLES.filter(item=>ownsCollectible(state,item));
-      const views={All:COLLECTIBLES,Wishlist:state.wishlist.map(collectible).filter(Boolean),Owned:owned};
-      const nav=add(box,'nav');
-      nav.setAttribute('aria-label','Collection filters');
-      for (const [label,list] of Object.entries(views)) {
-        const b=button(nav,label+' · '+list.length,()=>openCollectibles(ui,label));
-        b.setAttribute('aria-pressed',String(label===tab));
-      }
-      button(nav,'Shop catalog',ui.catalog);
-      if(!views[tab].length) add(box,'p',tab==='Wishlist'?'Choose All, then select Add to wishlist on any item.':'Earn a practice reward or purchase an item to see it here.');
-      const grid=add(box,'div',null,'collect-grid');
-      const body=box.closest('#panel-body');
-      for (const item of views[tab]) {
-        const row=add(grid,'article');
-        row.dataset.item=item.id;
-        const bought=owned.includes(item), saved=state.wishlist.includes(item.id);
-        const worn=state.apprenticeship.equipped.includes(item.id);
-        const goals=goalsFor(state,item);
-        const canvas=add(row,'canvas');canvas.setAttribute('aria-hidden','true');
-        preview(canvas,item);
-        const text=add(row,'div',null,'collect-copy');
-        const price=item.price?number(item.price)+' gold':'Practice reward';
-        add(text,'small',bought?(worn?'Equipped':'Owned'):price);
-        add(text,'h4',item.label);
-        add(text,'p',item.note);
-        if (!bought) renderGoals(text,goals);
-        const actions=add(row,'div',null,'collect-actions');
-        const run=async(action)=>{
-          const {result}=await act(action);
-          if (result.audit) return ui.reportPurchase({name:item.label},result);
-          if (action.type==='buy_upgrade' || action.type==='apprenticeship_buy_cosmetic') {
-            sound('coin');
-            ui.reportPurchase({name:item.label},result);
-          }
-          refresh();
-          if(box.isConnected&&!box.closest('.hidden'))openCollectibles(ui,tab,item.id,body.scrollTop);
-        };
-        if (!bought) {
-          const wish=button(actions,saved?'★ Saved':'☆ Add to wishlist',()=>run({type:'wishlist',id:item.id,saved:!saved}));
-          wish.setAttribute('aria-pressed',String(saved));
-          wish.setAttribute('aria-label',(saved?'Remove from wishlist · ':'Add to wishlist · ')+item.label);
-          if(item.price) {
-            const buy=button(actions,'Buy · '+number(item.price),()=>run({type:item.look?'apprenticeship_buy_cosmetic':'buy_upgrade',id:item.id}),'primary');
-            buy.disabled=!ready(goals);
-            buy.setAttribute('aria-label','Buy '+item.label+' for '+number(item.price)+' gold');
-          }
-        } else if(item.look) {
-          button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
-        } else if(item.id==='pet-suit') petButtons(ui,actions,run);
-        else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
-      }
-      body.scrollTop=scroll;
-      if(focus) {
-        const target=grid.querySelector('[data-item="'+focus+'"] button') || nav.querySelector('[aria-pressed=true]');
-        target.focus({preventScroll:true});
-      }
-    }
-
-    function petButtons(ui, parent, run) {
-      for (const [attire,label] of [['off','Off'],['suit','Suit'],['wig','Suit + wig']]) {
-        const b=ui.button(parent,label,()=>run({type:'dress_pet',attire}));
-        b.setAttribute('aria-pressed',String(attire===state.petAttire));
-      }
-    }
-    Object.assign(exports, { renderWishes, openCollectibles, petButtons });
-  },
-  "js/entities/actor.js": (exports, require) => {
-    // Actors: the player and NPCs. Position is fractional grid coords; movement
-    // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
-
-    const { cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
-    const { PAL, shade } = require("js/engine/palette.js");
-    const { drawRobotJustice } = require("js/entities/justices.js");
-    const { drawCounselHead } = require("js/entities/advocates.js");
-    const { drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } = require("js/entities/robots.js");
-
-    // A seated figure is drawn from behind when the renderer asks for the back
-    // view (a seat that faces into the scene). Robots and pets ignore it.
-    function facesAway(activity, backView) { return !!backView && ['reviewing','watching','sitting'].includes(activity); }
-
-    class Actor {
-      constructor(x, y, look = {}, opts = {}) {
-        this.x = x;
-        this.y = y;
-        this.look = look;             // { suit, skin (index), hair (index) }
-        this.npc = opts.npc || null;  // zone npc def, if any
-        this.speed = opts.speed || 3; // tiles per second
-        this.path = [];
-        this.facing = 1;              // -1 left, 1 right (screen-space flip)
-        this.onArrive = null;         // callback when path completes
-        this.activity = null;
-        this.rise = 1;                // 0 to 1 as a passenger stands up behind the cab
-        this.backView = false;        // renderer sets it; seated figures then face away from the camera
-      }
-
-      get walking() { return this.path.length > 0; }
-      get tileX() { return Math.round(this.x); }
-      get tileY() { return Math.round(this.y); }
-      get flying() { return !!(this.riding && this.look.broom); }
-
-      // Extra space above the head in mirrors and multiplayer name tags.
-      get height() {
-        const head = this.look.hat === 'wizard' ? 105 : this.look.hat === 'cowboy' ? 90 : 85;
-        return head + (this.flying ? 14 : this.riding ? 9 : 0);
-      }
-
-      setPath(path, onArrive = null) {
-        this.path = path || [];
-        this.onArrive = onArrive;
-      }
-
-      stop() {
-        this.path = [];
-        this.onArrive = null;
-      }
-
-      update(dt) {
-        if (!this.path.length) return;
-        const target = this.path[0];
-        const dx = target.x - this.x, dy = target.y - this.y;
-        const dist = Math.hypot(dx, dy);
-        const step = this.speed * dt;
-        // screen-space horizontal direction decides the sprite flip
-        const sdx = (dx - dy);
-        if (Math.abs(sdx) > 0.01) this.facing = sdx > 0 ? 1 : -1;
-        if (dist <= step) {
-          this.x = target.x;
-          this.y = target.y;
-          this.path.shift();
-          if (!this.path.length && this.onArrive) {
-            const cb = this.onArrive;
-            this.onArrive = null;
-            cb();
-          }
-        } else {
-          this.x += (dx / dist) * step;
-          this.y += (dy / dist) * step;
-        }
-      }
-
-      // Original articulated figure shared by portraits, the creator and the world.
-      // Adult proportions: a small head, visible neck, tapered torso and long legs.
-      draw(ctx, sx, sy, t, isPlayer = false) {
-        if (this.activity === 'riding') return;
-        if (this.sparkleAt != null) {
-          const age = (t - this.sparkleAt) / .85;
-          if (age >= 1) this.sparkleAt = null;
-          else if (age >= 0) stardust(ctx,sx,sy,age);
-        }
-        const flying = this.flying;
-        if(this.riding && !flying){
-          ctx.save();ctx.translate(sx,sy-3);ctx.rotate(.22*this.facing);
-          ctx.fillStyle='#0a223779';ctx.beginPath();ctx.ellipse(0,5,29,6,0,0,Math.PI*2);ctx.fill();
-          if (this.look.sunsetBoard) sunsetDeck(ctx, this.facing || 1);
-          else {
-            ctx.shadowColor='#41faff';ctx.shadowBlur=10;
-            for(const [h,color] of [[0,'#76ffff'],[-3,'#1e3450'],[-6,'#d8ad60']]){
-              ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,h,29,6,0,0,Math.PI*2);ctx.fill();
-            }
-            ctx.fillStyle='#28455f';ctx.fillRect(-17,-10,34,7);
-          }
-          ctx.restore();sy-=9;
-        }
-        const look = this.look;
-        // The two office portraits use a fixed pose in the same style as the avatar creator.
-        const automaton=look.portrait==='adams';
-        if (look.media || look.claus){
-          drawRobotTech(ctx,sx,sy,t);
-          ctx.save();ctx.translate(sx,sy);ctx.lineWidth=2;
-          ctx.strokeStyle='#dbad64';ctx.beginPath();ctx.moveTo(10,-43);ctx.lineTo(look.claus?37:18,-65);ctx.stroke();
-          ctx.fillStyle=look.claus?'#fff7e9':'#98dffd';ctx.fillRect(-8,-74,17,5);
-          if(look.media){
-            ctx.fillStyle='#c45137';ctx.fillRect(11,-61,16,10);ctx.fillStyle='white';ctx.font='bold 7px Verdana';ctx.fillText('TV',13,-53);
-            ctx.fillStyle='#213448';ctx.beginPath();ctx.arc(17,-65,6,0,Math.PI*2);ctx.fill();
-            ctx.fillStyle='#a8eff7';ctx.fillRect(15,-68,3,3);
-          }else{
-            for(const u of [-10,10]){ctx.fillStyle='#f0c686';ctx.beginPath();ctx.arc(u,-47,4,0,Math.PI*2);ctx.fill();}
-          }
-          ctx.restore();return;
-        }
-        if (look.counselBot && this.recordingTime!=null) t=this.recordingTime;
-        if (look.robotJustice) {
-          const seated = this.activity === 'sitting';
-          drawRobotJustice(ctx, sx, sy, look.robotJustice, {
-            seated, facing: this.facing,
-            stride: !seated && this.walking && !this.waiting ? Math.sin(t * 9) : 0,
-            voice: this.speechLeft > 0 ? .55 + .45 * Math.sin(t * 19) : 0,
-          });
-          return;
-        }
-        if (look.robotTailor) { drawRobotButler(ctx,sx,sy,t,'tailor'); return; }
-        if (look.robotButler) { drawRobotButler(ctx,sx,sy,t,look.coffee?'coffee':'drink'); return; }
-        if (look.robotWaiter) { drawRobotButler(ctx,sx,sy,t,look.carryingMeal ? 'dinner' : 'menu'); return; }
-        if(look.officer){
-          drawRobotTech(ctx,sx,sy,t);
-          ctx.save();ctx.translate(sx,sy);ctx.fillStyle='#172942';
-          ctx.fillRect(-15,-75,30,9);ctx.fillRect(-18,-67,36,3);ctx.fillRect(-13,-46,26,19);
-          ctx.fillStyle='#ffda77';ctx.font='bold 11px Georgia';ctx.fillText('★',-5,-66);ctx.fillText('★',2,-34);ctx.restore();return;
-        }
-        if (look.robotTech) { drawRobotTech(ctx,sx,sy,t); return; }
-        if (look.robotReporter) { drawRobotReporter(ctx,sx,sy,t); return; }
-        if (look.robotBarber) { drawRobotBarber(ctx,sx,sy,t); return; }
-        if (look.pet) { drawPet(ctx,sx,sy,t,look.pet,this.facing,this.walking); return; }
-        const seated = ['reviewing', 'watching', 'sitting'].includes(this.activity);
-        const back = facesAway(this.activity, this.backView);
-        const walking = !look.portrait && !this.riding && (this.walking || this.activity === 'treadmill') && !seated;
-        const stride = walking ? Math.sin(t * 9) : 0;
-        const breath = look.portrait ? 0 : Math.sin(t * 1.7) * 0.15;
-        const skin = look.counselBot ? look.shell : automaton ? '#d39348' : PAL.skin[look.skin ?? 0] || PAL.skin[0];
-        const hair = PAL.hair[look.hair ?? 0] || PAL.hair[0];
-        const eye = PAL.eyes[look.eye ?? 0] || PAL.eyes[0];
-        // Formal wear from the wardrobe replaces the suit while equipped.
-        const tux = look.formal === 'tuxedo', gown = look.formal === 'gown';
-        const suit = tux ? '#141418' : (look.suit || PAL.navy);
-        // shade() takes hex only, so every gown tone derives from the hex suit color.
-        const gownBase = look.suit || PAL.navy;
-        const gownColor = shade(gownBase, -0.08), gownLight = shade(gownBase, -0.01), gownDark = shade(gownBase, -0.28), gownSeam = shade(gownBase, 0.06);
-        const shirt = tux ? '#f7f4ec' : (look.shirt || '#f3eee1');
-        const tie = look.tie || PAL.burgundy;
-        function headwear(){
-          if(!look.hat)return;
-          const sun=look.hat==='sun',cap=look.hat==='cap';
-          const felt=sun?'#dfb36d':cap?'#be583a':'#303d48';
-          const x=back?0:headX;
-          if (look.hat === 'cowboy') return cowboyHat(ctx,x);
-          if (look.hat === 'wizard') return wizardHat(ctx,x,t);
-          round(x-6.7,-85,13.4,9,cap?4:2,felt);
-          if(!cap)round(x-6.8,-80,13.6,2.3,.5,sun?'#864829':'#bd804b');
-          ellipse(x+(cap&&!back?3:0),-77,sun?13:cap?8:10,1.7,felt);
-          if(cap&&!back)ellipse(x+1,-81,1.5,1.5,'#ffd49a');
-        }
-        const wig = !!look.wig;
-        const style = look.hairStyle ?? 0;
-        const beard = look.facialHair ?? 0;
-        const face = look.faceShape ?? 0;
-        const shoulder = look.silhouette === 'relaxed' ? 10.3 : look.silhouette === 'slim' ? 8.3 : 9.3;
-        const waist = shoulder - 2.3;
-        const skirt = look.outfit === 'skirt';
-        const facing = this.facing === 0 ? 0 : 1;
-        const headX = facing * 0.6;
-        const lift = seated ? 18 * (this.seatProgress ?? 1) : walking ? Math.abs(stride) * 0.6 : breath;
-
-        const poly = (points, color) => {
-          ctx.fillStyle = color; ctx.beginPath();
-          points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-          ctx.closePath(); ctx.fill();
-        };
-        const ellipse = (x, y, rx, ry, color) => {
-          ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
-        };
-        const line = (points, color, width = 1) => {
-          ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-          ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
-        };
-        const round = (x, y, w, h, radius, color) => {
-          ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, radius); ctx.fill();
-        };
-
-        ctx.save();
-        ctx.translate(sx, sy);
-        ellipse(0, 2, flying ? 25 : seated ? 14 : 12, 4.5, 'rgba(13,21,27,.28)');
-        if (flying) ctx.translate(0,-11+Math.sin(t*3.2)*1.8);
-        if (this.rise < 1) {
-          ctx.beginPath(); ctx.rect(-40,-100,80,100); ctx.clip();
-          ctx.translate(0, 70 * (1-this.rise) ** 2);
-        }
-        ctx.scale(this.facing < 0 ? -1 : 1, 1);
-        if (seated && (look.previewSeat || this.activity === 'reviewing')) {
-          round(-12, -39, 24, 27, 3, '#60452f');
-          round(-12, -18, 24, 5, 2, '#89673f');
-          line([[-10,-15],[-10,1]], '#3e342b', 2.2);
-          line([[10,-15],[10,1]], '#3e342b', 2.2);
-        }
-        ctx.translate(0, lift);
-
-        // A powdered wig replaces the hair entirely: tail and side rolls behind,
-        // cap and frontal roll in front of the head.
-        if (wig && !back) {
-          round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
-          for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
-          poly([[-5,-65.5],[-1.5,-64],[-5,-62.5]],'#15151a'); poly([[5,-65.5],[1.5,-64],[5,-62.5]],'#15151a');
-        }
-        // Rear hair is attached to the skull and sits behind the shoulders.
-        if (!wig && !back && [1, 8, 10, 11, 15].includes(style)) {
-          const length = style === 8 ? 14 : 24;
-          round(-6.4, -77, 13, length, [6,6,3,3], shade(hair, -0.06));
-          if ([1, 15].includes(style)) {
-            for (const side of [-1,1]) {
-              ctx.fillStyle = hair; ctx.beginPath();
-              ctx.moveTo(side * 4.8, -74);
-              ctx.bezierCurveTo(side * 9, -69, side * 3, -64, side * 8, -59);
-              ctx.bezierCurveTo(side * 10, -53, side * 3, -52, side * 4, -55);
-              ctx.lineTo(side * 2.8,-68); ctx.closePath(); ctx.fill();
-            }
-          }
-          if ([10, 11].includes(style)) {
-            for (const x of [-5.2,-2.8,0,2.8,5.2]) {
-              line([[x,-73],[x + Math.sin(x)*1.2,-64],[x + Math.sin(x+1)*1.5,-54]], shade(hair, x > 0 ? .07 : -.05), style === 10 ? 2.5 : 2.8);
-              if (style === 10) for (let y=-70;y<-55;y+=3) line([[x-0.7,y],[x+0.7,y+1.3]], shade(hair,.14),.55);
-            }
-          }
-        }
-        if (!wig && !back && [2,9].includes(style)) {
-          const rootY = style === 9 ? -77 : -69;
-          const sway = walking ? stride * 1.4 : 0;
-          // Curved taper grows from the back of the head; never a floating rectangle.
-          ctx.fillStyle = shade(hair,-.025); ctx.beginPath();
-          ctx.moveTo(-4.5,rootY-1);
-          ctx.bezierCurveTo(-12,rootY-4,-11+sway,rootY+9,-8+sway,rootY+15);
-          ctx.bezierCurveTo(-7+sway,rootY+19,-8+sway,rootY+22,-6+sway,rootY+22);
-          ctx.bezierCurveTo(-11+sway,rootY+16,-4+sway,rootY+8,-4.5,rootY+2);
-          ctx.closePath(); ctx.fill();
-          ellipse(-5.3,rootY,2,1.2,'#b59458');
-          line([[-7,rootY+2],[-8+sway,rootY+10],[-7+sway,rootY+17]], shade(hair,.12),.65);
-        }
-        if (!wig && !back && style === 3) ellipse(-4.3,-77,3.6,3.5,hair);
-        if (!wig && !back && style === 15) ellipse(-4,-73,2.4,2.5,hair);
-
-        // Legs articulate from the hip, with separate knee and shoe placement.
-        // A skirt shows hosiery-toned legs; a gown covers them to the floor.
-        if (flying) flyingBroom(ctx,t);
-        if (gown) {
-          if (seated) {
-            for (const side of [-1,1]) round(side*8.2-2.8,-21,7.8,4,1.5,'#272b30');
-            poly([[-waist,-37],[waist,-37],[waist+9,-28],[waist+9,-18.5],[-waist-9,-18.5],[-waist-9,-28]],gownColor);
-            poly([[0,-37],[waist,-37],[waist+9,-28],[waist+9,-18.5],[0,-18.5]],gownLight);
-            line([[-waist-9,-18.5],[waist+9,-18.5]],gownDark,.8);
-          } else {
-            for (const side of [-1,1]) round(side*4.4-2.8,-3,7.8,4,1.5,'#272b30');
-            const sway = stride * 1.5;
-            poly([[-waist,-37],[waist,-37],[waist+6+sway,-1.5],[-waist-6+sway,-1.5]],gownColor);
-            poly([[0,-37],[waist,-37],[waist+6+sway,-1.5],[0+sway*.5,-1.5]],gownLight);
-            line([[-waist-6+sway,-1.5],[waist+6+sway,-1.5]],gownDark,.8);
-            line([[1,-34],[1.5+sway*.5,-4]],gownSeam,.5);
-          }
-        }
-        if (back && !gown) {
-          // From behind, the lower legs drop straight from the seat to the floor;
-          // the bench the renderer draws in front hides most of them.
-          for (const side of [-1,1]) {
-            const hipX = side * 3.8;
-            poly([[hipX-3.1,-36],[hipX+3.1,-36],[hipX+2.6,-lift-2],[hipX-2.6,-lift-2]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
-            if(look.boots) boot(ctx,hipX,-lift);
-            else round(hipX-2.8,-lift-3,5.6,3.5,1.5,'#272b30');
-          }
-        }
-        for (const side of (gown || back) ? [] : [-1,1]) {
-          const step = side * stride;
-          const footY = flying ? -8 + side*2 : seated ? -lift : -Math.max(0, step) * 3.2;
-          const hipX = side * 3.8;
-          const kneeX = flying ? hipX+6 : side * (seated ? 7.5 : 4.1) + step * 1.5;
-          const kneeY = flying ? -24 : seated ? -30 : -17;
-          const footX = flying ? hipX-3 : side * (seated ? 8.2 : 4.4) + step * 2;
-          poly([[hipX-3.1,-36],[hipX+3.1,-36],[kneeX+2.6,kneeY],[footX+2,footY-2],[footX-2.5,footY-2],[kneeX-2.8,kneeY]], skirt ? shade(skin,-.07) : shade(suit,side < 0 ? -.17 : -.085));
-          if (!skirt) line([[hipX,-32],[kneeX,kneeY],[footX,footY-5]],tux ? '#2a2a33' : shade(suit,side < 0 ? -.10 : .015),tux ? .9 : .6);
-          if(look.boots){boot(ctx,footX,footY);continue;}
-          round(footX-2.8,footY-3,7.8,4,1.5,'#272b30');
-          line([[footX-1.6,footY-2],[footX+3,footY-2]],'#515451',.6);
-        }
-        if (skirt && !gown) {
-          // Pencil skirt: waistband, a slight flare at the hip, knee-length hem.
-          round(-waist-.4,-38.5,waist*2+.8,2.2,.5,shade(suit,-.22));
-          if (seated) {
-            poly([[-waist-.2,-36.5],[waist+.2,-36.5],[waist+5,-30],[waist+4.6,-26],[-waist-4.6,-26],[-waist-5,-30]],shade(suit,-.1));
-            poly([[0,-36.5],[waist+.2,-36.5],[waist+5,-30],[waist+4.6,-26],[0,-26]],shade(suit,-.02));
-            line([[-waist-4.8,-26],[waist+4.8,-26]],shade(suit,-.25),.8);
-          } else {
-            const hem = -16, lead = stride * .5;
-            poly([[-waist-.2,-36.5],[waist+.2,-36.5],[waist+1.1,-28],[waist+.6+lead,hem],[-waist-.6+lead,hem],[-waist-1.1,-28]],shade(suit,-.1));
-            poly([[0,-36.5],[waist+.2,-36.5],[waist+1.1,-28],[waist+.6+lead,hem],[lead*.5,hem]],shade(suit,-.02));
-            line([[0,-34],[lead*.5,hem]],shade(suit,-.16),.5);
-            line([[-waist-.8+lead,hem],[waist+.8+lead,hem]],shade(suit,-.25),.8);
-          }
-        }
-
-        if (back && gown) {
-          // Open back: bare shoulders above the bodice, then the gown's back panel.
-          poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-52],[-shoulder+2,-52]],skin);
-          poly([[-shoulder+1.4,-53],[shoulder-1.4,-53],[waist+1,-36],[-waist-1,-36]],gownColor);
-          poly([[0,-53],[shoulder-1.4,-53],[waist+1,-36],[0,-36]],gownLight);
-          line([[0,-52],[0,-37]],gownDark,.6);
-          line([[-shoulder+2,-53],[-shoulder+3,-61]],gownColor,.8); line([[shoulder-2,-53],[shoulder-3,-61]],gownColor,.8);
-          line([[-waist-1,-36.5],[waist+1,-36.5]],gownDark,.6);
-        } else if (back) {
-          // The back of the jacket: shoulders, a centre seam, shoulder seams and the hem.
-          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[waist+1,-32],[waist,-36],[shoulder-.8,-49],[shoulder,-58],[4.5,-62]],suit);
-          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[0,-32],[0,-62]],shade(suit,-.08));
-          poly([[0,-62],[4.5,-62],[shoulder,-58],[shoulder-2,-50],[0,-52]],shade(suit,.05));
-          line([[0,-60],[0,-33]],shade(suit,-.22),.7);
-          line([[-shoulder+1,-57.5],[-5,-61]],shade(suit,.12),.6); line([[shoulder-1,-57.5],[5,-61]],shade(suit,.12),.6);
-          line([[-waist-1,-32],[waist+1,-32]],shade(suit,-.25),.6);
-        } else if (gown) {
-          // Décolletage, then a fitted bodice with thin straps. No jacket or tie.
-          poly([[-shoulder+1,-61],[shoulder-1,-61],[shoulder-2,-56],[-shoulder+2,-56]],skin);
-          poly([[-shoulder+1.4,-57],[shoulder-1.4,-57],[waist+1,-36],[-waist-1,-36]],gownColor);
-          poly([[0,-57],[shoulder-1.4,-57],[waist+1,-36],[0,-36]],gownLight);
-          line([[-shoulder+2,-57],[-shoulder+3,-61]],gownColor,.8); line([[shoulder-2,-57],[shoulder-3,-61]],gownColor,.8);
-          line([[-waist-1,-36.5],[waist+1,-36.5]],gownDark,.6);
-        } else {
-          // Jacket shoulders taper into the waist. The shirt is a real inset layer.
-          poly([[-4.5,-62],[-shoulder,-58],[-shoulder+.8,-49],[-waist,-36],[-waist-1,-32],[0,-33],[waist+1,-32],[waist,-36],[shoulder-.8,-49],[shoulder,-58],[4.5,-62]],suit);
-          poly([[-shoulder,-58],[-4,-58],[-1,-42],[-2,-33],[-waist-1,-32],[-waist,-44]],shade(suit,-.13));
-          poly([[4,-59],[shoulder,-57],[waist,-42],[waist+1,-32],[1,-34],[1,-47]],shade(suit,.07));
-          poly([[-3.7,-61],[3.7,-61],[2.4,-42],[-2.4,-42]],shirt);
-          poly([[-2.8,-60],[0,-57],[-2.1,-54],[-4.5,-60]],shade(shirt,-.1));
-          poly([[2.8,-60],[0,-57],[2.1,-54],[4.5,-60]],shade(shirt,.025));
-          if (tux) {
-            // Bow tie, shirt studs and satin lapels.
-            poly([[-3.2,-57.6],[-.4,-56.3],[-3.2,-55]],'#111115'); poly([[3.2,-57.6],[.4,-56.3],[3.2,-55]],'#111115');
-            round(-.8,-57.1,1.6,1.6,.4,'#1c1c22');
-            for (const y of [-52,-49,-46]) ellipse(0,y,.55,.55,'#e9e4d6');
-            poly([[-4,-62],[-7,-57],[-4.5,-53],[-5.5,-51],[-1.5,-43],[-2,-53]],'#2a2a33');
-            poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],'#30303a');
-            line([[-6.2,-56],[-2.6,-46]],'#ffffff22',.6); line([[6.2,-56],[2.6,-46]],'#ffffff22',.6);
-          } else {
-            if(look.bolo) bolo(ctx);
-            else {
-              poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
-              poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));
-            }
-            poly([[-4,-62],[-7,-57],[-4.5,-53],[-5.5,-51],[-1.5,-43],[-2,-53]],shade(suit,.15));
-            poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],shade(suit,.19));
-          }
-          line([[.7,-42],[.7,-35]],shade(suit,-.15),.75);
-          ellipse(.7,-39,.65,.65,'#b8ada0');
-          line([[4.6,-48],[7.3,-48]],shade(suit,-.2),.65);
-          poly([[5,-49],[6,-50.3],[7,-49]],look.pocketSquare || shirt);
-          if (look.pocketSquare) poly([[4.6,-49],[5.6,-50.8],[6.6,-49.6],[7.5,-49]],look.pocketSquare);
-          line([[-6,-38],[-3,-38]],shade(suit,-.22),.65);
-        }
-        if (automaton) {
-          // Knee breeches and stockings, a brocade waistcoat and folded linen stock.
-          for(const s of [-1,1]){
-            round(s*4.3-2,-17,4,13,1,'#e7dabe');
-            round(s*4.3-2.6,-19,5.2,3,1,'#ba8040');
-            round(s*4.3-1.4,-3.6,3,1.8,.3,'#edbc60');
-            poly([[s*7,-44],[s*11,-21],[s*6,-23],[s*2,-37]],suit);
-            line([[s*5,-54],[s*4.7,-39],[s*8,-24]],'#c99d56',.95);
-            for (const y of [-53,-49,-45,-41,-37]) ellipse(s*6,y,1,1,'#f5c261');
-          }
-          poly([[-4,-55],[4,-55],[3.3,-33],[0,-35],[-3.3,-33]],'#bc8644');
-          for(const y of [-48,-44,-40,-37])ellipse(0,y,.8,.8,'#ffdf94');
-          round(-4,-62,8,4,1,'#fdf1d5');
-          poly([[-2,-59],[-4,-48],[0,-50],[4,-48],[2,-59]],shirt);
-          line([[0,-58],[1,-51]],'#b1a797',.8);
-        }
-        if (look.necklace && !back) {
-          for (let i = 0; i < 7; i++) {
-            const x = -3.6 + i * 1.2, y = -59.6 + Math.sin(i / 6 * Math.PI) * 2.2;
-            ellipse(x+.2,y+.3,.8,.8,'#00000033'); ellipse(x,y,.8,.8,look.necklace);
-          }
-        }
-
-        // Arms, cuffs and hands are separate tapered shapes, with a restrained swing.
-        for (const side of [-1,1]) {
-          if (back) {
-            // Upper arms hang at the sides; the forearms angle forward into the lap,
-            // so only a sliver of each hand shows past the hip.
-            const elbowX = side * (shoulder + 1.7), handX = side * (waist + 1.6), handY = -37;
-            poly([[side*(shoulder-1),-58],[side*(shoulder+2),-56],[elbowX+side*1.5,-45],[handX+side*1.6,handY],[handX-side*1.8,handY+1],[elbowX-side*2,-45]],gown ? shade(skin,side < 0 ? -.05 : .02) : shade(suit,side < 0 ? -.09 : -.02));
-            ellipse(handX,handY+1.8,1.5,1.3,shade(skin,-.05));
-            continue;
-          }
-          if(side===1&&(this.activity==='fishing' || flying)){
-            const grip=flying?-38:this.gripY,elbow=shoulder+2;
-            const sleeve=gown?skin:suit;
-            poly([[shoulder-1,-58],[shoulder+2,-56],[elbow+2,-44],[elbow-2,-42]],sleeve);
-            poly([[elbow-1.9,-46],[17.9,grip-2],[18.6,grip+1.6],[elbow-1.6,-42]],shade(sleeve,.12));
-            if(!gown)line([[18,grip-1.7],[18.6,grip+1.6]],shirt,1.35);
-            ellipse(20,grip,2.4,2.1,skin);
-            line([[19,grip-.8],[21,grip-.4]],shade(skin,-.17),.6);
-            continue;
-          }
-          const swing = walking ? -side * stride * 2.8 : 0;
-          const elbowX = side * (shoulder + 1.7);
-          const handX = seated ? side * 6 : side * (shoulder + 1.1) + swing * .45;
-          const handY = seated ? -36 : -35 + swing;
-          poly([[side*(shoulder-1),-58],[side*(shoulder+2),-56],[elbowX+side*1.5,-45],[handX+side*1.6,handY],[handX-side*1.8,handY+1],[elbowX-side*2,-45]],gown ? shade(skin,side < 0 ? -.05 : .02) : shade(suit,side < 0 ? -.075 : .025));
-          if (!gown) line([[handX-1.4,handY],[handX+1.5,handY]],shirt,1.5);
-          if (look.watch && side < 0) { round(handX-2.2,handY-.2,4.4,1.6,.5,look.watch); ellipse(handX,handY+.6,1,1,'#efe6c8'); }
-          ellipse(handX,handY+2.2,1.8,3,skin);
-          line([[handX+.8,handY+1],[handX+.8,handY+3]],shade(skin,-.13),.5);
-        }
-
-        if (look.counselBot) {
-          drawCounselHead(ctx,look.counselBot);
-          ctx.restore();
-          return;
-        }
-        if (back) {
-          // Back view: nape, the collar around it, the skull, then the hair mass in
-          // the character's colour. No face: the figure looks into the scene.
-          round(-2,-66,4,6,1.5,shade(skin,-.09));
-          if (!gown) {
-            poly([[-4.2,-63.4],[4.2,-63.4],[3.6,-60.6],[-3.6,-60.6]],shirt);
-            poly([[-5.2,-62.4],[5.2,-62.4],[4.2,-59.8],[-4.2,-59.8]],shade(suit,tux ? .12 : -.2));
-          }
-          ellipse(-5,-70.2,1.1,2.2,shade(skin,-.065)); ellipse(5,-70.2,1.1,2.2,skin);
-          ctx.fillStyle = skin; ctx.beginPath();
-          ctx.moveTo(-4.8,-74.8);
-          ctx.bezierCurveTo(-4.8,-79,4.8,-79,4.8,-74.8);
-          ctx.lineTo(4.6,-68.2);
-          ctx.quadraticCurveTo(3.4,-64.8,0,-64.6);
-          ctx.quadraticCurveTo(-3.4,-64.8,-4.6,-68.2);
-          ctx.closePath(); ctx.fill();
-          poly([[2.5,-74],[4.6,-71],[4.4,-68],[2.2,-65.2],[.5,-65],[1.4,-69]],shade(skin,-.07));
-          if (wig) {
-            // The wig from behind: the queue down the back, side rolls and its black bow.
-            round(-6.4,-77,13,22,[6,6,3,3],'#dcd8cc');
-            round(-5.6,-80.5,11.2,9,[4,4,2,2],'#e8e4da');
-            for (const side of [-1,1]) { ellipse(side*6.6,-70,2.6,2,'#e6e2d8'); ellipse(side*6.8,-66,2.3,1.8,'#e6e2d8'); }
-            poly([[-3.5,-58.5],[0,-57],[-3.5,-55.5]],'#15151a'); poly([[3.5,-58.5],[0,-57],[3.5,-55.5]],'#15151a'); ellipse(0,-57,.9,.9,'#15151a');
-          } else if (style === 5) {
-            // Bald: the scalp with a soft highlight.
-            ellipse(0,-76.5,2.6,1.3,shade(skin,.07));
-          } else {
-            const long = [1,10,11,15].includes(style), bob = style === 8;
-            const crop = [6,14].includes(style), curly = [4,12].includes(style);
-            // Hair that hangs down the back sits over the collar and the jacket.
-            if (long || bob) {
-              round(-6.4,-77,13,bob ? 13 : 24,[6,6,4,4],shade(hair,-.06));
-              if ([1,15].includes(style)) for (const x of [-4.2,-1.4,1.4,4.2]) line([[x,-70],[x+Math.sin(x)*1.2,-61],[x,-54]],shade(hair,x > 0 ? .08 : -.04),.7);
-              if ([10,11].includes(style)) for (const x of [-5.2,-2.8,0,2.8,5.2]) {
-                line([[x,-73],[x + Math.sin(x)*1.2,-64],[x + Math.sin(x+1)*1.5,-54]], shade(hair, x > 0 ? .07 : -.05), style === 10 ? 2.5 : 2.8);
-                if (style === 10) for (let y=-70;y<-55;y+=3) line([[x-0.7,y],[x+0.7,y+1.3]], shade(hair,.14),.55);
-              }
-            }
-            if ([2,9].includes(style)) {
-              // Ponytail: tied at the crown or the nape, the tail falls straight down.
-              const rootY = style === 9 ? -77 : -68;
-              poly([[-2.4,rootY],[2.4,rootY],[3.2,rootY+16],[-2.2,rootY+16]],shade(hair,-.025));
-              line([[0,rootY+2],[.6,rootY+14]],shade(hair,.12),.6);
-            }
-            // The cap of hair over the skull, down to the nape.
-            const nape = crop ? -68.5 : -66.5, crown = crop ? -79.4 : -80.4;
-            ctx.fillStyle = hair; ctx.beginPath();
-            ctx.moveTo(-5.2,-72);
-            ctx.lineTo(-5.3,-75.5);
-            ctx.bezierCurveTo(-4.8,crown,4.8,crown,5.3,-75.5);
-            ctx.lineTo(5.2,-72);
-            ctx.quadraticCurveTo(4,nape+.4,0,nape);
-            ctx.quadraticCurveTo(-4,nape+.4,-5.2,-72);
-            ctx.closePath(); ctx.fill();
-            line([[-3,-78.6],[0,-79.4],[3,-78.6]],shade(hair,.14),.5);
-            if (curly) for (let i=0;i<7;i++) { const a = Math.PI*(1+i/6); ellipse(Math.cos(a)*5.3,-75+Math.sin(a)*4.6,style===4?2.1:1.5,style===4?2.3:1.5,shade(hair,(i%3)*.03)); }
-            if ([2,9].includes(style)) ellipse(0,style === 9 ? -77 : -68,2,1.2,'#b59458');
-            if (style === 3) { ellipse(0,-76.5,3.6,3.3,hair); ellipse(1,-77.5,1.6,1.2,shade(hair,.12)); }
-            if (style === 15) ellipse(0,-73.5,2.4,2.3,hair);
-            if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[x,-78],[x*.9,-72]],shade(hair,.13),.65);
-          }
-          headwear();
-          if (look.earrings) for (const side of [-1,1]) ellipse(side*5.3,-67.4,.6,.6,look.earrings);
-          ctx.restore();
-          return;
-        }
-
-        // Neck and jaw give the face a distinct silhouette instead of a round mask.
-        round(-2,-66,4,6,1.5,shade(skin,-.09));
-        ellipse(headX-5,-70.2,1.1,2.2,shade(skin,-.065));
-        ellipse(headX+5,-70.2,1.1,2.2,skin);
-        const jaw = face === 1 ? 4 : face === 2 ? 4.5 : 3.1;
-        ctx.fillStyle = skin; ctx.beginPath();
-        ctx.moveTo(headX-4.8,-74.8);
-        ctx.bezierCurveTo(headX-4.8,-79,headX+4.8,-79,headX+4.8,-74.8);
-        ctx.lineTo(headX+4.6,-68.5);
-        ctx.quadraticCurveTo(headX+jaw,-64.7,headX+1,-64.4);
-        ctx.lineTo(headX-1,-64.4);
-        ctx.quadraticCurveTo(headX-jaw,-64.7,headX-4.6,-68.5);
-        ctx.closePath(); ctx.fill();
-        poly([[headX+3.5,-74],[headX+4.6,-71],[headX+4.3,-68],[headX+jaw*.7,-65],[headX+1.3,-65.2],[headX+2.7,-69]],shade(skin,-.07));
-        ellipse(headX-2.8,-68.4,1.3,.6,shade(skin,.022));
-
-        // Narrow almond eyes: subtle sclera, colored iris, pupil, lid and brow.
-        for (const side of [-1,1]) {
-          const x = headX + side * 2.05 + facing * .25;
-          const width = side < 0 && facing ? 1.35 : 1.55;
-          ellipse(x,-71.9,width,.69,'#ede8df');
-          ellipse(x+facing*.25,-71.9,.61,.69,eye);
-          ellipse(x+facing*.3,-71.9,.27,.48,'#20292b');
-          ellipse(x+facing*.3-.17,-72.15,.14,.16,'#faf6ed');
-          line([[x-width,-72],[x-.4,-72.57],[x+.6,-72.5],[x+width,-72]],shade(skin,-.26),.5);
-          line([[x-width,-74],[x-.1,-74.3],[x+width*.8,-74]],hair,.65);
-        }
-        line([[headX+.4,-71],[headX+1,-68.6],[headX+.1,-68.3]],shade(skin,-.18),.55);
-        line([[headX-1.25,-66.8],[headX+.3,-66.55],[headX+1.55,-66.9]],shade(skin,-.22),.65);
-        line([[headX-.6,-66.05],[headX+.8,-66.05]],shade(skin,.06),.5);
-
-        // Facial hair follows jaw contours, keeping lips and the nose readable.
-        if ([1,4,5].includes(beard)) {
-          ctx.save(); ctx.globalAlpha = beard === 1 ? .25 : .9;
-          poly([[headX-4.4,-69.1],[headX-2.7,-67.9],[headX-1.8,-66],[headX+1.8,-66],[headX+2.7,-67.9],[headX+4.4,-69.1],[headX+4,-65.3],[headX+(beard===5?2.8:1.5),beard===5?-60.6:-64],[headX-(beard===5?2.8:1.5),beard===5?-60.6:-64],[headX-4,-65.3]],hair);
-          ctx.restore();
-          if (beard === 5) for (const x of [-2,0,2]) line([[headX+x,-65],[headX+x*.8,-61.6]],shade(hair,.10),.5);
-        }
-        if ([2,4,5,6].includes(beard)) {
-          poly([[headX,-68],[headX-1.6,-68],[headX-3,-66.7],[headX-1,-67],[headX,-67.3],[headX+1,-67],[headX+3,-66.7],[headX+1.6,-68]],hair);
-        }
-        if ([3,6].includes(beard)) poly([[headX-1.5,-66],[headX+1.5,-66],[headX+1.8,-63],[headX,-62.2],[headX-1.8,-63]],hair);
-
-        // Front hair: distinct original silhouettes; scalp/face remain visible.
-        if (wig) {
-          round(headX-5.4,-80.5,10.8,7,[4,4,2,2],'#e8e4da');
-          ellipse(headX,-78.5,5.2,2.2,'#f0ece2');
-          for (const side of [-1,1]) { ellipse(headX+side*5.6,-72.5,2.4,1.9,'#ebe7dd'); ellipse(headX+side*5.8,-69,2.2,1.7,'#e6e2d8'); }
-          line([[headX-4,-77.5],[headX+4,-77.5]],'#d2cdc0',.5);
-        } else if (style !== 5) {
-          const short = style === 6;
-          ctx.fillStyle = hair; ctx.beginPath();
-          ctx.moveTo(headX-5,-70.5);
-          ctx.lineTo(headX-5.2,-75.5);
-          ctx.bezierCurveTo(headX-4.7,short?-79:-80,headX+4.5,short?-79:-80,headX+5.1,-75.5);
-          ctx.lineTo(headX+4.8,-70.5); ctx.lineTo(headX+3.6,-74.5);
-          ctx.quadraticCurveTo(headX+.8,-75.1,headX-1.5,-75.2);
-          ctx.lineTo(headX-3.5,-73.9); ctx.closePath(); ctx.fill();
-          if ([0,7,13,14].includes(style)) {
-            const drop = style === 13 ? -71.7 : -74.5;
-            poly([[headX-4.7,-76],[headX-2,-79.3],[headX+4.4,-77],[headX+4.2,drop],[headX+1.3,-74.8],[headX-2.4,-75.3]],shade(hair,.055));
-            line([[headX-2.7,-78],[headX-.6,-76.6],[headX+2.7,drop-.7]],shade(hair,.15),.5);
-          }
-          if ([4,12,14].includes(style)) {
-            for (let i=0;i<7;i++) {
-              const x = headX-4.5+i*1.5;
-              const y = -77.2-Math.sin(i/6*Math.PI)*(style===4?3.1:1.5);
-              ellipse(x,y,style===4?2.1:1.5,style===4?2.5:1.6,shade(hair,(i%3)*.03));
-            }
-          }
-          if ([1,8,15].includes(style)) line([[headX-.5,-78],[headX-1.3,-75.5],[headX-3.5,-73.6]],shade(hair,.16),.55);
-          if ([10,11].includes(style)) for (const x of [-3,-1,1,3]) line([[headX+x,-77],[headX+x*.8,-75]],shade(hair,.13),.65);
-          if (style===7) for (const x of [-2,0,2]) line([[headX+x,-75.4],[headX+x-1,-77.7]],shade(hair,.13),.6);
-        }
-        if(automaton){
-          round(headX-5,-73.8,10,4.3,1.6,'#3b2818');
-          for(const side of [-1,1]){
-            const x=headX+side*2.4;
-            ellipse(x,-71.7,1.8,1.8,'#f4bd66');
-            ellipse(x,-71.7,1.3,1.3,'#133136');
-            ellipse(x,-71.7,.9,.9,'#8afffa');
-            line([[x+side*1.4,-69.3],[x,-68],[x,-66]],'#805121',.75);
-          }
-          round(headX-1.6,-67.5,3.2,1.1,.5,'#342013');
-        }else if(look.portrait==='bharara'){
-          // Close-cut greying temples and a small enamel lapel pin.
-          for(const s of [-1,1]){
-            poly([[headX+s*5,-76],[headX+s*4.9,-71],[headX+s*3.7,-74.6]],'#adb0aa');
-            line([[headX+s*4.5,-76],[headX+s*2.8,-77]],'#6f736f',.75);
-            line([[headX+s*3,-70],[headX+s*2,-69.9]],'#935f40',.4);
-          }
-          ellipse(6.5,-55,1.1,1.1,'#e7ba62');
-          ellipse(6.5,-55,.55,.55,'#932834');
-        }
-        if (look.earrings) {
-          for (const side of [-1,1]) {
-            line([[headX+side*5.1,-69.4],[headX+side*5.3,-67.4]],look.earrings,.6);
-            ellipse(headX+side*5.3,-66.6,.8,.8,look.earrings);
-          }
-        }
-        headwear();
-        if (look.sunglasses === 'vegas') vegasShades(ctx,headX,t);
-        else if (look.sunglasses) {
-          const lens=look.sunglasses==='amber'?'#a96423':look.sunglasses==='mirror'?'#6cb3d1':'#1a1c20';
-          if(look.sunglasses==='mirror')round(headX-4.6,-73.5,9.2,2.5,1,lens);
-          for (const x of [-2.1,2.1]) { round(headX+x-1.9,-73.3,3.8,2.7,.9,lens); line([[headX+x-1.2,-72.7],[headX+x-.2,-72.7]],'#ffffff55',.5); }
-          line([[headX-.4,-72.4],[headX+.4,-72.4]],'#1a1c20',.6);
-          line([[headX-3.9,-72.2],[headX-5,-72.6]],'#1a1c20',.6);
-        } else if (look.glasses) {
-          ctx.strokeStyle = '#3b3f3d'; ctx.lineWidth = .55;
-          for (const x of [-2.1,2.1]) { ctx.beginPath(); ctx.roundRect(headX+x-1.75,-73,3.5,2.2,.7); ctx.stroke(); }
-          line([[headX-.4,-72.4],[headX+.4,-72.4]],'#3b3f3d',.5);
-          line([[headX-3.9,-72.2],[headX-5,-72.6]],'#3b3f3d',.5);
-        }
-        if (look.badge) {
-          poly([[-6,-53],[-3,-53],[-3.2,-50],[-4.5,-49],[-5.8,-50]],'#cfaf5c');
-          ellipse(-4.5,-51.5,.65,.65,'#f1dfac');
-        }
-        if (isPlayer && !seated && !flying && this.activity!=='fishing') {
-          const handY = -35 + (walking ? -stride*2.8 : 0);
-          line([[shoulder+.1,handY+5],[shoulder+.1,handY+3],[shoulder+4.3,handY+3],[shoulder+4.3,handY+5]],'#594c38',1);
-          if(look.monogram) luxuryCase(ctx,shoulder-3,handY,look.initials,this.facing<0);
-          else {
-            round(shoulder-2,handY+5,11,8.5,1.2,look.briefcase || '#694c35');
-            line([[shoulder-1,handY+7],[shoulder+8,handY+7]],'#aa8453',.7);
-            round(shoulder+2.8,handY+7,1.6,1.5,.3,'#d1b572');
-          }
-        } else if (isPlayer && this.activity === 'reviewing') {
-          poly([[-11,-35],[8,-35],[12,-27],[-8,-27]],PAL.parchment);
-          for (let i=0;i<3;i++) line([[-7+i,-33+i*1.5],[7+i,-33+i*1.5]],'#8b8a7f',.55);
-        }
-        ctx.restore();
-      }
-    }
-    Object.assign(exports, { facesAway, Actor });
-  },
-  "js/entities/regalia.js": (exports, require) => {
-    // Draw at actor scale, including in the magnified Depot fitting mirror.
-    const { line, oval, polygon, rounded } = require("js/entities/robots.js");
-
-    function glint(ctx,x,y,r,color) {
-      polygon(ctx,[[x,y-r],[x+.22*r,y-.24*r],[x+.8*r,y],[x+.22*r,y+.24*r],
-        [x,y+r],[x-.22*r,y+.24*r],[x-.8*r,y],[x-.22*r,y-.24*r]],color);
-    }
-
-    function stardust(ctx,x,y,age) {
-      ctx.save();
-      ctx.translate(x,y);
-      ctx.shadowColor='#c38aff';ctx.shadowBlur=7;
-      ctx.globalAlpha=1-age*age;
-      for(let i=0;i<18;i++){
-        const angle=i*2.4+age*2;
-        const radius=16+22*age+4*Math.sin(i*5);
-        glint(ctx,Math.cos(angle)*radius,Math.sin(angle)*7-92*age-i%4*6,
-          (2+2*Math.sin(i+age*8))*(1-age*.5),i%3?'#ffe59a':'#d7caff');
-      }
-      ctx.restore();
-    }
-
-    function wizardHat(ctx,x,t) {
-      ctx.save();
-      ctx.translate(x,-77);
-      // The point folds to the back, above a row of embroidered stars.
-      oval(ctx,0,.1,15.5,3.2,'#20163d');
-      oval(ctx,0,-.8,15.6,2.9,'#7654bf');
-      polygon(ctx,[[-10,0],[-6,-12],[-4,-19],[-13,-18],[-5,-25],[.5,-24],[5,-15],[10,0]],'#392675');
-      polygon(ctx,[[-9,-2],[-5,-13],[-4,-19],[-10,-19],[-4,-23],[0,-22],[2,-15],[1,-10],[6,-2]],'#6542ad');
-      polygon(ctx,[[-6,-22],[-3,-25],[.5,-24],[3,-19],[-.5,-21]],'#b999fd');
-      line(ctx,[[9,-3],[4.5,-15],[.5,-24],[-5,-25],[-13,-18]],'#ae92ef',.75);
-      line(ctx,[[-6,-11],[-2,-13],[3,-12]],'#392675',1);
-      oval(ctx,-1,-16.6,2.7,2.8,'#ffe39a');
-      oval(ctx,.1,-17.5,2.4,2.6,'#6542ad');
-      for(const [u,v,r] of [[-4,-8,1.9],[3.4,-10,1.5],[.4,-21.8,1.1],[0,-6.8,1.2]])glint(ctx,u,v,r,'#fff4b9');
-      polygon(ctx,[[-8.5,-6],[0,-4.6],[8.5,-6],[9.5,-2],[0,-.6],[-9.5,-2]],'#d5893d');
-      line(ctx,[[-8.5,-5.7],[0,-4.4],[8.5,-5.7]],'#ffdd80',1.2);
-      polygon(ctx,[[1,-3.1],[4,-6.5],[7,-3.1],[4,.3]],'#ffdf8e');
-      polygon(ctx,[[2.1,-3.1],[4,-5.4],[5.9,-3.1],[4,-.8]],'#3ac7c9');
-      line(ctx,[[-15.3,-1],[-10,.5],[0,1.5],[10,.5],[15.3,-1]],'#ffce70',1);
-      glint(ctx,-12.7,-18.2,1.8+.5*Math.sin(3*t),'#fff3ae');
-      ctx.restore();
-    }
-
-    function flyingBroom(ctx,t) {
-      ctx.save();
-      ctx.translate(0,-33);
-      ctx.rotate(-.22);
-      // Carved shaft, brass finial and a bound fan of willow twigs.
-      line(ctx,[[-24,0],[17,0],[28,-2],[33,-1]],'#4b241f',4.3);
-      line(ctx,[[-24,-.6],[17,-.6],[28,-2.6],[33,-1.6]],'#c87638',2.7);
-      line(ctx,[[-22,-1.4],[17,-1.4],[28,-3.4]],'#ffca71',.8);
-      oval(ctx,33,-1.4,2.4,2.5,'#ffce77');
-      oval(ctx,33.5,-1.8,1.4,1.5,'#5dd9d2');
-      polygon(ctx,[[-16,-2],[-29,-7],[-40,-8],[-37,-3],[-44,1],[-39,4],[-42,10],[-28,8],[-16,2]],'#723d24');
-      for(let i=-4;i<=4;i++){
-        const tip = i*2 + Math.sin(t*4+i*.8);
-        line(ctx,[[-17,i*.52],[-28,i*1.35],[-39-(i+4)%3*2,tip]],i%2?'#d8863c':'#ffbf5d',1.7);
-      }
-      rounded(ctx,-22,-4,6,8,1.6,'#593c9c');
-      for(const u of [-22,-17]) line(ctx,[[u,-3.8],[u,3.8]],'#ffd77d',1.4);
-      glint(ctx,-19.5,-.5,2,'#fff5bd');
-      ctx.restore();
-    }
-
-    function cowboyHat(ctx, x) {
-      ctx.save();
-      ctx.translate(x,-77);
-      oval(ctx,0,0,13,2.6,'#724325');
-      polygon(ctx,[[-8,0],[-6.5,-9],[-4.2,-11],[0,-9.7],[4.2,-11],[6.5,-9],[8,0]],'#fff1c9');
-      polygon(ctx,[[-8,0],[-6.5,-9],[-4.2,-11],[-4,-5],[-1,0]],'#dab079');
-      line(ctx,[[-5,-9],[0,-7.6],[5,-9]],'#cba875',.6);
-      line(ctx,[[-7.2,-3.2],[0,-2.4],[7.2,-3.2]],'#5b453d',2.8);
-      line(ctx,[[-7.2,-3.5],[0,-2.7],[7.2,-3.5]],'#ccd9de',1.5);
-      oval(ctx,4.8,-3,1.3,1.5,'#fffcdd');
-      oval(ctx,4.8,-3,.7,.9,'#3b948b');
-      ctx.fillStyle='#f6d9a0';ctx.beginPath();
-      ctx.moveTo(-14,-4);ctx.bezierCurveTo(-10,0,10,0,14,-4);
-      ctx.bezierCurveTo(13,4,-13,4,-14,-4);ctx.fill();
-      line(ctx,[[-14,-4],[-10,-2],[-5,-1.1],[5,-1.1],[10,-2],[14,-4]],'#fff4d4',1);
-      ctx.restore();
-    }
-
-    function vegasShades(ctx, x, t) {
-      const gold='#ffc860';
-      line(ctx,[[x-5.4,-72.7],[x-3,-73.1],[x+3,-73.1],[x+5.4,-72.7]],gold,.8);
-      for (const dx of [-2.4,2.4]) {
-        const u=x+dx;
-        rounded(ctx,u-2.4,-74,4.8,4,1.4,gold);
-        rounded(ctx,u-1.97,-73.6,3.94,3.15,1.1,'#491867');
-        rounded(ctx,u-1.8,-72,3.6,1.4,.65,'#ab53dd');
-        const glint=u+Math.sin(t*2)*.64;
-        line(ctx,[[glint-.8,-71.6],[glint+.2,-73.1]],'#f6ceff',.55);
-      }
-    }
-
-    function boot(ctx, x, y) {
-      ctx.save();ctx.translate(x,y);
-      rounded(ctx,-2.8,-1.2,3.6,2.6,.4,'#3a2418');
-      polygon(ctx,[[-3.3,-14],[0,-12.7],[3,-14],[2,-4],[5.8,-2.1],[5.2,.3],[-2.8,-.1]],'#773a20');
-      polygon(ctx,[[-.5,-11.8],[2.4,-13],[1.5,-3.3],[5.3,-1.8],[.4,-1.5]],'#a85b2c');
-      line(ctx,[[-3,-13.9],[0,-12.5],[2.9,-13.9]],'#e7c494',.75);
-      line(ctx,[[-2,-10.5],[0,-8.3],[1.5,-10.5]],'#fbe0bb',.55);
-      line(ctx,[[-2.6,-4.6],[2.2,-4.1]],'#402217',1.2);
-      oval(ctx,-1,-4.4,.85,.85,'#e4f5ff');
-      polygon(ctx,[[3.4,-2.9],[5.9,-2.2],[6.2,-.6],[4.4,-.6]],'#dbe2dd');
-      line(ctx,[[-2.8,0],[5.8,0]],'#2c2020',.65);ctx.restore();
-    }
-
-    function bolo(ctx) {
-      line(ctx,[[-3,-59],[0,-55],[3,-59]],'#342b27',1.1);
-      for(const s of [-1,1]){
-        line(ctx,[[0,-55],[s*1.2,-47+s]],'#352e29',.78);
-        line(ctx,[[s,-48+s],[s*1.3,-45+s]],'#989ba3',1);
-      }
-      oval(ctx,0,-54.6,2.6,3,'#636d77');
-      oval(ctx,0,-54.8,2.3,2.7,'#f8efdc');
-      oval(ctx,0,-54.8,1.85,2.22,'#138e93');
-      oval(ctx,.38,-55.2,1.25,1.52,'#4be4cf');
-      oval(ctx,.8,-55.9,.5,.6,'#fffeff');
-    }
-
-    function luxuryCase(ctx, x, y, initials, flip) {
-      ctx.save();ctx.translate(x,y);
-      rounded(ctx,-1,4,15,10.4,1.3,'#0d1014');
-      for (let row=0;row<4;row++) for (let col=0;col<5;col++) {
-        rounded(ctx,-.5+col*2.82,4.3+row*2.4,2.48,2,.65,row===0?'#383a3f':'#24282e');
-      }
-      line(ctx,[[-.5,7],[13.4,7]],'#c29243',.55);
-      for(const u of [1,11]) rounded(ctx,u,6.3,1.4,1.8,.2,'#ffdd87');
-      ctx.translate(6.5,12.6);
-      if (flip) ctx.scale(-1,1);
-      ctx.font='bold 5px Georgia';ctx.fillStyle='#ffde89';ctx.textAlign='center';ctx.textBaseline='alphabetic';
-      ctx.fillText(initials || '',0,0,9);ctx.restore();
-    }
-
-    function sunsetDeck(ctx, facing) {
-      const paint=ctx.createLinearGradient(-31*facing,0,31*facing,0);
-      for(const [at,color] of [[0,'#6a33c9'],[.3,'#d2369e'],[.65,'#ff7149'],[1,'#ffdc63']])paint.addColorStop(at,color);
-      ctx.shadowColor='#ff608e';ctx.shadowBlur=12;
-      oval(ctx,0,0,32,6,'#ff89ba');
-      oval(ctx,0,-2,32,6,'#271334');
-      oval(ctx,0,-5,32,6,paint);
-      oval(ctx,facing*21,-5,5,3.7,'#ffe199');
-      for(const s of [-1,1]) rounded(ctx,s*7-5,-9,10,6,2,'#231940');
-      line(ctx,[[-29,-3],[0,-1],[29,-3]],'#fff3aa',1);
-    }
-
-    // Trail segments use recent world positions so the glow follows turns.
-    function boardWake(ctx, actor, t, aspect) {
-      const wake=actor.wake || (actor.wake=[]);
-      const broom=actor.look.broom;
-      if (!actor.riding || !(actor.look.sunsetBoard || broom)) { wake.length=0;return; }
-      while(wake.length && t-wake[0].t>.38) wake.shift();
-      if (actor.walking && (!wake.length || t-wake.at(-1).t>.018)) wake.push({x:actor.x,y:actor.y,t});
-      if(wake.length<2)return;
-      ctx.save();ctx.shadowColor=broom?'#ac86ff':'#fc5d9b';ctx.shadowBlur=8;
-      for (const [i,p] of wake.entries()) {
-        const a=1-(t-p.t)/.38;
-        const x=(p.x-p.y)*32*aspect, y=(p.x+p.y)*16;
-        ctx.globalAlpha=a*.88;
-        if (broom) {
-          glint(ctx,x,y-16-14*a+6*Math.sin(p.t*92),1+3*a,i%2?'#ffe49c':'#c8b5ff');
-          continue;
-        }
-        oval(ctx,x,y,15*a,3*a,i%2?'#ff8c4a':'#fd55cd');
-        oval(ctx,x,y+5*a,1.6,1.6,'#ffe89e');
-      }
-      ctx.restore();
-    }
-    Object.assign(exports, { stardust, wizardHat, flyingBroom, cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck, boardWake });
-  },
-  "js/entities/robots.js": (exports, require) => {
-    // Original character art: scripted personalities, with no live AI service.
-    function line(ctx, points, color, width=1) {
-      ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineCap='round'; ctx.beginPath();
-      points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.stroke();
-    }
-    function rounded(ctx,x,y,w,h,r,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fill(); }
-    function oval(ctx,x,y,rx,ry,color) { ctx.fillStyle=color; ctx.beginPath(); ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2); ctx.fill(); }
-    function polygon(ctx,points,color) { ctx.fillStyle=color; ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill(); }
-
-    // A wheeled courier in its van's livery. The parcel rides between the forks.
-    function drawCourier(ctx, x, y, t, color) {
-      ctx.save();
-      ctx.translate(x,y);
-      oval(ctx,0,1,15,4,'#26191166');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*8-3,-10,6,11,2,'#1e2629');
-        rounded(ctx,side*8-2,-7+Math.sin(t*19),4,1,0.5,'#768186');
-      }
-      ctx.translate(0,Math.sin(t*9)*0.5);
-      rounded(ctx,-9,-22,18,19,5,'#273846');
-      rounded(ctx,-10,-24,20,18,5,color);
-      rounded(ctx,-7,-28,14,7,2,'#1b2b34');
-      line(ctx,[[-7,-35],[-9,-44]],'#283849',1.6);
-      oval(ctx,-9,-44,2,2,'#ffca6d');
-      rounded(ctx,-11,-40,23,15,6,'#ece3cd');
-      rounded(ctx,-8,-38,19,10,4,'#13252d');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*4,-35,2.6,4,1.3,'#80fff1');
-        line(ctx,[[side*9,-21],[side*13,-15],[side*9,-11]],'#223641',4);
-        oval(ctx,side*9,-21,3,3,'#f2e5ce');
-      }
-      rounded(ctx,-8,-22,17,12,1,'#ac6c39');
-      polygon(ctx,[[-8,-22],[6,-22],[9,-25],[-5,-25]],'#ffdb91');
-      rounded(ctx,-8,-22,14,12,1,'#e8aa60');
-      rounded(ctx,-2,-22,3,5,0.5,'#fbeac3');
-      rounded(ctx,-7,-14,5,3,0.5,'#fff1d6');
-      rounded(ctx,-10,-11,21,2,1,'#1c3037');
-      ctx.restore();
-    }
-
-    function drawRobotButler(ctx,x,y,t,tray='drink') {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,15,5,'#10191840');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*4-2.5,-36,5,32,2,'#20282e');
-        line(ctx,[[side*4,-32],[side*4,-5]],'#596468',.7);
-        rounded(ctx,side*4-3,-4,9,4,1.5,'#111b23');
-      }
-      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#18232a');
-      polygon(ctx,[[-4,-60],[4,-60],[5,-38],[-5,-38]],'#eee9da');
-      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-38],[-2,-54]],'#3c464c');
-      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-38],[2,-54]],'#303b43');
-      for (let yy=-48;yy<-37;yy+=4) oval(ctx,0,yy,.7,.7,'#b9a66c');
-      polygon(ctx,[[-1,-56],[-4,-58],[-4,-54],[0,-55],[4,-54],[4,-58],[1,-56]],'#101a22');
-      line(ctx,[[-9,-56],[-13,-44],[-10,-34]],'#293841',5);
-      oval(ctx,-10,-32,2.3,3.4,'#f5f0dd');
-      line(ctx,[[9,-56],[14,-44],[23,-43]],'#293841',5);
-      oval(ctx,23,-42,3.2,2,'#f5f0dd');
-      if (tray==='tailor') {
-        // Tape measure draped over the shoulders and a folded swatch.
-        line(ctx,[[-6,-38],[-7,-56],[-4,-60],[5,-60],[8,-57],[7,-31]],'#ffca62',2.8);
-        for(let i=0;i<8;i++) line(ctx,[[6,-33-i*3],[7.8,-33-i*3]],'#624220',.6);
-        for(let i=0;i<3;i++)rounded(ctx,16,-47-i*3,15,3,1,['#7b3457','#d5ae83','#344e5d'][i]);
-      } else {
-        oval(ctx,25,-46,12,3,'#8faaa9');
-        line(ctx,[[14,-47],[35,-47]],'#e0e4cd',1.2);
-      }
-      if (tray==='dinner') {
-        oval(ctx,25,-48,10,2.4,'#f8e9d1');oval(ctx,23,-50,6.2,2.5,'#648647');
-        oval(ctx,29,-50.5,1.8,1.3,'#d8b071');oval(ctx,31,-49.2,2,1,'#7c995f');
-      } else if (tray==='menu') {
-        polygon(ctx,[[18,-48],[27,-51],[32,-49],[23,-46]],'#90413a');
-        line(ctx,[[21,-48.5],[26,-50]],'#dfbf85',.7);
-      } else if (tray==='coffee') {
-        oval(ctx,30,-51,3,2.5,'#ffecd4');oval(ctx,30,-51,1.8,1.5,'#644c3d');
-        rounded(ctx,20,-55,9,8,2,'#fff3de');oval(ctx,24.5,-54,4,1.2,'#683820');
-        line(ctx,[[24,-57],[25+Math.sin(t*3),-61],[24,-65]],'#fff4e3a1',1);
-      } else if (tray==='drink') {
-        rounded(ctx,24,-60,6,12,1,'#abc8c67a');
-        rounded(ctx,25,-55,4,6,1,'#ae7134');
-        line(ctx,[[25,-59],[25,-51]],'#e3eeeb',.7);
-      }
-      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
-      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
-      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
-      const glow=.65+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
-      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
-      oval(ctx,-7.5,-72,1.4,2.2,'#6b8585'); oval(ctx,7.5,-72,1.4,2.2,'#6b8585');
-      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#bfe7d4');
-      ctx.restore();
-    }
-
-    // W.A.T.T., the data center's technician wears a hi-vis vest and headlamp.
-    function drawRobotTech(ctx,x,y,t) {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,15,5,'#10191840');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*5-3,-36,6,32,2,'#232a36');
-        line(ctx,[[side*5,-32],[side*5,-5]],'#5b6674',.7);
-        rounded(ctx,side*5-4,-4,10,4,1.5,'#0f161f');
-      }
-      polygon(ctx,[[-11,-60],[11,-60],[9,-36],[11,-22],[3,-27],[0,-34],[-3,-27],[-11,-22],[-9,-36]],'#2a3340');
-      // Hi-vis vest with two reflective bands.
-      polygon(ctx,[[-9,-58],[9,-58],[8,-38],[-8,-38]],'#f2c230');
-      for (const yy of [-52,-45]) { rounded(ctx,-8.5,yy,17,2.6,.6,'#e8e8e8'); rounded(ctx,-8.5,yy+.9,17,.8,.4,'#b9b9b9'); }
-      rounded(ctx,-10,-41,20,4,1,'#111a26');
-      // Cable coil on the belt.
-      for (let k=0;k<3;k++) { ctx.strokeStyle='#e0c43a'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(8,-36+k*1.2,3.2,0,Math.PI*2); ctx.stroke(); }
-      // Left arm hangs; right arm holds a tablet.
-      line(ctx,[[-10,-56],[-14,-44],[-12,-32]],'#2d3545',5);
-      oval(ctx,-12,-30,2.3,3.4,'#dfe3e8');
-      line(ctx,[[10,-56],[15,-47],[8,-42]],'#2d3545',5);
-      rounded(ctx,2,-50,10,13,1.2,'#0f2a3a'); rounded(ctx,3,-49,8,11,.8,'#06100c');
-      for (let k=0;k<3;k++) { ctx.fillStyle='#5ad47a'; ctx.fillRect(4,-47+k*3,3+((Math.floor(t*2)+k)%3)*1.5,.9); }
-      oval(ctx,7,-42,3,2.2,'#dfe3e8');
-      rounded(ctx,-2,-66,4,7,1,'#8d9aa8');
-      rounded(ctx,-7,-80,14,16,4,'#99a6b3');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c3ccd3');
-      rounded(ctx,-5,-75,10,4,1.5,'#1b2a3a');
-      const glow=.65+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#9fd8ff',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#9fd8ff',1.2); ctx.globalAlpha=1;
-      line(ctx,[[-2,-68],[2,-68]],'#52606c',.9);
-      oval(ctx,-7.5,-72,1.4,2.2,'#6b7a85'); oval(ctx,7.5,-72,1.4,2.2,'#6b7a85');
-      // Headlamp with a cone of light, and an antenna with a blue LED.
-      rounded(ctx,-3,-82.5,6,3,1,'#2a3340'); oval(ctx,0,-81,1.6,1.2,'#fff8d6');
-      ctx.globalAlpha=.22; polygon(ctx,[[-1.5,-80],[1.5,-80],[12,-62],[4,-62]],'#fff2b0'); ctx.globalAlpha=1;
-      line(ctx,[[4,-80],[6,-90]],'#6b7a85',.8);
-      ctx.globalAlpha=Math.sin(t*2.6)>.2?1:.25; oval(ctx,6.2,-91,1.5,1.5,'#7fb0ff'); ctx.globalAlpha=1;
-      ctx.restore();
-    }
-
-    // S.T.E.N.O., the conference room's court reporter: the butler's chassis,
-    // seated low, with a headset, a REC light and both hands on a stenotype whose
-    // keys it works whenever anyone speaks. Drawn at the chair's ground point.
-    function drawRobotReporter(ctx,x,y,t) {
-      ctx.save(); ctx.translate(x,y+6);
-      oval(ctx,0,-2,15,5,'#10191840');
-      // Short seated legs, knees forward.
-      for (const side of [-1,1]) {
-        rounded(ctx,side*5-3,-26,6,14,2,'#20282e');
-        rounded(ctx,side*5-3.5,-13,7,4,1.5,'#111b23');
-      }
-      polygon(ctx,[[-10,-58],[10,-58],[9,-38],[11,-24],[3,-28],[0,-34],[-3,-28],[-11,-24],[-9,-38]],'#18232a');
-      polygon(ctx,[[-4,-60],[4,-60],[5,-40],[-5,-40]],'#eee9da');
-      polygon(ctx,[[-5,-60],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#3c464c');
-      polygon(ctx,[[5,-60],[9,-55],[4,-47],[0,-40],[2,-54]],'#303b43');
-      rounded(ctx,-2.2,-50,4.4,6,1,'#7a1f2e');
-      // Stenotype on a short tripod in front; the paper tape curls up behind it.
-      line(ctx,[[-9,-14],[-6,-33]],'#5a6368',1.4); line(ctx,[[1,-14],[-3,-33]],'#5a6368',1.4); line(ctx,[[-13,-16],[-5,-33]],'#5a6368',1.4);
-      rounded(ctx,-13,-41,16,8,2,'#20272c'); rounded(ctx,-12,-40,14,3,1,'#2f3a40');
-      for (let k=0;k<6;k++) { const press=((Math.floor(t*9)+k*2)%5)===0; rounded(ctx,-11.5+k*2.3,press?-36.2:-36.8,1.7,1.6,.4,press?'#c9d6cf':'#8f9ea0'); }
-      rounded(ctx,-8,-46,6,6,1,'#e6e2d8'); line(ctx,[[-5,-46],[-4,-52],[-7,-55]],'#d8d3c6',1.4);
-      // Arms down to the keys; the hands rise and fall with the typing.
-      const tap=Math.sin(t*18)*.8;
-      line(ctx,[[-9,-56],[-13,-47],[-9,-42+tap]],'#293841',5); oval(ctx,-8,-41+tap,2.6,2,'#f5f0dd');
-      line(ctx,[[9,-56],[11,-47],[0,-42-tap]],'#293841',5); oval(ctx,0,-41-tap,2.6,2,'#f5f0dd');
-      // Head with the faceplate, a headset arc and a blinking REC light.
-      rounded(ctx,-2,-66,4,7,1,'#9eafaf');
-      rounded(ctx,-7,-80,14,16,4,'#9eafb0');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#c9d5cd');
-      rounded(ctx,-5,-75,10,4,1.5,'#223f45');
-      const glow=.65+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; line(ctx,[[-3.5,-73],[-1.5,-73]],'#a6eee0',1.2); line(ctx,[[1.5,-73],[3.5,-73]],'#a6eee0',1.2); ctx.globalAlpha=1;
-      line(ctx,[[-2,-68],[2,-68]],'#526868',.9);
-      ctx.strokeStyle='#39474d'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(0,-74,8.5,Math.PI*1.05,Math.PI*1.95); ctx.stroke();
-      rounded(ctx,-9.5,-76,3,5,1,'#39474d'); rounded(ctx,6.5,-76,3,5,1,'#39474d');
-      line(ctx,[[7.5,-71],[7,-66],[3,-65]],'#39474d',.9); oval(ctx,3,-65,1.1,.9,'#5b6b70');
-      ctx.globalAlpha=Math.sin(t*2.4)>0?1:.2; oval(ctx,-8.5,-78.5,1.3,1.3,'#ff5a4a'); ctx.globalAlpha=1;
-      ctx.restore();
-    }
-
-    // Flo, the The Judicial Dome barber: the butler's chassis in a cream finish with a
-    // red-and-white striped apron, a barber-pole badge on the bib, a comb in one
-    // hand and a pair of scissors in the other that snip as `t` runs.
-    function drawRobotBarber(ctx,x,y,t) {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,15,5,'#10191840');
-      for (const side of [-1,1]) {
-        rounded(ctx,side*4-2.5,-36,5,32,2,'#ddd6c2');
-        line(ctx,[[side*4,-32],[side*4,-5]],'#b5ac95',.7);
-        rounded(ctx,side*4-3,-4,9,4,1.5,'#4a3b31');
-      }
-      polygon(ctx,[[-10,-58],[10,-58],[8,-36],[10,-22],[3,-27],[0,-34],[-3,-27],[-10,-22],[-8,-36]],'#ece6d3');
-      polygon(ctx,[[-5,-58],[-9,-55],[-4,-47],[0,-40],[-2,-54]],'#dcd4bd');
-      polygon(ctx,[[5,-58],[9,-55],[4,-47],[0,-40],[2,-54]],'#d3cbb3');
-      // Red bow tie at the collar, then the apron: a white bib with red stripes,
-      // a neck strap and a tie at the hip.
-      polygon(ctx,[[-.8,-58.6],[-3.2,-60],[-3.2,-57.2]],'#c8333a'); polygon(ctx,[[.8,-58.6],[3.2,-60],[3.2,-57.2]],'#c8333a');
-      rounded(ctx,-.8,-59.3,1.6,1.5,.4,'#9e2730');
-      const apron=[[-6,-53],[6,-53],[8,-38],[9,-29],[-9,-29],[-8,-38]];
-      polygon(ctx,apron,'#f7f3ea');
-      ctx.save(); ctx.beginPath(); apron.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py)); ctx.closePath(); ctx.clip();
-      for (let sx=-7.5;sx<=7.5;sx+=3) line(ctx,[[sx,-54],[sx*1.15,-28]],'#c8333a',1.3);
-      ctx.restore();
-      line(ctx,[[-5,-53],[-2,-56.2],[2,-56.2],[5,-53]],'#c8333a',.9);
-      line(ctx,[[8.4,-37.5],[12,-35.5],[11,-32.5]],'#c8333a',.9);
-      // Barber-pole badge pinned to the bib: brass caps over a striped cylinder.
-      ctx.save(); ctx.beginPath(); ctx.roundRect(-5.6,-51.6,2.2,5.6,.8); ctx.clip();
-      ctx.fillStyle='#f4f4f4'; ctx.fillRect(-6,-52,3,6.4);
-      for (let k=0;k<5;k++) line(ctx,[[-6.4,-51.2+k*1.5],[-3.2,-52.6+k*1.5]],k%2?'#2b4d9b':'#c8333a',.7);
-      ctx.restore();
-      rounded(ctx,-5.9,-52.2,2.8,.9,.3,'#c9a44a'); rounded(ctx,-5.9,-46.3,2.8,.9,.3,'#c9a44a');
-      // Left arm hangs with a comb; the right is raised with the scissors.
-      line(ctx,[[-9,-56],[-13,-45],[-12,-34]],'#d4ccb4',5);
-      oval(ctx,-12,-32,2.3,3.4,'#f5f0dd');
-      rounded(ctx,-18.5,-33.4,9,2,.6,'#2d3038');
-      for (let k=0;k<8;k++) line(ctx,[[-18+k*1.1,-31.4],[-18+k*1.1,-29.4]],'#2d3038',.6);
-      line(ctx,[[9,-56],[15,-49],[14,-60]],'#d4ccb4',5);
-      oval(ctx,14,-61,2.6,2.6,'#f5f0dd');
-      const open=.22+Math.abs(Math.sin(t*5))*.32;
-      ctx.save(); ctx.translate(14,-64);
-      for (const s of [-1,1]) {
-        ctx.save(); ctx.rotate(s*open);
-        line(ctx,[[0,0],[0,-9]],'#d9dee2',1.6); line(ctx,[[0,-1],[0,-8.5]],'#f6f8f9',.5);
-        ctx.strokeStyle='#3a4047'; ctx.lineWidth=1; ctx.beginPath(); ctx.ellipse(0,3.6,1.5,2.2,0,0,Math.PI*2); ctx.stroke();
-        ctx.restore();
-      }
-      oval(ctx,0,0,.9,.9,'#b59c64');
-      ctx.restore();
-      // Head: cream shell, a rounder visor with two round eyes, a smile and blush.
-      rounded(ctx,-2,-66,4,7,1,'#c9c1a8');
-      rounded(ctx,-7,-80,14,16,4,'#d8d1ba');
-      rounded(ctx,-5.7,-78.7,11.4,11.5,3,'#f1ecdd');
-      rounded(ctx,-5,-75.6,10,5,2.2,'#223f45');
-      const glow=.75+Math.sin(t*1.3)*.15;
-      ctx.globalAlpha=glow; oval(ctx,-2.4,-73.1,1.3,1.3,'#a6eee0'); oval(ctx,2.4,-73.1,1.3,1.3,'#a6eee0'); ctx.globalAlpha=1;
-      oval(ctx,-2.8,-73.5,.4,.4,'#ffffff'); oval(ctx,2,-73.5,.4,.4,'#ffffff');
-      oval(ctx,-4.2,-69.6,1,.6,'#efb7ab'); oval(ctx,4.2,-69.6,1,.6,'#efb7ab');
-      ctx.strokeStyle='#526868'; ctx.lineWidth=.9; ctx.lineCap='round'; ctx.beginPath(); ctx.arc(0,-70.2,2,Math.PI*.18,Math.PI*.82); ctx.stroke();
-      oval(ctx,-7.5,-72,1.4,2.2,'#b9b09a'); oval(ctx,7.5,-72,1.4,2.2,'#b9b09a');
-      line(ctx,[[5,-82],[5,-85]],'#b59c64',.8); oval(ctx,5,-86,1.4,1.4,'#e0575c');
-      ctx.restore();
-    }
-
-
-    // A tall padded judicial chair, seen from the front. The caller draws the bench over it.
-    function drawJudgeChair(ctx,x,y) {
-      ctx.save();ctx.translate(x,y);
-      rounded(ctx,-17,-91,34,66,5,'#5c3a2b');
-      rounded(ctx,-13,-87,26,51,5,'#31483f');
-      for (const xx of [-9,0,9]) for (const yy of [-80,-68,-56]) oval(ctx,xx,yy,.85,.85,'#a39668');
-      line(ctx,[[-18,-49],[-18,-27]],'#8f724c',3);line(ctx,[[18,-49],[18,-27]],'#8f724c',3);
-      ctx.restore();
-    }
-
-    // Judge GPT in District Court.
-    function drawSleepingJudge(ctx,x,y,t,awake=false,seat=4) {
-      drawJudgeChair(ctx,x,y);
-      ctx.save();ctx.translate(x,y);
-      polygon(ctx,[[-6,-69],[-14,-63],[-17,-32],[17,-32],[14,-63],[6,-69]],'#19212c');
-      for (const xx of [-10,-5,5,10]) line(ctx,[[xx,-58],[xx*1.2,-33]],'#3b4350',1.4);
-      polygon(ctx,[[-5,-68],[5,-68],[2,-56],[-2,-56]],'#ece6d5');
-      ctx.save();ctx.translate(1,-70+Math.sin(t*.9)*.8);
-      ctx.rotate(awake?0:(seat%2?-1:1)*(.19+Math.sin(t*.9)*.05));
-      const metal=['#abbaba','#cdab88','#c6d7e0','#9b9ea9','#e2c595'][seat%5];
-      rounded(ctx,-10,-20,20,21,5,metal); rounded(ctx,-8,-18,16,15,3,'#c5cfce');
-      if (awake) {
-        // Lit eyes on an attentive faceplate, the standby light now green.
-        rounded(ctx,-6,-13,12,6,2,'#1d3a40');
-        oval(ctx,-3,-10,1.6,1.3,'#a6eee0');oval(ctx,3,-10,1.6,1.3,'#a6eee0');
-        line(ctx,[[-2,-4],[2,-4]],'#8fb0ad',.8);
-      } else {
-        // Closed eyelids on a dim robot faceplate.
-        rounded(ctx,-6,-13,12,6,2,'#34505a');
-        line(ctx,[[-4,-10],[-1.5,-9.4]],'#a5c7c4',.8);line(ctx,[[1.5,-9.4],[4,-10]],'#a5c7c4',.8);
-        line(ctx,[[-2,-4],[2,-4]],'#637978',.8);
-      }
-      ctx.restore();
-      oval(ctx,-11,-38,3,2,'#bcc9c6');oval(ctx,11,-38,3,2,'#bcc9c6');
-      oval(ctx,0,-45,1.4,1.4,awake?'#7be3a2':'#b7a65a');
-      if (!awake) {
-        ctx.shadowColor='#12111f';ctx.shadowBlur=4;
-        ctx.fillStyle='#ffdfaf';ctx.font='italic bold 14px Georgia';ctx.textAlign='center';
-        ctx.fillText('z',5,-96-Math.sin(t)*2);ctx.fillText('Z',11,-106-Math.sin(t)*2);
-      }
-      ctx.restore();
-    }
-
-    // Apartment pets. `pet` is { kind: 'cat' | 'dog', name }. Drawn at the
-    // actor's ground point; `facing` flips the sprite and `walking` adds a bob.
-    function drawPet(ctx,x,y,t,pet,facing=1,walking=false) {
-      ctx.save(); ctx.translate(x,y);
-      oval(ctx,0,2,11,3.5,'#10191840');
-      ctx.scale(facing<0?-1:1,1);
-      ctx.translate(0,walking?Math.sin(t*10)*.8:0);
-      const swing=walking?Math.sin(t*10)*2:0;
-      if (pet?.kind==='dog') {
-        const coat='#8b6b4a', dark='#6d5238', light='#a98a66';
-        for (const [lx,s] of [[-6,1],[-2,-1],[3,1],[7,-1]]) rounded(ctx,lx-1.2+s*swing*.5,-6,2.6,6.5,1,dark);
-        const wag=walking?0:Math.sin(t*12)*6;
-        line(ctx,[[-10,-11],[-14,-16+wag]],coat,2.2);
-        oval(ctx,0,-9,11,5.5,coat);
-        oval(ctx,2,-7.5,7,3.2,light);
-        oval(ctx,10,-14,5,4.5,coat);
-        oval(ctx,14,-13,3,2,light);
-        oval(ctx,16.5,-13.5,1.1,.9,'#1d1a1a');
-        oval(ctx,8,-18,2.2,3.4,dark);
-        oval(ctx,11.5,-15.5,.75,.75,'#1d1a1a');
-        rounded(ctx,5,-11,5,1.8,.8,'#b4322e');
-        oval(ctx,8,-8.8,1,1,'#cba64b');
-      } else {
-        const coat='#c9a26a', stripe='#a9834f';
-        for (const [lx,s] of [[-5,1],[-2,-1],[2,1],[5,-1]]) rounded(ctx,lx-1+s*swing*.4,-5,2.2,5.5,1,coat);
-        const sway=Math.sin(t*2)*3;
-        line(ctx,[[-8,-9],[-13,-14+sway],[-11,-20+sway]],coat,1.8);
-        oval(ctx,0,-7.5,9,4.5,coat);
-        for (const sx of [-5,-1,3]) line(ctx,[[sx,-11],[sx+1,-6]],stripe,1.1);
-        oval(ctx,8,-12,4.5,4,coat);
-        polygon(ctx,[[5,-14],[6,-19],[8.5,-15]],coat); polygon(ctx,[[9,-15],[11,-19],[12,-14]],coat);
-        polygon(ctx,[[5.6,-14.6],[6.3,-17.6],[7.8,-15]],'#e4b9b0'); polygon(ctx,[[9.5,-15],[10.8,-17.6],[11.5,-14.6]],'#e4b9b0');
-        oval(ctx,7,-12.5,.7,.9,'#2a5a3a'); oval(ctx,10,-12.5,.7,.9,'#2a5a3a');
-        oval(ctx,11.8,-10.8,.7,.5,'#d58a8a');
-        for (const s of [-1,1]) line(ctx,[[12,-10.5],[15,-11.5+s]],'#e8dcc3',.5);
-      }
-      if (pet?.attire === 'suit' || pet?.attire === 'wig') {
-        ctx.translate(pet.kind === 'dog' ? 1 : 0, pet.kind === 'dog' ? -2 : 0);
-        rounded(ctx,-7,-12,13,9,3,'#182944');
-        polygon(ctx,[[2,-11],[8,-10],[6,-3]],'#fff4db');
-        polygon(ctx,[[-3,-11],[1,-8],[-1,-7],[5,-4],[1,-11]],'#455576');
-        polygon(ctx,[[5,-10],[7,-10],[8,-5],[7,-4]],'#c63339');
-        oval(ctx,1,-5,.7,.7,'#ffd27a');
-        if (pet.attire === 'wig') {
-          oval(ctx,8,-16,5.8,2.8,'#d8d3c2');
-          for (const [u,v] of [[4,-16],[7,-17],[10,-17],[12,-16],[4,-14],[4,-12]]) {
-            oval(ctx,u,v,1.9,1.6,'#d2ccb9'); oval(ctx,u,v-.4,1.6,1.15,'#fff9e8');
-          }
-        }
-      }
-      ctx.restore();
-    }
-    Object.assign(exports, { line, rounded, oval, polygon, drawCourier, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawJudgeChair, drawSleepingJudge, drawPet });
-  },
-  "js/entities/justices.js": (exports, require) => {
-    // The same 80-unit chassis as the butler and S.T.E.N.O. Hair, faceplates and
-    // collars carry the individual silhouettes at the scale of the courtroom.
-    const { shade } = require("js/engine/palette.js");
-    const { line, rounded, oval, polygon, drawJudgeChair } = require("js/entities/robots.js");
-
-    const models = {
-      Barrett:   { shell: '#e8d8b7', hair: '#ac723d', pearls: 2, width: .96, smile: 1.1 },
-      Gorsuch:   { shell: '#cdd9df', hair: '#e7e6dc', tie: '#9aabc3', width: .97, smile: .35 },
-      Sotomayor: { shell: '#dcb48c', hair: '#292332', drop: true, width: 1.07, smile: 1.3 },
-      Thomas:    { shell: '#af7957', hair: '#bdbab0', tie: '#b84446', stripe: '#6190be', glasses: '#24232b', width: 1.1, smile: 1 },
-      Roberts:   { shell: '#d9d3bc', hair: '#a5abb3', tie: '#bb3840', width: 1, smile: .65 },
-      Alito:     { shell: '#d2c9b4', hair: '#666774', tie: '#a43141', stripe: '#e6c3ac', width: 1, smile: .15 },
-      Kagan:     { shell: '#e6c6a2', hair: '#81442e', pearls: 1, width: 1.04, smile: 1.2 },
-      Kavanaugh: { shell: '#debea9', hair: '#51322a', tie: '#38669f', width: 1.05, smile: .95 },
-      Jackson:   { shell: '#b57d59', hair: '#282333', pearls: 3, glasses: '#87492e', width: 1, smile: 1.25 },
-      Ginsburg:  { shell: '#ded7bc', hair:'#81797a', glasses:'#392337', lace:true, pearls:1, width:.91, smile:.45 },
-      Scalia:    { shell: '#c8ac91', hair:'#322f34', tie:'#9a2736', stripe:'#edb353', width:1.17, smile:.7 },
-      Kennedy:   { shell: '#dec4a9', hair: '#97958b', wire: '#b48645', tie: '#213e64', stripe: '#96bdd7', width: 1.03, smile: .1 },
-      Breyer:    { shell: '#e3c4a0', hair: '#969aa2', tie: '#dc5341', check: '#ffd089', shirt: '#c4e1f6', width: .93, smile: 1.25 },
-      Stevens:   { shell: '#e4d4ba', hair: '#f5f3e8', bow: '#a44130', width: 1.06, smile: .5 },
-    };
-
-    const sides = [-1, 1];
-    const dark = '#111a27', silk = '#293445', trim = '#465364', pearl = '#fff1d7';
-
-    // Standing silhouettes end at the soles. Robes stop above the shin joints.
-    function legs(ctx, stride = 0, legOffset = 0) {
-      oval(ctx, 0, 1.5, 14, 4, '#0b162649');
-      for (const side of sides) {
-        // The boot on the returning leg clears the floor as the planted foot
-        // moves back. The knee joint remains hidden under the robe.
-        ctx.save();
-        if(side>0)ctx.translate(legOffset,0);
-        const step = side * stride;
-        ctx.translate(2.6 * step, -Math.max(0, step) * 3);
-        const x = 4.6 * side;
-        rounded(ctx, x-2.6, -29, 5.2, 27, 2, dark);
-        rounded(ctx, x-2.1, -13, 4.2, 8, 1, '#596a78');
-        rounded(ctx, x-1.8, -12.5, 1.5, 6, .6, '#96a8af');
-        rounded(ctx, x-2.6, -8, 5.2, 1.4, .5, '#202e3e');
-        rounded(ctx, x-4+side, -4.7, 8, 5, 1.6, '#101a24');
-        line(ctx, [[x-2+side,-3],[x+2+side,-3]], '#4c5862', .8);
-        ctx.restore();
-      }
-    }
-
-    function bowTie(ctx, color) {
-      for (const s of sides) {
-        polygon(ctx,[[0,-58.5],[s*4.4,-60.5],[s*4.7,-58],[s*4.4,-55.5],[0,-57.2]],color);
-        line(ctx,[[s*1,-57.8],[s*3.6,-57.1]],shade(color,-.16),.65);
-        // A curl and a brass dot suggest the paisley at portrait scale.
-        line(ctx,[[s*2,-58.4],[s*3.5,-59.1],[s*3.7,-58.3]],'#283957',.7);
-        oval(ctx,s*3.5,-56.7,.45,.45,'#f2b35f');
-      }
-      rounded(ctx,-1.05,-59,2.1,2.4,.6,shade(color,-.18));
-      rounded(ctx,-.85,-59,1.7,1.95,.5,shade(color,.09));
-    }
-
-    function robe(ctx, m, seated, stride = 0, armOffset = 0) {
-      const hem = seated ? -24 : -12;
-      const shoulder = m.width * 9.4;
-      polygon(ctx, [[-4,-62],[-shoulder,-58],[-8.6,-42],[-12,hem],[0,hem+.8],[12,hem],
-        [8.6,-42],[shoulder,-58],[4,-62]], dark);
-      for (const s of sides) {
-        polygon(ctx, [[s*4,-60],[s*shoulder,-58],[s*8,-42],[s*11.4,hem-.6],[s*7,hem]], s<0 ? silk : '#1e2939');
-        polygon(ctx, [[s*3,-53],[s*6,hem],[s*2,hem+.3]], s<0 ? '#263345' : '#1b2534');
-        line(ctx, [[s*6.6,-56],[s*6.3,-42],[s*8.2,hem-1]], '#394456', .65);
-        line(ctx, [[s*2,-52],[s*3,hem-1]], '#344152', .55);
-        // Roomy sleeves and light cuffs echo the office robots' hands.
-        ctx.save();
-        ctx.scale(s, 1);
-        if(s>0)ctx.translate(armOffset,0);
-        if (stride) {
-          ctx.translate(shoulder, -58);
-          ctx.rotate(stride * .14);
-          ctx.translate(-shoulder, 58);
-        }
-        const hand = seated ? [7.3,-43.8] : [12.7,-30.7];
-        const sleeve = seated
-          ? [[shoulder-1,-58.5],[shoulder+2,-56],[15,-44],[14,-40],[9,-40],[8.6,-47],[10.2,-48],[7.5,-54]]
-          : [[shoulder-1,-58.5],[shoulder+2,-56],[14.4,-46],[16.4,-34],[9.8,-33],[9.4,-45],[7.5,-54]];
-        polygon(ctx, sleeve, s<0 ? '#202c3b' : '#192434');
-        line(ctx, [[shoulder,-57],[12.4,-46],seated ? [12.8,-43.8] : [13.8,-36]], trim, .85);
-        const [x,y] = hand;
-        if (seated) {
-          line(ctx, [[9.8,-46],[10.3,-41.8]], '#d8ddda', 1.4);
-          oval(ctx, x, y, 3.3, 2.2, '#afbec1');
-          oval(ctx, x-.6, y-.6, 2.7, 1.5, '#e8eee6');
-        } else {
-          line(ctx, [[10.8,-33.3],[14.8,-34]], '#d8ddda', 1.6);
-          rounded(ctx, x-2.1, y-2.3, 4.5, 6.1, 2, '#a4b1b7');
-          rounded(ctx, x-1.5, y-1.9, 3.5, 4.7, 1.4, '#e4ebe6');
-          oval(ctx, x-1.9, y-.6, 1, 1.7, '#bdc8c6');
-          line(ctx, [[x-1,y+.6],[x+1.7,y+.4]], '#889aa1', .55);
-        }
-        ctx.restore();
-      }
-      line(ctx, [[0,-53],[0,hem-.2]], '#465060', .6);
-      // Neck joint, collar and tie or pearls stay readable above the desktop.
-      rounded(ctx,-2.6,-67,5.2,8,1,'#667984');
-      rounded(ctx,-1.6,-66,2.2,6,.5,'#c3cdc8');
-      line(ctx,[[-2.4,-62.2],[2.4,-62.2]],'#344252',1);
-      if (m.tie || m.bow) {
-        polygon(ctx,[[-4.9,-61.8],[0,-59.2],[4.9,-61.8],[0,-50.4]],m.shirt || '#f9f2e3');
-      }
-      if (m.tie) {
-        polygon(ctx,[[-1.35,-59],[1.35,-59],[.83,-56.9],[1.6,-53.5],[0,-51],[-1.6,-53.5],[-.83,-56.9]],m.tie);
-        if (m.stripe) for (const y of [-56,-54]) line(ctx,[[-1,y+1],[1,y]],m.stripe,.65);
-        if (m.check) for (const y of [-56,-54]) {
-          line(ctx,[[-1,y+1.3],[1,y]],m.check,.36);
-          line(ctx,[[1,y+1.3],[-1,y]],m.check,.36);
-        }
-        line(ctx,[[-.7,-57],[.7,-57]],shade(m.tie,-.15),.5);
-      } else if (m.bow) {
-        oval(ctx,0,-53.8,.55,.55,'#c4bba6');
-      } else if(m.lace) {
-        for(let i=-6;i<=6;i++){
-          const x=i*1.22, y=-49-Math.abs(i)*1.35;
-          line(ctx,[[i*.78,-61],[x,y]],pearl,1.55);
-          oval(ctx,x,y,1.15,1.16,'#fffcf5');
-          oval(ctx,x*.9,y-2,.42,.42,'#957c64');
-        }
-        oval(ctx,0,-59,1.8,1.8,'#f2bc65');
-      } else {
-        polygon(ctx,[[-5,-62],[0,-60],[5,-62],[0,-53.5]],m.pearls===2 ? '#c4d9ec' : '#141c29');
-        for (let row=0;row<m.pearls;row++) {
-          for (let i=-4;i<=4;i++) {
-            const y = -58.2 + row*1.8 - i*i*.165;
-            oval(ctx,i*(1.18+row*.16),y,.76,.76,m.pearls===3 && row===1 ? '#edb964' : pearl);
-          }
-        }
-      }
-      for (const s of sides) {
-        polygon(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*3.8,-54.5],[0,-50.3]],'#364053');
-        line(ctx,[[s*5,-62.1],[s*shoulder,-58.5],[s*6,-56.5]],'#596475',.65);
-      }
-      if (m.bow) bowTie(ctx,m.bow);
-    }
-
-    // Coordinates below are relative to the visor. A single outline cuts each
-    // hairstyle, with quadratic curves on the swept parts and layered curls.
-    function hairPiece(ctx, color, start, ...segments) {
-      ctx.beginPath();
-      ctx.moveTo(...start);
-      for (const segment of segments) {
-        if (segment.length === 2) ctx.lineTo(...segment);
-        else ctx.quadraticCurveTo(...segment);
-      }
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-    }
-
-    function curl(ctx, x, y, r, color) {
-      oval(ctx,x,y,r,r,color);
-      ctx.beginPath();
-      ctx.arc(x,y,r*.75,Math.PI,Math.PI*1.65);
-      ctx.lineWidth = .65;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = shade(color,.16);
-      ctx.stroke();
-    }
-
-    function rearHair(ctx, id, hair) {
-      if(id==='Ginsburg'){
-        oval(ctx,0,-9,5.2,4.6,hair);
-        line(ctx,[[-3,-10],[0,-12],[2,-11]],'#d9d1bc',.9);
-        rounded(ctx,-8,-9,16,14,6,hair);
-      } else if (id === 'Barrett') {
-        hairPiece(ctx,hair,[-7,-3],[-7,-10,1,-10],[8,-10,8,-2],[8,9,11,15],
-          [6,18,-9,16],[-12,16],[-8,9,-7,-3]);
-        for (const s of sides) line(ctx,[[s*6,-1],[s*6,7],[s*8.4,14]],shade(hair,.17),1.7);
-      } else if (id === 'Kagan') {
-        rounded(ctx,-8,-9,16,16,6,hair);
-      } else if (id === 'Jackson' || id === 'Sotomayor') {
-        rounded(ctx,-8.4,-9,16.8,17,5,hair);
-        for (const s of sides) {
-          for (let j=0;j<4;j++) curl(ctx, s*(6.9 + (j%2)*.6), -5+j*3.5, 2.9, hair);
-          if (id === 'Jackson') {
-            for (const x of [5.7,8.7]) {
-              const strand = shade(hair,x>6 ? .04 : 0);
-              for (let j=0;j<5;j++) curl(ctx,s*(x+Math.sin(j*1.5)),5+j*2.1,2.1,strand);
-            }
-          } else {
-            curl(ctx,s*5.8,6.7,2.6,hair);
-          }
-        }
-      }
-    }
-
-    function fringe(ctx, id, hair) {
-      const light = shade(hair,.16), shadow = shade(hair,-.12);
-      switch (id) {
-        case 'Ginsburg':
-          hairPiece(ctx,hair,[-7,0],[-10,-11,0,-10],[9,-10,7,0],[4,-6,0,-7],[-5,-6,-7,0]);
-          for(const s of sides)line(ctx,[[0,-8],[s*3.8,-7],[s*6.4,-4]],'#d3cabe',1.1);
-          break;
-        case 'Scalia':
-          hairPiece(ctx,hair,[-7,0],[-9,-8,-6,-8],[0,-12,6,-8],[8,-6,7,0],
-            [5,-2,5,-5],[2,-4,0,-6],[-4,-5,-5,-5.6],[-7,0]);
-          for(const s of sides)line(ctx,[[s*6.9,-.8],[s*6.5,-3.8],[s*5.9,-5]],'#e2d4c5',1.2);
-          line(ctx,[[-4,-7],[0,-8.5],[4,-7.6]],light,1);
-          break;
-        case 'Kennedy':
-          hairPiece(ctx,hair,[-7.2,-.5],[-8,-9,-.7,-8.6],[6.9,-8.9,7.2,-2],[7,.2],
-            [6.1,-1.5,5.7,-4.3],[4.8,-7.9,-.5,-7.7],[-5.6,-7.7,-5.9,-3.8],[-7.2,-.5]);
-          line(ctx,[[-5.8,-5.1],[-4.6,-6.9],[-1.6,-8]],light,.72);
-          line(ctx,[[1.2,-8.1],[4.4,-7.2],[6.3,-5.1]],light,.65);
-          break;
-        case 'Breyer':
-          for (const s of sides) {
-            hairPiece(ctx,hair,[s*7.1,-.6],[s*8.3,-5.3,s*5.3,-6.2],
-              [s*6,-4.6,s*5.95,-2.8],[s*7.1,-.6]);
-            line(ctx,[[s*6.9,-2.4],[s*6.7,-4.2],[s*6.2,-5]],light,.64);
-          }
-          break;
-        case 'Stevens':
-          hairPiece(ctx,shadow,[-7.2,.3],[-8,-8,-5,-8],[4,-9],[8.4,-8,7.1,.3],
-            [5.6,-1.5,5.3,-5.7],[0,-7],[-5.1,-5.7],[-7.2,.3]);
-          hairPiece(ctx,hair,[-7,-2.4],[-8.7,-9,-3.9,-9.3],[1,-10.8,4.3,-8.9],
-            [7.2,-9,7.2,-3.3],[5.8,-5.6,4,-6.6],[1.1,-6.2,-2.8,-5.4],
-            [-4.3,-5.4,-5.1,-6.2],[-6.3,-5.3,-7,-2.4]);
-          line(ctx,[[-5.2,-7.6],[-2.2,-8.6],[1.7,-8.7]],light,1.15);
-          line(ctx,[[-3.8,-6.2],[-.7,-6.9],[3.6,-8.4]],shadow,.83);
-          line(ctx,[[4.5,-8.3],[5.8,-7],[6.6,-5.7]],light,.8);
-          break;
-        case 'Barrett':
-          hairPiece(ctx,hair,[-7.8,2],[-9,-10,-2,-10],[-.8,-10,1,-9.5],[9,-11,8,1],
-            [6,-4,1,-7],[0,-5,-4,-4],[-6,-3,-7.8,2]);
-          line(ctx,[[0,-8.5],[-3.7,-6.8],[-6.3,-4.7]],light,1.4);
-          line(ctx,[[3,-8],[6,-6]],light,1);
-          break;
-        case 'Gorsuch':
-          hairPiece(ctx,shadow,[-7,.2],[-8,-7,-6,-8],[5,-9],[8,-8,6.8,.3],[5,-5,3,-6],[-5,-5],[-7,.2]);
-          hairPiece(ctx,hair,[-7,-2],[-9,-7,-5,-9],[-8,-9],[-1.5,-13,4.9,-10],[8,-11,7,-4],
-            [6,-6.5,4.6,-6.6],[-3,-5,-5,-5],[-7,-2]);
-          line(ctx,[[-6,-6],[-2,-8.6],[2,-9.4]],'#fffdf4',1.5);
-          line(ctx,[[-3.5,-5.5],[2.5,-7.6]],shadow,.9);
-          break;
-        case 'Sotomayor':
-          for (const [x,y,r] of [[-6,-6,3.5],[-4,-8.5,3.3],[-.5,-9.3,3.2],[3.1,-8,3.6],[6.7,-6.2,3.2],[-4.4,-5.8,2.6],[-1.6,-6.2,2.1],[1.7,-6.9,2.6],[4.6,-5.3,2.1]]) curl(ctx,x,y,r,hair);
-          break;
-        case 'Thomas':
-          for (const s of sides) {
-            line(ctx,[[s*6.7,-1.7],[s*6.5,-4],[s*5.4,-5.4]],hair,1.4);
-            line(ctx,[[s*6.7,-2.5],[s*6.4,-4]],light,.65);
-          }
-          break;
-        case 'Roberts':
-          hairPiece(ctx,hair,[-7,-.5],[-8,-7,-5,-8],[-1,-10,4,-8.5],[8,-8,7,0],
-            [5.6,-2,5.2,-5.2],[3,-6.4],[1,-5.4,-4.4,-5.7],[-6,-4,-7,-.5]);
-          line(ctx,[[-5,-6.7],[-1,-7.8],[2.5,-7.6]],light,1.3);
-          line(ctx,[[4.1,-7.3],[6,-5.6],[6.7,-3.6]],shadow,.9);
-          break;
-        case 'Alito':
-          hairPiece(ctx,hair,[-7,-.5],[-8,-9,-2,-8.5],[7,-10,7,-4],[7,-1],
-            [5.2,-1.2,5,-5],[4,-7.9,-2,-6.9],[-5.4,-6.4,-5.5,-3],[-7,-.5]);
-          for (const s of sides) line(ctx,[[s*6.4,-1.8],[s*6,-4],[s*5.3,-5.3]],'#b2b6b9',1);
-          break;
-        case 'Kagan':
-          hairPiece(ctx,hair,[-7.3,.8],[-10,-8,-3,-9.5],[2,-11,4.5,-9.2],[9,-9,7.1,.2],
-            [5.4,-1.2,4.5,-6.3],[1,-3.3,-3.3,-3.4],[-7,-3,-7.3,.8]);
-          line(ctx,[[-6,-5.1],[-2,-7.3],[2.6,-8.1]],light,1.25);
-          line(ctx,[[-4.5,-3.8],[0,-5.1],[3.5,-7]],shadow,.7);
-          break;
-        case 'Kavanaugh':
-          hairPiece(ctx,hair,[-6.8,0],[-10,-8,-5,-9],[-7,-10],[-1,-12,4,-9.8],[9,-10,7.7,-2],
-            [6.5,0],[5.5,-4,3.7,-6.4],[1.2,-4.4,-4.8,-5.2],[-6.4,-4,-6.8,0]);
-          line(ctx,[[-6.5,-6.8],[-3,-8.5],[1.8,-8.8],[4.5,-8.1]],light,1.4);
-          line(ctx,[[-4.3,-5.8],[1,-7]],'#956c53',.7);
-          line(ctx,[[5.2,-7],[6.6,-4]],light,.85);
-          break;
-        case 'Jackson':
-          for (let j=0;j<5;j++) {
-            const x = 3-j*1.65;
-            line(ctx,[[x,-9.4],[x-2,-8.3],[x-4,-6.5],[x-5,-4.7]],hair,2.9);
-            line(ctx,[[x,-10],[x-2,-9],[x-4,-7.5],[x-5,-5.6]],light,.65);
-          }
-          for (const [x,y] of [[4,-8.7],[5.6,-7.4],[6.7,-5.5],[7.3,-3.9]]) curl(ctx,x,y,2.1,hair);
-          break;
-      }
-    }
-
-    function head(ctx, id, m, voice) {
-      const { shell, hair, glasses } = m;
-      const rim = shade(shell,-.19);
-      ctx.save();
-      ctx.translate(0,-72.3);
-      ctx.scale(m.width,1);
-      for (const s of sides) {
-        rounded(ctx,7.15*s-1.4,-2,2.8,5,1.3,'#414f5d');
-        rounded(ctx,7.5*s-1,-1.5,2,3.8,.8,'#c5aa6b');
-        oval(ctx,7.65*s,.2,.65,1.15,'#9cfff0');
-        if (m.drop || m.pearls) {
-          line(ctx,[[7.3*s,2.8],[7.3*s,4.8]],'#dab169',.8);
-          oval(ctx,7.3*s,4.9,1,m.drop?1.5:1,pearl);
-        }
-      }
-      rounded(ctx,-6.95,-7.8,13.9,15.9,[4.8,4.8,4,4],rim);
-      rounded(ctx,-6.7,-7.8,13.4,14.8,[4.7,4.7,4,4],shell);
-      polygon(ctx,[[-5.85,3.3],[-3.5,5],[-3.3,7],[-5.2,6]],shade(shell,-.08));
-      polygon(ctx,[[5.85,3.3],[3.5,5],[3.3,7],[5.2,6]],shade(shell,-.12));
-      line(ctx,[[-5.6,-4.3],[-4.6,-6],[-2.3,-6.7]],shade(shell,.14),.8);
-      // Recessed visor, two mint LEDs and a separate speaker slot.
-      rounded(ctx,-5.97,-2.5,11.94,5.7,2.2,shade(shell,.12));
-      rounded(ctx,-5.97,-2.95,11.94,5.65,2.1,'#142d3c');
-      rounded(ctx,-5.1,-2.25,10.2,1.2,.6,'#315265');
-      for (const s of sides) {
-        const eye = 2.75*s;
-        const narrow = id === 'Alito' || id === 'Gorsuch';
-        rounded(ctx,eye-1.18,narrow?-.85:-1.38,2.36,narrow?1.7:2.75,1,'#8cf3e0');
-        oval(ctx,eye-.29,narrow?-.25:-.68,.55,.47,'#f5fff7');
-        if (glasses) {
-          ctx.strokeStyle = glasses;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.roundRect(eye-3.05,-2.85,6.1,5.8,id==='Jackson'?[.85,.85,2.7,2.7]:1.35);
-          ctx.stroke();
-          line(ctx,[[s*1.4,-2.6],[s*6.4,-3.1]],id==='Jackson'?'#d68f48':'#595c63',.75);
-        }
-        if (m.wire) {
-          line(ctx,[[s*5.7,-1.1],[s*7.1,-1.6]],m.wire,.62);
-          ctx.beginPath();
-          ctx.ellipse(s*3.1,.05,2.75,2.5,0,0,Math.PI*2);
-          ctx.strokeStyle = m.wire;
-          ctx.lineWidth = .58;
-          ctx.stroke();
-          line(ctx,[[s*1.9,-2.2],[s*3.1,-2.45],[s*4.6,-2.05]],'#ffe29d',.38);
-        }
-      }
-      if (m.wire) line(ctx,[[-.6,-.9],[0,-1.15],[.6,-.9]],m.wire,.62);
-      if (id === 'Thomas') line(ctx,[[-2.65,4],[0,3.6],[2.65,4]],'#63504a',.85);
-      const smileY = id === 'Thomas' ? 4.85 : 4.25;
-      if (voice) {
-        // A pulsing speaker grille lights up for the duration of each line.
-        rounded(ctx,-2.6,smileY-.65,5.2,2.15,1,'#142d3c');
-        for (const bar of [-1,0,1]) {
-          const h = .55 + (bar ? 1 - voice : voice);
-          rounded(ctx,bar*1.4-.45,smileY+.4-h/2,.9,h,.35,'#8cf3e0');
-        }
-      } else {
-        const corner = id === 'Breyer' ? 2.9 : 2.15;
-        line(ctx,[[-corner,smileY],[-1,smileY+m.smile],[1,smileY+m.smile],[corner,smileY]],
-          id==='Sotomayor'?'#953d37':'#33414a',.94);
-      }
-      if(hair)fringe(ctx, id, hair);
-      ctx.restore();
-    }
-
-    // The portrait, floor actor and seated justice all share the avatar layers.
-    // Keep the shoes planted while the robe and head rise with the stride.
-    function drawRobotJustice(ctx, x, y, id, { seated = false, facing = 1, stride = 0, voice = 0 } = {}) {
-      const model = models[id];
-      if (seated) drawJudgeChair(ctx,x,y);
-      ctx.save();
-      ctx.translate(x, y);
-      if (facing < 0) ctx.scale(-1, 1);
-      ctx.lineJoin = 'round';
-      if (!seated) legs(ctx, stride);
-      ctx.translate(0, seated ? -5 : -Math.abs(stride) * .65);
-      ctx.save();
-      ctx.translate(0,-72.3);
-      ctx.scale(model.width,1);
-      rearHair(ctx,id,model.hair);
-      ctx.restore();
-      robe(ctx, model, seated, stride);
-      head(ctx, id, model, voice);
-      ctx.restore();
-    }
-
-    // The same joints, boots, sleeves and visor as a finished judicial robot.
-    // On the line the shell has no personal styling or assigned identity.
-    function drawAssemblyJudge(ctx,stage,gap){
-      const model={width:1.06,tie:'#a13d35',shell:'#cedadd',smile:.55};
-      legs(ctx,0,stage===0?gap*20:0);
-      if(stage===0){
-        rounded(ctx,-8,-39,16,19,3,'#435465');
-        for(const x of [-5,0,5])line(ctx,[[x,-37],[x,-24]],'#b3c3c7',1.3);
-        line(ctx,[[0,-35],[0,-62]],'#728797',4);
-        for(const y of [-47,-52,-57])line(ctx,[[-8,y],[8,y]],'#acc3cf',2);
-        oval(ctx,0,-42,2.4,2.4,'#80f7d0');
-        return;
-      }
-      robe(ctx,model,false,0,stage===1?17*gap:0);
-      if(stage===2){
-        ctx.save();ctx.translate(0,-gap*19);head(ctx,'assembly',model,0);ctx.restore();
-      }
-    }
-    Object.assign(exports, { drawRobotJustice, drawAssemblyJudge });
-  },
-  "js/entities/advocates.js": (exports, require) => {
-    // The fictional advocates wear the player wardrobe, with small brass-jointed
-    // helmets that carry the colors and shapes of their Information Desk portraits.
-    const { line, oval, polygon, rounded } = require("js/entities/robots.js");
-    const { shade } = require("js/engine/palette.js");
-
-    const COUNSEL = [
-      {id:'katyal', name:'Neal K. Katyal', side:'Private parties', shell:'#cd7b3d', coat:'#453943', tie:'#b32f42'},
-      {id:'sauer', name:'D. John Sauer', side:'Federal parties', shell:'#c5cde0', coat:'#26375c', tie:'#e9b759'},
-      {id:'gutman', name:'Benjamin N. Gutman', side:'State parties', shell:'#f2e4c2', coat:'#425563', tie:'#409a71'},
+    // Each brass sign is attached to a different bookcase. Its plate coordinate
+    // also splits the painted wall into generous, non-overlapping touch targets.
+    const SHELVES = [
+      {action:'treatise',label:'Treatises',center:335,row:10},
+      {action:'reports',label:'My Library',center:459,row:7},
+      {action:'rules',label:'Search Rules',center:695,row:4},
     ];
 
-    const ink='#101723', brass='#deab55';
-    function helmet(ctx,{id,shell}) {
-      const dome=id==='katyal', narrow=id==='gutman', w=narrow?10:dome?14:13;
-      const shadow=shade(shell,-.45),shine=shade(shell,.26);
-      const alloy=ctx.createLinearGradient(-w,-11,w,9);
-      for(const [k,c] of [[0,shadow],[.23,shell],[.41,shine],[.62,shell],[1,shadow]])alloy.addColorStop(k,c);
-      if (dome) {
-        oval(ctx,0,0,14.7,14.7,ink);
-        oval(ctx,0,0,14,14,alloy);
-        line(ctx,[[-11,-7],[-6,-11],[0,-12],[4,-11]],'#ffe4ac',1.2);
-        line(ctx,[[-3,-13],[0,-8],[1,-2]],shadow,1);
-        for(const x of [-7,-4,5,8])oval(ctx,x,8,.8,.8,brass);
-      } else if (narrow) {
-        polygon(ctx,[[-9,-14],[6,-18],[11,-15],[10,5],[4,15],[-6,11],[-11,4]],ink);
-        polygon(ctx,[[-8,-13],[6,-17],[10,-14],[9,5],[4,14],[-5,10],[-10,4]],alloy);
-        line(ctx,[[6,-16],[2,-9],[3,-3]],brass,1.5);
-        polygon(ctx,[[9,4],[3,8],[4,13]],shadow);
-      } else {
-        const shape=[[-14,-8],[-8,-14],[8,-14],[14,-9],[13,7],[7,13],[-9,12],[-14,6]];
-        polygon(ctx,shape,ink);
-        polygon(ctx,shape.map(([x,y])=>[x*.95,y*.95]),alloy);
-        line(ctx,[[-12,-6],[-7,-12],[7,-12]],'#fffbe5',1.2);
-        polygon(ctx,[[-1,-13],[2,-13],[3,-4],[0,-4]],brass);
-        line(ctx,[[-8,6],[-7,10],[5,11]],shadow,1);
-      }
-      for(const s of [1,-1]){
-        const x=w*s;
-        oval(ctx,x,1,s===-1?3.7:2.1,6,ink);
-        oval(ctx,x,1,s===-1?3.1:1.5,5.4,brass);
-        oval(ctx,x-.2,1,1.4,3.8,'#785333');
-      }
-      const visor=w-1;
-      rounded(ctx,1-visor,-4.8,visor*2,10,3,'#594334');
-      rounded(ctx,1.4-visor,-4,visor*2-.8,8.4,2.3,'#071623');
-      line(ctx,[[3-visor,-3.2],[visor-1,-3.2]],'#55727e',.7);
-      ctx.shadowColor='#41ffcc';ctx.shadowBlur=3;
-      for(const x of [-1,1])rounded(ctx,1+x*(narrow?3.4:4.5),-2.3,2.4,5.1,1,'#85ffe2');
-      ctx.shadowBlur=0;
-      for(let i=0;i<4;i++)rounded(ctx,-1+i*1.6,6,.8,3,.3,ink);
-    }
-
-    function counselLook(id) {
-      const {coat,tie,shell}=COUNSEL.find(c=>c.id===id);
-      return {counselBot:id,suit:coat,tie,shirt:'#fff5e3',shell,
-        silhouette:id==='gutman'?'slim':id==='katyal'?'relaxed':'classic'};
-    }
-
-    function drawCounselHead(ctx,id) {
-      const def=COUNSEL.find(c=>c.id===id);
-      ctx.save();
-      rounded(ctx,-2.6,-66,5.2,6,.8,brass);
-      line(ctx,[[-2.5,-63],[2.5,-63]],ink,.75);
-      ctx.translate(.4,-71.4);
-      ctx.scale(.59,.68);
-      ctx.lineJoin='round';
-      helmet(ctx,def);
-      ctx.restore();
-    }
-    Object.assign(exports, { COUNSEL, counselLook, drawCounselHead });
-  },
-  "js/world/luxury.js": (exports, require) => {
-    // Depot catalogue studies and the delivered objects use the same canvas art.
-    const { line, polygon, oval, rounded } = require("js/entities/robots.js");
-
-    function neon(ctx, t, welcome) {
-      ctx.save();
-      const power = welcome ? .88+.12*Math.cos(t*11) : .64+.04*Math.cos(t*2);
-      ctx.shadowColor='#fd172a';ctx.shadowBlur=welcome?24:9;
-      rounded(ctx,-54,-14,108,28,6,'#260c18e6');
-      ctx.globalAlpha=power;
-      ctx.strokeStyle='#ff3549';ctx.lineWidth=1.2;ctx.stroke();
-      ctx.font='italic bold 15px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';
-      ctx.fillStyle='#ff213a';ctx.fillText('OBJECTION!',0,1,100);
-      ctx.shadowBlur=5;ctx.fillStyle='#ffdad4';ctx.fillText('OBJECTION!',0,1,100);
-      ctx.restore();
-    }
-
-    function diploma(ctx, name) {
-      ctx.save();
-      const gold=ctx.createLinearGradient(-40,-24,38,20);
-      ['#9b5a17','#ffe69d','#9d631c','#ffd473','#7d4918'].forEach((c,i)=>gold.addColorStop(i/4,c));
-      for(const [d,color] of [[0,'#422615'],[1,gold],[4,'#432613'],[5,gold],[6,'#fff1cc']]){
-        ctx.fillStyle=color;ctx.fillRect(-44+d,-31+d,88-2*d,62-2*d);
-      }
-      ctx.strokeStyle='#bc8c39';ctx.lineWidth=.5;ctx.strokeRect(-36,-23,72,46);
-      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#4f2916';
-      ctx.font='bold 6px Georgia';ctx.fillText('University of Mars',0,-16);
-      ctx.font='4px Georgia';ctx.fillText('S C H O O L   O F   L A W',0,-9);
-      ctx.font='italic bold 7px Georgia';ctx.fillText(name,0,1,66);
-      ctx.font='italic 4px Georgia';ctx.fillText('Juris Doctor',0,9);
-      line(ctx,[[-28,17],[-9,17]],'#876329',.5);line(ctx,[[9,17],[28,17]],'#876329',.5);
-      oval(ctx,0,16,5,5,gold);oval(ctx,0,16,3.2,3.2,'#982f24');
-      ctx.fillStyle='#ffda75';ctx.fillText('M',0,16.5);ctx.restore();
-    }
-
-    function aquarium(ctx, t, fish) {
-      ctx.save();
-      const sea=ctx.createLinearGradient(0,-29,0,30);
-      sea.addColorStop(0,'#36e2df');sea.addColorStop(.17,'#137897');sea.addColorStop(1,'#091831');
-      rounded(ctx,-50,-30,100,61,5,'#302c39');
-      rounded(ctx,-48,-27,96,55,3,sea);
-      ctx.save();ctx.clip();
-      for(let i=-2;i<=2;i++){
-        const x=i*24+Math.cos(t+i)*4;
-        polygon(ctx,[[x,-27],[x+10,-27],[x-16,27],[x-24,27]],'#ccfffe12');
-      }
-      for(let i=0;i<26;i++) {
-        const x=(i*41)%96-48;
-        const y=26-((i*13+t*8)%52);
-        oval(ctx,x+Math.cos(t+i),y,.48+i%3*.35,.48+i%3*.35,'#c4ffff88');
-        if(Math.abs(x)>22)line(ctx,[[x,29],[x+Math.sin(i)*2,23],[x+Math.cos(t+i)*3,12+i%10]],i%2?'#07ccac':'#1b7f86',1.5);
-      }
-      for(const [i,kind] of ['mud','glass','jaw'].entries()) {
-        if(!fish.includes(kind))continue;
+    function drawShelfSigns(ctx){
+      for(const {center,label} of SHELVES){
         ctx.save();
-        const a=t*(.59-i*.07)+i*2.1;
-        ctx.translate(33*Math.sin(a),-16+15*i+Math.sin(a*2)*2);
-        ctx.scale(Math.cos(a)<0?-1:1,1);
-        const color=['#ffba53','#9fffff','#fc7890'][i];
-        ctx.shadowColor=color;ctx.shadowBlur=5;
-        polygon(ctx,[[-4,0],[-11,-4],[-10+Math.sin(t*6),4]],color);
-        oval(ctx,0,0,7+i,3.6,color);
-        if (kind==='jaw') rounded(ctx,3,1,7,2.8,1,'#ffe1bc');
-        if (kind==='glass') oval(ctx,0,0,2.3,2.3,'#fff');
-        for(const dx of kind==='mud'?[-2,1,4]:[4]) oval(ctx,dx,-1.6,1,1,'#102938');
+        ctx.transform(1,-.47,0,1,center,548-center*.47);
+        goldPlaque(ctx,0,0,110,26,label,14);
         ctx.restore();
       }
-      ctx.restore();
-      for (const v of [-29,29]) line(ctx,[[-47,v],[47,v]],'#d5ab6a',1.5);
-      ctx.restore();
     }
 
-    function mansionModel(ctx) {
-      ctx.save();
-      // Cut limestone terraces, glazed galleries and a turquoise infinity pool.
-      for (const [v,w,h] of [[20,75,32],[-12,62,26],[-38,43,14]]) {
-        polygon(ctx,[[-w,v],[0,v+w*.46],[0,v+w*.46-h],[-w,v-h]],'#935c42');
-        polygon(ctx,[[w,v],[0,v+w*.46],[0,v+w*.46-h],[w,v-h]],'#e6bb87');
-        for (const s of [-1,1]) {
-          ctx.save();ctx.transform(s,-.46,0,1,0,v+w*.46-h+4);
-          ctx.fillStyle='#163343';ctx.fillRect(3,0,w-6,h-7);
-          for(let x=5;x<w-6;x+=10) {
-            ctx.fillStyle='#fcc577';ctx.fillRect(x,0,1.2,h-7);
-            ctx.fillStyle='#80c6d134';ctx.fillRect(x+2,0,4,h-7);
-          }
-          ctx.restore();
-        }
-        polygon(ctx,[[-w-3,v-h],[0,v-h-w*.46],[w+3,v-h],[0,v-h+w*.46]],'#fff0c5');
-        line(ctx,[[-w-3,v-h],[0,v-h+w*.46],[w+3,v-h]],'#ffcc76',2.3);
-      }
-      polygon(ctx,[[-37,-52],[0,-69],[37,-52],[0,-35]],'#2199b8');
-      line(ctx,[[-24,-53],[-2,-42],[23,-54]],'#97ffeb',1.8);
-      ctx.restore();
+    function hallTarget(gx, gy) {
+      const x = originX + 40*(gx-gy), y = originY + 20*(gx+gy);
+      if (x > 674 && x < 1040 && y > 756 && y < 855) return 'exit';
+      if (Math.hypot((x-1172)/108, (y-557)/86) < 1) return 'us_atlas';
+      if (x > 900 && x < 1550 && y > 125 && (y < .24*x+140 || (x > 1235 && y < 534))) return 'world_atlas';
+      if (x > 176 && x < 790 && y > 35 && y < 750-.5*x)
+        return SHELVES.reduce((best,shelf)=>Math.abs(x-shelf.center)<Math.abs(x-best.center)?shelf:best).action;
+      if (gx >= 5 && gx < 9.6 && gy >= 3.3 && gy < 12.65) return 'compare';
+      return null;
     }
-
-    // A rooftop in the same numbered private room as the Tudor. The pool surface
-    // uses the same 64 × 32 projection as the movement grid.
-    function terrace(ctx, t) {
-      ctx.save();
-      ctx.beginPath();ctx.moveTo(-256,144);ctx.lineTo(-256,-25);ctx.lineTo(0,-153);
-      ctx.lineTo(288,-9);ctx.lineTo(288,161);ctx.lineTo(0,17);ctx.closePath();ctx.clip();
-      const sky=ctx.createLinearGradient(0,-150,0,80);
-      for(const [p,c] of [[0,'#13192d'],[.34,'#7b425a'],[.54,'#ed8056'],[.73,'#f4ab62'],[1,'#502b2f']])sky.addColorStop(p,c);
-      ctx.fillStyle=sky;ctx.fillRect(-260,-160,560,340);
-      for(let i=0;i<90;i++) oval(ctx,Math.sin(i*437.15)*270,Math.sin(i*137.68)*66-77,i%2?.45:1,.65,'#fff4d6ab');
-      ctx.shadowColor='#ffae50';ctx.shadowBlur=35;oval(ctx,-92,-36,22,22,'#ffedb3');ctx.shadowBlur=0;
-      for(let j=0;j<3;j++){
-        const ridges=[[-270,200]];
-        for(let x=-270;x<=310;x+=8)ridges.push([x,15+j*26+Math.sin(x*.042+j)*19+Math.sin(x*.16+j)*5]);
-        polygon(ctx,[...ridges,[310,200]],['#a14736','#652d2b','#311e2b'][j]);
-      }
-      for(let i=0;i<48;i++){
-        const x=i*12-260, y=39+Math.cos(i*4)*19;
-        ctx.fillStyle='#312435';ctx.fillRect(x,y,11,120);
-        for(let n=0;n<8;n++) if((i+n)%3) {ctx.fillStyle='#ffca84';ctx.fillRect(x+3,y+n*7+4,4,1.5);}
-      }
-      ctx.restore();
-      for(const s of [-1,1]){
-        const width=s<0?256:288;
-        ctx.save();ctx.transform(s,.5,0,1,0,16);
-        ctx.fillStyle='#44839852';ctx.fillRect(0,-48,width,48);
-        for(let x=0;x<=width;x+=32) line(ctx,[[x,0],[x,-48]],'#ffdeb68c',1.4);
-        line(ctx,[[0,-48],[width,-48]],'#ffdd91',2.6);
-        line(ctx,[[0,-2],[width,-2]],'#483024',4);
-        ctx.restore();
-      }
-      ctx.save();ctx.transform(1,.5,-1,.5,0,16);ctx.translate(5*32,32);
-      rounded(ctx,-6,-6,108,140,9,'#735338');
-      rounded(ctx,-5,-5,106,138,8,'#ffdfa7');
-      const water=ctx.createLinearGradient(0,0,96,128);
-      water.addColorStop(0,'#0b647b');water.addColorStop(.5,'#25bcce');water.addColorStop(1,'#087689');
-      rounded(ctx,0,0,96,128,5,water);ctx.clip();
-      for(let i=0;i<67;i++){
-        const x=i*53%98+3*Math.cos(t+i),y=i*17%128;
-        line(ctx,[[x,y],[x+4,y-2],[x+9,y+Math.sin(i+t)]],'#ccffff5e',.9);
-      }
-      ctx.restore();
-    }
-
-    function poolDepth(zone, actor) {
-      if (!zone.mansion) return 0;
-      return Math.min(1, Math.max(0, Math.min(actor.x-5.5,8.5-actor.x,actor.y-1.5,5.5-actor.y)*2));
-    }
-    Object.assign(exports, { neon, diploma, aquarium, mansionModel, terrace, poolDepth });
+    Object.assign(exports, { HALL, hallTile, SHELVES, drawShelfSigns, hallTarget });
   },
-  "js/ui/dome.js": (exports, require) => {
-    const { state, hasUpgrade } = require("js/state.js");
-    const { openCollectibles, petButtons } = require("js/ui/collectibles.js");
-    const { collectible } = require("js/data/collectibles.js");
-    const { outfitWith } = require("js/apprenticeship.js");
-    const { COSMETICS } = require("js/data/apprenticeship.js");
-    const { appearanceLook } = require("js/data/appearance.js");
-    const { Actor } = require("js/entities/actor.js");
-    const { caseRules } = require("js/data/collections.js");
-    const { ALL_MAIL_SCENARIOS } = require("js/data/mail.js");
-    const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
-    const { FLOORS_WIDGET } = require("js/world/east.js");
-    const { marketPrices } = require("js/world/prices.js");
-    const { CAMPUS } = require("js/data/campus.js");
-    const { FISH, REDACRE_PRICE } = require("js/dome-life.js");
-    const { legalQuants } = require("js/ui/legalquants.js");
-    const { createClinic } = require("js/ui/clinic.js");
-    const { fishAtPond } = require("js/ui/fishing.js");
-    const { judgeTerminal, productionSchedule } = require("js/ui/chambers.js");
-    const { registryDesk } = require("js/ui/registry.js");
-
-    function domeActivities(api){
-      const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
-      const session=new Map(), sessionNotes=new Map();
-      let dispose=null,sessionRun=null;
-      function cleanup(){dispose?.();dispose=null;}
-      function add(parent,tag,text,cls){
-        const el=document.createElement(tag);
-        if(text!=null)el.textContent=text;
-        if(cls)el.className=cls;
-        parent.append(el);return el;
-      }
-      function button(parent,text,fn,cls=''){
-        const b=add(parent,'button',text,cls);b.type='button';
-        b.onclick=async()=>{
-          if(b.disabled)return;
-          b.disabled=true;
-          try{await fn();}catch(e){notify(e.message);}
-          finally{b.disabled=false;}
-        };return b;
-      }
-      function page(title,kicker,heading,copy){
-        const body=openPanel(title);body.closest('#panel-inner').classList.add('campus-panel');body.scrollTop=0;
-        const panel=add(body,'section',null,'dome-page');
-        add(panel,'small',kicker);add(panel,'h3',heading);
-        if(copy)add(panel,'p',copy);
-        return panel;
-      }
-      function link(parent,title,url){
-        if(!url || !/^https:\/\//.test(url))return;
-        const a=add(parent,'a',title);a.href=url;a.rel='noopener noreferrer';a.target='_blank';
-      }
-      function card(parent,heading,copy){
-        const box=add(parent,'article',null,'dome-card');add(box,'strong',heading);
-        if(copy) add(box,'p',copy);return box;
-      }
-      const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
-      const clinic=createClinic(ui);
-      const lq=legalQuants(ui);
-      function currentSession(){
-        if(sessionRun===state.runId)return;
-        sessionRun=state.runId;
-        session.clear();
-        sessionNotes.clear();
-      }
-      function notes(){
-        currentSession();
-        const box=page('Law Library','PRIVATE STUDY  /  RULES & PRINCIPLES','My Notes',
-          'Each missed reply adds its rule and explanation here. Saved notes stay after you get the question right. Ungraded notes last for this session.');
-        const byId=new Map(ALL_MAIL_SCENARIOS.map(s=>[s.id,s]));
-        const groups=new Map();
-        for(const s of [...state.noteIds.map(id=>byId.get(id)),...sessionNotes.values()].reverse()){
-          if(!s)continue;
-          const area=s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label;
-          const title=area+' · '+s.rule+(s.studyOnly?' · Ungraded, this session':'');
-          if(!groups.has(title))groups.set(title,[]);
-          groups.get(title).push(s);
-        }
-        if(groups.size){
-          const search=add(box,'input');
-          search.type='search';search.placeholder='Search rules, topics or jurisdictions';
-          search.setAttribute('aria-label',search.placeholder);
-          const count=add(box,'p');count.setAttribute('role','status');
-          const rows=[];
-          for(const [title,cases] of groups){
-            const row=card(box,title);
-            for(const s of cases){
-              add(row,'p',s.explanation||s.choices.find(c=>c.grade==='correct')?.why);
-              const context=add(row,'details');
-              add(context,'summary',s.subject);
-              add(context,'p',s.body);
-              if(s.sourceUrl)link(row,'Cited source ↗',s.sourceUrl);
-            }
-            const seen=new Set();
-            for(const {shelf,rule} of cases.flatMap(s=>caseRules(s))){
-              const key=shelf.citation+' '+rule.number+' · '+rule.title;
-              if(seen.has(key))continue;
-              seen.add(key);
-              const source=add(row,'details');
-              add(source,'summary',key);add(source,'p',shelf.snapshot);add(source,'p',rule.text);
-            }
-            rows.push([row,row.textContent.toLowerCase()]);
-          }
-          search.oninput=()=>{
-            let n=0;
-            for(const [row,text] of rows){
-              row.hidden=!text.includes(search.value.trim().toLowerCase());
-              if(!row.hidden)n++;
-            }
-            count.textContent=n+(n===1?' principle':' principles');
-          };
-          search.oninput();
-        }else card(box,'No notes yet','Your first missed BarMail question will start this notebook.');
-        button(box,'Back to My Library',reports);
-      }
-      function reports(){
-        currentSession();
-        const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
-        button(box,'My Notes',notes,'primary');
-        button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
-        button(box,'Session practice · '+session.size,()=>report(true));
-        button(box,'Class notes · The missing mugs',()=>clinic.class());
-        button(box,'Press notes · Order 7',()=>clinic.headlines());
-      }
-      function treatise(){
-        const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
-        if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
-        else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
-        button(box,'Search Rules',api.publicRules);
-      }
-      function report(temporary,filter=''){
-        const items=temporary?[...session.values()]:state.missed.map(entry=>({entry,s:ALL_MAIL_SCENARIOS.find(q=>q.id===entry.id)}));
-        items.sort((a,b)=>b.entry.at-a.entry.at);
-        const box=page('Law Library',temporary?'THIS SESSION  /  UNGRADED':'MY LIBRARY REPORT  /  SAVED',items.length?'Questions to revisit':'You’re all caught up',temporary?'These exercises disappear when you leave this session.':'Reviewed items stay here until your next correct scored reply.');
-        const group=s=>s?s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label:'Retired';
-        const select=add(box,'select');select.setAttribute('aria-label','Filter by jurisdiction');
-        for(const label of ['',...new Set(items.map(i=>group(i.s)))])add(select,'option',label||'All jurisdictions').value=label;
-        select.value=filter;select.onchange=()=>report(temporary,select.value);
-        for(const {entry,s} of items){
-          if(filter&&group(s)!==filter)continue;
-          if(!s){card(box,'Retired question · '+entry.id,'This edition is no longer available.');continue;}
-          const row=card(box,group(s)+' · '+(entry.reviewed?'Reviewed':'Open'),s.subject);
-          button(row,'Review',()=>review(entry,s,temporary,filter));
-        }
-        button(box,'Back to My Library',reports);
-      }
-      function review(entry,s,temporary,filter){
-        const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
-        card(box,'Your last reply',s.choices[entry.choiceIndex]?.text||'Retired choice');
-        const answers=add(box,'div');
-        const reveal=async choice=>{
-          answers.replaceChildren();
-          if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why);
-          const key=s.choices.find(c=>c.grade==='correct');
-          card(answers,'Preferred reply',key?.text);
-          card(answers,s.rule,s.explanation||key?.why);
-          if(s.sourceUrl)link(answers,'Open the cited source ↗',s.sourceUrl);
-          const rules=caseRules(s);
-          for(const {shelf,rule} of rules){
-            const d=add(answers,'details');add(d,'summary',shelf.citation+' '+rule.number+' · '+rule.title);
-            add(d,'p',shelf.snapshot);add(d,'p',rule.text);
-          }
-          if(!rules.length&&!s.sourceUrl)add(answers,'p','The source is unavailable in this edition.');
-          button(answers,'Retry',()=>review(entry,s,temporary,filter));
-          if(temporary)entry.reviewed=true;
-          else if(!entry.reviewed)await act({type:'review_miss',id:s.id});
-        };
-        for(const c of s.choices)button(answers,c.text,()=>reveal(c));
-        button(answers,'Reveal the key',()=>reveal());
-        button(box,'Back to report',()=>report(temporary,filter));
-      }
-      function remember(s,choiceIndex){
-        currentSession();
-        if(s.choices[choiceIndex].grade!=='correct')sessionNotes.set(s.id,s);
-        if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
-        else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
-      }
-      function outfits(shop=false,hats=false){
-        const box=hats ? page('Tailor · Hat rack',state.gold+' GOLD','Try on a hat','Preview each style on your avatar. Buying a hat puts it on and saves it in your wardrobe.') : page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
-        const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-        const pieces=COSMETICS.filter(item=>hats ? ['hat-cap','hat-fedora','hat-sun'].includes(item.id) : shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
-        if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
-        if(!shop && state.pet && hasUpgrade('pet-suit')) {
-          const controls=card(box,'Pet attorney outfit · '+state.pet.name);
-          petButtons(ui,add(controls,'div',null,'collect-actions'),async action=>{
-            await act(action);refresh();outfits();
-          });
-        }
-        const rack=add(box,'div',null,'dome-grid');
-        function portrait(row,base,equipped){
-          const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
-          const ctx=canvas.getContext('2d');ctx.translate(66,177);
-          const actor=new Actor(0,0,appearanceLook(base,equipped));
-          actor.riding=!!(actor.look.broom || actor.look.sunsetBoard);
-          const scale=Math.min(actor.riding ? 1.71 : 1.9, 172 / actor.height, actor.flying ? 1.46 : 1.9);
-          ctx.scale(scale,scale);
-          actor.draw(ctx,0,0,0,true);
-        }
-        if(!shop){
-          if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
-          state.outfits.forEach((suit,index)=>{
-            const row=card(rack,'Suit '+(index+1)+' · '+suit.outfit);
-            portrait(row,{...state,...suit},[]);
-            button(row,'Wear suit',async()=>{await act({type:'wear_suit',index});refresh();outfits();});
-          });
-        }
-        for(const item of pieces){
-          const bought=owned.includes(item.id),on=worn.includes(item.id);
-          const row=card(rack,item.label);
-          portrait(row,state,outfitWith(worn,item));
-          if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
-          if(shop)add(row,'p',item.note);
-          if(hats && bought)add(row,'strong',on?'Wearing':'Owned');
-          const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
-            await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
-            refresh();outfits(shop,hats);
-          });
-          b.disabled=!bought&&state.gold<item.price;
+  "js/world/signs.js": (exports, require) => {
+    // Centered in the caller's coordinate system, including angled cabinet and wall faces.
+    function goldPlaque(ctx,x,y,w,h,caption,size) {
+      ctx.save();
+      ctx.translate(x-w/2,y-h/2);
+      const lines=Array.isArray(caption)?caption:[caption];
+      const bevel=Math.min(2,h*.085), radius=bevel*1.75;
+      const gold=ctx.createLinearGradient(0,h,w*.92,-h);
+      ['#ac6d27','#f7cd78','#ffedb0','#da9a42','#ffe396','#be772a'].forEach((color,i)=>gold.addColorStop(i/5,color));
+      ctx.beginPath();ctx.roundRect(0,0,w,h,radius);
+      ctx.fillStyle=gold;ctx.fill();
+      ctx.lineWidth=bevel;ctx.strokeStyle='#40240d';ctx.stroke();
+      ctx.lineWidth=bevel*.6;ctx.strokeStyle='#fff3bc';
+      ctx.strokeRect(bevel*.72,bevel*.72,w-bevel*1.44,h-bevel*1.44);
+      ctx.lineWidth=bevel*.46;ctx.strokeStyle='#7a441c';
+      ctx.strokeRect(bevel*1.45,bevel*1.45,w-bevel*2.9,h-bevel*2.9);
+      for (const u of [bevel*3,w-bevel*3]) {
+        for(const [offset,color] of [[.35,'#fff3b2'],[0,'#734119']]){
+          ctx.beginPath();ctx.arc(u,h/2+bevel*offset,bevel*.67,0,Math.PI*2);
+          ctx.fillStyle=color;ctx.fill();
         }
       }
-      function guide(box){
-        const list=add(box,'details');add(list,'summary','Field guide · '+Object.keys(state.fishing.best).length+' of 3');
-        for(const [id,[name,oddity]] of Object.entries(FISH)){
-          const size=state.fishing.best[id];
-          card(list,name,size?'Best · '+size+' cm. '+oddity:'Still in the pond');
-        }
-      }
-      function fish(){
-        if(!state.fishing.rod){
-          const box=page('Tudor Pond','CATCH & RELEASE','Bring a rod','Visit the Shipping Depot east of the Data Center.');
-          button(box,'Get a rod · 75 gold',()=>go('depot'));return;
-        }
-        fishAtPond(ui,guide);
-      }
-      function lift(){
-        const box=page('Widget, Inc.','ELEVATOR  /  FLOOR '+(FLOORS_WIDGET.indexOf(state.zone)+1),'Choose a floor');
-        for(const id of FLOORS_WIDGET.slice().reverse()){
-          const [,name,desc]=CAMPUS[id];
-          const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
-          if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
-        }
-      }
-      function redacre(){
-        const owned=state.redacreDay!=null;
-        const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
-        const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
-        const deed=add(box,'article',null,'redacre-deed');
-        add(deed,'small','State Bar district  ·  East shore');
-        add(deed,'h4','Redacre');
-        add(deed,'p','The parcel between the State Bar of Mars and the beach.');
-        add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
-        if(owned){
-          add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
-          if (hasUpgrade('mansion')) {
-            button(box,'Enter Redacre Luxury Mansion',api.mansion,'primary');
-            add(box,'p','Walk into the pool to swim or open the private library. Online guests can ring your Tudor bell while you host at Redacre.');
-          } else add(box,'p','Order a mansion from Shipping Depot → Collectibles for 25,000 gold.');
-          add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
-        }else{
-          const short=REDACRE_PRICE-state.gold;
-          add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
-            'You’ll have '+gold(state.gold-REDACRE_PRICE)+' left after the purchase.'));
-          const purchase=button(box,'Buy Redacre for '+gold(REDACRE_PRICE),async()=>{
-            const {result}=await act({type:'buy_redacre'});
-            if(result.cost)sound('coin');
-            if(box.isConnected&&!box.closest('.hidden'))redacre();
-          },'primary');
-          purchase.disabled=short>0;
-        }
-        button(box,owned?'Close deed':'Walk away',close);
-      }
-      function market(){
-        const box=page('Martian Stock Exchange','SIMULATED QUOTES  /  NO TRADING','Metals on Mars','A still snapshot of the board. Prices are fictional.');
-        for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
-          card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
-      }
-      const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
-      return {cleanup,remember,actions,guide,founder:lq.founder};
+      ctx.font='bold '+size+'px Georgia, serif';
+      ctx.textBaseline='middle';ctx.textAlign='center';
+      lines.forEach((line,i)=>{
+        const v=h/2+(i-(lines.length-1)/2)*size*1.07+size*.05;
+        ctx.fillStyle='#fff4c1';ctx.fillText(line,w/2,v+size*.07,w-bevel*9);
+        ctx.fillStyle='#311904';ctx.fillText(line,w/2,v,w-bevel*9);
+      });
+      ctx.restore();
     }
-    Object.assign(exports, { domeActivities });
+    Object.assign(exports, { goldPlaque });
   },
-  "js/data/collections.js": (exports, require) => {
-    // The study indexes point to the questions' existing teaching notes. Keep
-    // these distinct from the published rules and from in-game grading.
-    const { RULE_LIBRARY } = require("js/data/rules.js");
-    const { SCENARIOS } = require("js/data/ethics.js");
-    const { CANADA_PACK } = require("js/data/canada.js");
-    const { packIdForSourceType } = require("js/data/practice-packs.js");
+  "js/world/district-court.js": (exports, require) => {
+    // Screen-left and screen-right are the spectator's left and right while
+    // facing the bench. The back (north) wall is grid row zero.
 
-    const mpre = {
-      id: 'mpre', tabLabel: 'MPRE · Model rule index', citation: 'Model Rule', study: true,
-      snapshot: 'LawScape study notes for the US MPRE-style pack',
-      note: 'Search by topic or citation. These are explanations of fictional cases. ABA model rules and judicial conduct provisions are separate from state law. Check the exam guidance and applicable version.',
-      officialUrl: 'https://www.ncbex.org/exams/mpre/preparing-mpre',
-      resources: [
-        { title: 'ABA Model Rules of Professional Conduct', href: 'https://www.americanbar.org/groups/professional_responsibility/publications/model_rules_of_professional_conduct/model_rules_of_professional_conduct_table_of_contents/' },
-        { title: 'ABA Journal · Alternate access', href: 'https://www.abajournal.com/news/article/accessing-the-model-rules-during-the-aba-website-outage' },
+    const { correspondent } = require("js/world/east.js");
+    const GALLERY_ROWS = [
+      ['Media', 'Victims', 'US Attorney’s Office', 'Family'],
+      ['Media', 'Victims', 'Defense', 'Public'],
+      ['Media', 'Victims', 'Agents', 'Public'],
+      ['Media', null, null, 'Public'],
+    ];
+
+    function fixture(type, x, y, title, text) {
+      return { type, x, y, title, text, interact: { label: title, action: 'read_plaque' } };
+    }
+
+    const staff = [
+      { id: 'district_clerk', name: 'Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
+      { id: 'district_reporter', name: 'Copperfield · Robot Court Reporter', x: 16, y: 3, robot: true,
+        note: 'Twelve fingers, twelve keys. Give me one speaker at a time and I’ll keep every word on the record. Select a judge at the bench to start.' },
+    ];
+
+    const DISTRICT_COURT = {
+      id: 'district_court', name: 'District Court of Mars', w: 25, h: 22,
+      walls: 'wood', spawn: { x: 12, y: 20 },
+      tile(x, y) {
+        if (y < 12) return 'w';
+        return x >= 11 && x <= 13 ? 'r' : 'w';
+      },
+      props: [
+        {type:'bronzedoors',x:3,y:0,interact:{action:'chambers',label:'Judge’s Chambers',standAt:{x:3,y:1}}},
+        { type: 'flag', x: 20, y: 1 },
+        { type: 'districtbench', x: 10, y: 1, interact: { label: 'Select judge', action: 'district_judge', standAt: { x: 10, y: 3 } } },
+        ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
+        { ...fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'), screen: 'n' },
+        fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
+        ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
+          ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
+        }))),
+        ...Array.from({ length: 8 }, (_, index) => fixture('jurypartition', 5, 3 + index, 'Jury box', 'The low oak partition encloses the jury seats along the left wall.')),
+        fixture('districtwitnessbox', 20, 5, 'Witness box', 'A single chair faces the jury from this wooden enclosure on the right side of the courtroom.'),
+        fixture('counseltable', 8, 8, 'Prosecution', 'The prosecution sits at the left table facing the bench.'),
+        fixture('counseltable', 15, 8, 'Defense', 'The defense sits at the right table facing the bench.'),
+        ...[8, 9, 15, 16].map((x,i) => ({ type: 'clientchair', x, y: 9, facing: 'n',
+          party: ['preet_bharara',null,'john_adams','moneybags'][i] })),
+        ...Array.from({ length: 23 }, (_, index) => index + 1)
+          .filter(x => x !== 12 && x !== 13).map(x => ({ type: 'brassrail', x, y: 12 })),
+        ...GALLERY_ROWS.flatMap((labels, row) => labels.flatMap((section, col) => {
+          if (!section) return [];
+          const x = [3, 8, 15, 20][col];
+          return { type: 'bench', x, y: 14 + row * 2, facing: 'n', section,
+            interact: { label: section + ' — Gallery seating', action: 'district_gallery' } };
+        })),
       ],
-      rules: SCENARIOS.filter(q => q.sourceType === 'mpre-style').map(q => ({
-        number: q.rule, title: q.subject, text: q.explanation, url: q.sourceUrl,
-      })),
+      npcs: [correspondent('pix',5,15),...staff.map(person => ({
+        ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
+        look: person.robot ? { robotReporter: true, copperfield: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
+      }))],
+      portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } },{x:3,y:1,label:'Judge’s Chambers',to:'judges_chambers',dest:{x:7,y:9}}],
+    };
+    Object.assign(exports, { GALLERY_ROWS, DISTRICT_COURT });
+  },
+  "js/world/east.js": (exports, require) => {
+    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
+
+    // Public thresholds, interiors and approach tiles share one source of truth.
+    const EAST_LOTS=[
+      [84,'law_school','Law School',7],
+      [91,'jail','Jail',5],
+      [97,'defenders_lobby','Public Defenders Office of Mars',5],
+      [103,'attorneys_lobby','District Attorneys Office of Mars',5],
+      [110,'newsroom','Mars Broadcasting Center',7],
+      [116,'registry','State Bar of Mars',5],
+    ];
+    const FLOORS_WIDGET=['widget','widget_sales','widget_legal','widget_exec','widget_board'];
+    const widgetLift=(floor)=>({type:'dome_lift',x:2,y:0,floor,interact:{label:'Widget elevator · Floor '+floor,action:'widget_lift',standAt:{x:3,y:2}}});
+    function room(id,name,w,h,material='w') {
+      return {id,name,w,h,walls:'wood',spawn:{x:Math.floor(w/2),y:h-2},tile(x,y){return x===0||y===0?'x':material;},props:[],npcs:[],portals:[]};
+    }
+    function fixture(type,x,y,action,label,sx=x,sy=y+1) {
+      return {type,x,y,interact:{label,action,standAt:{x:sx,y:sy}}};
+    }
+    function station(x,y,plate,style='office'){return {type:'worktop',x,y,plate,style};}
+    function correspondent(id,x,y) {
+      return {id,name:id==='iris'?'I.R.I.S. · MBC':'P.I.X. · MBC',x,y,talk:'press',icon:'dot',look:{media:true}};
+    }
+    const EAST_ZONES={};
+    const EAST_DOORS=[];
+    const EAST_GARDEN=[];
+    for(const [x,id,name,width] of EAST_LOTS){
+      const small=id.endsWith('_lobby')||id==='registry';
+      const z=room(id,id==='newsroom'?'MBC':name,small?11:17,small?9:13,small?'m':id==='jail'?'f':'w');
+      EAST_ZONES[id]=z;
+      EAST_DOORS.push({x,y:5,to:id,label:name,dest:{...z.spawn}});
+      z.portals.push({x:z.spawn.x,y:z.h-1,label:'Return to the Judicial Dome',to:'street',dest:{x,y:6}});
+      EAST_GARDEN.push({type:'bldg_'+id,x:x-Math.floor(width/2),y:4},{type:'lamppost',x:x+2,y:5});
+    }
+    for(const x of [80,88])EAST_GARDEN.push({type:'succulent',x,y:4});
+    for(const x of [78,87,94,101,112,117]){
+      EAST_GARDEN.push({type:x%3===0?'saguaro':'cactus',x,y:11,variant:x%3},{type:'basalt',x:x+2,y:11},{type:'succulent',x:x+2,y:13},
+        {type:'cactus',variant:x%2,x:x-1,y:16},{type:'basalt',x:x+1,y:x===117?19:17},{type:'gardenlight',x:x===117?116:x,y:15});
+    }
+    for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
+      EAST_GARDEN.push({type:'basalt',x,y});
+
+    for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
+      EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
+    EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
+    const school=EAST_ZONES.law_school;
+    school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Jev',8,3),
+      {type:'lectern',x:8,y:4},{type:'plant',x:1,y:1},{type:'plant',x:15,y:1});
+    for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Jev'),level:(y-6)/2});
+    school.npcs.push({id:'claus',name:'Professor Jev',x:7,y:3,talk:'class',icon:'dot',look:{professor:true}});
+
+    const jail=EAST_ZONES.jail;
+    const cell={type:'cell',x:12,y:1};
+    const CUSTODY_POS={x:cell.x+1,y:cell.y+1};
+    jail.props.push(cell);
+    jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
+      line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
+    jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
+      {type:'visitorchair',x:8,y:7,facing:'n'},{type:'visitorchair',x:8,y:5,facing:'s'},
+      fixture('visiting',3,6,'prisoner_interview','Lithy-Um · Client interview',4,7),
+      {type:'visitorchair',x:4,y:7,facing:'n'},{type:'visitorchair',x:4,y:5,facing:'s'},
+      {type:'wallclock',x:8,y:0});
+    jail.npcs.push({id:'courier17',name:'Lithy-Um',x:4,y:4,speed:6,wander:true,route:[[2,4],[6,4],[4,4]],icon:'dot',talk:'prisoner_interview',
+      look:{lithium:true}});
+
+    for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
+      const lobby=EAST_ZONES[id],defense=office==='defender';
+      lobby.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=2&&y<=7?'r':'w';
+      lobby.props.push({type:'entry',x:7,y:0,plate:defense?'Public Defender':'District Attorney'},
+        {type:'plant',x:1,y:1});
+      if(defense){
+        lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'mahogany',x:3,y:4},{type:'floorlamp',x:1,y:6});
+      }else{
+        lobby.props.push({...fixture('desk',2,4,'mateo_line','Call Mateo · Public case law',3,5),screen:'n'},{type:'officechair',x:3,y:3});
+        lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
+          look:{suit:'#374644',gender:'female',skin:3,hair:1,hairStyle:3,eye:2},
+          line:'Welcome to the District Attorney’s Office. For case law, I can put you through to Mateo right here. The door on the right leads to the prosecutor and the Lithy-Um file.'});
+      }
+      lobby.portals.push({x:8,y:1,to:office,station:defense?'Defense office':'DA’s office',
+        label:defense?'Right door · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
+      const z=room(office,defense?'John Adams · Public Defender':'Preet Bharara · District Attorney',11,9);
+      if(!defense)z.props.push(fixture('clipping',4,0,'tribute','Preet Bharara · Mars v. Moneybags',5,2));
+      z.props.push({...fixture('executivedesk',4,4,'case_file',title+' · The missing mineral sample',5,5),
+          defense,style:'files'},
+        {type:'bookshelf',x:2,y:1,label:'FILES',full:true},
+        {type:'floorlamp',x:8,y:1});
+      if(defense)z.props.push({type:'plant',x:8,y:5});
+      z.tile=(x,y)=>!x||!y?'x':x>=3&&x<=7&&y>=3&&y<=6?'r':'w';
+      z.npcs.push({id:defense?'john_adams':'preet_bharara',name:defense?'John Adams':'Preet Bharara',
+        x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense
+          ? {portrait:'adams',wig:true,faceShape:2,suit:'#25334c',shirt:'#faf1da',tie:'#f8e5bc',silhouette:'relaxed'}
+          : {portrait:'bharara',skin:3,hair:0,hairStyle:6,faceShape:1,suit:'#213758',shirt:'#f6fbff',tie:'#9a3241',silhouette:'relaxed'}},
+        {id:office+'_clerk',name:defense?'Nora · Robot law clerk':'Mateo · Robot law clerk',x:2,y:5,talk:defense?'defense_clerk':'da_clerk',icon:'dot',wander:true,speed:1.55,
+          look:{robotLawClerk:defense?'nora':'mateo'},
+          line:defense?'The interview notes are on the desk. I’m checking the courier’s timeline.':'I really shouldn’t tell you about this case.'});
+      z.portals.push({x:5,y:8,to:id,dest:{x:8,y:2},label:'Back to reception'});
+      EAST_ZONES[office]=z;
+    }
+    const studio=EAST_ZONES.newsroom;
+    studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
+      fixture('newswire',0,1,'earth_news','MBC · LegalQuants Newsroom and Insights',2,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
+    studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
+    const registry=EAST_ZONES.registry;
+    registry.tile=(x,y)=>x===0||y===0?'x':'w';
+    registry.props.push(fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5));
+    registry.npcs.push({id:'clerk',name:'A.D.A. · State Bar of Mars',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
+
+    for(const [i,id] of FLOORS_WIDGET.entries()){
+      if(i===0)continue;
+      const z=room(id,'Widget, Inc. · '+['','Sales & MSE','In-house legal','Executive offices','Boardroom'][i],17,13,i===1?'f':'m');
+      z.props.push(widgetLift(i+1),{type:'plant',x:15,y:2},{type:'plant',x:1,y:10});
+      z.portals.push({x:8,y:12,label:'Express lift · Lobby',to:'widget',dest:{x:3,y:3}});
+      EAST_ZONES[id]=z;
+    }
+    const sales=EAST_ZONES.widget_sales;
+    sales.props.push(fixture('market',6,0,'market','MSE · Simulated quotes',8,2));
+    for(const x of [2,5,10,13])for(const y of [6,9])sales.props.push(station(x,y,'','sales'));
+    EAST_ZONES.widget_legal.props.push(...['Transit','Claims'].map((name,i)=>({...fixture('worktop',4+7*i,3,'clause',name),style:'files'})),
+      fixture('boardtable',6,6,'clause','§ Delivery · Read the marked shipping clause',8,8));
+    for(const x of [4,11])for(const y of [3,8])EAST_ZONES.widget_exec.props.push(station(x,y,''));
+    EAST_ZONES.widget_board.props.push({type:'boardtable',x:6,y:6,ring:true},
+      ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===8?'n':'s'}))));
+
+    for(const [i,line] of [
+      'A full set of vacuum-safe mugs for the price of a single launch. Shall I put you down for 120?',
+      'Do we promise to ship on Earth or deliver on Mars? In-house legal has the markup upstairs.',
+      'My order has been in transit for three sols. The tracker just sent me a postcard from Phobos.'
+    ].entries()) sales.npcs.push({id:'sales'+i,name:['P.I.T.C.H.','P.A.C.K.','R.M.A.'][i]+' · Sales',x:[3,6,11][i],y:5,talk:'about',look:{robotTech:true},icon:'dot',line});
+    for(const [i,name] of ['Mr. Moneybags · CEO','Goldie Sachs · CTO'].entries())
+      EAST_ZONES.widget_exec.npcs.push({id:i?'larry':'moneybags',name,x:5,y:2+5*i,icon:'dot',talk:'about',
+        look:i?{suit:'#164957',shirt:'#fdf1d4',tie:'#d49a45',gender:'female',hairStyle:11,skin:5,hair:0,eye:0,
+          faceShape:2,silhouette:'slim',outfit:'skirt',earrings:'#ffd264',watch:'#e2b358'}:
+          {suit:'#613051',tie:'#f4b447',shirt:'#fff7e1',hairStyle:5,skin:1,hair:2},
+        line:i?'One scanner went offline at 16:40. I can recover its timestamps. I can’t tell you what was in the crate.':
+          'The DA wants our shipping records. Tell Goldie to preserve the original log, including that gap at 16:40.'});
+
+    const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
+    chambers.npcs.push(...DISTRICT_VISITORS);
+    chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
+      fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
+    for(const [i,x] of [2,6,10].entries()){
+      chambers.props.push({type:'assembly',x,y:2,stage:i});
+      chambers.npcs.push({id:'builder'+i,name:['Rivet · Chassis fitter','Torque · Arm technician','Head technician'][i],x,y:3,
+        look:{robotTech:true},icon:'dot',talk:'about',line:[
+          'I’m fitting the legs. The balance test comes before the walk to the bench.',
+          'A steady hand starts at the shoulder. Watch the arm lock into place.',
+          'The head goes on last. Then we test both optical sensors. Use the central terminal to propose a judge.'
+        ][i]});
+    }
+    chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
+    EAST_ZONES.judges_chambers=chambers;
+    Object.assign(exports, { EAST_LOTS, FLOORS_WIDGET, widgetLift, correspondent, EAST_ZONES, EAST_DOORS, EAST_GARDEN, CUSTODY_POS });
+  },
+  "js/data/datacenter.js": (exports, require) => {
+    // The Juris Data Center tour and the park signs inside The Judicial Dome. Each label is
+    // `{ short, title, text: [paragraphs] }`; zones.js maps them into readable
+    // props. Simplified notes for a game, not an engineering manual.
+
+    const DC_FOOTER = 'Juris Data Center tour · how the machines behind an AI judge work. Simplified notes, not an engineering manual.';
+
+    // What the plaques, racks and the console explain. Keys are referenced by
+    // zones.js; `short` is what the little brass plate shows.
+    const DC_LABELS = {
+      welcome: { short: 'WELCOME', title: 'Juris Data Center', text: [
+        'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer questions.',
+        'Each question reaches a language model over the network. This hall shows the equipment that keeps those models running, from the racks of GPUs to the batteries by the door.',
+      ] },
+      gpu: { short: 'GPU RACK', title: 'A GPU Rack', text: [
+        'A rack is a steel cabinet nineteen inches wide and about two metres tall. An AI server fills a few of its slots and packs eight GPUs, graphics processors that do thousands of simple multiplications at once, which is what a neural network is made of.',
+        'One rack like this can draw 30 to 100 kilowatts, ten times what a rack of ordinary servers draws. Those are the orange activity lights; green means the server is healthy, blue means it is talking to the network.',
+      ] },
+      gpupod: { short: 'GPU POD', title: 'The GPU Pod', text: [
+        'Racks are grouped into pods and wired together so a model too large for one GPU can be split across many. Each GPU holds a slice of the model and they trade partial results many times a second.',
+        'To the software, the pod answers as one very large machine. When a pod is busy, a question waits in a queue for the next free slice of it.',
+      ] },
+      storage: { short: 'STORAGE', title: 'Storage Racks', text: [
+        'Model weights, the numbers a model learned, run from hundreds of gigabytes to terabytes. They live here on flash drives with the logs and the data the operators keep.',
+        'When a model is put into service its weights are copied from these drives into GPU memory, which is faster but far smaller. That copy is why a cold start takes minutes and a warm answer takes seconds.',
+      ] },
+      network: { short: 'NETWORK', title: 'The Network Racks', text: [
+        'The switches here are the fast lane: GPUs exchange partial results over links of 400 to 800 gigabits per second, optical between rows, so the amber port lights never rest.',
+        'The yellow fibre on the wall is the road to the world. A question typed to the judge arrives through it, and the ruling leaves the same way.',
+      ] },
+      coldaisle: { short: 'COLD AISLE', title: 'The Cold Aisle', text: [
+        'You are standing on the perforated floor of a cold aisle. Chilled air is pushed under the raised floor and rises through these tiles in front of the racks; the servers’ fans pull it through and blow it out the back.',
+        'Doors or curtains at the aisle ends keep the cold and hot air from mixing. Mixing is the enemy: every degree of warm air that leaks round the front has to be cooled again.',
+      ] },
+      hotaisle: { short: 'HOT AISLE', title: 'The Hot Aisle', text: [
+        'The back of the racks faces a hot aisle, where the exhaust runs 35 to 45 °C. The warm air returns to the cooling units along the walls and comes back under the floor cold.',
+        'Technicians work from the cold side when they can. Nobody lingers in a hot aisle by choice.',
+      ] },
+      crac: { short: 'CRAC', title: 'CRAC: Computer Room Air Conditioner', text: [
+        'The grey cabinets along the walls are computer room air conditioners. They draw the hot return air across coils of chilled water and push it back under the raised floor at about 18 °C.',
+        'Modern AI halls add liquid cooling: cold plates bolted straight onto the chips, because air cannot carry away the heat of a hundred-kilowatt rack fast enough.',
+      ] },
+      pdu: { short: 'PDU', title: 'PDU: Power Distribution Unit', text: [
+        'A power distribution unit takes the protected feed from the batteries and splits it to each rack, metering the current as it goes. The readout shows what the row is drawing right now.',
+        'Every rack has an A feed and a B feed from different PDUs, so a failed breaker on one side takes nothing down.',
+      ] },
+      ups: { short: 'UPS', title: 'UPS: Uninterruptible Power Supply', text: [
+        'The battery cabinets carry the whole room for seconds to minutes while the diesel generators outside start and take the load.',
+        'Without them a blink on the grid would reboot every server at once. The top bar blinking means the batteries are charged and watching.',
+      ] },
+      fibre: { short: 'FIBRE', title: 'Fibre and Copper', text: [
+        'The yellow bundles on the tray are glass fibres carrying pulses of light, the only cable fast enough over any distance. The blue bundles are copper for short links, and the heavy cables below them carry power.',
+        'Fibre carries the questions in and the answers out; copper carries the power; the pipes carry the heat away. Everything else in the building is bookkeeping.',
+      ] },
+      water: { short: 'WATER LOOP', title: 'The Water Loop', text: [
+        'Two pipes run the length of the wall. Supply water arrives at 15 to 20 °C, picks up heat from the cooling coils and returns a few degrees warmer to the chillers and the fans on the roof.',
+        'Some sites use rivers, seawater or deep lake water instead of chillers. In LawScape the loop runs under the avenue to Holmes Lake, which is why the park has a lake.',
+      ] },
+      inference: { short: 'INFERENCE', title: 'Training and Inference', text: [
+        'Training teaches a model from data: weeks of work across thousands of GPUs, done once. Inference is answering a single question with the finished model, in milliseconds to seconds on a handful of GPUs, done millions of times.',
+        'When a robot justice generates a new answer at recess, a room like this handles the inference.',
+      ] },
+      justices: { short: 'THE BENCH', title: 'Where the Court’s Answers Come From', text: [
+        'Each robot draws on its own set of opinions. Live answers use a language model reached over the network. Its weights are not in this room.',
+        'A judge made of software still has an address, a power bill and a cooling loop. That is the point of the tour.',
+      ] },
+      console: { short: 'CONSOLE', title: 'The Operations Console', text: [
+        'What the operators watch: requests per second, the slowest one per cent of answers, how busy each GPU is, and the temperature of the air at the rack inlets.',
+        'Distance matters too. Light in fibre covers about a hundred miles in a millisecond, so a question from across the country spends part of its time simply travelling.',
+      ] },
+      redundancy: { short: 'N+1', title: 'N+1: One More of Everything', text: [
+        'Cooling units, power feeds and network paths all come with one more than the room needs, so any single one can fail or be serviced while the room keeps running.',
+        'The usual promise is 99.99 % uptime: fifty-two minutes of downtime in a year. Maintenance happens with the room live, which is why the technician never hurries.',
+      ] },
+      fire: { short: 'FIRE', title: 'Fire Suppression', text: [
+        'No water sprinklers hang over the servers. The red tanks hold a clean agent, a gas that floods the room and starves a fire of oxygen without soaking the machines.',
+        'Very early warning detectors sniff the air for the first particles of smoke, which is also why there is no food past the vestibule.',
+      ] },
     };
 
-    const canada = {
-      id: 'canada-practice', tabLabel: 'Canada · Provincial practice', citation: 'Canada', study: true,
-      snapshot: CANADA_PACK.version,
-      note: 'Ontario, British Columbia, Saskatchewan and related federal law. These summaries accompany the Canada exercises. Practitioner review is pending. See the separate FLSC shelf for the national model code.',
-      officialUrl: 'canada-test/SOURCES.md',
-      rules: CANADA_PACK.rules.map(rule => {
-        const ref = rule.sourceRefs[0];
-        return { number: rule.id, title: rule.title, text: [rule.summary, rule.limits, ref.locator].join('\n\n'),
-          url: CANADA_PACK.sources.find(s => s.id === ref.id).url };
-      }),
+    // W.A.T.T., the robot facilities technician.
+    const DC_TECH_LINES = [
+      'Ninety-nine point nine nine. The last nine is the expensive one.',
+      'Cold aisle in front, hot aisle behind. Do not stand in the hot aisle to warm up; I log that.',
+      'Fibre carries the questions in, copper carries the power, water carries the heat out. Everything else is bookkeeping.',
+      'Ask one of the nine robots a fresh question at recess. Somewhere, a rack like GPU-A3 gets to work.',
+      'No food past the vestibule. Crumbs are particulate contamination. So, frankly, is counsel.',
+      'Every rack here draws what a dozen homes draw. The lake across the avenue takes the heat.',
+    ];
+
+    // Signs in the park across the avenue.
+    Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES });
+  },
+  "js/world/avenue-road.js": (exports, require) => {
+    // The straight lanes run into covered passages. Keep a single distance for
+    // spacing and braking, including several seconds in transit beyond each portal.
+    const west = 2.25, east = 120.75, mid = 8.5;
+    const lane = east - west, tunnel = 12;
+
+    const AVENUE_ROAD = {
+      west, east, mid, lane, tunnel, length: 2 * (lane + tunnel),
+      westGate: west + 1.25, eastGate: east - 1.25, ramp: 2.5, depth: 32,
+      paved(x, y) {
+        return x >= Math.floor(west) && x <= Math.ceil(east) && Math.abs(y - mid) === 0.5;
+      },
     };
 
-    const STUDY_SHELVES = [mpre, ...RULE_LIBRARY, canada];
-    function shelfForPack(pack) {
-      if (pack === 'canada') return canada.id;
-      if (pack === 'sqe') return 'englandwales';
-      if (pack === 'juris') return 'nevada';
-      return RULE_LIBRARY.find(s => s.code && s.code === pack)?.id || mpre.id;
+    // World pixels below the sidewalk. The road surface and both ends of each
+    // vehicle use the same grade, including when only one axle is on the ramp.
+    function roadDrop(road, x) {
+      const clearance = Math.min(x - road.westGate, road.eastGate - x);
+      return road.depth * Math.max(0, Math.min(1, 1 - clearance / road.ramp));
     }
 
-    // The original California and New York emails sometimes cite multiple
-    // conduct rules. Exclude other authorities, such as NY court filing rules.
-    function caseRules(scenario) {
-      const code = packIdForSourceType(scenario.sourceType);
-      const shelf = RULE_LIBRARY.find(s => s.code && s.code === code);
-      if (!shelf) return [];
-      const numbers = scenario.ruleNumbers || (scenario.ruleNumber ? [scenario.ruleNumber]
-        : [...new Set(scenario.rule.split('Prof. Conduct ').at(-1).match(/\d+(?:\.\d+)+/g))]);
-      return numbers.map(n => shelf.rules.find(r => r.number === n))
-        .filter(r => r?.text).map(rule => ({ shelf, rule }));
+    function roadPose(road, distance) {
+      const leg = road.lane + road.tunnel;
+      const direction = distance < leg ? 1 : -1;
+      const along = distance % leg;
+      if (along < road.lane) {
+        const x = direction === 1 ? road.west + along : road.east - along;
+        return { x, y: road.mid - direction * 0.5, dx: direction, dy: 0 };
+      }
+      // Opposite ends of each hidden connection meet the two lanes tangentially.
+      const angle = Math.PI * (along - road.lane) / road.tunnel;
+      const dx = direction * Math.cos(angle), dy = direction * Math.sin(angle);
+      return { x: (direction === 1 ? road.east : road.west) + dy * 0.5, y: road.mid - dx * 0.5, dx, dy };
+    }
+    Object.assign(exports, { AVENUE_ROAD, roadDrop, roadPose });
+  },
+  "js/steakhouse.js": (exports, require) => {
+    // Both the local room and the online room schedule the same waiter. Each visit
+    // owns two round trips from the kitchen, one for the menu and one for the plate.
+    // The internal room ID stays stable for existing saves and firm connections.
+    const MEAL_HEAL = 30;
+    const CAFE_MENU = [
+      {id:'bowl', name:'Martian harvest bowl', description:'Roasted sweet potato, quinoa, kale and tahini.'},
+      {id:'tacos', name:'Red mesa tacos', description:'Black beans, avocado and tomato salsa on corn tortillas.'},
+      {id:'tart', name:'Sunrise citrus tart', description:'Dome-grown oranges on an almond crust with coconut cream.'},
+      {id:'juice', name:'Green juice', description:'Cold-pressed kale, cucumber, lime and pear.', cost:100},
+    ];
+    const DINING_TABLES = [
+      { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
+      { id: 2, seat: { x: 9, y: 6 }, table: { x: 9, y: 5 }, service: { x: 8, y: 5 } },
+      { id: 3, seat: { x: 3, y: 9 }, table: { x: 3, y: 8 }, service: { x: 4, y: 8 } },
+      { id: 4, seat: { x: 9, y: 9 }, table: { x: 9, y: 8 }, service: { x: 8, y: 8 } },
+    ];
+    // Seat IDs 1–4 preserve existing reservations. Each table extends away
+    // from the service aisle, with a second place setting and chair.
+    const DINING_SEATS = DINING_TABLES.flatMap(booth => {
+      const dx = Math.sign(booth.table.x - booth.service.x);
+      return [booth, { ...booth, id:booth.id+4,
+        seat:{...booth.seat,x:booth.seat.x+dx},table:{...booth.table,x:booth.table.x+dx} }];
+    });
+    const KITCHEN_PASS = { x: 6, y: 3 };
+    const WALK_MS = 1600;
+    const TABLE_PAUSE_MS = 600;
+    const TRIP_MS = WALK_MS * 2 + TABLE_PAUSE_MS;
+
+    function diningStage(visit, now) {
+      if (visit.finished) return 'finished';
+      if (visit.delivery != null) return now >= visit.delivery + WALK_MS ? 'served' : 'ordered';
+      return now >= visit.greeting + WALK_MS ? 'menu' : 'seated';
     }
 
-    function searchShelf(shelf, query) {
-      const prefix = shelf.citation.toLowerCase() + ' ';
-      let q = query.toLowerCase().trim().replace(/\s+/g, ' ');
-      if (q.startsWith(prefix)) q = q.slice(prefix.length);
-      q = q.replace(/^(?:rule |§\s*)/, '');
-      // A subsection lookup should open the full rule, including its exceptions.
-      const cite = q.match(/^((?:\d+-)?\d+(?:\.\d+)*(?:-?[a-z])?)((?:\s*\([a-z0-9]+\))*)$/);
-      return shelf.rules.filter(r => {
-        if (!q) return true;
-        if (cite && !shelf.study) {
-          const number = r.number.toLowerCase().replace(/^\D+/, '');
-          return cite[2] ? number === cite[1] : number.startsWith(q);
+    function nextTrip(visits, now) {
+      return Math.max(now, ...visits.map((v) => (v.delivery ?? v.greeting) + TRIP_MS));
+    }
+
+    function diningAction(visits, pid, tableId, action, now, meal = CAFE_MENU[0].id) {
+      const visit = visits.find((entry) => entry.pid === pid);
+      if (action === 'leave') return null;
+      if (action === 'sit') {
+        if (!DINING_SEATS.some((booth) => booth.id === tableId)) throw new Error('Choose a dining booth.');
+        if (visit?.table === tableId) return visit;
+        if (visit) throw new Error('Stand up before choosing another booth.');
+        if (visits.some((entry) => entry.table === tableId)) throw new Error('That seat is occupied.');
+        return { pid, table: tableId, greeting: nextTrip(visits, now), delivery: null, finished: false };
+      }
+      if (!visit || visit.table !== tableId) throw new Error('Sit down at this booth first.');
+      const stage = diningStage(visit, now);
+      if (action === 'order' && stage === 'menu') {
+        if (!CAFE_MENU.some(item => item.id === meal)) throw new Error('Choose a dish from the cafe menu.');
+        return { ...visit, meal, delivery: nextTrip(visits, now) };
+      }
+      if (action === 'eat' && stage === 'served') return { ...visit, finished: true };
+      throw new Error('The waiter is still serving this table.');
+    }
+
+    function waiterAt(visits, now) {
+      for (const visit of visits) {
+        const booth = DINING_SEATS.find((entry) => entry.id === visit.table);
+        if (!booth) continue;
+        for (const start of [visit.greeting, visit.delivery]) {
+          if (start == null || now < start || now >= start + TRIP_MS) continue;
+          const elapsed = now - start;
+          const progress = Math.min(1, elapsed / WALK_MS, (TRIP_MS - elapsed) / WALK_MS);
+          // A right-angle aisle keeps both approaches clear of occupied furniture.
+          const x = KITCHEN_PASS.x + (booth.service.x - KITCHEN_PASS.x) * Math.max(0, 2 * progress - 1);
+          const y = KITCHEN_PASS.y + (booth.service.y - KITCHEN_PASS.y) * Math.min(1, 2 * progress);
+          return { x, y, carryingMeal: start === visit.delivery && elapsed < WALK_MS };
         }
-        return [shelf.citation + ' ' + r.number, r.title, r.text].join(' ').replace(/\s+/g, ' ').toLowerCase().includes(q);
+      }
+      return { ...KITCHEN_PASS, carryingMeal: false };
+    }
+    Object.assign(exports, { MEAL_HEAL, CAFE_MENU, DINING_TABLES, DINING_SEATS, KITCHEN_PASS, diningStage, diningAction, waiterAt });
+  },
+  "js/world/landscape.js": (exports, require) => {
+    // The shoreline and movement grid use the same profile. The avenue's east
+    // tunnel still ends at tile 121, leaving a continuous pavement behind it.
+    const BEACH_START = 123;
+    const AVENUE_WIDTH = 131;
+    function shoreline(y) {
+      return 126.1+.69*Math.sin(y*.68)+.22*Math.cos(y*1.49);
+    }
+    function beachTile(x,y){
+      return x>=shoreline(y)?'o':'d';
+    }
+
+    const beds=[
+      [17,13,'Dwarf wheat','Potatoes','Golden heads of wheat rise over flowering potato plants.'],
+      [31,16,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the south path.'],
+      [31,11,'Peas','Basil','Pea tendrils wrap around the brass lattice above a row of basil.'],
+      [34,11,'Dwarf tomatoes','Peppers','A cluster of tiny red tomatoes and golden peppers brightens the walk.'],
+      [31,13,'Strawberries','Radishes','White flowers, red berries and pink radish crowns crowd the edge of the bed.'],
+    ];
+    const STREET_BEDS=beds.map(([x,y,first,second,text])=>({
+      type:'cropbed',x,y,first,second,title:first+' · '+second,text,
+      interact:{label:first+' · '+second,action:'read_plaque',standAt:{x,y:y+1}},
+    }));
+
+    function seeded(seed){
+      let n=seed|0;
+      return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);
+    }
+
+    // Rasterize the many tiny grains, branches and stone inclusions once at
+    // double density. Never allocate DOM objects in the shared server model.
+    const scenery=new Map();
+    function cachedArt(ctx,id,x,y,w,h,draw){
+      if(typeof document==='undefined'){
+        ctx.save();ctx.translate(x,y);draw(ctx);ctx.restore();return;
+      }
+      let canvas=scenery.get(id);
+      if(!canvas){
+        canvas=document.createElement('canvas');canvas.width=2*w;canvas.height=2*h;
+        const c=canvas.getContext('2d');c.scale(2,2);draw(c);
+        scenery.set(id,canvas);
+      }
+      ctx.drawImage(canvas,x,y,w,h);
+    }
+
+    function snow(ctx) {
+      const rand=seeded(833);
+      // A light dusting in the strip directly opposite Hardsell & Firestone.
+      for(const [x,y,rx,ry] of [[40,38,35,20],[85,42,48,24],[128,54,30,17],[105,20,32,14],[39,76,20,8]]){
+        ctx.fillStyle='#eef8ff9c';
+        ctx.beginPath();
+        for(let j=0;j<=100;j++){
+          const a=j*Math.PI/50,r=.77+rand()*.25;
+          ctx.lineTo(x+Math.cos(a)*rx*r,y+Math.sin(a)*ry*r);
+        }
+        ctx.fill();
+        for(let j=0;j<440;j++){
+          const a=rand()*Math.PI*2,r=Math.sqrt(rand())*1.12;
+          ctx.fillStyle=j%4?'#f0faff90':'#b3cfef93';
+          ctx.beginPath();ctx.ellipse(x+rx*r*Math.cos(a),y+ry*r*Math.sin(a),rand()*3+.3,rand()*1.5+.3,0,0,7);ctx.fill();
+        }
+      }
+    }
+
+    const sandWidth=(AVENUE_WIDTH-BEACH_START)*32, sandHeight=15*32;
+    function waveX(v,t=0,k=0){
+      const beach=(shoreline(v/32+4.5)-BEACH_START+.5)*32;
+      return beach+k+Math.sin(v*.065+t)*2+Math.cos(v*.195-t*.6)*1.35+3*Math.sin(t*.8+k*.085);
+    }
+    function coast(ctx,t,k){
+      ctx.beginPath();
+      for(let v=0;v<=sandHeight;v+=2)ctx.lineTo(waveX(v,t,k),v);
+    }
+    function drawBeach(ctx){
+      const rand=seeded(5009);
+      const sand=ctx.createLinearGradient(0,0,sandWidth*.55,0);
+      sand.addColorStop(0,'#cb9660');sand.addColorStop(.26,'#f2c485');
+      sand.addColorStop(.62,'#ffe5ad');sand.addColorStop(1,'#e8bf8a');
+      ctx.fillStyle=sand;ctx.fillRect(0,0,sandWidth,sandHeight);
+      for(let i=0;i<4200;i++){
+        ctx.fillStyle=i%3?'#fff4c561':'#9f5b3736';
+        ctx.fillRect(rand()*164,rand()*sandHeight,.25+rand()*1.7,.25+rand());
+      }
+      for(const [k,c] of [[-10,'#bf925e5c'],[-5,'#f6f8d296'],[0,'#abebda'],[12,'#6edbce']]){
+        coast(ctx,0,k);ctx.lineTo(sandWidth,sandHeight);ctx.lineTo(sandWidth,0);ctx.closePath();ctx.fillStyle=c;ctx.fill();
+      }
+      ctx.save();
+      coast(ctx,0,10);ctx.lineTo(sandWidth,sandHeight);ctx.lineTo(sandWidth,0);ctx.clip();
+      const sea=ctx.createLinearGradient(80,0,sandWidth,0);
+      sea.addColorStop(0,'#85e5ce');sea.addColorStop(.32,'#48cacc');sea.addColorStop(.67,'#117eab');sea.addColorStop(1,'#103b67');
+      ctx.fillStyle=sea;ctx.fillRect(0,0,sandWidth,sandHeight);
+      for(let i=0;i<1800;i++){
+        const u=rand()*sandWidth,v=rand()*sandHeight;
+        ctx.strokeStyle=i%3?'#c9fcff2b':'#054c7530';ctx.lineWidth=rand()*1.8;
+        ctx.beginPath();ctx.moveTo(u,v);ctx.quadraticCurveTo(u+rand()*5,v+4,u+rand()*5,v+rand()*15);ctx.stroke();
+      }
+      ctx.restore();
+      // A narrow retaining lip and recessed lights finish the artificial sea.
+      for(const [width,color] of [[12,'#4a4544'],[9,'#93755e'],[5,'#dbbf84']]){
+        ctx.lineWidth=width;ctx.strokeStyle=color;ctx.strokeRect(0,0,sandWidth,sandHeight);
+      }
+      ctx.fillStyle='#fcffe2';
+      for(let i=8;i<sandHeight;i+=16)for(const u of [1,sandWidth-3])ctx.fillRect(u,i,2,4);
+    }
+    function landscapeFloor(ctx,left,right,time){
+      if(left<0 && right>-400){
+        ctx.save();ctx.transform(1,.5,-1,.5,0,0);
+        cachedArt(ctx,'office-snow',1.5*32,10.5*32,160,96,snow);
+        ctx.restore();
+      }
+      if(right<(BEACH_START-20)*32)return;
+      ctx.save();ctx.transform(1,.5,-1,.5,0,0);
+      ctx.translate((BEACH_START-.5)*32,4.5*32);
+      cachedArt(ctx,'beach',0,0,sandWidth,sandHeight,drawBeach);
+      ctx.beginPath();ctx.rect(3,4,sandWidth-9,sandHeight-8);ctx.clip();
+      for(const [k,width,col] of [[-1,5,'#fffdd97d'],[0,1.8,'#ffffffdf'],[4,1,'#ffffffad'],[17,1.4,'#eefdf894'],[35,.9,'#ebffff88'],[64,.9,'#ebffff4d']]){
+        coast(ctx,time+k*.08,k);ctx.lineWidth=width;ctx.strokeStyle=col;
+        if(k>0)ctx.setLineDash([4,6,2,1,11,2]);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for(let i=0;i<150;i++){
+        const v=i*23%sandHeight,x=waveX(v,time)+(i*i*17)%108;
+        const r=Math.max(0,Math.sin(2*time+i*.96));
+        ctx.fillStyle='#e4ffffaa';ctx.fillRect(x-1,v,4*r,1);ctx.fillRect(x,v-r,1,r*3);
+      }
+      ctx.restore();
+    }
+    Object.assign(exports, { BEACH_START, AVENUE_WIDTH, beachTile, STREET_BEDS, seeded, cachedArt, landscapeFloor });
+  },
+  "js/world/planting.js": (exports, require) => {
+    const { cachedArt, seeded } = require("js/world/landscape.js");
+    const { dusk } = require("js/day.js");
+
+    function oval(c,x,y,w,h,color,angle=0){
+      c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,angle,0,2*Math.PI);c.fill();
+    }
+    function stroke(c,x,y,u,v,color,width=1) {
+      c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
+    }
+    function poly(c,points,color) {
+      c.fillStyle=color;c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.closePath();c.fill();
+    }
+
+    // Recessed grow lights sit just above the soil line. A short wash lights
+    // the lower canopy. Keep the pools small enough to read the path at night.
+    const heights={tree:50,fir:53,palm:46,tropical:32,perennials:23,gardenisland:57,saguaro:46,succulent:25,cactus:31};
+    // Choose a stable size and lean for every planting. Keep the roots on
+    // their original tiles so the walking paths and shadows stay aligned.
+    function plantShape(prop,zone='street'){
+      const indoor=prop.type==='plant';
+      if(!heights[prop.type]&&!indoor)return null;
+      let seed=(prop.x*37+prop.y)*1009;
+      if(indoor)for(const c of zone)seed=(Math.imul(seed,31)+c.charCodeAt(0))|0;
+      const rand=seeded(seed);
+      const height=(indoor ? .91 : .71)+rand()*.44;
+      const flip=rand()<.5 && prop.type!=='perennials';
+      const width=(.85+rand()*.29)*(flip?-1:1)*height;
+      return {width,height,lean:(rand()-.5)*.15};
+    }
+
+    function growLights(ctx,x,y,prop) {
+      const h=heights[prop.type];
+      if(!h)return;
+      const wide=prop.type==='gardenisland', pair=prop.type==='perennials';
+      x+=pair?17:0;y+=wide?26:pair?11:4;
+      const radius=wide?36:pair?22:h>32?14:10;
+      ctx.save();
+      for(const side of [-1,1]){
+        const u=x+radius*side,v=y+(pair?side*7:0);
+        oval(ctx,u,v,6,2.8,'#253632');
+        const wash=ctx.createRadialGradient(u,v,0,u,v,h*.92);
+        wash.addColorStop(0,'#fffad9e0');wash.addColorStop(.22,'#ffd39766');wash.addColorStop(1,'#d4ff8300');
+        ctx.fillStyle=wash;ctx.globalAlpha=.54+.4*dusk();ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
+        ctx.globalAlpha=1;
+        if(dusk()){
+          const halo=ctx.createRadialGradient(u,v,1,u,v,radius+9);
+          halo.addColorStop(0,'#fffcc5de');halo.addColorStop(1,'#ffbc4800');
+          ctx.fillStyle=halo;ctx.globalAlpha=dusk();ctx.fillRect(u-46,v-46,92,92);ctx.globalAlpha=1;
+        }
+        oval(ctx,u,v-.6,4.5,1.45,'#fff6ac');
+        oval(ctx,u,v-1,3,.8,'#fefff0');
+      }
+      ctx.restore();
+    }
+
+    // Fine, irregular boughs leave the snow on the ground, keeping both trees
+    // green against the white patch.
+    function fir(ctx,x,y,prop){
+      cachedArt(ctx,'fir'+prop.x,x-57,y-167,114,173,c=>{
+        const rand=seeded(prop.x*951);
+        const height=prop.x===2?157:131;
+        c.translate(57,166);c.lineCap='round';
+        stroke(c,0,-2,0,-height,'#422917',7);
+        stroke(c,-2,-3,-2,-height*.6,'#976035',1.5);
+        // Branches spiral around the trunk. The viewing angle exposes the
+        // upper needles of the near branches and the dark lower branches behind.
+        const shade=['#0c3028','#164036','#235443','#34654a','#507e55','#7e9b61','#afbb79'];
+        for(let tier=0;tier<21;tier++){
+          const progress=tier/21;
+          const rad=3+39*Math.pow(1-progress,.72);
+          const base=-31-(height-32)*progress;
+          for(let j=0;j<6;j++){
+            const angle=tier*2.4+j*1.045+rand()*.43;
+            const dx=Math.cos(angle), dz=Math.sin(angle);
+            const length=rad*(.64+.4*rand());
+            const drop=2+rand()*9-8*progress;
+            const brightness=2.3+rand()-.7*dx+.8*dz;
+            const slope=length*.24*dz+drop;
+            stroke(c,0,base,dx*length,base+slope,'#443a23',1.1);
+            for(let k=0;k<18;k++){
+              const t=k/18;
+              const u=dx*length*t,v=base+slope*t+3*Math.sin(t*3.14);
+              const twig=(.6+rand()*.6)*(2+(1-t)*9)*(1.1-.55*progress);
+              for(let dir=-1;dir<=1;dir+=2){
+                const edgeX=u+twig*(dx*.58+dir*dz),edgeY=v+twig*(dir*dx*.36+.7)-rand()*5;
+                stroke(c,u,v,edgeX,edgeY,'#163624',1.4);
+                for(let n=0;n<9;n++){
+                  const a=n/9;
+                  const h=u+(edgeX-u)*a,b=v+(edgeY-v)*a;
+                  const needle=rand()*5;
+                  const index=Math.min(6,Math.max(1,Math.floor(brightness+rand()*2-(k<5?1:0))));
+                  stroke(c,h,b,h+2*dx+dir*rand()*1.8,b+needle,shade[index-1],1.12);
+                  stroke(c,h,b,h+rand()*2.5*dir,b-needle,shade[index],.85);
+                  if(rand()>.58)stroke(c,h,b-needle,h+dx*1.6,b-needle-1.6,shade[Math.min(index+1,6)],.72);
+                }
+              }
+            }
+          }
+        }
+        for(let i=0;i<15;i++){
+          const v=-height+i*1.6;
+          for(let j=-1;j<=1;j+=2)stroke(c,0,v+2,j*rand()*(1+i*.5),v-5,'#537349',1.55);
+        }
       });
     }
-    Object.assign(exports, { STUDY_SHELVES, shelfForPack, caseRules, searchShelf });
+
+    function plant(c,x,y,kind,rand) {
+      const wheat=kind==='Dwarf wheat';
+      const vine=kind==='Peas'||kind==='Dwarf tomatoes'||kind==='Peppers';
+      const radish=kind==='Radishes', berry=kind==='Strawberries', chard=kind==='Swiss chard';
+      if(wheat) {
+        for(let j=0;j<10;j++){
+          const u=x+(rand()-.5)*13,v=y-14-rand()*14;
+          stroke(c,x,y,u,v,'#b69a47',.85);
+          for(let n=0;n<5;n++)oval(c,u+(n%2?1:-1),v-n*1.35,1,2.3,n%2?'#e6a333':'#ffdf71',n%2?.56:-.56);
+        }
+        return;
+      }
+      if(radish)oval(c,x,y-1,3.8,3,'#f55469');
+      const height=(vine?27:chard?15:berry||radish?6:11)+rand()*(vine?14:7);
+      stroke(c,x,y,x+1,y-height,chard?'#eb5353':'#527637',1.6);
+      const colors=chard?['#542f42','#903d49','#446738']:kind==='Lettuce'?['#85ba3e','#b6dd61','#d8e581']:['#24553a','#528f39','#92bd4d'];
+      for(let j=0;j<12;j++){
+        const a=(j%2?-1:1)*(.5+rand()*.8);
+        const u=x+Math.sin(a)*4,v=y-3-(height-3)*j/11;
+        const size=3+rand()*3.5;
+        oval(c,u+.8,v+.6,2.9,size,'#163724',a);
+        oval(c,u,v,2+rand()*1.6,size,colors[j<4?0:j<9?1:2],a);
+        stroke(c,u-Math.sin(a)*size,v+Math.cos(a)*size,u,v,chard?'#f87778':'#d6f68599',.65);
+      }
+      const fruit=berry?'#f1293b':kind==='Dwarf tomatoes'?'#f34124':kind==='Peppers'?'#ffbb22':null;
+      if(fruit)for(let j=0;j<3;j++){
+        const u=x+(j===0?-5:j===1?5:0),v=y-4-rand()*height;
+        oval(c,u,v,2.6,kind==='Peppers'?4.1:2.9,'#882f1e');
+        oval(c,u-.3,v-.8,2.55,kind==='Peppers'?4:2.55,fruit);
+        oval(c,u-1,v-2,1,.8,'#fffbd1');
+      }
+      if(kind==='Potatoes'||kind==='Peas'||berry){
+        for(let j=0;j<5;j++)oval(c,x+Math.sin(j*1.26)*1.8,y-height-3+Math.cos(j*1.26)*1.8,1.4,1.4,berry?'#fff9dd':'#f2cbff');
+        oval(c,x,y-height-3,1,1,'#e3a738');
+      }
+    }
+
+    function cropBed(ctx,x,y,p){
+      cachedArt(ctx,'crop'+p.first,x-42,y-74,132,116,c=>{
+        const rand=seeded(p.x*300+p.y);
+        c.translate(42,74);
+        poly(c,[[-34,0],[40,29],[40,18],[-34,-11]],'#76412a');
+        poly(c,[[40,29],[74,16],[74,5],[40,18]],'#412a21');
+        poly(c,[[-34,-11],[0,-24],[74,5],[40,18]],'#e1ac63');
+        poly(c,[[-30,-11],[0,-22],[70,5],[40,16]],'#40251b');
+        for(const [u,v,w] of [[-33,-6,40],[40,23,73]]){
+          const end=u<0?23:10;
+          stroke(c,u,v,w,end,'#392724',6);
+          stroke(c,u,v,w,end,'#d8aa53',3.5);
+          stroke(c,u,v,w,end,'#fffbd1',2);
+        }
+        if(p.first==='Peas'){
+          for(let k=0;k<=4;k++)stroke(c,k*8,-19+k*3,k*8,-62+k*3,'#e8b565',1.6);
+          for(let j=0;j<6;j++)stroke(c,0,-62+j*7,32,-50+j*7,'#af8242',1.15);
+        }
+        for(let i=0;i<8;i++)for(let j=0;j<3;j++){
+          const u=i*8.5-j*8, v=i*3.45+j*3.3;
+          plant(c,u-1,v-19,i<4?p.first:p.second,rand);
+        }
+      });
+      ctx.save();
+      for(const [u,v] of [[-15,1],[15,13],[54,17]]){
+        const g=ctx.createRadialGradient(x+u,y+v,0,x+u,y+v,20);
+        g.addColorStop(0,'#fffab8aa');g.addColorStop(1,'#ffe16f00');
+        ctx.globalAlpha=.56+.42*dusk();ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
+      }
+      ctx.restore();
+    }
+
+    function beachPalm(ctx,x,y,prop){
+      cachedArt(ctx,'palm'+prop.x,x-70,y-161,154,168,c=>{
+        const rand=seeded(32452+prop.x);
+        c.translate(70,160);c.lineCap='round';
+        for(let i=0;i<33;i++){
+          const u=17*Math.sin(i*.056),v=-i*3.3;
+          oval(c,u,v,6.7-.08*i,4.8,'#52311d',.12);
+          oval(c,u-1,v-1,5.3-.08*i,3.7,'#b37947',.25);
+        }
+        for(const [dx,dy] of [[-21,-31],[14,-27],[-58,10],[58,1],[-69,29],[60,28],[-43,53],[32,38],[-13,43]]){
+          const green=dy>20?'#32773c':'#599344';
+          const direction=Math.sign(dx);
+          for(let i=0;i<44;i++){
+            const f=i/44;
+            const u=16+dx*f,v=-108+dy*f-19*Math.sin(Math.PI*f);
+            const length=(9+rand()*14)*Math.sin(Math.PI*f);
+            const span=direction*length*(i%2?.6:.15);
+            stroke(c,u,v-1,u+span,v+length+rand()*5,'#153f2a',1.9);
+            stroke(c,u,v,u+span+1,v+length,green,1.35);
+            if(i%2===0)stroke(c,u,v-1,u+span+3,v+length*.72,'#acc76a',.83);
+            stroke(c,u,v-1,u+direction*1.6,v-1,'#c0c46f',1.3);
+          }
+        }
+        for(let i=0;i<4;i++)oval(c,7+i*4,-104+rand()*6,3.7,4.5,i%2?'#72502b':'#9f7a36');
+      });
+    }
+
+    function parasol(ctx,x,y){
+      ctx.save();ctx.translate(x,y);
+      oval(ctx,13,5,38,14,'#7c4c325e');
+      stroke(ctx,0,0,0,-64,'#724022',3.4);
+      stroke(ctx,-1,0,-1,-64,'#fff2b4',1.6);
+      for(let i=0;i<12;i++){
+        const a=i*Math.PI/6,b=a+Math.PI/6;
+        ctx.beginPath();ctx.moveTo(0,-67);ctx.lineTo(Math.cos(a)*39,12*Math.sin(a)-45);
+        ctx.quadraticCurveTo(Math.cos((a+b)/2)*43,Math.sin((a+b)/2)*13-37,Math.cos(b)*39,Math.sin(b)*12-45);
+        ctx.closePath();ctx.fillStyle=i%2?'#fff0d0':i>6?'#c13a2c':'#f56544';ctx.fill();
+      }
+      oval(ctx,0,-67,3.5,2.7,'#ffdb71');
+      ctx.restore();
+    }
+
+    // Distinct formations with layered sediment, dark broken basalt, wind-cut
+    // ochre spires and iron-rich rubble. Locations seed stable profiles.
+    function rock(ctx,x,y,p){
+      const kind=(p.variant??0)%5, seed=p.x*1033+p.y;
+      cachedArt(ctx,'stone'+seed,x-48,y-86,96,106,c=>{
+        const rand=seeded(seed);
+        c.translate(48,86);
+        const colors=[
+          ['#78422e','#9f4e2b','#d9854b','#ffbc75'],
+          ['#30272a','#553c3c','#845744','#bd8063'],
+          ['#873b20','#bd602a','#ea9450','#ffc16e'],
+          ['#583332','#8b5140','#c77858','#f3a581'],
+          ['#443039','#62382d','#99503a','#d49862'],
+        ][kind];
+        function fragment(x,y,w,h) {
+          const left=x-w,right=x+w, top=y-h, peak=x+w*(rand()-.5)*.7;
+          const cap=top+rand()*h*.26;
+          const points=[[left,y-2],[left+w*.18,top+h*.33],[peak-w*.43,cap],[peak+w*.28,top],[right-w*.29,top+h*.22],[right,y-4],[x+w*.35,y+h*.1],[x-w*.65,y+1]];
+          const split=[peak+w*.13,cap+h*.29];
+          poly(c,points,colors[0]);
+          poly(c,[points[0],points[1],points[2],split,points[7]],colors[2]);
+          poly(c,[points[7],split,points[4],points[6]],colors[1]);
+          poly(c,[points[1],points[2],points[3],points[4],split],colors[3]);
+          c.save();c.clip();
+          for(let i=0;i<w*2;i++)oval(c,left+rand()*w*2,top+rand()*h*.48,.8,.45,'#64251345');
+          c.restore();
+          poly(c,points,'#0000');c.save();c.clip();
+          for(let i=0;i<3*w;i++) {
+            const u=left+rand()*w*2,v=top+rand()*h;
+            oval(c,u,v,rand()*1.7,rand()*.98,i%3?'#210c0a30':'#ffd9b23d',-.26);
+          }
+          if(kind===0||kind===3||kind===2)for(let n=0;n<7;n++){
+            const v=top+(n+1)*h*.145;
+            c.beginPath();c.moveTo(left,v);c.lineTo(peak,v+2);c.lineTo(right,v-3);
+            c.strokeStyle=n%2?'#f4c19085':'#47160790';c.lineWidth=rand()*1.4+.25;c.stroke();
+          }
+          c.restore();
+        }
+        if(kind===2){
+          fragment(10,-6,14,47+rand()*22);fragment(-10,-1,13,36+rand()*20);
+        }else if(kind===1||kind===4){
+          for(let i=0;i<6;i++)fragment(rand()*42-22,-8+i*2.3,6+rand()*11,8+rand()*23);
+        }else{
+          fragment(4,-5,18+rand()*12,18+rand()*22);fragment(-16,2,12,12+rand()*11);
+        }
+        for(let i=0;i<8;i++)fragment(rand()*64-32,rand()*8+3,2+rand()*4,3+rand()*4);
+      });
+    }
+    Object.assign(exports, { plantShape, growLights, fir, cropBed, beachPalm, parasol, rock });
+  },
+  "js/data/legalquants.js": (exports, require) => {
+    // The lobby stays public. Keep membership separate from a firm invitation,
+    // apartment assignment or saved visit. A future members-only release needs a
+    // verified membership from the identity service for both account and room.
+    const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
+    const LQ_PREVIEW = true;
+    function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
+    function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {
+      if (!upperFloor(to)) return true;
+      return (preview || member===true) && (resume ? from===to : teleport || LQ_FLOORS.includes(from));
+    }
+
+    const LQ_PROGRAMS = {
+      lq_assess: ['Take LQ Assess','Work through a timed client matter with Claude Code or Codex. See the application process, sample work and assessment criteria.','https://www.legalquants.com/assess'],
+      lq_residency: ['Join the Residency','Build a tool for your practice with a legal quant as your mentor. Explore the four-week programme and upcoming cohorts.','https://residency.legalquants.com/'],
+      lq_foundations: ['Foundations','Spend a week learning to work with AI agents in Claude Code and Codex, then try a mock matter.','https://foundations.legalquants.com/'],
+    };
+
+    const FOUNDERS = {
+      'jamie-tso': {
+        name:'Jamie Tso', role:'Founder',
+        bio:[
+          'A funds lawyer by training, Jamie started automating fund document reviews as a trainee in 2020. At his former firm he single-handedly built internal AI tools used by around 500 lawyers across 18 offices.',
+          'In late 2025 he rebuilt the core tabular review feature of Harvey and Legora in an afternoon and open-sourced it. His demos of lawyer-built tools have drawn more than 160,000 views on LinkedIn. His essay “The Jane Street of Law” is credited with coining the term “legal quant”.',
+          'In March 2026 he left practice to build LegalQuants full time. Anthropic named this selective network of legal quants an early contributor to Claude for Legal, and OpenAI selected it as a launch partner for Astra for Law.',
+          'Jamie built the Residency programme, featured in Law.com and The Lawyer. It has delivered more than 800 hours of one-on-one mentoring to 65 senior lawyers from 14 countries. He also built Foundations, a one-week course in Claude Code and Codex, the LQ Assess admissions test, the LQBrain knowledge base, The Mirror self-assessment, the LQClaw community agent and the member platform.',
+        ],
+      },
+      'raymond-sun': {
+        name:'Raymond Sun', role:'Co-founder',
+        bio:[
+          'Raymond founded techieray labs, the regulatory intelligence lab behind the Global AI Regulation Tracker. The first tracker of its kind with global coverage, it spans more than 2,000 AI regulations across over 200 jurisdictions and serves more than 70,000 active users a month. AI safety institutes, governance platforms and universities worldwide use its commercial API.',
+          'He created the Synctrainer app and algorithm to analyse dance synchronisation. K-pop and J-pop companies use it to train their dancers.',
+          'Named Australian 30 Under 30 Technology Lawyer of the Year in 2023 and a LinkedIn Top Voice on AI, Raymond also runs the Data Science and AI Association of Australia. He previously built legal document automation at LawPath as a legal engineer and smart contract infrastructure at IBM on secondment as a software engineer.',
+        ],
+      },
+    };
+
+    // Edited dispatches with permanent story links, available even when offline.
+    // The fictional mineral case and its on-air actions are a separate desk.
+    const JANE_STREET = 'insights/the-jane-street-of-law-the-rise-of-the-legal-quant';
+    const LQ_STORIES = [
+      ['Newsroom','18 Oct 2026','Weil and Sheppard Mullin lawyers finish the Residency','The first three cohorts brought 45 lawyers through the programme. Each paired up with a mentor to build a working tool for their practice.','newsroom/residency-weil-sheppard-mullin'],
+      ['Newsroom','13 Oct 2026','How well can AI forecast a ruling?','John J. Hughes III put models to the test with briefs from 91 federal cases. LegalForecastBench checks the predictions against what judges actually decided.','newsroom/legalforecastbench'],
+      ['Insights','27 Jul 2026 · Joel Kaufmann','How Cheating at Video Games Created a LegalQuant','A teenager with limited computer time wanted to skip the grind. Tinkering with game scripts became an attorney’s first lesson in automation.','insights/how-cheating-at-video-games-created-a-legalquant'],
+      ['Insights','7 Mar 2026 · Jamie Tso','The Jane Street of Law','What could a law firm learn from a trading firm? Jamie Tso explores what changes when lawyers build the tools they work with.',JANE_STREET],
+    ];
+    const LQ_AI = 'https://www.legalquants.com/lqai';
+
+    // Public weekly records in LegalQuants/lq-ai-community at f99bc96.
+    // Short subject labels come from the decision log, including the two cancellations.
+    const MEETING_INDEX = 'https://github.com/LegalQuants/lq-ai-community/tree/main/meetings';
+    const MEETINGS = [
+      ['11-29','Document intake'],
+      ['11-22','New interface'],
+      ['11-15','Progress videos'],
+      ['11-08','Project direction'],
+      ['11-01','Gateway proposal'],
+      ['10-25','Release 0.9.1'],
+      ['10-18','Workspace events'],
+      ['10-11','Canceled'],
+      ['10-04','Contributor stories'],
+      ['09-27','Canceled'],
+      ['09-20','Request budgets'],
+      ['09-13','Review process'],
+      ['09-06','Survey proposals'],
+      ['08-30','Operator trust'],
+      ['08-23','Release timing'],
+      ['08-16','Document tools'],
+      ['08-09','Version policy'],
+      ['07-26','Governance'],
+      ['07-19','Decision process'],
+    ].map(([day,topic])=>{
+      const date='2026-'+day;
+      return {date,topic,url:'https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/'+date+'-weekly/notes.md'};
+    });
+
+    // Original dialogue dramatizing the published, anonymous committee summary.
+    const COMMITTEE_DATE='November 29, 2026';
+    const DISCUSSION_RECORD=MEETINGS.find(record=>record.date==='2026-11-29').url;
+    const DISCUSSION=[
+      [0,'What should a new contributor try first?'],
+      [1,'Start in Labs. A small project makes a good introduction.'],
+      [2,'Could we help people bring Word files into a matter?'],
+      [0,'Yes. Let’s start with the document ingestion proposal.'],
+      [1,'What if a firm already keeps matters in Clio or Filevine?'],
+      [2,'Try reading one matter through the official MCP server.'],
+      [0,'Read only for the first version?'],
+      [1,'Right. We can test the connection without changing a file.'],
+      [2,'I’ll ask who still wants to pick up an open task.'],
+    ];
+    const HOLOGRAMS=[
+      {x:5,y:3,facing:1,style:6},
+      {x:10,y:6,facing:-1,style:3},
+      {x:9,y:3,facing:-1,style:9},
+    ];
+    function conferenceLine(t){
+      const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];
+      return {...HOLOGRAMS[index],index,text,lift:98};
+    }
+    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, MEETING_INDEX, MEETINGS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
+  },
+  "js/world/lq-lobby.js": (exports, require) => {
+    const { LQ_PROGRAMS, FOUNDERS, HOLOGRAMS } = require("js/data/legalquants.js");
+    const { goldPlaque } = require("js/world/signs.js");
+    const { texture } = require("js/engine/habitat.js");
+
+    function founder(portrait, x, y, standAt) {
+      const {name:title}=FOUNDERS[portrait];
+      return {type:'founder', title, portrait, x,y,
+        interact:{label:'Read plaque · '+title,action:'read_plaque',standAt}};
+    }
+
+    function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
+      const kiosk=action==='lq_assess'||action==='lq_join';
+      return {type:'lq_desk',x,y,kiosk,plate:label,interact:{label,action,standAt:{x:x+1,y:y+1}}};
+    }
+    const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
+
+    const LQ_LOBBY = {
+      id:'lq_lobby', name:'LQ HQ — Founders’ Lobby', walls:'graphite', w:17,h:17,
+      spawn:{x:13,y:13},light:{pool:'78,226,156',poolAlpha:.13,dark:.28},
+      // The far wall and both plinths sit on the same marble course.
+      tile(x,y){return x+y<12 || x+y>31 || Math.abs(x-y)>14 ? 'x':'m';},
+      props:[
+        founder('jamie-tso',3,9,{x:6,y:10}),
+        founder('raymond-sun',9,3,{x:10,y:6}),
+        // Face the aisle, one kiosk below each plinth, clear of the inscriptions.
+        terminal(7,14,'lq_assess'),
+        terminal(13,8,'lq_join','Join Us'),
+      ],
+      portals:[
+        {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
+        {x:15,y:15,label:'Leave LQ HQ — The Judicial Dome',to:'street',dest:{x:59,y:6}},
+      ],
+      npcs:[],
+    };
+
+    function floor(id,name,props){
+      return {id,name,w:14,h:11,walls:'graphite',spawn:{x:6,y:9},
+        tile(x,y){return id==='lq_lab'?'f':x>=3&&x<=10&&y>=3&&y<=8?'r':'w';},
+        light:{pool:'98,236,191',poolAlpha:.15,dark:.32},
+        props,npcs:[],portals:[{...LQ_LANDING}]};
+    }
+
+    const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
+      terminal(3,6,'lq_review','Tabular review'),
+      terminal(6,3,'lq_playbook','Playbooks'),
+      terminal(10,6,'lq_routing','Model routing'),
+      terminal(10,2,'lq_plugins','Astra for Law'),
+      {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
+      {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
+      {type:'plant',x:12,y:1},
+    ]);
+
+    const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
+      {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
+      {type:'boardtable',x:4,y:5},
+      ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
+      ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
+        interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
+      {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
+    ]);
+
+    // Alternate grid axes on the straight marble aisle. Elsewhere use normal A*.
+    function aislePath(x,y,dest) {
+      if(x!==y||dest.x!==dest.y)return null;
+      const path=[], step=Math.sign(dest.x-x);
+      while(x!==dest.x){
+        x+=step;path.push({x,y});
+        y+=step;path.push({x,y});
+      }
+      return path;
+    }
+
+    const FOUNDER = {
+      w:3,h:3,solid:true,
+      draw(ctx,x,y,prop){
+        ctx.save();
+        ctx.translate(x,y+52);
+        const art=texture(prop.portrait);
+        ctx.fillStyle='#02191199';
+        ctx.beginPath();ctx.ellipse(0,-8,85,18,0,0,Math.PI*2);ctx.fill();
+        if(art){
+          ctx.save();
+          ctx.scale(1,-.44);ctx.globalAlpha=.13;
+          ctx.drawImage(art,0,art.height*.7,art.width,art.height*.3,-110,-99,220,99);
+          ctx.restore();
+          ctx.drawImage(art,-110,-330,220,330);
+        }
+        const {name,role}=FOUNDERS[prop.portrait];
+        goldPlaque(ctx,0,-26,96,27,[name,role],10);
+        ctx.restore();
+      }
+    };
+
+    // The landing at the front edge of each upper floor opens the elevator.
+    function drawLQLanding(ctx,x,y){
+      ctx.save();ctx.translate(x,y);
+      // Project the stair treads onto the same plane as the gold floor inlay.
+      ctx.transform(1,.5,0,1,0,0);
+      const rail=ctx.createLinearGradient(-44,0,18,0);
+      rail.addColorStop(0,'#945e28');rail.addColorStop(.48,'#ffdb83');rail.addColorStop(1,'#9b6528');
+      for(let i=0;i<5;i++){
+        const x=-18-i*6,v=4+i*12;
+        ctx.fillStyle='#082721';ctx.fillRect(x,v,36,8);
+        ctx.fillStyle='#457665';ctx.beginPath();ctx.moveTo(x,v);ctx.lineTo(x+36,v);
+        ctx.lineTo(x+42,v-6);ctx.lineTo(x+6,v-6);ctx.fill();
+        ctx.fillStyle=rail;ctx.fillRect(x,v,36,1.45);
+      }
+      ctx.restore();
+    }
+
+    // Draw the staircase at the foot of the brass doors, in world coordinates.
+    function drawLQStairs(ctx) {
+      ctx.save();
+      ctx.translate(0,147);
+      const gold=ctx.createLinearGradient(-95,0,95,0);
+      ['#8b551d','#ffde90','#b27728','#fff0be','#ae6d21'].forEach((c,i)=>gold.addColorStop(i/4,c));
+      ctx.fillStyle='#020e0ac4';ctx.fillRect(-97,38,194,19);
+      for(let i=0;i<7;i++){
+        const y=7.5*i, w=66+i*5;
+        const marble=ctx.createLinearGradient(0,y,0,y+8);
+        marble.addColorStop(0,'#8cbaa1');marble.addColorStop(.45,'#38675a');
+        marble.addColorStop(.5,'#104437');marble.addColorStop(1,'#001e1b');
+        ctx.fillStyle=marble;ctx.fillRect(-w,y,2*w,8);
+        ctx.fillStyle=gold;ctx.fillRect(-w,y+3,2*w,1.1);
+      }
+      for(const dir of [-1,1]){
+        ctx.save();ctx.scale(dir,1);ctx.strokeStyle='#684517';ctx.lineWidth=5;
+        ctx.beginPath();ctx.moveTo(66,1);ctx.lineTo(66,-30);ctx.lineTo(96,16);ctx.lineTo(96,50);ctx.stroke();
+        ctx.lineWidth=2;ctx.strokeStyle='#ffe4a0';ctx.stroke();
+        ctx.fillStyle='#ffe0a0';ctx.beginPath();ctx.arc(96,15,4,0,7);ctx.fill();ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Both displays face the entrance so the text stays horizontal under the plaques.
+    function drawLobbyKiosk(ctx,x,y,label){
+      ctx.save();ctx.translate(x,y);
+      const metal=ctx.createLinearGradient(-49,0,49,0);
+      for(const [p,c] of [[0,'#0c2421'],[.16,'#40655b'],[.53,'#142e2a'],[.85,'#2e4b46'],[1,'#081512']])metal.addColorStop(p,c);
+      function panel(w,y,h,r,color,stroke){
+        ctx.beginPath();ctx.roundRect(-w/2,y,w,h,r);ctx.fillStyle=color;ctx.fill();
+        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();}
+      }
+      ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,3,63,11,0,0,Math.PI*2);ctx.fill();
+      panel(104,-9,14,5,'#031410','#9d7940');
+      panel(94,-16,16,4,metal,'#a68a4e');
+      panel(80,-47,36,3,metal);
+      panel(68,-21,2,1,'#8ee8c8');
+      panel(122,-80,52,6,metal,'#d7b775');
+      panel(114,-76,44,3,'#061f1b','#629685');
+      ctx.textAlign='center';
+      ctx.fillStyle='#83ddc1';ctx.font='bold 9px Arial';ctx.fillText('L Q   /   A C A D E M Y',0,-61,92);
+      ctx.fillStyle='#fff4cc';ctx.font='bold 15px Arial';ctx.fillText(label,0,-41,104);
+      ctx.restore();
+    }
+    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs, drawLobbyKiosk });
+  },
+  "js/engine/habitat.js": (exports, require) => {
+    const { windowLight } = require("js/engine/weather.js");
+    const { CAMPUS } = require("js/data/campus.js");
+    const { painting } = require("js/data/paintings.js");
+    const { homePaintings } = require("js/state.js");
+
+    // A single decode per texture, shared by door prefetch and first paint.
+    const art=new Map();
+    let deferred=new Set();
+    function load(name,assets){
+      if(!art.has(name)){
+        const image=new Image();
+        const entry={image,ready:false};
+        art.set(name,entry);
+        image.decoding='async';
+        entry.loaded=new Promise(resolve=>{
+          image.onload=async()=>{
+            try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
+            entry.ready=!!image.naturalWidth;
+            resolve();
+          };
+          image.onerror=()=>{entry.failed=true;resolve();};
+          image.src=assets?.[name+'.webp'] || 'assets/mars/'+name+'.webp';
+        });
+      }
+      return art.get(name);
+    }
+    function texture(name,assets){
+      if(typeof Image==='undefined'||deferred.has(name))return null;
+      const entry=load(name,assets);
+      return entry.ready?entry.image:null;
+    }
+    function prepareTextures(files,assets,retry=false){
+      if(typeof Image==='undefined')return Promise.resolve([]);
+      // Retry on a new visit, never in the draw or hover loop.
+      if(retry)for(const file of files)if(art.get(file)?.failed)art.delete(file);
+      const loading=files.map(file=>load(file,assets));
+      return Promise.all(loading.map(entry=>entry.loaded));
+    }
+    // Only pin a late image to the fallback for this visit. A new visit can use it.
+    function beginVisit(files){
+      deferred=new Set(files.filter(file=>!art.get(file)?.ready));
+    }
+
+    // Each bay has a center and a maximum width and height on the wall plane.
+    // These are the same complete framed images the Depot and home panels use.
+    function drawPaintings(ctx, bays, scale = 1, slope = 0) {
+      const slots = homePaintings();
+      for (let i = 0; i < bays.length; i++) {
+        const work = painting(slots[i]);
+        if (!work) continue;
+        const img = texture('paintings/' + work.slug);
+        if (!img) continue;
+        const [x, y, w, h] = bays[i];
+        const fit = Math.min(w / (img.width * scale), h / img.height);
+        const width = img.width * fit, height = img.height * fit;
+        ctx.save();
+        ctx.transform(scale, slope, 0, 1, x, y);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#180601aa';
+        ctx.fillRect(-width / 2 + 1, -height / 2 + 2, width, height);
+        ctx.drawImage(img, -width / 2, -height / 2, width, height);
+        ctx.restore();
+      }
+    }
+
+    function landscape(ctx, w, h) {
+      const img = texture('ground');
+      if (!img) return false;
+      const scale = Math.max(w / img.width, h / img.height);
+      const sw = img.width * scale, sh = img.height * scale;
+      ctx.drawImage(img,(w-sw)*.5, Math.min(0,Math.max(h-sh, h*.45-sh*.4)), sw, sh);
+      const vignette = ctx.createRadialGradient(w*.5,h*.48,0,w*.5,h*.48,Math.max(w,h)*.62);
+      vignette.addColorStop(0,'#3b150342'); vignette.addColorStop(.64,'#120b0caa'); vignette.addColorStop(1,'#07080dfc');
+      ctx.fillStyle = vignette; ctx.fillRect(0,0,w,h);
+      return true;
+    }
+
+    // US and international collections occupy opposite walls of the library.
+    // Mapping the plates onto upright surfaces preserves the ground projection.
+    function panel(ctx, name, width, height, mirror) {
+      const sheet = texture(name.slice(0,-1));
+      if (!sheet) return;
+      const x = Number(name.at(-1))%2, y = Number(name.at(-1))>>1;
+      const sw = sheet.width/2, sh = name.startsWith('widgetoffice') ? sheet.height : sheet.height/2;
+      const bays = Math.max(1,Math.round(width/height/1.85));
+      for (let i=0;i<bays;i++) {
+        ctx.save();
+        const reverse = mirror !== !!(i%2);
+        ctx.translate((i + Number(reverse))*width/bays,0);
+        if (reverse) ctx.scale(-1,1);
+        ctx.drawImage(sheet,x*sw+8,y*sh+15,sw-16,sh-30,0,-height,width/bays+.3,height);
+        ctx.restore();
+      }
+    }
+    function rail(ctx, width, y, accent) {
+      const rim = ctx.createLinearGradient(0,y,0,y+10);
+      for(const [k,c] of [[0,'#1e1614'],[.25,'#a16d42'],[.42,accent],[.6,'#533521'],[1,'#150f0e']]) rim.addColorStop(k,c);
+      ctx.fillStyle=rim;ctx.fillRect(0,y,width,10);
+    }
+    function elevation(ctx,zone) {
+      const info = CAMPUS[zone.id];
+      if (!info?.[3]) return false;
+      const [, , ,left,right,H] = info;
+      const l = texture(left.slice(0,-1)), r = texture(right.slice(0,-1));
+      if (!l || !r) return false;
+      const accent = zone.id.startsWith('lq_') ? '#94ffd1' : zone.id==='datacenter' ? '#91d6ff' : '#ffd69c';
+      for (const side of [-1,1]) {
+        const length = ((side===1 ? zone.w : zone.h)-1)*32;
+        ctx.save(); ctx.transform(side,.5,0,1,0,16);
+        if(zone.id==='lq_conference' && side<0){
+          ctx.fillStyle='#091f1e';ctx.fillRect(0,-H,length,H);
+        }else if(zone.id==='law_school'){
+          const plaster=ctx.createLinearGradient(0,-H,0,0);
+          plaster.addColorStop(0,'#9d9183');plaster.addColorStop(.6,'#d3c8ae');plaster.addColorStop(1,'#a7967c');
+          ctx.fillStyle=plaster;ctx.fillRect(0,-H,length,H);
+          ctx.fillStyle='#4c3023';ctx.fillRect(0,-35,length,35);
+        }else panel(ctx,side===1 ? right : left,length,H,side<0);
+        if (zone.id === 'apartment' && side === 1) {
+          drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
+        }
+        if(zone.id.startsWith('widget')||zone.id==='jail'){
+          ctx.save();ctx.translate(0,-H);
+          windowLight(ctx,length,H,side<0);
+          ctx.restore();
+        }
+        const fade=ctx.createLinearGradient(0,0,0,-H);
+        fade.addColorStop(0,'#100a09c9');fade.addColorStop(.43,'#140b091e');fade.addColorStop(.82,'#0000');fade.addColorStop(1,'#0c080754');
+        ctx.fillStyle=fade;ctx.fillRect(0,-H,length,H);
+        // Deep reveals, structural ties and downlights along the cut edge.
+        rail(ctx,length,-H-4,accent); rail(ctx,length,-9,accent);
+        for(const x of [0,length-9]){
+          const g=ctx.createLinearGradient(x,0,x+10,0);
+          g.addColorStop(0,'#201713');g.addColorStop(.34,'#986442');g.addColorStop(.42,accent);
+          g.addColorStop(.51,'#825431');g.addColorStop(1,'#180e0c');
+          ctx.fillStyle=g; ctx.fillRect(x,-H,10,H+1);
+        }
+        ctx.fillStyle='#161717'; ctx.fillRect(length,-H-5,5,H+7);
+        ctx.fillStyle=accent;ctx.fillRect(length+1,-H+11,1.2,H-20);
+        ctx.save();ctx.transform(1,0,-1,1,0,-H-3);
+        ctx.fillStyle='#302324';ctx.fillRect(0,-7,length,7);
+        ctx.fillStyle='#b48354';ctx.fillRect(0,-7,length,1.5);
+        ctx.restore();
+        const count = Math.ceil(length/94);
+        for(let k=0;k<count;k++){
+          const x=(k+.5)*length/count;
+          ctx.fillStyle=accent;ctx.fillRect(x-6,-H+6,12,2);
+          const wash=ctx.createRadialGradient(x,-H+6,0,x,-H+6,42);
+          wash.addColorStop(0,accent+'59');wash.addColorStop(1,accent+'00');
+          ctx.fillStyle=wash;ctx.fillRect(x-38,-H+7,76,45);
+        }
+        ctx.restore();
+      }
+      return true;
+    }
+
+    // The same 64 x 32 coordinate system as collision, input and the room server.
+    function flooring(ctx,zone) {
+      const sheet=texture('floors');
+      if(!sheet) return;
+      const sw=sheet.width/2, sh=sheet.height/2;
+      const w=(zone.w-1)*32,h=(zone.h-1)*32;
+      ctx.save();ctx.transform(1,.5,-1,.5,0,16);
+      const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='sidebar';
+      for(let y=1;y<zone.h;y++){
+        for(let x=1;x<zone.w;x++){
+          const ch=zone.tile(x,y);
+          if (ch==='x'||ch==='t') continue;
+          const material=ch==='r'?3:dark||ch==='f'||ch==='M'?2:ch==='m'||ch==='#'?1:0;
+          const s=material===3?7:11;
+          const u=(x-1)*32,v=(y-1)*32;
+          ctx.globalAlpha=material===3?.77:ch==='f'&&!dark?.34:.95;
+          ctx.drawImage(sheet,(material%2)*sw+6+((x-1)%s)*(sw-12)/s,(material>>1)*sh+6+((y-1)%s)*(sh-12)/s,
+            (sw-12)/s,(sh-12)/s,u,v,32.65,32.65);
+          if (material===1||material===2){
+            ctx.fillStyle='#00000022';ctx.fillRect(u,v,32,.65);ctx.fillRect(u,v,.65,32);
+          }
+          if(material===3) {
+            ctx.fillStyle='#d3ac68';
+            if (x===1 || zone.tile(x-1,y)!=='r') ctx.fillRect(u+2,v,1.5,32);
+            if (y===1 || zone.tile(x,y-1)!=='r') ctx.fillRect(u,v+2,32,1.5);
+            if (x===zone.w-1 || zone.tile(x+1,y)!=='r') ctx.fillRect(u+29,v,1.5,32);
+            if (y===zone.h-1 || zone.tile(x,y+1)!=='r') ctx.fillRect(u,v+29,32,1.5);
+          }
+        }
+      }
+      ctx.globalAlpha=1;
+      ctx.strokeStyle=zone.id.startsWith('lq_')?'#86efb9':'#cf9359';ctx.lineWidth=1.5;ctx.strokeRect(5,5,w-10,h-10);
+      ctx.strokeStyle='#2418109e';ctx.strokeRect(8,8,w-16,h-16);
+      // Raking sunlight interrupted by mullions. Confine it to the floor.
+      ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
+      const light=ctx.createLinearGradient(0,0,0,h);
+      light.addColorStop(0, dark ? '#71ffda37':'#ffdb994c');light.addColorStop(1,'#ffb55b00');
+      ctx.transform(1,0,-.35,1,w*.24,0);
+      ctx.fillStyle=light;
+      for(let x=0;x<w;x+=w*.18) ctx.fillRect(x,0,w*.16,h);
+      ctx.restore();
+    }
+
+    // At normal zoom, frame the architecture whenever there is enough room.
+    // Otherwise follow the attorney, keeping the near aisle in view.
+    function frameInterior(renderer, zone, w, h, room) {
+      const height=CAMPUS[zone.id]?.[5];
+      if (!height) return;
+      const hall = zone.id==='law_library';
+      const art = room?.bounds;
+      const trim = art && !hall ? art.h*.021 : 0;
+      const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
+      const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
+      const chambers = zone.id === 'judges_chambers';
+      // On short landscape phones the seven controls share a single row.
+      const compact = chambers && w>=480 && w<=730 && h<=500;
+      const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
+      const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+      const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
+      const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
+      // Fit the entrance and all five District visitors together on narrow phones.
+      const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference' ? 596 : 0;
+      const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
+        : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
+      // On a phone, leave room for the full right wall and the attorney at
+      // the apartment door. At higher zoom the camera follows the player.
+      const apartment = art && zone.id === 'apartment';
+      const minimum = apartment ? Math.min(.76, w / 574) : .76;
+      const normal=zone.id==='lq_lobby' ? Math.min(1.88,(w-16)/592,(h-inset-bottom-8)/712)
+        : art ? Math.max(minimum,Math.min(1.88,fit))
+        : Math.max(floorMin,Math.min(1.44,fit*.95));
+      const overview=Math.min(normal,fit,1);
+      const scale=renderer.directory ? fit
+        : renderer.zoom<1 ? overview+(normal-overview)*(renderer.zoom-.6)/.4 : renderer.zoom*normal;
+      renderer.viewScale=scale;
+      const center=(start,end,size,focus)=>size/2-Math.max(Math.min(focus,end-size/2),start+size/2);
+      const vw=w/scale,vh=(h-inset-bottom)/scale;
+      const focusX = (apartment || chambers) && renderer.zoom <= 1
+        ? renderer.focus.x + Math.max(0,Math.min((chambers ? .36 : .22)*vw,320-vw/2-renderer.focus.x))
+        : renderer.focus.x;
+      const focusY = renderer.focus.y - (compact ? 8 : chambers ? 38 : 74);
+      renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,focusX);
+      renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,focusY));
+    }
+    Object.assign(exports, { texture, prepareTextures, beginVisit, drawPaintings, landscape, elevation, flooring, frameInterior });
+  },
+  "js/engine/weather.js": (exports, require) => {
+    const { viewMinute, storm, dusk } = require("js/day.js");
+
+    // Paint only the window surface. Room furnishings and people stay indoors.
+    function windowLight(ctx,width,height,sunward=true){
+      const front=storm(),minute=viewMinute(),dark=dusk();
+      ctx.save();
+      const warm=ctx.createLinearGradient(0,0,0,height);
+      warm.addColorStop(0,'#ffc161');warm.addColorStop(.85,'#ff9168');warm.addColorStop(1,'#bc6553');
+      ctx.fillStyle=warm;ctx.globalAlpha=.20*(1-dark);ctx.fillRect(0,0,width,height);
+      ctx.fillStyle=front?'#251826':'#0b1931';ctx.globalAlpha=dark*(.36+(front?.level||0)*.45);
+      ctx.fillRect(0,0,width,height);
+      if(sunward){
+        const x=width*.63,y=height*.45;
+        const g=ctx.createRadialGradient(x,y,0,x,y,.48*height);
+        g.addColorStop(0,'#e4ffff');g.addColorStop(.18,'#93deffbd');g.addColorStop(1,'#6394ff00');
+        ctx.globalAlpha=Math.max(0,1-Math.abs(minute-1095)/100)*(1-(front?.level||0));
+        ctx.fillStyle=g;ctx.fillRect(0,0,width,height);
+      }
+      ctx.restore();
+    }
+
+    // Screen-space skylight stays behind the HUD at both street and orbital zoom.
+    function atmosphere(ctx,w,h,t,reduced) {
+      const minute=viewMinute(),front=storm(),night=minute>1180&&minute<1700;
+      const sunset=Math.max(0,1-Math.abs(minute-1095)/100);
+      ctx.save();
+      if(!night){
+        const sun=w*(.15+.7*Math.min(1,Math.max(0,(minute-360)/780))),y=h*(.035+.12*sunset);
+        const grad=ctx.createLinearGradient(0,0,0,h*.53);
+        grad.addColorStop(0,'#f3b470af');grad.addColorStop(.46,'#f5917040');grad.addColorStop(1,'#ec794000');
+        ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
+        if(sunset){
+          const glow=ctx.createRadialGradient(sun,y,0,sun,y,Math.min(w,h)*.32);
+          glow.addColorStop(0,'#f5ffff');glow.addColorStop(.09,'#ddfaff');glow.addColorStop(.26,'#86caf6bd');glow.addColorStop(1,'#6189fe00');
+          ctx.fillStyle=glow;ctx.globalAlpha=sunset;ctx.fillRect(0,0,w,h);
+        }
+      }
+      if(front){
+        const a=front.level;
+        ctx.globalAlpha=a*.7;ctx.fillStyle='#180f19';ctx.fillRect(0,0,w,h);
+        ctx.globalAlpha=a*.5;
+        const wind=reduced?0:t;
+        for(let i=0;i<9;i++){
+          const x=((i*717+wind*(35+i*7))%(w*2))-w*.5,y=h*((i*37)%100)/100;
+          const fog=ctx.createRadialGradient(x,y,0,x,y,w*.52);
+          fog.addColorStop(0,'#a04c2685');fog.addColorStop(1,'#ae712500');
+          ctx.fillStyle=fog;ctx.fillRect(0,0,w,h);
+        }
+        ctx.fillStyle='#e5ac75';
+        for(let i=0;i<120;i++)ctx.fillRect((i*719+wind*(190+i))%w,(i*241+wind*17)%h,i%9+1,1);
+      }
+      ctx.restore();
+    }
+    Object.assign(exports, { windowLight, atmosphere });
+  },
+  "js/data/sidebar.js": (exports, require) => {
+    // Shannon's: the lounge inside The Judicial Dome. Its topic tables and private lounge
+    // notes are gone (the room chat replaced them). What remains is the brass
+    // plaque above the taps, which explains the name.
+
+    const SIDEBAR_ROOM = { id: 'sidebar', title: 'Shannon’s' };
+
+    const SHANNONS_PLAQUE = {
+      short: 'SHANNON’S',
+      title: 'SHANNON’S',
+      subtitle: 'Established Over Counsel’s Strongest Objections',
+      text: [
+        'Named in affectionate defiance of David M. Shannon (1955–2019), who joined NVIDIA in 2002 after nearly a decade in Intel’s legal ranks and spent fourteen years guarding the company against corporate liability.',
+        'Shannon built the legal and administrative backbone that carried NVIDIA from a scrappy 3D graphics chipmaker into an accelerated computing titan, earning a reputation across Silicon Valley as a sharp, principled counselor and a dedicated champion of public-interest law. For years, he faithfully advised co-founder and CEO Jensen Huang against serving alcohol on the Santa Clara campus, citing every obvious legal and regulatory risk.',
+        'True to a corporate culture forged through near-bankruptcy, relentless “speed-of-light” execution, and a willingness to ignore conventional playbooks, Huang and leadership overruled his caution when designing their flagship headquarters—and immortalized his dissent right above the taps.',
+        'Raise a glass to the man who tried to stop this place from existing—and please, don’t give Legal a reason to say “I told you so.”',
+      ],
+      footer: 'A brass plaque above the taps at Shannon’s. LawScape is fiction; the tribute is real.',
+    };
+    Object.assign(exports, { SIDEBAR_ROOM, SHANNONS_PLAQUE });
+  },
+  "js/ui/case-law.js": (exports, require) => {
+    const { CLERK_LIBRARY, clerkNotes } = require("js/data/clerk-cases.js");
+    const { publicCaseTerms, suggestCaseTerms } = require("js/data/clerk-terms.js");
+    const { apiFetch } = require("js/online/client.js");
+    const { Actor } = require("js/entities/actor.js");
+
+    function append(parent,tag,text='',style=''){
+      const node=document.createElement(tag);
+      node.textContent=text;
+      if(style)node.className=style;
+      parent.append(node);
+      return node;
+    }
+
+    function source(parent,text,href){
+      const a=append(parent,'a',text+' ↗');
+      a.href=href;
+      a.target='_blank';
+      a.rel='noopener noreferrer';
+      return a;
+    }
+
+    function openCaseLaw(body,clerk,connected){
+      const nora=clerk==='nora', name=nora?'Nora':'Mateo';
+      body.scrollTop=0;
+      const panel=append(body,'section','','npc-panel clerk-panel');
+      const intro=append(panel,'div','','district-speaker');
+      const avatar=append(intro,'canvas');
+      avatar.width=120;avatar.height=170;
+      avatar.setAttribute('aria-hidden','true');
+      const ctx=avatar.getContext('2d');
+      ctx.scale(1.8,1.8);
+      new Actor(0,0,{robotLawClerk:clerk}).draw(ctx,33,89,0);
+      const bio=append(intro,'div');
+      append(bio,'strong',name+' · Robot law clerk');
+      append(bio,'p',nora?'I’ll find the passage you can use to test an argument.':'Let’s check the opinion before we rely on a case.');
+      append(bio,'small','Private study · No Ethics cost · No firm chat');
+      const form=append(panel,'form');
+      form.autocomplete='off';
+      const input=append(append(form,'label','Ask about a case, citation or topic'),'input');
+      input.required=true;
+      input.maxLength=240;
+      input.placeholder=nora?'When can I cross-examine a witness?':'What must a jury decide?';
+      const controls=append(form,'div','','npc-actions');
+      const ask=append(controls,'button','Ask '+name,'primary');
+      ask.type='submit';
+      const examples=nora?['Crawford','Delivery drivers','Job transfers']:['Apprendi','Injunctions','Arbitration'];
+      for(const example of examples){
+        const button=append(controls,'button',example);
+        button.type='button';
+        button.onclick=()=>{input.value=example;form.requestSubmit();};
+      }
+      const library=append(form,'select');
+      library.setAttribute('aria-label','Browse the clerk’s library');
+      library.append(new Option('Browse '+CLERK_LIBRARY.length+' Supreme Court cases…',''));
+      for(const note of CLERK_LIBRARY)library.append(new Option(note.caption,note.caption));
+      library.onchange=()=>{
+        if(!library.value)return;
+        input.value=library.value;
+        library.selectedIndex=0;
+        form.requestSubmit();
+      };
+      append(form,'small','Your question stays here. These case notes describe past decisions. Check current authority before relying on them.');
+      const notes=append(panel,'div','','clerk-notes');
+      notes.setAttribute('aria-live','polite');
+      const research=append(panel,'form','','npc-card');
+      research.autocomplete='off';
+      append(research,'strong',connected?'CourtListener · MCP':'CourtListener · Web search');
+      const fields=append(research,'div','','clerk-fields');
+      const terms=append(append(fields,'label','Public search terms'),'input');
+      terms.required=true;
+      terms.maxLength=100;
+      terms.placeholder='Brown v. Board of Education';
+      const scope=append(append(fields,'label','Courts'),'select');
+      scope.append(new Option('All U.S. courts','all'),new Option('U.S. Supreme Court','scotus'));
+      append(research,'small',(connected?'Search sends these terms and court selection to CourtListener through the firm server.':'In-game MCP search is offline. Open CourtListener in a new tab to search these terms.')+' Leave out private details.');
+      const actions=append(research,'div','','npc-actions');
+      const submit=append(actions,'button',connected?'Search CourtListener':'Open CourtListener ↗','primary');
+      submit.type='submit';
+      const status=append(research,'small');
+      status.setAttribute('role','status');
+      const results=append(panel,'div','','clerk-notes');
+      results.setAttribute('aria-live','polite');
+      let revision=0;
+      function clearSearch(){
+        revision++;
+        results.replaceChildren();
+        status.textContent='';
+        submit.disabled=false;
+      }
+      terms.oninput=scope.onchange=clearSearch;
+      input.oninput=()=>{
+        clearSearch();
+        terms.value='';
+        notes.replaceChildren();
+      };
+      form.onsubmit=event=>{
+        event.preventDefault();
+        clearSearch();
+        notes.replaceChildren();
+        const question=input.value.trim();
+        if(!question)return;
+        const matches=clerkNotes(question);
+        terms.value=matches.length===1?matches[0].caption:suggestCaseTerms(question);
+        if(!matches.length)append(notes,'p',name+' · I don’t have a passage for that in my library. Review the terms below to search more opinions.');
+        for(const entry of matches){
+          const card=append(notes,'article','','npc-card');
+          append(card,'strong',entry.caption);
+          append(card,'small',entry.credit+' · '+entry.date);
+          append(card,'p',entry.answer);
+          append(card,'blockquote','“'+entry.quote+'”');
+          source(card,entry.pin+' · Read the opinion',entry.url);
+        }
+        if(!matches.length){
+          terms.focus({preventScroll:true});
+          research.scrollIntoView({block:'nearest'});
+        }else notes.scrollIntoView({block:'nearest'});
+      };
+      research.onsubmit=async event=>{
+        event.preventDefault();
+        if(submit.disabled)return;
+        clearSearch();
+        const query=publicCaseTerms(terms.value);
+        if(!query){
+          status.textContent='Use up to 12 public keywords, a case name or a reporter citation. Omit contact details and search operators.';
+          return;
+        }
+        const link=new URL('https://www.courtlistener.com/');
+        link.searchParams.set('q',query);
+        link.searchParams.set('type','o');
+        if(scope.value==='scotus')link.searchParams.set('court','scotus');
+        if(!connected){
+          window.open(link.href,'_blank','noopener,noreferrer');
+          return;
+        }
+        const turn=revision;
+        submit.disabled=true;
+        status.textContent=name+' · Searching opinions…';
+        let response;
+        try{
+          response=await apiFetch('api/ask-clerk',{method:'POST',timeoutMs:11000,body:{clerk,terms:query,scope:scope.value}});
+        }catch{ /* Retain the reviewed terms for retry. */ }
+        if(turn!==revision||!panel.isConnected)return;
+        submit.disabled=false;
+        const hits=response?.data?.results;
+        if(response?.ok&&Array.isArray(hits)){
+          status.textContent=hits.length?name+' · I found '+hits.length+(hits.length===1?' opinion.':' opinions.')+' Check each opinion and its later history before relying on it.':'I found no matching opinions. Try fewer terms or a wider court selection.';
+          for(const hit of hits){
+            const item=append(results,'article','','npc-card');
+            source(item,hit.title,hit.url);
+            append(item,'small',[hit.citation,hit.court,hit.date].filter(Boolean).join(' · '));
+            if(hit.snippet){
+              append(item,'small','CourtListener search excerpt');
+              append(item,'blockquote',hit.snippet);
+            }
+          }
+        }else if(response?.expired)status.textContent='Sign in to the firm to search here.';
+        else if(response?.status===429)status.textContent='Please pause between searches. Both clerks share 20 searches per day, resetting at midnight UTC.';
+        else status.textContent='The in-game search is unavailable. Try again or open CourtListener.';
+        source(results,'View search on CourtListener',link.href);
+        status.scrollIntoView({block:'start'});
+      };
+    }
+    Object.assign(exports, { openCaseLaw });
+  },
+  "js/data/clerk-cases.js": (exports, require) => {
+    const { JUSTICE_SOURCES, justiceCitation } = require("js/data/justice-sources.js");
+
+    // A question selects an authored note, never a model-generated holding. Each
+    // pin names the writing, including separate opinions, in the bench library.
+    const notes = [
+      ['scj-103','testing',/\b(crawford|confrontation|cross examin\w*|testimonial|hearsay)\b/,
+        'The prosecution played a recorded police interview. In Crawford, admitting that statement violated the accused’s confrontation right. Look for a prior opportunity to cross-examine the witness.'],
+      ['scj-101','jury',/\b(apprendi|jur(y|ies|ors?)|statutory maximum|reasonable doubt)\b/,
+        'Under Apprendi, a fact that increases the statutory maximum must go to the jury for proof beyond a reasonable doubt. The Court excepted the fact of a prior conviction.'],
+      ['scj-108','advisory',/\b(booker|sentencing|guidelines)\b/,
+        'Booker made the federal Sentencing Guidelines advisory. The sentencing judge still has to consider the Guidelines range.'],
+      ['scj-109','industry',/\b(bissonnette|transportation workers?|delivery drivers?|truckers?|arbitration)\b/,
+        'For the federal arbitration exemption, a transportation worker can qualify even if the employer is in a different industry. The Court left the drivers’ own eligibility open.'],
+      ['scj-116','judge',/\b(coinbase|suski|conflicting (contracts|agreements)|arbitration|arbitrability)\b/,
+        'One contract sent disputes about arbitration to an arbitrator. Another pointed to court. In Coinbase, the court had to decide which contract controlled.'],
+      ['scj-106','factors',/\b(starbucks|mckinney|nlrb|injunctions?)\b/,
+        'For the NLRB’s request for a preliminary injunction under §10(j), the judge had to use the four factors from Winter.'],
+      ['scj-112','harm',/\b(muldrow|job transfers?|title vii|employment discrimination)\b/,
+        'An employee challenging a discriminatory transfer under Title VII must show some harm to a term or condition of employment. The harm need not be significant.'],
+      ['scj-111','defenses',/\b(cunningham|erisa|pension|retirement plans?)\b/,
+        'In this ERISA case about plan service fees, the defendant had the burden of pleading and proving a §1108 exemption.'],
+      ['scj-104','marriage',/\b(obergefell|marriage|marry|same sex)\b/,
+        'Obergefell required states to license marriages of same-sex couples and recognize their lawful marriages from other states.'],
+      ['scj-107','justification',/\b(united states v virginia|vmi|military institute|sex classifications?|equal protection)\b/,
+        'Virginia had to give an exceedingly persuasive justification for excluding women from VMI. The Court rejected its defense of the admissions policy.'],
+      ['scj-115','editorial',/\b(moody|netchoice|social media|content moderation|editorial judgment|first amendment)\b/,
+        'The Court sent the social media cases back for further review. In a separate concurrence, Justice Barrett discussed editorial judgment and how a platform selects content.'],
+    ].map(([id, pin, match, answer])=>{
+      const {date,url}=JUSTICE_SOURCES[id];
+      const report=url.match(/USREPORTS-(\d+)-(\d+)\.pdf$/);
+      const note={...justiceCitation(id,pin),date,answer};
+      const titles=[words(note.caption)];
+      if(report)titles.push(report[1]+' u s '+report[2], report[1]+' us '+report[2]);
+      return {match,note,titles};
+    });
+
+    function words(text){
+      return text.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    }
+
+    const CLERK_LIBRARY=notes.map(entry=>entry.note).sort((a,b)=>a.caption.localeCompare(b.caption));
+
+    function clerkNotes(question) {
+      const query=words(question);
+      const named=notes.filter(({titles})=>titles.some(title=>(' '+query+' ').includes(' '+title+' ')));
+      const rows=named.length?named:notes.filter(({match})=>match.test(query));
+      return rows.slice(0,2).map(entry=>entry.note);
+    }
+    Object.assign(exports, { CLERK_LIBRARY, clerkNotes });
+  },
+  "js/data/justice-sources.js": (exports, require) => {
+    // Reviewed excerpts shared by the game and the Worker. Sitting bench revision
+    // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
+    // Links use PDF pagination. Pins use the printed slip or U.S. Reports page.
+    // The keys are permanent skill IDs, independent of seating and player saves.
+    const JUSTICE_SOURCES = {
+      'scj-104': {
+        id:'scj-104',surname:'Kennedy',title:'Justice Kennedy',source:'obergefell',
+        short:'Obergefell',caption:'Obergefell v. Hodges',credit:'Opinion of the Court',
+        docket:'Nos. 14-556, 14-562, 14-571 & 14-574',date:'June 26, 2015',
+        facts:'Same-sex couples asked their states to let them marry or recognize their marriages from other states. How should history inform the scope of the right?',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-576/pdf/USREPORTS-576-644.pdf',
+        passages:{
+          history:{quote:'History and tradition guide and discipline this inquiry but do not set its outer boundaries.',pin:'576 U.S. 664',page:21},
+          marriage:{quote:'the right to marry is protected by the Constitution.',pin:'576 U.S. 664',page:21,context:', the Court has long held'},
+        },
+      },
+      'scj-108': {
+        id:'scj-108',surname:'Breyer',title:'Justice Breyer',source:'booker',
+        short:'Booker',caption:'United States v. Booker',credit:'Opinion of the Court on the remedy',
+        docket:'Nos. 04-104 & 04-105',date:'January 12, 2005',
+        facts:'After the Court found a Sixth Amendment problem with mandatory federal sentencing guidelines, Justice Breyer wrote the opinion on the remedy. What would judges still have to consider?',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-543/pdf/USREPORTS-543-220.pdf',
+        passages:{
+          advisory:{quote:'makes the Guidelines effectively advisory.',pin:'543 U.S. 245',page:26,context:', the modified sentencing statute'},
+          ranges:{quote:'It requires a sentencing court to consider Guidelines ranges',pin:'543 U.S. 245',page:26},
+        },
+      },
+      'scj-101': {
+        id:'scj-101',surname:'Stevens',title:'Justice Stevens',source:'apprendi',
+        short:'Apprendi',caption:'Apprendi v. New Jersey',credit:'Opinion of the Court',
+        docket:'No. 99-478',date:'June 26, 2000',
+        facts:'A judge found a biased purpose and imposed a sentence above the usual maximum. Who must find a disputed fact that raises that ceiling? The Court made an exception for the fact of a prior conviction.',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-530/pdf/USREPORTS-530-466.pdf',
+        passages:{
+          jury:{quote:'must be submitted to a jury, and proved beyond a reasonable doubt.',pin:'530 U.S. 490',page:25,context:', apart from a prior conviction, a fact that raises the statutory maximum'},
+          maximum:{quote:'beyond the prescribed statutory maximum',pin:'530 U.S. 490',page:25,context:', the issue was whether the fact increased the penalty'},
+        },
+      },
+      'scj-107': {
+        id:'scj-107',surname:'Ginsburg',title:'Justice Ginsburg',source:'virginia',
+        short:'Virginia',caption:'United States v. Virginia',credit:'Opinion of the Court',
+        docket:'Nos. 94-1941 & 94-2107',date:'June 26, 1996',
+        facts:'Virginia reserved admission to its military institute for men. The state proposed a separate program for women.',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-518/pdf/USREPORTS-518-515.pdf',
+        passages:{
+          justification:{quote:'The justification must be genuine, not hypothesized or invented post hoc in response to litigation.',pin:'518 U.S. 533',page:19},
+          generalizations:{quote:'it must not rely on overbroad generalizations',pin:'518 U.S. 533',page:19},
+        },
+      },
+      'scj-103': {
+        id:'scj-103',surname:'Scalia',title:'Justice Scalia',source:'crawford',
+        short:'Crawford',caption:'Crawford v. Washington',credit:'Opinion of the Court',
+        docket:'No. 02-9410',date:'March 8, 2004',
+        facts:'Prosecutors played a recorded police interview for a jury. The accused had no opportunity to cross-examine the witness.',
+        url:'https://www.govinfo.gov/content/pkg/USREPORTS-541/pdf/USREPORTS-541-36.pdf',
+        passages:{
+          confrontation:{quote:'It commands, not that evidence be reliable, but that reliability be assessed in a particular manner',pin:'541 U.S. 61',page:26},
+          testing:{quote:'by testing in the crucible of cross-examination.',pin:'541 U.S. 61',page:26},
+        },
+      },
+      "scj-115": {
+        "id": "scj-115",
+        "surname": "Barrett",
+        "title": "Justice Barrett",
+        "source": "moody",
+        "short": "Moody",
+        "caption": "Moody v. NetChoice, LLC",
+        "credit": "Concurrence",
+        "docket": "Nos. 22-277 & 22-555",
+        "date": "July 1, 2024",
+        "facts": "Florida and Texas passed laws limiting how social media companies could moderate content on their platforms.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-277_d18f.pdf",
+        "passages": {
+          "algorithm": {
+            "quote": "might be different for that kind of algorithm.",
+            "pin": "slip p. 2",
+            "page": 39,
+            "context": ", the First Amendment implications of the two laws"
+          },
+          "scope": {
+            "quote": "the dangers of bringing a facial challenge",
+            "pin": "slip p. 1",
+            "page": 38,
+            "context": ", the cases illustrate"
+          },
+          "editorial": {
+            "quote": "the First Amendment protects their exercise of editorial judgment",
+            "pin": "slip p. 2",
+            "page": 39,
+            "context": " about human editors using algorithms,"
+          }
+        }
+      },
+      "scj-113": {
+        "id": "scj-113",
+        "surname": "Gorsuch",
+        "title": "Justice Gorsuch",
+        "source": "coinbase",
+        "short": "Coinbase",
+        "caption": "Coinbase, Inc. v. Suski",
+        "credit": "Concurrence",
+        "docket": "No. 23-3",
+        "date": "May 23, 2024",
+        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
+        "passages": {
+          "agreements": {
+            "quote": "the primacy of the parties’ agreements",
+            "pin": "slip p. 2",
+            "page": 12,
+            "context": ", the Court reaffirmed"
+          },
+          "result": {
+            "quote": "does not endorse the reasoning",
+            "pin": "slip p. 2",
+            "page": 12,
+            "context": ", the Court affirmed the result but"
+          }
+        }
+      },
+      "scj-111": {
+        "id": "scj-111",
+        "surname": "Sotomayor",
+        "title": "Justice Sotomayor",
+        "source": "cunningham",
+        "short": "Cunningham",
+        "caption": "Cunningham v. Cornell University",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-1007",
+        "date": "April 17, 2025",
+        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
+        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
+        "passages": {
+          "defenses": {
+            "quote": "the §1108 exemptions must be pleaded and proved by the defendant",
+            "pin": "slip p. 8",
+            "page": 11
+          },
+          "allegations": {
+            "quote": "Section 1106(a)(1)(C) contains three elements.",
+            "pin": "slip p. 6",
+            "page": 9
+          }
+        }
+      },
+      "scj-106": {
+        "id": "scj-106",
+        "surname": "Thomas",
+        "title": "Justice Thomas",
+        "source": "starbucks",
+        "short": "Starbucks",
+        "caption": "Starbucks Corp. v. McKinney",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-367",
+        "date": "June 13, 2024",
+        "facts": "The National Labor Relations Board (NLRB) asked a judge to put fired Starbucks employees back to work while their case was pending.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-367_f3b7.pdf",
+        "passages": {
+          "factors": {
+            "quote": "district courts must apply the traditional four factors articulated in Winter",
+            "pin": "slip p. 11",
+            "page": 14
+          },
+          "threshold": {
+            "quote": "it substantively lowers the bar for securing a preliminary injunction",
+            "pin": "slip p. 8",
+            "page": 11,
+            "context": " about the reasonable-cause test,"
+          }
+        }
+      },
+      "scj-109": {
+        "id": "scj-109",
+        "surname": "Roberts",
+        "title": "Chief Justice Roberts",
+        "source": "bissonnette",
+        "short": "Bissonnette",
+        "caption": "Bissonnette v. LePage Bakeries",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-51",
+        "date": "April 12, 2024",
+        "facts": "Two drivers who distributed baked goods wanted a court to hear their wage claims. Their contracts called for arbitration.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-51_6647.pdf",
+        "passages": {
+          "reserved": {
+            "quote": "We do not decide those issues.",
+            "pin": "slip p. 5 n. 2",
+            "page": 8
+          },
+          "industry": {
+            "quote": "A transportation worker need not work in the transportation industry",
+            "pin": "slip p. 9",
+            "page": 12
+          }
+        }
+      },
+      "scj-110": {
+        "id": "scj-110",
+        "surname": "Alito",
+        "title": "Justice Alito",
+        "source": "cunningham",
+        "short": "Cunningham",
+        "caption": "Cunningham v. Cornell University",
+        "credit": "Concurrence",
+        "docket": "No. 23-1007",
+        "date": "April 17, 2025",
+        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
+        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
+        "passages": {
+          "reply": {
+            "quote": "District courts should strongly consider utilizing this option",
+            "pin": "slip p. 3",
+            "page": 21,
+            "context": " about ordering a reply,"
+          }
+        }
+      },
+      "scj-112": {
+        "id": "scj-112",
+        "surname": "Kagan",
+        "title": "Justice Kagan",
+        "source": "muldrow",
+        "short": "Muldrow",
+        "caption": "Muldrow v. City of St. Louis",
+        "credit": "Opinion of the Court",
+        "docket": "No. 22-193",
+        "date": "April 17, 2024",
+        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
+        "passages": {
+          "harm": {
+            "quote": "a transferee must show some harm",
+            "pin": "slip p. 6",
+            "page": 9
+          },
+          "schedule": {
+            "quote": "Her schedule became less regular",
+            "pin": "slip p. 10",
+            "page": 13
+          }
+        }
+      },
+      "scj-114": {
+        "id": "scj-114",
+        "surname": "Kavanaugh",
+        "title": "Justice Kavanaugh",
+        "source": "muldrow",
+        "short": "Muldrow",
+        "caption": "Muldrow v. City of St. Louis",
+        "credit": "Concurrence in the judgment",
+        "docket": "No. 22-193",
+        "date": "April 17, 2024",
+        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
+        "passages": {
+          "harm": {
+            "quote": "The discrimination is harm.",
+            "pin": "slip p. 2",
+            "page": 21
+          },
+          "damages": {
+            "quote": "can affect the amount of any damages",
+            "pin": "slip p. 2",
+            "page": 21,
+            "context": ", a transfer without a pay cut"
+          }
+        }
+      },
+      "scj-116": {
+        "id": "scj-116",
+        "surname": "Jackson",
+        "title": "Justice Jackson",
+        "source": "coinbase",
+        "short": "Coinbase",
+        "caption": "Coinbase, Inc. v. Suski",
+        "credit": "Opinion of the Court",
+        "docket": "No. 23-3",
+        "date": "May 23, 2024",
+        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
+        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
+        "passages": {
+          "judge": {
+            "quote": "a court must decide which contract governs.",
+            "pin": "slip p. 8",
+            "page": 10
+          },
+          "reserved": {
+            "quote": "We decline to consider auxiliary questions",
+            "pin": "slip p. 8",
+            "page": 10
+          }
+        }
+      }
+    };
+
+    // Only trusted passage records supply quotations, attribution and URLs.
+    function justiceCitation(justiceId, passageId) {
+      const source = JUSTICE_SOURCES[justiceId];
+      if (!source || !Object.hasOwn(source.passages, passageId)) return null;
+      const p = source.passages[passageId];
+      return {
+        caption: source.caption, short: source.short, credit: source.credit,
+        pin: p.pin, quote: p.quote, context: p.context || ',',
+        url: source.url + '#page=' + p.page,
+      };
+    }
+
+    // Only trusted source metadata speaks in the first person about past writing.
+    // The simulation's new reasoning always follows the closing quotation mark.
+    function writingIntro(source) {
+      const separate=!source.credit.startsWith('Opinion of the Court');
+      const writing=(separate?'my '+source.credit.toLowerCase()+' in ':'')+source.caption;
+      // Some excerpts start mid-sentence. Supply the missing subject outside the quote.
+      if(source.context && source.context!==',')return 'As I wrote in '+writing+source.context;
+      return separate?'In '+writing+', I wrote,':'I wrote in '+writing+',';
+    }
+
+    function spokenJusticeReply(reply) {
+      if(!reply.source)return reply.text;
+      const {source}=reply;
+      const stop=/[.?!]$/.test(source.quote)?'':'.';
+      return writingIntro(source)+' “'+source.quote+'”'+stop+' '+reply.text;
+    }
+
+    function officialOpinion(link){
+      return typeof link==='string' && /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link);
+    }
+    Object.assign(exports, { JUSTICE_SOURCES, justiceCitation, writingIntro, spokenJusticeReply, officialOpinion });
+  },
+  "js/data/clerk-terms.js": (exports, require) => {
+    // The search field has the same limits in the game and the Worker. Only
+    // plain keywords or a public citation can get to the MCP search tool.
+    function publicCaseTerms(value) {
+      if(typeof value!=='string'||value.length>100)return null;
+      const terms=value.trim().replace(/ +/g,' ');
+      if(terms.length<2 || terms.split(' ').length>12 ||
+         !/^[\p{L}\d][\p{L}\d .'’&,-]*$/u.test(terms) || !/\p{L}/u.test(terms) ||
+         /\d{7}|(?:\d[ .-]?){9}/.test(terms))return null;
+      return terms;
+    }
+
+    // Only suggest terms locally. A separate deliberate action submits the edited
+    // terms. Do not turn addresses or contact details into suggested search terms.
+    function suggestCaseTerms(question) {
+      if(/[@:/]|\d{7}|(?:\d[ .-]?){9}/.test(question))return '';
+      const skip=/^(a|an|the|what|did|does|do|how|where|can|could|should|is|are|was|were|which|that|cases?|case|law|court|supreme|scotus|tell|find|show|give|you|me|my|i|about|on|of|under|in|for|say|held|hold|rule|ruling|decide|explain|please|precedent|opinions?)$/i;
+      return (question.match(/[\p{L}\d][\p{L}\d.'’-]*/gu)||[]).filter(word=>!skip.test(word))
+        .slice(0,12).join(' ').slice(0,100).trim();
+    }
+    Object.assign(exports, { publicCaseTerms, suggestCaseTerms });
+  },
+  "js/online/client.js": (exports, require) => {
+    // Browser networking for the online firm: server detection, the Access
+    // session, the account transport used by progress.js, and the presence
+    // WebSocket with reconnect. All URLs are relative to the page so the same
+    // bundle works at the site root or under a sub-path.
+
+    const { PROTOCOL_VERSION, CLOSE_CODES, sameStatus } = require("js/online/protocol.js");
+
+    const HEALTH_TIMEOUT_MS = 2_500;
+    const PING_INTERVAL_MS = 30_000;
+    const MAX_BACKOFF_MS = 30_000;
+
+    function serverPossible() {
+      return typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
+    }
+
+    // Local development only: `wrangler dev` accepts `?dev_email=` to act as a
+    // named player, so forward the page's value to every request. Production
+    // ignores the parameter entirely.
+    function url(path) {
+      const target = new URL(path, location.href);
+      const devEmail = new URLSearchParams(location.search).get('dev_email');
+      if (devEmail && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) target.searchParams.set('dev_email', devEmail);
+      return target;
+    }
+
+    async function detectServer() {
+      if (!serverPossible()) return false;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+      try {
+        const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) return false;
+        const data = await response.json();
+        return data?.online === true ? { online: true, jev: data.jev === true, courtListener: data.courtListener === true, justices: data.justices === true } : false;
+      } catch { return false; } finally { clearTimeout(timer); }
+    }
+
+    // Same-origin JSON call. An expired Access session answers with a redirect
+    // to the login page, which a manual-redirect fetch reports as opaque.
+    async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0, signal } = {}) {
+      let response;
+      try {
+        response = await fetch(url(path), {
+          method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
+          headers: body ? { 'content-type': 'application/json' } : {},
+          body: body ? JSON.stringify(body) : undefined,
+          signal: signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined),
+        });
+      } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
+      if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
+        return { ok: false, status: response.status, expired: true, data: null };
+      }
+      let data = null;
+      try { data = await response.json(); } catch { data = null; }
+      return { ok: response.ok, status: response.status, expired: false, data };
+    }
+
+    function fetchBoard() { return apiFetch('api/board'); }
+    function askJustice(justiceId, question, requestId, signal, previous) {
+      return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, question, previous }, signal });
+    }
+
+    function loginUrl() { return url('api/login').href; }
+    function goToLogin() { location.assign(loginUrl()); }
+    function logoutUrl() { return url('api/logout').href; }
+
+    async function fetchSession() {
+      try {
+        const result = await apiFetch('api/me');
+        if (result.expired) return { ok: false, expired: true };
+        if (!result.ok || !result.data?.ok) return { ok: false, expired: false };
+        return { ok: true, expired: false, data: result.data };
+      } catch { return { ok: false, expired: false, network: true }; }
+    }
+
+    // Transport consumed by js/progress.js in online mode.
+    function createAccountTransport({ onExpired = null } = {}) {
+      return {
+        async act(envelope) {
+          const result = await apiFetch('api/account/act', { method: 'POST', body: envelope });
+          if (result.expired) return { expired: true };
+          if (!result.data || result.status >= 500) throw new Error('bad response');
+          return result.data;
+        },
+        beacon(envelope) {
+          try {
+            return navigator.sendBeacon(url('api/account/act'), new Blob([JSON.stringify(envelope)], { type: 'application/json' }));
+          } catch { return false; }
+        },
+        async fetchState() {
+          const result = await apiFetch('api/account/state');
+          if (result.expired) { onExpired?.(); throw new Error('expired'); }
+          if (!result.ok || !result.data?.ok) throw new Error(result.data?.code || 'state');
+          return result.data;
+        },
+        onExpired,
+      };
+    }
+
+    // Presence WebSocket. `onMessage(msg)` receives parsed server messages;
+    // `onState(status)` receives 'connecting' | 'online' | 'reconnecting' |
+    // 'offline' | 'replaced' | 'full' | 'expired'.
+    function createPresenceClient({ onMessage = null, onState = null } = {}) {
+      let ws = null, attempts = 0, timer = null, pingTimer = null, closedByUs = false, seq = 0, lastStatus = null, status = 'offline';
+
+      function setStatus(next) { status = next; onState?.(next); }
+
+      function socketUrl() { return url('ws').href.replace(/^http/, 'ws'); }
+
+      function stopPing() { clearInterval(pingTimer); pingTimer = null; }
+
+      function connect() {
+        closedByUs = false;
+        clearTimeout(timer);
+        if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
+        setStatus(attempts ? 'reconnecting' : 'connecting');
+        let socket;
+        try { socket = new WebSocket(socketUrl()); } catch { scheduleReconnect(1006); return; }
+        ws = socket;
+        socket.onopen = () => {
+          if (ws !== socket) return;
+          attempts = 0;
+          lastStatus = null;
+          stopPing();
+          pingTimer = setInterval(() => send('ping'), PING_INTERVAL_MS);
+          setStatus('online');
+        };
+        socket.onmessage = (event) => {
+          if (ws !== socket) return;
+          let msg;
+          try { msg = JSON.parse(event.data); } catch { return; }
+          onMessage?.(msg);
+        };
+        socket.onerror = () => {};
+        socket.onclose = (event) => {
+          if (ws !== socket) return;
+          ws = null;
+          stopPing();
+          if (closedByUs) { setStatus('offline'); return; }
+          if (event.code === CLOSE_CODES.replaced) { setStatus('replaced'); return; }
+          if (event.code === CLOSE_CODES.full) { setStatus('full'); return; }
+          if (event.code === CLOSE_CODES.abuse) { setStatus('offline'); return; }
+          scheduleReconnect(event.code);
+        };
+      }
+
+      function scheduleReconnect(code) {
+        setStatus('reconnecting');
+        const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** attempts) * (0.75 + Math.random() * 0.5);
+        attempts++;
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          if (closedByUs) return;
+          if (code === 1006 || code === 1008) {
+            // An expired Access cookie makes the upgrade fail before the room sees it.
+            const session = await fetchSession();
+            if (session.expired) { setStatus('expired'); return; }
+          }
+          connect();
+        }, delay);
+      }
+
+      function close() {
+        closedByUs = true;
+        clearTimeout(timer);
+        stopPing();
+        const socket = ws;
+        ws = null;
+        try { socket?.close(1000, 'bye'); } catch { /* already closed */ }
+        setStatus('offline');
+      }
+
+      function send(t, payload = {}) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, t, seq: ++seq, ...payload }));
+        return true;
+      }
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible' && !closedByUs && !ws && status !== 'replaced' && status !== 'expired' && status !== 'full') {
+            clearTimeout(timer);
+            attempts = Math.min(attempts, 1);
+            connect();
+          }
+        });
+      }
+
+      return {
+        connect, close, send,
+        sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
+        sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
+        sendChair:(x,y)=>send('chair',{x,y}),
+        sendStudent:(x,y)=>send('student',{x,y}),
+        sendChat: (text) => send('chat', { text }),
+        sendScene: (lines) => send('scene', { lines }),
+        sendRing: (unit) => send('ring', { unit }),
+        sendAdmit: (pid, ok) => send('admit', { pid, ok }),
+        sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
+        sendSit: (desk, label = '') => send('sit', { desk, label }),
+        sendStand: () => send('stand'),
+        sendStatus: (next) => { if (sameStatus(next, lastStatus)) return false; lastStatus = next; return send('status', next); },
+        sendLook: (appearance, equipped) => send('look', { appearance, equipped }),
+        sendResync: () => send('resync'),
+        resetStatus: () => { lastStatus = null; },
+        get status() { return status; },
+        get connected() { return !!ws && ws.readyState === WebSocket.OPEN; },
+      };
+    }
+    Object.assign(exports, { serverPossible, detectServer, apiFetch, fetchBoard, askJustice, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
+  },
+  "js/online/protocol.js": (exports, require) => {
+    // Online presence protocol shared by the browser client and the room service.
+    //
+    // Everything here is pure data and validation so the same rules run in the
+    // browser bundle and inside the Cloudflare Worker. Message shapes:
+    //
+    // Client → server (JSON text, every message `{ v: 1, t, seq, ... }`):
+    //   join   { zone, x, y }              enter the firm at a tile
+    //   zone   { zone, x, y }              change rooms (releases any desk)
+    //   move   { path: [[x, y], ...] }     walk a validated tile path
+    //   sit    { desk }                    claim an Associates' Floor desk
+    //   chair  { x, y }                    sit on a visitor chair or waiting bench
+    //   stand  {}                          release the seat or desk
+    //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
+    //   look   { appearance, equipped }    wardrobe change
+    //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
+    //   resync {}                          ask for a fresh snapshot
+    //   ping   {}                          answered automatically by the service
+    //
+    //   justice is server-only. A complete, temporary question and reply reach all joined players.
+    // Server → client (every broadcast carries a room-monotonic `seq`):
+    //   snapshot { seq, you: { pid, name }, players: [player...], desks: { deskId: { pid, name, since } } }
+    //   joined   { seq, p: player }        left   { seq, pid, reason }
+    //   zone     { seq, pid, zone, x, y }  moved  { seq, pid, path, at }
+    //   desk     { seq, deskId, pid|null, name|null }
+    //   status   { seq, pid, label, activity }
+    //   look     { seq, pid, look }
+    //   error    { code, detail }          (unicast, no seq)
+    //   pong     {}
+    // player = { pid, name, zone, x, y, path, facing, activity, desk, label, look }
+
+    const { ZONES, tileBlocked } = require("js/world/zones.js");
+    const { normalizeAppearance } = require("js/data/appearance.js");
+    const { DINING_SEATS, CAFE_MENU } = require("js/steakhouse.js");
+    const { COSMETICS, WRITING_TASKS, CAPSTONE } = require("js/data/apprenticeship.js");
+    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
+
+    const PROTOCOL_VERSION = 1;
+    // Every zone is shared. Two of them come in numbered copies ("instances"):
+    // the apartment hallway has one per floor, and every attorney has their own
+    // apartment unit. Everything else is instance 0.
+    const SHARED_ZONES = Object.keys(ZONES);
+    const FLOORS = 5;
+    const UNITS_PER_FLOOR = 2;
+    const UNITS = FLOORS * UNITS_PER_FLOOR;
+    const floorOfUnit = (unit) => Math.ceil(unit / UNITS_PER_FLOOR);
+    const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UNITS_PER_FLOOR]}`;
+    const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
+    function instanceOk(zone, inst) {
+      if (zone === 'hallway') return Number.isInteger(inst) && inst >= 1 && inst <= FLOORS;
+      if (zone === 'apartment') return Number.isInteger(inst) && ((inst >= 1 && inst <= UNITS) || (inst>=101 && inst<=110));
+      return inst === 0;
+    }
+    const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge', 'depo_defend', 'depo_take'];
+    // Every scripted character in the world, by id: a scene may put words in their mouths.
+    const NPC_IDS = [...new Set(Object.values(ZONES).flatMap((zone) => (zone.npcs || []).map((npc) => npc.id)))];
+    const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
+    const LIMITS = {
+      messageBytes: 2048,
+      pathSteps: 64,
+      messagesPerSecond: 20,
+      burst: 40,
+      tilesPerSecond: 5,
+      labelChars: 40,
+      deskLabelChars: 24,
+      nameChars: 40,
+      roomCapacity: 10,
+      chatChars: 200,
+      chatPerWindow: 5,
+      chatWindowMs: 10_000,
+      sceneLines: 6,
+      sceneChars: 900,
+      scenePerWindow: 12,
+      sceneWindowMs: 10_000,
+      sceneDelayMs: 30_000,
+      idleMs: 120_000,
+    };
+    const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'scene_rate', 'locked', 'not_home'];
+
+    const isInt = (value) => Number.isInteger(value);
+
+    function sanitizeName(value) {
+      return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.nameChars) || 'Attorney';
+    }
+
+    function clampLabel(value) {
+      const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+      return text.length > LIMITS.labelChars ? `${text.slice(0, LIMITS.labelChars - 1)}…` : text;
+    }
+
+    // One line of chat: no control characters or markup, bounded length.
+    function sanitizeChat(raw) {
+      return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.chatChars);
+    }
+
+    // The name an attorney gives their desk when claiming it: one short line.
+    function sanitizeDeskLabel(raw) {
+      return String(raw ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.deskLabelChars);
+    }
+
+    // Desk seats on the Associates' Floor, keyed by desk id.
+    function assignedDesk(unit){return unit>0&&unit<=UNITS?(unit%2?'A':'B')+floorOfUnit(unit):null;}
+    function deskSeats() {
+      const table=ZONES.associates.props.find(p=>p.type==='readingtable');
+      return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:table.x,y:table.y-1,deskX:table.x,deskY:table.y}])),...Object.fromEntries(ZONES.associates.props
+        .filter((prop) => prop.type === 'opendesk')
+        .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]))};
+    }
+
+    function tileInZone(zone, x, y) {
+      const def = ZONES[zone];
+      return !!def && isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < def.w && y < def.h && !tileBlocked(def.tile(x, y))
+        && !(def.walls && (x === 0 || y === 0));
+    }
+
+    function validateClientMessage(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'bad_message' };
+      if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
+      const seq = isInt(raw.seq) ? raw.seq : 0;
+      switch (raw.t) {
+        case 'join':
+        case 'zone': {
+          if (!SHARED_ZONES.includes(raw.zone)) return { ok: false, code: 'bad_zone' };
+          const inst = raw.inst === undefined ? 0 : raw.inst;
+          if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
+          if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
+          const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
+          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
+        }
+        case 'move': {
+          const path = raw.path;
+          if (!Array.isArray(path) || !path.length || path.length > LIMITS.pathSteps) return { ok: false, code: 'bad_move' };
+          const steps = [];
+          for (const step of path) {
+            if (!Array.isArray(step) || step.length !== 2 || !isInt(step[0]) || !isInt(step[1])) return { ok: false, code: 'bad_move' };
+            const prev = steps.at(-1);
+            if (prev && Math.abs(prev[0] - step[0]) + Math.abs(prev[1] - step[1]) !== 1) return { ok: false, code: 'bad_move' };
+            steps.push([step[0], step[1]]);
+          }
+          return { ok: true, msg: { t: 'move', seq, path: steps } };
+        }
+        case 'chair':
+          return isInt(raw.x)&&isInt(raw.y)
+            ? {ok:true,msg:{t:'chair',seq,x:raw.x,y:raw.y}} : {ok:false,code:'bad_message'};
+        case 'student': {
+          const bench=ZONES.law_school.props.find(p=>p.type==='tier'&&p.x===raw.x&&p.y===raw.y);
+          return bench?{ok:true,msg:{t:'student',seq,x:bench.x,y:bench.y}}:{ok:false,code:'bad_message'};
+        }
+        case 'sit': {
+          if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
+          return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
+        }
+        case 'dining': {
+          if (!DINING_SEATS.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
+          if (raw.meal !== undefined && !CAFE_MENU.some(item => item.id === raw.meal)) return { ok: false, code: 'bad_message' };
+          return { ok: true, msg: { t: 'dining', seq, table: raw.table, action: raw.action, meal: raw.meal } };
+        }
+        case 'chat': {
+          const text = sanitizeChat(raw.text);
+          if (!text) return { ok: false, code: 'bad_message' };
+          return { ok: true, msg: { t: 'chat', seq, text } };
+        }
+        case 'scene': {
+          if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > LIMITS.sceneLines) return { ok: false, code: 'bad_message' };
+          const lines = [];
+          let chars = 0;
+          for (const line of raw.lines) {
+            if (!line || typeof line !== 'object') return { ok: false, code: 'bad_message' };
+            const text = sanitizeChat(line.text);
+            if (!text) return { ok: false, code: 'bad_message' };
+            const npc = line.npc == null ? null : line.npc;
+            if (npc !== null && !NPC_IDS.includes(npc)) return { ok: false, code: 'bad_message' };
+            chars += text.length;
+            if (chars > LIMITS.sceneChars) return { ok: false, code: 'bad_message' };
+            lines.push({ npc, text, delayMs: isInt(line.delayMs) ? Math.max(0, Math.min(LIMITS.sceneDelayMs, line.delayMs)) : 0 });
+          }
+          return { ok: true, msg: { t: 'scene', seq, lines } };
+        }
+        case 'ring': {
+          if (!instanceOk('apartment', raw.unit) || raw.unit>UNITS) return { ok: false, code: 'bad_zone' };
+          return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
+        }
+        case 'admit': {
+          if (typeof raw.pid !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(raw.pid)) return { ok: false, code: 'bad_message' };
+          return { ok: true, msg: { t: 'admit', seq, pid: raw.pid, ok: raw.ok !== false } };
+        }
+        case 'stand':
+        case 'resync':
+        case 'ping':
+          return { ok: true, msg: { t: raw.t, seq } };
+        case 'status': {
+          if (!STATUS_KINDS.includes(raw.kind)) return { ok: false, code: 'bad_message' };
+          const msg = { t: 'status', seq, kind: raw.kind };
+          if (typeof raw.pack === 'string' && PRACTICE_PACKS.some((pack) => pack.id === raw.pack)) msg.pack = raw.pack;
+          if (typeof raw.taskId === 'string' && [...WRITING_TASKS, CAPSTONE].some((task) => task.id === raw.taskId)) msg.taskId = raw.taskId;
+          return { ok: true, msg };
+        }
+        case 'look': {
+          const equipped = Array.isArray(raw.equipped) ? raw.equipped.filter((id) => COSMETICS.some((item) => item.id === id)).slice(0, COSMETICS.length) : [];
+          return { ok: true, msg: { t: 'look', seq, appearance: normalizeAppearance(raw.appearance || {}), equipped } };
+        }
+        default:
+          return { ok: false, code: 'bad_message' };
+      }
+    }
+
+    // Human-readable status tag composed from a whitelisted kind plus numbers the
+    // service trusts (the account's streak and review count), never free text.
+    function composeStatusLabel(kind, detail = {}, progress = {}) {
+      const streak = isInt(progress.streak) ? progress.streak : 0;
+      const reviewed = isInt(progress.documentsReviewed) ? progress.documentsReviewed : 0;
+      switch (kind) {
+        case 'review': return clampLabel(`Document review · cycle ${reviewed + 1}`);
+        case 'study': {
+          const pack = PRACTICE_PACKS.find((item) => item.id === detail.pack);
+          const name = pack ? pack.label : 'ethics';
+          return clampLabel(`Studying ${name} · streak x${streak}`);
+        }
+        case 'journal': {
+          const task = [...WRITING_TASKS, CAPSTONE].find((item) => item.id === detail.taskId);
+          return clampLabel(task ? `Writing: ${task.title}` : 'In the journal');
+        }
+        case 'library': return 'At the Rule Library';
+        case 'desk': return 'At my desk';
+        case 'lounge': return 'At Shannon’s bar';
+        case 'depo_defend': return 'Defending a deposition';
+        case 'depo_take': return 'Taking a deposition';
+        default: {
+          const zone = ZONES[detail.zone];
+          return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');
+        }
+      }
+    }
+
+    // Client-side: what to tell the room, from what the interface is showing.
+    // Pure so it can be unit-tested; main.js builds the context object.
+    function deriveStatus(ctx = {}) {
+      if (ctx.reviewing) return { kind: 'review' };
+      if (ctx.deposition === 'defend' || ctx.deposition === 'take') return { kind: `depo_${ctx.deposition}` };
+      if (ctx.mailOpen && ctx.scenarioOpen) return { kind: 'study', pack: ctx.pack };
+      if (ctx.journalOpen) return ctx.taskId ? { kind: 'journal', taskId: ctx.taskId } : { kind: 'journal' };
+      if (ctx.rulesOpen) return { kind: 'library' };
+      if (ctx.seated) return { kind: 'desk' };
+      if (ctx.activity === 'sitting' && ctx.zone === 'sidebar') return { kind: 'lounge' };
+      return { kind: 'idle' };
+    }
+
+    function sameStatus(a, b) {
+      return !!a && !!b && a.kind === b.kind && (a.pack ?? null) === (b.pack ?? null) && (a.taskId ?? null) === (b.taskId ?? null);
+    }
+
+    // Activity pose other players should render for a status kind.
+    function activityForStatus(kind, seated) {
+      if (kind === 'review') return 'reviewing';
+      if (seated || kind === 'desk' || kind === 'lounge') return 'sitting';
+      return null;
+    }
+    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, NPC_IDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, assignedDesk, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
+  },
+  "js/ui/npc-lessons.js": (exports, require) => {
+    const { NPC_LESSONS, localLesson, localRuleNumber } = require("js/data/npc-lessons.js");
+    const { RULE_LIBRARY } = require("js/data/rules.js");
+    const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
+    const { US_BENCH } = require("js/data/court.js");
+    const { apiFetch } = require("js/online/client.js");
+
+    const shelves = RULE_LIBRARY.filter(s => s.code && ETHICS_ATLAS.places.some(p => p.code===s.code));
+    const creator = 'https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator/blob/'+ETHICS_ATLAS.sha+'/example-skills/';
+    function add(parent,tag,text,cls) {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      if (cls) node.className = cls;
+      parent.append(node);
+      return node;
+    }
+    function link(parent,label,url) {
+      const a=add(parent,'a',label);
+      a.href=url;
+      a.target='_blank';
+      a.rel='noopener noreferrer';
+    }
+
+    function showRule(box,shelf,lesson) {
+      const place = ETHICS_ATLAS.places.find(p=>p.code===shelf.code);
+      const number = localRuleNumber(shelf.code,lesson.rule);
+      const rule = shelf.rules.find(r=>r.number===number);
+      const citation = shelf.citation+' '+number;
+      add(box,'strong',citation+' · '+(rule?.title || lesson.label));
+      if (rule?.text?.trim()) {
+        const details = add(box,'details');
+        add(details,'summary','Read the library copy');
+        add(details,'div',rule.text,'npc-rule');
+      } else {
+        add(box,'p','This snapshot lacks the rule text. Check the publisher before drawing a conclusion.');
+      }
+      add(box,'small',[shelf.snapshot,shelf.note].filter(Boolean).join(' · '));
+      const sources=add(box,'div',null,'npc-actions');
+      link(sources,shelf.publisher||'Publisher',rule?.url||shelf.officialUrl);
+      link(sources,'Ethics Check · '+place.name,creator+place.path);
+    }
+
+    function openNpcLessons(body,role,pack,online) {
+      const teaching=role==='professor', lessons=NPC_LESSONS[role];
+      body.scrollTop=0;
+      const panel = add(body,'section',null,'npc-panel');
+      add(panel,'strong',teaching?'Office hours · Ethics practice':'Ask the bailiff · Supreme Court');
+      let selected = shelves.find(s=>s.code===pack);
+      let statePicker;
+      if (teaching) {
+        const label=add(panel,'label','Choose the jurisdiction for your hypothetical');
+        statePicker=add(label,'select');
+        statePicker.append(new Option('Select a state…',''));
+        for(const s of [...shelves].sort((a,b)=>a.title.localeCompare(b.title))) {
+          statePicker.append(new Option(ETHICS_ATLAS.places.find(p=>p.code===s.code).name,s.code));
+        }
+        statePicker.value=selected?.code || '';
+        add(panel,'small','Practice only. Check the applicable rule and date. This choice leaves your practice pack unchanged.');
+      }
+      const form=add(panel,'form');
+      form.autocomplete='off';
+      const label=add(form,'label',teaching?'Ask an ethics question':'Ask about the U.S. Court or our Mars courtroom');
+      const input=add(label,'textarea');
+      input.rows=2;
+      input.maxLength=360;
+      input.required=true;
+      input.placeholder=teaching?'Can I share a client file with an AI tool?':'What is a quorum?';
+      add(form,'small',online?'Ask Jev sends this question to TypeSafe for topic matching. Keep it fictional and omit private details. Topic buttons stay on this device.':'Local study mode. Type a topic or choose a question. The firm server can match questions with Jev when configured.');
+      const submit=add(form,'button',online?'Ask Jev':'Find a lesson','primary');
+      submit.type='submit';
+      const status=add(panel,'small');
+      status.setAttribute('role','status');
+      const result=add(panel,'div');
+      result.setAttribute('aria-live','polite');
+      add(panel,'strong','Explore a question');
+      const choices=add(panel,'div',null,'npc-actions');
+      let revision=0, topic=null, mode='';
+      const render=()=>{
+        result.replaceChildren();
+        if (!topic || !Object.hasOwn(lessons,topic)) {
+          status.textContent=mode;
+          return;
+        }
+        const lesson=lessons[topic];
+        status.textContent=mode;
+        const box=add(result,'article',null,'npc-card');
+        add(box,'strong',lesson.question);
+        add(box,'p',lesson.answer);
+        if (teaching) {
+          if (selected) showRule(box,selected,lesson);
+          else add(box,'small','General issue spotting. Select a state above to see its rule and source.');
+        } else if (lesson.source) {
+          if(topic==='bench')add(box,'p',US_BENCH.map(j=>j.name).join(' · '));
+          link(box,'U.S. Supreme Court · '+lesson.label,'https://www.supremecourt.gov/'+lesson.source);
+        } else add(box,'small','LawScape · Mars court schedule');
+      };
+      if (statePicker) statePicker.onchange=()=>{
+        selected=shelves.find(s=>s.code===statePicker.value);
+        if (topic) render();
+      };
+      for (const [key,item] of Object.entries(lessons)) {
+        const btn=add(choices,'button',item.label);
+        btn.type='button';
+        btn.title=item.question;
+        btn.onclick=()=>{
+          revision++;
+          submit.disabled=false;
+          topic=key;
+          mode='Local lesson';
+          input.value='';
+          render();
+          result.scrollIntoView({block:'nearest'});
+        };
+      }
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        const question=input.value.trim();
+        if(!question || submit.disabled)return;
+        const request=++revision;
+        submit.disabled=true;
+        result.replaceChildren();
+        let match;
+        mode='Local search';
+        if (online) {
+          status.textContent='Jev is finding a lesson…';
+          try {
+            const reply=await apiFetch('api/ask-npc',{method:'POST',body:{role,question},timeoutMs:12000});
+            if(request!==revision || !panel.isConnected)return;
+            if(reply.ok && reply.data?.ok) {
+              match=reply.data.topic;
+              mode='Matched by Jev';
+            } else mode=reply.status===429?'Jev limit reached · Local search':'Jev unavailable · Local search';
+          } catch { mode='Jev unavailable · Local search'; }
+        }
+        if(request!==revision || !panel.isConnected)return;
+        submit.disabled=false;
+        topic=match===undefined ? localLesson(role,question) : match;
+        if(!topic || !Object.hasOwn(lessons,topic)) mode=(match===null?'Jev could not match that question.':mode+' · No clear match.')+' Try one topic below.';
+        render();
+        result.scrollIntoView({block:'nearest'});
+      };
+    }
+    Object.assign(exports, { openNpcLessons });
+  },
+  "js/data/npc-lessons.js": (exports, require) => {
+    // Jev selects a key. The corresponding answer, citations and game effects
+    // always belong to LawScape. Shelf text and links stay in the browser.
+    const ethics = (label, question, answer, rule, pattern) => ({label,question,answer,rule,pattern});
+    const court = (label, question, answer, source, pattern) => ({label,question,answer,source,pattern});
+    const faq = 'about/faq_general.aspx';
+    const NPC_LESSONS = {
+      professor: {
+        confidence: ethics('Confidentiality','Can I share a client file with an AI tool?',
+          'Start with who can read the upload, what they keep and why they need it. Keep client details out of the tool while you check authorization, safeguards and any applicable exception. Practice with a made-up file here.',
+          '1.6',/confiden|secret|disclos|upload|share|ai tool|privacy/i),
+        conflict: ethics('Current clients','Can I represent both sides of a dispute?',
+          'List each client and what each wants. If winning for one hurts the other, pause before taking the work. Check whether the conflict can be waived at all before asking anyone for consent.',
+          '1.7',/conflict|both sides|joint representation|two clients|waiver/i),
+        former: ethics('Former clients','Can I take a case against a former client?',
+          'Compare the old work with the new dispute. Identify any overlap, the interests now at stake and the confidential information you hold. Check the local former-client rule before accepting.',
+          '1.9',/former client|ex.client|prior client/i),
+        intake: ethics('Prospective clients','Does an initial consultation matter if I decline the case?',
+          'Treat the intake as a separate ethics question. Record who approached you and screen for conflicts before hearing sensitive details. Look for limits on using information from the consultation.',
+          '1.18',/prospective|intake|consultation/i),
+        funds: ethics('Client funds','Where should I put a disputed settlement payment?',
+          'Identify whose money you hold. Separate the disputed amount from any undisputed share, check the trust account rules and document the accounting before releasing funds.',
+          '1.15',/trust account|commingl|safekeep|client money|client funds|settlement|escrow/i),
+        fees: ethics('Fees','Can I charge a percentage of the recovery?',
+          'Identify the type of case first. Look for limits on contingent fees, then check the required form, how expenses are handled and how the amount is calculated.',
+          '1.5',/\bfees?\b|billing|billable|contingen|retainer/i),
+        candor: ethics('Candor','What if I find a false statement in a filing?',
+          'Preserve the filing and check exactly what is false, who made the statement and what you know. Read the tribunal rule for correction duties and how they interact with confidentiality.',
+          '3.3',/candor|false|perjur|mislead|lied|fabricat/i),
+        updates: ethics('Communication','My client wants an update. What should I explain?',
+          'Explain what happened, the next deadline and which decision belongs to the client. Invite questions. Check the local communication rule for timing and the information a client needs.',
+          '1.4',/communicat|client update|return.*call|keep.*inform/i),
+        competence: ethics('Competence','How do I handle an unfamiliar assignment?',
+          'List what you need to know, how much time remains and where you can get qualified help. If you cannot prepare in time, raise the problem before taking responsibility.',
+          '1.1',/competen|unfamiliar|experience|qualif|training/i),
+      },
+      balam: {
+        bench: court('The nine justices','Who sits on the U.S. Supreme Court?',
+          'One Chief Justice and eight Associate Justices. John G. Roberts, Jr. is Chief Justice. In our courtroom, look for the Chief in the center.',
+          'about/justices.aspx',/chief|how many|members|sits on|names|who are|who is|bench/i),
+        review: court('Getting a case heard','What does a petition for certiorari do?',
+          'It asks the Court to review a lower court decision. The Court receives thousands of petitions and selects a small fraction for oral argument.',
+          faq,/certiorari|petition|review|choose|select.*case|appeal/i),
+        argument: court('Oral argument','What happens at oral argument?',
+          'Counsel highlight their strongest points and the justices question them directly. To follow a case, compare the hearing list with the questions the advocates actually faced.',
+          'oral_arguments/oral_arguments.aspx',/oral|argu|advocate|hearing/i),
+        decisions: court('Opinions','How do I read a U.S. Supreme Court opinion?',
+          'Find the judgment first. Read the principal opinion for its reasoning, then compare any concurrences and dissents. A per curiam opinion has no named author.',
+          'opinions/opinions.aspx',/opinion|dissent|concur|decision|per curiam|ruling/i),
+        quorum: court('Quorum','Do all nine justices have to participate?',
+          'Six justices make a quorum to decide a case. A justice who missed the argument can also listen to the recording and read the transcript.',
+          faq,/quorum|all nine|missing|absent|participate/i),
+        recordings: court('Listen to a case','Where can I listen to the advocates?',
+          'Use the Court’s argument audio archive. Choose the term and find the case by name or docket number. For courtroom practice, listen for a question that changes the advocate’s next sentence.',
+          'oral_arguments/argument_audio.aspx',/listen|audio|recording|replay|hear a case/i),
+        recess: court('Mars recess','When can I meet a justice on Mars?',
+          'At recess, six robots mingle on the floor and three visit chambers through the right door. Choose Meet the justices to find one. The Mars court sits for one hour at 9 AM, 11 AM, 1 PM and 3 PM.',
+          null,/recess|chambers|mars|dome|meet|schedule|hours/i),
+      },
+    };
+
+    function localLesson(role, question) {
+      const options=Object.entries(NPC_LESSONS[role]);
+      const exact=options.find(([,item])=>item.question.toLowerCase()===question.trim().toLowerCase());
+      if(exact)return exact[0];
+      const hits = options.filter(([,item])=>item.pattern.test(question));
+      return hits.length===1 ? hits[0][0] : null;
+    }
+
+    // Map lesson topics to the state's own numbering. Check availability before
+    // showing any text, including in the partial Arizona snapshot.
+    function localRuleNumber(code, number) {
+      if (code==='ne') return '3-50'+number;
+      if (code==='wa' && number==='1.15') return '1.15A';
+      if (code==='tx') return ({'1.1':'1.01','1.4':'1.03','1.5':'1.04','1.6':'1.05','1.7':'1.06','1.9':'1.09','3.3':'3.03'})[number] || number;
+      return number;
+    }
+    Object.assign(exports, { NPC_LESSONS, localLesson, localRuleNumber });
   },
   "js/data/rules.js": (exports, require) => {
     // Generated from the Arizona snapshot and the extracts under content/references.
@@ -27577,6 +31103,1376 @@
     ];
     Object.assign(exports, { RULE_LIBRARY });
   },
+  "js/data/ethics-atlas.js": (exports, require) => {
+    // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
+    const ETHICS_ATLAS = {
+      "sha": "04325aad6f991c786090f092d60a85e322c7882d",
+      "places": [
+        {
+          "name": "Alabama",
+          "code": "al",
+          "status": "Partial",
+          "path": "ethics-check-al/references/rpc.md",
+          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct"
+        },
+        {
+          "name": "Alaska",
+          "code": "ak",
+          "status": "Partial",
+          "path": "ethics-check-ak/references/rpc.md",
+          "publisher": "https://courts.alaska.gov/rules/index.htm"
+        },
+        {
+          "name": "Arizona",
+          "code": "az",
+          "status": "Partial",
+          "path": "ethics-check-az/references/rpc.md",
+          "publisher": "https://www.azcourts.gov/rules"
+        },
+        {
+          "name": "Arkansas",
+          "code": "ar",
+          "status": "Partial",
+          "path": "ethics-check-ar/references/rpc.md",
+          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do"
+        },
+        {
+          "name": "California",
+          "code": "ca",
+          "status": "Partial",
+          "path": "ethics-check-ca/references/rpc.md",
+          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
+        },
+        {
+          "name": "Colorado",
+          "code": "co",
+          "status": "Partial",
+          "path": "ethics-check-co/references/rpc.md",
+          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf"
+        },
+        {
+          "name": "Connecticut",
+          "code": "ct",
+          "status": "Partial",
+          "path": "ethics-check-ct/references/rpc.md",
+          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf"
+        },
+        {
+          "name": "Delaware",
+          "code": "de",
+          "status": "Partial",
+          "path": "ethics-check-de/references/rpc.md",
+          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568"
+        },
+        {
+          "name": "Florida",
+          "code": "fl",
+          "status": "Partial",
+          "path": "ethics-check-fl/references/rpc.md",
+          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf"
+        },
+        {
+          "name": "Georgia",
+          "code": "ga",
+          "status": "Partial",
+          "path": "ethics-check-ga/references/rpc.md",
+          "publisher": "https://www.gabar.org/handbook/"
+        },
+        {
+          "name": "Hawaiʻi",
+          "code": "hi",
+          "status": "Complete",
+          "path": "ethics-check-hi/references/rpc.md",
+          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf"
+        },
+        {
+          "name": "Idaho",
+          "code": "id",
+          "status": "Complete",
+          "path": "ethics-check-id/references/rpc.md",
+          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf"
+        },
+        {
+          "name": "Illinois",
+          "code": "il",
+          "status": "Partial",
+          "path": "ethics-check-il/references/rpc.md",
+          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules"
+        },
+        {
+          "name": "Indiana",
+          "code": "in",
+          "status": "Partial",
+          "path": "ethics-check-in/references/rpc.md",
+          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm"
+        },
+        {
+          "name": "Iowa",
+          "code": "ia",
+          "status": "Partial",
+          "path": "ethics-check-ia/references/rpc.md",
+          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings"
+        },
+        {
+          "name": "Kansas",
+          "code": "ks",
+          "status": "Partial",
+          "path": "ethics-check-ks/references/rpc.md",
+          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf"
+        },
+        {
+          "name": "Kentucky",
+          "code": "ky",
+          "status": "Partial",
+          "path": "ethics-check-ky/references/rpc.md",
+          "publisher": "https://govt.westlaw.com/kyrules/Index",
+          "unconfirmed": true
+        },
+        {
+          "name": "Louisiana",
+          "code": "la",
+          "status": "Partial",
+          "path": "ethics-check-la/references/rpc.md",
+          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf"
+        },
+        {
+          "name": "Maine",
+          "code": "me",
+          "status": "Complete",
+          "path": "ethics-check-me/references/rpc.md",
+          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf"
+        },
+        {
+          "name": "Maryland",
+          "code": "md",
+          "status": "Stub",
+          "path": "ethics-check-md/STATUS.md",
+          "publisher": "https://www.mdcourts.gov/attygrievance/rules"
+        },
+        {
+          "name": "Massachusetts",
+          "code": "ma",
+          "status": "Partial",
+          "path": "ethics-check-ma/references/rpc.md",
+          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct"
+        },
+        {
+          "name": "Michigan",
+          "code": "mi",
+          "status": "Partial",
+          "path": "ethics-check-mi/references/rpc.md",
+          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf"
+        },
+        {
+          "name": "Minnesota",
+          "code": "mn",
+          "status": "Complete",
+          "path": "ethics-check-mn/references/rpc.md",
+          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/"
+        },
+        {
+          "name": "Mississippi",
+          "code": "ms",
+          "status": "Partial",
+          "path": "ethics-check-ms/references/rpc.md",
+          "publisher": "https://courts.ms.gov/research/rules/rules.php"
+        },
+        {
+          "name": "Missouri",
+          "code": "mo",
+          "status": "Partial",
+          "path": "ethics-check-mo/references/rpc.md",
+          "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
+          "unconfirmed": true
+        },
+        {
+          "name": "Montana",
+          "code": "mt",
+          "status": "Partial",
+          "path": "ethics-check-mt/references/rpc.md",
+          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf"
+        },
+        {
+          "name": "Nebraska",
+          "code": "ne",
+          "status": "Complete",
+          "path": "ethics-check-ne/references/rpc.md",
+          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct"
+        },
+        {
+          "name": "Nevada",
+          "code": "nv",
+          "status": "Complete",
+          "path": "ethics-check-nv/references/nrpc.md",
+          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html"
+        },
+        {
+          "name": "New Hampshire",
+          "code": "nh",
+          "status": "Partial",
+          "path": "ethics-check-nh/references/rpc.md",
+          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct"
+        },
+        {
+          "name": "New Jersey",
+          "code": "nj",
+          "status": "Partial",
+          "path": "ethics-check-nj/references/rpc.md",
+          "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
+          "unconfirmed": true
+        },
+        {
+          "name": "New Mexico",
+          "code": "nm",
+          "status": "Partial",
+          "path": "ethics-check-nm/references/rpc.md",
+          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do"
+        },
+        {
+          "name": "New York",
+          "code": "ny",
+          "status": "Partial",
+          "path": "ethics-check-ny/references/rpc.md",
+          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml"
+        },
+        {
+          "name": "North Carolina",
+          "code": "nc",
+          "status": "Partial",
+          "path": "ethics-check-nc/references/rpc.md",
+          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/"
+        },
+        {
+          "name": "North Dakota",
+          "code": "nd",
+          "status": "Partial",
+          "path": "ethics-check-nd/references/rpc.md",
+          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct"
+        },
+        {
+          "name": "Ohio",
+          "code": "oh",
+          "status": "Complete",
+          "path": "ethics-check-oh/references/rpc.md",
+          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf"
+        },
+        {
+          "name": "Oklahoma",
+          "code": "ok",
+          "status": "Stub",
+          "path": "ethics-check-ok/STATUS.md",
+          "publisher": "https://www.oscn.net/"
+        },
+        {
+          "name": "Oregon",
+          "code": "or",
+          "status": "Partial",
+          "path": "ethics-check-or/references/rpc.md",
+          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf"
+        },
+        {
+          "name": "Pennsylvania",
+          "code": "pa",
+          "status": "Partial",
+          "path": "ethics-check-pa/references/rpc.md",
+          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce"
+        },
+        {
+          "name": "Rhode Island",
+          "code": "ri",
+          "status": "Partial",
+          "path": "ethics-check-ri/references/rpc.md",
+          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf"
+        },
+        {
+          "name": "South Carolina",
+          "code": "sc",
+          "status": "Stub",
+          "path": "ethics-check-sc/STATUS.md",
+          "publisher": "https://www.sccourts.org/"
+        },
+        {
+          "name": "South Dakota",
+          "code": "sd",
+          "status": "Partial",
+          "path": "ethics-check-sd/references/rpc.md",
+          "publisher": "https://sdlegislature.gov/Statutes/16-18-A"
+        },
+        {
+          "name": "Tennessee",
+          "code": "tn",
+          "status": "Partial",
+          "path": "ethics-check-tn/references/rpc.md",
+          "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
+          "unconfirmed": true
+        },
+        {
+          "name": "Texas",
+          "code": "tx",
+          "status": "Complete",
+          "path": "ethics-check-tx/references/rpc.md",
+          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf"
+        },
+        {
+          "name": "Utah",
+          "code": "ut",
+          "status": "Partial",
+          "path": "ethics-check-ut/references/rpc.md",
+          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03"
+        },
+        {
+          "name": "Vermont",
+          "code": "vt",
+          "status": "Stub",
+          "path": "ethics-check-vt/STATUS.md",
+          "publisher": "https://www.vermontjudiciary.org/"
+        },
+        {
+          "name": "Virginia",
+          "code": "va",
+          "status": "Partial",
+          "path": "ethics-check-va/references/rpc.md",
+          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf"
+        },
+        {
+          "name": "Washington",
+          "code": "wa",
+          "status": "Complete",
+          "path": "ethics-check-wa/references/rpc.md",
+          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC"
+        },
+        {
+          "name": "West Virginia",
+          "code": "wv",
+          "status": "Partial",
+          "path": "ethics-check-wv/references/rpc.md",
+          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct"
+        },
+        {
+          "name": "Wisconsin",
+          "code": "wi",
+          "status": "Partial",
+          "path": "ethics-check-wi/references/rpc.md",
+          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp"
+        },
+        {
+          "name": "Wyoming",
+          "code": "wy",
+          "status": "Partial",
+          "path": "ethics-check-wy/references/rpc.md",
+          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf"
+        },
+        {
+          "name": "District of Columbia",
+          "code": "dc",
+          "status": "Partial",
+          "path": "ethics-check-dc/references/rpc.md",
+          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct"
+        },
+        {
+          "name": "Puerto Rico",
+          "code": "pr",
+          "status": "Partial",
+          "path": "ethics-check-pr/references/rpc.md",
+          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf"
+        },
+        {
+          "name": "Guam",
+          "code": "gu",
+          "status": "Partial",
+          "path": "ethics-check-gu/references/rpc.md",
+          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf"
+        },
+        {
+          "name": "U.S. Virgin Islands",
+          "code": "vi",
+          "status": "Stub",
+          "path": "ethics-check-vi/STATUS.md",
+          "publisher": "https://www.vicourts.org/"
+        },
+        {
+          "name": "Northern Mariana Islands",
+          "code": "mp",
+          "status": "Partial",
+          "path": "ethics-check-mp/references/rpc.md",
+          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6"
+        },
+        {
+          "name": "American Samoa",
+          "code": "as",
+          "status": "Partial",
+          "path": "ethics-check-as/references/rpc.md",
+          "publisher": "https://asbar.org/court-rule/high-court-rules/"
+        }
+      ],
+      "guides": [
+        {
+          "code": "gbr-ew",
+          "name": "England and Wales (United Kingdom)",
+          "roles": [
+            "SRA solicitors and firms",
+            "BSB barristers"
+          ]
+        },
+        {
+          "code": "gbr-sct",
+          "name": "Scotland (United Kingdom)",
+          "roles": [
+            "Scottish solicitors",
+            "Faculty of Advocates members"
+          ]
+        },
+        {
+          "code": "gbr-nir",
+          "name": "Northern Ireland (United Kingdom)",
+          "roles": [
+            "Northern Ireland solicitors",
+            "Northern Ireland barristers"
+          ]
+        },
+        {
+          "code": "deu",
+          "name": "Germany",
+          "roles": [
+            "Rechtsanwältinnen und Rechtsanwälte"
+          ]
+        },
+        {
+          "code": "fra",
+          "name": "France",
+          "roles": [
+            "avocats inscrits à un barreau français"
+          ]
+        },
+        {
+          "code": "chn",
+          "name": "Mainland China",
+          "roles": [
+            "mainland 律师 and 律师事务所"
+          ]
+        },
+        {
+          "code": "sgp",
+          "name": "Singapore",
+          "roles": [
+            "Singapore legal practitioners and law practices"
+          ]
+        },
+        {
+          "code": "jpn",
+          "name": "Japan",
+          "roles": [
+            "弁護士 admitted in Japan"
+          ]
+        },
+        {
+          "code": "are-onshore",
+          "name": "United Arab Emirates (onshore)",
+          "roles": [
+            "advocates (المحامون)",
+            "legal consultants (المستشارون القانونيون)"
+          ]
+        },
+        {
+          "code": "are-difc",
+          "name": "Dubai International Financial Centre (United Arab Emirates)",
+          "roles": [
+            "DIFC Courts legal practitioners"
+          ]
+        },
+        {
+          "code": "are-adgm",
+          "name": "Abu Dhabi Global Market (United Arab Emirates)",
+          "roles": [
+            "lawyers in ADGM Courts",
+            "ADGM legal service providers"
+          ]
+        },
+        {
+          "code": "cym",
+          "name": "Cayman Islands",
+          "roles": [
+            "Cayman attorneys-at-law and recognised law entities"
+          ]
+        },
+        {
+          "code": "vgb",
+          "name": "British Virgin Islands",
+          "roles": [
+            "BVI legal practitioners"
+          ]
+        },
+        {
+          "code": "lux",
+          "name": "Luxembourg",
+          "roles": [
+            "avocats du Barreau de Luxembourg",
+            "avocats du Barreau de Diekirch"
+          ]
+        },
+        {
+          "code": "nld",
+          "name": "Netherlands",
+          "roles": [
+            "Nederlandse advocaten"
+          ]
+        },
+        {
+          "code": "bel",
+          "name": "Belgium",
+          "roles": [
+            "avocats under the OBFG (AVOCATS.BE)",
+            "advocaten under the Orde van Vlaamse Balies"
+          ]
+        },
+        {
+          "code": "che",
+          "name": "Switzerland",
+          "roles": [
+            "lawyers under the BGFA / LLCA"
+          ]
+        },
+        {
+          "code": "hkg",
+          "name": "Hong Kong (SAR of China)",
+          "roles": [
+            "Hong Kong solicitors",
+            "Hong Kong barristers"
+          ]
+        },
+        {
+          "code": "aus-act",
+          "name": "Australian Capital Territory (Australia)",
+          "roles": [
+            "Australian Capital Territory solicitors",
+            "Australian Capital Territory barristers"
+          ]
+        },
+        {
+          "code": "aus-nsw",
+          "name": "New South Wales (Australia)",
+          "roles": [
+            "New South Wales solicitors",
+            "New South Wales barristers"
+          ]
+        },
+        {
+          "code": "aus-nt",
+          "name": "Northern Territory (Australia)",
+          "roles": [
+            "Northern Territory solicitors",
+            "Northern Territory barristers"
+          ]
+        },
+        {
+          "code": "aus-qld",
+          "name": "Queensland (Australia)",
+          "roles": [
+            "Queensland solicitors",
+            "Queensland barristers"
+          ]
+        },
+        {
+          "code": "aus-sa",
+          "name": "South Australia (Australia)",
+          "roles": [
+            "South Australia solicitors",
+            "South Australia barristers"
+          ]
+        },
+        {
+          "code": "aus-tas",
+          "name": "Tasmania (Australia)",
+          "roles": [
+            "Tasmania solicitors",
+            "Tasmania barristers"
+          ]
+        },
+        {
+          "code": "aus-vic",
+          "name": "Victoria (Australia)",
+          "roles": [
+            "Victoria solicitors",
+            "Victoria barristers"
+          ]
+        },
+        {
+          "code": "aus-wa",
+          "name": "Western Australia (Australia)",
+          "roles": [
+            "Western Australia solicitors",
+            "Western Australia barristers"
+          ]
+        },
+        {
+          "code": "can-ab",
+          "name": "Alberta (Canada)",
+          "roles": [
+            "Alberta lawyers"
+          ]
+        },
+        {
+          "code": "can-bc",
+          "name": "British Columbia (Canada)",
+          "roles": [
+            "British Columbia lawyers"
+          ]
+        },
+        {
+          "code": "can-mb",
+          "name": "Manitoba (Canada)",
+          "roles": [
+            "Manitoba lawyers"
+          ]
+        },
+        {
+          "code": "can-nb",
+          "name": "New Brunswick (Canada)",
+          "roles": [
+            "New Brunswick lawyers"
+          ]
+        },
+        {
+          "code": "can-nl",
+          "name": "Newfoundland and Labrador (Canada)",
+          "roles": [
+            "Newfoundland and Labrador lawyers"
+          ]
+        },
+        {
+          "code": "can-ns",
+          "name": "Nova Scotia (Canada)",
+          "roles": [
+            "Nova Scotia lawyers"
+          ]
+        },
+        {
+          "code": "can-nt",
+          "name": "Northwest Territories (Canada)",
+          "roles": [
+            "Northwest Territories lawyers"
+          ]
+        },
+        {
+          "code": "can-nu",
+          "name": "Nunavut (Canada)",
+          "roles": [
+            "Nunavut lawyers"
+          ]
+        },
+        {
+          "code": "can-on",
+          "name": "Ontario (Canada)",
+          "roles": [
+            "Ontario lawyers"
+          ]
+        },
+        {
+          "code": "can-pe",
+          "name": "Prince Edward Island (Canada)",
+          "roles": [
+            "Prince Edward Island lawyers"
+          ]
+        },
+        {
+          "code": "can-qc",
+          "name": "Québec (Canada)",
+          "roles": [
+            "avocats du Québec"
+          ]
+        },
+        {
+          "code": "can-sk",
+          "name": "Saskatchewan (Canada)",
+          "roles": [
+            "Saskatchewan lawyers"
+          ]
+        },
+        {
+          "code": "can-yt",
+          "name": "Yukon (Canada)",
+          "roles": [
+            "Yukon lawyers"
+          ]
+        },
+        {
+          "code": "bra",
+          "name": "Brazil",
+          "roles": [
+            "advocacia and OAB disciplinary matters"
+          ]
+        }
+      ]
+    };
+    Object.assign(exports, { ETHICS_ATLAS });
+  },
+  "js/ui/collectibles.js": (exports, require) => {
+    const { state } = require("js/state.js");
+    const { COLLECTIBLES, collectible, goalsFor, ownsCollectible } = require("js/data/collectibles.js");
+    const { appearanceLook } = require("js/data/appearance.js");
+    const { outfitWith } = require("js/apprenticeship.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { drawPet, drawRobotButler } = require("js/entities/robots.js");
+    const { neon, aquarium, mansionModel, diploma } = require("js/world/luxury.js");
+
+    const number = n => Math.floor(n).toLocaleString('en-US');
+    const ready = goals => goals.every(g => g.value >= g.target);
+
+    function renderGoals(parent, goals) {
+      for (const {label,value,target} of goals) {
+        const group = document.createElement('div');
+        group.className='wish-meter';
+        const done = value >= target;
+        const caption = label+' · '+number(Math.min(value,target))+' / '+number(target);
+        group.textContent = target === 1 ? (done?'✓ ':'')+label : caption;
+        if (done) group.classList.add('met');
+        if (target > 1) {
+          const meter=document.createElement('progress');
+          meter.max=target;
+          meter.value=Math.min(value,target);
+          meter.setAttribute('aria-label',caption);
+          group.append(meter);
+        }
+        parent.append(group);
+      }
+    }
+
+    // A compact summary stays above the inbox. Prioritize the pack just answered.
+    // Additional goals expand in place without navigating away from the question.
+    function renderWishes(parent, pack = null, unlocked = []) {
+      const wishes = state.wishlist.map(collectible).filter(Boolean);
+      const earned = unlocked.map(collectible).filter(Boolean);
+      if (!wishes.length && !earned.length) return;
+      const strip = document.createElement('section');
+      strip.className='mail-wishes';
+      for (const item of earned) {
+        const line=document.createElement('strong');
+        line.textContent='Earned · '+item.label+' · Equip in Journal → Wardrobe';
+        strip.append(line);
+      }
+      if (pack) wishes.sort((a,b)=>Number(b.unlock?.pack===pack)-Number(a.unlock?.pack===pack));
+      let more;
+      wishes.forEach((item,index)=>{
+        if (index===1) {
+          more=document.createElement('details');
+          const label=document.createElement('summary');
+          label.textContent='Show '+(wishes.length-1)+' more on your wishlist';
+          more.append(label);strip.append(more);
+        }
+        const row=document.createElement('div');
+        const title=document.createElement('strong');
+        const goals=goalsFor(state,item);
+        title.textContent=(ready(goals)?'Ready at the Depot · ':'Wishlist · ')+item.label;
+        row.append(title);renderGoals(row,goals);
+        (more || strip).append(row);
+      });
+      parent.append(strip);
+    }
+
+    function preview(canvas, item) {
+      canvas.width=560;canvas.height=222;
+      const ctx=canvas.getContext('2d');
+      ctx.translate(280,111);ctx.scale(2,2);
+      if (item.look) {
+        const layers=outfitWith(state.apprenticeship.equipped,item);
+        const actor=new Actor(0,0,appearanceLook(state,layers));
+        actor.riding=item.slot==='board';
+        // Show the full look next to a close-up of this particular piece.
+        const size = Math.min(1.02, 100 / actor.height);
+        ctx.save();ctx.translate(-77,47);ctx.scale(size,size);actor.draw(ctx,0,0,0,true);ctx.restore();
+        const [x,y,scale]={head:[0,-78,4.3],shades:[.5,-73,6],feet:[1,-8,5.3],
+          tie:[0,-52,4.7],case:[12,-25,5],board:[0,-10,2.5]}[item.slot];
+        ctx.translate(47,0);ctx.scale(scale,scale);actor.draw(ctx,-x,-y,0,true);
+      } else if (item.id==='neon') {
+        ctx.scale(1.75,1.75);neon(ctx,0,true);
+      } else if (item.id==='degree') {
+        ctx.scale(1.55,1.55);diploma(ctx,state.name);
+      } else if (item.id==='aquarium') {
+        ctx.scale(1.55,1.55);aquarium(ctx,0,['mud','glass','jaw']);
+      } else if (item.id==='butler') {
+        ctx.scale(1.12,1.12);drawRobotButler(ctx,-9,42,0,'coffee');
+      } else if (item.id==='pet-suit') {
+        ctx.scale(3.6,3.6);drawPet(ctx,0,10,0,{kind:state.pet?.kind||'dog',attire:state.petAttire==='suit'?'suit':'wig'});
+      } else if (item.id==='mansion') {
+        ctx.translate(0,6);ctx.scale(.81,.81);mansionModel(ctx);
+      }
+    }
+
+    function openCollectibles(ui, tab='All', focus=null, scroll=0) {
+      if (state.zone !== 'depot') return;
+      const {page,add,button,act,refresh,sound} = ui;
+      const box=page('Shipping Depot','COLLECTIBLES & LUXURY GOODS   /   '+number(state.gold)+' GOLD',
+        'The collection','Save a goal to follow it in BarMail. Correct answers count in Mixed practice and in each scored pack.');
+      box.classList.add('collectibles');
+      const owned=COLLECTIBLES.filter(item=>ownsCollectible(state,item));
+      const views={All:COLLECTIBLES,Wishlist:state.wishlist.map(collectible).filter(Boolean),Owned:owned};
+      const nav=add(box,'nav');
+      nav.setAttribute('aria-label','Collection filters');
+      for (const [label,list] of Object.entries(views)) {
+        const b=button(nav,label+' · '+list.length,()=>openCollectibles(ui,label));
+        b.setAttribute('aria-pressed',String(label===tab));
+      }
+      button(nav,'Shop catalog',ui.catalog);
+      if(!views[tab].length) add(box,'p',tab==='Wishlist'?'Choose All, then select Add to wishlist on any item.':'Earn a practice reward or purchase an item to see it here.');
+      const grid=add(box,'div',null,'collect-grid');
+      const body=box.closest('#panel-body');
+      for (const item of views[tab]) {
+        const row=add(grid,'article');
+        row.dataset.item=item.id;
+        const bought=owned.includes(item), saved=state.wishlist.includes(item.id);
+        const worn=state.apprenticeship.equipped.includes(item.id);
+        const goals=goalsFor(state,item);
+        const canvas=add(row,'canvas');canvas.setAttribute('aria-hidden','true');
+        preview(canvas,item);
+        const text=add(row,'div',null,'collect-copy');
+        const price=item.price?number(item.price)+' gold':'Practice reward';
+        add(text,'small',bought?(worn?'Equipped':'Owned'):price);
+        add(text,'h4',item.label);
+        add(text,'p',item.note);
+        if (!bought) renderGoals(text,goals);
+        const actions=add(row,'div',null,'collect-actions');
+        const run=async(action)=>{
+          const {result}=await act(action);
+          if (result.audit) return ui.reportPurchase({name:item.label},result);
+          if (action.type==='buy_upgrade' || action.type==='apprenticeship_buy_cosmetic') {
+            sound('coin');
+            ui.reportPurchase({name:item.label},result);
+          }
+          refresh();
+          if (action.type==='buy_upgrade' && item.id==='butler' && box.isConnected) return ui.openButlerName();
+          if(box.isConnected&&!box.closest('.hidden'))openCollectibles(ui,tab,item.id,body.scrollTop);
+        };
+        if (!bought) {
+          const wish=button(actions,saved?'★ Saved':'☆ Add to wishlist',()=>run({type:'wishlist',id:item.id,saved:!saved}));
+          wish.setAttribute('aria-pressed',String(saved));
+          wish.setAttribute('aria-label',(saved?'Remove from wishlist · ':'Add to wishlist · ')+item.label);
+          if(item.price) {
+            const buy=button(actions,'Buy · '+number(item.price),()=>run({type:item.look?'apprenticeship_buy_cosmetic':'buy_upgrade',id:item.id}),'primary');
+            buy.disabled=!ready(goals);
+            buy.setAttribute('aria-label','Buy '+item.label+' for '+number(item.price)+' gold');
+          }
+        } else if(item.look) {
+          button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
+        } else if(item.id==='butler') {
+          if (state.butlerName) add(text,'strong',state.butlerName);
+          button(actions,state.butlerName?'Rename butler':'Name butler',ui.openButlerName);
+        } else if(item.id==='pet-suit') petButtons(ui,actions,run);
+        else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
+      }
+      body.scrollTop=scroll;
+      if(focus) {
+        const target=grid.querySelector('[data-item="'+focus+'"] button') || nav.querySelector('[aria-pressed=true]');
+        target.focus({preventScroll:true});
+      }
+    }
+
+    function petButtons(ui, parent, run) {
+      for (const [attire,label] of [['off','Off'],['suit','Suit'],['wig','Suit + wig']]) {
+        const b=ui.button(parent,label,()=>run({type:'dress_pet',attire}));
+        b.setAttribute('aria-pressed',String(attire===state.petAttire));
+      }
+    }
+    Object.assign(exports, { renderWishes, openCollectibles, petButtons });
+  },
+  "js/world/luxury.js": (exports, require) => {
+    // Depot catalogue studies and the delivered objects use the same canvas art.
+    const { line, polygon, oval, rounded } = require("js/entities/robots.js");
+
+    function neon(ctx, t, welcome) {
+      ctx.save();
+      const power = welcome ? .88+.12*Math.cos(t*11) : .64+.04*Math.cos(t*2);
+      ctx.shadowColor='#fd172a';ctx.shadowBlur=welcome?24:9;
+      rounded(ctx,-54,-14,108,28,6,'#260c18e6');
+      ctx.globalAlpha=power;
+      ctx.strokeStyle='#ff3549';ctx.lineWidth=1.2;ctx.stroke();
+      ctx.font='italic bold 15px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillStyle='#ff213a';ctx.fillText('OBJECTION!',0,1,100);
+      ctx.shadowBlur=5;ctx.fillStyle='#ffdad4';ctx.fillText('OBJECTION!',0,1,100);
+      ctx.restore();
+    }
+
+    function diploma(ctx, name) {
+      ctx.save();
+      const gold=ctx.createLinearGradient(-40,-24,38,20);
+      ['#9b5a17','#ffe69d','#9d631c','#ffd473','#7d4918'].forEach((c,i)=>gold.addColorStop(i/4,c));
+      for(const [d,color] of [[0,'#422615'],[1,gold],[4,'#432613'],[5,gold],[6,'#fff1cc']]){
+        ctx.fillStyle=color;ctx.fillRect(-44+d,-31+d,88-2*d,62-2*d);
+      }
+      ctx.strokeStyle='#bc8c39';ctx.lineWidth=.5;ctx.strokeRect(-36,-23,72,46);
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#4f2916';
+      ctx.font='bold 6px Georgia';ctx.fillText('University of Mars',0,-16);
+      ctx.font='4px Georgia';ctx.fillText('S C H O O L   O F   L A W',0,-9);
+      ctx.font='italic bold 7px Georgia';ctx.fillText(name,0,1,66);
+      ctx.font='italic 4px Georgia';ctx.fillText('Juris Doctor',0,9);
+      line(ctx,[[-28,17],[-9,17]],'#876329',.5);line(ctx,[[9,17],[28,17]],'#876329',.5);
+      oval(ctx,0,16,5,5,gold);oval(ctx,0,16,3.2,3.2,'#982f24');
+      ctx.fillStyle='#ffda75';ctx.fillText('M',0,16.5);ctx.restore();
+    }
+
+    function aquarium(ctx, t, fish) {
+      ctx.save();
+      const sea=ctx.createLinearGradient(0,-29,0,30);
+      sea.addColorStop(0,'#36e2df');sea.addColorStop(.17,'#137897');sea.addColorStop(1,'#091831');
+      rounded(ctx,-50,-30,100,61,5,'#302c39');
+      rounded(ctx,-48,-27,96,55,3,sea);
+      ctx.save();ctx.clip();
+      for(let i=-2;i<=2;i++){
+        const x=i*24+Math.cos(t+i)*4;
+        polygon(ctx,[[x,-27],[x+10,-27],[x-16,27],[x-24,27]],'#ccfffe12');
+      }
+      for(let i=0;i<26;i++) {
+        const x=(i*41)%96-48;
+        const y=26-((i*13+t*8)%52);
+        oval(ctx,x+Math.cos(t+i),y,.48+i%3*.35,.48+i%3*.35,'#c4ffff88');
+        if(Math.abs(x)>22)line(ctx,[[x,29],[x+Math.sin(i)*2,23],[x+Math.cos(t+i)*3,12+i%10]],i%2?'#07ccac':'#1b7f86',1.5);
+      }
+      for(const [i,kind] of ['mud','glass','jaw'].entries()) {
+        if(!fish.includes(kind))continue;
+        ctx.save();
+        const a=t*(.59-i*.07)+i*2.1;
+        ctx.translate(33*Math.sin(a),-16+15*i+Math.sin(a*2)*2);
+        ctx.scale(Math.cos(a)<0?-1:1,1);
+        const color=['#ffba53','#9fffff','#fc7890'][i];
+        ctx.shadowColor=color;ctx.shadowBlur=5;
+        polygon(ctx,[[-4,0],[-11,-4],[-10+Math.sin(t*6),4]],color);
+        oval(ctx,0,0,7+i,3.6,color);
+        if (kind==='jaw') rounded(ctx,3,1,7,2.8,1,'#ffe1bc');
+        if (kind==='glass') oval(ctx,0,0,2.3,2.3,'#fff');
+        for(const dx of kind==='mud'?[-2,1,4]:[4]) oval(ctx,dx,-1.6,1,1,'#102938');
+        ctx.restore();
+      }
+      ctx.restore();
+      for (const v of [-29,29]) line(ctx,[[-47,v],[47,v]],'#d5ab6a',1.5);
+      ctx.restore();
+    }
+
+    function mansionModel(ctx) {
+      ctx.save();
+      // Cut limestone terraces, glazed galleries and a turquoise infinity pool.
+      for (const [v,w,h] of [[20,75,32],[-12,62,26],[-38,43,14]]) {
+        polygon(ctx,[[-w,v],[0,v+w*.46],[0,v+w*.46-h],[-w,v-h]],'#935c42');
+        polygon(ctx,[[w,v],[0,v+w*.46],[0,v+w*.46-h],[w,v-h]],'#e6bb87');
+        for (const s of [-1,1]) {
+          ctx.save();ctx.transform(s,-.46,0,1,0,v+w*.46-h+4);
+          ctx.fillStyle='#163343';ctx.fillRect(3,0,w-6,h-7);
+          for(let x=5;x<w-6;x+=10) {
+            ctx.fillStyle='#fcc577';ctx.fillRect(x,0,1.2,h-7);
+            ctx.fillStyle='#80c6d134';ctx.fillRect(x+2,0,4,h-7);
+          }
+          ctx.restore();
+        }
+        polygon(ctx,[[-w-3,v-h],[0,v-h-w*.46],[w+3,v-h],[0,v-h+w*.46]],'#fff0c5');
+        line(ctx,[[-w-3,v-h],[0,v-h+w*.46],[w+3,v-h]],'#ffcc76',2.3);
+      }
+      polygon(ctx,[[-37,-52],[0,-69],[37,-52],[0,-35]],'#2199b8');
+      line(ctx,[[-24,-53],[-2,-42],[23,-54]],'#97ffeb',1.8);
+      ctx.restore();
+    }
+
+    // A rooftop in the same numbered private room as the Tudor. The pool surface
+    // uses the same 64 × 32 projection as the movement grid.
+    function terrace(ctx, t) {
+      ctx.save();
+      ctx.beginPath();ctx.moveTo(-256,144);ctx.lineTo(-256,-25);ctx.lineTo(0,-153);
+      ctx.lineTo(288,-9);ctx.lineTo(288,161);ctx.lineTo(0,17);ctx.closePath();ctx.clip();
+      const sky=ctx.createLinearGradient(0,-150,0,80);
+      for(const [p,c] of [[0,'#13192d'],[.34,'#7b425a'],[.54,'#ed8056'],[.73,'#f4ab62'],[1,'#502b2f']])sky.addColorStop(p,c);
+      ctx.fillStyle=sky;ctx.fillRect(-260,-160,560,340);
+      for(let i=0;i<90;i++) oval(ctx,Math.sin(i*437.15)*270,Math.sin(i*137.68)*66-77,i%2?.45:1,.65,'#fff4d6ab');
+      ctx.shadowColor='#ffae50';ctx.shadowBlur=35;oval(ctx,-92,-36,22,22,'#ffedb3');ctx.shadowBlur=0;
+      for(let j=0;j<3;j++){
+        const ridges=[[-270,200]];
+        for(let x=-270;x<=310;x+=8)ridges.push([x,15+j*26+Math.sin(x*.042+j)*19+Math.sin(x*.16+j)*5]);
+        polygon(ctx,[...ridges,[310,200]],['#a14736','#652d2b','#311e2b'][j]);
+      }
+      for(let i=0;i<48;i++){
+        const x=i*12-260, y=39+Math.cos(i*4)*19;
+        ctx.fillStyle='#312435';ctx.fillRect(x,y,11,120);
+        for(let n=0;n<8;n++) if((i+n)%3) {ctx.fillStyle='#ffca84';ctx.fillRect(x+3,y+n*7+4,4,1.5);}
+      }
+      ctx.restore();
+      for(const s of [-1,1]){
+        const width=s<0?256:288;
+        ctx.save();ctx.transform(s,.5,0,1,0,16);
+        ctx.fillStyle='#44839852';ctx.fillRect(0,-48,width,48);
+        for(let x=0;x<=width;x+=32) line(ctx,[[x,0],[x,-48]],'#ffdeb68c',1.4);
+        line(ctx,[[0,-48],[width,-48]],'#ffdd91',2.6);
+        line(ctx,[[0,-2],[width,-2]],'#483024',4);
+        ctx.restore();
+      }
+      ctx.save();ctx.transform(1,.5,-1,.5,0,16);ctx.translate(5*32,32);
+      rounded(ctx,-6,-6,108,140,9,'#735338');
+      rounded(ctx,-5,-5,106,138,8,'#ffdfa7');
+      const water=ctx.createLinearGradient(0,0,96,128);
+      water.addColorStop(0,'#0b647b');water.addColorStop(.5,'#25bcce');water.addColorStop(1,'#087689');
+      rounded(ctx,0,0,96,128,5,water);ctx.clip();
+      for(let i=0;i<67;i++){
+        const x=i*53%98+3*Math.cos(t+i),y=i*17%128;
+        line(ctx,[[x,y],[x+4,y-2],[x+9,y+Math.sin(i+t)]],'#ccffff5e',.9);
+      }
+      ctx.restore();
+    }
+
+    function poolDepth(zone, actor) {
+      if (!zone.mansion) return 0;
+      return Math.min(1, Math.max(0, Math.min(actor.x-5.5,8.5-actor.x,actor.y-1.5,5.5-actor.y)*2));
+    }
+    Object.assign(exports, { neon, diploma, aquarium, mansionModel, terrace, poolDepth });
+  },
+  "js/ui/dome.js": (exports, require) => {
+    const { state, hasUpgrade } = require("js/state.js");
+    const { openCollectibles, petButtons } = require("js/ui/collectibles.js");
+    const { collectible } = require("js/data/collectibles.js");
+    const { outfitWith } = require("js/apprenticeship.js");
+    const { COSMETICS } = require("js/data/apprenticeship.js");
+    const { appearanceLook } = require("js/data/appearance.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { caseRules } = require("js/data/collections.js");
+    const { ALL_MAIL_SCENARIOS } = require("js/data/mail.js");
+    const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
+    const { FLOORS_WIDGET } = require("js/world/east.js");
+    const { marketPrices } = require("js/world/prices.js");
+    const { CAMPUS } = require("js/data/campus.js");
+    const { FISH, REDACRE_PRICE } = require("js/dome-life.js");
+    const { legalQuants } = require("js/ui/legalquants.js");
+    const { createClinic } = require("js/ui/clinic.js");
+    const { fishAtPond } = require("js/ui/fishing.js");
+    const { judgeTerminal, productionSchedule } = require("js/ui/chambers.js");
+    const { registryDesk } = require("js/ui/registry.js");
+
+    function domeActivities(api){
+      const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
+      const session=new Map(), sessionNotes=new Map();
+      let dispose=null,sessionRun=null;
+      function cleanup(){dispose?.();dispose=null;}
+      function add(parent,tag,text,cls){
+        const el=document.createElement(tag);
+        if(text!=null)el.textContent=text;
+        if(cls)el.className=cls;
+        parent.append(el);return el;
+      }
+      function button(parent,text,fn,cls=''){
+        const b=add(parent,'button',text,cls);b.type='button';
+        b.onclick=async()=>{
+          if(b.disabled)return;
+          b.disabled=true;
+          try{await fn();}catch(e){notify(e.message);}
+          finally{b.disabled=false;}
+        };return b;
+      }
+      function page(title,kicker,heading,copy){
+        const body=openPanel(title);body.closest('#panel-inner').classList.add('campus-panel');body.scrollTop=0;
+        const panel=add(body,'section',null,'dome-page');
+        add(panel,'small',kicker);add(panel,'h3',heading);
+        if(copy)add(panel,'p',copy);
+        return panel;
+      }
+      function link(parent,title,url){
+        if(!url || !/^https:\/\//.test(url))return;
+        const a=add(parent,'a',title);a.href=url;a.rel='noopener noreferrer';a.target='_blank';
+      }
+      function card(parent,heading,copy){
+        const box=add(parent,'article',null,'dome-card');add(box,'strong',heading);
+        if(copy) add(box,'p',copy);return box;
+      }
+      const ui={...api,add,button,page,card,link,onDispose:fn=>{dispose=fn;}};
+      const clinic=createClinic(ui);
+      const lq=legalQuants(ui);
+      function currentSession(){
+        if(sessionRun===state.runId)return;
+        sessionRun=state.runId;
+        session.clear();
+        sessionNotes.clear();
+      }
+      function notes(){
+        currentSession();
+        const box=page('Law Library','PRIVATE STUDY  /  RULES & PRINCIPLES','My Notes',
+          'Each missed reply adds its rule and explanation here. Saved notes stay after you get the question right. Ungraded notes last for this session.');
+        const byId=new Map(ALL_MAIL_SCENARIOS.map(s=>[s.id,s]));
+        const groups=new Map();
+        for(const s of [...state.noteIds.map(id=>byId.get(id)),...sessionNotes.values()].reverse()){
+          if(!s)continue;
+          const area=s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label;
+          const title=area+' · '+s.rule+(s.studyOnly?' · Ungraded, this session':'');
+          if(!groups.has(title))groups.set(title,[]);
+          groups.get(title).push(s);
+        }
+        if(groups.size){
+          const search=add(box,'input');
+          search.type='search';search.placeholder='Search rules, topics or jurisdictions';
+          search.setAttribute('aria-label',search.placeholder);
+          const count=add(box,'p');count.setAttribute('role','status');
+          const rows=[];
+          for(const [title,cases] of groups){
+            const row=card(box,title);
+            for(const s of cases){
+              add(row,'p',s.explanation||s.choices.find(c=>c.grade==='correct')?.why);
+              const context=add(row,'details');
+              add(context,'summary',s.subject);
+              add(context,'p',s.body);
+              if(s.sourceUrl)link(row,'Cited source ↗',s.sourceUrl);
+            }
+            const seen=new Set();
+            for(const {shelf,rule} of cases.flatMap(s=>caseRules(s))){
+              const key=shelf.citation+' '+rule.number+' · '+rule.title;
+              if(seen.has(key))continue;
+              seen.add(key);
+              const source=add(row,'details');
+              add(source,'summary',key);add(source,'p',shelf.snapshot);add(source,'p',rule.text);
+            }
+            rows.push([row,row.textContent.toLowerCase()]);
+          }
+          search.oninput=()=>{
+            let n=0;
+            for(const [row,text] of rows){
+              row.hidden=!text.includes(search.value.trim().toLowerCase());
+              if(!row.hidden)n++;
+            }
+            count.textContent=n+(n===1?' principle':' principles');
+          };
+          search.oninput();
+        }else card(box,'No notes yet','Your first missed BarMail question will start this notebook.');
+        button(box,'Back to My Library',reports);
+      }
+      function reports(){
+        currentSession();
+        const box=page('Law Library','OAK STACKS  /  PRIVATE STUDY','My Library','Practice here is free. Only a correct scored reply clears an open question.');
+        button(box,'My Notes',notes,'primary');
+        button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
+        button(box,'Session practice · '+session.size,()=>report(true));
+        button(box,'Class notes · The missing mugs',()=>clinic.class());
+        button(box,'Press notes · Order 7',()=>clinic.headlines());
+      }
+      function treatise(){
+        const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
+        if(hasUpgrade('subscription'))button(box,'Unlocked treatises · Browse volumes',api.research);
+        else card(box,'Treatises · Locked','Buy the 250-gold subscription in Office Upgrades for desk research and Riley’s hints. Public rule search here stays free.');
+        button(box,'Search Rules',api.publicRules);
+      }
+      function report(temporary,filter=''){
+        const items=temporary?[...session.values()]:state.missed.map(entry=>({entry,s:ALL_MAIL_SCENARIOS.find(q=>q.id===entry.id)}));
+        items.sort((a,b)=>b.entry.at-a.entry.at);
+        const box=page('Law Library',temporary?'THIS SESSION  /  UNGRADED':'MY LIBRARY REPORT  /  SAVED',items.length?'Questions to revisit':'You’re all caught up',temporary?'These exercises disappear when you leave this session.':'Reviewed items stay here until your next correct scored reply.');
+        const group=s=>s?s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label:'Retired';
+        const select=add(box,'select');select.setAttribute('aria-label','Filter by jurisdiction');
+        for(const label of ['',...new Set(items.map(i=>group(i.s)))])add(select,'option',label||'All jurisdictions').value=label;
+        select.value=filter;select.onchange=()=>report(temporary,select.value);
+        for(const {entry,s} of items){
+          if(filter&&group(s)!==filter)continue;
+          if(!s){card(box,'Retired question · '+entry.id,'This edition is no longer available.');continue;}
+          const row=card(box,group(s)+' · '+(entry.reviewed?'Reviewed':'Open'),s.subject);
+          button(row,'Review',()=>review(entry,s,temporary,filter));
+        }
+        button(box,'Back to My Library',reports);
+      }
+      function review(entry,s,temporary,filter){
+        const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
+        card(box,'Your last reply',s.choices[entry.choiceIndex]?.text||'Retired choice');
+        const answers=add(box,'div');
+        const reveal=async choice=>{
+          answers.replaceChildren();
+          if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why);
+          const key=s.choices.find(c=>c.grade==='correct');
+          card(answers,'Preferred reply',key?.text);
+          card(answers,s.rule,s.explanation||key?.why);
+          if(s.sourceUrl)link(answers,'Open the cited source ↗',s.sourceUrl);
+          const rules=caseRules(s);
+          for(const {shelf,rule} of rules){
+            const d=add(answers,'details');add(d,'summary',shelf.citation+' '+rule.number+' · '+rule.title);
+            add(d,'p',shelf.snapshot);add(d,'p',rule.text);
+          }
+          if(!rules.length&&!s.sourceUrl)add(answers,'p','The source is unavailable in this edition.');
+          button(answers,'Retry',()=>review(entry,s,temporary,filter));
+          if(temporary)entry.reviewed=true;
+          else if(!entry.reviewed)await act({type:'review_miss',id:s.id});
+        };
+        for(const c of s.choices)button(answers,c.text,()=>reveal(c));
+        button(answers,'Reveal the key',()=>reveal());
+        button(box,'Back to report',()=>report(temporary,filter));
+      }
+      function remember(s,choiceIndex){
+        currentSession();
+        if(s.choices[choiceIndex].grade!=='correct')sessionNotes.set(s.id,s);
+        if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
+        else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
+      }
+      function outfits(shop=false,hats=false){
+        const box=hats ? page('Tailor · Hat rack',state.gold+' GOLD','Try on a hat','Preview each style on your avatar. Buying a hat puts it on and saves it in your wardrobe.') : page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
+        const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
+        const pieces=COSMETICS.filter(item=>hats ? ['hat-cap','hat-fedora','hat-sun'].includes(item.id) : shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
+        if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
+        if(!shop && state.pet && hasUpgrade('pet-suit')) {
+          const controls=card(box,'Pet attorney outfit · '+state.pet.name);
+          petButtons(ui,add(controls,'div',null,'collect-actions'),async action=>{
+            await act(action);refresh();outfits();
+          });
+        }
+        const rack=add(box,'div',null,'dome-grid');
+        function portrait(row,base,equipped){
+          const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
+          const ctx=canvas.getContext('2d');ctx.translate(66,177);
+          const actor=new Actor(0,0,appearanceLook(base,equipped));
+          actor.riding=!!(actor.look.broom || actor.look.sunsetBoard);
+          const scale=Math.min(actor.riding ? 1.71 : 1.9, 172 / actor.height, actor.flying ? 1.46 : 1.9);
+          ctx.scale(scale,scale);
+          actor.draw(ctx,0,0,0,true);
+        }
+        if(!shop){
+          if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
+          state.outfits.forEach((suit,index)=>{
+            const row=card(rack,'Suit '+(index+1)+' · '+suit.outfit);
+            portrait(row,{...state,...suit},[]);
+            button(row,'Wear suit',async()=>{await act({type:'wear_suit',index});refresh();outfits();});
+          });
+        }
+        for(const item of pieces){
+          const bought=owned.includes(item.id),on=worn.includes(item.id);
+          const row=card(rack,item.label);
+          portrait(row,state,outfitWith(worn,item));
+          if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
+          if(shop)add(row,'p',item.note);
+          if(hats && bought)add(row,'strong',on?'Wearing':'Owned');
+          const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
+            await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
+            refresh();outfits(shop,hats);
+          });
+          b.disabled=!bought&&state.gold<item.price;
+        }
+      }
+      function guide(box){
+        const list=add(box,'details');add(list,'summary','Field guide · '+Object.keys(state.fishing.best).length+' of 3');
+        for(const [id,[name,oddity]] of Object.entries(FISH)){
+          const size=state.fishing.best[id];
+          card(list,name,size?'Best · '+size+' cm. '+oddity:'Still in the pond');
+        }
+      }
+      function fish(){
+        if(!state.fishing.rod){
+          const box=page('Tudor Pond','CATCH & RELEASE','Bring a rod','Visit the Shipping Depot east of the Data Center.');
+          button(box,'Get a rod · 75 gold',()=>go('depot'));return;
+        }
+        fishAtPond(ui,guide);
+      }
+      function lift(){
+        const box=page('Widget, Inc.','ELEVATOR  /  FLOOR '+(FLOORS_WIDGET.indexOf(state.zone)+1),'Choose a floor');
+        for(const id of FLOORS_WIDGET.slice().reverse()){
+          const [,name,desc]=CAMPUS[id];
+          const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
+          if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
+        }
+      }
+      function redacre(){
+        const owned=state.redacreDay!=null;
+        const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
+        const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
+        const deed=add(box,'article',null,'redacre-deed');
+        add(deed,'small','State Bar district  ·  East shore');
+        add(deed,'h4','Redacre');
+        add(deed,'p','The parcel between the State Bar of Mars and the beach.');
+        add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
+        if(owned){
+          add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
+          if (hasUpgrade('mansion')) {
+            button(box,'Enter Redacre Luxury Mansion',api.mansion,'primary');
+            add(box,'p','Walk into the pool to swim or open the private library. Online guests can ring your Tudor bell while you host at Redacre.');
+          } else add(box,'p','Order a mansion from Shipping Depot → Collectibles for 25,000 gold.');
+          add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
+        }else{
+          const short=REDACRE_PRICE-state.gold;
+          add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
+            'You’ll have '+gold(state.gold-REDACRE_PRICE)+' left after the purchase.'));
+          const purchase=button(box,'Buy Redacre for '+gold(REDACRE_PRICE),async()=>{
+            const {result}=await act({type:'buy_redacre'});
+            if(result.cost)sound('coin');
+            if(box.isConnected&&!box.closest('.hidden'))redacre();
+          },'primary');
+          purchase.disabled=short>0;
+        }
+        button(box,owned?'Close deed':'Walk away',close);
+      }
+      function market(){
+        const box=page('Martian Stock Exchange','SIMULATED QUOTES  /  NO TRADING','Metals on Mars','A still snapshot of the board. Prices are fictional.');
+        for(const row of marketPrices(matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000))
+          card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
+      }
+      const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
+        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+      return {cleanup,remember,actions,guide,founder:lq.founder};
+    }
+    Object.assign(exports, { domeActivities });
+  },
+  "js/data/collections.js": (exports, require) => {
+    // The study indexes point to the questions' existing teaching notes. Keep
+    // these distinct from the published rules and from in-game grading.
+    const { RULE_LIBRARY } = require("js/data/rules.js");
+    const { SCENARIOS } = require("js/data/ethics.js");
+    const { CANADA_PACK } = require("js/data/canada.js");
+    const { packIdForSourceType } = require("js/data/practice-packs.js");
+
+    const mpre = {
+      id: 'mpre', tabLabel: 'MPRE · Model rule index', citation: 'Model Rule', study: true,
+      snapshot: 'LawScape study notes for the US MPRE-style pack',
+      note: 'Search by topic or citation. These are explanations of fictional cases. ABA model rules and judicial conduct provisions are separate from state law. Check the exam guidance and applicable version.',
+      officialUrl: 'https://www.ncbex.org/exams/mpre/preparing-mpre',
+      resources: [
+        { title: 'ABA Model Rules of Professional Conduct', href: 'https://www.americanbar.org/groups/professional_responsibility/publications/model_rules_of_professional_conduct/model_rules_of_professional_conduct_table_of_contents/' },
+        { title: 'ABA Journal · Alternate access', href: 'https://www.abajournal.com/news/article/accessing-the-model-rules-during-the-aba-website-outage' },
+      ],
+      rules: SCENARIOS.filter(q => q.sourceType === 'mpre-style').map(q => ({
+        number: q.rule, title: q.subject, text: q.explanation, url: q.sourceUrl,
+      })),
+    };
+
+    const canada = {
+      id: 'canada-practice', tabLabel: 'Canada · Provincial practice', citation: 'Canada', study: true,
+      snapshot: CANADA_PACK.version,
+      note: 'Ontario, British Columbia, Saskatchewan and related federal law. These summaries accompany the Canada exercises. Practitioner review is pending. See the separate FLSC shelf for the national model code.',
+      officialUrl: 'canada-test/SOURCES.md',
+      rules: CANADA_PACK.rules.map(rule => {
+        const ref = rule.sourceRefs[0];
+        return { number: rule.id, title: rule.title, text: [rule.summary, rule.limits, ref.locator].join('\n\n'),
+          url: CANADA_PACK.sources.find(s => s.id === ref.id).url };
+      }),
+    };
+
+    const STUDY_SHELVES = [mpre, ...RULE_LIBRARY, canada];
+    function shelfForPack(pack) {
+      if (pack === 'canada') return canada.id;
+      if (pack === 'sqe') return 'englandwales';
+      if (pack === 'juris') return 'nevada';
+      return RULE_LIBRARY.find(s => s.code && s.code === pack)?.id || mpre.id;
+    }
+
+    // The original California and New York emails sometimes cite multiple
+    // conduct rules. Exclude other authorities, such as NY court filing rules.
+    function caseRules(scenario) {
+      const code = packIdForSourceType(scenario.sourceType);
+      const shelf = RULE_LIBRARY.find(s => s.code && s.code === code);
+      if (!shelf) return [];
+      const numbers = scenario.ruleNumbers || (scenario.ruleNumber ? [scenario.ruleNumber]
+        : [...new Set(scenario.rule.split('Prof. Conduct ').at(-1).match(/\d+(?:\.\d+)+/g))]);
+      return numbers.map(n => shelf.rules.find(r => r.number === n))
+        .filter(r => r?.text).map(rule => ({ shelf, rule }));
+    }
+
+    function searchShelf(shelf, query) {
+      const prefix = shelf.citation.toLowerCase() + ' ';
+      let q = query.toLowerCase().trim().replace(/\s+/g, ' ');
+      if (q.startsWith(prefix)) q = q.slice(prefix.length);
+      q = q.replace(/^(?:rule |§\s*)/, '');
+      // A subsection lookup should open the full rule, including its exceptions.
+      const cite = q.match(/^((?:\d+-)?\d+(?:\.\d+)*(?:-?[a-z])?)((?:\s*\([a-z0-9]+\))*)$/);
+      return shelf.rules.filter(r => {
+        if (!q) return true;
+        if (cite && !shelf.study) {
+          const number = r.number.toLowerCase().replace(/^\D+/, '');
+          return cite[2] ? number === cite[1] : number.startsWith(q);
+        }
+        return [shelf.citation + ' ' + r.number, r.title, r.text].join(' ').replace(/\s+/g, ' ').toLowerCase().includes(q);
+      });
+    }
+    Object.assign(exports, { STUDY_SHELVES, shelfForPack, caseRules, searchShelf });
+  },
   "js/data/mail.js": (exports, require) => {
     const { practicePack } = require("js/data/practice-packs.js");
     const { SCENARIOS } = require("js/data/ethics.js");
@@ -27660,240 +32556,6 @@
       return inGame && visible && mailOpen && messageOpen;
     }
     Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, scenarioMatchesPack, inMpreIntro, practiceInbox, billableMessageOpen });
-  },
-  "js/world/east.js": (exports, require) => {
-    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
-
-    // Public thresholds, interiors and approach tiles share one source of truth.
-    const EAST_LOTS=[
-      [84,'law_school','Law School',7],
-      [91,'jail','Jail',5],
-      [97,'defenders_lobby','Public Defenders Office of Mars',5],
-      [103,'attorneys_lobby','District Attorneys Office of Mars',5],
-      [110,'newsroom','Mars Broadcasting Center',7],
-      [116,'registry','State Bar of Mars',5],
-    ];
-    const FLOORS_WIDGET=['widget','widget_sales','widget_legal','widget_exec','widget_board'];
-    const widgetLift=(floor)=>({type:'dome_lift',x:2,y:0,floor,interact:{label:'Widget elevator · Floor '+floor,action:'widget_lift',standAt:{x:3,y:2}}});
-    function room(id,name,w,h,material='w') {
-      return {id,name,w,h,walls:'wood',spawn:{x:Math.floor(w/2),y:h-2},tile(x,y){return x===0||y===0?'x':material;},props:[],npcs:[],portals:[]};
-    }
-    function fixture(type,x,y,action,label,sx=x,sy=y+1) {
-      return {type,x,y,interact:{label,action,standAt:{x:sx,y:sy}}};
-    }
-    function station(x,y,plate,style='office'){return {type:'worktop',x,y,plate,style};}
-    function correspondent(id,x,y) {
-      return {id,name:id==='iris'?'I.R.I.S. · MBC':'P.I.X. · MBC',x,y,talk:'press',icon:'dot',look:{media:true}};
-    }
-    const EAST_ZONES={};
-    const EAST_DOORS=[];
-    const EAST_GARDEN=[];
-    for(const [x,id,name,width] of EAST_LOTS){
-      const small=id.endsWith('_lobby')||id==='registry';
-      const z=room(id,id==='newsroom'?'MBC':name,small?11:17,small?9:13,small?'m':id==='jail'?'f':'w');
-      EAST_ZONES[id]=z;
-      EAST_DOORS.push({x,y:5,to:id,label:name,dest:{...z.spawn}});
-      z.portals.push({x:z.spawn.x,y:z.h-1,label:'Return to the Judicial Dome',to:'street',dest:{x,y:6}});
-      EAST_GARDEN.push({type:'bldg_'+id,x:x-Math.floor(width/2),y:4},{type:'lamppost',x:x+2,y:5});
-    }
-    for(const x of [80,88])EAST_GARDEN.push({type:'succulent',x,y:4});
-    for(const x of [78,87,94,101,112,117]){
-      EAST_GARDEN.push({type:x%3===0?'saguaro':'cactus',x,y:11,variant:x%3},{type:'basalt',x:x+2,y:11},{type:'succulent',x:x+2,y:13},
-        {type:'cactus',variant:x%2,x:x-1,y:16},{type:'basalt',x:x+1,y:x===117?19:17},{type:'gardenlight',x:x===117?116:x,y:15});
-    }
-    for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
-      EAST_GARDEN.push({type:'basalt',x,y});
-
-    for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
-      EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
-    EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
-    const school=EAST_ZONES.law_school;
-    school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Claus',8,3),
-      {type:'lectern',x:8,y:4},{type:'plant',x:1,y:1},{type:'plant',x:15,y:1});
-    for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Claus'),level:(y-6)/2});
-    school.npcs.push({id:'claus',name:'Professor Claus',x:7,y:3,talk:'class',icon:'dot',look:{claus:true}});
-
-    const jail=EAST_ZONES.jail;
-    const cell={type:'cell',x:12,y:1};
-    const CUSTODY_POS={x:cell.x+1,y:cell.y+1};
-    jail.props.push(cell);
-    jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
-      line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
-    jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
-      {type:'visitorchair',x:8,y:7,facing:'n'},{type:'visitorchair',x:8,y:5,facing:'s'},
-      fixture('visiting',3,6,'prisoner_interview','Courier 17 · Client interview',4,7),
-      {type:'visitorchair',x:4,y:7,facing:'n'},{type:'visitorchair',x:4,y:5,facing:'s'},
-      {type:'wallclock',x:8,y:0});
-    jail.npcs.push({id:'courier17',name:'Courier 17',x:4,y:5,seated:true,icon:'dot',talk:'prisoner_interview',
-      look:{suit:'#ba5129',shirt:'#f9dab7',hair:2,skin:3,hairStyle:4,silhouette:'relaxed'}});
-
-    for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
-      const lobby=EAST_ZONES[id],defense=office==='defender';
-      lobby.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=2&&y<=7?'r':'w';
-      lobby.props.push({type:'entry',x:7,y:0,plate:defense?'Public Defender':'District Attorney'},
-        {type:'plant',x:1,y:1});
-      if(defense){
-        lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'mahogany',x:3,y:4},{type:'floorlamp',x:1,y:6});
-      }else{
-        lobby.props.push({type:'desk',x:2,y:4,screen:'n'},{type:'officechair',x:3,y:3});
-        lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
-          look:{suit:'#374644',gender:'female',skin:3,hair:1,hairStyle:3,eye:2},
-          line:'Welcome to the District Attorney’s Office. The door on the right leads to the prosecutor. You’ll find the Courier 17 file on the desk.'});
-      }
-      lobby.portals.push({x:8,y:1,to:office,station:defense?'Defense office':'DA’s office',
-        label:defense?'Right door · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
-      const z=room(office,defense?'John Adams · Public Defender':'Preet Bharara · District Attorney',11,9);
-      if(!defense)z.props.push(fixture('clipping',4,0,'tribute','Preet Bharara · Mars v. Moneybags',5,2));
-      z.props.push({...fixture('executivedesk',4,4,'case_file',title+' · The missing mineral sample',5,5),
-          defense,style:'files'},
-        {type:'bookshelf',x:2,y:1,label:'FILES',full:true},
-        {type:'floorlamp',x:8,y:1});
-      if(defense)z.props.push({type:'plant',x:8,y:5});
-      z.tile=(x,y)=>!x||!y?'x':x>=3&&x<=7&&y>=3&&y<=6?'r':'w';
-      z.npcs.push({id:defense?'john_adams':'preet_bharara',name:defense?'John Adams':'Preet Bharara',
-        x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense
-          ? {portrait:'adams',wig:true,faceShape:2,suit:'#25334c',shirt:'#faf1da',tie:'#f8e5bc',silhouette:'relaxed'}
-          : {portrait:'bharara',skin:3,hair:0,hairStyle:6,faceShape:1,suit:'#213758',shirt:'#f6fbff',tie:'#9a3241',silhouette:'relaxed'}},
-        {id:office+'_clerk',name:defense?'Nora · Law clerk':'Mateo · Law clerk',x:2,y:5,talk:defense?'about':'da_clerk',icon:'dot',wander:true,speed:1.55,
-          look:{suit:defense?'#396050':'#5f3940',gender:defense?'female':'male',tie:'#c09361',skin:2,hair:1,hairStyle:defense?3:2},
-          line:defense?'The interview notes are on the desk. I’m checking the courier’s timeline.':'I really shouldn’t tell you about this case.'});
-      z.portals.push({x:5,y:8,to:id,dest:{x:8,y:2},label:'Back to reception'});
-      EAST_ZONES[office]=z;
-    }
-    const studio=EAST_ZONES.newsroom;
-    studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
-      fixture('newswire',0,1,'earth_news','MBC · LegalQuants Newsroom and Insights',2,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
-    studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
-    const registry=EAST_ZONES.registry;
-    registry.tile=(x,y)=>x===0||y===0?'x':'w';
-    registry.props.push(fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5));
-    registry.npcs.push({id:'clerk',name:'A.D.A. · State Bar of Mars',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
-
-    for(const [i,id] of FLOORS_WIDGET.entries()){
-      if(i===0)continue;
-      const z=room(id,'Widget, Inc. · '+['','Sales & MSE','In-house legal','Executive offices','Boardroom'][i],17,13,i===1?'f':'m');
-      z.props.push(widgetLift(i+1),{type:'plant',x:15,y:2},{type:'plant',x:1,y:10});
-      z.portals.push({x:8,y:12,label:'Express lift · Lobby',to:'widget',dest:{x:3,y:3}});
-      EAST_ZONES[id]=z;
-    }
-    const sales=EAST_ZONES.widget_sales;
-    sales.props.push(fixture('market',6,0,'market','MSE · Simulated quotes',8,2));
-    for(const x of [2,5,10,13])for(const y of [6,9])sales.props.push(station(x,y,'','sales'));
-    EAST_ZONES.widget_legal.props.push(...['Transit','Claims'].map((name,i)=>({...fixture('worktop',4+7*i,3,'clause',name),style:'files'})),
-      fixture('boardtable',6,6,'clause','§ Delivery · Read the marked shipping clause',8,8));
-    for(const x of [4,11])for(const y of [3,8])EAST_ZONES.widget_exec.props.push(station(x,y,''));
-    EAST_ZONES.widget_board.props.push({type:'boardtable',x:6,y:6,ring:true},
-      ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===8?'n':'s'}))));
-
-    for(const [i,line] of [
-      'A full set of vacuum-safe mugs for the price of a single launch. Shall I put you down for 120?',
-      'Do we promise to ship on Earth or deliver on Mars? In-house legal has the markup upstairs.',
-      'My order has been in transit for three sols. The tracker just sent me a postcard from Phobos.'
-    ].entries()) sales.npcs.push({id:'sales'+i,name:['P.I.T.C.H.','P.A.C.K.','R.M.A.'][i]+' · Sales',x:[3,6,11][i],y:5,talk:'about',look:{robotTech:true},icon:'dot',line});
-    for(const [i,name] of ['Mr. Moneybags · CEO','Larry Smellison · CTO'].entries())
-      EAST_ZONES.widget_exec.npcs.push({id:i?'larry':'moneybags',name,x:5,y:2+5*i,icon:'dot',talk:'about',
-        look:{suit:i?'#285568':'#613051',tie:i?'#8cc9ac':'#f4b447',shirt:'#fff7e1',hairStyle:i?3:5,skin:i?3:1,hair:2},
-        line:i?'One scanner went offline at 16:40. I can recover its timestamps. I can’t tell you what was in the crate.':
-          'The DA wants our shipping records. Tell Larry to preserve the original log, including that gap at 16:40.'});
-
-    const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
-    chambers.npcs.push(...DISTRICT_VISITORS);
-    chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
-      fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
-    for(const [i,x] of [2,6,10].entries()){
-      chambers.props.push({type:'assembly',x,y:2,stage:i});
-      chambers.npcs.push({id:'builder'+i,name:['Chassis fitter','Arm technician','Head technician'][i],x,y:3,
-        look:{robotTech:true},icon:'dot',talk:'about',line:[
-          'I’m fitting the legs. The balance test comes before the walk to the bench.',
-          'A steady hand starts at the shoulder. Watch the arm lock into place.',
-          'The head goes on last. Then we test both optical sensors. Use the central terminal to propose a judge.'
-        ][i]});
-    }
-    chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
-    EAST_ZONES.judges_chambers=chambers;
-    Object.assign(exports, { EAST_LOTS, FLOORS_WIDGET, widgetLift, correspondent, EAST_ZONES, EAST_DOORS, EAST_GARDEN, CUSTODY_POS });
-  },
-  "js/data/mars-court.js": (exports, require) => {
-    const { US_BENCH, BENCH_GREETINGS } = require("js/data/court.js");
-
-    // The route belongs to the seat, the artwork and greeting to the justice.
-    // These are fictional lines for the robots in the Judicial Dome.
-    const recess = [
-      [[6,12],[7,13],[8,12],[7,11]],
-      [[8,9],[7,8],[8,7],[8,10]],
-      [[5,6],[6,7],[6,9],[5,8]],
-      [[6,3],[6,4],[5,4],[6,5]],
-      [[11,5],[10,5],[9,4],[11,3]],
-      [[15,4],[16,3],[14,3],[13,4]],
-      [[18,6],[19,7],[18,8],[19,5]],
-      [[16,8],[15,7],[16,6],[17,7]],
-      [[17,12],[18,13],[19,12],[17,10]],
-    ];
-
-    const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
-      const circuit = recess[seat];
-      const { surname, role } = justice;
-      return {
-        ...justice, seat, id: 'mars_justice_' + seat, fullName: justice.name,
-        name: (role === 'Chief Justice' ? role : 'Justice') + ' ' + surname,
-        circuit, greeting: BENCH_GREETINGS[surname],
-        talk: 'mars_justice', icon: 'dot',
-      };
-    });
-
-    const COURT_LABELS = { recess: 'Recess', returning: 'All rise', session: 'In session' };
-    const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 1 to 2 PM and 3 to 4 PM.';
-
-    const DISTRICT_VISITORS = [
-      ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
-      ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
-      ['scj-104','Anthony Kennedy','Kennedy',9,5,'Counsel, what freedom does your client stand to lose?'],
-      ['scj-108','Stephen Breyer','Breyer',13,9,'Who would carry out your rule, counsel? Walk me through it.'],
-      ['scj-101','John Paul Stevens','Stevens',14,5,'Counsel, what is the narrowest question we need to decide?'],
-    ].map(([justiceId,fullName,surname,x,y,greeting])=>({
-      justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
-      icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:x>=12?-1:1,
-    }));
-
-    // Use production IDs since several justices share a surname.
-    const JUSTICE_AVATARS = new Map([...US_BENCH, ...DISTRICT_VISITORS].map(j => [j.justiceId, j.look]));
-
-    // Rotate three visitors at each recess. Both rooms and the firm use the same clock.
-    const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];
-    const loungeSpots = [[4,7],[8,3],[13,7]];
-    function chambersGroup(minute) {
-      if(courtPeriod(minute)!=='recess')return -1;
-      return [600,720,840,960].filter(end=>minute>=end).length%3;
-    }
-    function chamberVisitors(minute) {
-      return (recessGroups[chambersGroup(minute)]||[]).map((seat,index)=>{
-        const [x,y]=loungeSpots[index];
-        return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
-      });
-    }
-    function justiceZone(id,minute) {
-      if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
-      const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
-      const group=chambersGroup(minute);
-      if(seat<0 || group<0)return null;
-      return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
-    }
-
-    // Use the same local sol as the HUD. A ten-minute call gives the judges
-    // about eight real seconds to walk back, including the last lap of the aisle.
-    function courtPeriod(minute) {
-      for (const start of [540, 660, 780, 900]) {
-        if (minute >= start && minute < start + 60) return 'session';
-        if (minute >= start - 10 && minute < start) return 'returning';
-      }
-      return 'recess';
-    }
-
-    // Tile row behind the three sloping faces, relative to the bench origin.
-    function chairRow(seat) {
-      return -.30 + Math.max(0, Math.abs(seat - 4) - 1.5) * .11;
-    }
-    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, JUSTICE_AVATARS, chambersGroup, chamberVisitors, justiceZone, courtPeriod, chairRow });
   },
   "js/world/prices.js": (exports, require) => {
     // Deterministic decorative quotes. No balances or trades.
@@ -28162,83 +32824,6 @@
     }
     Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, infraction, cafeWait, DOME_ACTIONS, reelState });
   },
-  "js/steakhouse.js": (exports, require) => {
-    // Both the local room and the online room schedule the same waiter. Each visit
-    // owns two round trips from the kitchen, one for the menu and one for the plate.
-    // The internal room ID stays stable for existing saves and firm connections.
-    const MEAL_HEAL = 30;
-    const CAFE_MENU = [
-      {id:'bowl', name:'Martian harvest bowl', description:'Roasted sweet potato, quinoa, kale and tahini.'},
-      {id:'tacos', name:'Red mesa tacos', description:'Black beans, avocado and tomato salsa on corn tortillas.'},
-      {id:'tart', name:'Sunrise citrus tart', description:'Dome-grown oranges on an almond crust with coconut cream.'},
-      {id:'juice', name:'Green juice', description:'Cold-pressed kale, cucumber, lime and pear.', cost:100},
-    ];
-    const DINING_TABLES = [
-      { id: 1, seat: { x: 3, y: 6 }, table: { x: 3, y: 5 }, service: { x: 4, y: 5 } },
-      { id: 2, seat: { x: 9, y: 6 }, table: { x: 9, y: 5 }, service: { x: 8, y: 5 } },
-      { id: 3, seat: { x: 3, y: 9 }, table: { x: 3, y: 8 }, service: { x: 4, y: 8 } },
-      { id: 4, seat: { x: 9, y: 9 }, table: { x: 9, y: 8 }, service: { x: 8, y: 8 } },
-    ];
-    // Seat IDs 1–4 preserve existing reservations. Each table extends away
-    // from the service aisle, with a second place setting and chair.
-    const DINING_SEATS = DINING_TABLES.flatMap(booth => {
-      const dx = Math.sign(booth.table.x - booth.service.x);
-      return [booth, { ...booth, id:booth.id+4,
-        seat:{...booth.seat,x:booth.seat.x+dx},table:{...booth.table,x:booth.table.x+dx} }];
-    });
-    const KITCHEN_PASS = { x: 6, y: 3 };
-    const WALK_MS = 1600;
-    const TABLE_PAUSE_MS = 600;
-    const TRIP_MS = WALK_MS * 2 + TABLE_PAUSE_MS;
-
-    function diningStage(visit, now) {
-      if (visit.finished) return 'finished';
-      if (visit.delivery != null) return now >= visit.delivery + WALK_MS ? 'served' : 'ordered';
-      return now >= visit.greeting + WALK_MS ? 'menu' : 'seated';
-    }
-
-    function nextTrip(visits, now) {
-      return Math.max(now, ...visits.map((v) => (v.delivery ?? v.greeting) + TRIP_MS));
-    }
-
-    function diningAction(visits, pid, tableId, action, now, meal = CAFE_MENU[0].id) {
-      const visit = visits.find((entry) => entry.pid === pid);
-      if (action === 'leave') return null;
-      if (action === 'sit') {
-        if (!DINING_SEATS.some((booth) => booth.id === tableId)) throw new Error('Choose a dining booth.');
-        if (visit?.table === tableId) return visit;
-        if (visit) throw new Error('Stand up before choosing another booth.');
-        if (visits.some((entry) => entry.table === tableId)) throw new Error('That seat is occupied.');
-        return { pid, table: tableId, greeting: nextTrip(visits, now), delivery: null, finished: false };
-      }
-      if (!visit || visit.table !== tableId) throw new Error('Sit down at this booth first.');
-      const stage = diningStage(visit, now);
-      if (action === 'order' && stage === 'menu') {
-        if (!CAFE_MENU.some(item => item.id === meal)) throw new Error('Choose a dish from the cafe menu.');
-        return { ...visit, meal, delivery: nextTrip(visits, now) };
-      }
-      if (action === 'eat' && stage === 'served') return { ...visit, finished: true };
-      throw new Error('The waiter is still serving this table.');
-    }
-
-    function waiterAt(visits, now) {
-      for (const visit of visits) {
-        const booth = DINING_SEATS.find((entry) => entry.id === visit.table);
-        if (!booth) continue;
-        for (const start of [visit.greeting, visit.delivery]) {
-          if (start == null || now < start || now >= start + TRIP_MS) continue;
-          const elapsed = now - start;
-          const progress = Math.min(1, elapsed / WALK_MS, (TRIP_MS - elapsed) / WALK_MS);
-          // A right-angle aisle keeps both approaches clear of occupied furniture.
-          const x = KITCHEN_PASS.x + (booth.service.x - KITCHEN_PASS.x) * Math.max(0, 2 * progress - 1);
-          const y = KITCHEN_PASS.y + (booth.service.y - KITCHEN_PASS.y) * Math.min(1, 2 * progress);
-          return { x, y, carryingMeal: start === visit.delivery && elapsed < WALK_MS };
-        }
-      }
-      return { ...KITCHEN_PASS, carryingMeal: false };
-    }
-    Object.assign(exports, { MEAL_HEAL, CAFE_MENU, DINING_TABLES, DINING_SEATS, KITCHEN_PASS, diningStage, diningAction, waiterAt });
-  },
   "js/data/upgrades.js": (exports, require) => {
     // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
     // Effects are applied in main.js (gold/damage math) and js/world/zones.js
@@ -28461,108 +33046,6 @@
     }
     Object.assign(exports, { legalQuants });
   },
-  "js/data/legalquants.js": (exports, require) => {
-    // The lobby stays public. Keep membership separate from a firm invitation,
-    // apartment assignment or saved visit. A future members-only release needs a
-    // verified membership from the identity service for both account and room.
-    const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
-    const LQ_PREVIEW = true;
-    function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
-    function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {
-      if (!upperFloor(to)) return true;
-      return (preview || member===true) && (resume ? from===to : teleport || LQ_FLOORS.includes(from));
-    }
-
-    const LQ_PROGRAMS = {
-      lq_assess: ['Take LQ Assess','Work through a timed client matter with Claude Code or Codex. See the application process, sample work and assessment criteria.','https://www.legalquants.com/assess'],
-      lq_residency: ['Join the Residency','Build a tool for your practice with a legal quant as your mentor. Explore the four-week programme and upcoming cohorts.','https://residency.legalquants.com/'],
-      lq_foundations: ['Foundations','Spend a week learning to work with AI agents in Claude Code and Codex, then try a mock matter.','https://foundations.legalquants.com/'],
-    };
-
-    const FOUNDERS = {
-      'jamie-tso': {
-        name:'Jamie Tso', role:'Founder',
-        bio:[
-          'A funds lawyer by training, Jamie started automating fund document reviews as a trainee in 2020. At his former firm he single-handedly built internal AI tools used by around 500 lawyers across 18 offices.',
-          'In late 2025 he rebuilt the core tabular review feature of Harvey and Legora in an afternoon and open-sourced it. His demos of lawyer-built tools have drawn more than 160,000 views on LinkedIn. His essay “The Jane Street of Law” is credited with coining the term “legal quant”.',
-          'In March 2026 he left practice to build LegalQuants full time. Anthropic named this selective network of legal quants an early contributor to Claude for Legal, and OpenAI selected it as a launch partner for Astra for Law.',
-          'Jamie built the Residency programme, featured in Law.com and The Lawyer. It has delivered more than 800 hours of one-on-one mentoring to 65 senior lawyers from 14 countries. He also built Foundations, a one-week course in Claude Code and Codex, the LQ Assess admissions test, the LQBrain knowledge base, The Mirror self-assessment, the LQClaw community agent and the member platform.',
-        ],
-      },
-      'raymond-sun': {
-        name:'Raymond Sun', role:'Co-founder',
-        bio:[
-          'Raymond founded techieray labs, the regulatory intelligence lab behind the Global AI Regulation Tracker. The first tracker of its kind with global coverage, it spans more than 2,000 AI regulations across over 200 jurisdictions and serves more than 70,000 active users a month. AI safety institutes, governance platforms and universities worldwide use its commercial API.',
-          'He created the Synctrainer app and algorithm to analyse dance synchronisation. K-pop and J-pop companies use it to train their dancers.',
-          'Named Australian 30 Under 30 Technology Lawyer of the Year in 2023 and a LinkedIn Top Voice on AI, Raymond also runs the Data Science and AI Association of Australia. He previously built legal document automation at LawPath as a legal engineer and smart contract infrastructure at IBM on secondment as a software engineer.',
-        ],
-      },
-    };
-
-    // Edited dispatches with permanent story links, available even when offline.
-    // The fictional mineral case and its on-air actions are a separate desk.
-    const JANE_STREET = 'insights/the-jane-street-of-law-the-rise-of-the-legal-quant';
-    const LQ_STORIES = [
-      ['Newsroom','18 Oct 2026','Weil and Sheppard Mullin lawyers finish the Residency','The first three cohorts brought 45 lawyers through the programme. Each paired up with a mentor to build a working tool for their practice.','newsroom/residency-weil-sheppard-mullin'],
-      ['Newsroom','13 Oct 2026','How well can AI forecast a ruling?','John J. Hughes III put models to the test with briefs from 91 federal cases. LegalForecastBench checks the predictions against what judges actually decided.','newsroom/legalforecastbench'],
-      ['Insights','27 Jul 2026 · Joel Kaufmann','How Cheating at Video Games Created a LegalQuant','A teenager with limited computer time wanted to skip the grind. Tinkering with game scripts became an attorney’s first lesson in automation.','insights/how-cheating-at-video-games-created-a-legalquant'],
-      ['Insights','7 Mar 2026 · Jamie Tso','The Jane Street of Law','What could a law firm learn from a trading firm? Jamie Tso explores what changes when lawyers build the tools they work with.',JANE_STREET],
-    ];
-    const LQ_AI = 'https://www.legalquants.com/lqai';
-
-    // Public weekly records in LegalQuants/lq-ai-community at f99bc96.
-    // Short subject labels come from the decision log, including the two cancellations.
-    const MEETING_INDEX = 'https://github.com/LegalQuants/lq-ai-community/tree/main/meetings';
-    const MEETINGS = [
-      ['11-29','Document intake'],
-      ['11-22','New interface'],
-      ['11-15','Progress videos'],
-      ['11-08','Project direction'],
-      ['11-01','Gateway proposal'],
-      ['10-25','Release 0.9.1'],
-      ['10-18','Workspace events'],
-      ['10-11','Canceled'],
-      ['10-04','Contributor stories'],
-      ['09-27','Canceled'],
-      ['09-20','Request budgets'],
-      ['09-13','Review process'],
-      ['09-06','Survey proposals'],
-      ['08-30','Operator trust'],
-      ['08-23','Release timing'],
-      ['08-16','Document tools'],
-      ['08-09','Version policy'],
-      ['07-26','Governance'],
-      ['07-19','Decision process'],
-    ].map(([day,topic])=>{
-      const date='2026-'+day;
-      return {date,topic,url:'https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/'+date+'-weekly/notes.md'};
-    });
-
-    // Original dialogue dramatizing the published, anonymous committee summary.
-    const COMMITTEE_DATE='November 29, 2026';
-    const DISCUSSION_RECORD=MEETINGS.find(record=>record.date==='2026-11-29').url;
-    const DISCUSSION=[
-      [0,'What should a new contributor try first?'],
-      [1,'Start in Labs. A small project makes a good introduction.'],
-      [2,'Could we help people bring Word files into a matter?'],
-      [0,'Yes. Let’s start with the document ingestion proposal.'],
-      [1,'What if a firm already keeps matters in Clio or Filevine?'],
-      [2,'Try reading one matter through the official MCP server.'],
-      [0,'Read only for the first version?'],
-      [1,'Right. We can test the connection without changing a file.'],
-      [2,'I’ll ask who still wants to pick up an open task.'],
-    ];
-    const HOLOGRAMS=[
-      {x:5,y:3,facing:1,style:6},
-      {x:10,y:6,facing:-1,style:3},
-      {x:9,y:3,facing:-1,style:9},
-    ];
-    function conferenceLine(t){
-      const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];
-      return {...HOLOGRAMS[index],index,text,lift:98};
-    }
-    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, MEETING_INDEX, MEETINGS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
-  },
   "js/ui/clinic.js": (exports, require) => {
     const { showDialogue } = require("js/ui/dialogue.js");
     const { state } = require("js/state.js");
@@ -28585,10 +33068,10 @@
       function clause(){
         const box=page('Widget · In-house legal','CONTRACT 14  /  MARKUP','From Earth to Mars','The buyer wants a different delivery promise. Does moving a single verb shift the transit risk?');
         add(box,'del',terms[0]);add(box,'ins',terms[1]);
-        button(box,'Discuss with Professor Claus',()=>go('law_school'));
+        button(box,'Discuss with Professor Jev',()=>go('law_school'));
       }
       function lesson(term=0,step=0){
-        const box=page('Law School · Professor Claus','MODEL UCC  /  UNGRADED','The missing mugs','Mothership Cafe buys 120 mugs from Widget. The conforming goods disappear in transit from Earth. Assume no breach, insurance dispute or separate agreement about risk.');
+        const box=page('Law School · Professor Jev','MODEL UCC  /  UNGRADED','The missing mugs','Mothership Cafe buys 120 mugs from Widget. The conforming goods disappear in transit from Earth. Assume no breach, insurance dispute or separate agreement about risk.');
         const docs=add(box,'div',null,'dome-grid');
         const sale=card(docs,'Sales agreement');
         add(sale,step?'mark':'p',terms[term]);add(sale,'p','Invoice payable in 30 days.');
@@ -28596,7 +33079,7 @@
         const checks=['Reasonable carrier and transport arrangements confirmed.','All documents required for possession were provided.','The buyer received prompt notice of shipment.'];
         checks.slice(0,step-1).forEach(text=>{if(step>1)add(slip,'p','✓ '+text);});
         const hint=add(box,'p',null,'clinic-hint');hint.setAttribute('role','status');
-        const retry=text=>{hint.textContent='Claus · '+text;};
+        const retry=text=>{hint.textContent='Jev · '+text;};
         if(!step){
           add(box,'h4','What did Widget promise to do?');
           for(const [i,t] of terms.entries())button(box,t,()=>i===term?lesson(term,1):retry('Read the delivery verb in the signed agreement. Does it require arrival?'));
@@ -28612,7 +33095,7 @@
         link(box,'UCC § 2-504 · Shipment by seller ↗','https://www.law.cornell.edu/ucc/2/2-504');
       }
       function debrief(term){
-        const box=page('Professor Claus · Debrief','THE MISSING MUGS  /  UNGRADED',term?'Widget bears the loss':'Mothership bears the loss','The same receipt can lead to different results. The delivery clause tells us where to look.');
+        const box=page('Professor Jev · Debrief','THE MISSING MUGS  /  UNGRADED',term?'Widget bears the loss':'Mothership bears the loss','The same receipt can lead to different results. The delivery clause tells us where to look.');
         card(box,terms[0],'Shipment contract · Proper handoff to the carrier shifted transit risk to the buyer.');
         card(box,terms[1],'Destination contract · Widget still bore the risk. The goods never reached the dock for proper tender to the buyer there.');
         link(box,'UCC § 2-509(1), (4) · Risk of loss ↗','https://www.law.cornell.edu/ucc/2/2-509');
@@ -28631,16 +33114,16 @@
       function tribute(){
         const defense=state.zone==='defender', name=defense?'John Adams':'Preet Bharara';
         close();
-        const file={label:'Open Courier 17',fn:intake};
+        const file={label:'Open Lithy-Um',fn:intake};
         showDialogue({name,text:defense?'I defended the Martian soldiers after the Ares Square Massacre.':'We’re investigating Mr. Moneybags over a disputed shipping record.',
           choices:[{label:defense?'Why defend an unpopular client?':'What does the lost record prove?',fn:()=>showDialogue({
             name,text:defense?'The crowd had already decided what happened. My job was to ask what each witness actually saw and what each soldier actually did.':
-              'A gap at 16:40 is a question. Before I make an accusation, I want the scanner log and Larry Smellison’s account of the outage.',
+              'A gap at 16:40 is a question. Before I make an accusation, I want the scanner log and Goldie Sachs’s account of the outage.',
             choices:[file,{label:'Goodbye'}]})},file,{label:'Goodbye'}]});
       }
       function intake(){
         const role=state.zone==='defender'?'defense':'prosecution';
-        const box=page('The missing mineral sample',role.toUpperCase()+'  /  FICTIONAL MARS FILE','Courier 17',files[role]);
+        const box=page('The missing mineral sample',role.toUpperCase()+'  /  FICTIONAL MARS FILE','Lithy-Um',files[role]);
         button(box,role==='defense'?'Ask John Adams about Ares Square':'Preet Bharara’s file · Mars v. Moneybags',tribute);
         card(box,'Public notice','Hearing Thursday at 9 AM. Both sides may confirm the schedule. All interviews stay private.');
         notes(box,role);
@@ -28659,14 +33142,14 @@
         const box=page('Jail · Visiting room','PRIVATE INTERVIEW  /  '+(role||'NO FILE').toUpperCase(),'The missing mineral sample',files[role]);
         if(!role)return choose(box);
         if(place===4 && role!=='defense'){
-          card(box,'Private client table','Courier 17 meets with defense counsel here. The loading assistant is available at the other table.');
+          card(box,'Private client table','Lithy-Um meets with defense counsel here. The loading assistant is available at the other table.');
           button(box,'Stand up',close);return;
         }
         seat(place);onDispose(stand);
         if(!subject){
           for(const person of subjects(role))button(box,'Speak to the '+person,()=>interview(person,person==='client'?4:8));
         }else{
-          add(box,'h4',subject==='client'?'Defense client · Courier 17':'Witness · Loading assistant');
+          add(box,'h4',subject==='client'?'Defense client · Lithy-Um':'Witness · Loading assistant');
           questions.forEach((q,question)=>button(box,q,async()=>{
             await act({type:'interview',subject,question});interview(subject,place);
           }));
@@ -30463,2508 +34946,6 @@
     };
     Object.assign(exports, { REGISTRY_EDITIONS });
   },
-  "js/online/client.js": (exports, require) => {
-    // Browser networking for the online firm: server detection, the Access
-    // session, the account transport used by progress.js, and the presence
-    // WebSocket with reconnect. All URLs are relative to the page so the same
-    // bundle works at the site root or under a sub-path.
-
-    const { PROTOCOL_VERSION, CLOSE_CODES, sameStatus } = require("js/online/protocol.js");
-
-    const HEALTH_TIMEOUT_MS = 2_500;
-    const PING_INTERVAL_MS = 30_000;
-    const MAX_BACKOFF_MS = 30_000;
-
-    function serverPossible() {
-      return typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
-    }
-
-    // Local development only: `wrangler dev` accepts `?dev_email=` to act as a
-    // named player, so forward the page's value to every request. Production
-    // ignores the parameter entirely.
-    function url(path) {
-      const target = new URL(path, location.href);
-      const devEmail = new URLSearchParams(location.search).get('dev_email');
-      if (devEmail && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) target.searchParams.set('dev_email', devEmail);
-      return target;
-    }
-
-    async function detectServer() {
-      if (!serverPossible()) return false;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
-      try {
-        const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) return false;
-        const data = await response.json();
-        return data?.online === true ? { online: true, jev: data.jev === true, justices: data.justices === true } : false;
-      } catch { return false; } finally { clearTimeout(timer); }
-    }
-
-    // Same-origin JSON call. An expired Access session answers with a redirect
-    // to the login page, which a manual-redirect fetch reports as opaque.
-    async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0, signal } = {}) {
-      let response;
-      try {
-        response = await fetch(url(path), {
-          method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
-          headers: body ? { 'content-type': 'application/json' } : {},
-          body: body ? JSON.stringify(body) : undefined,
-          signal: signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined),
-        });
-      } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
-      if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
-        return { ok: false, status: response.status, expired: true, data: null };
-      }
-      let data = null;
-      try { data = await response.json(); } catch { data = null; }
-      return { ok: response.ok, status: response.status, expired: false, data };
-    }
-
-    function fetchBoard() { return apiFetch('api/board'); }
-    function askJustice(justiceId, question, requestId, signal, previous) {
-      return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, question, previous }, signal });
-    }
-
-    function loginUrl() { return url('api/login').href; }
-    function goToLogin() { location.assign(loginUrl()); }
-    function logoutUrl() { return url('api/logout').href; }
-
-    async function fetchSession() {
-      try {
-        const result = await apiFetch('api/me');
-        if (result.expired) return { ok: false, expired: true };
-        if (!result.ok || !result.data?.ok) return { ok: false, expired: false };
-        return { ok: true, expired: false, data: result.data };
-      } catch { return { ok: false, expired: false, network: true }; }
-    }
-
-    // Transport consumed by js/progress.js in online mode.
-    function createAccountTransport({ onExpired = null } = {}) {
-      return {
-        async act(envelope) {
-          const result = await apiFetch('api/account/act', { method: 'POST', body: envelope });
-          if (result.expired) return { expired: true };
-          if (!result.data || result.status >= 500) throw new Error('bad response');
-          return result.data;
-        },
-        beacon(envelope) {
-          try {
-            return navigator.sendBeacon(url('api/account/act'), new Blob([JSON.stringify(envelope)], { type: 'application/json' }));
-          } catch { return false; }
-        },
-        async fetchState() {
-          const result = await apiFetch('api/account/state');
-          if (result.expired) { onExpired?.(); throw new Error('expired'); }
-          if (!result.ok || !result.data?.ok) throw new Error(result.data?.code || 'state');
-          return result.data;
-        },
-        onExpired,
-      };
-    }
-
-    // Presence WebSocket. `onMessage(msg)` receives parsed server messages;
-    // `onState(status)` receives 'connecting' | 'online' | 'reconnecting' |
-    // 'offline' | 'replaced' | 'full' | 'expired'.
-    function createPresenceClient({ onMessage = null, onState = null } = {}) {
-      let ws = null, attempts = 0, timer = null, pingTimer = null, closedByUs = false, seq = 0, lastStatus = null, status = 'offline';
-
-      function setStatus(next) { status = next; onState?.(next); }
-
-      function socketUrl() { return url('ws').href.replace(/^http/, 'ws'); }
-
-      function stopPing() { clearInterval(pingTimer); pingTimer = null; }
-
-      function connect() {
-        closedByUs = false;
-        clearTimeout(timer);
-        if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
-        setStatus(attempts ? 'reconnecting' : 'connecting');
-        let socket;
-        try { socket = new WebSocket(socketUrl()); } catch { scheduleReconnect(1006); return; }
-        ws = socket;
-        socket.onopen = () => {
-          if (ws !== socket) return;
-          attempts = 0;
-          lastStatus = null;
-          stopPing();
-          pingTimer = setInterval(() => send('ping'), PING_INTERVAL_MS);
-          setStatus('online');
-        };
-        socket.onmessage = (event) => {
-          if (ws !== socket) return;
-          let msg;
-          try { msg = JSON.parse(event.data); } catch { return; }
-          onMessage?.(msg);
-        };
-        socket.onerror = () => {};
-        socket.onclose = (event) => {
-          if (ws !== socket) return;
-          ws = null;
-          stopPing();
-          if (closedByUs) { setStatus('offline'); return; }
-          if (event.code === CLOSE_CODES.replaced) { setStatus('replaced'); return; }
-          if (event.code === CLOSE_CODES.full) { setStatus('full'); return; }
-          if (event.code === CLOSE_CODES.abuse) { setStatus('offline'); return; }
-          scheduleReconnect(event.code);
-        };
-      }
-
-      function scheduleReconnect(code) {
-        setStatus('reconnecting');
-        const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** attempts) * (0.75 + Math.random() * 0.5);
-        attempts++;
-        clearTimeout(timer);
-        timer = setTimeout(async () => {
-          if (closedByUs) return;
-          if (code === 1006 || code === 1008) {
-            // An expired Access cookie makes the upgrade fail before the room sees it.
-            const session = await fetchSession();
-            if (session.expired) { setStatus('expired'); return; }
-          }
-          connect();
-        }, delay);
-      }
-
-      function close() {
-        closedByUs = true;
-        clearTimeout(timer);
-        stopPing();
-        const socket = ws;
-        ws = null;
-        try { socket?.close(1000, 'bye'); } catch { /* already closed */ }
-        setStatus('offline');
-      }
-
-      function send(t, payload = {}) {
-        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, t, seq: ++seq, ...payload }));
-        return true;
-      }
-
-      if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && !closedByUs && !ws && status !== 'replaced' && status !== 'expired' && status !== 'full') {
-            clearTimeout(timer);
-            attempts = Math.min(attempts, 1);
-            connect();
-          }
-        });
-      }
-
-      return {
-        connect, close, send,
-        sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
-        sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
-        sendChair:(x,y)=>send('chair',{x,y}),
-        sendStudent:(x,y)=>send('student',{x,y}),
-        sendChat: (text) => send('chat', { text }),
-        sendScene: (lines) => send('scene', { lines }),
-        sendRing: (unit) => send('ring', { unit }),
-        sendAdmit: (pid, ok) => send('admit', { pid, ok }),
-        sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
-        sendSit: (desk, label = '') => send('sit', { desk, label }),
-        sendStand: () => send('stand'),
-        sendStatus: (next) => { if (sameStatus(next, lastStatus)) return false; lastStatus = next; return send('status', next); },
-        sendLook: (appearance, equipped) => send('look', { appearance, equipped }),
-        sendResync: () => send('resync'),
-        resetStatus: () => { lastStatus = null; },
-        get status() { return status; },
-        get connected() { return !!ws && ws.readyState === WebSocket.OPEN; },
-      };
-    }
-    Object.assign(exports, { serverPossible, detectServer, apiFetch, fetchBoard, askJustice, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
-  },
-  "js/online/protocol.js": (exports, require) => {
-    // Online presence protocol shared by the browser client and the room service.
-    //
-    // Everything here is pure data and validation so the same rules run in the
-    // browser bundle and inside the Cloudflare Worker. Message shapes:
-    //
-    // Client → server (JSON text, every message `{ v: 1, t, seq, ... }`):
-    //   join   { zone, x, y }              enter the firm at a tile
-    //   zone   { zone, x, y }              change rooms (releases any desk)
-    //   move   { path: [[x, y], ...] }     walk a validated tile path
-    //   sit    { desk }                    claim an Associates' Floor desk
-    //   chair  { x, y }                    sit on a visitor chair or waiting bench
-    //   stand  {}                          release the seat or desk
-    //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
-    //   look   { appearance, equipped }    wardrobe change
-    //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
-    //   resync {}                          ask for a fresh snapshot
-    //   ping   {}                          answered automatically by the service
-    //
-    //   justice is server-only. A complete, temporary question and reply reach all joined players.
-    // Server → client (every broadcast carries a room-monotonic `seq`):
-    //   snapshot { seq, you: { pid, name }, players: [player...], desks: { deskId: { pid, name, since } } }
-    //   joined   { seq, p: player }        left   { seq, pid, reason }
-    //   zone     { seq, pid, zone, x, y }  moved  { seq, pid, path, at }
-    //   desk     { seq, deskId, pid|null, name|null }
-    //   status   { seq, pid, label, activity }
-    //   look     { seq, pid, look }
-    //   error    { code, detail }          (unicast, no seq)
-    //   pong     {}
-    // player = { pid, name, zone, x, y, path, facing, activity, desk, label, look }
-
-    const { ZONES, tileBlocked } = require("js/world/zones.js");
-    const { normalizeAppearance } = require("js/data/appearance.js");
-    const { DINING_SEATS, CAFE_MENU } = require("js/steakhouse.js");
-    const { COSMETICS, WRITING_TASKS, CAPSTONE } = require("js/data/apprenticeship.js");
-    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
-
-    const PROTOCOL_VERSION = 1;
-    // Every zone is shared. Two of them come in numbered copies ("instances"):
-    // the apartment hallway has one per floor, and every attorney has their own
-    // apartment unit. Everything else is instance 0.
-    const SHARED_ZONES = Object.keys(ZONES);
-    const FLOORS = 5;
-    const UNITS_PER_FLOOR = 2;
-    const UNITS = FLOORS * UNITS_PER_FLOOR;
-    const floorOfUnit = (unit) => Math.ceil(unit / UNITS_PER_FLOOR);
-    const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UNITS_PER_FLOOR]}`;
-    const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
-    function instanceOk(zone, inst) {
-      if (zone === 'hallway') return Number.isInteger(inst) && inst >= 1 && inst <= FLOORS;
-      if (zone === 'apartment') return Number.isInteger(inst) && ((inst >= 1 && inst <= UNITS) || (inst>=101 && inst<=110));
-      return inst === 0;
-    }
-    const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge', 'depo_defend', 'depo_take'];
-    // Every scripted character in the world, by id: a scene may put words in their mouths.
-    const NPC_IDS = [...new Set(Object.values(ZONES).flatMap((zone) => (zone.npcs || []).map((npc) => npc.id)))];
-    const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
-    const LIMITS = {
-      messageBytes: 2048,
-      pathSteps: 64,
-      messagesPerSecond: 20,
-      burst: 40,
-      tilesPerSecond: 5,
-      labelChars: 40,
-      deskLabelChars: 24,
-      nameChars: 40,
-      roomCapacity: 10,
-      chatChars: 200,
-      chatPerWindow: 5,
-      chatWindowMs: 10_000,
-      sceneLines: 6,
-      sceneChars: 900,
-      scenePerWindow: 12,
-      sceneWindowMs: 10_000,
-      sceneDelayMs: 30_000,
-      idleMs: 120_000,
-    };
-    const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'scene_rate', 'locked', 'not_home'];
-
-    const isInt = (value) => Number.isInteger(value);
-
-    function sanitizeName(value) {
-      return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.nameChars) || 'Attorney';
-    }
-
-    function clampLabel(value) {
-      const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-      return text.length > LIMITS.labelChars ? `${text.slice(0, LIMITS.labelChars - 1)}…` : text;
-    }
-
-    // One line of chat: no control characters or markup, bounded length.
-    function sanitizeChat(raw) {
-      return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.chatChars);
-    }
-
-    // The name an attorney gives their desk when claiming it: one short line.
-    function sanitizeDeskLabel(raw) {
-      return String(raw ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.deskLabelChars);
-    }
-
-    // Desk seats on the Associates' Floor, keyed by desk id.
-    function assignedDesk(unit){return unit>0&&unit<=UNITS?(unit%2?'A':'B')+floorOfUnit(unit):null;}
-    function deskSeats() {
-      const table=ZONES.associates.props.find(p=>p.type==='readingtable');
-      return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:table.x,y:table.y-1,deskX:table.x,deskY:table.y}])),...Object.fromEntries(ZONES.associates.props
-        .filter((prop) => prop.type === 'opendesk')
-        .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]))};
-    }
-
-    function tileInZone(zone, x, y) {
-      const def = ZONES[zone];
-      return !!def && isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < def.w && y < def.h && !tileBlocked(def.tile(x, y))
-        && !(def.walls && (x === 0 || y === 0));
-    }
-
-    function validateClientMessage(raw) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'bad_message' };
-      if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
-      const seq = isInt(raw.seq) ? raw.seq : 0;
-      switch (raw.t) {
-        case 'join':
-        case 'zone': {
-          if (!SHARED_ZONES.includes(raw.zone)) return { ok: false, code: 'bad_zone' };
-          const inst = raw.inst === undefined ? 0 : raw.inst;
-          if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
-          if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
-          const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
-          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
-        }
-        case 'move': {
-          const path = raw.path;
-          if (!Array.isArray(path) || !path.length || path.length > LIMITS.pathSteps) return { ok: false, code: 'bad_move' };
-          const steps = [];
-          for (const step of path) {
-            if (!Array.isArray(step) || step.length !== 2 || !isInt(step[0]) || !isInt(step[1])) return { ok: false, code: 'bad_move' };
-            const prev = steps.at(-1);
-            if (prev && Math.abs(prev[0] - step[0]) + Math.abs(prev[1] - step[1]) !== 1) return { ok: false, code: 'bad_move' };
-            steps.push([step[0], step[1]]);
-          }
-          return { ok: true, msg: { t: 'move', seq, path: steps } };
-        }
-        case 'chair':
-          return isInt(raw.x)&&isInt(raw.y)
-            ? {ok:true,msg:{t:'chair',seq,x:raw.x,y:raw.y}} : {ok:false,code:'bad_message'};
-        case 'student': {
-          const bench=ZONES.law_school.props.find(p=>p.type==='tier'&&p.x===raw.x&&p.y===raw.y);
-          return bench?{ok:true,msg:{t:'student',seq,x:bench.x,y:bench.y}}:{ok:false,code:'bad_message'};
-        }
-        case 'sit': {
-          if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
-          return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
-        }
-        case 'dining': {
-          if (!DINING_SEATS.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
-          if (raw.meal !== undefined && !CAFE_MENU.some(item => item.id === raw.meal)) return { ok: false, code: 'bad_message' };
-          return { ok: true, msg: { t: 'dining', seq, table: raw.table, action: raw.action, meal: raw.meal } };
-        }
-        case 'chat': {
-          const text = sanitizeChat(raw.text);
-          if (!text) return { ok: false, code: 'bad_message' };
-          return { ok: true, msg: { t: 'chat', seq, text } };
-        }
-        case 'scene': {
-          if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > LIMITS.sceneLines) return { ok: false, code: 'bad_message' };
-          const lines = [];
-          let chars = 0;
-          for (const line of raw.lines) {
-            if (!line || typeof line !== 'object') return { ok: false, code: 'bad_message' };
-            const text = sanitizeChat(line.text);
-            if (!text) return { ok: false, code: 'bad_message' };
-            const npc = line.npc == null ? null : line.npc;
-            if (npc !== null && !NPC_IDS.includes(npc)) return { ok: false, code: 'bad_message' };
-            chars += text.length;
-            if (chars > LIMITS.sceneChars) return { ok: false, code: 'bad_message' };
-            lines.push({ npc, text, delayMs: isInt(line.delayMs) ? Math.max(0, Math.min(LIMITS.sceneDelayMs, line.delayMs)) : 0 });
-          }
-          return { ok: true, msg: { t: 'scene', seq, lines } };
-        }
-        case 'ring': {
-          if (!instanceOk('apartment', raw.unit) || raw.unit>UNITS) return { ok: false, code: 'bad_zone' };
-          return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
-        }
-        case 'admit': {
-          if (typeof raw.pid !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(raw.pid)) return { ok: false, code: 'bad_message' };
-          return { ok: true, msg: { t: 'admit', seq, pid: raw.pid, ok: raw.ok !== false } };
-        }
-        case 'stand':
-        case 'resync':
-        case 'ping':
-          return { ok: true, msg: { t: raw.t, seq } };
-        case 'status': {
-          if (!STATUS_KINDS.includes(raw.kind)) return { ok: false, code: 'bad_message' };
-          const msg = { t: 'status', seq, kind: raw.kind };
-          if (typeof raw.pack === 'string' && PRACTICE_PACKS.some((pack) => pack.id === raw.pack)) msg.pack = raw.pack;
-          if (typeof raw.taskId === 'string' && [...WRITING_TASKS, CAPSTONE].some((task) => task.id === raw.taskId)) msg.taskId = raw.taskId;
-          return { ok: true, msg };
-        }
-        case 'look': {
-          const equipped = Array.isArray(raw.equipped) ? raw.equipped.filter((id) => COSMETICS.some((item) => item.id === id)).slice(0, COSMETICS.length) : [];
-          return { ok: true, msg: { t: 'look', seq, appearance: normalizeAppearance(raw.appearance || {}), equipped } };
-        }
-        default:
-          return { ok: false, code: 'bad_message' };
-      }
-    }
-
-    // Human-readable status tag composed from a whitelisted kind plus numbers the
-    // service trusts (the account's streak and review count), never free text.
-    function composeStatusLabel(kind, detail = {}, progress = {}) {
-      const streak = isInt(progress.streak) ? progress.streak : 0;
-      const reviewed = isInt(progress.documentsReviewed) ? progress.documentsReviewed : 0;
-      switch (kind) {
-        case 'review': return clampLabel(`Document review · cycle ${reviewed + 1}`);
-        case 'study': {
-          const pack = PRACTICE_PACKS.find((item) => item.id === detail.pack);
-          const name = pack ? pack.label : 'ethics';
-          return clampLabel(`Studying ${name} · streak x${streak}`);
-        }
-        case 'journal': {
-          const task = [...WRITING_TASKS, CAPSTONE].find((item) => item.id === detail.taskId);
-          return clampLabel(task ? `Writing: ${task.title}` : 'In the journal');
-        }
-        case 'library': return 'At the Rule Library';
-        case 'desk': return 'At my desk';
-        case 'lounge': return 'At Shannon’s bar';
-        case 'depo_defend': return 'Defending a deposition';
-        case 'depo_take': return 'Taking a deposition';
-        default: {
-          const zone = ZONES[detail.zone];
-          return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');
-        }
-      }
-    }
-
-    // Client-side: what to tell the room, from what the interface is showing.
-    // Pure so it can be unit-tested; main.js builds the context object.
-    function deriveStatus(ctx = {}) {
-      if (ctx.reviewing) return { kind: 'review' };
-      if (ctx.deposition === 'defend' || ctx.deposition === 'take') return { kind: `depo_${ctx.deposition}` };
-      if (ctx.mailOpen && ctx.scenarioOpen) return { kind: 'study', pack: ctx.pack };
-      if (ctx.journalOpen) return ctx.taskId ? { kind: 'journal', taskId: ctx.taskId } : { kind: 'journal' };
-      if (ctx.rulesOpen) return { kind: 'library' };
-      if (ctx.seated) return { kind: 'desk' };
-      if (ctx.activity === 'sitting' && ctx.zone === 'sidebar') return { kind: 'lounge' };
-      return { kind: 'idle' };
-    }
-
-    function sameStatus(a, b) {
-      return !!a && !!b && a.kind === b.kind && (a.pack ?? null) === (b.pack ?? null) && (a.taskId ?? null) === (b.taskId ?? null);
-    }
-
-    // Activity pose other players should render for a status kind.
-    function activityForStatus(kind, seated) {
-      if (kind === 'review') return 'reviewing';
-      if (seated || kind === 'desk' || kind === 'lounge') return 'sitting';
-      return null;
-    }
-    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, NPC_IDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, assignedDesk, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
-  },
-  "js/world/zones.js": (exports, require) => {
-    // Zone definitions: floor tiles, props, portals, NPCs, and interaction nodes.
-    // The world is an office suite, apartment, the Supreme Court of Mars, Shannon’s lounge and
-    // the street that joins the buildings. Office portals lead to the partners'
-    // offices and conference room; every building door opens onto the street.
-    //
-    // Tile chars: 'w' wood  'r' rug  'm'/'M' marble  'p' pavement  'a' asphalt
-    //             'c' crosswalk  '.'/',' grass  'd' gravel path  'o' pond
-    //             'P' plaza paving  'f' raised floor  't' perforated cold-aisle grate
-    //             'x' void (never walkable; so are 'a' and 'o', see tileBlocked)
-    // Prop extras: `facing:'n'` (chairs/benches open toward the back wall),
-    // `screen:'n'` (desk monitors face the person seated north of the desk),
-    // `broken:()=>bool` (Liz's chair), `label` (bookshelf plaque).
-    // NPC extras: `seated:true`, `wander:true`, `look` may be a function.
-
-    const { hasUpgrade, state, persistenceMode, homeHas, homePet, homeFish, homeDiploma, homeSpeakerTrack } = require("js/state.js");
-    const { CHIEF_JUSTICES, COURT_SECTIONS, COURT_PLAQUES } = require("js/data/court.js");
-    const { MARS_JUSTICES } = require("js/data/mars-court.js");
-    const { hallTile, SHELVES } = require("js/world/reading-hall.js");
-    const { DISTRICT_COURT } = require("js/world/district-court.js");
-    const { DC_LABELS, DC_FOOTER } = require("js/data/datacenter.js");
-    const { EAST_GARDEN, EAST_DOORS, EAST_ZONES, widgetLift, correspondent } = require("js/world/east.js");
-    const { AVENUE_ROAD } = require("js/world/avenue-road.js");
-    const { DINING_TABLES, DINING_SEATS, KITCHEN_PASS } = require("js/steakhouse.js");
-    const { depositionRoles } = require("js/deposition.js");
-    const { AVENUE_WIDTH, BEACH_START, beachTile, STREET_BEDS } = require("js/world/landscape.js");
-    const { plantShape } = require("js/world/planting.js");
-    const { LQ_FLOORS } = require("js/data/legalquants.js");
-    const { LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, LQ_LANDING } = require("js/world/lq-lobby.js");
-    const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
-
-    // The online firm has no computer in the main office: attorneys work from
-    // the Associates' Floor.
-    const onlineFirm = () => persistenceMode() === 'server';
-
-    function stereo(x, y, home = false) {
-      const device = home ? 'apartment_speakers' : 'associates_speakers';
-      return {
-        type: 'speakers', device, x, y,
-        visible: () => home ? homeHas(device) : hasUpgrade(device),
-        on: () => (home ? homeSpeakerTrack() : state.listening[device]) !== 'off',
-        interact: { label: 'Speakers · Choose music', action: 'speakers', standAt: {x: x-1, y} },
-      };
-    }
-
-    const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-
-    // Data center labels: a plaque, or a rack that reads as its own kind of machine.
-    const dcPlaque = (x, y, key, type = 'plaque') => ({ type, x, y, short: DC_LABELS[key].short, title: DC_LABELS[key].title, text: DC_LABELS[key].text, footer: DC_FOOTER, panel: true,
-      interact: { label: DC_LABELS[key].title, action: 'read_plaque' } });
-    const rack = (x, y, kind, id) => ({ type: 'serverrack', x, y, kind, label: id, title: `${id} · ${DC_LABELS[kind].title}`, text: DC_LABELS[kind].text, footer: DC_FOOTER, panel: true,
-      interact: { label: `${id} — ${DC_LABELS[kind].short}`, action: 'read_plaque' } });
-
-    // Tiles nobody can stand on: void, the road (cars only) and open water.
-    function tileBlocked(ch) { return ch === 'x' || ch === 'a' || ch === 'o'; }
-
-    // Courtroom plaques: a museum plaque (or a column or rail that carries one)
-    // explaining a lettered section of the Supreme Court of Mars's seating chart.
-    const courtPlaque = (x, y, key, type = 'plaque') => {
-      const s = COURT_SECTIONS[key];
-      return { type, x, y, section: s.letter, short: s.title, title: `${s.letter ? `${s.letter}. ` : ''}${s.title}`, text: s.text,
-        interact: { label: `${s.title}${s.letter ? ` — ${s.letter}` : ''}`, action: 'court_plaque' } };
-    };
-    // The Clerk's and the Marshal's desks at either end of the bench.
-    const courtDesk = (x, y, key) => ({ ...courtPlaque(x, y, key, 'clerkcounter'), screen: 'n' });
-
-    const ZONES = {
-      ...EAST_ZONES,
-      tailor: {
-        id:'tailor', name:'Tailor', w:9, h:9, walls:'burgundy', spawn:{x:4,y:7},
-        tile(){return 'w';},
-        props:[
-          {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
-          {type:'hatstand',x:7,y:3,interact:{label:'Hat rack · Try on hats',action:'hat_rack',standAt:{x:6,y:4}}},
-          {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
-        ],
-        npcs:[{id:'tailor',name:'Hem, Tailor',x:5,y:3,facing:-1,icon:'dot',talk:'tailoring',look:{robotTailor:true}}],
-        portals:[{x:4,y:8,label:'Leave Tailor',to:'street',dest:{x:9,y:6}}],
-      },
-      depot: {
-        id:'depot', name:'Shipping Depot', w:9,h:7,walls:'graphite',spawn:{x:4,y:5},
-        tile(){return 'f';},
-        props:[
-          {type:'dispatchcounter',x:3,y:2,plate:'Shipping Department',interact:{label:'Shipping Department · Browse the Shipping Depot catalog',action:'shop_apartment',standAt:{x:4,y:3}}},
-          {type:'freight',x:7,y:2}, {type:'freight',x:7,y:3},
-        ],
-        npcs:[],
-        portals:[{x:4,y:6,label:'Leave Shipping Depot',to:'street',dest:{x:54,y:6}}],
-      },
-      barbershop: {
-        id: 'barbershop', name: 'Juris Barber Shop',
-        w: 9, h: 9, walls: 'wood', spawn: { x: 4, y: 7 },
-        tile(x, y) { return (x + y) % 2 ? 'm' : 'M'; },
-        props: [
-          { type: 'barbermirror', x: 3, y: 1 },
-          { type: 'barberchair', x: 4, y: 3, interact: { label: 'Barber chair — preview a haircut · 100 gold', action: 'haircut' } },
-          { type: 'benchv', x: 1, y: 4, facing: 'e', interact:{label:'Sit on the waiting bench',action:'sit',standAt:{x:2,y:5}} },
-          { type: 'plant', x: 1, y: 8 },
-        ],
-        portals: [{ x: 4, y: 8, label: 'Leave the barber shop — to The Judicial Dome', to: 'street', dest: { x: 51, y: 6 } }],
-        npcs: [{ id: 'juris_barber', name: 'Flo, Robot Barber', x: 5, y: 3, facing: -1, icon: 'dot', talk: 'barber',
-          look: { robotBarber: true } }],
-      },
-      // ------------------------------------------------------------------ OFFICE
-      office: {
-        id: 'office',
-        name: 'Hardsell & Firestone — Main Office',
-        w: 14, h: 12,
-        walls: 'wood',
-        spawn: { x: 6, y: 10 },
-        tile(x, y) {
-          if (inRect(x, y, 4, 3, 8, 6)) return 'r';
-          return 'w';
-        },
-        props: [
-          { type: 'desk', x: 6, y: 1, visible: () => !onlineFirm(),
-            tier: () => (hasUpgrade('subscription') ? 1 : 0),
-            monitors: () => (hasUpgrade('monitor') ? 2 : 1),
-            phone: () => hasUpgrade('work_phone'),
-            interact: { label: 'Your Computer — BarMail', action: 'email' } },
-          { type: 'floorsign', x: 6, y: 1, text: 'WORKSTATIONS', visible: onlineFirm,
-            interact: { label: 'Workstations are on the Associates’ Floor', action: 'go_associates' } },
-          { type: 'caseboard', x: 2, y: 1,
-            interact: { label: 'Case Board — Your Record', action: 'record' } },
-          { type: 'cabinet', x: 3, y: 3,
-            interact: { label: 'Office Upgrades Catalog', action: 'shop_office' } },
-          { type: 'filingstation', x: 1, y: 3,
-            interact: { label: 'Filing Cabinet — Review Documents', action: 'doc_review' } },
-          { type: 'paralegaldesk', x: 1, y: 8 },
-          { type: 'paralegaldesk', x: 9, y: 8, visible: () => hasUpgrade('paralegal') },
-          { type: 'officechair', x: 9, y: 9, visible: () => hasUpgrade('paralegal') },
-          // Liz sits at the screen side of her desk. The chair is broken until the
-          // "Chair for Liz Loza" upgrade replaces it.
-          { type: 'officechair', x: 1, y: 9, broken: () => !hasUpgrade('liz_chair') },
-          { type: 'coffeemachine', x: 12, y: 1, owned: () => true, visible: () => hasUpgrade('espresso'),
-            interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso', standAt: { x: 12, y: 2 } } },
-          { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
-          { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
-          { type: 'fridge', x: 1, y: 5, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
-            interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
-        ],
-        portals: [
-          { x: 13, y: 2, label: 'Jim Hardsell’s Corner Office', to: 'corner_office' },
-          { x: 13, y: 5, label: 'Linda Firestone’s Office', to: 'linda_office' },
-          { x: 13, y: 7, label: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
-          { x: 13, y: 9, label: 'Conference Room', to: 'conference_room' },
-          { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 6 } },
-        ],
-        npcs: [
-          { id: 'secretary', name: 'Liz Loza, Secretary', x: 1, y: 9, seated: true,
-            look: { suit: '#6e2436', gender: 'female', skin: 2, hair: 1, hairStyle: 3, eye: 2 },
-            icon: 'dot', talk: 'secretary' },
-          { id: 'paralegal', name: 'Riley Readsalot, Paralegal', x: 9, y: 9, seated: true,
-            look: { suit: '#3f5d4b', gender: 'nonbinary', skin: 2, hair: 4, hairStyle: 2, eye: 2 },
-            icon: 'dot', talk: 'paralegal',
-            visible: () => hasUpgrade('paralegal') },
-        ],
-      },
-
-      // ---------------------------------------------------------- CORNER OFFICE
-      corner_office: {
-        id: 'corner_office',
-        name: 'Jim Hardsell’s Corner Office',
-        w: 10, h: 8,
-        walls: 'navy',
-        spawn: { x: 5, y: 6 },
-        tile(x, y) {
-          if (inRect(x, y, 3, 3, 6, 5)) return 'r';
-          return 'w';
-        },
-        props: [
-          { type: 'wallwindow', x: 1, y: 0 },
-          { type: 'wallwindow', x: 3, y: 0 },
-          { type: 'wallwindow', x: 5, y: 0 },
-          { type: 'wallwindow', x: 7, y: 0 },
-          { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
-          ...[ [4,2],[3,5],[6,5] ].map(([x,y])=>({type:y===2?'officechair':'clientchair',x,y,
-            facing:y===2?'s':'n',interact:{label:'Sit down',action:'glare'}})),
-          { type: 'safe', x: 1, y: 5, empty: () => state.moneybagsStolen,
-            interact: { label: 'Mr. Hardsell’s Safe — Client Gold', action: 'moneybags_safe' } },
-          { type: 'barcart', x: 8, y: 1,
-            interact: { label: 'Bar Cart — Decanter and Glass', action: 'whiskey' } },
-          { type: 'filecabinet', x: 1, y: 3,
-            interact: { label: 'File Cabinet — Restricted Matter', action: 'conflict_files' } },
-        ],
-        portals: [
-          { x: 5, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 2 } },
-        ],
-        npcs: [
-          { id: 'jim', name: 'Jim Hardsell, Managing Partner', x: 4, y: 2, seated: true,
-            look: { suit: '#2b2b33', gender: 'male', skin: 4, hair: 3, hairStyle: 0, eye: 0 },
-            icon: 'dot', talk: 'jim' },
-        ],
-      },
-
-      // ----------------------------------------------------------- LINDA OFFICE
-      linda_office: {
-        id: 'linda_office',
-        name: 'Linda Firestone’s Office',
-        w: 9, h: 8,
-        walls: 'burgundy',
-        spawn: { x: 4, y: 6 },
-        tile(x, y) {
-          if (inRect(x, y, 2, 3, 6, 5)) return 'r';
-          return 'w';
-        },
-        props: [
-          { type: 'wallwindow', x: 1, y: 0 },
-          { type: 'wallwindow', x: 3, y: 0 },
-          { type: 'wallwindow', x: 5, y: 0 },
-          { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
-          { type: 'officechair', x: 4, y: 2 },
-          ...[3,5].map(x=>({type:'clientchair',x,y:5,facing:'n',interact:{label:'Sit across from Linda',action:'sit',standAt:{x,y:6}}})),
-          { type: 'bookshelf', x: 7, y: 1, full: true, label: 'CASE REPORTS' },
-          { type: 'plant', x: 1, y: 5 },
-          { type: 'zengarden', x: 1, y: 3,
-            interact: { label: 'Zen Garden — Rake the Sand', action: 'zen_garden' } },
-          { type: 'treadmill', x: 7, y: 4,
-            interact: { label: 'Walking Treadmill — Linda’s', action: 'treadmill' } },
-        ],
-        portals: [
-          { x: 4, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 5 } },
-        ],
-        npcs: [
-          { id: 'linda', name: 'Linda Firestone, Partner', x: 4, y: 2, seated: true,
-            look: { suit: '#6e2436', gender: 'female', skin: 1, hair: 2, hairStyle: 1, eye: 1 },
-            icon: 'dot', talk: 'linda',
-            // Every so often Linda leaves her chair for a spell on the walking treadmill.
-            routine: { firstAfterMs: 25000, everyMs: 95000, forMs: 32000, via: { x: 6, y: 5 }, spot: { x: 7, y: 5 }, back: { x: 5, y: 2 }, activity: 'treadmill' } },
-        ],
-      },
-
-      // --------------------------------------------------------- CONFERENCE ROOM
-      conference_room: {
-        id: 'conference_room',
-        name: 'Conference Room',
-        w: 11, h: 9,
-        walls: 'green',
-        spawn: { x: 5, y: 7 },
-        tile(x, y) {
-          if (inRect(x, y, 3, 3, 7, 6)) return 'r';
-          return 'w';
-        },
-        props: [
-          { type:'filecabinet', x:1, y:5, study:true,
-            interact:{label:'Review file · Objections',action:'review_objections',standAt:{x:2,y:5}} },
-          { type:'exhibits',x:2,y:1,session:()=>state.deposition,
-            interact:{label:'Conference display · Exhibits',action:'exhibit_tv',standAt:{x:4,y:2}} },
-          { type: 'scoreboard', x: 7, y: 1, board: 'depo', title: 'DEPOSITIONS',
-            interact: { label: 'Deposition Board — Objections Caught', action: 'high_scores' } },
-          { type: 'conftable', x: 4, y: 4,
-            interact: { label: 'Conference Table — Deposition Practice', action: 'deposition' } },
-          { type: 'clientchair', x: 3, y: 4 },
-          { type: 'clientchair', x: 7, y: 4 },
-          { type: 'clientchair', x: 4, y: 3 },
-          { type: 'clientchair', x: 6, y: 3 },
-          { type: 'clientchair', x: 4, y: 6, facing: 'n' },
-          { type: 'clientchair', x: 6, y: 6, facing: 'n' },
-          { type: 'plant', x: 1, y: 2 },
-          { type: 'plant', x: 1, y: 7 },
-          { type: 'plant', x: 10, y: 2 },
-          { type: 'plant', x: 10, y: 7 },
-        ],
-        portals: [
-          { x: 5, y: 8, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 9 } },
-        ],
-        // The witness and opposing counsel sit on the far side of the table. Who
-        // they are depends on the live deposition (defend or take), so name and
-        // look are resolved when the room is built.
-        npcs: [
-          { id: 'depo_witness', name: () => `${depositionRoles(state.deposition).witness.name}, ${depositionRoles(state.deposition).witness.role}`, x: 4, y: 3, seated: true, facing: 1,
-            look: () => depositionRoles(state.deposition).witness.look, icon: 'dot', talk: 'depo' },
-          { id: 'depo_counsel', name: () => `${depositionRoles(state.deposition).counsel.name}, ${depositionRoles(state.deposition).counsel.role}`, x: 6, y: 3, seated: true, facing: -1,
-            look: () => depositionRoles(state.deposition).counsel.look, icon: 'dot', talk: 'depo' },
-          // The court reporter keeps the record from the west end of the table.
-          { id: 'depo_reporter', name: 'S.T.E.N.O., Robot Court Reporter', x: 3, y: 4, seated: true, facing: 1,
-            look: { robotReporter: true }, icon: 'dot', talk: 'depo_reporter' },
-        ],
-      },
-
-      // ------------------------------------------------------------- COURT PLAZA
-      // The forecourt of the Supreme Court of Mars: the whole west front with its
-      // forty-four steps, the two seated statues, flagpoles, fountains and the
-      // lawns either side. The avenue door opens here; the steps lead inside.
-      // -------------------------------------------------------------- GREAT HALL
-      // The Supreme Court of Mars's entrance hall: a double row of marble columns, busts
-      // of the former Chief Justices along the walls, and the bronze doors into
-      // the courtroom. Every bust and plaque reads aloud.
-      great_hall: {
-        id: 'great_hall',
-        name: 'Supreme Court of Mars — Great Hall',
-        w: 9, h: 19,
-        walls: 'marble',
-        spawn: { x: 4, y: 17 },
-        tile(x) { return x >= 3 && x <= 5 ? 'm' : 'M'; },
-        props: [
-          { type: 'bronzedoors', x: 3, y: 0 },
-          { type: 'sconce', x: 1, y: 0 },
-          { type: 'sconce', x: 7, y: 0 },
-          ...CHIEF_JUSTICES.map((chief, i) => ({
-            type: 'bust', x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short, look: chief.look,
-            title: `${chief.name}, Chief Justice ${chief.years}`, text: [chief.note],
-            interact: { label: `Bust — ${chief.name} (${chief.years})`, action: 'court_plaque' },
-          })),
-          ...[3, 6, 9, 12, 15].flatMap((y) => [{ type: 'marblecolumn', x: 2, y }, { type: 'marblecolumn', x: 6, y }]),
-          { type: 'plaque', x: 2, y: 17, short: 'THE BUILDING', title: COURT_PLAQUES.building.title, text: COURT_PLAQUES.building.text, panel: true,
-            interact: { label: COURT_PLAQUES.building.title, action: 'court_plaque' } },
-          { type: 'clerkcounter', x: 6, y: 17, title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
-            interact: { label: 'Information Desk — Oral argument and visiting the Court', action: 'court_information' } },
-        ],
-        portals: [
-          { x: 4, y: 1, label: 'Enter the Courtroom', to: 'courtroom', dest: { x: 12, y: 19 } },
-          { x: 4, y: 18, label: 'Leave the Court — down the steps to The Judicial Dome', to: 'street', dest: { x: 21, y: 2 } },
-        ],
-        npcs: [],
-      },
-
-      // --------------------------------------------------------------- COURTROOM
-      // Laid out like the Supreme Court of Mars's courtroom (SCOTUSblog's seating chart,
-      // sections A–H): the nine-seat bench under red drapes, the Clerk and the
-      // Marshal at either end, counsel tables and the lectern, press to the left,
-      // the justices' guests to the right, the bar section, then the brass rail
-      // and the public gallery.
-      courtroom: {
-        id: 'courtroom',
-        name: 'Supreme Court of Mars — Courtroom',
-        w: 24, h: 21,
-        walls: 'marble',
-        spawn: { x: 12, y: 19 },
-        tile(x, y) {
-          if (y <= 14 || (x >= 11 && x <= 13)) return 'm';
-          return 'M';
-        },
-        props: [
-          ...[6, 8, 10, 12, 14, 16].map((x) => ({ type: 'drape', x, y: 0 })),
-          { type:'entry',x:20,y:0,plate:'Chambers' },
-          { type: 'scotusbench', x: 8, y: 1, seats: MARS_JUSTICES,
-            interact: { label: 'Meet the justices', action: 'judge', standAt: { x: 12, y: 3 } } },
-          courtDesk(4, 2, 'B'),
-          courtDesk(18, 2, 'C'),
-          ...[3, 8, 13, 18].flatMap((y) => (y === 13 ? [] : [{ type: 'marblecolumn', x: 1, y }]).concat({ type: 'marblecolumn', x: 23, y })),
-          { type: 'lectern', x: 12, y: 5, section: 'D', title: COURT_SECTIONS.D.title, text: COURT_SECTIONS.D.text,
-            interact: { label: 'The Lectern — D', action: 'court_plaque' } },
-          { type: 'counseltable', x: 9, y: 6 },
-          { type: 'counseltable', x: 13, y: 6 },
-          ...[9, 10, 13, 14].map((x) => ({ type: 'clientchair', x, y: 7, facing: 'n' })),
-          ...[5, 7, 9].flatMap((y) => [
-            { type: 'pressbench', x: 2, y, facing: 'e' }, { type: 'pressbench', x: 4, y, facing: 'e' },
-            { type: 'pressbench', x: 20, y, facing: 'w' }, { type: 'pressbench', x: 22, y, facing: 'w' },
-          ]),
-          ...[9, 11, 13].flatMap((y) => [{ type: 'chairrow', x: 9, y, facing: 'n' }, { type: 'chairrow', x: 13, y, facing: 'n' }]),
-          courtPlaque(16, 9, 'G'),
-          courtPlaque(3, 11, 'E'),
-          courtPlaque(21, 11, 'F'),
-          courtPlaque(1, 13, 'columns', 'marblecolumn'),
-          ...[...Array(11)].map((_, i) => ({ type: 'brassrail', x: 1 + i, y: 15 })),
-          ...[...Array(10)].map((_, i) => ({ type: 'brassrail', x: 14 + i, y: 15 })),
-          courtPlaque(13, 15, 'H', 'brassrail'),
-          ...[17, 19].flatMap((y) => [3, 5, 7, 9, 14, 16, 18, 20].map((x) => ({ type: 'bench', x, y, facing: 'n' }))),
-        ],
-        portals: [
-          { x: 12, y: 20, label: 'Leave the Courtroom — to the Great Hall', to: 'great_hall', dest: { x: 4, y: 2 } },
-          { x:21,y:1,station:'Judge’s Chambers',label:'Right door · Judge’s Chambers',to:'supreme_chambers',dest:{x:8,y:12} },
-        ],
-        npcs: [
-          correspondent('iris',3,7),
-          { id: 'derek_balam', name: 'Derek Balam, Bailiff', x: 18, y: 4,
-            look: { suit: '#1f3a5f', shirt: '#c8d8e6', tie: '#34363c', skin: 3, hair: 6, hairStyle: 6, eye: 0, facialHair: 2, faceShape: 1, silhouette: 'relaxed', outfit: 'trousers', badge: true },
-            icon: 'dot', talk: 'bailiff' },
-        ],
-      },
-
-      supreme_chambers:{
-        id:'supreme_chambers',name:'Supreme Court of Mars — Judge’s Chambers',
-        w:17,h:14,walls:'wood',spawn:{x:8,y:12},
-        tile(x,y){return inRect(x,y,3,3,14,10)?'r':'w';},
-        light:{pool:'255,207,119',poolAlpha:.14,dark:.25},
-        props:[
-          {type:'plant',x:1,y:1},{type:'plant',x:15,y:2},{type:'plant',x:2,y:11},
-          {type:'chesterfield_side',x:1,y:4},{type:'mahogany',x:3,y:5},
-          {type:'chesterfield',x:6,y:1},{type:'chesterfield',x:11,y:1},
-          {type:'floorlamp',x:1,y:8},{type:'floorlamp',x:10,y:1},{type:'floorlamp',x:15,y:5},
-          {type:'boardtable',x:6,y:6},
-          ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===5?'s':'n',
-            interact:{label:'Take a seat in chambers',action:'sit',standAt:{x,y:y===5?4:9}}}))),
-          {type:'mahogany',x:14,y:8},{type:'plant',x:15,y:11},
-        ],
-        portals:[{x:8,y:13,to:'courtroom',label:'Return to the Supreme Court',station:'Return to court',dest:{x:21,y:2}}],
-        npcs:[],
-      },
-
-      district_court: DISTRICT_COURT,
-
-      // --------------------------------------------------------------- THE SIDEBAR
-      steakhouse: {
-        id: 'steakhouse', name: 'Mothership Cafe',
-        w: 13, h: 11, walls: 'wood', spawn: { x: 6, y: 9 },
-        light: { pool: '255,194,108', poolAlpha: 0.16, dark: 0.27, backdrop: ['#352626', '#120f12'] },
-        tile(x, y) {
-          if (y <= 2 && x >= 4 && x <= 8) return 'm';
-          return (x >= 5 && x <= 7 && y > 3) ? 'r' : 'w';
-        },
-        props: [
-          { type: 'grillpass', x: 5, y: 2 },
-          { type: 'sconce', x: 2, y: 0 }, { type: 'sconce', x: 10, y: 0 },
-          { type: 'drape', x: 2, y: 0 }, { type: 'drape', x: 10, y: 0 },
-          { type: 'plant', x: 1, y: 3 }, { type: 'plant', x: 11, y: 3 },
-          ...DINING_TABLES.map(booth=>({
-            type:'grilltable', x:Math.min(booth.table.x, DINING_SEATS.find(s=>s.id===booth.id+4).table.x),
-            y:booth.table.y,tableId:booth.id,
-            interact:{label:'Table '+booth.id+' · Dine at Mothership',action:'steakhouse_booth',standAt:booth.seat},
-          })),
-          ...DINING_SEATS.map(({id,seat})=>({
-            type:'grillseat', ...seat, tableId:id,facing:'n',
-            interact:{label:'Table '+((id-1)%4+1)+' · Take a seat', action:'steakhouse_booth',standAt:seat},
-          })),
-        ],
-        portals: [{ x: 6, y: 10, label: 'Leave Mothership Cafe — to The Judicial Dome', to: 'street', dest: { x: 38, y: 6 } }],
-        npcs: [{ id: 'grill_waiter', name: 'Copper, the Robot Waiter', ...KITCHEN_PASS, look: { robotWaiter: true }, icon: 'dot', talk: 'grill_waiter' }],
-      },
-
-      sidebar: {
-        id: 'sidebar', name: 'Shannon’s — Local Lounge',
-        w: 14, h: 12, walls: 'green', spawn: { x: 7, y: 10 },
-        tile(x, y) {
-          if (inRect(x, y, 8, 4, 12, 10) || inRect(x, y, 1, 7, 5, 10)) return 'r';
-          return 'w';
-        },
-        props: [
-          { type: 'sidebarback', x: 2, y: 1 },
-          // The brass plaque above the taps that explains the name.
-          { type: 'dedication', x: 1, y: 0, short: SHANNONS_PLAQUE.short, title: SHANNONS_PLAQUE.title, subtitle: SHANNONS_PLAQUE.subtitle, text: SHANNONS_PLAQUE.text, footer: SHANNONS_PLAQUE.footer, panel: true,
-            interact: { label: 'Brass Plaque — SHANNON’S', action: 'read_plaque',standAt:{x:1,y:2} } },
-          { type: 'sidebarcounter', x: 2, y: 3,
-            interact: { label: 'B.A.R.T. — Order a Drink', action: 'bartender' } },
-          { type: 'barstool', x: 2, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
-          { type: 'barstool', x: 4, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
-          { type: 'barstool', x: 6, y: 5, interact: { label: 'Bar Stool — Take a Seat', action: 'sidebar_sit' } },
-          { type: 'barboard', x: 11, y: 0,
-            interact: { label: 'Billable Hours — High Score Board', action: 'high_scores',standAt:{x:11,y:2} } },
-          { type: 'jukebox', device: 'jukebox', x: 10, y: 1, on: () => state.listening.jukebox !== 'off',
-            interact: { label: 'Shannon’s Jukebox · Free play', action: 'jukebox', standAt: {x:10,y:2} } },
-          { type: 'plant', x: 1, y: 6 },
-          { type: 'plant', x: 12, y: 2 },
-          { type: 'floorlamp', x: 1, y: 10 },
-          { type:'lamptable',x:8,y:5 },
-          { type:'chesterfield',x:9,y:5,seat:{x:10,y:5},
-            interact:{label:'Sit on the leather sofa',action:'sidebar_sit',standAt:{x:10,y:6}} },
-          { type:'chesterfield_side',x:8,y:6,seat:{x:8,y:7},
-            interact:{label:'Sit on the leather sofa',action:'sidebar_sit',standAt:{x:9,y:7}} },
-          { type:'dartboard',x:1,y:8,interact:{label:'Play darts — three throws',action:'darts',standAt:{x:2,y:8}} },
-          // The two cabinets share one pocket of credits.
-          { type: 'arcade', game: 'dash', x: 8, y: 1,
-            interact: { label: 'Briefcase Dash — Arcade Cabinet', action: 'arcade' } },
-          { type: 'arcade', game: 'stack', x: 7, y: 1,
-            interact: { label: 'Paper Stack — Arcade Cabinet', action: 'paperstack' } },
-        ],
-        portals: [{ x: 7, y: 11, label: 'Leave Shannon’s — to the street', to: 'street', dest: { x: 31, y: 6 } }],
-        npcs: [
-          { id: 'sidebar_host', name: 'B.A.R.T., Robotic Butler & Bartender', x: 5, y: 2,
-            look: { robotButler: true },
-            icon: 'dot', talk: 'sidebar_host' },
-        ],
-      },
-
-      // ------------------------------------------------------- ASSOCIATES' FLOOR
-      // Open-plan associate area shared by every attorney at the firm. Desks are
-      // claimed one at a time; the occupant's name appears on the brass plate.
-      associates: {
-        id: 'associates', name: 'Hardsell & Firestone — Associates’ Floor',
-        w: 18, h: 13, walls: 'wood', spawn: { x: 9, y: 11 },
-        tile(x, y) {
-          if (inRect(x, y, 2, 5, 15, 6)) return 'r';
-          return 'w';
-        },
-        props: [
-          ...['A','B'].flatMap((row,i)=>[2,5,8,11,14].map((x,j)=>[row+(j+1),x,3+i*5]))
-            .map(([deskId, x, y]) => ({
-              type: 'opendesk', x, y, deskId, seat: { x, y: y - 1 }, screen: 'n', occupant: null, deskLabel: '', monitors: () => 1,
-              interact: { label: (prop) => prop.assignment || (prop.occupant ? `${prop.deskLabel||'Desk '+deskId} — ${prop.occupant}` : `Open desk ${deskId} — Sit down`), action: 'desk_sit' },
-            })),
-          // One chair per desk, on the seat tile behind it.
-          ...[2,7].flatMap(y=>[2,5,8,11,14].map((x,i)=>({type:'officechair',x,y,
-            forDesk:(y===2?'A':'B')+(i+1)}))),
-          { type:'hourswall', x:0, y:2, current:()=>state.billableStudyMs,
-            interact:{label:'Billable Hours — Firm High Scores',action:'high_scores',standAt:{x:1,y:6}} },
-          { type: 'noticeboard', x: 4, y: 0 },
-          { type: 'wallclock', x: 9, y: 0 },
-          { type: 'coffeemachine', x: 1, y: 11 },
-          { type: 'readingtable', x: 12, y: 11 },
-          stereo(16, 2),
-          { type: 'plant', x: 1, y: 1 },
-          { type: 'plant', x: 16, y: 11 },
-        ],
-        portals: [
-          { x: 17, y: 6, label: 'Main Office', to: 'office', dest: { x: 12, y: 7 } },
-          { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 6 } },
-        ],
-        npcs: [],
-      },
-
-      // ------------------------------------------------------------------ STREET
-      // The Judicial Dome: buildings along the back row, a wide pavement, a two-lane
-      // road for the driverless traffic, and a park on the far side reached by
-      // the crosswalks. The Supreme Court of Mars is set back from the building line
-      // behind its own plaza: rows 0–4 hold the whole west front, its forty-four
-      // steps, fountains, flags and statues, and open straight onto the pavement.
-      street: {
-        id: 'street',
-        name: 'The Judicial Dome',
-        w: AVENUE_WIDTH, h: 20,
-        outdoor: true,
-        spawn: { x: 4, y: 6 },
-        crossings: [{ x0: 21, x1: 22, y0: 8, y1: 9 }, { x0: 50, x1: 51, y0: 8, y1: 9 }, {x0:84,x1:85,y0:8,y1:9}, {x0:109,x1:110,y0:8,y1:9}],
-        traffic: { road: AVENUE_ROAD, count: 8, speed: 3.4 },
-        tile(x, y) {
-          if (y <= 4) {                                                   // the Court's plaza; Widget has a landscaped forecourt
-            if (x >= 73 && x<=79 && y >= 2) return 'p'; // stone plinth beneath the terraces
-            if (inRect(x,y,62,3,63,4))return '.'; // lawn between LQ HQ and the District Court
-            if (inRect(x,y,119,2,121,4))return 'd'; // Redacre
-            if (y===4 && x>=80 && x<=118) return 'p'; // foundations and planting beds along the east sidewalk
-            if (x < 16 || x > 28) return 'x';
-            const grass = (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
-            if (x > 26) return grass;                                     // the Court's east lawn keeps Shannon's clear of the fountain
-            if ((x === 16 || x === 26) && y >= 2) return grass;
-            if (x >= 20 && x <= 22 && y >= 2) return 'm';                 // the marble walk up to the steps
-            return 'P';
-          }
-          if (x>=BEACH_START) return beachTile(x,y);
-          if (AVENUE_ROAD.paved(x, y)) {
-            return ([21,22,50,51,84,85,109,110].includes(x)) ? 'c' : 'a';
-          }
-          if (y <= 10 || x <= 1 || x >= 121) return 'p';
-          if(x>=77 && (y===14||y===18||([84,85,109,110,120].includes(x)&&y<=18)))return 'd';
-          if (inRect(x, y, 7, 12, 11, 13)) return 'o';                   // the pond
-          if (inRect(x, y, 45, 15, 50, 18)) return 'o';                  // Holmes Lake
-          if (x>=55 && x<=76 && y>=11) {
-            // Branches of the gravel walk reunite beside the koi pond.
-            const bend = x>=61 && x<=65 ? 15 : x>=68 && x<=73 ? 13 : 14;
-            const crossPath = [56,61,67,73,76].includes(x) && y<=18;
-            if (y===bend || crossPath || (x===65 && y===14) || y===18) return 'd';
-          }
-          if (y === 14 && x >= 2 && x < 55) return 'd';
-          if (y === 17 && x >= 4 && x <= 41) return 'd';                 // the south path
-          if (y === 19 && x >= 40 && x <= 52) return 'd';                // lakeside promenade
-          if ((x === 21 || x === 22) && y >= 11) return 'd';             // central walk
-          if ((x === 50 || x === 51) && y >= 11 && y <= 13) return 'd';  // down from the second crosswalk
-          if (x === 52 && y >= 11) return 'd';                           // east walk
-          if ((x === 12 || x === 33) && y >= 14 && y <= 17) return 'd';  // connectors between the paths
-          if (inRect(x, y, 23, 11, 27, 13) || inRect(x, y, 31, 11, 35, 13)) return 'd';
-          return (x * 7 + y * 13) % 4 === 0 ? ',' : '.';
-        },
-        props: [
-          { type: 'bldg_tower', x: 2, y: 4 },
-          { type: 'bldg_tailor', x: 8, y: 4 },
-          { type: 'bldg_tudor', x: 10, y: 4 },
-          // The Supreme Court of Mars, set back behind its plaza.
-          { type: 'bldg_court_plaza', x: 16, y: 0 },
-          { type: 'statue', x: 18, y: 1, variant: 'contemplation', title: COURT_PLAQUES.contemplation.title, text: COURT_PLAQUES.contemplation.text,
-            interact: { label: COURT_PLAQUES.contemplation.title, action: 'court_plaque' } },
-          { type: 'statue', x: 24, y: 1, variant: 'authority', title: COURT_PLAQUES.authority.title, text: COURT_PLAQUES.authority.text,
-            interact: { label: COURT_PLAQUES.authority.title, action: 'court_plaque' } },
-          { type: 'flag', x: 17, y: 1, outdoor: true }, { type: 'flag', x: 25, y: 1, outdoor: true },
-          { type: 'fountain', x: 17, y: 2 }, { type: 'fountain', x: 24, y: 2 },
-          { type: 'lamppost', x: 19, y: 2 }, { type: 'lamppost', x: 23, y: 2 },
-          { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
-          ...EAST_GARDEN,
-          {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
-            interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
-          { type: 'bldg_tavern', x: 29, y: 4 },
-          { type: 'tree', x: 35, y: 4 },
-          { type: 'bldg_steakhouse', x: 36, y: 4 },
-          { type: 'bldg_library', x: 40, y: 4 },
-          { type: 'lamppost', x: 8, y: 7 },
-          { type: 'lamppost', x: 15, y: 7 },
-          { type: 'lamppost', x: 27, y: 7 },
-          { type: 'lamppost', x: 35, y: 7 },
-          { type: 'lamppost', x: 44, y: 7 },
-          // The park.
-          { type: 'fountain', x: 24, y: 11 },
-          ...STREET_BEDS,
-          {type:'fir',x:2,y:12},{type:'fir',x:5,y:12},
-          {type:'palm',x:124,y:6},{type:'palm',x:123,y:18},
-          {type:'parasol',x:124,y:12},
-          { type: 'lamppost', x: 20, y: 11 },
-          { type: 'lamppost', x: 30, y: 13 },
-          { type: 'lamppost', x: 13, y: 13 },
-          ...[[13, 11], [15, 12], [18, 11], [29, 11], [38, 11], [40, 12], [42, 11], [43, 13], [12, 12]].map(([x, y]) => ({ type: 'tree', x, y })),
-          // The eastern shops and the District Court of Mars.
-          { type: 'bldg_datacenter', x: 44, y: 4 },
-          { type: 'bldg_barber', x: 50, y: 4 },
-          { type: 'bldg_depot', x: 53, y: 4 },
-          { type: 'bldg_lqhq', x: 56, y: 4 },
-          { type: 'bldg_district_court', x: 64, y: 4 },
-          { type: 'bldg_widget', x: 73, y: 2 },
-          { type: 'lamppost', x: 65, y: 5 },
-          { type: 'tree', x: 62, y: 3, species: 2 }, { type: 'tree', x: 62, y: 4 },
-          { type: 'lamppost', x: 60, y: 7 }, { type: 'lamppost', x: 71, y: 5 },
-          { type: 'lamppost', x: 52, y: 7 },
-          // Botanical garden at the east end. The plants are scenery.
-          ...[[57,11,0],[62,11,2],[68,14,1],[70,11,4],[74,15,6],[58,15,5],[64,16,3]].map(([x,y,variant])=>({type:'gardenisland',x,y,variant})),
-          ...[[57,13],[59,12],[62,13],[62,19],[65,12],[68,11],[74,12],[74,17],[59,19],[65,19],[72,19]]
-            .map(([x,y])=>({type:'perennials',x,y})),
-          ...[[57,17],[60,13],[66,16],[72,12],[75,13]].map(([x,y])=>({type:'gardenlight',x,y})),
-
-          {type:'bench',x:71,y:15,facing:'n',
-            interact:{label:'Sit in the garden',action:'garden_seat',standAt:{x:71,y:14}}},
-          // Holmes Lake.
-          {type:'bench',x:47,y:13,interact:{label:'Sit at Holmes Lake',action:'garden_seat',standAt:{x:47,y:14}}},
-          { type: 'lamppost', x: 44, y: 16 }, { type: 'lamppost', x: 51, y: 16 }, { type: 'lamppost', x: 53, y: 12 },
-          // The south lawn.
-          ...[[10,18],[30,18],[40,16]].map(([x,y])=>({type:'gardenisland',x,y,variant:6})),
-          { type: 'lamppost', x: 8, y: 16 }, { type: 'lamppost', x: 20, y: 16 }, { type: 'lamppost', x: 34, y: 16 },
-          ...[[3,15,1,50],[16,15,3,73],[18,15,5,59],[27,15,2,97],[36,15,4,60],[38,15,0,78]]
-            .map(([x,y,variant,size])=>({type:'tropical',x,y,variant,size})),
-          {type:'bench',x:8,y:15,facing:'n',interact:{label:'Sit beside the pond',action:'garden_seat',standAt:{x:8,y:14}}},
-          {type:'float',x:10,y:13,interact:{label:'Fish at Tudor Pond',action:'fish',standAt:{x:10,y:14}}},
-          ...[[3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
-        ],
-        portals: [
-          { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
-          { x: 9, y: 5, label: 'Enter Tailor', to: 'tailor', dest: { x:4,y:7 } },
-          { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
-          { x: 21, y: 1, label: 'Supreme Court of Mars — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
-          { x: 31, y: 5, label: 'Shannon’s — Local Lounge', to: 'sidebar', dest: { x: 7, y: 11 } },
-          { x: 38, y: 5, label: 'Enter Mothership Cafe', to: 'steakhouse', dest: { x: 6, y: 9 } },
-          { x: 42, y: 5, label: 'Law Library', to: 'law_library', dest: { x: 13, y: 13 } },
-          { x: 46, y: 5, label: 'Juris Data Center', to: 'datacenter', dest: { x: 9, y: 13 } },
-          { x: 51, y: 5, label: 'Enter the barber shop', to: 'barbershop', dest: { x: 4, y: 7 } },
-          { x: 54, y: 5, label: 'Enter Shipping Depot', to:'depot',dest:{x:4,y:5} },
-          { x: 59, y: 5, label: 'LQ HQ — LegalQuants', to: 'lq_lobby', dest: { x: 13, y: 13 } },
-          { x: 68, y: 5, label: 'Enter District Court of Mars', to: 'district_court', dest: { x: 12, y: 20 } },
-          { x: 76, y: 5, label: 'Enter Widget, Inc. · Lobby', to: 'widget', dest: { x: 8, y: 11 } },
-          ...EAST_DOORS,
-        ],
-        npcs: [],
-      },
-
-      // The paths to each station remain clear on all four sides of the table.
-      law_library: {
-        id: 'law_library', name: 'Law Library',
-        w: 15, h: 15, walls: 'wood', spawn: { x: 13, y: 13 },
-        light: { pool: '255,207,137', poolAlpha: 0.22, dark: 0.32 },
-        tile: hallTile,
-        props: [
-          ...SHELVES.map(({row,action,label})=>({type:'archive',x:2,y:row,interact:{label,action,standAt:{x:3,y:row+1}}})),
-          { type: 'study', x: 6, y: 4, interact: { label: 'One memo, two offices — try the case', action: 'compare', standAt: { x: 10, y: 9 } } },
-          { type: 'catalogue', x: 12, y: 5, interact: { label: 'U.S. sources — 56 jurisdictions', action: 'us_atlas', standAt: { x: 11, y: 6 } } },
-          { type: 'pearl', x: 11, y: 0, interact: { label: 'Pearl reading room — world collections', action: 'world_atlas', standAt: { x: 11, y: 3 } } },
-        ],
-        portals: [{ x: 14, y: 14, label: 'Leave the Law Library', to: 'street', dest: { x: 42, y: 6 } }],
-        npcs: [],
-      },
-
-      lq_lobby: LQ_LOBBY,
-      lq_lab: LQ_LAB,
-      lq_conference: LQ_CONFERENCE,
-      lq_hq: {
-        id: 'lq_hq', name: 'LQ HQ — Observatory',
-        w: 14, h: 11, walls: 'graphite', spawn: { x: 6, y: 9 },
-        light: { pool: '49,245,165', poolAlpha: 0.16, dark: 0.38 },
-        tile() { return 'f'; },
-        props: [
-          { type: 'hologram', x:5,y:2 },
-          { type: 'lq_console', x: 5, y: 6, interact: { label: 'Ask LQ-AI', action: 'ask_lq', standAt: { x: 6, y: 7 } } },
-          {type:'discovery',x:10,y:5,interact:{label:'Discovery Terminal — find the LegalQuants',action:'lq_terminal',standAt:{x:11,y:6}}},
-          { type:'plant',x:1,y:1 }, { type:'plant',x:12,y:1 }, { type:'plant',x:12,y:9 },
-        ],
-        portals: [{...LQ_LANDING}],
-        npcs: [],
-      },
-
-      // The preview is local to the sign. This floor has no career or account state.
-      widget: {
-        id:'widget', name:'Widget, Inc.', w:17, h:13, walls:'graphite',
-        spawn:{x:8,y:11},
-        light:{pool:'173,224,239',poolAlpha:.14,dark:.38},
-        tile(){return 'm';},
-        props:[widgetLift(1),{type:'worktop',x:12,y:3},{type:'widgetboard',x:6,y:9,interact:{label:'Widget, Inc. · Preview the in-house role',action:'widget_preview',standAt:{x:7,y:10}}}], npcs:[],
-        portals:[{x:8,y:12,label:'Leave Widget, Inc. — The Judicial Dome',to:'street',dest:{x:76,y:6}}],
-      },
-
-      // ------------------------------------------------------------- DATA CENTER
-      // A walkable model of the building that serves an AI judge: two cold aisles
-      // of GPU, storage and network racks, cooling units along the walls, the
-      // batteries by the door, and a plaque beside every kind of machine.
-      datacenter: {
-        id: 'datacenter',
-        name: 'Juris Data Center',
-        w: 19, h: 15,
-        walls: 'steel',
-        light: { pool: '120,170,255', poolAlpha: 0.14, dark: 0.6, backdrop: ['#111a2c', '#070a10'] },
-        spawn: { x: 9, y: 13 },
-        tile(x, y) { return (y === 4 || y === 9) && x >= 4 && x <= 14 ? 't' : 'f'; },
-        props: [
-          ...[1, 5, 9, 13].map((x, i) => ({ type: 'wallservices', x, y: 0, kind: i % 2 ? 'pipes' : 'cables',
-            title: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, text: DC_LABELS[i % 2 ? 'water' : 'fibre'].text, footer: DC_FOOTER, panel: true,
-            interact: { label: DC_LABELS[i % 2 ? 'water' : 'fibre'].title, action: 'read_plaque' } })),
-          { type: 'crac', x: 3, y: 1 }, { type: 'crac', x: 9, y: 1 }, { type: 'crac', x: 1, y: 4 }, { type: 'crac', x: 1, y: 9 },
-          { type: 'ups', x: 16, y: 1 }, { type: 'ups', x: 17, y: 1 },
-          ...[3, 5, 8, 10].map((y) => ({ type: 'pdu', x: 15, y })),
-          ...[3, 5].flatMap((y) => [
-            ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'A' : 'B'}${i + 1}`)),
-            ...[10, 11, 12, 13, 14].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 3 ? 'C' : 'D'}${i + 1}`)),
-          ]),
-          ...[8, 10].flatMap((y) => [
-            ...[4, 5, 6, 7, 8].map((x, i) => rack(x, y, 'gpu', `GPU-${y === 8 ? 'E' : 'F'}${i + 1}`)),
-            ...[10, 11, 12].map((x, i) => rack(x, y, 'storage', `STO-${y === 8 ? 'A' : 'B'}${i + 1}`)),
-            ...[13, 14].map((x, i) => rack(x, y, 'network', `NET-${y === 8 ? 'A' : 'B'}${i + 1}`)),
-          ]),
-          dcPlaque(5, 2, 'fibre'), dcPlaque(12, 2, 'water'), dcPlaque(16, 2, 'ups'),
-          dcPlaque(16, 4, 'coldaisle'), dcPlaque(3, 6, 'hotaisle'), dcPlaque(9, 6, 'gpupod'),
-          dcPlaque(3, 8, 'crac'), dcPlaque(16, 9, 'pdu'),
-          dcPlaque(6, 11, 'inference'), dcPlaque(12, 11, 'justices'),
-          dcPlaque(7, 12, 'welcome'), dcPlaque(16, 12, 'fire'), dcPlaque(3, 13, 'redundancy'),
-          { type: 'suppression', x: 17, y: 12 },
-          { type: 'consoledesk', x: 12, y: 13, title: DC_LABELS.console.title, text: DC_LABELS.console.text, footer: DC_FOOTER, panel: true, console: true,
-            interact: { label: 'Operations Console — the code that runs LawScape', action: 'ops_console' } },
-        ],
-        portals: [{ x: 9, y: 14, label: 'Leave the Data Center — to The Judicial Dome', to: 'street', dest: { x: 46, y: 6 } }],
-        npcs: [
-          { id: 'dc_tech', name: 'W.A.T.T., Robot Facilities Technician', x: 11, y: 13, look: { robotTech: true }, icon: 'dot', talk: 'dc_tech', wander: true, speed: 2 },
-        ],
-      },
-
-      // ------------------------------------------------------------------- LOBBY
-      // The Tudor's ground floor: mailboxes, a lift to the five apartment floors.
-      lobby: {
-        id: 'lobby',
-        name: 'The Tudor — Lobby',
-        w: 9, h: 7,
-        walls: 'burgundy',
-        spawn: { x: 4, y: 5 },
-        tile(x, y) {
-          if (inRect(x, y, 3, 2, 5, 5)) return 'r';
-          return (x + y) % 2 ? 'm' : 'M';
-        },
-        props: [
-          { type: 'elevator', x: 4, y: 0, interact: { label: 'Lift — Choose a Floor', action: 'elevator' } },
-          { type: 'mailboxes', x: 1, y: 0, interact: { label: 'Mailboxes — Who Lives Here', action: 'directory' } },
-          { type: 'sconce', x: 3, y: 0 },
-          { type: 'sconce', x: 6, y: 0 },
-          { type: 'plant', x: 1, y: 5 },
-          { type: 'plant', x: 7, y: 1 },
-          { type: 'floorlamp', x: 7, y: 5 },
-        ],
-        portals: [
-          { x: 4, y: 6, label: 'Leave The Tudor — to the street', to: 'street', dest: { x: 12, y: 6 } },
-        ],
-        npcs: [],
-      },
-
-      // ----------------------------------------------------------------- HALLWAY
-      // One corridor per floor (the floor number is the zone instance): two
-      // apartment doors with name plates and the lift between them.
-      hallway: {
-        id: 'hallway',
-        name: 'The Tudor — Hallway',
-        w: 11, h: 5,
-        walls: 'burgundy',
-        spawn: { x: 5, y: 2 },
-        tile(x, y) {
-          if (y === 2 && x >= 1 && x <= 9) return 'r';
-          return 'w';
-        },
-        props: [
-          { type: 'aptdoor', x: 2, y: 0, side: 0, plate: '', interact: { label: (prop) => prop.hover || 'Apartment door', action: 'apt_door' } },
-          { type: 'elevator', x: 5, y: 0, interact: { label: 'Lift — Choose a Floor', action: 'elevator' } },
-          { type: 'aptdoor', x: 8, y: 0, side: 1, plate: '', interact: { label: (prop) => prop.hover || 'Apartment door', action: 'apt_door' } },
-          { type: 'sconce', x: 3, y: 0 },
-          { type: 'sconce', x: 7, y: 0 },
-          { type: 'plant', x: 1, y: 3 },
-          { type: 'plant', x: 9, y: 3 },
-        ],
-        portals: [],
-        npcs: [],
-      },
-
-      // ---------------------------------------------------------------- APARTMENT
-      apartment: {
-        id: 'apartment',
-        name: 'Your Apartment',
-        w: 10, h: 9,
-        walls: 'burgundy',
-        spawn: { x: 4, y: 7 },
-        tile(x, y) {
-          if (inRect(x, y, 3, 3, 6, 5)) return 'r';
-          return 'w';
-        },
-        props: [
-          { type:'neon', x:0, y:4, visible:()=>homeHas('neon') },
-          stereo(8, 6, true),
-          { type:'degree', x:4, y:1, name:homeDiploma, visible:()=>homeHas('degree'),
-            interact:{label:'Golden Law Degree',action:'degree',standAt:{x:4,y:2}} },
-          { type:'aquarium', x:1, y:5, fish:homeFish, visible:()=>homeHas('aquarium'),
-            interact:{label:'Martian Aquarium',action:'aquarium',standAt:{x:2,y:5}} },
-          // Both mattresses run three tiles from headboard to footboard.
-          { type: 'bed', x: 1, y: 1, visible: () => !homeHas('mattress'),
-            interact: { label: 'Bed — Rest', action: 'rest',standAt:{x:2,y:4} } },
-          { type: 'bigbed', x: 1, y: 1, visible: () => homeHas('mattress'),
-            interact: { label: 'Queen Bed — Rest', action: 'rest',standAt:{x:2,y:4} } },
-          { type: 'kitchenette', x: 5, y: 1, visible: () => !homeHas('kitchen'),
-            interact: { label: 'Ramen Noodles — 5 gold / +5 Ethics', action: 'eat_ramen' } },
-          { type: 'stove', x: 5, y: 1, visible: () => homeHas('kitchen'),
-            interact: { label: 'Kitchen — Cook Meal (5 gold / +30 Ethics)', action: 'cook_meal' } },
-          { type: 'fridge', x: 7, y: 1, visible: () => homeHas('kitchen') },
-          { type: 'coffeemachine', x: 8, y: 1, owned: () => homeHas('coffee'),
-            interact: { label: 'Coffee Machine', action: 'flavor_coffee', standAt: { x: 8, y: 2 } } },
-          { type: 'wardrobe', x: 9, y: 1, expanded: () => homeHas('wardrobe_rack'),
-            interact: { label: 'Wardrobe', action: 'wardrobe', standAt: { x: 9, y: 2 } } },
-          { type: 'wallclock', x: 6, y: 0, visible:()=>homeHas('homedesk') },
-          { type: 'wallwindow', x: 3, y: 0, visible: () => homeHas('cityview') },
-          { type: 'sofa', x: 8, y: 3, facing: 'e', leather:()=>homeHas('leather_couch'), visible: () => homeHas('cityview')||homeHas('leather_couch'),
-            interact: { label: 'Sit on the couch', action: 'watch_tv', standAt:{x:7,y:4} } },
-          { type: 'plant', x: 1, y: 7 },
-        ],
-        portals: [
-          { x: 4, y: 8, label: 'Leave the Apartment — to the hallway', to: 'hallway' },
-        ],
-        npcs: [
-          { id:'butler', name:'Personal Robot Butler', x:6, y:3, talk:'butler', icon:'dot',
-            look:{robotButler:true,coffee:true},visible:()=>homeHas('butler') },
-          // The adopted pet wanders the apartment once `adopt_pet` has run.
-          { id: 'pet', get name() { return homePet()?.name || 'Pet'; }, x: 6, y: 6,
-            look: () => ({ pet: homePet() }), talk: 'pet', wander: true, speed: 2,
-            visible: () => !!homePet() },
-        ],
-      },
-    };
-
-    // A second interior on the same private home channel. The tenant picks the
-    // destination at the Redacre gate. Admitted visitors see the host's layout.
-    // Keep shared, permanently blocked Tudor tiles occupied in both layouts.
-    const MANSION = {
-      id:'apartment', mansion:true, name:'Redacre Luxury Mansion', walls:'marble',
-      w:10, h:9, spawn:{x:4,y:7},
-      tile(x,y){return inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
-      props:[
-        {type:'bigbed',x:1,y:1,interact:{label:'Rest at Redacre',action:'rest',standAt:{x:2,y:4}}},
-        {type:'bookshelf',x:3,y:1,label:'PRIVATE LIBRARY',interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
-        {type:'bookshelf',x:5,y:1,label:'MARS LAW',interact:{label:'Private library',action:'private_library',standAt:{x:5,y:2}}},
-        {type:'plant',x:7,y:1},{type:'plant',x:8,y:1},
-        {type:'wardrobe',x:9,y:1,expanded:()=>true,interact:{label:'Wardrobe',action:'wardrobe',standAt:{x:9,y:2}}},
-        {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
-        {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
-        {type:'lamptable',x:3,y:5},
-        stereo(8, 2, true),
-      ],
-      npcs:[{id:'butler', name:'Personal Robot Butler',x:5,y:6,talk:'butler',icon:'dot',
-        look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
-      portals:[{x:4,y:8,label:'Leave Redacre',to:'street',dest:{x:120,y:5}}],
-    };
-
-    for(const zone of [...Object.values(ZONES),MANSION]){
-      for(const prop of zone.props){
-        const shape=plantShape(prop,zone.id);
-        if(shape)prop.growth=shape;
-      }
-    }
-
-    // Which way a seat on this tile faces: 'n' means the sitter looks toward the
-    // back wall (the bench, the judge), so the figure is drawn from behind.
-    // Visitor chairs and gallery seats turn the sitter. Deposition chairs keep the side view.
-    const SEAT_TYPES = new Set(['bench', 'benchv', 'pressbench', 'chairrow','visitorchair','clientchair','grillseat']);
-    function seatFacingAt(zone, x, y) {
-      for (const prop of zone?.props || []) {
-        if (!SEAT_TYPES.has(prop.type) || !prop.facing) continue;
-        if(prop.type==='clientchair' && prop.interact?.action!=='sit')continue;
-        if (prop.visible && !prop.visible()) continue;
-        const w = prop.type === 'bench' ? 2 : 1;
-        const h = prop.type === 'benchv' || prop.type === 'pressbench' ? 2 : 1;
-        if (x >= prop.x && x < prop.x + w && y >= prop.y && y < prop.y + h) return prop.facing;
-      }
-      return null;
-    }
-
-    // Movement through a door or lift can discover one room at a time.
-    function connectedRooms(from,to) {
-      return from===to || ZONES[from]?.portals.some(p=>p.to===to)
-        || ['hallway','lobby'].includes(from)&&['lobby','hallway','apartment'].includes(to)
-        || LQ_FLOORS.includes(from)&&LQ_FLOORS.includes(to)
-        || /^widget($|_)/.test(from)&&/^widget($|_)/.test(to);
-    }
-    Object.assign(exports, { tileBlocked, ZONES, MANSION, seatFacingAt, connectedRooms });
-  },
-  "js/world/reading-hall.js": (exports, require) => {
-    const { goldPlaque } = require("js/world/signs.js");
-
-    // The plate uses 80 × 40 diamonds. Keep art, navigation and mouse hits in
-    // the same projection, even when the camera follows a player on a phone.
-    const originX = 860, originY = 217, unit = 32 / 40;
-    const HALL = { x:-originX*unit, y:-originY*unit, w:1774*unit, h:887*unit };
-
-    // The tables and shelves are solid props. This mask cuts away the void
-    // beyond the curved perimeter and leaves stairs in front of the entrance.
-    function hallTile(x, y) {
-      if (x === 14 && y === 14) return 'm';
-      if (x < 3 || y < 3 || x > 13 || y > 14) return 'x';
-      if (y === 14 && x < 6) return 'x';
-      if (y === 13 && x < 4) return 'x';
-      return 'm';
-    }
-
-    // Each brass sign is attached to a different bookcase. Its plate coordinate
-    // also splits the painted wall into generous, non-overlapping touch targets.
-    const SHELVES = [
-      {action:'treatise',label:'Treatises',center:335,row:10},
-      {action:'reports',label:'My Library',center:459,row:7},
-      {action:'rules',label:'Search Rules',center:695,row:4},
-    ];
-
-    function drawShelfSigns(ctx){
-      for(const {center,label} of SHELVES){
-        ctx.save();
-        ctx.transform(1,-.47,0,1,center,548-center*.47);
-        goldPlaque(ctx,0,0,110,26,label,14);
-        ctx.restore();
-      }
-    }
-
-    function hallTarget(gx, gy) {
-      const x = originX + 40*(gx-gy), y = originY + 20*(gx+gy);
-      if (x > 674 && x < 1040 && y > 756 && y < 855) return 'exit';
-      if (Math.hypot((x-1172)/108, (y-557)/86) < 1) return 'us_atlas';
-      if (x > 900 && x < 1550 && y > 125 && (y < .24*x+140 || (x > 1235 && y < 534))) return 'world_atlas';
-      if (x > 176 && x < 790 && y > 35 && y < 750-.5*x)
-        return SHELVES.reduce((best,shelf)=>Math.abs(x-shelf.center)<Math.abs(x-best.center)?shelf:best).action;
-      if (gx >= 5 && gx < 9.6 && gy >= 3.3 && gy < 12.65) return 'compare';
-      return null;
-    }
-    Object.assign(exports, { HALL, hallTile, SHELVES, drawShelfSigns, hallTarget });
-  },
-  "js/world/signs.js": (exports, require) => {
-    // Centered in the caller's coordinate system, including angled cabinet and wall faces.
-    function goldPlaque(ctx,x,y,w,h,caption,size) {
-      ctx.save();
-      ctx.translate(x-w/2,y-h/2);
-      const lines=Array.isArray(caption)?caption:[caption];
-      const bevel=Math.min(2,h*.085), radius=bevel*1.75;
-      const gold=ctx.createLinearGradient(0,h,w*.92,-h);
-      ['#ac6d27','#f7cd78','#ffedb0','#da9a42','#ffe396','#be772a'].forEach((color,i)=>gold.addColorStop(i/5,color));
-      ctx.beginPath();ctx.roundRect(0,0,w,h,radius);
-      ctx.fillStyle=gold;ctx.fill();
-      ctx.lineWidth=bevel;ctx.strokeStyle='#40240d';ctx.stroke();
-      ctx.lineWidth=bevel*.6;ctx.strokeStyle='#fff3bc';
-      ctx.strokeRect(bevel*.72,bevel*.72,w-bevel*1.44,h-bevel*1.44);
-      ctx.lineWidth=bevel*.46;ctx.strokeStyle='#7a441c';
-      ctx.strokeRect(bevel*1.45,bevel*1.45,w-bevel*2.9,h-bevel*2.9);
-      for (const u of [bevel*3,w-bevel*3]) {
-        for(const [offset,color] of [[.35,'#fff3b2'],[0,'#734119']]){
-          ctx.beginPath();ctx.arc(u,h/2+bevel*offset,bevel*.67,0,Math.PI*2);
-          ctx.fillStyle=color;ctx.fill();
-        }
-      }
-      ctx.font='bold '+size+'px Georgia, serif';
-      ctx.textBaseline='middle';ctx.textAlign='center';
-      lines.forEach((line,i)=>{
-        const v=h/2+(i-(lines.length-1)/2)*size*1.07+size*.05;
-        ctx.fillStyle='#fff4c1';ctx.fillText(line,w/2,v+size*.07,w-bevel*9);
-        ctx.fillStyle='#311904';ctx.fillText(line,w/2,v,w-bevel*9);
-      });
-      ctx.restore();
-    }
-    Object.assign(exports, { goldPlaque });
-  },
-  "js/world/district-court.js": (exports, require) => {
-    // Screen-left and screen-right are the spectator's left and right while
-    // facing the bench. The back (north) wall is grid row zero.
-
-    const { correspondent } = require("js/world/east.js");
-    const GALLERY_ROWS = [
-      ['Media', 'Victims', 'US Attorney’s Office', 'Family'],
-      ['Media', 'Victims', 'Defense', 'Public'],
-      ['Media', 'Victims', 'Agents', 'Public'],
-      ['Media', null, null, 'Public'],
-    ];
-
-    function fixture(type, x, y, title, text) {
-      return { type, x, y, title, text, interact: { label: title, action: 'read_plaque' } };
-    }
-
-    const staff = [
-      { id: 'district_clerk', name: 'Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
-      { id: 'district_reporter', name: 'R.E.C.O.R.D., Robot Court Reporter', x: 16, y: 3, robot: true,
-        note: 'I keep the record of everything said in this courtroom, to the right of the clerk. No screen needed: the stenotype is built in.' },
-    ];
-
-    const DISTRICT_COURT = {
-      id: 'district_court', name: 'District Court of Mars', w: 25, h: 22,
-      walls: 'wood', spawn: { x: 12, y: 20 },
-      tile(x, y) {
-        if (y < 12) return 'w';
-        return x >= 11 && x <= 13 ? 'r' : 'w';
-      },
-      props: [
-        {type:'bronzedoors',x:3,y:0,interact:{action:'chambers',label:'Judge’s Chambers',standAt:{x:3,y:1}}},
-        { type: 'flag', x: 20, y: 1 },
-        { type: 'districtbench', x: 10, y: 1, interact: { label: 'Inspect Judge GPT', action: 'district_judge', standAt: { x: 10, y: 3 } } },
-        ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
-        { ...fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'), screen: 'n' },
-        fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
-        ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
-          ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
-        }))),
-        ...Array.from({ length: 8 }, (_, index) => fixture('jurypartition', 5, 3 + index, 'Jury box', 'The low oak partition encloses the jury seats along the left wall.')),
-        fixture('districtwitnessbox', 20, 5, 'Witness box', 'A single chair faces the jury from this wooden enclosure on the right side of the courtroom.'),
-        fixture('counseltable', 8, 8, 'Prosecution', 'The prosecution sits at the left table facing the bench.'),
-        fixture('counseltable', 15, 8, 'Defense', 'The defense sits at the right table facing the bench.'),
-        ...[8, 9, 15, 16].map(x => ({ type: 'clientchair', x, y: 9, facing: 'n' })),
-        ...Array.from({ length: 23 }, (_, index) => index + 1)
-          .filter(x => x !== 12 && x !== 13).map(x => ({ type: 'brassrail', x, y: 12 })),
-        ...GALLERY_ROWS.flatMap((labels, row) => labels.flatMap((section, col) => {
-          if (!section) return [];
-          const x = [3, 8, 15, 20][col];
-          return { type: 'bench', x, y: 14 + row * 2, facing: 'n', section,
-            interact: { label: section + ' — Gallery seating', action: 'district_gallery' } };
-        })),
-      ],
-      npcs: [correspondent('pix',5,15),...staff.map(person => ({
-        ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
-        look: person.robot ? { robotReporter: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
-      }))],
-      portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } },{x:3,y:1,label:'Judge’s Chambers',to:'judges_chambers',dest:{x:7,y:9}}],
-    };
-    Object.assign(exports, { GALLERY_ROWS, DISTRICT_COURT });
-  },
-  "js/data/datacenter.js": (exports, require) => {
-    // The Juris Data Center tour and the park signs inside The Judicial Dome. Each label is
-    // `{ short, title, text: [paragraphs] }`; zones.js maps them into readable
-    // props. Simplified notes for a game, not an engineering manual.
-
-    const DC_FOOTER = 'Juris Data Center tour · how the machines behind an AI judge work. Simplified notes, not an engineering manual.';
-
-    // What the plaques, racks and the console explain. Keys are referenced by
-    // zones.js; `short` is what the little brass plate shows.
-    const DC_LABELS = {
-      welcome: { short: 'WELCOME', title: 'Juris Data Center', text: [
-        'A data center is a building for computers, and for the power and cooling they need. This one shows how the firm’s robot justices answer questions.',
-        'Each question reaches a language model over the network. This hall shows the equipment that keeps those models running, from the racks of GPUs to the batteries by the door.',
-      ] },
-      gpu: { short: 'GPU RACK', title: 'A GPU Rack', text: [
-        'A rack is a steel cabinet nineteen inches wide and about two metres tall. An AI server fills a few of its slots and packs eight GPUs, graphics processors that do thousands of simple multiplications at once, which is what a neural network is made of.',
-        'One rack like this can draw 30 to 100 kilowatts, ten times what a rack of ordinary servers draws. Those are the orange activity lights; green means the server is healthy, blue means it is talking to the network.',
-      ] },
-      gpupod: { short: 'GPU POD', title: 'The GPU Pod', text: [
-        'Racks are grouped into pods and wired together so a model too large for one GPU can be split across many. Each GPU holds a slice of the model and they trade partial results many times a second.',
-        'To the software, the pod answers as one very large machine. When a pod is busy, a question waits in a queue for the next free slice of it.',
-      ] },
-      storage: { short: 'STORAGE', title: 'Storage Racks', text: [
-        'Model weights, the numbers a model learned, run from hundreds of gigabytes to terabytes. They live here on flash drives with the logs and the data the operators keep.',
-        'When a model is put into service its weights are copied from these drives into GPU memory, which is faster but far smaller. That copy is why a cold start takes minutes and a warm answer takes seconds.',
-      ] },
-      network: { short: 'NETWORK', title: 'The Network Racks', text: [
-        'The switches here are the fast lane: GPUs exchange partial results over links of 400 to 800 gigabits per second, optical between rows, so the amber port lights never rest.',
-        'The yellow fibre on the wall is the road to the world. A question typed to the judge arrives through it, and the ruling leaves the same way.',
-      ] },
-      coldaisle: { short: 'COLD AISLE', title: 'The Cold Aisle', text: [
-        'You are standing on the perforated floor of a cold aisle. Chilled air is pushed under the raised floor and rises through these tiles in front of the racks; the servers’ fans pull it through and blow it out the back.',
-        'Doors or curtains at the aisle ends keep the cold and hot air from mixing. Mixing is the enemy: every degree of warm air that leaks round the front has to be cooled again.',
-      ] },
-      hotaisle: { short: 'HOT AISLE', title: 'The Hot Aisle', text: [
-        'The back of the racks faces a hot aisle, where the exhaust runs 35 to 45 °C. The warm air returns to the cooling units along the walls and comes back under the floor cold.',
-        'Technicians work from the cold side when they can. Nobody lingers in a hot aisle by choice.',
-      ] },
-      crac: { short: 'CRAC', title: 'CRAC: Computer Room Air Conditioner', text: [
-        'The grey cabinets along the walls are computer room air conditioners. They draw the hot return air across coils of chilled water and push it back under the raised floor at about 18 °C.',
-        'Modern AI halls add liquid cooling: cold plates bolted straight onto the chips, because air cannot carry away the heat of a hundred-kilowatt rack fast enough.',
-      ] },
-      pdu: { short: 'PDU', title: 'PDU: Power Distribution Unit', text: [
-        'A power distribution unit takes the protected feed from the batteries and splits it to each rack, metering the current as it goes. The readout shows what the row is drawing right now.',
-        'Every rack has an A feed and a B feed from different PDUs, so a failed breaker on one side takes nothing down.',
-      ] },
-      ups: { short: 'UPS', title: 'UPS: Uninterruptible Power Supply', text: [
-        'The battery cabinets carry the whole room for seconds to minutes while the diesel generators outside start and take the load.',
-        'Without them a blink on the grid would reboot every server at once. The top bar blinking means the batteries are charged and watching.',
-      ] },
-      fibre: { short: 'FIBRE', title: 'Fibre and Copper', text: [
-        'The yellow bundles on the tray are glass fibres carrying pulses of light, the only cable fast enough over any distance. The blue bundles are copper for short links, and the heavy cables below them carry power.',
-        'Fibre carries the questions in and the answers out; copper carries the power; the pipes carry the heat away. Everything else in the building is bookkeeping.',
-      ] },
-      water: { short: 'WATER LOOP', title: 'The Water Loop', text: [
-        'Two pipes run the length of the wall. Supply water arrives at 15 to 20 °C, picks up heat from the cooling coils and returns a few degrees warmer to the chillers and the fans on the roof.',
-        'Some sites use rivers, seawater or deep lake water instead of chillers. In LawScape the loop runs under the avenue to Holmes Lake, which is why the park has a lake.',
-      ] },
-      inference: { short: 'INFERENCE', title: 'Training and Inference', text: [
-        'Training teaches a model from data: weeks of work across thousands of GPUs, done once. Inference is answering a single question with the finished model, in milliseconds to seconds on a handful of GPUs, done millions of times.',
-        'When a robot justice generates a new answer at recess, a room like this handles the inference.',
-      ] },
-      justices: { short: 'THE BENCH', title: 'Where the Court’s Answers Come From', text: [
-        'Each robot draws on its own set of opinions. Live answers use a language model reached over the network. Its weights are not in this room.',
-        'A judge made of software still has an address, a power bill and a cooling loop. That is the point of the tour.',
-      ] },
-      console: { short: 'CONSOLE', title: 'The Operations Console', text: [
-        'What the operators watch: requests per second, the slowest one per cent of answers, how busy each GPU is, and the temperature of the air at the rack inlets.',
-        'Distance matters too. Light in fibre covers about a hundred miles in a millisecond, so a question from across the country spends part of its time simply travelling.',
-      ] },
-      redundancy: { short: 'N+1', title: 'N+1: One More of Everything', text: [
-        'Cooling units, power feeds and network paths all come with one more than the room needs, so any single one can fail or be serviced while the room keeps running.',
-        'The usual promise is 99.99 % uptime: fifty-two minutes of downtime in a year. Maintenance happens with the room live, which is why the technician never hurries.',
-      ] },
-      fire: { short: 'FIRE', title: 'Fire Suppression', text: [
-        'No water sprinklers hang over the servers. The red tanks hold a clean agent, a gas that floods the room and starves a fire of oxygen without soaking the machines.',
-        'Very early warning detectors sniff the air for the first particles of smoke, which is also why there is no food past the vestibule.',
-      ] },
-    };
-
-    // W.A.T.T., the robot facilities technician.
-    const DC_TECH_LINES = [
-      'Ninety-nine point nine nine. The last nine is the expensive one.',
-      'Cold aisle in front, hot aisle behind. Do not stand in the hot aisle to warm up; I log that.',
-      'Fibre carries the questions in, copper carries the power, water carries the heat out. Everything else is bookkeeping.',
-      'Ask one of the nine robots a fresh question at recess. Somewhere, a rack like GPU-A3 gets to work.',
-      'No food past the vestibule. Crumbs are particulate contamination. So, frankly, is counsel.',
-      'Every rack here draws what a dozen homes draw. The lake across the avenue takes the heat.',
-    ];
-
-    // Signs in the park across the avenue.
-    Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES });
-  },
-  "js/world/avenue-road.js": (exports, require) => {
-    // The straight lanes run into covered passages. Keep a single distance for
-    // spacing and braking, including several seconds in transit beyond each portal.
-    const west = 2.25, east = 120.75, mid = 8.5;
-    const lane = east - west, tunnel = 12;
-
-    const AVENUE_ROAD = {
-      west, east, mid, lane, tunnel, length: 2 * (lane + tunnel),
-      westGate: west + 1.25, eastGate: east - 1.25, ramp: 2.5, depth: 32,
-      paved(x, y) {
-        return x >= Math.floor(west) && x <= Math.ceil(east) && Math.abs(y - mid) === 0.5;
-      },
-    };
-
-    // World pixels below the sidewalk. The road surface and both ends of each
-    // vehicle use the same grade, including when only one axle is on the ramp.
-    function roadDrop(road, x) {
-      const clearance = Math.min(x - road.westGate, road.eastGate - x);
-      return road.depth * Math.max(0, Math.min(1, 1 - clearance / road.ramp));
-    }
-
-    function roadPose(road, distance) {
-      const leg = road.lane + road.tunnel;
-      const direction = distance < leg ? 1 : -1;
-      const along = distance % leg;
-      if (along < road.lane) {
-        const x = direction === 1 ? road.west + along : road.east - along;
-        return { x, y: road.mid - direction * 0.5, dx: direction, dy: 0 };
-      }
-      // Opposite ends of each hidden connection meet the two lanes tangentially.
-      const angle = Math.PI * (along - road.lane) / road.tunnel;
-      const dx = direction * Math.cos(angle), dy = direction * Math.sin(angle);
-      return { x: (direction === 1 ? road.east : road.west) + dy * 0.5, y: road.mid - dx * 0.5, dx, dy };
-    }
-    Object.assign(exports, { AVENUE_ROAD, roadDrop, roadPose });
-  },
-  "js/world/landscape.js": (exports, require) => {
-    // The shoreline and movement grid use the same profile. The avenue's east
-    // tunnel still ends at tile 121, leaving a continuous pavement behind it.
-    const BEACH_START = 123;
-    const AVENUE_WIDTH = 131;
-    function shoreline(y) {
-      return 126.1+.69*Math.sin(y*.68)+.22*Math.cos(y*1.49);
-    }
-    function beachTile(x,y){
-      return x>=shoreline(y)?'o':'d';
-    }
-
-    const beds=[
-      [17,13,'Dwarf wheat','Potatoes','Golden heads of wheat rise over flowering potato plants.'],
-      [31,16,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the south path.'],
-      [31,11,'Peas','Basil','Pea tendrils wrap around the brass lattice above a row of basil.'],
-      [34,11,'Dwarf tomatoes','Peppers','A cluster of tiny red tomatoes and golden peppers brightens the walk.'],
-      [31,13,'Strawberries','Radishes','White flowers, red berries and pink radish crowns crowd the edge of the bed.'],
-    ];
-    const STREET_BEDS=beds.map(([x,y,first,second,text])=>({
-      type:'cropbed',x,y,first,second,title:first+' · '+second,text,
-      interact:{label:first+' · '+second,action:'read_plaque',standAt:{x,y:y+1}},
-    }));
-
-    function seeded(seed){
-      let n=seed|0;
-      return ()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);
-    }
-
-    // Rasterize the many tiny grains, branches and stone inclusions once at
-    // double density. Never allocate DOM objects in the shared server model.
-    const scenery=new Map();
-    function cachedArt(ctx,id,x,y,w,h,draw){
-      if(typeof document==='undefined'){
-        ctx.save();ctx.translate(x,y);draw(ctx);ctx.restore();return;
-      }
-      let canvas=scenery.get(id);
-      if(!canvas){
-        canvas=document.createElement('canvas');canvas.width=2*w;canvas.height=2*h;
-        const c=canvas.getContext('2d');c.scale(2,2);draw(c);
-        scenery.set(id,canvas);
-      }
-      ctx.drawImage(canvas,x,y,w,h);
-    }
-
-    function snow(ctx) {
-      const rand=seeded(833);
-      // A light dusting in the strip directly opposite Hardsell & Firestone.
-      for(const [x,y,rx,ry] of [[40,38,35,20],[85,42,48,24],[128,54,30,17],[105,20,32,14],[39,76,20,8]]){
-        ctx.fillStyle='#eef8ff9c';
-        ctx.beginPath();
-        for(let j=0;j<=100;j++){
-          const a=j*Math.PI/50,r=.77+rand()*.25;
-          ctx.lineTo(x+Math.cos(a)*rx*r,y+Math.sin(a)*ry*r);
-        }
-        ctx.fill();
-        for(let j=0;j<440;j++){
-          const a=rand()*Math.PI*2,r=Math.sqrt(rand())*1.12;
-          ctx.fillStyle=j%4?'#f0faff90':'#b3cfef93';
-          ctx.beginPath();ctx.ellipse(x+rx*r*Math.cos(a),y+ry*r*Math.sin(a),rand()*3+.3,rand()*1.5+.3,0,0,7);ctx.fill();
-        }
-      }
-    }
-
-    const sandWidth=(AVENUE_WIDTH-BEACH_START)*32, sandHeight=15*32;
-    function waveX(v,t=0,k=0){
-      const beach=(shoreline(v/32+4.5)-BEACH_START+.5)*32;
-      return beach+k+Math.sin(v*.065+t)*2+Math.cos(v*.195-t*.6)*1.35+3*Math.sin(t*.8+k*.085);
-    }
-    function coast(ctx,t,k){
-      ctx.beginPath();
-      for(let v=0;v<=sandHeight;v+=2)ctx.lineTo(waveX(v,t,k),v);
-    }
-    function drawBeach(ctx){
-      const rand=seeded(5009);
-      const sand=ctx.createLinearGradient(0,0,sandWidth*.55,0);
-      sand.addColorStop(0,'#cb9660');sand.addColorStop(.26,'#f2c485');
-      sand.addColorStop(.62,'#ffe5ad');sand.addColorStop(1,'#e8bf8a');
-      ctx.fillStyle=sand;ctx.fillRect(0,0,sandWidth,sandHeight);
-      for(let i=0;i<4200;i++){
-        ctx.fillStyle=i%3?'#fff4c561':'#9f5b3736';
-        ctx.fillRect(rand()*164,rand()*sandHeight,.25+rand()*1.7,.25+rand());
-      }
-      for(const [k,c] of [[-10,'#bf925e5c'],[-5,'#f6f8d296'],[0,'#abebda'],[12,'#6edbce']]){
-        coast(ctx,0,k);ctx.lineTo(sandWidth,sandHeight);ctx.lineTo(sandWidth,0);ctx.closePath();ctx.fillStyle=c;ctx.fill();
-      }
-      ctx.save();
-      coast(ctx,0,10);ctx.lineTo(sandWidth,sandHeight);ctx.lineTo(sandWidth,0);ctx.clip();
-      const sea=ctx.createLinearGradient(80,0,sandWidth,0);
-      sea.addColorStop(0,'#85e5ce');sea.addColorStop(.32,'#48cacc');sea.addColorStop(.67,'#117eab');sea.addColorStop(1,'#103b67');
-      ctx.fillStyle=sea;ctx.fillRect(0,0,sandWidth,sandHeight);
-      for(let i=0;i<1800;i++){
-        const u=rand()*sandWidth,v=rand()*sandHeight;
-        ctx.strokeStyle=i%3?'#c9fcff2b':'#054c7530';ctx.lineWidth=rand()*1.8;
-        ctx.beginPath();ctx.moveTo(u,v);ctx.quadraticCurveTo(u+rand()*5,v+4,u+rand()*5,v+rand()*15);ctx.stroke();
-      }
-      ctx.restore();
-      // A narrow retaining lip and recessed lights finish the artificial sea.
-      for(const [width,color] of [[12,'#4a4544'],[9,'#93755e'],[5,'#dbbf84']]){
-        ctx.lineWidth=width;ctx.strokeStyle=color;ctx.strokeRect(0,0,sandWidth,sandHeight);
-      }
-      ctx.fillStyle='#fcffe2';
-      for(let i=8;i<sandHeight;i+=16)for(const u of [1,sandWidth-3])ctx.fillRect(u,i,2,4);
-    }
-    function landscapeFloor(ctx,left,right,time){
-      if(left<0 && right>-400){
-        ctx.save();ctx.transform(1,.5,-1,.5,0,0);
-        cachedArt(ctx,'office-snow',1.5*32,10.5*32,160,96,snow);
-        ctx.restore();
-      }
-      if(right<(BEACH_START-20)*32)return;
-      ctx.save();ctx.transform(1,.5,-1,.5,0,0);
-      ctx.translate((BEACH_START-.5)*32,4.5*32);
-      cachedArt(ctx,'beach',0,0,sandWidth,sandHeight,drawBeach);
-      ctx.beginPath();ctx.rect(3,4,sandWidth-9,sandHeight-8);ctx.clip();
-      for(const [k,width,col] of [[-1,5,'#fffdd97d'],[0,1.8,'#ffffffdf'],[4,1,'#ffffffad'],[17,1.4,'#eefdf894'],[35,.9,'#ebffff88'],[64,.9,'#ebffff4d']]){
-        coast(ctx,time+k*.08,k);ctx.lineWidth=width;ctx.strokeStyle=col;
-        if(k>0)ctx.setLineDash([4,6,2,1,11,2]);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-      for(let i=0;i<150;i++){
-        const v=i*23%sandHeight,x=waveX(v,time)+(i*i*17)%108;
-        const r=Math.max(0,Math.sin(2*time+i*.96));
-        ctx.fillStyle='#e4ffffaa';ctx.fillRect(x-1,v,4*r,1);ctx.fillRect(x,v-r,1,r*3);
-      }
-      ctx.restore();
-    }
-    Object.assign(exports, { BEACH_START, AVENUE_WIDTH, beachTile, STREET_BEDS, seeded, cachedArt, landscapeFloor });
-  },
-  "js/world/planting.js": (exports, require) => {
-    const { cachedArt, seeded } = require("js/world/landscape.js");
-    const { dusk } = require("js/day.js");
-
-    function oval(c,x,y,w,h,color,angle=0){
-      c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,angle,0,2*Math.PI);c.fill();
-    }
-    function stroke(c,x,y,u,v,color,width=1) {
-      c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
-    }
-    function poly(c,points,color) {
-      c.fillStyle=color;c.beginPath();for(const [x,y] of points)c.lineTo(x,y);c.closePath();c.fill();
-    }
-
-    // Recessed grow lights sit just above the soil line. A short wash lights
-    // the lower canopy. Keep the pools small enough to read the path at night.
-    const heights={tree:50,fir:53,palm:46,tropical:32,perennials:23,gardenisland:57,saguaro:46,succulent:25,cactus:31};
-    // Choose a stable size and lean for every planting. Keep the roots on
-    // their original tiles so the walking paths and shadows stay aligned.
-    function plantShape(prop,zone='street'){
-      const indoor=prop.type==='plant';
-      if(!heights[prop.type]&&!indoor)return null;
-      let seed=(prop.x*37+prop.y)*1009;
-      if(indoor)for(const c of zone)seed=(Math.imul(seed,31)+c.charCodeAt(0))|0;
-      const rand=seeded(seed);
-      const height=(indoor ? .91 : .71)+rand()*.44;
-      const flip=rand()<.5 && prop.type!=='perennials';
-      const width=(.85+rand()*.29)*(flip?-1:1)*height;
-      return {width,height,lean:(rand()-.5)*.15};
-    }
-
-    function growLights(ctx,x,y,prop) {
-      const h=heights[prop.type];
-      if(!h)return;
-      const wide=prop.type==='gardenisland', pair=prop.type==='perennials';
-      x+=pair?17:0;y+=wide?26:pair?11:4;
-      const radius=wide?36:pair?22:h>32?14:10;
-      ctx.save();
-      for(const side of [-1,1]){
-        const u=x+radius*side,v=y+(pair?side*7:0);
-        oval(ctx,u,v,6,2.8,'#253632');
-        const wash=ctx.createRadialGradient(u,v,0,u,v,h*.92);
-        wash.addColorStop(0,'#fffad9e0');wash.addColorStop(.22,'#ffd39766');wash.addColorStop(1,'#d4ff8300');
-        ctx.fillStyle=wash;ctx.globalAlpha=.54+.4*dusk();ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
-        ctx.globalAlpha=1;
-        if(dusk()){
-          const halo=ctx.createRadialGradient(u,v,1,u,v,radius+9);
-          halo.addColorStop(0,'#fffcc5de');halo.addColorStop(1,'#ffbc4800');
-          ctx.fillStyle=halo;ctx.globalAlpha=dusk();ctx.fillRect(u-46,v-46,92,92);ctx.globalAlpha=1;
-        }
-        oval(ctx,u,v-.6,4.5,1.45,'#fff6ac');
-        oval(ctx,u,v-1,3,.8,'#fefff0');
-      }
-      ctx.restore();
-    }
-
-    // Fine, irregular boughs leave the snow on the ground, keeping both trees
-    // green against the white patch.
-    function fir(ctx,x,y,prop){
-      cachedArt(ctx,'fir'+prop.x,x-57,y-167,114,173,c=>{
-        const rand=seeded(prop.x*951);
-        const height=prop.x===2?157:131;
-        c.translate(57,166);c.lineCap='round';
-        stroke(c,0,-2,0,-height,'#422917',7);
-        stroke(c,-2,-3,-2,-height*.6,'#976035',1.5);
-        // Branches spiral around the trunk. The viewing angle exposes the
-        // upper needles of the near branches and the dark lower branches behind.
-        const shade=['#0c3028','#164036','#235443','#34654a','#507e55','#7e9b61','#afbb79'];
-        for(let tier=0;tier<21;tier++){
-          const progress=tier/21;
-          const rad=3+39*Math.pow(1-progress,.72);
-          const base=-31-(height-32)*progress;
-          for(let j=0;j<6;j++){
-            const angle=tier*2.4+j*1.045+rand()*.43;
-            const dx=Math.cos(angle), dz=Math.sin(angle);
-            const length=rad*(.64+.4*rand());
-            const drop=2+rand()*9-8*progress;
-            const brightness=2.3+rand()-.7*dx+.8*dz;
-            const slope=length*.24*dz+drop;
-            stroke(c,0,base,dx*length,base+slope,'#443a23',1.1);
-            for(let k=0;k<18;k++){
-              const t=k/18;
-              const u=dx*length*t,v=base+slope*t+3*Math.sin(t*3.14);
-              const twig=(.6+rand()*.6)*(2+(1-t)*9)*(1.1-.55*progress);
-              for(let dir=-1;dir<=1;dir+=2){
-                const edgeX=u+twig*(dx*.58+dir*dz),edgeY=v+twig*(dir*dx*.36+.7)-rand()*5;
-                stroke(c,u,v,edgeX,edgeY,'#163624',1.4);
-                for(let n=0;n<9;n++){
-                  const a=n/9;
-                  const h=u+(edgeX-u)*a,b=v+(edgeY-v)*a;
-                  const needle=rand()*5;
-                  const index=Math.min(6,Math.max(1,Math.floor(brightness+rand()*2-(k<5?1:0))));
-                  stroke(c,h,b,h+2*dx+dir*rand()*1.8,b+needle,shade[index-1],1.12);
-                  stroke(c,h,b,h+rand()*2.5*dir,b-needle,shade[index],.85);
-                  if(rand()>.58)stroke(c,h,b-needle,h+dx*1.6,b-needle-1.6,shade[Math.min(index+1,6)],.72);
-                }
-              }
-            }
-          }
-        }
-        for(let i=0;i<15;i++){
-          const v=-height+i*1.6;
-          for(let j=-1;j<=1;j+=2)stroke(c,0,v+2,j*rand()*(1+i*.5),v-5,'#537349',1.55);
-        }
-      });
-    }
-
-    function plant(c,x,y,kind,rand) {
-      const wheat=kind==='Dwarf wheat';
-      const vine=kind==='Peas'||kind==='Dwarf tomatoes'||kind==='Peppers';
-      const radish=kind==='Radishes', berry=kind==='Strawberries', chard=kind==='Swiss chard';
-      if(wheat) {
-        for(let j=0;j<10;j++){
-          const u=x+(rand()-.5)*13,v=y-14-rand()*14;
-          stroke(c,x,y,u,v,'#b69a47',.85);
-          for(let n=0;n<5;n++)oval(c,u+(n%2?1:-1),v-n*1.35,1,2.3,n%2?'#e6a333':'#ffdf71',n%2?.56:-.56);
-        }
-        return;
-      }
-      if(radish)oval(c,x,y-1,3.8,3,'#f55469');
-      const height=(vine?27:chard?15:berry||radish?6:11)+rand()*(vine?14:7);
-      stroke(c,x,y,x+1,y-height,chard?'#eb5353':'#527637',1.6);
-      const colors=chard?['#542f42','#903d49','#446738']:kind==='Lettuce'?['#85ba3e','#b6dd61','#d8e581']:['#24553a','#528f39','#92bd4d'];
-      for(let j=0;j<12;j++){
-        const a=(j%2?-1:1)*(.5+rand()*.8);
-        const u=x+Math.sin(a)*4,v=y-3-(height-3)*j/11;
-        const size=3+rand()*3.5;
-        oval(c,u+.8,v+.6,2.9,size,'#163724',a);
-        oval(c,u,v,2+rand()*1.6,size,colors[j<4?0:j<9?1:2],a);
-        stroke(c,u-Math.sin(a)*size,v+Math.cos(a)*size,u,v,chard?'#f87778':'#d6f68599',.65);
-      }
-      const fruit=berry?'#f1293b':kind==='Dwarf tomatoes'?'#f34124':kind==='Peppers'?'#ffbb22':null;
-      if(fruit)for(let j=0;j<3;j++){
-        const u=x+(j===0?-5:j===1?5:0),v=y-4-rand()*height;
-        oval(c,u,v,2.6,kind==='Peppers'?4.1:2.9,'#882f1e');
-        oval(c,u-.3,v-.8,2.55,kind==='Peppers'?4:2.55,fruit);
-        oval(c,u-1,v-2,1,.8,'#fffbd1');
-      }
-      if(kind==='Potatoes'||kind==='Peas'||berry){
-        for(let j=0;j<5;j++)oval(c,x+Math.sin(j*1.26)*1.8,y-height-3+Math.cos(j*1.26)*1.8,1.4,1.4,berry?'#fff9dd':'#f2cbff');
-        oval(c,x,y-height-3,1,1,'#e3a738');
-      }
-    }
-
-    function cropBed(ctx,x,y,p){
-      cachedArt(ctx,'crop'+p.first,x-42,y-74,132,116,c=>{
-        const rand=seeded(p.x*300+p.y);
-        c.translate(42,74);
-        poly(c,[[-34,0],[40,29],[40,18],[-34,-11]],'#76412a');
-        poly(c,[[40,29],[74,16],[74,5],[40,18]],'#412a21');
-        poly(c,[[-34,-11],[0,-24],[74,5],[40,18]],'#e1ac63');
-        poly(c,[[-30,-11],[0,-22],[70,5],[40,16]],'#40251b');
-        for(const [u,v,w] of [[-33,-6,40],[40,23,73]]){
-          const end=u<0?23:10;
-          stroke(c,u,v,w,end,'#392724',6);
-          stroke(c,u,v,w,end,'#d8aa53',3.5);
-          stroke(c,u,v,w,end,'#fffbd1',2);
-        }
-        if(p.first==='Peas'){
-          for(let k=0;k<=4;k++)stroke(c,k*8,-19+k*3,k*8,-62+k*3,'#e8b565',1.6);
-          for(let j=0;j<6;j++)stroke(c,0,-62+j*7,32,-50+j*7,'#af8242',1.15);
-        }
-        for(let i=0;i<8;i++)for(let j=0;j<3;j++){
-          const u=i*8.5-j*8, v=i*3.45+j*3.3;
-          plant(c,u-1,v-19,i<4?p.first:p.second,rand);
-        }
-      });
-      ctx.save();
-      for(const [u,v] of [[-15,1],[15,13],[54,17]]){
-        const g=ctx.createRadialGradient(x+u,y+v,0,x+u,y+v,20);
-        g.addColorStop(0,'#fffab8aa');g.addColorStop(1,'#ffe16f00');
-        ctx.globalAlpha=.56+.42*dusk();ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
-      }
-      ctx.restore();
-    }
-
-    function beachPalm(ctx,x,y,prop){
-      cachedArt(ctx,'palm'+prop.x,x-70,y-161,154,168,c=>{
-        const rand=seeded(32452+prop.x);
-        c.translate(70,160);c.lineCap='round';
-        for(let i=0;i<33;i++){
-          const u=17*Math.sin(i*.056),v=-i*3.3;
-          oval(c,u,v,6.7-.08*i,4.8,'#52311d',.12);
-          oval(c,u-1,v-1,5.3-.08*i,3.7,'#b37947',.25);
-        }
-        for(const [dx,dy] of [[-21,-31],[14,-27],[-58,10],[58,1],[-69,29],[60,28],[-43,53],[32,38],[-13,43]]){
-          const green=dy>20?'#32773c':'#599344';
-          const direction=Math.sign(dx);
-          for(let i=0;i<44;i++){
-            const f=i/44;
-            const u=16+dx*f,v=-108+dy*f-19*Math.sin(Math.PI*f);
-            const length=(9+rand()*14)*Math.sin(Math.PI*f);
-            const span=direction*length*(i%2?.6:.15);
-            stroke(c,u,v-1,u+span,v+length+rand()*5,'#153f2a',1.9);
-            stroke(c,u,v,u+span+1,v+length,green,1.35);
-            if(i%2===0)stroke(c,u,v-1,u+span+3,v+length*.72,'#acc76a',.83);
-            stroke(c,u,v-1,u+direction*1.6,v-1,'#c0c46f',1.3);
-          }
-        }
-        for(let i=0;i<4;i++)oval(c,7+i*4,-104+rand()*6,3.7,4.5,i%2?'#72502b':'#9f7a36');
-      });
-    }
-
-    function parasol(ctx,x,y){
-      ctx.save();ctx.translate(x,y);
-      oval(ctx,13,5,38,14,'#7c4c325e');
-      stroke(ctx,0,0,0,-64,'#724022',3.4);
-      stroke(ctx,-1,0,-1,-64,'#fff2b4',1.6);
-      for(let i=0;i<12;i++){
-        const a=i*Math.PI/6,b=a+Math.PI/6;
-        ctx.beginPath();ctx.moveTo(0,-67);ctx.lineTo(Math.cos(a)*39,12*Math.sin(a)-45);
-        ctx.quadraticCurveTo(Math.cos((a+b)/2)*43,Math.sin((a+b)/2)*13-37,Math.cos(b)*39,Math.sin(b)*12-45);
-        ctx.closePath();ctx.fillStyle=i%2?'#fff0d0':i>6?'#c13a2c':'#f56544';ctx.fill();
-      }
-      oval(ctx,0,-67,3.5,2.7,'#ffdb71');
-      ctx.restore();
-    }
-
-    // Distinct formations with layered sediment, dark broken basalt, wind-cut
-    // ochre spires and iron-rich rubble. Locations seed stable profiles.
-    function rock(ctx,x,y,p){
-      const kind=(p.variant??0)%5, seed=p.x*1033+p.y;
-      cachedArt(ctx,'stone'+seed,x-48,y-86,96,106,c=>{
-        const rand=seeded(seed);
-        c.translate(48,86);
-        const colors=[
-          ['#78422e','#9f4e2b','#d9854b','#ffbc75'],
-          ['#30272a','#553c3c','#845744','#bd8063'],
-          ['#873b20','#bd602a','#ea9450','#ffc16e'],
-          ['#583332','#8b5140','#c77858','#f3a581'],
-          ['#443039','#62382d','#99503a','#d49862'],
-        ][kind];
-        function fragment(x,y,w,h) {
-          const left=x-w,right=x+w, top=y-h, peak=x+w*(rand()-.5)*.7;
-          const cap=top+rand()*h*.26;
-          const points=[[left,y-2],[left+w*.18,top+h*.33],[peak-w*.43,cap],[peak+w*.28,top],[right-w*.29,top+h*.22],[right,y-4],[x+w*.35,y+h*.1],[x-w*.65,y+1]];
-          const split=[peak+w*.13,cap+h*.29];
-          poly(c,points,colors[0]);
-          poly(c,[points[0],points[1],points[2],split,points[7]],colors[2]);
-          poly(c,[points[7],split,points[4],points[6]],colors[1]);
-          poly(c,[points[1],points[2],points[3],points[4],split],colors[3]);
-          c.save();c.clip();
-          for(let i=0;i<w*2;i++)oval(c,left+rand()*w*2,top+rand()*h*.48,.8,.45,'#64251345');
-          c.restore();
-          poly(c,points,'#0000');c.save();c.clip();
-          for(let i=0;i<3*w;i++) {
-            const u=left+rand()*w*2,v=top+rand()*h;
-            oval(c,u,v,rand()*1.7,rand()*.98,i%3?'#210c0a30':'#ffd9b23d',-.26);
-          }
-          if(kind===0||kind===3||kind===2)for(let n=0;n<7;n++){
-            const v=top+(n+1)*h*.145;
-            c.beginPath();c.moveTo(left,v);c.lineTo(peak,v+2);c.lineTo(right,v-3);
-            c.strokeStyle=n%2?'#f4c19085':'#47160790';c.lineWidth=rand()*1.4+.25;c.stroke();
-          }
-          c.restore();
-        }
-        if(kind===2){
-          fragment(10,-6,14,47+rand()*22);fragment(-10,-1,13,36+rand()*20);
-        }else if(kind===1||kind===4){
-          for(let i=0;i<6;i++)fragment(rand()*42-22,-8+i*2.3,6+rand()*11,8+rand()*23);
-        }else{
-          fragment(4,-5,18+rand()*12,18+rand()*22);fragment(-16,2,12,12+rand()*11);
-        }
-        for(let i=0;i<8;i++)fragment(rand()*64-32,rand()*8+3,2+rand()*4,3+rand()*4);
-      });
-    }
-    Object.assign(exports, { plantShape, growLights, fir, cropBed, beachPalm, parasol, rock });
-  },
-  "js/world/lq-lobby.js": (exports, require) => {
-    const { LQ_PROGRAMS, FOUNDERS, HOLOGRAMS } = require("js/data/legalquants.js");
-    const { goldPlaque } = require("js/world/signs.js");
-    const { texture } = require("js/engine/habitat.js");
-
-    function founder(portrait, x, y, standAt) {
-      const {name:title}=FOUNDERS[portrait];
-      return {type:'founder', title, portrait, x,y,
-        interact:{label:'Read plaque · '+title,action:'read_plaque',standAt}};
-    }
-
-    function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
-      const kiosk=action==='lq_assess'||action==='lq_join';
-      return {type:'lq_desk',x,y,kiosk,plate:label,interact:{label,action,standAt:{x:x+1,y:y+1}}};
-    }
-    const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
-
-    const LQ_LOBBY = {
-      id:'lq_lobby', name:'LQ HQ — Founders’ Lobby', walls:'graphite', w:17,h:17,
-      spawn:{x:13,y:13},light:{pool:'78,226,156',poolAlpha:.13,dark:.28},
-      // The far wall and both plinths sit on the same marble course.
-      tile(x,y){return x+y<12 || x+y>31 || Math.abs(x-y)>14 ? 'x':'m';},
-      props:[
-        founder('jamie-tso',3,9,{x:6,y:10}),
-        founder('raymond-sun',9,3,{x:10,y:6}),
-        // Face the aisle, one kiosk below each plinth, clear of the inscriptions.
-        terminal(7,14,'lq_assess'),
-        terminal(13,8,'lq_join','Join Us'),
-      ],
-      portals:[
-        {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
-        {x:15,y:15,label:'Leave LQ HQ — The Judicial Dome',to:'street',dest:{x:59,y:6}},
-      ],
-      npcs:[],
-    };
-
-    function floor(id,name,props){
-      return {id,name,w:14,h:11,walls:'graphite',spawn:{x:6,y:9},
-        tile(x,y){return id==='lq_lab'?'f':x>=3&&x<=10&&y>=3&&y<=8?'r':'w';},
-        light:{pool:'98,236,191',poolAlpha:.15,dark:.32},
-        props,npcs:[],portals:[{...LQ_LANDING}]};
-    }
-
-    const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
-      terminal(3,6,'lq_review','Tabular review'),
-      terminal(6,3,'lq_playbook','Playbooks'),
-      terminal(10,6,'lq_routing','Model routing'),
-      terminal(10,2,'lq_plugins','Astra for Law'),
-      {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
-      {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
-      {type:'plant',x:12,y:1},
-    ]);
-
-    const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
-      {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
-      {type:'boardtable',x:4,y:5},
-      ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
-      ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
-        interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
-      {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
-    ]);
-
-    // Alternate grid axes on the straight marble aisle. Elsewhere use normal A*.
-    function aislePath(x,y,dest) {
-      if(x!==y||dest.x!==dest.y)return null;
-      const path=[], step=Math.sign(dest.x-x);
-      while(x!==dest.x){
-        x+=step;path.push({x,y});
-        y+=step;path.push({x,y});
-      }
-      return path;
-    }
-
-    const FOUNDER = {
-      w:3,h:3,solid:true,
-      draw(ctx,x,y,prop){
-        ctx.save();
-        ctx.translate(x,y+52);
-        const art=texture(prop.portrait);
-        ctx.fillStyle='#02191199';
-        ctx.beginPath();ctx.ellipse(0,-8,85,18,0,0,Math.PI*2);ctx.fill();
-        if(art){
-          ctx.save();
-          ctx.scale(1,-.44);ctx.globalAlpha=.13;
-          ctx.drawImage(art,0,art.height*.7,art.width,art.height*.3,-110,-99,220,99);
-          ctx.restore();
-          ctx.drawImage(art,-110,-330,220,330);
-        }
-        const {name,role}=FOUNDERS[prop.portrait];
-        goldPlaque(ctx,0,-26,96,27,[name,role],10);
-        ctx.restore();
-      }
-    };
-
-    // The landing at the front edge of each upper floor opens the elevator.
-    function drawLQLanding(ctx,x,y){
-      ctx.save();ctx.translate(x,y);
-      // Project the stair treads onto the same plane as the gold floor inlay.
-      ctx.transform(1,.5,0,1,0,0);
-      const rail=ctx.createLinearGradient(-44,0,18,0);
-      rail.addColorStop(0,'#945e28');rail.addColorStop(.48,'#ffdb83');rail.addColorStop(1,'#9b6528');
-      for(let i=0;i<5;i++){
-        const x=-18-i*6,v=4+i*12;
-        ctx.fillStyle='#082721';ctx.fillRect(x,v,36,8);
-        ctx.fillStyle='#457665';ctx.beginPath();ctx.moveTo(x,v);ctx.lineTo(x+36,v);
-        ctx.lineTo(x+42,v-6);ctx.lineTo(x+6,v-6);ctx.fill();
-        ctx.fillStyle=rail;ctx.fillRect(x,v,36,1.45);
-      }
-      ctx.restore();
-    }
-
-    // Draw the staircase at the foot of the brass doors, in world coordinates.
-    function drawLQStairs(ctx) {
-      ctx.save();
-      ctx.translate(0,147);
-      const gold=ctx.createLinearGradient(-95,0,95,0);
-      ['#8b551d','#ffde90','#b27728','#fff0be','#ae6d21'].forEach((c,i)=>gold.addColorStop(i/4,c));
-      ctx.fillStyle='#020e0ac4';ctx.fillRect(-97,38,194,19);
-      for(let i=0;i<7;i++){
-        const y=7.5*i, w=66+i*5;
-        const marble=ctx.createLinearGradient(0,y,0,y+8);
-        marble.addColorStop(0,'#8cbaa1');marble.addColorStop(.45,'#38675a');
-        marble.addColorStop(.5,'#104437');marble.addColorStop(1,'#001e1b');
-        ctx.fillStyle=marble;ctx.fillRect(-w,y,2*w,8);
-        ctx.fillStyle=gold;ctx.fillRect(-w,y+3,2*w,1.1);
-      }
-      for(const dir of [-1,1]){
-        ctx.save();ctx.scale(dir,1);ctx.strokeStyle='#684517';ctx.lineWidth=5;
-        ctx.beginPath();ctx.moveTo(66,1);ctx.lineTo(66,-30);ctx.lineTo(96,16);ctx.lineTo(96,50);ctx.stroke();
-        ctx.lineWidth=2;ctx.strokeStyle='#ffe4a0';ctx.stroke();
-        ctx.fillStyle='#ffe0a0';ctx.beginPath();ctx.arc(96,15,4,0,7);ctx.fill();ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    // Both displays face the entrance so the text stays horizontal under the plaques.
-    function drawLobbyKiosk(ctx,x,y,label){
-      ctx.save();ctx.translate(x,y);
-      const metal=ctx.createLinearGradient(-49,0,49,0);
-      for(const [p,c] of [[0,'#0c2421'],[.16,'#40655b'],[.53,'#142e2a'],[.85,'#2e4b46'],[1,'#081512']])metal.addColorStop(p,c);
-      function panel(w,y,h,r,color,stroke){
-        ctx.beginPath();ctx.roundRect(-w/2,y,w,h,r);ctx.fillStyle=color;ctx.fill();
-        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();}
-      }
-      ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,3,63,11,0,0,Math.PI*2);ctx.fill();
-      panel(104,-9,14,5,'#031410','#9d7940');
-      panel(94,-16,16,4,metal,'#a68a4e');
-      panel(80,-47,36,3,metal);
-      panel(68,-21,2,1,'#8ee8c8');
-      panel(122,-80,52,6,metal,'#d7b775');
-      panel(114,-76,44,3,'#061f1b','#629685');
-      ctx.textAlign='center';
-      ctx.fillStyle='#83ddc1';ctx.font='bold 9px Arial';ctx.fillText('L Q   /   A C A D E M Y',0,-61,92);
-      ctx.fillStyle='#fff4cc';ctx.font='bold 15px Arial';ctx.fillText(label,0,-41,104);
-      ctx.restore();
-    }
-    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs, drawLobbyKiosk });
-  },
-  "js/engine/habitat.js": (exports, require) => {
-    const { windowLight } = require("js/engine/weather.js");
-    const { CAMPUS } = require("js/data/campus.js");
-    const { painting } = require("js/data/paintings.js");
-    const { homePaintings } = require("js/state.js");
-
-    // A single decode per texture, shared by door prefetch and first paint.
-    const art=new Map();
-    let deferred=new Set();
-    function load(name,assets){
-      if(!art.has(name)){
-        const image=new Image();
-        const entry={image,ready:false};
-        art.set(name,entry);
-        image.decoding='async';
-        entry.loaded=new Promise(resolve=>{
-          image.onload=async()=>{
-            try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
-            entry.ready=!!image.naturalWidth;
-            resolve();
-          };
-          image.onerror=()=>{entry.failed=true;resolve();};
-          image.src=assets?.[name+'.webp'] || 'assets/mars/'+name+'.webp';
-        });
-      }
-      return art.get(name);
-    }
-    function texture(name,assets){
-      if(typeof Image==='undefined'||deferred.has(name))return null;
-      const entry=load(name,assets);
-      return entry.ready?entry.image:null;
-    }
-    function prepareTextures(files,assets,retry=false){
-      if(typeof Image==='undefined')return Promise.resolve([]);
-      // Retry on a new visit, never in the draw or hover loop.
-      if(retry)for(const file of files)if(art.get(file)?.failed)art.delete(file);
-      const loading=files.map(file=>load(file,assets));
-      return Promise.all(loading.map(entry=>entry.loaded));
-    }
-    // Only pin a late image to the fallback for this visit. A new visit can use it.
-    function beginVisit(files){
-      deferred=new Set(files.filter(file=>!art.get(file)?.ready));
-    }
-
-    // Each bay has a center and a maximum width and height on the wall plane.
-    // These are the same complete framed images the Depot and home panels use.
-    function drawPaintings(ctx, bays, scale = 1, slope = 0) {
-      const slots = homePaintings();
-      for (let i = 0; i < bays.length; i++) {
-        const work = painting(slots[i]);
-        if (!work) continue;
-        const img = texture('paintings/' + work.slug);
-        if (!img) continue;
-        const [x, y, w, h] = bays[i];
-        const fit = Math.min(w / (img.width * scale), h / img.height);
-        const width = img.width * fit, height = img.height * fit;
-        ctx.save();
-        ctx.transform(scale, slope, 0, 1, x, y);
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.fillStyle = '#180601aa';
-        ctx.fillRect(-width / 2 + 1, -height / 2 + 2, width, height);
-        ctx.drawImage(img, -width / 2, -height / 2, width, height);
-        ctx.restore();
-      }
-    }
-
-    function landscape(ctx, w, h) {
-      const img = texture('ground');
-      if (!img) return false;
-      const scale = Math.max(w / img.width, h / img.height);
-      const sw = img.width * scale, sh = img.height * scale;
-      ctx.drawImage(img,(w-sw)*.5, Math.min(0,Math.max(h-sh, h*.45-sh*.4)), sw, sh);
-      const vignette = ctx.createRadialGradient(w*.5,h*.48,0,w*.5,h*.48,Math.max(w,h)*.62);
-      vignette.addColorStop(0,'#3b150342'); vignette.addColorStop(.64,'#120b0caa'); vignette.addColorStop(1,'#07080dfc');
-      ctx.fillStyle = vignette; ctx.fillRect(0,0,w,h);
-      return true;
-    }
-
-    // US and international collections occupy opposite walls of the library.
-    // Mapping the plates onto upright surfaces preserves the ground projection.
-    function panel(ctx, name, width, height, mirror) {
-      const sheet = texture(name.slice(0,-1));
-      if (!sheet) return;
-      const x = Number(name.at(-1))%2, y = Number(name.at(-1))>>1;
-      const sw = sheet.width/2, sh = name.startsWith('widgetoffice') ? sheet.height : sheet.height/2;
-      const bays = Math.max(1,Math.round(width/height/1.85));
-      for (let i=0;i<bays;i++) {
-        ctx.save();
-        const reverse = mirror !== !!(i%2);
-        ctx.translate((i + Number(reverse))*width/bays,0);
-        if (reverse) ctx.scale(-1,1);
-        ctx.drawImage(sheet,x*sw+8,y*sh+15,sw-16,sh-30,0,-height,width/bays+.3,height);
-        ctx.restore();
-      }
-    }
-    function rail(ctx, width, y, accent) {
-      const rim = ctx.createLinearGradient(0,y,0,y+10);
-      for(const [k,c] of [[0,'#1e1614'],[.25,'#a16d42'],[.42,accent],[.6,'#533521'],[1,'#150f0e']]) rim.addColorStop(k,c);
-      ctx.fillStyle=rim;ctx.fillRect(0,y,width,10);
-    }
-    function elevation(ctx,zone) {
-      const info = CAMPUS[zone.id];
-      if (!info?.[3]) return false;
-      const [, , ,left,right,H] = info;
-      const l = texture(left.slice(0,-1)), r = texture(right.slice(0,-1));
-      if (!l || !r) return false;
-      const accent = zone.id.startsWith('lq_') ? '#94ffd1' : zone.id==='datacenter' ? '#91d6ff' : '#ffd69c';
-      for (const side of [-1,1]) {
-        const length = ((side===1 ? zone.w : zone.h)-1)*32;
-        ctx.save(); ctx.transform(side,.5,0,1,0,16);
-        if(zone.id==='lq_conference' && side<0){
-          ctx.fillStyle='#091f1e';ctx.fillRect(0,-H,length,H);
-        }else if(zone.id==='law_school'){
-          const plaster=ctx.createLinearGradient(0,-H,0,0);
-          plaster.addColorStop(0,'#9d9183');plaster.addColorStop(.6,'#d3c8ae');plaster.addColorStop(1,'#a7967c');
-          ctx.fillStyle=plaster;ctx.fillRect(0,-H,length,H);
-          ctx.fillStyle='#4c3023';ctx.fillRect(0,-35,length,35);
-        }else panel(ctx,side===1 ? right : left,length,H,side<0);
-        if (zone.id === 'apartment' && side === 1) {
-          drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
-        }
-        if(zone.id.startsWith('widget')||zone.id==='jail'){
-          ctx.save();ctx.translate(0,-H);
-          windowLight(ctx,length,H,side<0);
-          ctx.restore();
-        }
-        const fade=ctx.createLinearGradient(0,0,0,-H);
-        fade.addColorStop(0,'#100a09c9');fade.addColorStop(.43,'#140b091e');fade.addColorStop(.82,'#0000');fade.addColorStop(1,'#0c080754');
-        ctx.fillStyle=fade;ctx.fillRect(0,-H,length,H);
-        // Deep reveals, structural ties and downlights along the cut edge.
-        rail(ctx,length,-H-4,accent); rail(ctx,length,-9,accent);
-        for(const x of [0,length-9]){
-          const g=ctx.createLinearGradient(x,0,x+10,0);
-          g.addColorStop(0,'#201713');g.addColorStop(.34,'#986442');g.addColorStop(.42,accent);
-          g.addColorStop(.51,'#825431');g.addColorStop(1,'#180e0c');
-          ctx.fillStyle=g; ctx.fillRect(x,-H,10,H+1);
-        }
-        ctx.fillStyle='#161717'; ctx.fillRect(length,-H-5,5,H+7);
-        ctx.fillStyle=accent;ctx.fillRect(length+1,-H+11,1.2,H-20);
-        ctx.save();ctx.transform(1,0,-1,1,0,-H-3);
-        ctx.fillStyle='#302324';ctx.fillRect(0,-7,length,7);
-        ctx.fillStyle='#b48354';ctx.fillRect(0,-7,length,1.5);
-        ctx.restore();
-        const count = Math.ceil(length/94);
-        for(let k=0;k<count;k++){
-          const x=(k+.5)*length/count;
-          ctx.fillStyle=accent;ctx.fillRect(x-6,-H+6,12,2);
-          const wash=ctx.createRadialGradient(x,-H+6,0,x,-H+6,42);
-          wash.addColorStop(0,accent+'59');wash.addColorStop(1,accent+'00');
-          ctx.fillStyle=wash;ctx.fillRect(x-38,-H+7,76,45);
-        }
-        ctx.restore();
-      }
-      return true;
-    }
-
-    // The same 64 x 32 coordinate system as collision, input and the room server.
-    function flooring(ctx,zone) {
-      const sheet=texture('floors');
-      if(!sheet) return;
-      const sw=sheet.width/2, sh=sheet.height/2;
-      const w=(zone.w-1)*32,h=(zone.h-1)*32;
-      ctx.save();ctx.transform(1,.5,-1,.5,0,16);
-      const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='sidebar';
-      for(let y=1;y<zone.h;y++){
-        for(let x=1;x<zone.w;x++){
-          const ch=zone.tile(x,y);
-          if (ch==='x'||ch==='t') continue;
-          const material=ch==='r'?3:dark||ch==='f'||ch==='M'?2:ch==='m'||ch==='#'?1:0;
-          const s=material===3?7:11;
-          const u=(x-1)*32,v=(y-1)*32;
-          ctx.globalAlpha=material===3?.77:ch==='f'&&!dark?.34:.95;
-          ctx.drawImage(sheet,(material%2)*sw+6+((x-1)%s)*(sw-12)/s,(material>>1)*sh+6+((y-1)%s)*(sh-12)/s,
-            (sw-12)/s,(sh-12)/s,u,v,32.65,32.65);
-          if (material===1||material===2){
-            ctx.fillStyle='#00000022';ctx.fillRect(u,v,32,.65);ctx.fillRect(u,v,.65,32);
-          }
-          if(material===3) {
-            ctx.fillStyle='#d3ac68';
-            if (x===1 || zone.tile(x-1,y)!=='r') ctx.fillRect(u+2,v,1.5,32);
-            if (y===1 || zone.tile(x,y-1)!=='r') ctx.fillRect(u,v+2,32,1.5);
-            if (x===zone.w-1 || zone.tile(x+1,y)!=='r') ctx.fillRect(u+29,v,1.5,32);
-            if (y===zone.h-1 || zone.tile(x,y+1)!=='r') ctx.fillRect(u,v+29,32,1.5);
-          }
-        }
-      }
-      ctx.globalAlpha=1;
-      ctx.strokeStyle=zone.id.startsWith('lq_')?'#86efb9':'#cf9359';ctx.lineWidth=1.5;ctx.strokeRect(5,5,w-10,h-10);
-      ctx.strokeStyle='#2418109e';ctx.strokeRect(8,8,w-16,h-16);
-      // Raking sunlight interrupted by mullions. Confine it to the floor.
-      ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
-      const light=ctx.createLinearGradient(0,0,0,h);
-      light.addColorStop(0, dark ? '#71ffda37':'#ffdb994c');light.addColorStop(1,'#ffb55b00');
-      ctx.transform(1,0,-.35,1,w*.24,0);
-      ctx.fillStyle=light;
-      for(let x=0;x<w;x+=w*.18) ctx.fillRect(x,0,w*.16,h);
-      ctx.restore();
-    }
-
-    // At normal zoom, frame the architecture whenever there is enough room.
-    // Otherwise follow the attorney, keeping the near aisle in view.
-    function frameInterior(renderer, zone, w, h, room) {
-      const height=CAMPUS[zone.id]?.[5];
-      if (!height) return;
-      const hall = zone.id==='law_library';
-      const art = room?.bounds;
-      const trim = art && !hall ? art.h*.021 : 0;
-      const x0=art ? art.x : -(zone.h-1)*32-12, x1=art ? art.x+art.w : (zone.w-1)*32+12;
-      const y0=art ? art.y+trim : -height, y1=art ? art.y+art.h-trim : (zone.w+zone.h)*16+20;
-      const chambers = zone.id === 'judges_chambers';
-      // On short landscape phones the seven controls share a single row.
-      const compact = chambers && w>=480 && w<=730 && h<=500;
-      const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
-      const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
-      const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
-      const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
-      // Fit the entrance and all five District visitors together on narrow phones.
-      const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference' ? 596 : 0;
-      const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
-        : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
-      // On a phone, leave room for the full right wall and the attorney at
-      // the apartment door. At higher zoom the camera follows the player.
-      const apartment = art && zone.id === 'apartment';
-      const minimum = apartment ? Math.min(.76, w / 574) : .76;
-      const normal=zone.id==='lq_lobby' ? Math.min(1.88,(w-16)/592,(h-inset-bottom-8)/712)
-        : art ? Math.max(minimum,Math.min(1.88,fit))
-        : Math.max(floorMin,Math.min(1.44,fit*.95));
-      const overview=Math.min(normal,fit,1);
-      const scale=renderer.directory ? fit
-        : renderer.zoom<1 ? overview+(normal-overview)*(renderer.zoom-.6)/.4 : renderer.zoom*normal;
-      renderer.viewScale=scale;
-      const center=(start,end,size,focus)=>size/2-Math.max(Math.min(focus,end-size/2),start+size/2);
-      const vw=w/scale,vh=(h-inset-bottom)/scale;
-      const focusX = (apartment || chambers) && renderer.zoom <= 1
-        ? renderer.focus.x + Math.max(0,Math.min((chambers ? .36 : .22)*vw,320-vw/2-renderer.focus.x))
-        : renderer.focus.x;
-      const focusY = renderer.focus.y - (compact ? 8 : chambers ? 38 : 74);
-      renderer.cam.x= x1-x0<vw ? (vw-x0-x1)/2 : center(x0,x1,vw,focusX);
-      renderer.cam.y=inset/scale+(y1-y0<vh?(vh-y0-y1)/2:center(y0,y1,vh,focusY));
-    }
-    Object.assign(exports, { texture, prepareTextures, beginVisit, drawPaintings, landscape, elevation, flooring, frameInterior });
-  },
-  "js/engine/weather.js": (exports, require) => {
-    const { viewMinute, storm, dusk } = require("js/day.js");
-
-    // Paint only the window surface. Room furnishings and people stay indoors.
-    function windowLight(ctx,width,height,sunward=true){
-      const front=storm(),minute=viewMinute(),dark=dusk();
-      ctx.save();
-      const warm=ctx.createLinearGradient(0,0,0,height);
-      warm.addColorStop(0,'#ffc161');warm.addColorStop(.85,'#ff9168');warm.addColorStop(1,'#bc6553');
-      ctx.fillStyle=warm;ctx.globalAlpha=.20*(1-dark);ctx.fillRect(0,0,width,height);
-      ctx.fillStyle=front?'#251826':'#0b1931';ctx.globalAlpha=dark*(.36+(front?.level||0)*.45);
-      ctx.fillRect(0,0,width,height);
-      if(sunward){
-        const x=width*.63,y=height*.45;
-        const g=ctx.createRadialGradient(x,y,0,x,y,.48*height);
-        g.addColorStop(0,'#e4ffff');g.addColorStop(.18,'#93deffbd');g.addColorStop(1,'#6394ff00');
-        ctx.globalAlpha=Math.max(0,1-Math.abs(minute-1095)/100)*(1-(front?.level||0));
-        ctx.fillStyle=g;ctx.fillRect(0,0,width,height);
-      }
-      ctx.restore();
-    }
-
-    // Screen-space skylight stays behind the HUD at both street and orbital zoom.
-    function atmosphere(ctx,w,h,t,reduced) {
-      const minute=viewMinute(),front=storm(),night=minute>1180&&minute<1700;
-      const sunset=Math.max(0,1-Math.abs(minute-1095)/100);
-      ctx.save();
-      if(!night){
-        const sun=w*(.15+.7*Math.min(1,Math.max(0,(minute-360)/780))),y=h*(.035+.12*sunset);
-        const grad=ctx.createLinearGradient(0,0,0,h*.53);
-        grad.addColorStop(0,'#f3b470af');grad.addColorStop(.46,'#f5917040');grad.addColorStop(1,'#ec794000');
-        ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
-        if(sunset){
-          const glow=ctx.createRadialGradient(sun,y,0,sun,y,Math.min(w,h)*.32);
-          glow.addColorStop(0,'#f5ffff');glow.addColorStop(.09,'#ddfaff');glow.addColorStop(.26,'#86caf6bd');glow.addColorStop(1,'#6189fe00');
-          ctx.fillStyle=glow;ctx.globalAlpha=sunset;ctx.fillRect(0,0,w,h);
-        }
-      }
-      if(front){
-        const a=front.level;
-        ctx.globalAlpha=a*.7;ctx.fillStyle='#180f19';ctx.fillRect(0,0,w,h);
-        ctx.globalAlpha=a*.5;
-        const wind=reduced?0:t;
-        for(let i=0;i<9;i++){
-          const x=((i*717+wind*(35+i*7))%(w*2))-w*.5,y=h*((i*37)%100)/100;
-          const fog=ctx.createRadialGradient(x,y,0,x,y,w*.52);
-          fog.addColorStop(0,'#a04c2685');fog.addColorStop(1,'#ae712500');
-          ctx.fillStyle=fog;ctx.fillRect(0,0,w,h);
-        }
-        ctx.fillStyle='#e5ac75';
-        for(let i=0;i<120;i++)ctx.fillRect((i*719+wind*(190+i))%w,(i*241+wind*17)%h,i%9+1,1);
-      }
-      ctx.restore();
-    }
-    Object.assign(exports, { windowLight, atmosphere });
-  },
-  "js/data/sidebar.js": (exports, require) => {
-    // Shannon's: the lounge inside The Judicial Dome. Its topic tables and private lounge
-    // notes are gone (the room chat replaced them). What remains is the brass
-    // plaque above the taps, which explains the name.
-
-    const SIDEBAR_ROOM = { id: 'sidebar', title: 'Shannon’s' };
-
-    const SHANNONS_PLAQUE = {
-      short: 'SHANNON’S',
-      title: 'SHANNON’S',
-      subtitle: 'Established Over Counsel’s Strongest Objections',
-      text: [
-        'Named in affectionate defiance of David M. Shannon (1955–2019), who joined NVIDIA in 2002 after nearly a decade in Intel’s legal ranks and spent fourteen years guarding the company against corporate liability.',
-        'Shannon built the legal and administrative backbone that carried NVIDIA from a scrappy 3D graphics chipmaker into an accelerated computing titan, earning a reputation across Silicon Valley as a sharp, principled counselor and a dedicated champion of public-interest law. For years, he faithfully advised co-founder and CEO Jensen Huang against serving alcohol on the Santa Clara campus, citing every obvious legal and regulatory risk.',
-        'True to a corporate culture forged through near-bankruptcy, relentless “speed-of-light” execution, and a willingness to ignore conventional playbooks, Huang and leadership overruled his caution when designing their flagship headquarters—and immortalized his dissent right above the taps.',
-        'Raise a glass to the man who tried to stop this place from existing—and please, don’t give Legal a reason to say “I told you so.”',
-      ],
-      footer: 'A brass plaque above the taps at Shannon’s. LawScape is fiction; the tribute is real.',
-    };
-    Object.assign(exports, { SIDEBAR_ROOM, SHANNONS_PLAQUE });
-  },
   "js/ui/day.js": (exports, require) => {
     const { now } = require("js/clock.js");
     const { sfx } = require("js/audio/music.js");
@@ -33275,7 +35256,7 @@
     const { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } = require("js/apprenticeship.js");
     const { saveCanadaDraft, commitCanadaEmail } = require("js/canada.js");
     const { orderBarDrink } = require("js/lounge.js");
-    const { setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, selectMusic, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
+    const { setWish, dressPet, answerScenario, buyHint, buyTip, buyUpgrade, selectMusic, arrangePaintings, docReviewStart, docReviewCycle, docReviewStop, rest, drinkCoffee, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, arcadeInsertCoin, arcadeStartRound, paperstackResult, adoptPet, nameButler, depositionStart, depositionStage,depositionAnswer, depositionAsk, depositionResolve, depositionQuit, setPracticePack, setZone, setAppearance, createCharacter, buyHaircut, buyOutfit, } = require("js/economy.js");
 
     const HANDLERS = {
       ...DOME_ACTIONS,
@@ -33305,6 +35286,7 @@
       deposition_ask: (p, a, ctx) => depositionAsk(p, a.option, a.ms, ctx),
       deposition_resolve: (p, a, ctx) => depositionResolve(p, a.how, a.ms, ctx),
       deposition_quit: (p) => depositionQuit(p),
+      name_butler: (p, a) => nameButler(p, a.name),
       adopt_pet: (p, a) => adoptPet(p, a),
       take_moneybags: (p) => takeMoneybags(p),
       zen_garden: (p, _a, ctx) => settleZenGarden(p, ctx),
@@ -33562,7 +35544,7 @@
     const { COSMETICS } = require("js/data/apprenticeship.js");
     const { pendingAttempt, grantUnlocks } = require("js/apprenticeship.js");
     const { findHrCategory } = require("js/data/feedback.js");
-    const { PET_COST, petKind, sanitizePetName } = require("js/data/pets.js");
+    const { cleanButlerName, PET_COST, petKind, sanitizePetName } = require("js/data/pets.js");
     const { allowsLQEntry } = require("js/data/legalquants.js");
     const { ZONES, connectedRooms } = require("js/world/zones.js");
     const { STACK, replayPaperStack } = require("js/paperstack.js");
@@ -34021,6 +36003,15 @@
       return { ...player.pet, cost: PET_COST };
     }
 
+    function nameButler(player, value) {
+      activeRun(player);
+      if (!playerHasUpgrade(player,'butler')) throw new Error('Buy the Personal Robot Butler first.');
+      const name = cleanButlerName(value);
+      if (!name) throw new Error('Enter a name for your butler.');
+      player.butlerName = name;
+      return { name };
+    }
+
     function drinkCoffee(player, butler = false, ctx = {}) {
       activeRun(player);
       if (player.zone !== 'apartment') throw new Error('The coffee machine is in your apartment.');
@@ -34225,7 +36216,7 @@
       }else throw new Error('Unknown deposition stage.');
       return {remaining:s.remaining,paused:s.paused};
     }
-    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, setWish, dressPet, buyUpgrade, selectMusic, arrangePaintings, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
+    Object.assign(exports, { GENDERS, STUDY_TICK_MAX_MS, APARTMENT_FOOD, answerScenario, buyHint, tipPool, buyTip, setWish, dressPet, buyUpgrade, selectMusic, arrangePaintings, docReviewActive, docReviewStart, docReviewCycle, docReviewStop, rest, drinkEspresso, eatSnack, settleZenGarden, openConflictedFile, arcadeInsertCoin, arcadeStartRound, paperstackResult, depositionStart, depositionAnswer, depositionAsk, depositionResolve, depositionQuit, adoptPet, nameButler, drinkCoffee, eat, takeMoneybags, drinkWhiskey, sendHrEmail, studyTick, resetSeen, setPracticePack, setZone, setAppearance, buyOutfit, buyHaircut, createCharacter, depositionStage });
   },
   "js/paperstack.js": (exports, require) => {
     // Paper Stack — Shannon’s second arcade cabinet. Falling-block rules with the
@@ -35090,709 +37081,6 @@
     }
     Object.assign(exports, { AREA_FLAGS, FOUNDING_FLAGS, FLAG_CODES, flagsForAreas });
   },
-  "js/data/ethics-atlas.js": (exports, require) => {
-    // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
-    const ETHICS_ATLAS = {
-      "sha": "04325aad6f991c786090f092d60a85e322c7882d",
-      "places": [
-        {
-          "name": "Alabama",
-          "code": "al",
-          "status": "Partial",
-          "path": "ethics-check-al/references/rpc.md",
-          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct"
-        },
-        {
-          "name": "Alaska",
-          "code": "ak",
-          "status": "Partial",
-          "path": "ethics-check-ak/references/rpc.md",
-          "publisher": "https://courts.alaska.gov/rules/index.htm"
-        },
-        {
-          "name": "Arizona",
-          "code": "az",
-          "status": "Partial",
-          "path": "ethics-check-az/references/rpc.md",
-          "publisher": "https://www.azcourts.gov/rules"
-        },
-        {
-          "name": "Arkansas",
-          "code": "ar",
-          "status": "Partial",
-          "path": "ethics-check-ar/references/rpc.md",
-          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do"
-        },
-        {
-          "name": "California",
-          "code": "ca",
-          "status": "Partial",
-          "path": "ethics-check-ca/references/rpc.md",
-          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
-        },
-        {
-          "name": "Colorado",
-          "code": "co",
-          "status": "Partial",
-          "path": "ethics-check-co/references/rpc.md",
-          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf"
-        },
-        {
-          "name": "Connecticut",
-          "code": "ct",
-          "status": "Partial",
-          "path": "ethics-check-ct/references/rpc.md",
-          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf"
-        },
-        {
-          "name": "Delaware",
-          "code": "de",
-          "status": "Partial",
-          "path": "ethics-check-de/references/rpc.md",
-          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568"
-        },
-        {
-          "name": "Florida",
-          "code": "fl",
-          "status": "Partial",
-          "path": "ethics-check-fl/references/rpc.md",
-          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf"
-        },
-        {
-          "name": "Georgia",
-          "code": "ga",
-          "status": "Partial",
-          "path": "ethics-check-ga/references/rpc.md",
-          "publisher": "https://www.gabar.org/handbook/"
-        },
-        {
-          "name": "Hawaiʻi",
-          "code": "hi",
-          "status": "Complete",
-          "path": "ethics-check-hi/references/rpc.md",
-          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf"
-        },
-        {
-          "name": "Idaho",
-          "code": "id",
-          "status": "Complete",
-          "path": "ethics-check-id/references/rpc.md",
-          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf"
-        },
-        {
-          "name": "Illinois",
-          "code": "il",
-          "status": "Partial",
-          "path": "ethics-check-il/references/rpc.md",
-          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules"
-        },
-        {
-          "name": "Indiana",
-          "code": "in",
-          "status": "Partial",
-          "path": "ethics-check-in/references/rpc.md",
-          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm"
-        },
-        {
-          "name": "Iowa",
-          "code": "ia",
-          "status": "Partial",
-          "path": "ethics-check-ia/references/rpc.md",
-          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings"
-        },
-        {
-          "name": "Kansas",
-          "code": "ks",
-          "status": "Partial",
-          "path": "ethics-check-ks/references/rpc.md",
-          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf"
-        },
-        {
-          "name": "Kentucky",
-          "code": "ky",
-          "status": "Partial",
-          "path": "ethics-check-ky/references/rpc.md",
-          "publisher": "https://govt.westlaw.com/kyrules/Index",
-          "unconfirmed": true
-        },
-        {
-          "name": "Louisiana",
-          "code": "la",
-          "status": "Partial",
-          "path": "ethics-check-la/references/rpc.md",
-          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf"
-        },
-        {
-          "name": "Maine",
-          "code": "me",
-          "status": "Complete",
-          "path": "ethics-check-me/references/rpc.md",
-          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf"
-        },
-        {
-          "name": "Maryland",
-          "code": "md",
-          "status": "Stub",
-          "path": "ethics-check-md/STATUS.md",
-          "publisher": "https://www.mdcourts.gov/attygrievance/rules"
-        },
-        {
-          "name": "Massachusetts",
-          "code": "ma",
-          "status": "Partial",
-          "path": "ethics-check-ma/references/rpc.md",
-          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct"
-        },
-        {
-          "name": "Michigan",
-          "code": "mi",
-          "status": "Partial",
-          "path": "ethics-check-mi/references/rpc.md",
-          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf"
-        },
-        {
-          "name": "Minnesota",
-          "code": "mn",
-          "status": "Complete",
-          "path": "ethics-check-mn/references/rpc.md",
-          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/"
-        },
-        {
-          "name": "Mississippi",
-          "code": "ms",
-          "status": "Partial",
-          "path": "ethics-check-ms/references/rpc.md",
-          "publisher": "https://courts.ms.gov/research/rules/rules.php"
-        },
-        {
-          "name": "Missouri",
-          "code": "mo",
-          "status": "Partial",
-          "path": "ethics-check-mo/references/rpc.md",
-          "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
-          "unconfirmed": true
-        },
-        {
-          "name": "Montana",
-          "code": "mt",
-          "status": "Partial",
-          "path": "ethics-check-mt/references/rpc.md",
-          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf"
-        },
-        {
-          "name": "Nebraska",
-          "code": "ne",
-          "status": "Complete",
-          "path": "ethics-check-ne/references/rpc.md",
-          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct"
-        },
-        {
-          "name": "Nevada",
-          "code": "nv",
-          "status": "Complete",
-          "path": "ethics-check-nv/references/nrpc.md",
-          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html"
-        },
-        {
-          "name": "New Hampshire",
-          "code": "nh",
-          "status": "Partial",
-          "path": "ethics-check-nh/references/rpc.md",
-          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct"
-        },
-        {
-          "name": "New Jersey",
-          "code": "nj",
-          "status": "Partial",
-          "path": "ethics-check-nj/references/rpc.md",
-          "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
-          "unconfirmed": true
-        },
-        {
-          "name": "New Mexico",
-          "code": "nm",
-          "status": "Partial",
-          "path": "ethics-check-nm/references/rpc.md",
-          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do"
-        },
-        {
-          "name": "New York",
-          "code": "ny",
-          "status": "Partial",
-          "path": "ethics-check-ny/references/rpc.md",
-          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml"
-        },
-        {
-          "name": "North Carolina",
-          "code": "nc",
-          "status": "Partial",
-          "path": "ethics-check-nc/references/rpc.md",
-          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/"
-        },
-        {
-          "name": "North Dakota",
-          "code": "nd",
-          "status": "Partial",
-          "path": "ethics-check-nd/references/rpc.md",
-          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct"
-        },
-        {
-          "name": "Ohio",
-          "code": "oh",
-          "status": "Complete",
-          "path": "ethics-check-oh/references/rpc.md",
-          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf"
-        },
-        {
-          "name": "Oklahoma",
-          "code": "ok",
-          "status": "Stub",
-          "path": "ethics-check-ok/STATUS.md",
-          "publisher": "https://www.oscn.net/"
-        },
-        {
-          "name": "Oregon",
-          "code": "or",
-          "status": "Partial",
-          "path": "ethics-check-or/references/rpc.md",
-          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf"
-        },
-        {
-          "name": "Pennsylvania",
-          "code": "pa",
-          "status": "Partial",
-          "path": "ethics-check-pa/references/rpc.md",
-          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce"
-        },
-        {
-          "name": "Rhode Island",
-          "code": "ri",
-          "status": "Partial",
-          "path": "ethics-check-ri/references/rpc.md",
-          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf"
-        },
-        {
-          "name": "South Carolina",
-          "code": "sc",
-          "status": "Stub",
-          "path": "ethics-check-sc/STATUS.md",
-          "publisher": "https://www.sccourts.org/"
-        },
-        {
-          "name": "South Dakota",
-          "code": "sd",
-          "status": "Partial",
-          "path": "ethics-check-sd/references/rpc.md",
-          "publisher": "https://sdlegislature.gov/Statutes/16-18-A"
-        },
-        {
-          "name": "Tennessee",
-          "code": "tn",
-          "status": "Partial",
-          "path": "ethics-check-tn/references/rpc.md",
-          "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
-          "unconfirmed": true
-        },
-        {
-          "name": "Texas",
-          "code": "tx",
-          "status": "Complete",
-          "path": "ethics-check-tx/references/rpc.md",
-          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf"
-        },
-        {
-          "name": "Utah",
-          "code": "ut",
-          "status": "Partial",
-          "path": "ethics-check-ut/references/rpc.md",
-          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03"
-        },
-        {
-          "name": "Vermont",
-          "code": "vt",
-          "status": "Stub",
-          "path": "ethics-check-vt/STATUS.md",
-          "publisher": "https://www.vermontjudiciary.org/"
-        },
-        {
-          "name": "Virginia",
-          "code": "va",
-          "status": "Partial",
-          "path": "ethics-check-va/references/rpc.md",
-          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf"
-        },
-        {
-          "name": "Washington",
-          "code": "wa",
-          "status": "Complete",
-          "path": "ethics-check-wa/references/rpc.md",
-          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC"
-        },
-        {
-          "name": "West Virginia",
-          "code": "wv",
-          "status": "Partial",
-          "path": "ethics-check-wv/references/rpc.md",
-          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct"
-        },
-        {
-          "name": "Wisconsin",
-          "code": "wi",
-          "status": "Partial",
-          "path": "ethics-check-wi/references/rpc.md",
-          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp"
-        },
-        {
-          "name": "Wyoming",
-          "code": "wy",
-          "status": "Partial",
-          "path": "ethics-check-wy/references/rpc.md",
-          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf"
-        },
-        {
-          "name": "District of Columbia",
-          "code": "dc",
-          "status": "Partial",
-          "path": "ethics-check-dc/references/rpc.md",
-          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct"
-        },
-        {
-          "name": "Puerto Rico",
-          "code": "pr",
-          "status": "Partial",
-          "path": "ethics-check-pr/references/rpc.md",
-          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf"
-        },
-        {
-          "name": "Guam",
-          "code": "gu",
-          "status": "Partial",
-          "path": "ethics-check-gu/references/rpc.md",
-          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf"
-        },
-        {
-          "name": "U.S. Virgin Islands",
-          "code": "vi",
-          "status": "Stub",
-          "path": "ethics-check-vi/STATUS.md",
-          "publisher": "https://www.vicourts.org/"
-        },
-        {
-          "name": "Northern Mariana Islands",
-          "code": "mp",
-          "status": "Partial",
-          "path": "ethics-check-mp/references/rpc.md",
-          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6"
-        },
-        {
-          "name": "American Samoa",
-          "code": "as",
-          "status": "Partial",
-          "path": "ethics-check-as/references/rpc.md",
-          "publisher": "https://asbar.org/court-rule/high-court-rules/"
-        }
-      ],
-      "guides": [
-        {
-          "code": "gbr-ew",
-          "name": "England and Wales (United Kingdom)",
-          "roles": [
-            "SRA solicitors and firms",
-            "BSB barristers"
-          ]
-        },
-        {
-          "code": "gbr-sct",
-          "name": "Scotland (United Kingdom)",
-          "roles": [
-            "Scottish solicitors",
-            "Faculty of Advocates members"
-          ]
-        },
-        {
-          "code": "gbr-nir",
-          "name": "Northern Ireland (United Kingdom)",
-          "roles": [
-            "Northern Ireland solicitors",
-            "Northern Ireland barristers"
-          ]
-        },
-        {
-          "code": "deu",
-          "name": "Germany",
-          "roles": [
-            "Rechtsanwältinnen und Rechtsanwälte"
-          ]
-        },
-        {
-          "code": "fra",
-          "name": "France",
-          "roles": [
-            "avocats inscrits à un barreau français"
-          ]
-        },
-        {
-          "code": "chn",
-          "name": "Mainland China",
-          "roles": [
-            "mainland 律师 and 律师事务所"
-          ]
-        },
-        {
-          "code": "sgp",
-          "name": "Singapore",
-          "roles": [
-            "Singapore legal practitioners and law practices"
-          ]
-        },
-        {
-          "code": "jpn",
-          "name": "Japan",
-          "roles": [
-            "弁護士 admitted in Japan"
-          ]
-        },
-        {
-          "code": "are-onshore",
-          "name": "United Arab Emirates (onshore)",
-          "roles": [
-            "advocates (المحامون)",
-            "legal consultants (المستشارون القانونيون)"
-          ]
-        },
-        {
-          "code": "are-difc",
-          "name": "Dubai International Financial Centre (United Arab Emirates)",
-          "roles": [
-            "DIFC Courts legal practitioners"
-          ]
-        },
-        {
-          "code": "are-adgm",
-          "name": "Abu Dhabi Global Market (United Arab Emirates)",
-          "roles": [
-            "lawyers in ADGM Courts",
-            "ADGM legal service providers"
-          ]
-        },
-        {
-          "code": "cym",
-          "name": "Cayman Islands",
-          "roles": [
-            "Cayman attorneys-at-law and recognised law entities"
-          ]
-        },
-        {
-          "code": "vgb",
-          "name": "British Virgin Islands",
-          "roles": [
-            "BVI legal practitioners"
-          ]
-        },
-        {
-          "code": "lux",
-          "name": "Luxembourg",
-          "roles": [
-            "avocats du Barreau de Luxembourg",
-            "avocats du Barreau de Diekirch"
-          ]
-        },
-        {
-          "code": "nld",
-          "name": "Netherlands",
-          "roles": [
-            "Nederlandse advocaten"
-          ]
-        },
-        {
-          "code": "bel",
-          "name": "Belgium",
-          "roles": [
-            "avocats under the OBFG (AVOCATS.BE)",
-            "advocaten under the Orde van Vlaamse Balies"
-          ]
-        },
-        {
-          "code": "che",
-          "name": "Switzerland",
-          "roles": [
-            "lawyers under the BGFA / LLCA"
-          ]
-        },
-        {
-          "code": "hkg",
-          "name": "Hong Kong (SAR of China)",
-          "roles": [
-            "Hong Kong solicitors",
-            "Hong Kong barristers"
-          ]
-        },
-        {
-          "code": "aus-act",
-          "name": "Australian Capital Territory (Australia)",
-          "roles": [
-            "Australian Capital Territory solicitors",
-            "Australian Capital Territory barristers"
-          ]
-        },
-        {
-          "code": "aus-nsw",
-          "name": "New South Wales (Australia)",
-          "roles": [
-            "New South Wales solicitors",
-            "New South Wales barristers"
-          ]
-        },
-        {
-          "code": "aus-nt",
-          "name": "Northern Territory (Australia)",
-          "roles": [
-            "Northern Territory solicitors",
-            "Northern Territory barristers"
-          ]
-        },
-        {
-          "code": "aus-qld",
-          "name": "Queensland (Australia)",
-          "roles": [
-            "Queensland solicitors",
-            "Queensland barristers"
-          ]
-        },
-        {
-          "code": "aus-sa",
-          "name": "South Australia (Australia)",
-          "roles": [
-            "South Australia solicitors",
-            "South Australia barristers"
-          ]
-        },
-        {
-          "code": "aus-tas",
-          "name": "Tasmania (Australia)",
-          "roles": [
-            "Tasmania solicitors",
-            "Tasmania barristers"
-          ]
-        },
-        {
-          "code": "aus-vic",
-          "name": "Victoria (Australia)",
-          "roles": [
-            "Victoria solicitors",
-            "Victoria barristers"
-          ]
-        },
-        {
-          "code": "aus-wa",
-          "name": "Western Australia (Australia)",
-          "roles": [
-            "Western Australia solicitors",
-            "Western Australia barristers"
-          ]
-        },
-        {
-          "code": "can-ab",
-          "name": "Alberta (Canada)",
-          "roles": [
-            "Alberta lawyers"
-          ]
-        },
-        {
-          "code": "can-bc",
-          "name": "British Columbia (Canada)",
-          "roles": [
-            "British Columbia lawyers"
-          ]
-        },
-        {
-          "code": "can-mb",
-          "name": "Manitoba (Canada)",
-          "roles": [
-            "Manitoba lawyers"
-          ]
-        },
-        {
-          "code": "can-nb",
-          "name": "New Brunswick (Canada)",
-          "roles": [
-            "New Brunswick lawyers"
-          ]
-        },
-        {
-          "code": "can-nl",
-          "name": "Newfoundland and Labrador (Canada)",
-          "roles": [
-            "Newfoundland and Labrador lawyers"
-          ]
-        },
-        {
-          "code": "can-ns",
-          "name": "Nova Scotia (Canada)",
-          "roles": [
-            "Nova Scotia lawyers"
-          ]
-        },
-        {
-          "code": "can-nt",
-          "name": "Northwest Territories (Canada)",
-          "roles": [
-            "Northwest Territories lawyers"
-          ]
-        },
-        {
-          "code": "can-nu",
-          "name": "Nunavut (Canada)",
-          "roles": [
-            "Nunavut lawyers"
-          ]
-        },
-        {
-          "code": "can-on",
-          "name": "Ontario (Canada)",
-          "roles": [
-            "Ontario lawyers"
-          ]
-        },
-        {
-          "code": "can-pe",
-          "name": "Prince Edward Island (Canada)",
-          "roles": [
-            "Prince Edward Island lawyers"
-          ]
-        },
-        {
-          "code": "can-qc",
-          "name": "Québec (Canada)",
-          "roles": [
-            "avocats du Québec"
-          ]
-        },
-        {
-          "code": "can-sk",
-          "name": "Saskatchewan (Canada)",
-          "roles": [
-            "Saskatchewan lawyers"
-          ]
-        },
-        {
-          "code": "can-yt",
-          "name": "Yukon (Canada)",
-          "roles": [
-            "Yukon lawyers"
-          ]
-        },
-        {
-          "code": "bra",
-          "name": "Brazil",
-          "roles": [
-            "advocacia and OAB disciplinary matters"
-          ]
-        }
-      ]
-    };
-    Object.assign(exports, { ETHICS_ATLAS });
-  },
   "js/classroom.js": (exports, require) => {
     // The professor responds to key ideas, never scores free text or stores answers.
     const LESSON=[
@@ -35918,336 +37206,6 @@
       });
     }
     Object.assign(exports, { chatLine, chatNotice, chatReward, showChat, chatFocused, focusChat, mountChat });
-  },
-  "js/data/justice-sources.js": (exports, require) => {
-    // Reviewed excerpts shared by the game and the Worker. Sitting bench revision
-    // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
-    // Links use PDF pagination. Pins use the printed slip or U.S. Reports page.
-    // The keys are permanent skill IDs, independent of seating and player saves.
-    const JUSTICE_SOURCES = {
-      'scj-104': {
-        id:'scj-104',surname:'Kennedy',title:'Justice Kennedy',source:'obergefell',
-        short:'Obergefell',caption:'Obergefell v. Hodges',credit:'Opinion of the Court',
-        docket:'Nos. 14-556, 14-562, 14-571 & 14-574',date:'June 26, 2015',
-        facts:'Same-sex couples asked their states to let them marry or recognize their marriages from other states. How should history inform the scope of the right?',
-        url:'https://www.govinfo.gov/content/pkg/USREPORTS-576/pdf/USREPORTS-576-644.pdf',
-        passages:{
-          history:{quote:'History and tradition guide and discipline this inquiry but do not set its outer boundaries.',pin:'576 U.S. 664',page:21},
-          marriage:{quote:'the right to marry is protected by the Constitution.',pin:'576 U.S. 664',page:21,context:', the Court has long held'},
-        },
-      },
-      'scj-108': {
-        id:'scj-108',surname:'Breyer',title:'Justice Breyer',source:'booker',
-        short:'Booker',caption:'United States v. Booker',credit:'Opinion of the Court on the remedy',
-        docket:'Nos. 04-104 & 04-105',date:'January 12, 2005',
-        facts:'After the Court found a Sixth Amendment problem with mandatory federal sentencing guidelines, Justice Breyer wrote the opinion on the remedy. What would judges still have to consider?',
-        url:'https://www.govinfo.gov/content/pkg/USREPORTS-543/pdf/USREPORTS-543-220.pdf',
-        passages:{
-          advisory:{quote:'makes the Guidelines effectively advisory.',pin:'543 U.S. 245',page:26,context:', the modified sentencing statute'},
-          ranges:{quote:'It requires a sentencing court to consider Guidelines ranges',pin:'543 U.S. 245',page:26},
-        },
-      },
-      'scj-101': {
-        id:'scj-101',surname:'Stevens',title:'Justice Stevens',source:'apprendi',
-        short:'Apprendi',caption:'Apprendi v. New Jersey',credit:'Opinion of the Court',
-        docket:'No. 99-478',date:'June 26, 2000',
-        facts:'A judge found a biased purpose and imposed a sentence above the usual maximum. Who must find a disputed fact that raises that ceiling? The Court made an exception for the fact of a prior conviction.',
-        url:'https://www.govinfo.gov/content/pkg/USREPORTS-530/pdf/USREPORTS-530-466.pdf',
-        passages:{
-          jury:{quote:'must be submitted to a jury, and proved beyond a reasonable doubt.',pin:'530 U.S. 490',page:25,context:', apart from a prior conviction, a fact that raises the statutory maximum'},
-          maximum:{quote:'beyond the prescribed statutory maximum',pin:'530 U.S. 490',page:25,context:', the issue was whether the fact increased the penalty'},
-        },
-      },
-      'scj-107': {
-        id:'scj-107',surname:'Ginsburg',title:'Justice Ginsburg',source:'virginia',
-        short:'Virginia',caption:'United States v. Virginia',credit:'Opinion of the Court',
-        docket:'Nos. 94-1941 & 94-2107',date:'June 26, 1996',
-        facts:'Virginia reserved admission to its military institute for men. The state proposed a separate program for women.',
-        url:'https://www.govinfo.gov/content/pkg/USREPORTS-518/pdf/USREPORTS-518-515.pdf',
-        passages:{
-          justification:{quote:'The justification must be genuine, not hypothesized or invented post hoc in response to litigation.',pin:'518 U.S. 533',page:19},
-          generalizations:{quote:'it must not rely on overbroad generalizations',pin:'518 U.S. 533',page:19},
-        },
-      },
-      'scj-103': {
-        id:'scj-103',surname:'Scalia',title:'Justice Scalia',source:'crawford',
-        short:'Crawford',caption:'Crawford v. Washington',credit:'Opinion of the Court',
-        docket:'No. 02-9410',date:'March 8, 2004',
-        facts:'Prosecutors played a recorded police interview for a jury. The accused had no opportunity to cross-examine the witness.',
-        url:'https://www.govinfo.gov/content/pkg/USREPORTS-541/pdf/USREPORTS-541-36.pdf',
-        passages:{
-          confrontation:{quote:'It commands, not that evidence be reliable, but that reliability be assessed in a particular manner',pin:'541 U.S. 61',page:26},
-          testing:{quote:'by testing in the crucible of cross-examination.',pin:'541 U.S. 61',page:26},
-        },
-      },
-      "scj-115": {
-        "id": "scj-115",
-        "surname": "Barrett",
-        "title": "Justice Barrett",
-        "source": "moody",
-        "short": "Moody",
-        "caption": "Moody v. NetChoice, LLC",
-        "credit": "Concurrence",
-        "docket": "Nos. 22-277 & 22-555",
-        "date": "July 1, 2024",
-        "facts": "Florida and Texas passed laws limiting how social media companies could moderate content on their platforms.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/22-277_d18f.pdf",
-        "passages": {
-          "algorithm": {
-            "quote": "might be different for that kind of algorithm.",
-            "pin": "slip p. 2",
-            "page": 39,
-            "context": ", the First Amendment implications of the two laws"
-          },
-          "scope": {
-            "quote": "the dangers of bringing a facial challenge",
-            "pin": "slip p. 1",
-            "page": 38,
-            "context": ", the cases illustrate"
-          },
-          "editorial": {
-            "quote": "the First Amendment protects their exercise of editorial judgment",
-            "pin": "slip p. 2",
-            "page": 39,
-            "context": " about human editors using algorithms,"
-          }
-        }
-      },
-      "scj-113": {
-        "id": "scj-113",
-        "surname": "Gorsuch",
-        "title": "Justice Gorsuch",
-        "source": "coinbase",
-        "short": "Coinbase",
-        "caption": "Coinbase, Inc. v. Suski",
-        "credit": "Concurrence",
-        "docket": "No. 23-3",
-        "date": "May 23, 2024",
-        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
-        "passages": {
-          "agreements": {
-            "quote": "the primacy of the parties’ agreements",
-            "pin": "slip p. 2",
-            "page": 12,
-            "context": ", the Court reaffirmed"
-          },
-          "result": {
-            "quote": "does not endorse the reasoning",
-            "pin": "slip p. 2",
-            "page": 12,
-            "context": ", the Court affirmed the result but"
-          }
-        }
-      },
-      "scj-111": {
-        "id": "scj-111",
-        "surname": "Sotomayor",
-        "title": "Justice Sotomayor",
-        "source": "cunningham",
-        "short": "Cunningham",
-        "caption": "Cunningham v. Cornell University",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-1007",
-        "date": "April 17, 2025",
-        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
-        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
-        "passages": {
-          "defenses": {
-            "quote": "the §1108 exemptions must be pleaded and proved by the defendant",
-            "pin": "slip p. 8",
-            "page": 11
-          },
-          "allegations": {
-            "quote": "Section 1106(a)(1)(C) contains three elements.",
-            "pin": "slip p. 6",
-            "page": 9
-          }
-        }
-      },
-      "scj-106": {
-        "id": "scj-106",
-        "surname": "Thomas",
-        "title": "Justice Thomas",
-        "source": "starbucks",
-        "short": "Starbucks",
-        "caption": "Starbucks Corp. v. McKinney",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-367",
-        "date": "June 13, 2024",
-        "facts": "The National Labor Relations Board (NLRB) asked a judge to put fired Starbucks employees back to work while their case was pending.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-367_f3b7.pdf",
-        "passages": {
-          "factors": {
-            "quote": "district courts must apply the traditional four factors articulated in Winter",
-            "pin": "slip p. 11",
-            "page": 14
-          },
-          "threshold": {
-            "quote": "it substantively lowers the bar for securing a preliminary injunction",
-            "pin": "slip p. 8",
-            "page": 11,
-            "context": " about the reasonable-cause test,"
-          }
-        }
-      },
-      "scj-109": {
-        "id": "scj-109",
-        "surname": "Roberts",
-        "title": "Chief Justice Roberts",
-        "source": "bissonnette",
-        "short": "Bissonnette",
-        "caption": "Bissonnette v. LePage Bakeries",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-51",
-        "date": "April 12, 2024",
-        "facts": "Two drivers who distributed baked goods wanted a court to hear their wage claims. Their contracts called for arbitration.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-51_6647.pdf",
-        "passages": {
-          "reserved": {
-            "quote": "We do not decide those issues.",
-            "pin": "slip p. 5 n. 2",
-            "page": 8
-          },
-          "industry": {
-            "quote": "A transportation worker need not work in the transportation industry",
-            "pin": "slip p. 9",
-            "page": 12
-          }
-        }
-      },
-      "scj-110": {
-        "id": "scj-110",
-        "surname": "Alito",
-        "title": "Justice Alito",
-        "source": "cunningham",
-        "short": "Cunningham",
-        "caption": "Cunningham v. Cornell University",
-        "credit": "Concurrence",
-        "docket": "No. 23-1007",
-        "date": "April 17, 2025",
-        "facts": "Cornell employees challenged the fees their retirement plans paid outside service providers.",
-        "url": "https://www.supremecourt.gov/opinions/24pdf/23-1007_h3ci.pdf",
-        "passages": {
-          "reply": {
-            "quote": "District courts should strongly consider utilizing this option",
-            "pin": "slip p. 3",
-            "page": 21,
-            "context": " about ordering a reply,"
-          }
-        }
-      },
-      "scj-112": {
-        "id": "scj-112",
-        "surname": "Kagan",
-        "title": "Justice Kagan",
-        "source": "muldrow",
-        "short": "Muldrow",
-        "caption": "Muldrow v. City of St. Louis",
-        "credit": "Opinion of the Court",
-        "docket": "No. 22-193",
-        "date": "April 17, 2024",
-        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
-        "passages": {
-          "harm": {
-            "quote": "a transferee must show some harm",
-            "pin": "slip p. 6",
-            "page": 9
-          },
-          "schedule": {
-            "quote": "Her schedule became less regular",
-            "pin": "slip p. 10",
-            "page": 13
-          }
-        }
-      },
-      "scj-114": {
-        "id": "scj-114",
-        "surname": "Kavanaugh",
-        "title": "Justice Kavanaugh",
-        "source": "muldrow",
-        "short": "Muldrow",
-        "caption": "Muldrow v. City of St. Louis",
-        "credit": "Concurrence in the judgment",
-        "docket": "No. 22-193",
-        "date": "April 17, 2024",
-        "facts": "A police sergeant challenged a transfer that changed her duties and schedule while leaving her rank and pay intact.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/22-193_q86b.pdf",
-        "passages": {
-          "harm": {
-            "quote": "The discrimination is harm.",
-            "pin": "slip p. 2",
-            "page": 21
-          },
-          "damages": {
-            "quote": "can affect the amount of any damages",
-            "pin": "slip p. 2",
-            "page": 21,
-            "context": ", a transfer without a pay cut"
-          }
-        }
-      },
-      "scj-116": {
-        "id": "scj-116",
-        "surname": "Jackson",
-        "title": "Justice Jackson",
-        "source": "coinbase",
-        "short": "Coinbase",
-        "caption": "Coinbase, Inc. v. Suski",
-        "credit": "Opinion of the Court",
-        "docket": "No. 23-3",
-        "date": "May 23, 2024",
-        "facts": "Coinbase users signed up for an account, then entered a sweepstakes. The two agreements pointed to different ways to settle disputes.",
-        "url": "https://www.supremecourt.gov/opinions/23pdf/23-3_879d.pdf",
-        "passages": {
-          "judge": {
-            "quote": "a court must decide which contract governs.",
-            "pin": "slip p. 8",
-            "page": 10
-          },
-          "reserved": {
-            "quote": "We decline to consider auxiliary questions",
-            "pin": "slip p. 8",
-            "page": 10
-          }
-        }
-      }
-    };
-
-    // Only trusted passage records supply quotations, attribution and URLs.
-    function justiceCitation(justiceId, passageId) {
-      const source = JUSTICE_SOURCES[justiceId];
-      if (!source || !Object.hasOwn(source.passages, passageId)) return null;
-      const p = source.passages[passageId];
-      return {
-        caption: source.caption, short: source.short, credit: source.credit,
-        pin: p.pin, quote: p.quote, context: p.context || ',',
-        url: source.url + '#page=' + p.page,
-      };
-    }
-
-    // Only trusted source metadata speaks in the first person about past writing.
-    // The simulation's new reasoning always follows the closing quotation mark.
-    function writingIntro(source) {
-      const separate=!source.credit.startsWith('Opinion of the Court');
-      const writing=(separate?'my '+source.credit.toLowerCase()+' in ':'')+source.caption;
-      // Some excerpts start mid-sentence. Supply the missing subject outside the quote.
-      if(source.context && source.context!==',')return 'As I wrote in '+writing+source.context;
-      return separate?'In '+writing+', I wrote,':'I wrote in '+writing+',';
-    }
-
-    function spokenJusticeReply(reply) {
-      if(!reply.source)return reply.text;
-      const {source}=reply;
-      const stop=/[.?!]$/.test(source.quote)?'':'.';
-      return writingIntro(source)+' “'+source.quote+'”'+stop+' '+reply.text;
-    }
-
-    function officialOpinion(link){
-      return typeof link==='string' && /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link);
-    }
-    Object.assign(exports, { JUSTICE_SOURCES, justiceCitation, writingIntro, spokenJusticeReply, officialOpinion });
   },
   "js/ui/online.js": (exports, require) => {
     // Online HUD indicator and the "Who's in" roster panel.
@@ -40746,7 +41704,7 @@
 
     // Keep the court visible. The server supplies the firm chat pair, while
     // this composer owns the local pending state and the citation disclosure.
-    function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onClose }) {
+    function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
       const id = def.justiceId;
       const guide = JUSTICE_SOURCES[id];
       const groups = JUSTICE_QUESTIONS[id];
@@ -40805,8 +41763,9 @@
       for(const key of Object.keys(guide.passages))$('.jc-start').append(sourceBlock(justiceCitation(id,key)));
       scroll.open=!live;
       showSpeech('justice',actor,guide.title,def.greeting);
-      $('.jc-bench').onclick = onBench;
-      $('.jc-bench').hidden = !onBench;
+      $('.jc-bench').onclick = onPreside || onBench;
+      $('.jc-bench').hidden = !onBench && !onPreside;
+      if (onPreside) $('.jc-bench').textContent = 'Ask to preside';
       $('.jc-done').onclick = onClose;
       input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
       input.placeholder='Ask about an opinion or try a hypothetical…';
@@ -46691,7 +47650,7 @@
     const { neon, diploma, aquarium, mansionModel } = require("js/world/luxury.js");
     const { LQ_STORIES, MEETINGS } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
-    const { drawJudgeChair, drawSleepingJudge } = require("js/entities/robots.js");
+    const { drawJudgeChair } = require("js/entities/robots.js");
     const { drawRobotJustice, drawAssemblyJudge } = require("js/entities/justices.js");
     const { chairRow } = require("js/data/mars-court.js");
     const { texture } = require("js/engine/habitat.js");
@@ -47525,13 +48484,14 @@
       },
       districtwitnessbox: {
         w: 2, h: 2, solid: true,
-        draw(ctx, ox, oy) {
+        draw(ctx, ox, oy, prop) {
           const wood = '#98724e';
           box(ctx, ox, oy, -.43, -.43, 1.85, 1.85, 5, '#b29370');
           box(ctx, ox, oy, -.43, -.43, 1.85, .13, 36, wood, 5);
           box(ctx, ox, oy, 1.28, -.32, .14, 1.65, 35, wood, 5);
           const chair = p(ox, oy, .55, .1);
           PROPS.clientchair.draw(ctx, chair.x, chair.y - 4, { facing: 'n' });
+          prop?.trial?.witness?.draw(ctx,chair.x,chair.y-5,0);
           box(ctx, ox, oy, -.43, 1.21, 1.85, .2, 27, wood, 5);
           box(ctx, ox, oy, -.46, 1.18, 1.91, .26, 3, '#c8a277', 32);
           face(ctx, ox, oy, -.41, 1.42, 22, () => {
@@ -47544,7 +48504,9 @@
         draw(ctx, ox, oy, prop, t) {
           box(ctx, ox, oy, -.45, -.45, 4.9, 1.9, 8, '#8a654a');
           const chair = p(ox, oy, 2, -.05);
-          drawSleepingJudge(ctx, chair.x, chair.y - 8, t, false);
+          const judge=prop?.trial?.judge;
+          if(judge) drawRobotJustice(ctx,chair.x,chair.y-8,judge.surname,{seated:true});
+          else drawJudgeChair(ctx,chair.x,chair.y-8);
           box(ctx, ox, oy, -.4, .4, 4.8, .68, 42, '#7c533b', 8);
           box(ctx, ox, oy, -.43, .37, 4.86, .74, 4, '#a9845c', 50);
           face(ctx, ox, oy, -.4, 1.08, 8, () => {
@@ -47552,7 +48514,7 @@
               ctx.strokeStyle = '#b18a66'; ctx.strokeRect(3 + 30 * i, -36, 26, 30);
               ctx.strokeStyle = '#604332'; ctx.strokeRect(5 + 30 * i, -34, 22, 26);
             }
-            goldPlaque(ctx,76,-29,52,12,'JUDGE GPT',7);
+            goldPlaque(ctx,76,-29,72,12,judge ? judge.surname.toUpperCase() : 'SELECT JUDGE',7);
           });
         },
       },
@@ -48284,7 +49246,10 @@
           const dx=(mx-pt.x)/renderer.viewScale,dy=(my-pt.y)/renderer.viewScale;
           return dy>=-54&&dy<=9&&Math.abs(dx)<22;
         },
-        draw(ctx,ox,oy,prop) { clientChairAt(ctx,ox,oy,0,prop?.facing==='n'); },
+        draw(ctx,ox,oy,prop) {
+          clientChairAt(ctx,ox,oy,0,prop?.facing==='n');
+          prop?.trial?.atTable(prop.party)?.draw(ctx,ox,oy,0);
+        },
       },
       // Three client chairs side by side: the courtroom's bar section.
       chairrow: {

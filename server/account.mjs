@@ -3,7 +3,8 @@
 // idempotency ledger in a SQLite table, trimmed to the latest 200 rows per
 // client.
 
-import { reserveName } from './jev.mjs';
+import { reserve } from './reservations.mjs';
+import { reserveName, reserveLesson } from './jev.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { painting } from '../js/data/paintings.js';
 import { verifyWrit } from '../js/writs.js';
@@ -38,6 +39,10 @@ export class Account extends DurableObject {
       if (pending) await this.finishPainting(pending);
     });
   }
+
+  reserveClerkSearch() { return reserve(this.ctx.storage.kv, Date.now(), 'clerkSearches', 20); }
+
+  reserveNpcQuestion() { return reserveLesson(this.ctx.storage.kv, Date.now()); }
 
   reserveLawyerName() { return reserveName(this.ctx.storage.kv, Date.now()); }
 
