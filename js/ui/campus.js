@@ -17,7 +17,7 @@ const data = {
 };
 
 // Public reading-room practice is isolated from the graded inbox and saved progress.
-export function openCampus(action, openPanel, pack = 'mixed') {
+export function openCampus(action, openPanel, pack = 'mixed', {remember, notes} = {}) {
   const body = openPanel('');
   document.getElementById('panel-inner').classList.add('campus-panel');
   const root = document.createElement('div');
@@ -35,7 +35,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
     heading.focus({preventScroll:true});
   }
   function tabs(active) {
-    return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World'}).map(
+    return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World',...(notes ? {notes:'My Notes'} : {})}).map(
       ([id,name])=>`<button data-panel="${id}" ${active===id?'aria-current="page"':''}>${name}</button>`).join('') + '</div>';
   }
   function ask() {
@@ -208,7 +208,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
         <select id="study-case" aria-label="Choose a case">${cases.map((item,i) =>
           `<option value="${item.id}" ${item === q ? 'selected' : ''}>${attempts.has(item.id) ? '✓ ' : ''}${i + 1}. ${escapeHTML(item.subject)}</option>`).join('')}</select>
       </div>
-      <p class="note">Ungraded · Independent review pending. Replies clear when you close this panel. Your assignment, gold and Ethics stay the same.</p>
+      <p class="note">Ungraded · Independent review pending. Notes last for this session. Your assignment, gold and Ethics stay the same.</p>
       ${comparing ? `<strong>Friday’s attachment · Try the same delivery in another state</strong><div class="questions">${compareButtons(q)}</div>` : ''}
       <p class="micro">${index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
       <p>${escapeHTML(q.body)}</p>
@@ -223,6 +223,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
     $('#study-case').onchange = () => study($('#study-case').value);
     function reveal(selected, scroll) {
       attempts.set(q.id, selected);
+      if (scroll) remember?.(q, q.choices.indexOf(selected));
       all('[data-answer]').forEach((b, j) => {
         b.disabled = true;
         if (choices[j].grade === 'correct') b.className = 'correct';
@@ -256,7 +257,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
     const q = data.cases[i], id = i ? 'newyork':'california';
     page('practice','Study table  /  BarMail','One memo, two offices',`
       <div class="switch">${data.cases.map((c,j)=>`<button data-case="${j}" ${i===j?'aria-current="page"':''}>${c.jurisdiction} ${answers[j]!=null?'✓':''}</button>`).join('')}</div>
-      <p class="note">Two fictional exercises from LawScape. Practice only. No gold or Ethics changes.</p>
+      <p class="note">Two fictional exercises from LawScape. Ungraded notes last for this session. No gold or Ethics changes.</p>
       <button class="textlink" data-study="id_attachment">Friday’s attachment · Compare four more states →</button>
       <h3>${escapeHTML(q.subject)}</h3><p class="micro">${escapeHTML(q.from)} · ${escapeHTML(q.role)}</p>
       <p>${escapeHTML(q.body)}</p>
@@ -267,6 +268,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
     $('#readRule').onclick=()=>shelves(id,'4.4');
     function reveal(j,scroll) {
       answers[i]=j;
+      if (scroll) remember?.(q, j);
       const correct = q.choices[j].grade==='correct';
       all('[data-choice]').forEach((b,n)=>{
         b.disabled = true;
@@ -292,7 +294,7 @@ export function openCampus(action, openPanel, pack = 'mixed') {
     if (b.dataset.study) return study(b.dataset.study);
     if (b.dataset.shelf) return shelves(b.dataset.shelf);
     if (b.dataset.case) return practice(Number(b.dataset.case));
-    ({shelves,practice,study,world,atlas})[b.dataset.panel]();
+    ({shelves,practice,study,world,atlas,notes})[b.dataset.panel]();
   });
-  ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world})[action]();
+  ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world,study})[action]();
 }

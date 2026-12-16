@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.32.0
+game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.33.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Try **District Court → Select judge** to question Hem and Mr. Moneybags.
@@ -88,7 +88,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.32.0** includes lighting, zoom, an
+Version **0.33.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -193,8 +193,11 @@ npm start                     # http://127.0.0.1:8000
 
 Click or tap to walk and interact. WASD and arrow keys also move your attorney.
 The Work Phone upgrade lets you use BarMail outside the office. Wrong answers on scored cases
-collect on your study list, which you can export from **Record**. **Law Library
-→ My Notes** keeps the underlying principles after you correct those replies.
+collect on your study list, which you can export from **Record**. Open
+**Law Library → My Notes** to see every BarMail question you’ve answered on
+a growing topic map. Explore shared questions, search the index, replay how the
+map grew or export a linked Markdown notebook. Scored notes stay with your
+attorney after a correction. Ungraded practice stays in the current session.
 
 The [online setup guide](docs/ONLINE.md#optional-jev-name-suggestions) covers
 Jev name suggestions, Professor Jev’s ethics lessons, Derek Balam’s Supreme Court

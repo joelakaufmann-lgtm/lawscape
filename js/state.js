@@ -9,6 +9,7 @@ import { CAMPUS } from './data/campus.js';
 import { normalizeListening } from './data/soundtrack.js';
 import { paintingSlots } from './data/paintings.js';
 import { practicePack } from './data/practice-packs.js';
+import { ALL_MAIL_SCENARIOS } from './data/mail.js';
 import { tidyWishlist, hasBoard } from './data/collectibles.js';
 import { freshApprenticeship, grantUnlocks } from './apprenticeship.js';
 import { newDay, restoreDay, MINUTE_MS } from './day.js';
@@ -40,6 +41,7 @@ function newRunId() {
 export const BASE_MAX_ETHICS = 100;
 export const MISSED_LIMIT = 300; // study-list entries kept per character
 export const MONEYBAGS_MAX_ETHICS = 50;
+const scoredIds = new Set(ALL_MAIL_SCENARIOS.map(s => s.id));
 
 export function freshState() {
   return {
@@ -102,7 +104,8 @@ export function freshState() {
     lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
     lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
     holmesMail: [],        // Older saves may contain private chambers mail. Never show or publish it.
-    noteIds: [],           // retained after a correct reply resolves the study item
+    noteIds: [],           // scored questions in order of last answer, newest last
+    noteProgress: {},      // private counts and first/latest answer times, no copied content
     missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
     butlerName: '',
     pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
@@ -202,6 +205,40 @@ export function save() {
 
 export function hasSave() {
   try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; }
+}
+
+// Only store references to scored BarMail. Ungraded practice lives in the UI.
+function restoreNotes(next, data) {
+  const saved = Array.isArray(data.noteIds) ? data.noteIds : [];
+  const open = new Map(next.missed.map(entry => [entry.id, entry]));
+  // Prior saves kept only mistakes in noteIds. Recover other known answers
+  // from this round without disturbing the order of the saved notebook.
+  const ids = new Set();
+  for (const id of [...next.seen, ...open.keys(), ...saved]) {
+    if (!scoredIds.has(id)) continue;
+    ids.delete(id);
+    ids.add(id);
+  }
+  next.noteIds = [...ids].slice(-MISSED_LIMIT);
+  next.noteProgress = {};
+  for (const id of next.noteIds) {
+    const record = data.noteProgress?.[id];
+    const miss = open.get(id);
+    const valid = Number.isSafeInteger(record?.attempts) && record.attempts > 0
+      && Number.isSafeInteger(record.misses) && record.misses >= (miss ? 1 : 0) && record.misses <= record.attempts;
+    // For legacy data, count only the replies we can infer. A saved mistake
+    // outside the review queue was subsequently answered correctly.
+    const corrected = !data.noteProgress && saved.includes(id) && !miss;
+    const at = valid ? record.at : miss?.at;
+    // A legacy miss only dates the last wrong reply. Leave its first date unknown.
+    const first = valid ? record.firstAt : 0;
+    next.noteProgress[id] = {
+      at: Number.isSafeInteger(at) && at > 0 && at <= 8.64e15 ? at : 0,
+      firstAt: Number.isSafeInteger(first) && first > 0 && first <= 8.64e15 ? first : 0,
+      attempts: valid ? record.attempts : corrected ? 2 : 1,
+      misses: valid ? record.misses : miss || corrected ? 1 : 0,
+    };
+  }
 }
 
 // Normalise a saved or server-held character document into a complete state
@@ -322,8 +359,7 @@ export function normalizeSave(data) {
   next.missed = Array.isArray(next.missed)
     ? next.missed.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isInteger(m.choiceIndex)).map((m) => ({ id: m.id, choiceIndex: m.choiceIndex, ...(m.reviewed ? {reviewed:true}:{}), at: Number.isFinite(m.at) ? m.at : 0 })).slice(-MISSED_LIMIT)
     : [];
-  const notes = Array.isArray(data.noteIds) ? data.noteIds : next.missed.map(entry => entry.id);
-  next.noteIds = [...new Set(notes.filter(id => typeof id === 'string' && id.length <= 160))].slice(-MISSED_LIMIT);
+  restoreNotes(next, data);
   next.holmesMail = Array.isArray(next.holmesMail)
     ? next.holmesMail.filter((m) => m && typeof m === 'object' && typeof m.id === 'string').slice(0, 20)
       .map((m) => ({ id: m.id, q: String(m.q ?? ''), a: String(m.a ?? ''), kind: m.kind === 'refused' || m.kind === 'error' ? m.kind : 'answer', truncated: !!m.truncated, at: Number.isFinite(m.at) ? m.at : 0, read: !!m.read }))

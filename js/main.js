@@ -1193,8 +1193,13 @@ const activities=domeActivities({
   go:(id,pos,lift=false)=>{$('panel-close').click();return lift?enterZone(id,pos):travelTo(id,pos);},online:()=>!!online,
   seat:x=>{watchReturnPos={x,y:8};player.x=x;player.y=7;player.facing=1;player.activity='sitting';},
   onAir:live=>{for(const p of ZONES.newsroom.props)if(['studio_cam','newsdesk'].includes(p.type))p.live=live;},
-  stand:stopWatchingTV,end:gameOver,research:openRuleLibrary,publicRules:()=>openCampus('rules',openPanel,state.practicePack)
+  stand:stopWatchingTV,end:gameOver,research:openRuleLibrary,publicRules:()=>readingRoom('rules'),practice:()=>readingRoom('study')
 });
+function readingRoom(action){
+  return openCampus(action, openPanel, state.practicePack, {
+    remember: activities.remember, notes: state.zone==='law_library' ? activities.actions.notes : null,
+  });
+}
 let student=null,soloTurn=0,classTimer=null;
 function professorLine(text){
   chatLine({name:'Professor Jev',text});
@@ -1255,13 +1260,13 @@ function runAction(action, prop = null) {
   }
   if(action==='class_seat')return online?online.client.sendStudent(prop.x,prop.y):seatStudent(prop);
   if(Object.hasOwn(activities.actions,action))return activities.actions[action]();
-  if (action==='private_library' && zone.mansion) return openCampus('rules', openPanel, state.practicePack);
+  if (action==='private_library' && zone.mansion) return readingRoom('rules');
   if (action==='swim' && zone.mansion) return approachTarget({walkOnto:true,approach:{x:7,y:4}});
   if (action==='leave_mansion' && zone.mansion) return useDoor(zone.portals[0]);
   if (action==='degree' && homeHas('degree')) return showDialogue({name:'University of Mars School of Law',text:'Juris Doctor · '+homeDiploma()+' · Awarded for 100 correct BarMail answers.'});
   if (action==='aquarium' && homeHas('aquarium')) return showDialogue({name:'Martian Aquarium',text:homeFish().map(id=>FISH[id][0]).join(' · ') || 'Catch your first fish at Tudor Pond to see its hologram here.'});
   if (action === 'darts' && zone.id === 'sidebar') return openDarts(openPanel, () => Math.max(0,(state.slowUntil || 0) - now()));
-  if (['law_library','lq_hq'].includes(zone.id) && ['rules','compare','us_atlas','world_atlas','ask_lq'].includes(action)) return openCampus(action, openPanel, state.practicePack);
+  if (['law_library','lq_hq'].includes(zone.id) && ['rules','compare','us_atlas','world_atlas','ask_lq'].includes(action)) return readingRoom(action);
   switch (action) {
     case 'chambers': return enterZone('judges_chambers');
     case 'glare': toast('Mr. Hardsell glares at you.');break;
@@ -2105,11 +2110,16 @@ function renderScenarioResult(s, choice, result) {
       + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
   }
   if(!s.studyOnly) renderWishes(deltaEl,packIdForSourceType(s.sourceType),result.unlocked);
-  if(!result.correct){
+  if(!result.disbarred){
     const visit=document.createElement('button');visit.className='small';
-    visit.textContent=s.studyOnly?'Session review · Visit Law Library':'Sent to the Law Library · '+state.missed.length+' open · Visit';
-    visit.onclick=()=>{closeEmail();travelTo('law_library',null,activities.actions.reports);};
-    deltaEl.append(document.createElement('br'),s.studyOnly?'Added to My Notes for this session. ':'Saved to My Notes. ',visit);
+    const visited=state.visited.includes('law_library');
+    visit.textContent=visited?'My Notes · Law Library':'Show route to My Notes';
+    visit.onclick=()=>{
+      closeEmail();
+      if(visited)travelTo('law_library',null,activities.actions.notes);
+      else guideTo('law_library');
+    };
+    deltaEl.append(document.createElement('br'),s.studyOnly?'Added for this session. ':'Note updated. ',visit);
   }
   if (!s.studyOnly && !result.correct && s.shelfId) {
     explainEl.append(document.createElement('br'), s.rule + '. ' + s.explanation);
@@ -2640,7 +2650,7 @@ function openRuleLibrary() {
     return;
   }
 
-  openCampus('rules', openPanel, state.practicePack);
+  readingRoom('rules');
 }
 
 function startDocumentReview() {
@@ -3600,7 +3610,7 @@ function openHelp() {
   body.innerHTML = `
     <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Defense gives you 20 seconds per question. Choose <b>Pause timer</b> or press Esc to keep your remaining time. Taking testimony is untimed. Review missed objections in Record.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to explore the topics, rules and explanations behind your BarMail replies. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
     <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>

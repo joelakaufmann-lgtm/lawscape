@@ -1182,8 +1182,13 @@
       go:(id,pos,lift=false)=>{$('panel-close').click();return lift?enterZone(id,pos):travelTo(id,pos);},online:()=>!!online,
       seat:x=>{watchReturnPos={x,y:8};player.x=x;player.y=7;player.facing=1;player.activity='sitting';},
       onAir:live=>{for(const p of ZONES.newsroom.props)if(['studio_cam','newsdesk'].includes(p.type))p.live=live;},
-      stand:stopWatchingTV,end:gameOver,research:openRuleLibrary,publicRules:()=>openCampus('rules',openPanel,state.practicePack)
+      stand:stopWatchingTV,end:gameOver,research:openRuleLibrary,publicRules:()=>readingRoom('rules'),practice:()=>readingRoom('study')
     });
+    function readingRoom(action){
+      return openCampus(action, openPanel, state.practicePack, {
+        remember: activities.remember, notes: state.zone==='law_library' ? activities.actions.notes : null,
+      });
+    }
     let student=null,soloTurn=0,classTimer=null;
     function professorLine(text){
       chatLine({name:'Professor Jev',text});
@@ -1244,13 +1249,13 @@
       }
       if(action==='class_seat')return online?online.client.sendStudent(prop.x,prop.y):seatStudent(prop);
       if(Object.hasOwn(activities.actions,action))return activities.actions[action]();
-      if (action==='private_library' && zone.mansion) return openCampus('rules', openPanel, state.practicePack);
+      if (action==='private_library' && zone.mansion) return readingRoom('rules');
       if (action==='swim' && zone.mansion) return approachTarget({walkOnto:true,approach:{x:7,y:4}});
       if (action==='leave_mansion' && zone.mansion) return useDoor(zone.portals[0]);
       if (action==='degree' && homeHas('degree')) return showDialogue({name:'University of Mars School of Law',text:'Juris Doctor · '+homeDiploma()+' · Awarded for 100 correct BarMail answers.'});
       if (action==='aquarium' && homeHas('aquarium')) return showDialogue({name:'Martian Aquarium',text:homeFish().map(id=>FISH[id][0]).join(' · ') || 'Catch your first fish at Tudor Pond to see its hologram here.'});
       if (action === 'darts' && zone.id === 'sidebar') return openDarts(openPanel, () => Math.max(0,(state.slowUntil || 0) - now()));
-      if (['law_library','lq_hq'].includes(zone.id) && ['rules','compare','us_atlas','world_atlas','ask_lq'].includes(action)) return openCampus(action, openPanel, state.practicePack);
+      if (['law_library','lq_hq'].includes(zone.id) && ['rules','compare','us_atlas','world_atlas','ask_lq'].includes(action)) return readingRoom(action);
       switch (action) {
         case 'chambers': return enterZone('judges_chambers');
         case 'glare': toast('Mr. Hardsell glares at you.');break;
@@ -2094,11 +2099,16 @@
           + `<br><span class="muted">Recover Ethics: two correct answers in a row heal 10, rest at your apartment, or have a coffee or espresso. This question is on your study list (Record → Export).</span>`;
       }
       if(!s.studyOnly) renderWishes(deltaEl,packIdForSourceType(s.sourceType),result.unlocked);
-      if(!result.correct){
+      if(!result.disbarred){
         const visit=document.createElement('button');visit.className='small';
-        visit.textContent=s.studyOnly?'Session review · Visit Law Library':'Sent to the Law Library · '+state.missed.length+' open · Visit';
-        visit.onclick=()=>{closeEmail();travelTo('law_library',null,activities.actions.reports);};
-        deltaEl.append(document.createElement('br'),s.studyOnly?'Added to My Notes for this session. ':'Saved to My Notes. ',visit);
+        const visited=state.visited.includes('law_library');
+        visit.textContent=visited?'My Notes · Law Library':'Show route to My Notes';
+        visit.onclick=()=>{
+          closeEmail();
+          if(visited)travelTo('law_library',null,activities.actions.notes);
+          else guideTo('law_library');
+        };
+        deltaEl.append(document.createElement('br'),s.studyOnly?'Added for this session. ':'Note updated. ',visit);
       }
       if (!s.studyOnly && !result.correct && s.shelfId) {
         explainEl.append(document.createElement('br'), s.rule + '. ' + s.explanation);
@@ -2629,7 +2639,7 @@
         return;
       }
 
-      openCampus('rules', openPanel, state.practicePack);
+      readingRoom('rules');
     }
 
     function startDocumentReview() {
@@ -3589,7 +3599,7 @@
       body.innerHTML = `
         <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Defense gives you 20 seconds per question. Choose <b>Pause timer</b> or press Esc to keep your remaining time. Taking testimony is untimed. Review missed objections in Record.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to explore the topics, rules and explanations behind your BarMail replies. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
@@ -10140,6 +10150,7 @@
     const { normalizeListening } = require("js/data/soundtrack.js");
     const { paintingSlots } = require("js/data/paintings.js");
     const { practicePack } = require("js/data/practice-packs.js");
+    const { ALL_MAIL_SCENARIOS } = require("js/data/mail.js");
     const { tidyWishlist, hasBoard } = require("js/data/collectibles.js");
     const { freshApprenticeship, grantUnlocks } = require("js/apprenticeship.js");
     const { newDay, restoreDay, MINUTE_MS } = require("js/day.js");
@@ -10171,6 +10182,7 @@
     const BASE_MAX_ETHICS = 100;
     const MISSED_LIMIT = 300; // study-list entries kept per character
     const MONEYBAGS_MAX_ETHICS = 50;
+    const scoredIds = new Set(ALL_MAIL_SCENARIOS.map(s => s.id));
 
     function freshState() {
       return {
@@ -10233,7 +10245,8 @@
         lastSnackAt: 0,        // epoch ms of the last office fridge snack (cooldown)
         lastZenAt: 0,          // epoch ms of the last settled zen garden (cooldown)
         holmesMail: [],        // Older saves may contain private chambers mail. Never show or publish it.
-        noteIds: [],           // retained after a correct reply resolves the study item
+        noteIds: [],           // scored questions in order of last answer, newest last
+        noteProgress: {},      // private counts and first/latest answer times, no copied content
         missed: [],            // wrong answers to review: [{ id, choiceIndex, at }], newest last
         butlerName: '',
         pet: null,             // null | { kind: 'cat' | 'dog', name, adoptedAt }
@@ -10333,6 +10346,40 @@
 
     function hasSave() {
       try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; }
+    }
+
+    // Only store references to scored BarMail. Ungraded practice lives in the UI.
+    function restoreNotes(next, data) {
+      const saved = Array.isArray(data.noteIds) ? data.noteIds : [];
+      const open = new Map(next.missed.map(entry => [entry.id, entry]));
+      // Prior saves kept only mistakes in noteIds. Recover other known answers
+      // from this round without disturbing the order of the saved notebook.
+      const ids = new Set();
+      for (const id of [...next.seen, ...open.keys(), ...saved]) {
+        if (!scoredIds.has(id)) continue;
+        ids.delete(id);
+        ids.add(id);
+      }
+      next.noteIds = [...ids].slice(-MISSED_LIMIT);
+      next.noteProgress = {};
+      for (const id of next.noteIds) {
+        const record = data.noteProgress?.[id];
+        const miss = open.get(id);
+        const valid = Number.isSafeInteger(record?.attempts) && record.attempts > 0
+          && Number.isSafeInteger(record.misses) && record.misses >= (miss ? 1 : 0) && record.misses <= record.attempts;
+        // For legacy data, count only the replies we can infer. A saved mistake
+        // outside the review queue was subsequently answered correctly.
+        const corrected = !data.noteProgress && saved.includes(id) && !miss;
+        const at = valid ? record.at : miss?.at;
+        // A legacy miss only dates the last wrong reply. Leave its first date unknown.
+        const first = valid ? record.firstAt : 0;
+        next.noteProgress[id] = {
+          at: Number.isSafeInteger(at) && at > 0 && at <= 8.64e15 ? at : 0,
+          firstAt: Number.isSafeInteger(first) && first > 0 && first <= 8.64e15 ? first : 0,
+          attempts: valid ? record.attempts : corrected ? 2 : 1,
+          misses: valid ? record.misses : miss || corrected ? 1 : 0,
+        };
+      }
     }
 
     // Normalise a saved or server-held character document into a complete state
@@ -10453,8 +10500,7 @@
       next.missed = Array.isArray(next.missed)
         ? next.missed.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isInteger(m.choiceIndex)).map((m) => ({ id: m.id, choiceIndex: m.choiceIndex, ...(m.reviewed ? {reviewed:true}:{}), at: Number.isFinite(m.at) ? m.at : 0 })).slice(-MISSED_LIMIT)
         : [];
-      const notes = Array.isArray(data.noteIds) ? data.noteIds : next.missed.map(entry => entry.id);
-      next.noteIds = [...new Set(notes.filter(id => typeof id === 'string' && id.length <= 160))].slice(-MISSED_LIMIT);
+      restoreNotes(next, data);
       next.holmesMail = Array.isArray(next.holmesMail)
         ? next.holmesMail.filter((m) => m && typeof m === 'object' && typeof m.id === 'string').slice(0, 20)
           .map((m) => ({ id: m.id, q: String(m.q ?? ''), a: String(m.a ?? ''), kind: m.kind === 'refused' || m.kind === 'error' ? m.kind : 'answer', truncated: !!m.truncated, at: Number.isFinite(m.at) ? m.at : 0, read: !!m.read }))
@@ -21686,6 +21732,90 @@
       officialSourceLabel: 'Official primary source', gold: q.difficulty === 1 ? 35 : q.difficulty === 2 ? 45 : 60, ruleIds: q.ruleIds
     }));
     Object.assign(exports, { CANADA_PACK, CANADA_DIGEST, CANADA_SCENARIOS });
+  },
+  "js/data/mail.js": (exports, require) => {
+    const { practicePack } = require("js/data/practice-packs.js");
+    const { SCENARIOS } = require("js/data/ethics.js");
+    const { CANADA_SCENARIOS } = require("js/data/canada.js");
+
+    // Every graded scenario BarMail can serve, across all practice packs.
+    const ALL_MAIL_SCENARIOS = [...SCENARIOS, ...CANADA_SCENARIOS];
+
+    // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
+    // on the Associates' Floor once the player has claimed one. In the online firm
+    // the main office has no computer: the inbox opens at a claimed desk, and the
+    // Work Phone shows it read-only.
+    function canAccessBarMail(player, seatedAtDesk = false, online = false) {
+      const atDesk = player.zone === 'associates' && seatedAtDesk;
+      if (online) return atDesk || player.upgrades.includes('work_phone');
+      return player.zone === 'office' || player.upgrades.includes('work_phone') || atDesk;
+    }
+    // Answering questions and writing online require a claimed Associates’ Floor desk.
+    function canWorkBarMail(player, seatedAtDesk = false, online = false) {
+      if (online) return player.zone === 'associates' && seatedAtDesk;
+      return canAccessBarMail(player, seatedAtDesk, false);
+    }
+    function scenarioMatchesPack(scenario, pack) {
+      const { sourceType } = practicePack(pack);
+      return !scenario.studyOnly && (!sourceType || scenario.sourceType === sourceType);
+    }
+
+    // These released MPRE emails cover different subjects. The ordinary MPRE
+    // bank begins at level 2, so offer this short set before tier filtering.
+    const INTRO_IDS = ['mpre_unrepresented_parent', 'mpre_extra_19_changing_sides_on_the_same_contract', 'mpre_toxic_waste'];
+    function inMpreIntro(player) {
+      return player.mpreIntro && player.practicePack === 'mixed' && player.casesDone < INTRO_IDS.length;
+    }
+
+    function practiceInbox(player, scenarios) {
+      const difficulty = player.casesDone < 5 ? 1 : player.casesDone < 12 ? 2 : 3;
+      const seen = new Set(player.seen);
+      if (inMpreIntro(player)) {
+        const eligible = INTRO_IDS.map(id => scenarios.find(s => s.id === id)).filter(Boolean);
+        const unread = eligible.filter(s => !seen.has(s.id));
+        if (unread.length) return { eligible, unread, difficulty, intro: true, levelLabel: 'Mixed MPRE' };
+      }
+      const pack = practicePack(player.practicePack);
+      const pool = scenarios.filter(s => !s.studyOnly && (!pack.sourceType || s.sourceType === pack.sourceType));
+      const tier = pool.filter(s => s.difficulty === difficulty);
+      // Progress is global. Offer earlier unseen mail before a repeat round,
+      // including when an attorney switches jurisdictions at the top level.
+      const earlier = tier.length && tier.every(s => seen.has(s.id))
+        ? pool.filter(s => s.difficulty < difficulty) : [];
+      const catchUp = earlier.some(s => !seen.has(s.id));
+      const eligible = catchUp ? earlier : tier.length ? tier : pool;
+      const unread = eligible.filter(s => !seen.has(s.id));
+      // Alternate available sources after filtering out read and off-level mail.
+      if (pack.id === 'mixed') {
+        const groups = new Map();
+        for (const item of unread) {
+          if (!groups.has(item.sourceType)) groups.set(item.sourceType, []);
+          groups.get(item.sourceType).push(item);
+        }
+        // Put recently answered packs last so the first subject also rotates
+        // after each reply, across level changes and reloads.
+        const sourceById = new Map(pool.map(q => [q.id, q.sourceType]));
+        for (const id of seen) {
+          const type = sourceById.get(id);
+          const group = groups.get(type);
+          if (!group) continue;
+          groups.delete(type);
+          groups.set(type, group);
+        }
+        unread.length = 0;
+        for (let i = 0; groups.size; i++) {
+          for (const [type, group] of groups) {
+            unread.push(group[i]);
+            if (i + 1 === group.length) groups.delete(type);
+          }
+        }
+      }
+      return { eligible, unread, difficulty, levelLabel: catchUp ? 'Earlier levels' : tier.length ? `Level ${difficulty}` : 'All levels' };
+    }
+    function billableMessageOpen({ inGame, visible, mailOpen, messageOpen }) {
+      return inGame && visible && mailOpen && messageOpen;
+    }
+    Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, scenarioMatchesPack, inMpreIntro, practiceInbox, billableMessageOpen });
   },
   "js/data/collectibles.js": (exports, require) => {
     // The Depot, wardrobe, BarMail and account service share these prices and goals.
@@ -33092,6 +33222,8 @@
     const { fishAtPond } = require("js/ui/fishing.js");
     const { judgeTerminal, productionSchedule } = require("js/ui/chambers.js");
     const { registryDesk } = require("js/ui/registry.js");
+    const { openNotebook } = require("js/ui/notes.js");
+    const { now } = require("js/clock.js");
 
     function domeActivities(api){
       const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
@@ -33137,55 +33269,9 @@
         session.clear();
         sessionNotes.clear();
       }
-      function notes(){
+      function notes(questionId){
         currentSession();
-        const box=page('Law Library','PRIVATE STUDY  /  RULES & PRINCIPLES','My Notes',
-          'Each missed reply adds its rule and explanation here. Saved notes stay after you get the question right. Ungraded notes last for this session.');
-        const byId=new Map(ALL_MAIL_SCENARIOS.map(s=>[s.id,s]));
-        const groups=new Map();
-        for(const s of [...state.noteIds.map(id=>byId.get(id)),...sessionNotes.values()].reverse()){
-          if(!s)continue;
-          const area=s.jurisdiction||practicePack(packIdForSourceType(s.sourceType)).label;
-          const title=area+' · '+s.rule+(s.studyOnly?' · Ungraded, this session':'');
-          if(!groups.has(title))groups.set(title,[]);
-          groups.get(title).push(s);
-        }
-        if(groups.size){
-          const search=add(box,'input');
-          search.type='search';search.placeholder='Search rules, topics or jurisdictions';
-          search.setAttribute('aria-label',search.placeholder);
-          const count=add(box,'p');count.setAttribute('role','status');
-          const rows=[];
-          for(const [title,cases] of groups){
-            const row=card(box,title);
-            for(const s of cases){
-              add(row,'p',s.explanation||s.choices.find(c=>c.grade==='correct')?.why);
-              const context=add(row,'details');
-              add(context,'summary',s.subject);
-              add(context,'p',s.body);
-              if(s.sourceUrl)link(row,'Cited source ↗',s.sourceUrl);
-            }
-            const seen=new Set();
-            for(const {shelf,rule} of cases.flatMap(s=>caseRules(s))){
-              const key=shelf.citation+' '+rule.number+' · '+rule.title;
-              if(seen.has(key))continue;
-              seen.add(key);
-              const source=add(row,'details');
-              add(source,'summary',key);add(source,'p',shelf.snapshot);add(source,'p',rule.text);
-            }
-            rows.push([row,row.textContent.toLowerCase()]);
-          }
-          search.oninput=()=>{
-            let n=0;
-            for(const [row,text] of rows){
-              row.hidden=!text.includes(search.value.trim().toLowerCase());
-              if(!row.hidden)n++;
-            }
-            count.textContent=n+(n===1?' principle':' principles');
-          };
-          search.oninput();
-        }else card(box,'No notes yet','Your first missed BarMail question will start this notebook.');
-        button(box,'Back to My Library',reports);
+        openNotebook(ui, state, sessionNotes, { reports, practice: api.practice, review, questionId });
       }
       function reports(){
         currentSession();
@@ -33241,13 +33327,18 @@
         };
         for(const c of s.choices)button(answers,c.text,()=>reveal(c));
         button(answers,'Reveal the key',()=>reveal());
+        button(box,'My Notes',()=>notes(s.id));
         button(box,'Back to report',()=>report(temporary,filter));
       }
       function remember(s,choiceIndex){
         currentSession();
-        if(s.choices[choiceIndex].grade!=='correct')sessionNotes.set(s.id,s);
-        if(s.choices[choiceIndex].grade==='correct')session.delete(s.id);
-        else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
+        const prior=sessionNotes.get(s.id);
+        const open=s.choices[choiceIndex].grade!=='correct';
+        const at=now();
+        const entry={s,choiceIndex,at,firstAt:prior?.firstAt??at,open,attempts:(prior?.attempts||0)+1,misses:(prior?.misses||0)+Number(open)};
+        sessionNotes.set(s.id,entry);
+        if(open)session.set(s.id,{s,entry});
+        else session.delete(s.id);
       }
       function outfits(shop=false,hats=false){
         if(state.guestVisit||!(state.zone==='tailor'||(!shop&&state.zone==='apartment')))return notify('Use your own wardrobe or visit Hem.');
@@ -33637,90 +33728,6 @@
       });
     }
     Object.assign(exports, { STUDY_SHELVES, shelfForPack, caseRules, searchShelf });
-  },
-  "js/data/mail.js": (exports, require) => {
-    const { practicePack } = require("js/data/practice-packs.js");
-    const { SCENARIOS } = require("js/data/ethics.js");
-    const { CANADA_SCENARIOS } = require("js/data/canada.js");
-
-    // Every graded scenario BarMail can serve, across all practice packs.
-    const ALL_MAIL_SCENARIOS = [...SCENARIOS, ...CANADA_SCENARIOS];
-
-    // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
-    // on the Associates' Floor once the player has claimed one. In the online firm
-    // the main office has no computer: the inbox opens at a claimed desk, and the
-    // Work Phone shows it read-only.
-    function canAccessBarMail(player, seatedAtDesk = false, online = false) {
-      const atDesk = player.zone === 'associates' && seatedAtDesk;
-      if (online) return atDesk || player.upgrades.includes('work_phone');
-      return player.zone === 'office' || player.upgrades.includes('work_phone') || atDesk;
-    }
-    // Answering questions and writing online require a claimed Associates’ Floor desk.
-    function canWorkBarMail(player, seatedAtDesk = false, online = false) {
-      if (online) return player.zone === 'associates' && seatedAtDesk;
-      return canAccessBarMail(player, seatedAtDesk, false);
-    }
-    function scenarioMatchesPack(scenario, pack) {
-      const { sourceType } = practicePack(pack);
-      return !scenario.studyOnly && (!sourceType || scenario.sourceType === sourceType);
-    }
-
-    // These released MPRE emails cover different subjects. The ordinary MPRE
-    // bank begins at level 2, so offer this short set before tier filtering.
-    const INTRO_IDS = ['mpre_unrepresented_parent', 'mpre_extra_19_changing_sides_on_the_same_contract', 'mpre_toxic_waste'];
-    function inMpreIntro(player) {
-      return player.mpreIntro && player.practicePack === 'mixed' && player.casesDone < INTRO_IDS.length;
-    }
-
-    function practiceInbox(player, scenarios) {
-      const difficulty = player.casesDone < 5 ? 1 : player.casesDone < 12 ? 2 : 3;
-      const seen = new Set(player.seen);
-      if (inMpreIntro(player)) {
-        const eligible = INTRO_IDS.map(id => scenarios.find(s => s.id === id)).filter(Boolean);
-        const unread = eligible.filter(s => !seen.has(s.id));
-        if (unread.length) return { eligible, unread, difficulty, intro: true, levelLabel: 'Mixed MPRE' };
-      }
-      const pack = practicePack(player.practicePack);
-      const pool = scenarios.filter(s => !s.studyOnly && (!pack.sourceType || s.sourceType === pack.sourceType));
-      const tier = pool.filter(s => s.difficulty === difficulty);
-      // Progress is global. Offer earlier unseen mail before a repeat round,
-      // including when an attorney switches jurisdictions at the top level.
-      const earlier = tier.length && tier.every(s => seen.has(s.id))
-        ? pool.filter(s => s.difficulty < difficulty) : [];
-      const catchUp = earlier.some(s => !seen.has(s.id));
-      const eligible = catchUp ? earlier : tier.length ? tier : pool;
-      const unread = eligible.filter(s => !seen.has(s.id));
-      // Alternate available sources after filtering out read and off-level mail.
-      if (pack.id === 'mixed') {
-        const groups = new Map();
-        for (const item of unread) {
-          if (!groups.has(item.sourceType)) groups.set(item.sourceType, []);
-          groups.get(item.sourceType).push(item);
-        }
-        // Put recently answered packs last so the first subject also rotates
-        // after each reply, across level changes and reloads.
-        const sourceById = new Map(pool.map(q => [q.id, q.sourceType]));
-        for (const id of seen) {
-          const type = sourceById.get(id);
-          const group = groups.get(type);
-          if (!group) continue;
-          groups.delete(type);
-          groups.set(type, group);
-        }
-        unread.length = 0;
-        for (let i = 0; groups.size; i++) {
-          for (const [type, group] of groups) {
-            unread.push(group[i]);
-            if (i + 1 === group.length) groups.delete(type);
-          }
-        }
-      }
-      return { eligible, unread, difficulty, levelLabel: catchUp ? 'Earlier levels' : tier.length ? `Level ${difficulty}` : 'All levels' };
-    }
-    function billableMessageOpen({ inGame, visible, mailOpen, messageOpen }) {
-      return inGame && visible && mailOpen && messageOpen;
-    }
-    Object.assign(exports, { ALL_MAIL_SCENARIOS, canAccessBarMail, canWorkBarMail, scenarioMatchesPack, inMpreIntro, practiceInbox, billableMessageOpen });
   },
   "js/world/prices.js": (exports, require) => {
     // Deterministic decorative quotes. No balances or trades.
@@ -36116,6 +36123,890 @@
     };
     Object.assign(exports, { REGISTRY_EDITIONS });
   },
+  "js/ui/notes.js": (exports, require) => {
+    const { buildNotebook, indexNotes, noteGrowth, notebookMarkdown, relatedNotes, searchNotes, tally } = require("js/notes.js");
+    const { drawTopicMap, noteIcon } = require("js/ui/note-map.js");
+
+    function download(book) {
+      const file = new Blob([notebookMarkdown(book)], {type:'text/markdown;charset=utf-8'});
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'lawscape-my-notes.md';
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function openNotebook(ui, player, sessionNotes, {reports, practice, review, questionId}) {
+      const {openPanel, add, button, link} = ui;
+      const book = buildNotebook(player, sessionNotes);
+      const {notes, pages} = book;
+      const body = openPanel('My Notes');
+      const panel = body.closest('#panel-inner');
+      panel.classList.add('campus-panel');
+      const heading = panel.querySelector('#panel-title');
+      heading.prepend(noteIcon('book'));
+      heading.tabIndex = -1;
+      heading.focus({preventScroll:true});
+      body.scrollTop = 0;
+      const container = add(body, 'section', null, 'notebook');
+      container.addEventListener('keydown', event => {
+        if (event.key.startsWith('Arrow')) event.stopPropagation();
+      });
+      if (!notes.length) {
+        const empty = add(container, 'div', null, 'notes-empty');
+        add(empty, 'small', 'Law Library  /  Private study');
+        add(empty, 'h3', 'Start your notebook');
+        add(empty, 'p', 'Each BarMail reply adds a question to your map. Follow a topic to compare the rules you’ve encountered. A correct retry keeps the note and clears it from review.');
+        button(empty, 'Try a library case →', practice);
+        add(empty, 'p', 'Ungraded notes last for this session. Scored notes stay with this attorney.', 'note-caption');
+        button(empty, '← My Library', reports);
+        return;
+      }
+
+      const count = tally(notes.length, 'question') + ' · ' + tally(pages.length, 'topic');
+      add(heading, 'small', count);
+      const browser = add(container, 'div', null, 'notes-browser');
+      const controls = add(browser, 'nav', null, 'notes-controls');
+      const mapTab = button(controls, 'Map', () => { search.value = ''; openOnly = false; show('map'); });
+      mapTab.prepend(noteIcon('map'));
+      const listTab = button(controls, 'Index', () => show('index'));
+      listTab.prepend(noteIcon('list'));
+      const {order, minimum} = noteGrowth(notes);
+      const growthTab = button(controls, 'Growth', () => { search.value = ''; openOnly = false; show('growth'); });
+      growthTab.hidden = minimum === notes.length;
+      const field = add(controls, 'label');
+      field.append(noteIcon('search'));
+      const search = add(field, 'input');
+      search.type = 'search';
+      search.placeholder = 'Search notes';
+      search.setAttribute('aria-label', 'Search rules, topics, questions or jurisdictions');
+      search.oninput = () => show('index');
+
+      const graph = add(browser, 'div', null, 'notes-graph');
+      graph.setAttribute('role', 'group');
+      graph.setAttribute('aria-label', 'Topic map. Lines connect topics in the same question.');
+      const timeline = add(browser, 'div', null, 'note-timeline');
+      const step = add(timeline, 'output');
+      const slider = add(timeline, 'input');
+      slider.type = 'range';
+      slider.min = minimum;
+      slider.max = notes.length;
+      slider.value = minimum;
+      slider.setAttribute('aria-label', 'Replay map growth by question');
+      slider.oninput = replay;
+      add(timeline, 'small', 'Move through your questions in the order added. Results show your current progress.');
+      const index = add(browser, 'div', null, 'notes-index');
+      const summary = add(index, 'div', null, 'note-caption');
+      summary.setAttribute('role', 'status');
+      const results = add(index, 'div');
+      const caption = add(browser, 'div', null, 'note-legend');
+      const hint = add(caption, 'span', 'Lines connect topics in the same question.');
+      const outstanding = notes.filter(note => note.needsReview);
+      const reviewOnly = button(caption, outstanding.length + ' to review', () => {
+        openOnly = !openOnly;
+        show('index');
+      });
+      const actions = add(browser, 'footer');
+      button(actions, '← My Library', reports);
+      button(actions, 'Export Markdown', () => download(book)).prepend(noteIcon('download'));
+
+      const reader = add(container, 'article', null, 'note-reader');
+      reader.tabIndex = -1;
+      reader.setAttribute('aria-label', 'Notebook page');
+      const date = new Intl.DateTimeFormat('en', {day:'numeric', month:'short', year:'numeric'});
+      let selected, openOnly = false, view = book;
+      let mark = drawTopicMap(ui, graph, view, page => openPage(page));
+
+      function replay() {
+        const n = slider.valueAsNumber;
+        const latest = order[n - 1];
+        step.textContent = n + ' / ' + notes.length + ' · ' + (latest.firstAt ? date.format(latest.firstAt) : 'Earlier notes');
+        slider.setAttribute('aria-valuetext', step.textContent);
+        view = indexNotes(order.slice(0, n).reverse());
+        graph.replaceChildren();
+        mark = drawTopicMap(ui, graph, view, page => openPage(page), book);
+        openPage(latest, false);
+      }
+
+      function show(mode) {
+        const list = mode === 'index';
+        listTab.setAttribute('aria-pressed', list);
+        mapTab.setAttribute('aria-pressed', mode === 'map');
+        growthTab.setAttribute('aria-pressed', mode === 'growth');
+        timeline.hidden = mode !== 'growth';
+        caption.hidden = !timeline.hidden;
+        reviewOnly.hidden = !outstanding.length;
+        reviewOnly.setAttribute('aria-pressed', openOnly);
+        graph.hidden = list;
+        index.hidden = !list;
+        if (mode === 'growth') return replay();
+        if (view !== book) {
+          view = book;
+          graph.replaceChildren();
+          mark = drawTopicMap(ui, graph, view, page => openPage(page));
+          openPage(notes[0], false);
+        }
+        hint.textContent = list ? 'Most recent answers first' : 'Lines connect topics in the same question.';
+        if (!list) return;
+        results.replaceChildren();
+        const matches = searchNotes(notes, search.value, openOnly);
+        summary.textContent = matches.length + ' of ' + tally(notes.length, 'question');
+        for (const note of matches) row(results, note, note.at ? date.format(note.at) : '');
+        if (!matches.length) {
+          add(results, 'p', 'No matching notes.');
+          button(results, 'Clear filters', () => { search.value = ''; openOnly = false; show('index'); });
+        }
+        index.scrollTop = 0;
+      }
+
+      function row(parent, note, detail) {
+        const b = button(parent, '', () => openPage(note), 'note-row');
+        b.dataset.question = note.s.id;
+        if (selected === note) b.setAttribute('aria-current', 'page');
+        const meta = add(b, 'small', [note.area, note.temporary && 'Session', detail].filter(Boolean).join(' · '));
+        if (note.needsReview) {
+          meta.prepend(add(b, 'i', '', 'note-pin'));
+          add(meta, 'span', 'To review. ', 'sr-only');
+        }
+        add(b, 'span', note.s.subject);
+      }
+
+      function topicLinks(topics, from) {
+        const links = add(reader, 'div', null, 'note-links');
+        for (const {id, title} of topics) {
+          const page = view.pages.find(p => p.id === id);
+          const edge = from && view.edges.find(e =>
+            (e.a === from.id && e.b === id) || (e.b === from.id && e.a === id));
+          const target = edge ? { topics: [from, page], shared: edge.shared } : page;
+          const label = edge ? title + ' · ' + edge.shared.length : title;
+          button(links, label, () => openPage(target)).prepend(noteIcon(id));
+        }
+      }
+
+      function topicPage(page) {
+        const connections = view.edges.filter(e => e.a === page.id || e.b === page.id);
+        const areas = new Set(page.notes.map(n => n.area));
+        const open = page.notes.filter(n => n.needsReview).length;
+        add(reader, 'small', 'Topic  /  ' + tally(page.notes.length, 'question'), 'note-kicker');
+        add(reader, 'h3', page.title);
+        add(reader, 'p', page.prompt, 'note-prompt');
+        const stats = [tally(areas.size, 'collection'), open + ' to review'];
+        if (connections.length) stats.push(tally(connections.length, 'linked topic'));
+        add(reader, 'p', stats.join(' · '), 'note-caption');
+        if (connections.length) {
+          add(reader, 'h4', 'Questions shared with other topics');
+          topicLinks(view.pages.filter(p => p.id !== page.id && connections.some(e => e.a === p.id || e.b === p.id)), page);
+        }
+        add(reader, 'h4', 'Questions in this topic');
+        for (const note of page.notes) row(reader, note, note.status);
+      }
+
+      function connectionPage({topics, shared}) {
+        add(reader, 'small', tally(shared.length, 'shared question'), 'note-kicker');
+        add(reader, 'h3', topics.map(t => t.title).join(' × '));
+        topicLinks(topics);
+        for (const note of shared) {
+          row(reader, note, note.status);
+          add(reader, 'p', note.s.rule, 'note-rule');
+          add(reader, 'p', note.explanation);
+        }
+      }
+
+      function questionPage(note) {
+        const {s, area, status, temporary, attempts, at, outstanding} = note;
+        const line = add(reader, 'div', null, 'note-meta');
+        add(line, 'small', area, 'note-kicker');
+        add(line, 'strong', status, outstanding ? 'unresolved' : '');
+        add(reader, 'h3', s.subject);
+        topicLinks(note.topics);
+        add(reader, 'p', [temporary ? 'Ungraded · This session only' : 'BarMail', at && date.format(at),
+          attempts && tally(attempts, note.firstAt ? 'attempt' : 'recorded attempt')].filter(Boolean).join(' · '), 'note-caption');
+        add(reader, 'p', s.rule, 'note-rule');
+        add(reader, 'p', note.explanation);
+        const context = add(reader, 'details');
+        add(context, 'summary', 'Question and preferred reply');
+        add(context, 'p', s.body);
+        if (outstanding) {
+          const chosen = s.choices[outstanding.choiceIndex];
+          if (chosen) {
+            add(context, 'h4', 'Your reply');
+            add(context, 'p', chosen.text);
+            if (chosen.why) add(context, 'p', chosen.why);
+          }
+        }
+        add(context, 'h4', 'Preferred reply');
+        add(context, 'p', note.preferred.text);
+        for (const {shelf, rule} of note.rules) {
+          const source = add(reader, 'details');
+          add(source, 'summary', shelf.citation + ' ' + rule.number + ' · ' + rule.title);
+          add(source, 'p', shelf.snapshot, 'note-caption');
+          add(source, 'p', rule.text);
+        }
+        if (s.sourceNote) add(reader, 'p', s.sourceNote, 'note-caption');
+        if (s.sourceUrl) link(reader, 'Cited source ↗', s.sourceUrl);
+        if (outstanding) button(reader, 'Review question →', () => review(outstanding, s, temporary), 'note-review');
+        if (note.preview) {
+          const label = note.preview.open ? 'To review' : 'Correct';
+          add(reader, 'p', 'Ungraded practice this session · ' + label, 'note-caption');
+          if (note.preview.open) button(reader, 'Review session practice →', () => review(note.preview, s, true), 'note-review');
+        }
+        const related = relatedNotes(view.notes, note).slice(0, 4);
+        if (related.length) {
+          add(reader, 'h4', 'Related questions');
+          for (const match of related) row(reader, match.note, match.reason);
+        }
+      }
+
+      function openPage(item, focus = true) {
+        selected = item;
+        mark(item.topics ? item.topics.map(t => t.id) : [item.id]);
+        for (const b of results.children) {
+          if (item.s && b.dataset.question === item.s.id) b.setAttribute('aria-current', 'page');
+          else b.removeAttribute('aria-current');
+        }
+        reader.replaceChildren();
+        button(reader, '↑ Browse notes', () => {
+          body.scrollTop = 0;
+          (graph.hidden ? listTab : mapTab).focus({preventScroll:true});
+        }, 'note-up');
+        if (item.shared) connectionPage(item);
+        else if (item.s) questionPage(item);
+        else topicPage(item);
+        reader.scrollTop = 0;
+        if (focus) {
+          reader.focus({preventScroll:true});
+          if (matchMedia('(max-width: 760px)').matches) {
+            body.scrollTop += reader.getBoundingClientRect().top - body.getBoundingClientRect().top;
+          }
+        }
+      }
+      show('map');
+      openPage(notes.find(n => n.s.id === questionId) || notes[0], false);
+    }
+    Object.assign(exports, { openNotebook });
+  },
+  "js/notes.js": (exports, require) => {
+    // Project the character's answers onto the current edition of the library.
+    // Topic links group exercises for comparison. Rule links require the same shelf.
+    const { ALL_MAIL_SCENARIOS } = require("js/data/mail.js");
+    const { caseRules } = require("js/data/collections.js");
+    const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
+    const { NOTE_TOPICS, noteTopicIds } = require("js/data/note-topics.js");
+
+    const scored = new Map(ALL_MAIL_SCENARIOS.map(s => [s.id, s]));
+    const topicById = new Map(NOTE_TOPICS.map(t => [t.id, t]));
+    const fold = text => text.normalize('NFD').replace(/[\u0300-\u036fʻ’']/g, '').toLowerCase().trim();
+    const tally = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+
+    function notePage(s, progress, outstanding, temporary, preview) {
+      const { at = 0, firstAt = 0, attempts = 0, misses = 0 } = progress || {};
+      const area = s.jurisdiction || practicePack(packIdForSourceType(s.sourceType)).label;
+      const preferred = s.choices.find(c => c.grade === 'correct');
+      const explanation = s.explanation || preferred?.why || '';
+      const topics = noteTopicIds(s).map(id => topicById.get(id));
+      const rules = caseRules(s);
+      const status = outstanding ? (outstanding.reviewed ? 'Reviewed · still open' : 'To review')
+        : misses ? 'Corrected' : attempts ? 'Correct' : 'Saved';
+      const text = fold([area, s.subject, s.rule, s.body, explanation, preferred?.text,
+        ...topics.map(t => t.title), ...rules.map(({shelf,rule}) =>
+          [shelf.citation, rule.number, rule.title, rule.text].join(' '))].join(' '));
+      return { s, area, explanation, preferred, topics, rules, status, text, temporary,
+        outstanding, preview, needsReview: !!(outstanding || preview?.open), firstAt, at, attempts, misses };
+    }
+
+    function buildNotebook(player, sessionNotes = new Map()) {
+      const open = new Map(player.missed.map(entry => [entry.id, entry]));
+      const saved = new Set(player.noteIds);
+      const notes = [];
+      for (const id of [...saved].reverse()) {
+        const s = scored.get(id);
+        if (s) notes.push(notePage(s, player.noteProgress?.[id], open.get(id), false, sessionNotes.get(id)));
+      }
+      // California and New York have a free preview of a scored case. An
+      // ungraded retry must never supersede the character's scored answer.
+      for (const [id, entry] of sessionNotes) {
+        if (!saved.has(id)) notes.push(notePage(entry.s, entry, entry.open ? entry : null, true));
+      }
+      notes.sort((a, b) => b.at - a.at);
+      return indexNotes(notes);
+    }
+
+    // Rebuild links for any subset of the notebook without re-reading the
+    // question bank or adding invisible questions to the topic counts.
+    function indexNotes(notes) {
+      const pages = NOTE_TOPICS.map(t => ({ ...t, notes: notes.filter(note => note.topics.includes(t)) }))
+        .filter(page => page.notes.length);
+      const edges = [];
+      for (let i = 0; i < pages.length; i++) {
+        for (const other of pages.slice(i + 1)) {
+          const shared = pages[i].notes.filter(note => other.notes.includes(note));
+          if (shared.length) edges.push({ a: pages[i].id, b: other.id, shared });
+        }
+      }
+      return { notes, pages, edges };
+    }
+
+    // Keep undated imports together. The map can replay note discovery, but
+    // a correction only affects the current review status, never discovery order.
+    function noteGrowth(notes) {
+      const order = [...notes].reverse().sort((a,b) => a.firstAt - b.firstAt);
+      const minimum = Math.max(1, order.filter(note => !note.firstAt).length);
+      return { order, minimum };
+    }
+
+    function searchNotes(notes, query, openOnly = false) {
+      const term = fold(query);
+      return notes.filter(note => (!openOnly || note.needsReview) && note.text.includes(term));
+    }
+
+    function relatedNotes(notes, current) {
+      const matches = [];
+      for (const note of notes) {
+        if (note === current) continue;
+        const ref = note.rules.find(({shelf, rule}) =>
+          current.rules.some(r => r.shelf === shelf && r.rule === rule));
+        const sameRule = ref || (note.area === current.area && note.s.rule === current.s.rule);
+        const topics = note.topics.filter(t => current.topics.includes(t));
+        if (!sameRule && !topics.length) continue;
+        const reason = ref ? ref.shelf.citation + ' ' + ref.rule.number : sameRule ? 'Same rule' : topics[0].title;
+        matches.push({ note, reason, score: (sameRule ? 10 : 0) + topics.length });
+      }
+      return matches.sort((a,b) => b.score - a.score);
+    }
+
+    // A portable, internally linked copy. Only game-authored text and the
+    // corresponding progress are included, never chats, searches or drafts.
+    function notebookMarkdown({ notes, pages }) {
+      const date = new Intl.DateTimeFormat('en-CA', {year:'numeric', month:'2-digit', day:'2-digit'});
+      const out = ['# LawScape · My Notes', '', 'Fictional practice exercises for study. Check the current sources for each jurisdiction.', '',
+        '## Topic index', ''];
+      const index = new Map(notes.map((note, i) => [note, i + 1]));
+      for (const page of pages) {
+        out.push('### ' + page.title, '', page.prompt, '');
+        for (const note of page.notes) {
+          out.push('- [' + note.s.subject + '](#note-' + index.get(note) + ') · ' + note.area);
+        }
+        out.push('');
+      }
+      for (const note of notes) {
+        const { s, area, temporary, status, at, preferred, explanation, topics, attempts } = note;
+        out.push('## Note ' + index.get(note), '', '**' + s.subject + '**', '',
+          [area, status, temporary ? 'Ungraded practice' : 'BarMail', attempts && tally(attempts, 'recorded attempt'),
+            at && date.format(at)].filter(Boolean).join(' · '), '',
+          topics.map(t => t.title).join(' · '), '', s.body, '', '**' + s.rule + '**', '', explanation, '',
+          'Preferred reply — ' + preferred.text, '');
+        if (s.sourceNote) out.push(s.sourceNote, '');
+        if (s.sourceUrl) out.push('[Cited source](' + s.sourceUrl + ')', '');
+        if (note.preview) out.push('Session practice · ' + (note.preview.open ? 'To review' : 'Correct'), '');
+        out.push('[Topic index](#topic-index)', '');
+      }
+      return out.join('\n');
+    }
+    Object.assign(exports, { tally, buildNotebook, indexNotes, noteGrowth, searchNotes, relatedNotes, notebookMarkdown });
+  },
+  "js/data/note-topics.js": (exports, require) => {
+    // Shared study questions connect fact patterns across packs. Each exercise
+    // keeps its own rule, jurisdiction and explanation on the resulting page.
+    const NOTE_TOPICS = [
+      { id: 'conflicts', title: 'Conflicts', prompt: 'Whose interests might clash, and would consent change the answer?' },
+      { id: 'confidentiality', title: 'Confidentiality', prompt: 'What information is protected, and when may it be shared?' },
+      { id: 'contact', title: 'Other parties', prompt: 'Who has counsel, and what may you say to the other side?' },
+      { id: 'clients', title: 'Client care', prompt: 'What does the client need to know or decide, and by when?' },
+      { id: 'scope', title: 'Representation', prompt: 'Who can take on this work, and when does that role end?' },
+      { id: 'property', title: 'Funds & files', prompt: 'Who is entitled to the money or records, and when can you release them?' },
+      { id: 'fees', title: 'Fees & referrals', prompt: 'How is the fee set, who gets paid, and what must be agreed in writing?' },
+      { id: 'outreach', title: 'Advertising', prompt: 'Who can you approach, and what claims can you make about your work?' },
+      { id: 'courts', title: 'Court conduct', prompt: 'What does a fair proceeding require of the lawyers and the judge?' },
+      { id: 'evidence', title: 'Evidence', prompt: 'What must you preserve, disclose or check before relying on it?' },
+      { id: 'integrity', title: 'Integrity', prompt: 'Would these words or actions mislead someone or break a promise?' },
+      { id: 'reporting', title: 'Reporting', prompt: 'Is a report permitted or required, and who should receive it?' },
+      { id: 'practice', title: 'Firm practice', prompt: 'Who is responsible for the work, and what safeguards should the firm have?' },
+    ];
+
+    // First topic is the main issue. Additional topics are links to other pages.
+    // Use the same IDs as the save file so shuffling or rewording a case is safe.
+    const topics = {
+      trust_advance: 'property fees',
+      candor_authority: 'courts integrity',
+      ai_brief: 'courts practice integrity',
+      former_client: 'conflicts scope',
+      no_contact: 'contact',
+      double_billing: 'fees integrity',
+      inadvertent_docs: 'contact confidentiality',
+      witness_vacation: 'evidence courts',
+      threat_criminal: 'contact integrity',
+      referral_split: 'fees outreach',
+      client_loan: 'conflicts',
+      sign_for_client: 'integrity clients',
+      delete_emails: 'evidence courts',
+      padding_hours: 'integrity fees practice',
+      fake_reviews: 'outreach integrity',
+      hospital_solicit: 'outreach',
+      confidences_dinner: 'confidentiality',
+      disputed_funds: 'property',
+      paralegal_hearing: 'scope practice',
+      report_misconduct: 'reporting property',
+      decline_fraud: 'scope integrity',
+
+      mpre_nonprofit_merger: 'scope confidentiality reporting',
+      mpre_other_confession: 'evidence reporting',
+      mpre_toxic_waste: 'confidentiality reporting',
+      mpre_unrepresented_parent: 'contact conflicts',
+      mpre_billing_fraud_report: 'reporting fees',
+      mpre_malpractice_settlement: 'conflicts clients',
+      mpre_lawyer_witness: 'courts evidence',
+      mpre_internal_investigation: 'reporting confidentiality',
+      mpre_extra_16_investing_in_the_client_s_startup: 'conflicts',
+      mpre_extra_17_a_parent_paying_the_defense_fees: 'conflicts fees confidentiality',
+      mpre_extra_18_one_settlement_for_three_clients: 'conflicts clients',
+      mpre_extra_19_changing_sides_on_the_same_contract: 'conflicts scope',
+      mpre_extra_20_the_prospective_client_who_was_not_retained: 'conflicts confidentiality',
+      mpre_extra_21_splitting_a_fee_with_the_referring_lawyer: 'fees',
+      mpre_extra_22_the_disputed_medical_lien: 'property',
+      mpre_extra_23_a_visit_to_the_accident_victim: 'outreach',
+      mpre_extra_24_contacting_the_company_s_safety_director: 'contact',
+      mpre_extra_25_responding_to_a_formal_grievance: 'confidentiality',
+      mpre_extra_26_false_testimony_discovered_during_trial: 'courts evidence confidentiality',
+      mpre_extra_27_the_laptop_scheduled_for_destruction: 'evidence',
+      mpre_extra_28_the_retaliatory_counterclaim: 'courts integrity',
+      mpre_extra_29_the_investigator_s_pretext_call: 'practice contact integrity',
+      mpre_extra_30_the_partner_s_order_to_omit_authority: 'courts practice',
+      mpre_extra_31_temporary_work_with_local_counsel: 'scope practice',
+      mpre_extra_32_the_former_agency_lawyer: 'conflicts practice',
+      mpre_extra_33_the_bequest_to_the_drafting_lawyer: 'conflicts',
+      mpre_extra_34_the_emergency_scheduling_call: 'courts contact',
+      mpre_extra_35_the_judge_s_spouse_owns_stock: 'courts conflicts',
+      mpre_extra_36_the_e_discovery_platform: 'practice evidence',
+      mpre_extra_37_accepting_the_settlement_without_calling: 'clients scope',
+      mpre_extra_38_drafting_only_the_answer: 'scope clients',
+      mpre_extra_39_explaining_the_criminal_law_boundary: 'scope integrity',
+      mpre_extra_40_the_uncommunicated_plea_offer: 'clients',
+      mpre_extra_41_the_missed_renewal_filing: 'clients practice',
+      mpre_extra_42_the_omitted_discipline_on_a_bar_application: 'integrity',
+      mpre_extra_43_a_contingent_fee_for_an_acquittal: 'fees',
+      mpre_extra_44_recovering_past_due_support: 'fees',
+      mpre_extra_45_fraud_on_a_personal_mortgage_application: 'integrity',
+      mpre_extra_46_the_final_disclosure_order: 'confidentiality courts',
+      mpre_extra_47_misconduct_learned_from_the_client: 'reporting confidentiality',
+      mpre_extra_48_buying_the_property_next_door: 'conflicts confidentiality',
+      mpre_extra_49_suing_an_existing_client_in_an_unrelated_matter: 'conflicts',
+      mpre_extra_50_opposing_clients_in_the_same_lawsuit: 'conflicts courts',
+      mpre_extra_51_the_sophisticated_client_s_advance_waiver: 'conflicts clients',
+      mpre_extra_52_a_lawyer_s_family_relationship: 'conflicts practice',
+      mpre_extra_53_the_lateral_who_learned_nothing: 'conflicts confidentiality',
+      mpre_extra_54_documentary_rights_during_the_case: 'conflicts fees',
+      mpre_extra_55_groceries_for_a_pro_bono_client: 'conflicts',
+      mpre_extra_56_the_former_mediator: 'conflicts scope',
+      mpre_extra_57_interviewing_the_company_s_employee: 'scope conflicts',
+      mpre_extra_58_protecting_a_client_with_diminished_capacity: 'clients confidentiality',
+      mpre_extra_59_the_lawyer_s_cognitive_impairment: 'scope practice',
+      mpre_extra_60_discharged_but_ordered_to_remain: 'scope courts',
+      mpre_extra_61_selling_an_entire_practice_area: 'practice clients',
+      mpre_extra_62_moral_considerations_in_legal_advice: 'clients',
+      mpre_extra_63_extensions_requested_only_to_exhaust_the_opponent: 'courts integrity',
+      mpre_extra_64_evidence_the_lawyer_suspects_is_false: 'evidence courts',
+      mpre_extra_65_the_expert_s_success_bonus: 'evidence courts',
+      mpre_extra_66_asking_an_employee_not_to_volunteer_information: 'evidence contact',
+      mpre_extra_67_quietly_viewing_a_juror_s_public_profile: 'courts',
+      mpre_extra_68_a_limited_response_to_prejudicial_publicity: 'courts',
+      mpre_extra_69_subpoenaing_defense_counsel: 'evidence courts',
+      mpre_extra_70_the_video_that_tends_to_negate_guilt: 'evidence courts',
+      mpre_extra_71_lying_about_insurance_limits: 'integrity contact',
+      mpre_extra_72_the_unrepresented_founder_thinks_we_are_neutral: 'contact conflicts',
+      mpre_extra_73_the_misaddressed_privileged_email: 'contact confidentiality',
+      mpre_extra_74_paying_the_marketing_company_a_percentage: 'fees outreach',
+      mpre_extra_75_the_associate_s_noncompetition_clause: 'practice scope',
+      mpre_extra_76_the_judicial_candidate_s_eviction_promise: 'courts integrity',
+
+      sqe_uk_1_the_black_cab_cross_examination: 'courts evidence',
+      sqe_uk_2_the_missing_pub_conviction: 'courts confidentiality',
+      sqe_uk_3_the_unhelpful_cricket_club_witness: 'evidence courts',
+      sqe_uk_4_the_biscuit_tin_authority: 'courts integrity',
+      sqe_uk_5_shares_in_the_tea_robot_company: 'conflicts',
+      sqe_uk_6_the_canal_boat_co_founders: 'conflicts scope',
+      sqe_uk_7_the_cotswold_cottage_gift: 'conflicts',
+      sqe_uk_8_the_forgotten_mayfair_client: 'conflicts confidentiality',
+      sqe_uk_9_the_two_prices_for_a_bath_flat: 'confidentiality conflicts',
+      sqe_uk_10_the_surveyor_s_surprise_150: 'fees clients',
+      sqe_uk_11_the_ten_o_clock_deposit_promise: 'integrity property',
+      sqe_uk_12_repairs_before_the_morning_train: 'integrity contact',
+      sqe_uk_13_the_client_care_letter_left_on_the_tube: 'clients',
+      sqe_uk_14_the_complaint_under_the_tea_tray: 'clients practice',
+      sqe_uk_15_wills_at_the_village_fete: 'outreach',
+      sqe_uk_16_the_grateful_client_s_silver_teapot: 'conflicts clients',
+      sqe_uk_17_the_trainee_and_the_mayfair_mansion: 'practice clients',
+      sqe_uk_18_the_missed_deadline_before_afternoon_tea: 'clients conflicts',
+      sqe_uk_19_padding_the_paddington_expenses: 'reporting integrity fees',
+      sqe_uk_20_the_mystery_money_from_manchester: 'property',
+      sqe_uk_21_costs_before_the_friday_pint: 'property fees',
+      sqe_uk_22_the_client_account_as_a_family_postbox: 'property',
+      sqe_uk_23_the_suspicious_football_club_purchase: 'reporting practice',
+      sqe_uk_24_the_sar_and_the_coded_voicemail: 'reporting clients',
+      sqe_uk_25_the_politically_exposed_garden_party: 'practice',
+      sqe_uk_26_banter_on_the_tea_round: 'practice integrity',
+      sqe_uk_27_the_backdated_completion_at_king_s_cross: 'integrity',
+      sqe_uk_28_the_cofa_and_the_empty_client_account: 'property reporting',
+
+      ca_01_sunset_settlement: 'clients',
+      ca_02_oakland_insurance: 'clients practice',
+      ca_03_pasadena_flat_fee: 'fees scope',
+      ca_04_sacramento_referral: 'fees',
+      ca_05_san_diego_adverse_client: 'conflicts',
+      ca_06_fresno_business_deal: 'conflicts',
+      ca_07_monterey_gift: 'conflicts',
+      ca_08_irvine_third_party_payer: 'conflicts fees confidentiality',
+      ca_09_santa_rosa_former_client: 'conflicts scope',
+      ca_10_berkeley_advance_fee: 'property fees',
+      ca_11_long_beach_disputed_fee: 'property fees',
+      ca_12_riverside_return_file: 'property scope',
+      ca_13_los_angeles_adverse_authority: 'courts integrity',
+      ca_14_san_jose_evidence: 'evidence',
+      ca_15_santa_barbara_threat: 'contact integrity',
+      ca_16_ventura_represented_person: 'contact',
+      ca_17_san_luis_obispo_wrong_attachment: 'contact confidentiality',
+      ca_18_palm_springs_supervisor: 'practice courts integrity',
+      ca_19_sacramento_crime_confidence: 'confidentiality reporting',
+      ca_20_eureka_reporting: 'reporting',
+
+      ny_email_1_the_brownstone_down_payment: 'property',
+      ny_email_2_the_court_of_appeals_case_on_the_ferry: 'courts integrity',
+      ny_email_3_the_winery_owner_s_text_message: 'contact',
+      ny_email_4_the_great_camp_in_the_will: 'conflicts',
+      ny_email_5_the_orchard_s_nonrefundable_retainer: 'fees',
+      ny_email_6_the_rochester_referral: 'fees',
+      ny_email_7_the_saratoga_syndicate: 'conflicts scope',
+      ny_email_8_the_stadium_vendor_comes_back_around: 'conflicts scope',
+      ny_email_9_the_lateral_from_buffalo: 'conflicts practice',
+      ny_email_10_the_restaurant_owner_who_walked_out: 'conflicts confidentiality',
+      ny_email_11_leaving_the_kings_county_case: 'scope courts',
+      ny_email_12_the_salt_potato_engagement_letter: 'fees clients',
+      ny_email_13_the_alexandria_bay_boat_check: 'property',
+      ny_email_14_the_metro_north_platform_incident: 'contact',
+      ny_email_15_the_borscht_belt_barn: 'confidentiality integrity',
+      ny_email_16_the_cooperstown_dinner_story: 'confidentiality',
+      ny_email_17_the_60_centre_street_surprise: 'courts evidence confidentiality',
+      ny_email_18_the_beef_on_weck_witness: 'evidence courts',
+      ny_email_19_the_contractor_s_little_reminder: 'contact integrity',
+      ny_email_20_the_judge_at_the_rail: 'courts',
+      ny_email_21_the_polygraph_and_the_tabloid: 'courts',
+      ny_email_22_the_coney_island_rent: 'conflicts',
+      ny_email_23_the_astoria_tenant_across_the_table: 'contact conflicts',
+      ny_email_24_the_misdirected_albany_email: 'contact confidentiality',
+      ny_email_25_the_hospital_waiting_room_plan: 'outreach practice',
+      ny_email_26_the_disbarred_friend_in_ithaca: 'scope practice',
+      ny_email_27_the_prior_lawyer_s_escrow: 'reporting confidentiality',
+      ny_email_28_the_holiday_party_at_the_rink: 'practice integrity',
+      ny_short_bodega_settlement_offer: 'clients scope',
+      ny_short_subway_ad_specialist: 'outreach integrity',
+      ny_short_escrow_weekend_loan: 'property integrity',
+      ny_short_plattsburgh_conflict_system: 'conflicts practice',
+      ny_short_long_island_noncompete: 'practice scope',
+
+      nv_settlement: 'clients scope',
+      nv_advance: 'property',
+      nv_inbox: 'contact confidentiality',
+      nv_biography: 'clients',
+      nv_hours: 'practice',
+      nv_default: 'contact courts',
+      nv_radio: 'outreach',
+      nv_split: 'fees',
+      nv_bank: 'property',
+      nv_intake: 'confidentiality scope',
+      nv_precedent: 'courts integrity',
+      nv_dispute: 'property',
+      nv_crossclaim: 'conflicts courts',
+      nv_bundle: 'conflicts clients',
+      nv_safety: 'confidentiality reporting',
+
+      tx_plea: 'clients scope',
+      tx_acquittal: 'fees',
+      tx_status: 'clients',
+      tx_coin: 'property',
+      tx_witness: 'evidence courts',
+      tx_contract: 'fees',
+      tx_recording: 'confidentiality',
+      tx_rent: 'conflicts',
+      tx_investigator: 'contact practice',
+      tx_pressure: 'contact integrity',
+      tx_departure: 'scope fees',
+      tx_transfer: 'practice scope',
+      tx_referral: 'fees',
+      tx_equity: 'conflicts',
+      tx_inspection: 'confidentiality reporting',
+
+      il_label: 'fees',
+      il_limited: 'scope clients',
+      il_minimum: 'property',
+      il_gift: 'conflicts',
+      il_attachment: 'contact confidentiality',
+      il_security: 'fees property',
+      il_fixed: 'property fees',
+      il_calendar: 'property',
+      il_ledger: 'property',
+      il_proctor: 'practice',
+      il_leverage: 'contact integrity',
+      il_waiver: 'reporting fees',
+      il_purpose: 'fees',
+      il_referral: 'fees',
+      il_dishonesty: 'reporting integrity',
+
+      mn_rate: 'fees clients',
+      mn_receipt: 'property',
+      mn_trial: 'courts',
+      mn_copies: 'property scope',
+      mn_service: 'practice',
+      mn_copying: 'property fees',
+      mn_wages: 'property fees',
+      mn_owing: 'property fees',
+      mn_worker: 'practice scope',
+      mn_debtor: 'contact conflicts',
+      mn_injunction: 'courts integrity',
+      mn_audit: 'clients confidentiality',
+      mn_private: 'confidentiality',
+      mn_loan: 'conflicts',
+      mn_clinic: 'conflicts',
+
+      oh_policy: 'clients practice',
+      oh_records: 'clients practice',
+      oh_calendar: 'property',
+      oh_discovery: 'evidence contact',
+      oh_exit: 'scope fees',
+      oh_threat: 'contact integrity',
+      oh_fee: 'fees',
+      oh_service: 'outreach',
+      oh_disaster: 'outreach',
+      oh_lien: 'property',
+      oh_firm: 'property practice',
+      oh_forum: 'fees',
+      oh_signatures: 'fees',
+      oh_mediator: 'conflicts',
+      oh_fraud: 'confidentiality integrity',
+
+      wa_insurance: 'clients practice',
+      wa_cash: 'property',
+      wa_service: 'practice',
+      wa_file: 'property',
+      wa_hearing: 'scope courts',
+      wa_lapse: 'clients practice',
+      wa_annual: 'property',
+      wa_firm: 'practice',
+      wa_guaranty: 'property',
+      wa_oldclient: 'conflicts scope',
+      wa_mistake: 'conflicts clients',
+      wa_report: 'reporting',
+      wa_flat: 'fees property',
+      wa_hazard: 'confidentiality reporting',
+      wa_contested: 'property',
+
+      'CA-ON-01': 'scope courts',
+      'CA-ON-02': 'scope courts',
+      'CA-ON-03': 'scope',
+      'CA-ON-04': 'scope practice',
+      'CA-ON-05': 'scope courts',
+      'CA-REF-01': 'fees',
+      'CA-REF-02': 'fees conflicts',
+      'CA-REF-03': 'fees',
+      'CA-REF-04': 'fees clients',
+      'CA-REF-05': 'fees',
+      'CA-REC-01': 'clients',
+      'CA-REC-02': 'contact',
+      'CA-REC-03': 'clients',
+      'CA-REC-04': 'clients confidentiality',
+      'CA-REC-05': 'clients',
+      'CA-SK-01': 'clients courts',
+      'CA-SK-02': 'clients practice',
+      'CA-SK-03': 'courts',
+      'CA-SK-04': 'courts',
+      'CA-SK-05': 'clients courts',
+      'CA-UND-01': 'integrity',
+      'CA-UND-02': 'integrity',
+      'CA-UND-03': 'integrity property',
+      'CA-UND-04': 'integrity',
+      'CA-UND-05': 'integrity reporting',
+
+      // Ungraded practice
+      id_unsigned: 'property',
+      id_attachment: 'contact confidentiality',
+      id_copy_bill: 'property fees',
+      id_borrowed_memo: 'property confidentiality',
+      id_monday_hearing: 'property clients',
+      id_first_request: 'property',
+      id_portal: 'confidentiality property',
+      id_status: 'clients',
+      id_access_log: 'property',
+      id_billing_export: 'fees property',
+      id_indexer: 'practice confidentiality',
+      id_direct_call: 'contact',
+      id_sealed_record: 'property courts',
+      id_purge: 'property',
+      id_intake: 'conflicts confidentiality',
+
+      ne_signature: 'scope courts',
+      ne_attachment: 'contact confidentiality',
+      ne_one_hearing: 'scope courts',
+      ne_completion: 'scope courts',
+      ne_county: 'conflicts',
+      ne_accounting: 'fees',
+      ne_coop: 'scope conflicts',
+      ne_opt_out: 'outreach',
+      ne_limited_scope: 'scope clients',
+      ne_subject: 'outreach',
+      ne_parent_pays: 'conflicts fees confidentiality',
+      ne_wrong_side: 'contact conflicts',
+      ne_record_clock: 'property',
+      ne_lateral: 'conflicts practice',
+      ne_appointment: 'conflicts',
+
+      me_buyer: 'practice scope',
+      me_notice: 'practice clients',
+      me_attachment: 'contact confidentiality',
+      me_returned: 'practice clients',
+      me_data_room: 'confidentiality practice',
+      me_surcharge: 'practice fees',
+      me_publication: 'practice confidentiality',
+      me_claim: 'outreach integrity',
+      me_silent: 'practice clients',
+      me_former: 'practice clients property',
+      me_move: 'scope clients',
+      me_assistant: 'practice confidentiality',
+      me_control: 'practice',
+      me_related: 'conflicts scope',
+      me_originals: 'property scope',
+
+      hi_saturday: 'conflicts scope',
+      hi_visitor: 'contact conflicts',
+      hi_attachment: 'contact confidentiality',
+      hi_known: 'conflicts',
+      hi_followup: 'conflicts scope',
+      hi_form: 'scope',
+      hi_language: 'clients',
+      hi_news: 'confidentiality outreach',
+      hi_roommates: 'conflicts',
+      hi_sponsor: 'conflicts fees confidentiality',
+      hi_partner: 'conflicts practice',
+      hi_translation: 'practice confidentiality',
+      hi_deadline: 'scope clients',
+      hi_initial_call: 'conflicts confidentiality',
+      hi_co_counsel: 'fees',
+    };
+
+    function noteTopicIds(scenario) {
+      return Object.hasOwn(topics, scenario.id) ? topics[scenario.id].split(' ') : [];
+    }
+    Object.assign(exports, { NOTE_TOPICS, noteTopicIds });
+  },
+  "js/ui/note-map.js": (exports, require) => {
+    // Every line in the map has at least one question in common. Use native
+    // buttons over the SVG so the map works with a keyboard and touch, too.
+    const symbols = {
+      book: 'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20',
+      map: 'M6 7L16 5M7 9L12 17M18 8L15 16M7 7a2.5 2.5 0 1 0-5 0 2.5 2.5 0 1 0 5 0M21 5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 1 0 5 0M16 19a2.5 2.5 0 1 0-5 0 2.5 2.5 0 1 0 5 0',
+      list: 'M8 5H21M8 12H21M8 19H21M3 5h.5M3 12h.5M3 19h.5',
+      search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+      download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+      conflicts: 'M12 3V21M7 21H17M3 6H21M5 6L1.5 14Q5 18 8.5 14L5 6M19 6L15.5 14Q19 18 22.5 14L19 6M2 14H8M16 14H22',
+      confidentiality: 'M5 10H19V21H5ZM8 10V7a4 4 0 1 1 8 0v3M12 14v3',
+      contact: 'M4 4H20V16H10L5 20V16H3V4ZM7 8h10M7 12h6',
+      clients: 'M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20Q3 14 11 14M13 18l3 3 6-7',
+      scope: 'M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2Q2 14 10 14T18 19V21M17 4Q23 7 17 11M18 14Q22 15 22 20',
+      property: 'M2 6H10L12 9H22L20 20H4ZM3 11H21',
+      fees: 'M5 3H19V21L15.5 19 12 21 8.5 19 5 21ZM15 7H10a2 2 0 0 0 0 4H14a2 2 0 0 1 0 4H9M12 5v12',
+      outreach: 'M3 9H9L19 4V19L9 14H3ZM9 9V14L11 20H7L5 14M22 10v3',
+      courts: 'M2 8L12 3 22 8ZM5 11V17M10 11V17M14 11V17M19 11V17M3 18H21M2 21H22',
+      evidence: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h6M7 7h4',
+      integrity: 'M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12l3 3 5-6',
+      reporting: 'M5 22V4C10 1 15 8 20 4V14C15 18 10 11 5 14',
+      practice: 'M2 7H22V20H2ZM8 7V4H16V7M2 12Q12 16 22 12M12 12V16',
+    };
+
+    function noteIcon(name) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      const path = document.createElementNS(svg.namespaceURI, 'path');
+      path.setAttribute('d', symbols[name] || symbols.book);
+      svg.append(path);
+      return svg;
+    }
+
+    // Stagger the rows, reserving the middle for the most connected subjects.
+    // Coordinates are percentages of the available space, independent of screen size.
+    const rows = [[], [1], [2], [1,2], [2,2], [2,1,2], [2,2,2], [2,3,2],
+      [3,2,3], [2,3,2,2], [2,3,2,3], [3,2,3,3], [2,3,2,3,2], [3,2,3,2,3]];
+
+    function topicLayout({ pages, edges }) {
+      const layout = rows[pages.length];
+      const slots = [];
+      layout.forEach((count, row) => {
+        const offset = row % 2 ? 1 : -1;
+        const gap = Math.min(100 / layout.length, 47);
+        const y = 47 + (row - (layout.length - 1) / 2) * gap;
+        const columns = count === 3 ? [17, 50, 83] : count === 2 ? [29 + offset * 4, 71 + offset * 4] : [50];
+        columns.forEach((x, i) => slots.push({
+          x, y: y + (i % 2 ? 1 : -1) * offset * (layout.length > 3 ? 1 : 3),
+        }));
+      });
+      const distance = p => Math.hypot(p.x - 50, p.y - 47);
+      slots.sort((a,b) => distance(a) - distance(b));
+      const degree = id => edges.filter(edge => edge.a === id || edge.b === id).length;
+      const byLinks = [...pages].sort((a,b) => degree(b.id) - degree(a.id) || b.notes.length - a.notes.length);
+      return new Map(byLinks.map((page, i) => [page.id, slots[i]]));
+    }
+
+    function drawTopicMap(ui, root, book, choose, layout = book) {
+      const { add, button } = ui;
+      const { pages, edges } = book;
+      // Keep the same coordinates across slider steps so a new topic appears
+      // without moving the topics the player was already following.
+      const positions = topicLayout(layout);
+      const plot = add(root, 'div', null, 'note-plot');
+      plot.style.setProperty('--rows', rows[layout.pages.length].length);
+      plot.classList.toggle('dense', layout.pages.length > 8);
+      plot.classList.toggle('sparse', layout.pages.length < 5);
+      const lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      lines.setAttribute('aria-hidden', 'true');
+      lines.setAttribute('viewBox', '0 0 100 100');
+      lines.setAttribute('preserveAspectRatio', 'none');
+      plot.append(lines);
+      const paths = edges.map(({a,b,shared}) => {
+        const p = positions.get(a), q = positions.get(b);
+        const path = document.createElementNS(lines.namespaceURI, 'path');
+        const cx = (p.x + q.x) / 2 - (q.y - p.y) * .13;
+        const cy = (p.y + q.y) / 2 + (q.x - p.x) * .13;
+        path.setAttribute('d', 'M' + p.x + ' ' + p.y + ' Q' + cx + ' ' + cy + ' ' + q.x + ' ' + q.y);
+        path.setAttribute('stroke-width', 1 + Math.min(3, shared.length) * .45);
+        lines.append(path);
+        return {a, b, path};
+      });
+
+      const buttons = pages.map(page => {
+        const {x, y} = positions.get(page.id);
+        const amount = page.notes.length;
+        const open = page.notes.filter(n => n.needsReview).length;
+        const b = button(plot, '', () => choose(page), 'note-node');
+        b.dataset.tint = layout.pages.findIndex(p => p.id === page.id) % 3;
+        b.style.left = x + '%';
+        b.style.top = y + '%';
+        b.style.setProperty('--growth', Math.min(16, 4 * Math.log2(amount)) + 'px');
+        b.setAttribute('aria-label', page.title + ', ' + amount + (amount === 1 ? ' question' : ' questions') + ', ' + open + ' to review');
+        const disk = add(b, 'span', null, 'note-disk');
+        disk.append(noteIcon(page.id));
+        if (open) add(disk, 'span', null, 'note-pin');
+        const label = add(b, 'span', page.title);
+        add(label, 'b', ' ' + amount);
+        return {b, page};
+      });
+      return active => {
+        for (const {b, page} of buttons) b.setAttribute('aria-pressed', active.includes(page.id));
+        for (const {a,b,path} of paths) {
+          path.classList.toggle('lit', active.includes(a) || active.includes(b));
+          path.classList.toggle('shared', active.includes(a) && active.includes(b));
+        }
+      };
+    }
+    Object.assign(exports, { noteIcon, topicLayout, drawTopicMap });
+  },
   "js/ui/day.js": (exports, require) => {
     const { now } = require("js/clock.js");
     const { sfx } = require("js/audio/music.js");
@@ -36794,6 +37685,20 @@
       return scenario;
     }
 
+    function recordNote(player, id, correct, at) {
+      player.noteProgress ??= {};
+      const previous = player.noteProgress[id];
+      const priorMiss = !previous && player.missed.some(entry => entry.id === id) ? 1 : 0;
+      const attempts = Math.min(Number.MAX_SAFE_INTEGER, (previous?.attempts ?? priorMiss) + 1);
+      player.noteProgress[id] = {
+        at, firstAt: previous?.firstAt ?? (attempts === 1 ? at : 0),
+        attempts,
+        misses: Math.min(attempts, (previous?.misses ?? priorMiss) + (correct ? 0 : 1)),
+      };
+      player.noteIds = [...(player.noteIds || []).filter(other => other !== id), id];
+      if (player.noteIds.length > MISSED_LIMIT) delete player.noteProgress[player.noteIds.shift()];
+    }
+
     // BarMail ethics scenario. Every pack (Canada included) applies the full
     // economy: gold scaled by upgrades and the correct-answer streak, Ethics
     // damage for wrong answers, and per-pack correct counts for wardrobe unlocks.
@@ -36807,6 +37712,7 @@
       player.casesDone++;
       player.hintScenarioId = null;
       if (!Array.isArray(player.missed)) player.missed = [];
+      recordNote(player, scenario.id, choice.grade === 'correct', ctx?.now ?? 0);
       let earned = 0, healed = 0, dmg = 0, disbarred = false, multiplier = 1, unlocked = [];
       const openingBonus = choice.grade==='correct' ? [40,30,20][player.correctDone] || 0 : 0;
       if (choice.grade === 'correct') {
@@ -36834,7 +37740,6 @@
         player.streak = 0;
         disbarred = damagePlayer(player, dmg);
         // The study list keeps one entry per question: the latest wrong reply.
-        player.noteIds = [...(player.noteIds || []).filter(id => id !== scenario.id), scenario.id].slice(-MISSED_LIMIT);
         player.missed = [...player.missed.filter((entry) => entry.id !== scenario.id), { id: scenario.id, choiceIndex, at: ctx?.now ?? 0 }].slice(-MISSED_LIMIT);
       }
       if (!player.seen.includes(scenario.id)) player.seen.push(scenario.id);
@@ -39263,7 +40168,7 @@
     };
 
     // Public reading-room practice is isolated from the graded inbox and saved progress.
-    function openCampus(action, openPanel, pack = 'mixed') {
+    function openCampus(action, openPanel, pack = 'mixed', {remember, notes} = {}) {
       const body = openPanel('');
       document.getElementById('panel-inner').classList.add('campus-panel');
       const root = document.createElement('div');
@@ -39281,7 +40186,7 @@
         heading.focus({preventScroll:true});
       }
       function tabs(active) {
-        return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World'}).map(
+        return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World',...(notes ? {notes:'My Notes'} : {})}).map(
           ([id,name])=>`<button data-panel="${id}" ${active===id?'aria-current="page"':''}>${name}</button>`).join('') + '</div>';
       }
       function ask() {
@@ -39454,7 +40359,7 @@
             <select id="study-case" aria-label="Choose a case">${cases.map((item,i) =>
               `<option value="${item.id}" ${item === q ? 'selected' : ''}>${attempts.has(item.id) ? '✓ ' : ''}${i + 1}. ${escapeHTML(item.subject)}</option>`).join('')}</select>
           </div>
-          <p class="note">Ungraded · Independent review pending. Replies clear when you close this panel. Your assignment, gold and Ethics stay the same.</p>
+          <p class="note">Ungraded · Independent review pending. Notes last for this session. Your assignment, gold and Ethics stay the same.</p>
           ${comparing ? `<strong>Friday’s attachment · Try the same delivery in another state</strong><div class="questions">${compareButtons(q)}</div>` : ''}
           <p class="micro">${index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
           <p>${escapeHTML(q.body)}</p>
@@ -39469,6 +40374,7 @@
         $('#study-case').onchange = () => study($('#study-case').value);
         function reveal(selected, scroll) {
           attempts.set(q.id, selected);
+          if (scroll) remember?.(q, q.choices.indexOf(selected));
           all('[data-answer]').forEach((b, j) => {
             b.disabled = true;
             if (choices[j].grade === 'correct') b.className = 'correct';
@@ -39502,7 +40408,7 @@
         const q = data.cases[i], id = i ? 'newyork':'california';
         page('practice','Study table  /  BarMail','One memo, two offices',`
           <div class="switch">${data.cases.map((c,j)=>`<button data-case="${j}" ${i===j?'aria-current="page"':''}>${c.jurisdiction} ${answers[j]!=null?'✓':''}</button>`).join('')}</div>
-          <p class="note">Two fictional exercises from LawScape. Practice only. No gold or Ethics changes.</p>
+          <p class="note">Two fictional exercises from LawScape. Ungraded notes last for this session. No gold or Ethics changes.</p>
           <button class="textlink" data-study="id_attachment">Friday’s attachment · Compare four more states →</button>
           <h3>${escapeHTML(q.subject)}</h3><p class="micro">${escapeHTML(q.from)} · ${escapeHTML(q.role)}</p>
           <p>${escapeHTML(q.body)}</p>
@@ -39513,6 +40419,7 @@
         $('#readRule').onclick=()=>shelves(id,'4.4');
         function reveal(j,scroll) {
           answers[i]=j;
+          if (scroll) remember?.(q, j);
           const correct = q.choices[j].grade==='correct';
           all('[data-choice]').forEach((b,n)=>{
             b.disabled = true;
@@ -39538,9 +40445,9 @@
         if (b.dataset.study) return study(b.dataset.study);
         if (b.dataset.shelf) return shelves(b.dataset.shelf);
         if (b.dataset.case) return practice(Number(b.dataset.case));
-        ({shelves,practice,study,world,atlas})[b.dataset.panel]();
+        ({shelves,practice,study,world,atlas,notes})[b.dataset.panel]();
       });
-      ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world})[action]();
+      ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world,study})[action]();
     }
     Object.assign(exports, { openCampus });
   },

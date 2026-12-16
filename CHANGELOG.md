@@ -1,5 +1,11 @@
 # LawScape changelog
 
+## 0.33.0 — December 15, 2026 · My Notes
+
+- Open **Law Library → My Notes** to explore a personal map of 13 topics across 346 questions. Select two connected topics to compare the questions they share, including their rules, explanations and sources.
+- Search the index, filter questions to review, replay the map’s growth or export a linked Markdown notebook.
+- Each scored BarMail reply updates one note for that attorney. A correct retry clears the review item and keeps the note. Ungraded practice lasts for the session. Older saves recover the questions and attempts they still record.
+
 ## 0.32.0 — December 15, 2026 · From the street to the stand
 
 - Find doors and lifts with a searchable dome map. Step into the overview with less scenery work on the first zoom and return to the previous scale.

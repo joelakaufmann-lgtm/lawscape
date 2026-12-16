@@ -53,6 +53,20 @@ function eligibleScenario(player, scenarioId) {
   return scenario;
 }
 
+function recordNote(player, id, correct, at) {
+  player.noteProgress ??= {};
+  const previous = player.noteProgress[id];
+  const priorMiss = !previous && player.missed.some(entry => entry.id === id) ? 1 : 0;
+  const attempts = Math.min(Number.MAX_SAFE_INTEGER, (previous?.attempts ?? priorMiss) + 1);
+  player.noteProgress[id] = {
+    at, firstAt: previous?.firstAt ?? (attempts === 1 ? at : 0),
+    attempts,
+    misses: Math.min(attempts, (previous?.misses ?? priorMiss) + (correct ? 0 : 1)),
+  };
+  player.noteIds = [...(player.noteIds || []).filter(other => other !== id), id];
+  if (player.noteIds.length > MISSED_LIMIT) delete player.noteProgress[player.noteIds.shift()];
+}
+
 // BarMail ethics scenario. Every pack (Canada included) applies the full
 // economy: gold scaled by upgrades and the correct-answer streak, Ethics
 // damage for wrong answers, and per-pack correct counts for wardrobe unlocks.
@@ -66,6 +80,7 @@ export function answerScenario(player, scenarioId, choiceIndex, ctx) {
   player.casesDone++;
   player.hintScenarioId = null;
   if (!Array.isArray(player.missed)) player.missed = [];
+  recordNote(player, scenario.id, choice.grade === 'correct', ctx?.now ?? 0);
   let earned = 0, healed = 0, dmg = 0, disbarred = false, multiplier = 1, unlocked = [];
   const openingBonus = choice.grade==='correct' ? [40,30,20][player.correctDone] || 0 : 0;
   if (choice.grade === 'correct') {
@@ -93,7 +108,6 @@ export function answerScenario(player, scenarioId, choiceIndex, ctx) {
     player.streak = 0;
     disbarred = damagePlayer(player, dmg);
     // The study list keeps one entry per question: the latest wrong reply.
-    player.noteIds = [...(player.noteIds || []).filter(id => id !== scenario.id), scenario.id].slice(-MISSED_LIMIT);
     player.missed = [...player.missed.filter((entry) => entry.id !== scenario.id), { id: scenario.id, choiceIndex, at: ctx?.now ?? 0 }].slice(-MISSED_LIMIT);
   }
   if (!player.seen.includes(scenario.id)) player.seen.push(scenario.id);
