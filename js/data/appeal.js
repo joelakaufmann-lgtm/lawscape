@@ -1,0 +1,50 @@
+// Fictional record for private and shared moot court.
+export const evidence = {
+  rule:['Dome Transit Rule 12','A fleet operator must enter a safe stop when a marked crossing is occupied and visibility falls below ten meters. The fictional rule does not define “enter.”'],
+  A:['A  ·  Street recording','At 18:04:10 a pedestrian is in the marked crossing. The warning light comes on. At :12 the front of cab 7 crosses the line. A bus obscures the wheels.'],
+  B:['B  ·  System log','The visibility reading drops to eight meters at :10. Cab 7 sends a brake command at :11, then strikes a bollard at :13. The log has no wheel-speed channel.'],
+  C:['C  ·  Agreed posture','The injured passenger appeals. The lower tribunal treated the brake command alone as sufficient. The parties agree that the timeline is accurate. The only issue is the meaning of “enter a safe stop.”']
+};
+export const hearing = {
+  witness:{turn:'rider',stage:'Interview',who:'pix',line:'My camera caught the crossing. Want to see it?',clip:'pix',
+    prompt:'You represent the injured passenger. Question P.I.X. before the appeal.',
+    options:[
+      ['guess','Why did the computer decide to ignore the crossing?','objection'],
+      ['view','What did you see at the crossing?','seen','You asked the witness for a direct observation.'],
+      ['both','What did you see and how fast was the cab moving?','compound']
+    ]},
+  objection:{turn:'rider',stage:'Interview',who:'linda',line:'Objection. That calls for speculation.',clip:'linda',
+    prompt:'Linda Firestone represents Movemo, LLC. Her objection is recorded. Narrow the question to what the camera shows.',
+    options:[['rephrase','What happened after the light came on?','seen','A visible sequence can go in the record. The computer’s intent cannot.']]},
+  compound:{turn:'rider',stage:'Interview',who:'linda',line:'Objection. Two questions. Start with the view.',
+    prompt:'Split the question. The street camera has no speed readout.',
+    options:[['split','What did you see at the crossing?','seen','You separated perception from speed.']]},
+  seen:{turn:'rider',stage:'Interview',who:'pix',line:'The warning light came on. Then the taxi crossed the line.',clip:'pix_fact',
+    prompt:'Find the limit of that observation.',
+    options:[['wheels','Could you see the wheels?','limit','You tested the camera angle.'],['brakes','So the software never applied the brakes?','foundation']]},
+  foundation:{turn:'rider',stage:'Interview',who:'linda',line:'Objection. The witness has not seen the brake log.',
+    prompt:'There is a log. First establish what this witness could see.',
+    options:[['foundation','What blocked your view of the wheels?','limit','You kept the witness within the view in Exhibit A.']]},
+  limit:{turn:'movemo',stage:'Interview',who:'pix',line:'The bus blocked my view of the wheels.',clip:'pix_limit',
+    prompt:'You are working with Linda. Which qualification belongs in the agreed record?',
+    options:[['limit','The camera confirms the crossing. Braking is a separate question.','seal','The distinction protects both sides.'],['exclude','Discard the whole video because a bus was there.','seal','The bus hides the wheels, not the crossing. Exhibit A stays in the record.']]},
+  seal:{turn:'rider',stage:'Record',who:'depo_reporter',line:'The interview is closed. Exhibits A and B are marked. Both parties stipulate to the timeline.',
+    prompt:'The appellate record is fixed. Read the rule and posture before taking the lectern.',
+    options:[['seal','Take the appeal to the Supreme Court of Mars','open']]},
+  open:{turn:'rider',stage:'Opening',who:'scj-109',line:'Counsel, what does “enter a safe stop” require beyond sending a command?',
+    prompt:'Answer for the rider. Tie the rule to the evidence.',
+    options:[['text','The cab must begin a controlled stop. The command in B cannot establish motion.','boundary','Your reading gives “enter” a physical meaning without demanding instant success.'],['crash','A collision alone proves a violation.','boundary','The crash matters, but the rule asks when a stop began. Address that word.']]},
+  boundary:{turn:'rider',stage:'Opening',who:'scj-112',line:'Suppose the cab slowed at once but still struck the bollard. Does your rule make the operator liable every time?',
+    prompt:'Give the bench a limiting principle.',
+    options:[['limit','No. A controlled response can start before the vehicle comes to rest.','response','That separates a duty to respond from a guarantee of safety.'],['all','Yes. Any collision requires judgment for the passenger.','response','That reading adds a guarantee the rule never spells out.']]},
+  response:{turn:'movemo',stage:'Response',who:'scj-115',line:'Counsel for Movemo, does a command count even if the brakes never receive it?',
+    prompt:'Argue with Linda for the fleet operator.',
+    options:[['log','Exhibit B marks activation at :11. A shows the line, not the wheels. The rule specifies no stopping distance.','hard','You identified a measurable start and acknowledged the blind spot.'],['speed','The driver slowed at once. I can tell from the video.','hard','The taxi was autonomous. Neither exhibit measures wheel speed. This assertion stays outside the record.']]},
+  hard:{turn:'movemo',stage:'Response',who:'scj-113',line:'Where do we draw the line between a verified safety command and a message that goes nowhere?',
+    prompt:'State a workable rule and its limit.',
+    options:[['mode','Require a logged transition into braking mode. A mere warning is insufficient.','rebut','The log records a command. Be ready to explain whether that proves a transition.'],['fault','The rider has to prove every software fault first.','rebut','Nothing in Rule 12 allocates that burden. Return to the stipulated issue.']]},
+  rebut:{turn:'rider',stage:'Rebuttal',who:'scj-109',line:'If you prevail, what precisely should we order?',
+    prompt:'Choose a remedy supported by the closed record.',
+    options:[['return','Send it back to determine whether controlled braking began. B alone cannot resolve that fact.','end','A narrow remedy addresses the gap without inventing a speed reading.'],['win','Enter final judgment. P.I.X. saw that the brakes failed.','end','P.I.X. never saw the wheels. Separate reversing a rule from deciding a fact.']]},
+  end:{stage:'Debrief',who:'derek_balam',line:'The argument is submitted.',prompt:'Compare both theories. Did counsel distinguish sending a command from physical braking, answer the hypothetical and request a supported remedy?',options:[]}
+};

@@ -20,6 +20,7 @@ import { boardWake } from '../entities/regalia.js';
 import { INTERIORS, paintInterior } from './interiors.js';
 import { texture, landscape, elevation, flooring, frameInterior } from './habitat.js';
 
+const DISTANT_PROPS=new Set(['basalt','gardenisland','perennials','cropbed','fir','palm','saguaro','tropical','succulent','tree','cactus','parasol']);
 const TILE_COLORS = {
   '.': PAL.grass,
   ',': PAL.grassDark,
@@ -143,6 +144,18 @@ export class WorldRenderer {
     return s;
   }
 
+  surfaceTile(zone,x,y,t){
+    const ch=zone.tile(x,y);
+    if(ch==='x')return;
+    const s=gridToScreen(x,y), ctx=this.ctx;
+    const roadTile=zone.traffic && (ch==='a'||ch==='c');
+    const c=TILE_COLORS[roadTile?'p':ch]||PAL.stone;
+    diamondPath(ctx,s.x,s.y);
+    ctx.fillStyle=shade(c,((x*31+y*17)%5)*.008-.016);
+    ctx.fill();
+    if(!roadTile)this.drawFloorDetail(zone,ch,x,y,s,c,t);
+  }
+
   render(zone, player, npcs, hover, t, remotes = [], extras = []) {
     const { ctx } = this;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
@@ -192,6 +205,15 @@ export class WorldRenderer {
       this.cam.x=freeW/(2*scale)-center.x;
       this.cam.y=(freeH*.55+29)/scale-center.y+38;
     }
+    if(this.trialFrame && interior){
+      const {rect,anchor,focus}=this.trialFrame;
+      const side=rect.left>w*.45, freeW=side?rect.left:w,freeH=side?h:rect.top;
+      const {x,y,w:width,h:height}=interior.bounds;
+      const fit=Math.min(freeW/(width*.9),freeH/(height*.92));
+      this.viewScale=focus?Math.min(1.7,fit*2.4):fit;
+      this.cam.x=freeW/(2*this.viewScale)-(focus?anchor.x:x+width/2);
+      this.cam.y=freeH/(2*this.viewScale)-(focus?anchor.y-52:y+height/2);
+    }
     if (this.presentation) {
       const {x,y,width,height}=this.presentation;
       this.viewScale=Math.min(w/width,h/height);
@@ -225,6 +247,18 @@ export class WorldRenderer {
     }
     if (street) {
       drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
+      // Prepaint the two granular garden details once on entry, in separate
+      // idle slices. They otherwise first appear together on an overview pull.
+      if(!this.shoreReady && !this.presentation){
+        this.shoreReady=true;
+        const warm=(left,right)=>{
+          const sample=document.createElement('canvas');sample.width=240;sample.height=96;
+          const brush=sample.getContext('2d');
+          brush.scale(.15,.15);brush.translate(-left,left<0?-100:-1600);
+          landscapeFloor(brush,left,right,0);
+        };
+        requestAnimationFrame(()=>{warm(-500,100);requestAnimationFrame(()=>warm(2800,4400));});
+      }
     } else if (backdrop) {
       ctx.fillStyle='#030304';
       ctx.fillRect(0,0,w,h);
@@ -245,37 +279,30 @@ export class WorldRenderer {
 
     const left = -this.cam.x, right = left + w/(this.viewScale*this.aspect);
     const top = -this.cam.y, bottom = top + h/this.viewScale;
+    const wide=street && this.viewScale<.69 && texture('district-wide');
     let furnished = !!backdrop;
     if (backdrop) {
       paintInterior(ctx,backdrop,interior);
     } else {
+      // Distant architecture and paving share one world-aligned raster. The
+      // renderer still projects actors, cars, portal glows, weather and glass.
+      if(wide)ctx.drawImage(wide,-840,-640,3580/(.55*STREET_ASPECT),1760/.55);
       // Skip tile detail outside the canvas at walking zoom.
-      for (let y = 0; y < zone.h; y++) {
+      if(!wide)for (let y = 0; y < zone.h; y++) {
         // Intersect this isometric row with the viewport before asking for
         // terrain. Keep a half-tile margin for diamonds touching the edge.
         const start = Math.max(0, Math.ceil(left*2/TILE_W + y - 1), Math.ceil(top*2/TILE_H - y - 1));
         const end = Math.min(street ? BEACH_START-1 : zone.w-1,
           Math.floor(right*2/TILE_W + y + 1), Math.floor(bottom*2/TILE_H - y + 1));
-        for (let x = start; x <= end; x++) {
-          const ch = zone.tile(x, y);
-          if (ch === 'x') continue;
-          const s = gridToScreen(x, y);
-          const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
-          const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
-          diamondPath(ctx, s.x, s.y);
-          // tiny per-tile variation keeps large floors from looking flat
-          ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
-          ctx.fill();
-          if (!roadTile) this.drawFloorDetail(zone, ch, x, y, s, c, t);
-        }
+        for (let x=start;x<=end;x++)this.surfaceTile(zone,x,y,t);
       }
 
       if (zone.traffic) {
-        this.drawRoad(zone);
+        if(!wide)this.drawRoad(zone);
         landscapeFloor(ctx,left,right,this.reducedMotion?.matches?0:t);
         // Late-afternoon light along the avenue, with long shadows cast across the park.
         ctx.save();
-        for (const prop of zone.props) {
+        if(!wide)for (const prop of zone.props) {
           if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
           const at = gridToScreen(prop.x,prop.y);
           if(at.x<left-180 || at.x>right+60 || at.y<top-80 || at.y>bottom+50)continue;
@@ -289,7 +316,7 @@ export class WorldRenderer {
         }
         ctx.restore();
       }
-      this.drawFloorEdge(zone);
+      if(!wide)this.drawFloorEdge(zone);
       if (zone.walls) flooring(ctx,zone);
       this.drawRoomLight(zone, t);
       if (zone.mansion) {
@@ -298,7 +325,7 @@ export class WorldRenderer {
       } else furnished = zone.walls && elevation(ctx,zone);
     }
 
-    if(zone.id==='district_court')districtStandards(ctx,this.flags,t,this.presentation?.assets);
+    if(zone.id==='registry')districtStandards(ctx,this.flags,t,this.presentation?.assets);
     // ---- hover highlight (under the target) ----
     if (hover && hover.tiles) {
       ctx.strokeStyle = PAL.brassLight;
@@ -341,6 +368,7 @@ export class WorldRenderer {
       const def = PROPS[prop.type];
       if (!def) continue;
       if(street){
+        if(wide && (def.backdrop||prop.growth||DISTANT_PROPS.has(prop.type)))continue;
         const {x,y}=gridToScreen(prop.x,prop.y);
         // Rooflines can reach well above the camera. Cull buildings only
         // horizontally, leaving space for their wings and projecting signs.

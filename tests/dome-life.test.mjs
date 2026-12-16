@@ -113,9 +113,10 @@ test('opening pay buys a watch and a rod, and overlapping accessories replace on
     assert.equal(r.openingBonus,bonus);
     if(i===2)assert.equal(p.gold,217);
   }
-  p.gold=217;run(p,{type:'apprenticeship_buy_cosmetic',id:'watch-gold'});
+  p.zone='tailor';p.gold=217;run(p,{type:'apprenticeship_buy_cosmetic',id:'watch-gold'});
   p.zone='depot';run(p,{type:'buy_rod'});run(p,{type:'buy_rod'});assert.equal(p.gold,22);
   p.gold=500;
+  p.zone='tailor';
   for(const id of ['hat-cap','hat-sun','aviators','wraps'])run(p,{type:'apprenticeship_buy_cosmetic',id});
   assert.deepEqual(p.apprenticeship.equipped,['watch-gold','hat-sun','wraps']);
 });

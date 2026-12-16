@@ -15,6 +15,12 @@ function load(name,assets){
     entry.loaded=new Promise(resolve=>{
       image.onload=async()=>{
         try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
+        // This plate is only visible near the dome overview. Downsample once
+        // before first use so the compositor needn't mipmap the full street.
+        if(name==='district-wide' && globalThis.createImageBitmap){
+          try{entry.image=await createImageBitmap(image,{resizeWidth:2148,resizeHeight:1056,resizeQuality:'high'});}
+          catch{/* The decoded image is a usable fallback on older browsers. */}
+        }
         entry.ready=!!image.naturalWidth;
         resolve();
       };

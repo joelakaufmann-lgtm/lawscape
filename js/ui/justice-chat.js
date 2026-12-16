@@ -50,6 +50,9 @@ function clerkBlock(leads) {
 
 // Keep the court visible. The server supplies the firm chat pair, while
 // this composer owns the local pending state and the citation disclosure.
+// Volatile only. A recess ending never commits an unfinished question.
+const drafts=new Map();
+export function clearJusticeDrafts(){drafts.clear();}
 export function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
   const id = def.justiceId;
   const guide = JUSTICE_SOURCES[id];
@@ -106,7 +109,18 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   $('.jc-bar strong').textContent=speaker;
   $('.jc-start h3').textContent = guide.caption;
   $('.jc-start p').textContent = guide.facts;
-  for(const key of Object.keys(guide.passages))$('.jc-start').append(sourceBlock(justiceCitation(id,key)));
+  const citations=Object.keys(guide.passages).map(key=>justiceCitation(id,key));
+  for(const source of citations)$('.jc-start').append(sourceBlock(source));
+  // Keep a direct, page-specific link outside the scrolling excerpts.
+  const reading=element('div','jc-reading');
+  const opinion=element('a','jc-primary','Read the opinion ↗');
+  opinion.href=citations[0].url;
+  opinion.target='_blank';
+  opinion.rel='noopener noreferrer';
+  opinion.setAttribute('aria-label','Read the opinion in '+guide.caption+' in a new tab');
+  reading.append(opinion,element('span','',guide.short+' · '+citations[0].pin));
+  scroll.before(reading);
+  if(!live)$('summary').textContent='Case facts and excerpts';
   scroll.open=!live;
   showSpeech('justice',actor,guide.title,def.greeting);
   $('.jc-bench').onclick = onPreside || onBench;
@@ -114,6 +128,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   if (onPreside) $('.jc-bench').textContent = 'Ask to preside';
   $('.jc-done').onclick = onClose;
   input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
+  if(live)input.value=drafts.get(id)||'';
   input.placeholder='Ask about an opinion or try a hypothetical…';
   body.scrollTop = 0;
 
@@ -123,6 +138,8 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
     send.hidden = busy;
     send.disabled = busy || !available || !live || !input.value.trim();
     $('.jc-choices').hidden = $('.jc-compose').hidden = !live;
+    reading.hidden=live;
+    root.setAttribute('aria-label',live?'Ask a Justice':'Read the opinion');
     cancel.hidden = !busy;
     for (const button of buttons) {
       const group = button.dataset.group;
@@ -131,10 +148,10 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
       button.textContent = change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
         : group === 'turns' ? 'Case question' : 'Hypothetical';
     }
-    notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
-      : !shared ? 'Solo reading room · Join the online firm to talk to this robot.'
+    notice.textContent = !shared ? 'Live Q&A requires an online firm'
+      : !available ? 'Court is assembling. New questions resume at recess.'
       : !live ? failures.disabled
-      : 'Firm-wide Q&A · Anthropic receives your question and the previous question here. Legal keywords may go to CourtListener. Leave out client details.';
+      : 'Warning: do not put information from active cases on Earth.';
   }
 
   for (const button of buttons) button.onclick = () => {
@@ -189,7 +206,8 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
         next[request.group] = (options.indexOf(request.question) + 1) % options.length;
       }
       previous={question:request.question,passageId:result.passageId||''};
-      input.placeholder='Ask a follow-up or change the facts…';
+      if(live)input.value=drafts.get(id)||'';
+  input.placeholder='Ask a follow-up or change the facts…';
       addReply(result);
       const label=result.stub?'Test':'AI';
       showSpeech('justice',actor,speaker+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),spokenJusticeReply(result));
@@ -264,7 +282,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
     }
   };
   controls();
-  (live ? input : $('summary')).focus({ preventScroll: true });
+  (live ? input : opinion).focus({ preventScroll: true });
   return {
     refresh() {
       if (available !== canAsk()) { available = canAsk(); controls(); }
@@ -274,6 +292,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
       disposed = true;
       transcriptSize.disconnect();
       stop();
+      if(live)drafts.set(id,input.value);
       input.value = '';
       root.remove();
     },

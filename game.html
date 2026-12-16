@@ -62,7 +62,9 @@
       </div>
       <canvas id="minimap" width="150" height="120"></canvas>
       <div id="control-hint">Click or tap to walk · WASD/Arrows move · B opens BarMail · scroll or +/− zooms · M mutes</div>
-      <div id="zoom-tools" aria-label="Zoom"><button id="zoom-out" type="button" aria-label="Zoom out" aria-keyshortcuts="-">−</button><button id="zoom-reset" type="button" aria-label="Reset zoom" aria-keyshortcuts="0">100%</button><button id="zoom-in" type="button" aria-label="Zoom in" aria-keyshortcuts="+">+</button><button id="btn-mute" type="button" aria-label="Mute or unmute sound" aria-keyshortcuts="M">♪</button></div>
+      <div id="wayfinding" hidden><button id="route-step"></button><button id="route-cancel" aria-label="Cancel route">×</button></div>
+      <button id="route-pin" aria-label="Walk to marked entrance" hidden>▼</button>
+      <div id="zoom-tools" aria-label="Zoom"><button id="zoom-out" type="button" aria-label="Zoom out" aria-keyshortcuts="-">−</button><button id="zoom-reset" type="button" aria-label="Reset zoom" aria-keyshortcuts="0">100%</button><button id="zoom-in" type="button" aria-label="Zoom in" aria-keyshortcuts="+">+</button><button id="dome-view" hidden>Dome overview</button><button id="btn-mute" type="button" aria-label="Mute or unmute sound" aria-keyshortcuts="M">♪</button></div>
       <div id="avenue-doors" role="group" aria-label="Building entrances"></div>
       <div id="station-tools" role="group" aria-label="Walk to a station"></div>
       <div id="room-tools"><button id="room-action" class="hidden" type="button">Talk</button><button id="room-service" class="hidden" type="button">Bartender</button><button id="room-board" class="hidden" type="button">High scores</button><button id="room-arcade" class="hidden" type="button">Arcade</button><button id="room-roster" class="hidden" type="button" aria-keyshortcuts="O">Who’s in</button></div>
@@ -165,7 +167,7 @@
     <section id="apprenticeship" class="hidden" role="dialog" aria-modal="true" aria-labelledby="desk-title">
       <div class="desk-window">
         <header class="desk-topbar"><div><span class="desk-mark" aria-hidden="true">§</span><div><h1 id="desk-title">The Associate’s Desk</h1><p>Hardsell &amp; Firestone <span>· Local apprenticeship</span></p></div></div><button id="desk-close" type="button" aria-label="Close apprenticeship desk">Back to the world <span aria-hidden="true">×</span></button></header>
-        <div class="desk-layout"><aside class="desk-sidebar"><p class="desk-kicker">Your practice</p><nav aria-label="Apprenticeship sections"><button data-desk-tab="journal" aria-current="page">01 <span>Quest journal</span></button><button data-desk-tab="writing">02 <span>BarMail · Writing</span></button><button data-desk-tab="files">03 <span>Evidence room</span></button><button data-desk-tab="firm">04 <span>Firm jurisdictions</span></button><button data-desk-tab="wardrobe">05 <span>Wardrobe</span></button></nav><div class="desk-identity"><strong id="desk-player"></strong><span>Firm associate</span><b id="desk-gold"></b></div><p class="desk-sidebar-note">“Please fix” is a complete sentence here.</p></aside><main id="desk-body" tabindex="-1"></main></div>
+        <div class="desk-layout"><aside class="desk-sidebar"><p class="desk-kicker">Your practice</p><nav aria-label="Apprenticeship sections"><button data-desk-tab="journal" aria-current="page">01 <span>Quest journal</span></button><button data-desk-tab="writing">02 <span>BarMail · Writing</span></button><button data-desk-tab="files">03 <span>Evidence room</span></button><button data-desk-tab="firm">04 <span>Firm jurisdictions</span></button><button data-desk-tab="characters">05 <span>Characters met</span></button></nav><div class="desk-identity"><strong id="desk-player"></strong><span>Firm associate</span><b id="desk-gold"></b></div><p class="desk-sidebar-note">“Please fix” is a complete sentence here.</p></aside><main id="desk-body" tabindex="-1"></main></div>
       </div>
     </section>
 
@@ -195,7 +197,7 @@
         <button id="btn-new" class="primary">Create an Attorney Offline</button>
         <button id="btn-continue" class="hidden">Continue Your Practice</button>
         <button id="btn-online" class="hidden">Play online · invite only</button>
-        <p id="online-note" class="hidden online-note">Online play keeps a separate attorney on the firm’s server and needs an invited email. Your local save is untouched.</p>
+        <p id="online-note" class="hidden online-note">Online play keeps a separate attorney on the firm’s server and needs an invited email. Your local save is untouched. Everyone in the firm can see answered justice questions.</p>
         <details class="how-to">
           <summary>How to play</summary>
           <p>Press T to explore Mars. Visit the Law Library for the rules or take the elevator at LQ HQ to try LQAI in the lab.</p>
@@ -204,7 +206,7 @@
         </details>
         <button id="btn-reset" class="hidden small danger-link">Reset saved game</button>
         <p class="disclaimer">Fictional training game. Check current local authority before relying on any rule. No legal advice or attorney-client relationship.</p>
-        <p class="hr-note">Version <span id="game-version">0.31.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.32.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 
@@ -213,7 +215,7 @@
       <div class="title-card wide">
         <button id="btn-creator-back" class="text-button" aria-label="Return to title screen">← Back</button>
         <h2>Lawscape - New Lawyer</h2>
-        <div id="creator-online-note" class="brand-eyebrow hidden">Online firm · Invite only</div>
+        <div id="creator-online-note" class="brand-eyebrow hidden">Online firm · Invite only · Answered justice questions are visible to the firm</div>
         <fieldset class="career-strip">
           <legend>Choose your career</legend>
           <label><input type="radio" name="career" value="firm" checked><span>Law Firm</span></label>

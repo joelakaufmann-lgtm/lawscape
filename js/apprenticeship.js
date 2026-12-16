@@ -1,5 +1,5 @@
 import { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } from './data/apprenticeship.js';
-import { collectible, tidyWishlist } from './data/collectibles.js';
+import { tidyWishlist } from './data/collectibles.js';
 import { PRACTICE_PACKS } from './data/practice-packs.js';
 
 export const PARTNER_DELAY_MS = 5_000;
@@ -111,7 +111,10 @@ export function cosmeticLock(player, item) {
       return `Answer ${item.unlock.correct} ${pack?.label || item.unlock.pack} questions correctly (${have}/${item.unlock.correct}).`;
     }
   }
-  if (collectible(item.id) && player.zone !== 'depot' && item.price) return 'Visit the Shipping Depot to buy this item.';
+  if(item.price){
+    if(item.slot==='board')return player.zone==='depot'?null:'Visit the Shipping Depot to buy this item.';
+    if(player.zone!=='tailor')return 'Visit Hem at the Tailor to buy clothing.';
+  }
   return null;
 }
 
@@ -146,13 +149,14 @@ export function outfitWith(equipped, item) {
 export function equipCosmetic(player, id, worn) {
   const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
   if (!item || !player.apprenticeship.cosmetics.includes(id)) throw new Error('You do not own that item.');
+  if(item.slot!=='board' && (player.guestVisit||!['apartment','tailor'].includes(player.zone)))throw Error('Change clothes at home or at the Tailor.');
   const equipped = player.apprenticeship.equipped;
   player.apprenticeship.equipped = worn ? outfitWith(equipped, item) : equipped.filter(entry => entry !== id);
   if (item.slot === 'board') player.riding = !!worn || player.board;
   return { id, worn: !!worn };
 }
 
-export function buyCosmetic(player, id) {
+export function buyCosmetic(player, id, wear=true) {
   if (!activeRun(player) || pendingAttempt(player)) throw new Error('Finish the pending partner reply before making a purchase.');
   const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
   if (!item || item.hidden) throw new Error('Unknown wardrobe item.');
@@ -163,7 +167,7 @@ export function buyCosmetic(player, id) {
   player.gold -= item.price;
   player.apprenticeship.cosmetics.push(id);
   tidyWishlist(player);
-  equipCosmetic(player, id, true);
+  if(wear||item.slot==='board')equipCosmetic(player, id, true);
   return item;
 }
 

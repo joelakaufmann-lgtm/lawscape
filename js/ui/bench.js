@@ -1,4 +1,5 @@
 import { Actor } from '../entities/actor.js';
+import { CAMPUS } from '../data/campus.js';
 import { COURT_LABELS } from '../data/mars-court.js';
 
 // The portrait and the row of chairs use the live actors' artwork without
@@ -68,15 +69,15 @@ export function showBench(openPanel, court, initial, greet, portraits = false) {
     const member = court.members[selected];
     const available = court.canTalk(member);
     const status = COURT_LABELS[court.phase];
-    const key = status + member.place;
+    const key = status + member.place + member.destination;
     if (key === lastStatus) return;
     lastStatus = key;
     const visiting = member.place==='chambers' && court.phase==='recess';
-    const location = visiting ? 'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
+    const location = visiting ? CAMPUS[member.destination]?.[1]||'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
     profile.querySelector('p').textContent = 'Seat ' + (selected + 1) + ' · ' +
       (portraits ? 'On the Court since ' + member.def.since : location);
     hello.disabled = !available && !visiting;
-    hello.textContent = visiting ? 'Visit in chambers' : available ? 'Talk to ' + member.def.surname
+    hello.textContent = visiting ? (member.destination==='supreme_chambers'?'Visit in chambers':'Show entrance') : available ? 'Talk to ' + member.def.surname
       : court.phase === 'recess' ? 'Leaving bench…' : status;
     statusLine.textContent = status + ' · ' + (court.phase === 'recess'
       ? 'Fictional robot dialogue' : 'Conversations resume at recess');

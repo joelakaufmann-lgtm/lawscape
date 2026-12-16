@@ -46,7 +46,7 @@ export function freshState() {
     schemaVersion: SCHEMA_VERSION,
     runId: newRunId(),
     runStatus: 'active',
-    visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
+    visited: [], met:{}, guestVisit:false, shipment:0, firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
     clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
     wishlist: [], petAttire: 'off', atMansion: false,
     outfits: [], legacySuit: null,
@@ -222,6 +222,14 @@ export function normalizeSave(data) {
     Array.isArray(data.missed)&&data.missed.some(m=>m?.reviewed)&&'law_library',
     data.mineral?.role==='defense'&&'defender',data.mineral?.role==='prosecution'&&'prosecutor'
   ];
+  next.guestVisit=data.guestVisit===true && data.zone==='apartment';
+  next.shipment=[1,2,3].includes(data.shipment)?data.shipment:0;
+  next.met={};
+  for(const [id,event] of Object.entries(data.met||{}).slice(0,128)){
+    if(/^[a-z][a-z0-9_-]{0,39}$/.test(id)&&Number.isFinite(event?.first)&&Object.hasOwn(CAMPUS,event.place)){
+      next.met[id]={first:event.first,place:event.place};
+    }
+  }
   next.visited=[...new Set(visits.filter(id=>Object.hasOwn(CAMPUS,id)))];
   // Preserve the local time and the remaining cafe cooldown from accelerated saves.
   const previousMinute=data.schemaVersion<10?750:data.schemaVersion===10?1_109_250/1440:MINUTE_MS;

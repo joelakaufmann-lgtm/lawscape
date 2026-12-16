@@ -10,9 +10,10 @@ export const judges={
 // Each turn supplies a speaker, line, optional audition, prompt, choices and stage.
 export function districtSteps(bench) {
  return {
-  call:[bench,'I’ll preside. '+judges[bench],'','The clerk calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
+  call:[bench,'I’ll preside. '+judges[bench],'','Mina Reyes calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
   direct:['preet_bharara','Hem, let’s start at your shop window.','','Choose the prosecution’s first question.',[['seen','What did you see near the inspection gate?'],['leading','You saw Mr. Moneybags smuggle those spores, correct?']],'DA · Direct'],
-  leading:['john_adams','Objection. That supplies the identity and the contents.','','The judge sustains the objection under the exercise rules. The question is excluded. Try a neutral question.',[['seen','What did the person do with the parcel?']],'Defense · Objection'],
+  leading:['john_adams','Objection. That supplies the identity and the contents.','','Pause for the judge’s ruling.',[['ruling','Request a ruling']],'Defense · Objection'],
+  ruling:[bench,'Sustained. Ask what the witness saw.','', 'The question is excluded. Try a neutral question.',[['seen','What did the person do with the parcel?']],'Ruling'],
   seen:['tailor',"I saw the red seal go under a roll of blue cloth.",'hem_seen','The cart passed Gate 4. Test identification on cross-examination.',[['limit','Exhibit B shows a hood. Could you see a face?'],['story','Did you know the person intended to break the law?']],'Hem · Under oath'],
   story:[bench,'Sustained. The witness cannot tell us what another person intended.','','Preet objects to speculation. Return to what Hem could see.',[['limit','From your window, could you identify the carrier?']],'Ruling'],
   limit:['tailor',"No. From my window, I couldn’t see a face.",'hem_limit','Hem steps down. John Adams calls his client, who has chosen to testify.',[['defendant','Mr. Moneybags, what did you sign for?']],'Defense · Cross'],

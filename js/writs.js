@@ -70,6 +70,7 @@ export function redeemWrit(player, action, { writ }) {
   if (writ === 'hat-wizard' || writ === 'broom') {
     const owned = player.apprenticeship.cosmetics;
     if (!owned.includes(writ)) owned.push(writ);
+    if(writ==='hat-wizard' && (player.guestVisit||!['tailor','apartment'].includes(player.zone)))return {id:writ,worn:false};
     return equipCosmetic(player, writ, true);
   }
   throw new Error('Motion denied. Try another phrase.');

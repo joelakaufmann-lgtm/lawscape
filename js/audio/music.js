@@ -67,6 +67,12 @@ const THEMES = {
   },
 };
 
+let narration=false;
+export function lowerScore(value){
+  if(narration===value)return;
+  narration=value;
+  levels();
+}
 function levels() {
   if (!greetingsAllowed()) stopJusticeGreeting();
   if (!ctx) return;
@@ -76,14 +82,14 @@ function levels() {
     if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
     else bus.gain.setTargetAtTime(volume, t, fade);
   }
-  if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * .5;
-  mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
+  if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * (narration ? .16 : .5);
+  mix(musicBus, !paused && scene.music && prefs.music * (narration ? .16 : .5), 0.08);
   mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
   mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
 }
 
 export function setRecordingActive(value) { recording=value; levels(); }
-export function gameVoicesAllowed() { return !recording && !scene.quiet && !prefs.muted && prefs.voices; }
+export function gameVoicesAllowed(explicitPlayback=false) { return !recording && (explicitPlayback || !scene.quiet) && !prefs.muted && prefs.voices; }
 export function audioScene() { return scene; }
 
 function greetingsAllowed() {

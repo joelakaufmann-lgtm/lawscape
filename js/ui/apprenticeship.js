@@ -1,11 +1,12 @@
 import { state } from '../state.js';
 import { dispatch } from '../progress.js';
 import { now } from '../clock.js';
-import { DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, FIRM_PACKS, COSMETICS, TRAINING_JURISDICTION, evidenceAt } from '../data/apprenticeship.js';
-import { taskById, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, requestIssueUrl, cosmeticLock, partnerReply } from '../apprenticeship.js';
+import { DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, FIRM_PACKS, TRAINING_JURISDICTION, evidenceAt } from '../data/apprenticeship.js';
+import { taskById, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, requestIssueUrl, partnerReply } from '../apprenticeship.js';
 import { Actor } from '../entities/actor.js';
-import { appearanceLook, HAIRCUT_PRICE } from '../data/appearance.js';
-import { mountAppearanceEditor } from './appearance.js';
+import { appearanceLook } from '../data/appearance.js';
+import { residents } from '../encounters.js';
+import { CAMPUS } from '../data/campus.js';
 import { GLOBAL_CURRICULUM } from '../data/jurisdictions.js';
 import { PRACTICE_PACKS, practicePack } from '../data/practice-packs.js';
 import { inMpreIntro } from '../data/mail.js';
@@ -22,7 +23,7 @@ function linkedEvidence(text, sources) {
 const button = (text, action, value = '', extra = '') => `<button type="button" data-action="${action}" data-value="${e(value)}" ${extra}>${e(text)}</button>`;
 const note = (text) => `<p class="desk-note">${e(text)}</p>`;
 
-export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWriting, onWritingExit, notify }) {
+export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWriting, onWritingExit, guideTo, notify }) {
   const modal = $('apprenticeship'), body = $('desk-body');
   const home = body.parentElement;
   let writingEmbedded = false;
@@ -51,7 +52,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     else if (view === 'writing') renderWriting();
     else if (view === 'files') renderFiles();
     else if (view === 'firm') renderFirm();
-    else if (view === 'wardrobe') renderWardrobe();
+    else if (view === 'characters') renderCharacters();
     drawAvatar();
   }
 
@@ -105,7 +106,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
       + `<div class="desk-hero"><div><span class="desk-badge">${e(TRAINING_JURISDICTION)}</span><h3>${finished ? 'Your first handoff is complete.' : 'Your apprenticeship starts here.'}</h3><p>Linda wants evidence. Jim wants it yesterday. Liz has put the files in order, which is more than can be said for the partners.</p>${button(pending ? 'Read sent correspondence' : next ? 'Continue your assignments' : 'Open the capstone', 'task', pending?.taskId || next?.id || 'capstone')}</div><canvas id="desk-portrait" width="168" height="200" aria-label="Your attorney portrait"></canvas></div>`
       + `<div class="desk-metrics"><span><b>${done}/6</b> partner replies</span><span><b>${reviews}/2</b> files reviewed</span><span><b>${finished ? 'Complete' : 'In progress'}</b> first firm day</span></div>`
       + (pending ? `<p class="desk-pending" role="status">Sent — awaiting partner review. Your submitted answer is locked. You can walk around while Linda or Jim replies.</p>` : '')
-      + `<ol class="quest-path"><li><b>Read the source file</b><span>Open the exhibits and flag exact passages that need follow-up.</span>${button('Open files', 'files')}</li><li><b>Write and commit</b><span>Draft your reply, select your issue, next step and evidence. Sending locks that attempt.</span>${button('Open BarMail writing', 'writing')}</li><li><b>Read the partner’s reply</b><span>Compare the authored guidance to your prose. Study gold is based on the explicit checklist choices.</span></li><li><b>Make it your practice</b><span>Earn a 30-gold tie, improve your office, then bring both matters together.</span>${button('Open wardrobe', 'wardrobe')}</li></ol>`
+      + `<ol class="quest-path"><li><b>Read the source file</b><span>Open the exhibits and flag exact passages that need follow-up.</span>${button('Open files', 'files')}</li><li><b>Write and commit</b><span>Draft your reply, select your issue, next step and evidence. Sending locks that attempt.</span>${button('Open BarMail writing', 'writing')}</li><li><b>Read the partner’s reply</b><span>Compare the authored guidance to your prose. Study gold is based on the explicit checklist choices.</span></li><li><b>Make it your practice</b><span>Earn a 30-gold tie, improve your office, then bring both matters together.</span>${button('Characters met', 'characters')}</li></ol>`
       + `<details class="desk-disclosure"><summary>How this local apprenticeship works</summary><p>The new files are synthetic and governed by fictional office policies. Authored partner replies assess your three checklist choices; your prose and review notes are saved for self-comparison, not AI graded. New exercises award local study gold without Ethics damage. Existing BarMail ethics dilemmas retain full-reset disbarment at zero Ethics. Gold, drafts, quests and cosmetics are lost when that run ends.</p><p>This build stores progress in this browser. It has no accounts or shared room. Other careers, reviewed jurisdiction packs and online assessment are later releases.</p></details>`;
   }
 
@@ -224,27 +225,21 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     });
   }
 
-  function renderWardrobe() {
-    body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Tailor beside the law firm for a new outfit (100 gold).`)
-      + (state.legacySuit ? button('Restore pre-update look','legacy-suit') : '')
-      + '<div id="wardrobe-appearance"></div>'
-      + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.filter(item => !item.hidden || state.apprenticeship.cosmetics.includes(item.id)).map((item) => {
-        const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);
-        const lock = owned ? null : cosmeticLock(state, item);
-        const badge = owned ? 'Owned' : item.price === 0 ? 'Earned reward' : `${item.price} gold`;
-        const label = owned ? (equipped ? 'Unequip' : 'Equip') : item.price === 0 ? 'Claim & wear' : 'Purchase & wear';
-        return `<article class="desk-card"><span class="desk-badge">${badge}</span><h3>${e(item.label)}</h3><p>${e(item.note)}</p>${lock ? `<p class="desk-note">${e(lock)}</p>` : ''}${button(label, owned ? 'equip' : 'buy', item.id, !owned && (lock || state.gold < item.price || pendingAttempt(state)) ? 'disabled' : '')}</article>`;
-      }).join('')}</div>` + note('The gold tie overrides the base tie color while equipped; selecting another tie color puts it away. The tuxedo and gown replace your suit while worn. Only one formal outfit is worn at a time.');
-    mountAppearanceEditor($('wardrobe-appearance'), {
-      prefix: 'wardrobe', mode: 'wardrobe', read: () => state, equipped: () => state.apprenticeship.equipped,
-      onChange: (key, value) => {
-        dispatch({ type: 'set_appearance', key, value }).then(() => {
-          onChange();
-          // Keep accessory button labels in sync without remounting the editor.
-          const tie = body.querySelector('[data-action="equip"][data-value="tie-brass"]');
-          if (tie) tie.textContent = state.apprenticeship.equipped.includes('tie-brass') ? 'Unequip' : 'Equip';
-        }).catch((error) => notify(error.message));
-      },
+  function renderCharacters() {
+    const known=residents.filter(p=>state.met?.[p.id]);
+    body.innerHTML=section('Field journal',known.length+' of '+residents.length+' characters met','Talk to a resident to reveal their name. Routes lead to the last place you met.')+
+      '<div class="encounters">'+residents.map(person=>{
+        const last=state.met?.[person.id];
+        if(!last)return '<article class="unknown" aria-label="Unmet character"><i aria-hidden="true"></i></article>';
+        const name=person.id==='butler'?state.butlerName:person.id==='pet'?state.pet?.name:person.name;
+        return '<article><canvas width="160" height="200" aria-hidden="true"></canvas><strong>'+e(name||person.role)+'</strong><span>'+e(person.role)+'</span><small>'+e(CAMPUS[last.place][1])+'</small>'+button('Show entrance','guide',last.place)+'</article>';
+      }).join('')+'</div>';
+    body.querySelectorAll('.encounters canvas').forEach((canvas,i)=>{
+      const person=known[i];
+      const look=typeof person.look==='function'?person.look():person.look;
+      const ctx=canvas.getContext('2d');
+      ctx.scale(2,2);
+      new Actor(0,0,look).draw(ctx,40,94,0,true);
     });
   }
 
@@ -256,8 +251,8 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     const target = event.target.closest('button[data-action]');
     if (!target) return;
     const { action, value } = target.dataset;
-    if (['journal', 'writing', 'files', 'firm', 'wardrobe'].includes(action)) navigate(action);
-    else if(action==='legacy-suit')dispatch({type:'legacy_suit'}).then(()=>{onChange();render();}).catch(e=>notify(e.message));
+    if (['journal', 'writing', 'files', 'firm', 'characters'].includes(action)) navigate(action);
+    else if(action==='guide'){close();guideTo(value);}
     else if (action === 'task') navigate('writing', value);
     else if (action === 'file') navigate('files', value);
     else if (action === 'practice-pack' && PRACTICE_PACKS.some(pack => pack.id === value)) { close(); onPractice(value); }
@@ -270,11 +265,6 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
       dispatch({ type: 'apprenticeship_submit_review', packId: value, selected: selectedAnchors, notes: $('review-notes').value })
         .then(() => { render(); onChange(); })
         .catch(fail('review-error'));
-    } else if (action === 'buy') {
-      dispatch({ type: 'apprenticeship_buy_cosmetic', id: value }).then(() => { onChange(); render(); }).catch((error) => notify(error.message));
-    } else if (action === 'equip' && state.apprenticeship.cosmetics.includes(value)) {
-      const worn = !state.apprenticeship.equipped.includes(value);
-      dispatch({ type: 'apprenticeship_equip', id: value, worn }).then(() => { onChange(); render(); }).catch((error) => notify(error.message));
     }
   });
   document.querySelectorAll('[data-desk-tab]').forEach((tab) => tab.addEventListener('click', () => navigate(tab.dataset.deskTab)));

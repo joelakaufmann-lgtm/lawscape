@@ -121,13 +121,16 @@ export const DOME_ACTIONS = {
     return {id:miss.id};
   },
   legacy_suit(p) {
+    requireZone(p,'apartment','tailor');
+    if(p.guestVisit)throw Error('Use your own wardrobe.');
     if(!p.legacySuit || p.runStatus!=='active')throw new Error('No previous look available.');
     Object.assign(p,p.legacySuit);
     clearLayers(p);
     return {cost:0};
   },
   wear_suit(p,a) {
-    requireZone(p,'apartment','tailor','depot');
+    requireZone(p,'apartment','tailor');
+    if(p.guestVisit)throw Error('Use your own wardrobe.');
     const suit = Number.isInteger(a.index) && p.outfits[a.index];
     if (!suit) throw new Error('That suit is not in your wardrobe.');
     Object.assign(p,suit);

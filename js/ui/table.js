@@ -71,14 +71,28 @@ export function callReview(result,question,session,option) {
 // The table owns the bottom strip only during the exercise. Keep action
 // buttons separate from the numbered answers and move focus out of chat.
 export function tableDialogue(show,options) {
-  const {tools=[],review,numbered=false,...rest}=options;
+  const {tools=[],review,countdown,numbered=false,...rest}=options;
   show(rest);
   const panel=document.getElementById('dialogue');
   panel.dataset.table=numbered?'question':'stage';
   const actions=append(panel,'div','');
   actions.className='table-actions';
+  if(countdown){
+    actions.classList.add('table-timed');
+    const counter=append(actions,'span',countdown);
+    counter.className='table-clock';
+    counter.setAttribute('role','timer');
+    counter.setAttribute('aria-live','off');
+    counter.setAttribute('aria-label','Time left');
+  }
   for(const tool of tools){
     const button=append(actions,'button',tool.label);
+    if(tool.pauseTimer){
+      button.className='table-pause';
+      button.setAttribute('aria-keyshortcuts','Escape');
+      button.title='Pause timer (Esc)';
+      append(button,'kbd','Esc').setAttribute('aria-hidden','true');
+    }
     button.onclick=()=>tool.fn();
   }
   if(review){

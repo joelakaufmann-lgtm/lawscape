@@ -104,6 +104,7 @@ test('online claims survive retries, new tabs, reloads and ledger eviction, then
 
 test('hidden gear equips once, shares existing slots, and can be stowed and re-equipped', () => {
   const p = freshState();
+  p.zone='apartment';
   p.apprenticeship.cosmetics=['hat-cap','board-california','watch-gold'];
   p.apprenticeship.equipped=[...p.apprenticeship.cosmetics];
   for (const item of ['hat-wizard','broom','hat-wizard','broom']) grant(p,item);

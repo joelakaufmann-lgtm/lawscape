@@ -8,8 +8,16 @@ import { displayedBillableMs } from '../progress.js';
 
 const $ = (id) => document.getElementById(id);
 
-let lastStats;
+let lastStats, lastTravel;
 export function updateHUD() {
+  if(lastTravel!==!!state.teleport){
+    lastTravel=!!state.teleport;
+    const travel=$('btn-travel');
+    travel.classList.toggle('instant',lastTravel);
+    travel.firstElementChild.textContent=lastTravel?'✦':'↗';
+    travel.lastElementChild.textContent=lastTravel?'Instant teleport':'Travel';
+    travel.setAttribute('aria-label',lastTravel?'Instant teleport · Open dome map':'Open travel menu');
+  }
   const cap=maxEthics(),time=formatBillableTime(displayedBillableMs());
   const remaining = Math.max(0, Math.ceil((state.slowUntil - now()) / 1000));
   const key=[state.gold,cap,state.ethics,state.streak,time,remaining].join('|');

@@ -12,6 +12,7 @@ export function legalQuants({page,add,button,link,card,go,close,refreshStations}
       const [,name,description]=CAMPUS[id];
       const b=button(box,(i||'G')+'   ·   '+name,()=>go(id,id==='lq_lobby'?{x:7,y:7}:null,true));
       add(b,'span',id===state.zone?'You’re here':description);
+      b.dataset.lift=id;
       b.disabled=id===state.zone;
     }
     box.querySelector('button:enabled')?.focus();

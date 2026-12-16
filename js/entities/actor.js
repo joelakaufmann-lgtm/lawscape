@@ -1,7 +1,7 @@
 // Actors: the player and NPCs. Position is fractional grid coords; movement
 // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
-import { cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } from './regalia.js';
+import { silk, cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } from './regalia.js';
 import { PAL, shade } from '../engine/palette.js';
 import { drawRobotJustice } from './justices.js';
 import { drawCounselHead } from './advocates.js';
@@ -376,7 +376,8 @@ export class Actor {
         poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],'#30303a');
         line([[-6.2,-56],[-2.6,-46]],'#ffffff22',.6); line([[6.2,-56],[2.6,-46]],'#ffffff22',.6);
       } else {
-        if(look.bolo) bolo(ctx);
+        if(look.cut!=null) silk(ctx,look);
+        else if(look.bolo) bolo(ctx);
         else {
           poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
           poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));

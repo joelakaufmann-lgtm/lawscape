@@ -49,6 +49,8 @@ export class FirmRoom extends DurableObject {
       installRegistry(sql);
       installPaintings(sql);
       installJusticeQuota(sql);
+      sql.exec('CREATE TABLE IF NOT EXISTS practices (id INTEGER PRIMARY KEY, cases_json TEXT NOT NULL)');
+      this.practices=JSON.parse(sql.exec('SELECT cases_json FROM practices WHERE id=1').toArray()[0]?.cases_json||'{}');
       sql.exec('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY,epoch INTEGER,firstDay INTEGER,age INTEGER)');
       sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
       sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
@@ -174,6 +176,7 @@ export class FirmRoom extends DurableObject {
   // Rebuild the live room from the hibernated sockets' attachments.
   rebuild() {
     const room = createRoom({ units: this.loadUnits() });
+    room.practices=this.practices;
     const sockets = new Map();
     for (const ws of this.ctx.getWebSockets()) {
       const att = readAttachment(ws);
@@ -198,6 +201,7 @@ export class FirmRoom extends DurableObject {
   }
 
   apply(fx, room, sockets) {
+    if(room.practiceDirty)this.ctx.storage.sql.exec('INSERT OR REPLACE INTO practices VALUES(1,?)',JSON.stringify(room.practices));
     for (const { cid, msg } of fx.unicast) {
       const ws = sockets.get(cid);
       if (msg.t === 'snapshot') {
@@ -392,6 +396,7 @@ export class FirmRoom extends DurableObject {
     expireCredentials(this.ctx.storage.sql,now);
     this.refreshFlair(now);
     const next=nextExpiry(this.ctx.storage.sql);
+    if(Object.keys(this.practices).length&&!room.conns.size&&!next)await this.ctx.storage.setAlarm(now+30000);
     if(room.conns.size || next)await this.ctx.storage.setAlarm(Math.min(next||Infinity,...[...room.conns.values()].map(c=>c.hearing?.until||c.student?.until||Infinity),room.conns.size?now+Math.min(SWEEP_MS,LIMITS.idleMs):Infinity));
   }
 }

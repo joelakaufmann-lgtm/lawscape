@@ -25,7 +25,7 @@
     const { prefs, setPref, ZOOM_MIN, ZOOM_MAX } = require("js/prefs.js");
     const { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, stopJusticeGreeting, sfx } = require("js/audio/music.js");
     const { showMusicDevice, headphoneSettings } = require("js/ui/soundtrack.js");
-    const { speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } = require("js/audio/voice.js");
+    const { narrate, endNarration, speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } = require("js/audio/voice.js");
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
     const { tipPool, docReviewActive } = require("js/economy.js");
     const { nameOptions } = require("js/data/lawyer-names.js");
@@ -46,7 +46,7 @@
     const { openCampus } = require("js/ui/campus.js");
     const { showBench } = require("js/ui/bench.js");
     const { spokenJusticeReply } = require("js/data/justice-sources.js");
-    const { openJusticeChat } = require("js/ui/justice-chat.js");
+    const { openJusticeChat, clearJusticeDrafts } = require("js/ui/justice-chat.js");
     const { oralArgument } = require("js/ui/oral-argument.js");
     const { openArgumentDesk } = require("js/ui/argument.js");
     const { openArgumentRequests } = require("js/ui/argument-requests.js");
@@ -55,6 +55,7 @@
     const { PAINTINGS, PAINTING_PRICE } = require("js/data/paintings.js");
     const { aislePath } = require("js/world/lq-lobby.js");
     const { CUSTODY_POS } = require("js/world/east.js");
+    const { entrance, mapPoint, itinerary } = require("js/ui/route.js");
     const { ZONES, MANSION, tileBlocked } = require("js/world/zones.js");
     const { PROPS } = require("js/world/props.js");
     const { PAL } = require("js/engine/palette.js");
@@ -88,7 +89,7 @@
     const { depositionRoles, depositionFile } = require("js/deposition.js");
     const { buildDepositionLedger, ledgerSummary,ledgerRuns,reviewGroups } = require("js/deposition-ledger.js");
     const { COURT_SEATING } = require("js/data/court.js");
-    const { COURT_HOURS, COURT_LABELS, MARS_JUSTICES, DISTRICT_VISITORS, chambersGroup, chamberVisitors } = require("js/data/mars-court.js");
+    const { COURT_HOURS, COURT_LABELS, MARS_JUSTICES, DISTRICT_VISITORS, chambersGroup, chamberVisitors, visitingRobots, visitorStops, justiceZone } = require("js/data/mars-court.js");
     const { createCourt } = require("js/world/court.js");
     const { createDelivery, filterInbox } = require("js/ui/inbox.js");
     const { viewMinute, clockText } = require("js/day.js");
@@ -160,6 +161,7 @@
     }
 
     const desk = createApprenticeshipUI({
+      guideTo,
       beforeOpen: () => { activities.cleanup();closeEmail(); $('panel').classList.add('hidden'); hideDialogue(); stopDocumentReview(false); player?.stop(); },
       onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
       onPractice: (pack) => {
@@ -235,6 +237,10 @@
         };
         if(delay)setTimeout(speak,delay);else speak();
       };
+      if(prefix==='steakhouse'){
+        const line='Welcome to the Mothership Cafe. Take any open seat.';
+        say('grill_waiter',line);narrate(line,'cafe');
+      }
       if(prefix==='depot')say('benson_defend','Rover to Greenhouse Pod leaves in ten!');
       if(prefix==='datacenter')say('mara_calder','Rill, hold the pipe steady. Spade’s waiting on parts.');
       if(prefix==='attorneys_lobby')say('da_secretary','Hey, are you here for the files for Mr. Moneybags’ case?');
@@ -243,7 +249,9 @@
         say('preet_bharara','What are you doing here?',3000);
       }
     }
-    const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click());
+    const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click(),{
+      client:()=>online?.client,zone:()=>zone?.id,toast,remember,
+    });
     let spectator=null;
     function buildNpcs() {
       if(zone.id==='district_court') {
@@ -263,8 +271,9 @@
       const empty=zone.id==='conference_room'&&(!table||table.done&&!table.awaitingExit);
       const minute=inGame ? viewMinute() : state.clock.minute;
       visitingGroup=chambersGroup(minute);
-      const occupants=zone.id==='supreme_chambers'?chamberVisitors(minute):zone.npcs;
-      npcs = (empty?[]:occupants || []).map((def) => {
+      const occupants=zone.id==='supreme_chambers'?chamberVisitors(minute):[...(zone.npcs||[]),...visitingRobots(zone.id,minute)];
+      const available=zone.id==='judges_chambers'?occupants.filter(d=>d.justiceId!==districtTrial.reserved):occupants;
+      npcs = (empty?[]:available || []).map((def) => {
         if(zone.id==='conference_room'&&!state.deposition&&def.id!=='depo_reporter'){
           const role=depositionRoles(table)[def.id==='depo_witness'?'witness':'counsel'];
           def={...def,look:role.look,name:role.name};
@@ -276,7 +285,7 @@
       });
       if (zone.id === 'courtroom') {
         court ??= createCourt(zone, isWalkable, minute, renderer.reducedMotion?.matches);
-        court.bench.getCourt = () => court;
+        court.bench.getCourt = () => renderer.trialFrame?null:court;
         npcs.push(...court.members);
       } else if (court) {
         delete court.bench.getCourt;
@@ -318,14 +327,30 @@
     }
     function depoBoardEntries() { return online ? online.depo || [] : localDepoEntry(); }
 
+    let nextConversation=0, chatTurn=0;
+    const smallTalk=[
+      ['Who has the right of way in a dust storm?','Check the beacon log. The rover may have been on emergency duty.'],
+      ['Can a drone sign for a parcel?','Only if the consignee delegated that job. Who held the key?'],
+      ['Which clock controls a filing from Earth?','The clerk’s sol. I’d save the relay timestamp too.'],
+    ];
+    function recessChat(t){
+      if(overlayOpen()||dialogueOpen()||player.walking){dismissSpeech('smalltalk');nextConversation=t+3200;chatTurn-=chatTurn%2;return;}
+      if(t<nextConversation)return;
+      const pair=npcs.filter(n=>n.def.roaming);
+      if(pair.length!==2||pair.some(n=>n.wander.waiting)){nextConversation=t+1000;return;}
+      const side=chatTurn%2, who=pair[side];
+      showSpeech('smalltalk',who.actor,who.def.name,smallTalk[Math.floor(chatTurn/2)%smallTalk.length][side],3900);
+      nextConversation=t+(side?45000:4100);chatTurn++;
+    }
     function updateNpcs(dt) {
       const t = now();
-      if(zone.id==='supreme_chambers' && visitingGroup!==chambersGroup(viewMinute())){
+      if((zone.id==='supreme_chambers'||visitorStops.includes(zone.id)) && visitingGroup!==chambersGroup(viewMinute())){
         if(justiceChat)$('panel-close').click();
+        dismissSpeech('smalltalk');
         buildNpcs();
         syncRoomAudio();
         refreshStations(true);
-        toast(visitingGroup<0?'The justices have returned to court.':'Recess. The justices are in chambers.');
+        if(zone.id==='supreme_chambers')toast(visitingGroup<0?'The justices have returned to court.':'Recess. The justices are in chambers.');
       }
       if (court && zone.id === 'courtroom') {
         const talking = !!justiceChat || (dialogueOpen() && !!$('dialogue').dataset.justice);
@@ -336,6 +361,7 @@
         if (refreshBench) refreshBench();
         justiceChat?.refresh();
       }
+      if(visitorStops[visitingGroup]===zone.id)recessChat(t);
       if (zone.id === 'steakhouse') updateDiningRoom(t);
       for (const npc of npcs) {
         if(npc.arrivalAt){
@@ -359,6 +385,8 @@
           const [x,y] = npc.def.route[i];
           npc.wander.stop = (i + 1) % npc.def.route.length;
           npc.wander.nextAt = t + 950;
+          if(npc.def.roaming && (npcs.some(other=>other!==npc&&other.actor.tileX===x&&other.actor.tileY===y)||
+            [...(online?.remotes.values()||[])].some(other=>other.actor?.tileX===x&&other.actor.tileY===y)))continue;
           if (x !== player.tileX || y !== player.tileY) {
             const path = findPath(isWalkable, zone.w, zone.h, npc.actor.tileX, npc.actor.tileY, x, y);
             if (path?.length) npc.actor.setPath(path);
@@ -460,6 +488,7 @@
         }
       } catch(error){toast(error.message);return;}
       finally{reveal();entering=false;}
+      if(zone?.id!==id)districtTrial.depart();
       spectator=null;zoneInst=nextInst;
       zone = currentZone();
       const p = pos || zone.spawn;
@@ -470,10 +499,12 @@
       buildNpcs();
       applyDeskOccupancy();
       refreshHallway();
+      if(routeGoal)guideTo(routeGoal);
       setZoneName(zoneTitle());
       refreshZoomTools();
       syncRoomAudio(true);
       if (teleport && !renderer.reducedMotion?.matches) player.sparkleAt = performance.now()/1000;
+      endNarration();
       sfx(teleport ? 'chime' : 'door');
       updateQuickActions();
       hover = null;
@@ -732,12 +763,22 @@
     // ---------------------------------------------------------------------------
     // Zoom (wheel, +/- keys, HUD buttons, pinch) and sound controls
     // ---------------------------------------------------------------------------
+    let walkScale=1;
+    function stepZoom(sign){
+      const stops=[.6,.62,.64,.68,.72,.8,1,1.2,1.4,1.6,1.8,2];
+      const value=zone?.traffic?(sign>0?stops:stops.reverse()).find(z=>(z-renderer.zoom)*sign>0):null;
+      setZoom(value??(renderer.zoom+sign*.2));
+    }
+    $('dome-view').onclick=()=>setZoom(renderer.zoom===ZOOM_MIN?walkScale:ZOOM_MIN);
     function setZoom(value) {
+      if(renderer.zoom>=.8)walkScale=renderer.zoom;
       setPref('zoom', renderer.setZoom(value));
       refreshZoomTools();
     }
     function refreshZoomTools() {
       const domeOverview = renderer.zoom === ZOOM_MIN;
+      $('dome-view').hidden=!zone?.traffic;
+      $('dome-view').textContent=domeOverview?'Return to street':'Dome overview';
       $('zoom-reset').textContent = domeOverview ? (zone?.outdoor ? 'Dome' : 'Room') : `${Math.round(renderer.zoom * 100)}%`;
       $('zoom-out').title = zone?.id === 'street' ? 'Zoom out to see the Martian biodome' : 'Zoom out';
       $('zoom-out').disabled = renderer.zoom <= ZOOM_MIN;
@@ -796,8 +837,8 @@
     }
     canvas.addEventListener('wheel', wheelZoom, { passive: false });
     $('avenue-doors').addEventListener('wheel', wheelZoom, { passive: false });
-    $('zoom-in').addEventListener('click', () => setZoom(renderer.zoom + 0.2));
-    $('zoom-out').addEventListener('click', () => setZoom(renderer.zoom - 0.2));
+    $('zoom-in').addEventListener('click', () => stepZoom(1));
+    $('zoom-out').addEventListener('click', () => stepZoom(-1));
     $('zoom-reset').addEventListener('click', () => setZoom(1));
     $('btn-mute').addEventListener('click', toggleMute);
 
@@ -944,19 +985,19 @@
     // This also makes off-screen stations reachable with a keyboard or a phone.
     const stationNames = {
       great_hall: {court_information:'Information Desk'},
-      tailor: {tailoring:'Try on a suit',hat_rack:'Hat rack',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
+      tailor: {tailoring:'Try on a suit',ties:'Tie shop',hat_rack:'Hat rack',accessories:'Shop',wardrobe:'Wardrobe',suit_rail:'Suit rail'},
       office:{research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
       apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
       law_school:{class:'Professor Jev',ethics_question:'Ask about ethics'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
       attorneys_lobby:{mateo_line:'Call Mateo · Case law'},
       defender:{tribute:'John Adams',case_file:'Client file',defense_clerk:'Nora · Case law'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Mateo · Case law'},
-      courtroom:{bailiff:'Derek Balam',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',chambers:'Judge’s Chambers',press:'Talk to the press'},
+      courtroom:{bailiff:'Derek Balam',vega:'Vega v. Movemo',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',chambers:'Judge’s Chambers',press:'Talk to the press'},
       newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
       datacenter: {mining_crew:'Mara · Mining crew',ops_console:'Operations console'},
-      depot: {shop_apartment:'Shop catalog',rover_driver:'Bobby · Rover Driver',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
+      depot: {manifest:'Dispatch',shop_apartment:'Home deliveries',equipment:'Equipment',rover_driver:'Bobby · Rover Driver',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
       conference_room: {deposition:'Deposition training',review_objections:'Review file',exhibit_tv:'Exhibits'},
       sidebar: {darts:'Play darts',jukebox:'Jukebox'},
@@ -1132,7 +1173,7 @@
       catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,openButlerName,
       mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,{mansion:true});},
       refreshStations:()=>refreshStations(true),
-      act,openPanel,refresh:()=>{
+      act,openPanel,guideTo,refresh:()=>{
         player.look=playerLook();sendLook();updateHUD();
         const pet=npcs.find(n=>n.def.id==='pet');
         if (pet) pet.actor.look=pet.def.look();
@@ -1171,23 +1212,31 @@
       approachTarget({walkOnto:true,approach:chair.interact.standAt,run:()=>runAction('sit',chair)});
     }
 
-    function askGuide(role) {
+    function askGuide(role,quiz=false) {
       const title=role==='professor'?'Professor Jev':'Derek Balam';
       openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev);
+      if(quiz)document.querySelector('#panel-body .npc-card button')?.click();
     }
 
     function runAction(action, prop = null) {
+      const host=npcs.find(n=>n.def.talk===action && !n.def.justiceId);
+      if(host)remember(host.def.id);
+      else if(action==='ethics_question')remember('claus');
+      else if(action==='mateo_line')remember('prosecutor_clerk');
       if(action==='mateo_line' && zone.id==='attorneys_lobby') return askLawClerk('mateo');
       if(action==='ethics_question' && zone.id==='law_school') return askGuide('professor');
       if(action==='press'&&zone.id==='courtroom'&&!state.mineral.role){
         return showDialogue({name:zone.npcs.find(n=>n.talk==='press').name,
           text:'“if you’re not a criminal lawyer, we don’t have anything to talk about”'});
       }
+      if(action==='manifest')return openManifest();
+      if(action==='equipment'&&zone.id==='depot')return openShop('Rover bay · Equipment',APARTMENT_UPGRADES,true);
       if(action==='class'&&zone.id==='law_school'){
+        narrate('Welcome to class. Take a seat for the missing mugs case, or try my ethics quiz.');
         if(student)return showDialogue({name:'Professor Jev',text:'You’re seated. You can return to class chat or ask a private ethics question.',
-          choices:[{label:'Class chat',fn:focusChat},{label:'Ask about ethics',fn:()=>askGuide('professor')}]});
+          choices:[{label:'Class chat',fn:focusChat},{label:'Quiz me',fn:()=>askGuide('professor',true)},{label:'Ask about ethics',fn:()=>askGuide('professor')}]});
         return showDialogue({name:'Professor Jev',text:'Take a seat. I’ll call on you by name. Answer in chat or type Pass.',
-          choices:[{label:'Ask about ethics',fn:()=>askGuide('professor')},{label:'Take a seat',fn:()=>{
+          choices:[{label:'Quiz me',fn:()=>askGuide('professor',true)},{label:'Ask about ethics',fn:()=>askGuide('professor')},{label:'Take a seat',fn:()=>{
             const bench=zone.props.find(p=>p.type==='tier'&&!Object.values(online?.room.players||{}).some(s=>s.zone===zone.id&&s.x===p.x&&s.y===p.y));
             if(!bench)return toast('Every seat is taken. Watch the discussion in chat.');
             approachTarget({walkOnto:true,approach:bench.interact.standAt,run:()=>runAction('class_seat',bench)});
@@ -1252,6 +1301,7 @@
         case 'judge': openBench(prop); break;
         case 'us_bench': openBench(court.bench, 4, true); break;
         case 'lq_terminal': openLQGlobe(action); break;
+        case 'vega': if(zone.id==='courtroom')districtTrial.open(); break;
         case 'district_judge':
           if (zone.id==='district_court') districtTrial.open();
           break;
@@ -1286,7 +1336,7 @@
           player.facing = 1;
           player.activity = 'sitting';
           showDialogue({ name: prop.section + ' · Gallery', text: (districtTrial.judge ? districtTrial.judge.name+' is presiding.' : 'Select a judge at the empty bench.')+' The jury sits to your left and the witness box to your right.',
-            choices: [{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
+            choices: [{label:'Private or shared hearing',fn:districtTrial.open},{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
           break;
         case 'flavor_coffee':
           drinkCoffee();
@@ -1351,7 +1401,16 @@
       ]});
     }
 
+    const pendingEncounters=new Set();
+    function remember(id) {
+      if(!id||visitingHome()||state.met?.[id]?.place===zone.id||['depo_witness','depo_counsel'].includes(id))return;
+      const key=zone.id+'|'+id;
+      if(pendingEncounters.has(key))return;
+      pendingEncounters.add(key);
+      dispatch({type:'encounter',id}).catch(()=>{}).finally(()=>pendingEncounters.delete(key)); // optional journal, never block a service
+    }
     function talkTo(def) {
+      if(!def.justiceId)remember(def.id);
       const invitation={
         tailoring:['Let’s find a suit that fits. You can try hats on the rack by the wall.','Try on a suit'],
         sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
@@ -1366,6 +1425,8 @@
       if (def.talk === 'chambers_justice') {
         const member=npcs.find(n=>n.def===def);
         if(!member)return toast('The justices have returned to court.');
+        waitForPlayer(member);
+        member.actor.facing=player.x>member.actor.x?1:-1;
         return askJusticeAt(member);
       }
       if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
@@ -1374,6 +1435,7 @@
         const choices=def.topics.map(([label,text])=>({label,fn:()=>showDialogue({
           name,text,choices:[{label:'Ask another question',fn:()=>talkTo(def)},{label:'Goodbye'}],
         })}));
+        if(['rover_driver','mining_crew'].includes(def.talk))choices.unshift({label:'QuickShip manifest',fn:openManifest});
         if(def.talk==='rover_driver')choices.push({label:'Browse the catalog',fn:()=>runAction('shop_apartment')});
         return showDialogue({name,text:def.line,choices:[...choices,{label:'Goodbye'}]});
       }
@@ -1395,16 +1457,26 @@
         const label=districtTrial.judge?'Resume trial':'Select judge';
         const text=districtTrial.judge && def.id==='district_reporter'
           ? districtTrial.judge.name+' is presiding. I have your practice notes right here.' : def.note;
-        return showDialogue({name:def.name,text,choices:[{label,fn:districtTrial.open},{label:'Goodbye'}]});
+        const choices=[{label,fn:districtTrial.open}];
+        if(def.id==='district_clerk')choices.push({label:'Where are the judges?',fn:()=>showDialogue({name:'Mina Reyes',
+          text:'Five visiting judges take district cases. The Supreme Court robots follow a separate public schedule.',
+          choices:[{label:'Visiting judges · Chambers',fn:()=>guideTo('judges_chambers')},...MARS_JUSTICES.map(j=>{
+            const location=justiceZone(j.justiceId,viewMinute())||'courtroom';
+            return {label:j.surname+' · '+CAMPUS[location][1],fn:()=>guideTo(location)};
+          })]})});
+        return showDialogue({name:def.name,text,choices:[...choices,{label:'Goodbye'}]});
       }
       if (def.talk === 'staff_note') {
         showDialogue({ name: def.name, text: def.note });
       } else if (def.talk === 'bailiff') {
         showDialogue({
           name: def.name,
-          text: court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find six justices on the floor and three in chambers through the right door. Choose Meet the justices to find one.'
+          text: court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find four robots on the floor, three in chambers and two out visiting. Choose Meet the justices to find one.'
             : 'Please keep the center aisle clear. You can talk to the justices at the next recess.',
           choices: [
+            {label:'Vega v. Movemo, LLC · Interactive appeal',fn:districtTrial.open},
+            {label:'Vale v. Dome Transit · Quick practice',fn:()=>oralArgument(showDialogue)},
+            {label:'Learning Resources · Recorded hearing',fn:()=>guideTo('great_hall')},
             ...courtControls(),
             { label: 'Ask about the Supreme Court', fn: () => askGuide('balam') },
             { label: 'Court docket', fn: openJudgeStatus },
@@ -1564,10 +1636,84 @@
 
     // ---------------------------------------------------------------------------
     // Quick travel reuses the door transition, including firm presence and saves.
+    let routeGoal=null, routeStep=null;
+    function guideTo(id){
+      routeGoal=id;
+      const ownFloor=zoneInst===floorOfUnit(myUnit()||1);
+      routeStep=id && entrance(zone,id,ownFloor,!myUnit(),!!visiting);
+      $('wayfinding').hidden=$('route-pin').hidden=!routeStep;
+      if(!routeStep){
+        if(id)toast(zone.id===id?'Arrived · '+CAMPUS[id][1]:directions(id));
+        routeGoal=null;
+        return;
+      }
+      $('route-step').textContent=routeStep.label+' · '+CAMPUS[id][1];
+      $('route-step').title='Walk to the next entrance';
+      projectRoute();
+    }
+    function projectRoute(){
+      if(!routeStep)return;
+      const p=routeStep.target, pin=$('route-pin');
+      const {x,y}=renderer.worldToScreen(p.x,p.y);
+      const margin=innerHeight<=520?83:innerWidth<=990?220:144;
+      const a=Math.min(innerWidth-25,Math.max(25,x)), b=Math.min(innerHeight-margin,Math.max(102,y-29));
+      const off=x!==a||y-29!==b;
+      pin.style.transform='translate('+Math.round(a-22)+'px,'+Math.round(b-22)+'px) rotate('+(off?Math.atan2(y-b,x-a)-Math.PI/2:0)+'rad)';
+    }
+    $('route-cancel').onclick=()=>guideTo(null);
+    $('route-pin').onclick=$('route-step').onclick=()=>{
+      if(!routeStep||overlayOpen()||entering)return;
+      const {target,prop,next,lift}=routeStep;
+      if(player.activity==='sitting')stopWatchingTV();
+      if(dialogueOpen())hideDialogue();
+      approachTarget({walkOnto:!prop||!!prop.interact.standAt,approach:prop?.interact.standAt||target,run:()=>{
+        if(prop)runAction(prop.interact.action,prop);else useDoor(target);
+        if(lift){
+          const option=document.querySelector('[data-lift="'+next+'"]')||[...$('dialogue-choices').children].find(b=>b.textContent.includes(next==='hallway'?'your floor':next==='lobby'?'Lobby':'private suite'));
+          if(option){option.classList.add('route-lift');option.focus();}
+        }
+      }});
+    };
+
     function openTravelMenu() {
       const teleport = state.teleport;
       const body = openPanel(teleport ? 'Instant teleport  /  Mars' : 'Travel  /  Mars');
       $('panel-inner').classList.add('travel-panel');
+      const survey=document.createElement('section');
+      survey.className='survey';
+      survey.innerHTML='<div class="atlas"><i></i><i hidden></i></div><div class="itinerary"><small></small><strong></strong><p></p><div><button>Show entrance</button> <button class="jump"></button></div></div>';
+      const [origin,pin]=survey.querySelectorAll('i'), [guide,jump]=survey.querySelectorAll('button');
+      const point=(mark,id)=>{const [x,y]=mapPoint(id);mark.style.left=x+'%';mark.style.top=y+'%';};
+      point(origin,zone.id);
+      const search=document.createElement('input');
+      search.type='search';search.placeholder='Search places, people or activities';search.setAttribute('aria-label',search.placeholder);
+      search.className='route-search';
+      body.append(survey,search);
+      search.oninput=()=>{
+        for(const group of body.querySelectorAll('.destinations')){
+          for(const b of group.children)b.hidden=!b.dataset.search.includes(search.value.trim().toLowerCase());
+          group.hidden=group.previousElementSibling.hidden=![...group.children].some(b=>!b.hidden);
+        }
+      };
+      function select(id,here,locked){
+        const name=CAMPUS[id][1];
+        point(pin,id);pin.hidden=here;
+        survey.querySelector('small').textContent='● You are at '+zoneTitle();
+        survey.querySelector('strong').textContent=name;
+        survey.querySelector('p').textContent=here?'Choose a destination below.':itinerary(zone.id,id).slice(1).map(key=>CAMPUS[key][1]).join(' → ')||directions(id);
+        guide.hidden=here; jump.hidden=here||locked;
+        jump.textContent=teleport?'✦ Confirm instant teleport':'Travel now';
+        jump.onclick=()=>{
+          if(id==='apartment'&&!instanceFor(id))return toast('Waiting for your Tudor unit.');
+          $('panel-close').click();guideTo(null);
+          if(teleport)return enterZone(id,null,0,null,{teleport:true});
+          travelTo(id);
+        };
+        guide.onclick=()=>{$('panel-close').click();guideTo(id);};
+        body.scrollTop=0;
+        if(!here)(locked?guide:jump).focus({preventScroll:true});
+      }
+      select(zone.id,true,false);
       if(zone.id==='street'){
         const shortcuts=document.createElement('div');
         shortcuts.className='travel-street';
@@ -1612,6 +1758,7 @@
           if (area !== district) continue;
           const button = document.createElement('button');
           button.dataset.travel = id;
+          button.dataset.search=[heading,name,activity,...(ZONES[id]?.npcs||[]).map(n=>typeof n.name==='string'?n.name:'')].join(' ').toLowerCase();
           const here = id===zone.id && !visitingHome() && !zone.mansion && !(id==='hallway' && zoneInst!==floorOfUnit(myUnit() || 1));
           if (here) button.setAttribute('aria-current', 'location');
           const {file,position,size} = travelImage(id);
@@ -1621,20 +1768,12 @@
           button.innerHTML = '<b>'+escapeHtml(name)+'</b><small>'+(here?'You are here':escapeHtml(activity))+'</small>';
           if(!teleport&&!here&&(upperFloor(id)||!state.visited.includes(id))){
             button.classList.add('locked');
-            button.setAttribute('aria-disabled','true');
+            button.setAttribute('aria-label',name+' · Show entrance');
             button.querySelector('b').prepend('🔒 ');
-            button.querySelector('small').textContent=directions(id);
+            button.querySelector('small').textContent='Show entrance · '+directions(id);
             button.title=directions(id);
           }
-          button.onclick = () => {
-            if(button.classList.contains('locked'))return toast(directions(id));
-            if (id==='apartment' && !instanceFor('apartment')) {
-              toast('The Tudor has no free apartment for you yet.'); return;
-            }
-            $('panel-close').click();
-            if (!here && teleport) return enterZone(id,null,0,null,{teleport:true});
-            if (!here) travelTo(id);
-          };
+          button.onclick=()=>select(id,here,button.classList.contains('locked'));
           destinations.append(button);
         }
       }
@@ -1941,7 +2080,7 @@
         deltaEl.innerHTML = `<span class="gain">+${result.earned} gold</span>${bonus} &nbsp; ${streakNote}`;
         if (result.unlocked?.length) {
           const names = result.unlocked.map((id) => COSMETICS.find((item) => item.id === id)?.label || id).join(', ');
-          toast(`Wardrobe unlocked: ${names}. Find it in Journal → Wardrobe.`);
+          toast(`Wardrobe unlocked: ${names}. Wear it at home or at Hem’s.`);
         }
       } else {
         verdictEl.textContent = result.grade === 'very_wrong'
@@ -2051,6 +2190,7 @@
       const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Shannon’s board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
       stopDocumentReview(false);
       inGame = false;
+      guideTo(null);clearJusticeDrafts();
       stopWatchingTV();
       showChat(false);
       desk.close();
@@ -2095,6 +2235,7 @@
       if (docReview.active) stopDocumentReview(false);
       player?.stop();
       hideDialogue();
+      endNarration();
       $('panel-inner').classList.remove('darts-panel', 'campus-panel', 'travel-panel', 'sidebar-panel', 'arcade-panel', 'stack-panel', 'zen-panel', 'ops-panel');
       opsConsole?.stop(); opsConsole = null;
       $('panel-title').textContent = title;
@@ -2105,6 +2246,7 @@
       return $('panel-body');
     }
     $('panel-close').addEventListener('click', () => {
+      endNarration();
       // The transcript can be dismissed with its button, Escape or the panel X.
       if (!$('panel').classList.contains('hidden') && $('depo-back')) return $('depo-back').click();
       closeJusticeChat();
@@ -2165,7 +2307,14 @@
       } catch (error) { toast(error.message); }
     }
 
-    let cafePending=false;
+    let cafePending=false, lastCafeCue='';
+    function cafeVoice(visit,stage){
+      const key=[visit.table,visit.greeting,visit.delivery,stage].join('-');
+      const caption={seated:'Make yourself comfortable. I’ll be right with you.',ordered:visit.table%2?'Yes, right away!':'Coming up!',served:'Here you go. Enjoy your meal!'}[stage];
+      if(!caption||key===lastCafeCue)return;
+      lastCafeCue=key;
+      narrate(caption,'cafe');
+    }
     async function eatDinner(visit) {
       if(cafePending)return;
       cafePending=true;
@@ -2185,8 +2334,8 @@
       const messages = {
         seated: 'Make yourself comfortable. I’ll be at your table shortly.',
         menu: 'Meals restore 30 Ethics. Green juice fully restores Ethics for 100 gold. One order per game hour.',
-        ordered: dish.name + ' coming right up. ' + dish.description,
-        served: dish.name + ' · ' + dish.description + ' Enjoy!',
+        ordered: (visit.table%2?'Yes, right away! ':'Coming up! ')+dish.name + ' · ' + dish.description,
+        served: 'Here you go. '+dish.name + ' · ' + dish.description + ' Enjoy!',
         finished: 'Thank you for dining with us. Stay as long as you like.',
       };
       const choices = [];
@@ -2231,6 +2380,8 @@
         player.stop(); player.x = seat.x; player.y = seat.y; player.activity = 'sitting';
       }
       if (stage !== diningStageShown && !overlayOpen() && (!dialogueOpen() || $('dialogue-name').textContent === DINING_SPEAKER)) {
+        if(stage==='seated')remember('grill_waiter');
+        cafeVoice(visit,stage);
         diningStageShown = stage;
         showDinnerMenu(visit);
       }
@@ -2351,6 +2502,7 @@
         const member = court?.members[i];
         if(member?.place==='chambers' && court.phase==='recess'){
           $('panel-close').click();
+          if(member.destination!=='supreme_chambers')return guideTo(member.destination);
           const door=zone.portals.find(p=>p.to==='supreme_chambers');
           return approachTarget({walkOnto:true,approach:door,run:()=>enterZone(door.to,door.dest,0,()=>{
             const visitor=npcs.find(n=>n.def.justiceId===member.def.justiceId);
@@ -2370,6 +2522,7 @@
       if (Math.max(Math.abs(player.tileX-actor.tileX), Math.abs(player.tileY-actor.tileY)) > 1) {
         return approachTarget(speakerTarget(member));
       }
+      remember(def.justiceId);
       const text = def.greeting;
       court.hold(member, speechMs(text) / 1000);
       actor.facing = player.x - player.y < actor.x - actor.y ? -1 : 1;
@@ -2400,6 +2553,7 @@
       const canAsk = () => inGame && !attending && court === room && (room?room.canTalk(member):npcs.includes(member));
       if (!canAsk()) return toast('Conversations resume at recess.');
       if (bubbles.delete('bench')) hush();
+      remember(member.def.justiceId);
       const body = openPanel('Ask the Justices');
       room?.hold(member);
       $('chat-input').blur();
@@ -2549,7 +2703,17 @@
       }
     }
 
-    function openShop(title, catalog) {
+    function openManifest(){
+      const stage=state.shipment||0, destination=stage===1?'datacenter':'depot';
+      const title='QuickShip Logistics, LLC · QS-17';
+      const copy=['Bobby “Big Rig” Benson, Rover Driver, needs a replacement digger tooth delivered to Mara Calder at the Data Center.','In transit · Spade is waiting at the Data Center. Bring the sealed part to Mara.','Mara signed for one replacement tooth. Return the signed receipt to Bobby.','Delivery complete · Mara accepted the part. Bobby filed the receipt and Spade is back at work.'][stage];
+      const choices=[{label:'Close'}];
+      if(stage<3)choices.unshift(zone.id===destination?{label:['Accept manifest','Deliver to Mara','File receipt'][stage],fn:async()=>{
+        await act({type:'dispatch_parcel',stage});openManifest();
+      }}:{label:'Show entrance · '+CAMPUS[destination][1],fn:()=>guideTo(destination)});
+      showDialogue({name:title,text:copy,choices});
+    }
+    function openShop(title, catalog, equipment=false) {
       if (pendingAttempt(state)) { toast('Wait for the partner reply before making purchases.'); return; }
       const body = openPanel(title);
       let items=catalog;
@@ -2569,16 +2733,20 @@
         art.onclick = openPaintings;
         body.append(art);
         const owned=document.createElement('button');
-        owned.textContent='Owned · Clothing and accessories';owned.onclick=activities.actions.owned;
+        owned.textContent='Owned · Collection receipts';owned.onclick=activities.actions.owned;
         body.append(owned);
-        const watch=COSMETICS.find(c=>c.id==='watch-gold');
-        items=[
+        const switcher=document.createElement('button');
+        switcher.textContent=equipment?'Home deliveries':'Equipment';
+        switcher.onclick=()=>openShop(switcher.textContent,catalog,!equipment);
+        body.append(switcher);
+        const info=document.createElement('p');
+        info.textContent=equipment?'Use the rod at Tudor Pond, ride outside and listen to music between hearings.':'Furniture is installed at The Tudor. Redacre purchases require a deed. Shop for clothes at Hem’s.';
+        body.append(info);
+        items=equipment?[
           HEADPHONES,
           {name:'Tudor Pond fishing rod',cost:ROD_COST,desc:'Fish across from The Tudor. Catch and release, no bait or fees.',owned:state.fishing.rod,action:{type:'buy_rod'}},
           {name:'Hoverboard',cost:2500,desc:'Glide at 6 tiles per second outdoors. Stows indoors and while fishing.',owned:state.board,action:{type:'buy_board'}},
-          {name:watch.label,cost:watch.price,desc:watch.note,owned:state.apprenticeship.cosmetics.includes(watch.id),action:{type:'apprenticeship_buy_cosmetic',id:watch.id}},
-          ...catalog,
-        ];
+        ]:catalog;
       }
       for (const u of items) {
         const row = document.createElement('div');
@@ -2600,14 +2768,14 @@
               if(u.action?.type==='apprenticeship_buy_cosmetic'){player.look=playerLook();sendLook();}
               reportPurchase(u, result);
               if (!result.audit && u.id==='butler') return openButlerName();
-              if (!result.audit) openShop(title, catalog);
+              if (!result.audit) openShop(title, catalog, equipment);
             }).catch(() => { btn.disabled = state.gold < u.cost; });
           };
         }
         row.appendChild(btn);
         body.appendChild(row);
       }
-      if (catalog === APARTMENT_UPGRADES) appendPetRow(body);
+      if (!equipment && catalog === APARTMENT_UPGRADES) appendPetRow(body);
     }
 
     // Pet adoption lives at the Shipping Depot: pick a kind, name
@@ -3175,6 +3343,7 @@
         remote:pid=>online?.remotes.get(pid), flags:()=>online?.room.flags,
         onVisit: () => openPlaque(prop),
         onRequest: openArgumentRequests,
+        onVega:()=>enterZone('courtroom',null,0,districtTrial.open),
         onPractice: () => enterZone('courtroom',{x:12,y:6},0,()=>{
           if(!firm && court?.phase==='recess'){
             court.call('session');
@@ -3419,13 +3588,13 @@
       const body = openPanel('How to play');
       body.innerHTML = `
         <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Take a break to save the countdown. Review missed objections in Record.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod, gold watch or 2,500-gold hoverboard at Shipping Depot. Find Tailor purchases in Owned and in your wardrobe.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Defense gives you 20 seconds per question. Choose <b>Pause timer</b> or press Esc to keep your remaining time. Taking testimony is untimed. Review missed objections in Record.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Home or Tailor → Wardrobe</b> for owned accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
@@ -3668,9 +3837,9 @@
       } else if (key === 'o' && online && !overlayOpen()) {
         openRoster();
       } else if ((key === '+' || key === '=') && !overlayOpen()) {
-        setZoom(renderer.zoom + 0.2);
+        stepZoom(1);
       } else if ((key === '-' || key === '_') && !overlayOpen()) {
-        setZoom(renderer.zoom - 0.2);
+        stepZoom(-1);
       } else if (key === '0' && !overlayOpen()) {
         setZoom(1);
       } else if (key === 'm') {
@@ -3893,6 +4062,7 @@
       }
       buildNpcs();
       refreshHallway();
+      if(routeGoal)guideTo(routeGoal);
       setZoneName(zoneTitle());
       refreshZoomTools();
       syncRoomAudio(true);
@@ -3997,6 +4167,7 @@
     function backToTitle() {
       closeJusticeChat();
       inGame = false;
+      guideTo(null);clearJusticeDrafts();
       stopWatchingTV();
       showChat(false);
       depo.cancel();
@@ -4019,6 +4190,7 @@
       closeJusticeChat();
       online.client?.close();
       inGame = false;
+      guideTo(null);clearJusticeDrafts();
       showChat(false);
       desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden');
       setOnlineStatus('expired');
@@ -4047,6 +4219,7 @@
       } else if (status === 'replaced' || status === 'full') {
         visitNumber++;
         inGame = false;
+      guideTo(null);clearJusticeDrafts();
         showChat(false);
         activities.cleanup();desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden'); hideDialogue();
         showDialogue({ name: 'Online session',
@@ -4095,6 +4268,7 @@
         }
         return;
       }
+      if(msg.t==='practice')return districtTrial.receive(msg);
       const effects = applyRoomMessage(online.room, msg);
       for (const effect of effects) applyRoomEffect(effect);
       if((msg.t==='hearing'||msg.t==='snapshot') && inGame && zone?.id==='courtroom' && !closeArgument) {
@@ -4152,6 +4326,7 @@
             else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();syncRoomAudio();updateQuickActions();}
             const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
             online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
+            districtTrial.resume();
             if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);
             sendLook();
             if(claimedDesk)online.client.sendSit(claimedDesk);
@@ -4442,9 +4617,14 @@
         renderer.speakerFrame=speakerFrame(justiceChat?$('panel-inner'):dialogueOpen()?$('dialogue'):null);
         renderer.tablePanel=$('dialogue').dataset.table ? $('dialogue').getBoundingClientRect() : null;
         renderer.bubbles = bubbles.size ? speechBubbles(remotes) : [];
-        renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
+        const practice=districtTrial.frame({zone,player,npcs,remotes,me:online?.room.me?.pid,walkable:isWalkable,view:renderer},dt);
+        if(practice){
+          renderer.bubbles=[];renderer.speakerFrame=null;
+          renderer.render(zone,practice.player,practice.npcs,null,t,practice.remotes);
+        }else renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
         positionSpeech(renderer);
         positionDoors();
+        projectRoute();
         drawClickFx(frameNow);
         drawMinimap(zone, player, isWalkable, remotes);
         updateHUD();
@@ -4526,6 +4706,7 @@
       if (event.key !== 'lawscape_save_v2' || !inGame || online) return;
       closeJusticeChat();
       inGame = false;
+      guideTo(null);clearJusticeDrafts();
       stopWatchingTV();
       showChat(false);
       desk.close();
@@ -5183,7 +5364,7 @@
               answer: 'No. I mean, not always. Sometimes things slip.',
               rephrase: 'How many deadlines did Juris Stationers miss last year?',
               rephrasedAnswer: 'Three, out of about four hundred orders.',
-              why: '“Always” is argumentative and assumes facts not in evidence: a form objection, stated briefly.' },
+              why: '“Always” assumes every delivery was late. Only this order’s delay is in the record. The question is argumentative because it asks the witness to accept that unsupported conclusion.' },
             { q: 'After the complaint was served, what did you tell your company’s lawyer about the delay?', flaw: 'privilege',
               answer: 'I told our lawyer that the laminator log would show—',
               rephrase: 'Without telling me what you discussed with counsel: did you keep a laminator maintenance log?',
@@ -5833,6 +6014,12 @@
       },
     };
 
+    let narration=false;
+    function lowerScore(value){
+      if(narration===value)return;
+      narration=value;
+      levels();
+    }
     function levels() {
       if (!greetingsAllowed()) stopJusticeGreeting();
       if (!ctx) return;
@@ -5842,14 +6029,14 @@
         if (recording || prefs.muted || !volume) bus.gain.setValueAtTime(0, t);
         else bus.gain.setTargetAtTime(volume, t, fade);
       }
-      if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * .5;
-      mix(musicBus, !paused && scene.music && prefs.music * 0.5, 0.08);
+      if (current?.direct) current.audio.volume = recording || prefs.muted || paused ? 0 : prefs.music * (narration ? .16 : .5);
+      mix(musicBus, !paused && scene.music && prefs.music * (narration ? .16 : .5), 0.08);
       mix(ambienceBus, scene.ambience.length && prefs.ambience * 0.8, 0.03);
       mix(sfxBus, !scene.quiet && prefs.sfx * 0.8, 0.03);
     }
 
     function setRecordingActive(value) { recording=value; levels(); }
-    function gameVoicesAllowed() { return !recording && !scene.quiet && !prefs.muted && prefs.voices; }
+    function gameVoicesAllowed(explicitPlayback=false) { return !recording && (explicitPlayback || !scene.quiet) && !prefs.muted && prefs.voices; }
     function audioScene() { return scene; }
 
     function greetingsAllowed() {
@@ -6174,7 +6361,7 @@
         default: break;
       }
     }
-    Object.assign(exports, { setRecordingActive, gameVoicesAllowed, audioScene, stopJusticeGreeting, playJusticeGreeting, applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
+    Object.assign(exports, { lowerScore, setRecordingActive, gameVoicesAllowed, audioScene, stopJusticeGreeting, playJusticeGreeting, applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
   },
   "js/prefs.js": (exports, require) => {
     // Per-browser preferences: zoom, sound levels, the name on your desk plate.
@@ -6481,131 +6668,212 @@
   },
   "js/ui/district-trial.js": (exports, require) => {
     const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
-    const { districtSteps, judges } = require("js/data/district-trial.js");
+    const { judges } = require("js/data/district-trial.js");
+    const { COURT_VERSION, mockPlaces, courtRoles, roleLabels, newPractice, mockTurn, minutesOfCase, exhibits, decide, suggestMove } = require("js/data/mock-court.js");
+    const { trialStage } = require("js/ui/trial-stage.js");
+    const { now } = require("js/clock.js");
+    const { narrate, endNarration } = require("js/audio/voice.js");
     const { Actor } = require("js/entities/actor.js");
-    const { ZONES } = require("js/world/zones.js");
 
-    function add(parent,tag,text,cls) {
+    function add(parent,tag,text,cls){
       const node=document.createElement(tag);
-      if (cls) node.className=cls;
-      if (text) node.textContent=text;
-      parent.append(node);
-      return node;
+      if(cls)node.className=cls;
+      if(text)node.textContent=text;
+      parent.append(node);return node;
     }
+    function button(parent,text,fn){
+      const b=add(parent,'button',text);b.type='button';b.onclick=fn;return b;
+    }
+    function gateImage(box){
+      const canvas=add(box,'canvas');canvas.width=360;canvas.height=128;
+      canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Gate 4 camera reconstruction. Hood obscures face. Cart carries folded blue cloth.');
+      const c=canvas.getContext('2d');
+      c.fillStyle='#142735';c.fillRect(0,0,360,128);
+      c.fillStyle='#60727a';c.fillRect(0,99,360,29);c.fillRect(265,0,12,100);
+      c.fillStyle='#0d1620';c.beginPath();c.arc(104,36,18,0,Math.PI*2);c.fill();
+      c.fillRect(90,42,29,57);c.fillRect(115,53,39,9);c.fillRect(143,78,94,7);
+      for(const x of [163,220]){c.beginPath();c.arc(x,91,10,0,Math.PI*2);c.fill();}
+      for(let y=0;y<3;y++){c.fillStyle=['#6388bb','#4472a1','#81add1'][y];c.fillRect(147,48+y*10,86,9);}
+      c.fillStyle='#e0ede7';c.font='12px monospace';c.fillText('GATE 04    •    RECONSTRUCTION',10,16);
+    }
+    const names={preet_bharara:'District Attorney',john_adams:'Defense Counsel',tailor:'Hem',moneybags:'Mr. Moneybags',pix:'P.I.X.',linda:'Linda Firestone',derek_balam:'Derek Balam',depo_reporter:'Reporter',bench:'Mars bench'};
 
-    function portrait(parent,person) {
-      const canvas=add(parent,'canvas');
-      canvas.width=144;
-      canvas.height=208;
-      canvas.setAttribute('aria-hidden','true');
-      const ctx=canvas.getContext('2d');
-      ctx.scale(2,2);
-      new Actor(0,0,person.look).draw(ctx,36,98,0);
-    }
-    function button(parent,text,fn) {
-      const b=add(parent,'button',text);
-      b.type='button';
-      b.onclick=fn;
-      return b;
-    }
-
-    // One private rehearsal per play session, including on the firm server.
-    // No trial input, ruling or notes enter firm chat or the mineral case file.
-    function createDistrictTrial(openPanel,close) {
-      const actors = new Map(['tailor','prosecutor','defender','widget_exec'].flatMap(room =>
-        ZONES[room].npcs.map(person=>[person.id,person])));
-      const seated=new Map(['tailor','moneybags','preet_bharara','john_adams'].map(id=>{
-        const actor=new Actor(0,0,actors.get(id).look);
-        actor.activity='sitting';
-        actor.backView=id!=='tailor';
-        return [id,actor];
-      }));
-      let judge=null, steps, turn, witness=null, record=[];
-      function reset() {
-        judge=null;
-        steps=null;
-        turn=null;
-        takeStand(null);
-        record=[];
-      }
-      function takeStand(id) {
-        if(witness) witness.backView=true;
-        witness=seated.get(id) || null;
-        if(witness) witness.backView=false;
-      }
-      function advance(next) {
-        if(next==='pick') reset();
-        else {
-          turn=next;
-          if(turn==='direct') takeStand('tailor');
-          if(turn==='defendant') takeStand('moneybags');
-          if(turn==='gap'||turn==='signature') takeStand(null);
-          if(turn==='receipt' && !witness) takeStand('moneybags');
+    function createDistrictTrial(openPanel,close,api){
+      const stage=trialStage(), local=new Map();
+      let shared=null, scene=null, panel=null, pending=false, compact=false, caption=true, volume=.85;
+      const current=()=>shared?.state.zone===api.zone()?shared:local.get(api.zone());
+      const visitor=id=>DISTRICT_VISITORS.find(j=>j.justiceId===id);
+      const visible=()=>panel?.isConnected&&!panel.closest('#panel')?.classList.contains('hidden');
+      function reset(){local.clear();shared=panel=scene=null;pending=false;stage.clear();}
+      function send(op,payload={}){
+        const client=api.client();
+        if(!client?.send('practice',{op,version:COURT_VERSION,session:shared?.session,rev:shared?.state.rev,...payload})){
+          api.toast('Reconnect to the firm to continue.');return;
         }
-        open();
+        pending=true;
       }
-      function invite(visitor) {
-        if(judge?.justiceId===visitor.justiceId) return open();
-        reset();
-        judge=visitor;
-        steps=districtSteps(judge.justiceId);
-        advance('call');
+      function receive(msg){
+        pending=false;
+        if(msg.zone!==api.zone())return;
+        if(msg.error){
+          if(shared&&/expired|No active|Rejoin/.test(msg.error)){shared=null;stage.clear();if(visible())open();}
+          if(visible()){
+            const status=panel.querySelector('[role="status"]')||add(panel.querySelector('.practice-top'),'span');
+            status.setAttribute('role','status');status.textContent=msg.error;
+          }else api.toast(msg.error);
+          return;
+        }
+        if(msg.closed){
+          if(shared&&visible())close();
+          shared=null;stage.clear();return;
+        }
+        if(msg.state?.version!==COURT_VERSION)return api.toast('Reload to update the hearing.');
+        const redraw=!shared||visible();
+        const instantRev=shared?.session===msg.session?shared.instantRev:msg.role==='watch'||msg.state.rev>0?msg.state.rev:-1;
+        shared={...msg,judge:visitor(msg.state.judge),instantRev};
+        if(redraw)present(shared);
       }
-      function open() {
-        const body=openPanel(judge?'Mars v. Moneybags':'Select judge');
-        body.scrollTop=0;
-        const panel=add(body,'section',null,'npc-panel');
-        add(panel,'small','DISTRICT COURT OF MARS   /   FICTIONAL PRACTICE   /   PRIVATE');
-        if(!judge) {
-          add(panel,'strong','Mars v. Moneybags · The parcel at Gate 4');
-          add(panel,'p','Choose a visiting judge to preside. Direct the DA and defense, question Hem and Mr. Moneybags, and test whether the exhibits support a finding.');
-          const grid=add(panel,'div',null,'district-grid');
-          for (const person of DISTRICT_VISITORS) {
-            const b=button(grid,'',()=>invite(person));
-            portrait(b,person);
-            const text=add(b,'span');
-            add(text,'strong','Ask '+person.name+' to preside');
-            add(text,'small',judges[person.justiceId]);
+      function start(zone,judge){
+        const state=newPractice(zone,judge,now());
+        const file={state,judge:visitor(judge),gallery:[],session:'private-'+now(),roles:{},role:districtRole(state)};
+        local.set(zone,file);stage.clear();present(file);
+      }
+      function districtRole(state){return mockTurn(state).turn||courtRoles[state.zone][0];}
+      function invite(person){
+        if(current())return present(current());
+        start('district_court',person.justiceId);
+      }
+      function open(){
+        const zone=api.zone(),district=zone==='district_court';
+        const existing=current();
+        if(existing)return present(existing);
+        const body=openPanel(district?'Select judge':'Oral argument');
+        const box=add(body,'section',null,'npc-panel');
+        add(box,'strong',mockPlaces[zone]);
+        add(box,'p',district?'Mina Reyes · Choose a visiting judge. Question Hem and Mr. Moneybags and weigh the Gate 4 exhibits.':'Interview P.I.X. and argue a robot taxi crash. Represent Rosa Vega or join Linda Firestone for Movemo. Private practice lets you play both sides.');
+        const firm=!!api.client(),bar=add(box,'nav',null,'npc-actions');
+        if(firm){
+          button(bar,'Join as '+roleLabels[courtRoles[zone][1]],()=>send('join'));
+          button(bar,'Watch from gallery',()=>send('watch'));
+          add(box,'small','Hosting shares the scripted record and your avatar with participants. A co-counsel seat stays reserved for 30 seconds after disconnect.');
+        }
+        if(district){
+          const grid=add(box,'div',null,'district-grid');
+          for(const person of DISTRICT_VISITORS){
+            const row=add(grid,'article',null,'npc-card'),pic=add(row,'canvas');
+            pic.width=84;pic.height=108;
+            new Actor(0,0,person.look).draw(pic.getContext('2d'),42,99,0);
+            add(row,'strong',person.name);add(row,'p',judges[person.justiceId]);
+            button(row,'Private practice',()=>invite(person));
+            if(firm)button(row,'Host shared case',()=>send('host',{judge:person.justiceId}));
           }
-        } else {
-          const [id,line,,prompt,choices,stage]=steps[turn];
-          const person=id===judge.justiceId ? judge : actors.get(id);
-          add(panel,'strong',judge.name+' presiding · '+stage);
-          const card=add(panel,'article',null,'npc-card district-speaker');
-          portrait(card,person);
-          const speech=add(card,'div');
-          add(speech,'small',person.name);
-          add(speech,'p',line);
-          add(panel,'p',prompt);
-          const next=add(panel,'div',null,'district-choices');
-          for(const [key,label] of choices) button(next,label,()=>{
-            record.push(person.name+' — '+line,label);
-            advance(key);
+        }else{
+          button(bar,'Private practice',()=>start(zone));
+          if(firm)button(bar,'Host as Vega',()=>send('host'));
+          add(box,'small','Practice clock · 90 seconds per side. You can reserve 20 seconds. The first 15 seconds belong to counsel. Once time expires, finish the pending answer.');
+        }
+      }
+      function present(file){
+        const s=file.state, node=mockTurn(s), online=file===shared, spectator=file.role==='watch';
+        endNarration();
+        const body=openPanel(mockPlaces[s.zone]);
+        body.scrollTop=0;
+        scene=file;
+        scene.cue=node;
+        // Only participants who hear a character in an exchange make a journal entry.
+        if(!spectator&&node.who!=='bench'&&node.who!=='depo_reporter')api.remember(node.who);
+        panel=add(body,'section',null,'practice');
+        const top=add(panel,'div',null,'practice-top');
+        add(top,'strong',(online?roleLabels[file.role]:'Private')+' · '+node.stage);
+        const timer=add(top,'output',null,'practice-clock');
+        timer.setAttribute('aria-label','Argument time');
+        const view=button(top,stage.focused?'Return to room':'Focus speaker',()=>{view.textContent=stage.focus()?'Return to room':'Focus speaker';});
+        button(top,'Skip walk',stage.skip);
+        const collapse=button(top,compact?'Show choices':'Hide choices',()=>{compact=!compact;collapse.textContent=compact?'Show choices':'Hide choices';main.hidden=compact;});
+        const speaker=names[node.who]||file.judge?.name||'Court';
+        const captionBox=add(panel,'p',speaker+' · '+node.line,'practice-line');
+        captionBox.hidden=!caption&&spectator;
+        if(spectator)button(top,'Captions',()=>{caption=!caption;captionBox.hidden=!caption;});
+        const main=add(panel,'div');main.hidden=compact;
+        add(main,'p',node.prompt);
+        const choices=add(main,'div',null,'practice-choices');
+        if(node.turn&&(!online||node.turn===file.role)){
+          for(const [id,label] of node.options){
+            const choice=button(choices,label,()=>{
+              if(online){if(!pending)send('move',{move:id});return;}
+              const next=decide(s,node.turn,s.rev,id,now());
+              if(!next)return;
+              file.state=next;file.role=districtRole(next);present(file);
+            });
+            choice.dataset.move=id;
+          }
+          if(s.zone==='courtroom'&&node.options.length>1){
+            const text=add(main,'details');add(text,'summary','Try your own wording · stays on this device');
+            const input=add(text,'input');input.maxLength=350;input.placeholder='Draft a response';input.setAttribute('aria-label',input.placeholder);
+            const message=add(text,'small');
+            input.oninput=()=>{
+              const suggestion=suggestMove(input.value,node.options);
+              for(const b of choices.children)b.classList.toggle('suggested',b.dataset.move===suggestion);
+              message.textContent=suggestion?'Closest move highlighted. Select it to confirm.':'Choose the move you mean above.';
+            };
+          }
+        }else if(node.turn){
+          add(choices,'span','Waiting for '+roleLabels[node.turn]+(file.away[node.turn]?' · seat reserved':''));
+          if(!spectator&&!file.roles[node.turn])button(choices,'Use scripted counsel for this turn',()=>send('substitute'));
+        }
+        const controls=add(main,'div',null,'practice-top');
+        if(['tailor','moneybags','pix','linda'].includes(node.who)){
+          const replay=button(controls,'Hear line',()=>{
+            const ok=volume>0&&narrate(node.line,node.who,volume,true);
+            replay.textContent=ok?'Replay line':'Enable voices and volume';
+          });
+          const level=add(controls,'input');
+          level.type='range';level.min=0;level.max=1;level.step=.05;level.value=volume;
+          level.setAttribute('aria-label','My playback volume');
+          level.oninput=()=>{volume=+level.value;if(!volume)endNarration();};
+        }
+        const facts=add(main,'details');add(facts,'summary',s.sealed?'Sealed record · Rule 12 and exhibits':'Rule and exhibits');
+        for(const [key,[label,text]] of Object.entries(exhibits(s.zone))){
+          add(facts,'p',label+' · '+text);
+          if(key==='B'&&s.zone==='district_court')gateImage(facts);
+        }
+        const record=add(main,'details');add(record,'summary',(s.zone==='district_court'?'Copperfield’s notes':'Transcript')+' · '+s.rev+' moves');
+        for(const entry of minutesOfCase(s)){
+          add(record,'p',entry.stage+' · '+entry.line);
+          add(record,'strong',roleLabels[entry.turn]+' · '+entry.answer);
+          if(!spectator&&entry.note&&(!online||entry.turn===file.role))add(record,'p','Coaching · '+entry.note);
+        }
+        record.open=!node.turn;
+        if(!node.turn){
+          add(controls,'strong','Record closed · Review the hearing below');
+        }
+        button(controls,'View courtroom',close);
+        if(online)button(controls,'Leave hearing',()=>send('leave'));
+        if(!online||!spectator&&(!file.roles[courtRoles[s.zone][0]]||file.role===courtRoles[s.zone][0])){
+          button(controls,'Adjourn',()=>{
+            if(online)return send('end');
+            local.delete(s.zone);stage.clear();close();
           });
         }
-        const facts=add(panel,'details');
-        facts.open=!judge || turn==='call';
-        add(facts,'summary','Gate Rule 4 and exhibits');
-        add(facts,'p','The fictional rule prohibits knowingly moving restricted goods past inspection without a permit. Customs found restricted spores under blue cloth at Gate 4. There was no permit. Identity and knowledge are contested.');
-        add(facts,'p','A · The receipt bears Mr. Moneybags’ signature for blue cloth ordered by Widget. It lists no parcel.');
-        add(facts,'p','B · A still from the gate shows a hooded person pushing a cart carrying the cloth. The face is obscured.');
-        add(facts,'small','Preet Bharara prosecutes. John Adams defends Mr. Moneybags, who elects to testify after Hem. This exercise leaves Lithy-Um’s file unchanged.');
-        if (judge) {
-          const transcript=add(panel,'details');
-          add(transcript,'summary','Copperfield’s practice notes · '+record.length/2+' choices');
-          for (const entry of record) add(transcript,'p',entry);
-          if(!record.length) add(transcript,'p','Ready for your first question, counselor.');
-          const bar=add(panel,'div',null,'npc-actions');
-          button(bar,'View courtroom',close);
-          button(bar,'Adjourn and select judge',()=>advance('pick'));
-          add(panel,'small','Return to the bench to resume this session. Adjourning or reloading clears the notes.');
+        add(main,'small','Fictional exercise · Ungraded · '+(online?'Shared scripted moves':'Private practice'));
+      }
+      function frame(env,dt){
+        env.view.trialFrame=null;
+        if(!visible()||!scene||scene.state.zone!==env.zone.id)return null;
+        const s=scene.state;
+        if(s.deadline){
+          const clock=panel.querySelector('output');
+          const seconds=Math.ceil((s.deadline-now())/1000);
+          const light=seconds<=0?'Red light · finish answer':seconds+'s'+(['rule','ruleM'].includes(s.step)&&now()-s.at<15000?' · opening':'')+(s.reserve&&s.step!=='reply'&&s.step!=='rebut'?' · 20s reserved':'');
+          if(clock.textContent!==light)clock.textContent=light;
         }
+        return stage.frame(scene,{...env,clock:now},dt,panel.closest('#panel-inner'));
       }
-      function atTable(id) {
-        const actor=seated.get(id);
-        return judge && actor!==witness ? actor : null;
-      }
-      return {open,invite,reset,atTable,get judge(){return judge;},get witness(){return witness;}};
+      return {open,invite,reset,receive,frame,atTable:()=>null,
+        resume(){pending=false;if(shared&&api.zone()===shared.state.zone)send(shared.role==='watch'?'watch':'resume');},
+        depart(){shared=null;scene=panel=null;stage.clear();},
+        get reserved(){return local.get('district_court')?.judge?.justiceId;},
+        get judge(){return visible()?stage.judge:current()?.judge;},get witness(){return visible()?stage.witness:null;}};
     }
     Object.assign(exports, { createDistrictTrial });
   },
@@ -6667,11 +6935,27 @@
         return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
       });
     }
+    const recessTrips=[
+      ['great_hall',[1,6],[[[3,5],[3,7],[3,9]],[[5,5],[5,7],[5,9]]]],
+      ['law_library',[0,7],[[[4,5],[4,7],[4,9]],[[5,5],[5,7],[5,9]]]],
+      ['steakhouse',[5,8],[[[4,4],[4,6],[4,7]],[[7,4],[7,6],[7,7]]]],
+    ];
+    const visitorStops=recessTrips.map(([key])=>key);
+    function visitingRobots(zone,minute){
+      const trip=recessTrips[chambersGroup(minute)];
+      if(!trip||zone!==trip[0])return [];
+      return trip[1].map((seat,index)=>{
+        const justice=MARS_JUSTICES[seat],route=trip[2][index], [x,y]=route[0];
+        return {...justice,talk:'chambers_justice',roaming:true,x,y,route,wander:true,speed:1.45,
+          look:{robotJustice:justice.surname},facing:index?-1:1};
+      });
+    }
     function justiceZone(id,minute) {
       if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
       const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
       const group=chambersGroup(minute);
       if(seat<0 || group<0)return null;
+      if(recessTrips[group][1].includes(seat))return recessTrips[group][0];
       return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
     }
 
@@ -6689,7 +6973,7 @@
     function chairRow(seat) {
       return -.30 + Math.max(0, Math.abs(seat - 4) - 1.5) * .11;
     }
-    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, JUSTICE_AVATARS, chambersGroup, chamberVisitors, justiceZone, courtPeriod, chairRow });
+    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, JUSTICE_AVATARS, chambersGroup, chamberVisitors, visitorStops, visitingRobots, justiceZone, courtPeriod, chairRow });
   },
   "js/data/district-trial.js": (exports, require) => {
     // Fictional, ungraded practice record shared with Voices of Mars.
@@ -6704,9 +6988,10 @@
     // Each turn supplies a speaker, line, optional audition, prompt, choices and stage.
     function districtSteps(bench) {
      return {
-      call:[bench,'I’ll preside. '+judges[bench],'','The clerk calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
+      call:[bench,'I’ll preside. '+judges[bench],'','Mina Reyes calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
       direct:['preet_bharara','Hem, let’s start at your shop window.','','Choose the prosecution’s first question.',[['seen','What did you see near the inspection gate?'],['leading','You saw Mr. Moneybags smuggle those spores, correct?']],'DA · Direct'],
-      leading:['john_adams','Objection. That supplies the identity and the contents.','','The judge sustains the objection under the exercise rules. The question is excluded. Try a neutral question.',[['seen','What did the person do with the parcel?']],'Defense · Objection'],
+      leading:['john_adams','Objection. That supplies the identity and the contents.','','Pause for the judge’s ruling.',[['ruling','Request a ruling']],'Defense · Objection'],
+      ruling:[bench,'Sustained. Ask what the witness saw.','', 'The question is excluded. Try a neutral question.',[['seen','What did the person do with the parcel?']],'Ruling'],
       seen:['tailor',"I saw the red seal go under a roll of blue cloth.",'hem_seen','The cart passed Gate 4. Test identification on cross-examination.',[['limit','Exhibit B shows a hood. Could you see a face?'],['story','Did you know the person intended to break the law?']],'Hem · Under oath'],
       story:[bench,'Sustained. The witness cannot tell us what another person intended.','','Preet objects to speculation. Return to what Hem could see.',[['limit','From your window, could you identify the carrier?']],'Ruling'],
       limit:['tailor',"No. From my window, I couldn’t see a face.",'hem_limit','Hem steps down. John Adams calls his client, who has chosen to testify.',[['defendant','Mr. Moneybags, what did you sign for?']],'Defense · Cross'],
@@ -6719,11 +7004,280 @@
     }
     Object.assign(exports, { judges, districtSteps });
   },
+  "js/data/mock-court.js": (exports, require) => {
+    const { districtSteps, judges } = require("js/data/district-trial.js");
+    const { hearing, evidence } = require("js/data/appeal.js");
+
+    const COURT_VERSION=1;
+    const mockPlaces={district_court:'Mars v. Moneybags',courtroom:'Vega v. Movemo, LLC'};
+    const courtRoles={district_court:['da','defense'],courtroom:['rider','movemo']};
+    const roleLabels={da:'Prosecution',defense:'Defense',rider:'Vega',movemo:'Movemo',watch:'Gallery'};
+    const trialExhibits={
+      rule:['Gate Rule 4','Knowingly moving restricted goods past inspection without a permit is prohibited. Customs found restricted spores under the blue cloth. No permit was issued.'],
+      A:['A · Signed receipt','Moneybags signed for blue cloth ordered by Widget. The receipt lists no parcel.'],
+      B:['B · Gate 4 still','A hooded person pushes a cart of blue cloth past the checkpoint. The face is obscured.'],
+    };
+    function exhibits(zone){return zone==='courtroom'?evidence:trialExhibits;}
+    const additions={
+      appear:{turn:'rider',stage:'Call of the case',who:'derek_balam',line:'Vega v. Movemo, LLC. Counsel, enter your appearances.',prompt:'Rosa Vega challenges the tribunal’s reading of Rule 12. Choose how to use your 90 seconds.',
+        options:[['reserve','For Vega. I reserve 20 seconds.','appearM'],['all','For Vega. I will use all my time in chief.','appearM']]},
+      appearM:{turn:'movemo',stage:'Appearances',who:'linda',line:'Linda Firestone for Movemo, LLC. Please introduce yourself as my co-counsel.',prompt:'The record is closed. The rider opens first.',
+        options:[['ready','For Movemo, ready for argument.','rule']]},
+      rule:{turn:'rider',stage:'Opening · Uninterrupted',who:'derek_balam',line:'The first 15 seconds are yours. Choose your rule when ready.',prompt:'Lead with your theory of what it means to enter a stop.',
+        options:[['motion','Rule 12 requires a physical response to the command.','open','You identified a physical threshold.'],['result','Rule 12 guarantees there will be no crash.','open','The rule speaks of entering a stop. Where is a guarantee in the text?']]},
+      finalR:{turn:'rider',stage:'Final questions · Seat 6',who:'bench',line:'What do you concede about the limits of this video?',prompt:'Answer the question, then state the relief you seek.',
+        options:[['admit','We cannot see wheel speed. Vacate and remand for a finding on actual braking.','ruleM','A useful concession and a specific remedy.'],['no','Nothing is missing. Award damages now.','ruleM','Exhibit A has a blind spot. The tribunal still has fact finding to do.']]},
+      ruleM:{turn:'movemo',stage:'Response · Uninterrupted',who:'linda',line:'Co-counsel, the first 15 seconds are yours. Give us a workable standard.',prompt:'Argue the narrowest reading that supports affirmance.',
+        options:[['start','A verified start of the safety sequence suffices.','response','Explain how to verify entry.'],['risk','The rider accepted the risks of a robot taxi.','response','This introduces a fact outside the stipulated record.']]},
+      finalM:{turn:'movemo',stage:'Final questions · Seat 8',who:'bench',line:'What is the narrowest ground to affirm?',prompt:'State what Exhibit B does and does not prove.',
+        options:[['affirm','Affirm if sending a verified command begins the sequence. The log alone cannot prove wheel speed.','reply','You linked the requested disposition to your reading of the rule.'],['deny','Affirm because a passenger can never recover.','reply','That categorical rule goes beyond the question presented.']]},
+      reply:{turn:'rider',stage:'Rebuttal',who:'derek_balam',line:'Counsel for Vega, address the other side’s argument.',prompt:'Use your reserve to answer the command theory.',
+        options:[['rejoin','A sent command can fail in transit. The cab must begin to respond.','rebut','You answered the other side’s proposed threshold.'],['repeat','The collision proves everything.','rebut','Address what the log can establish.']]},
+    };
+    const trialTurn={call:'da',direct:'da',leading:'da',ruling:'da',seen:'defense',story:'defense',limit:'defense',defendant:'da',attack:'da',receipt:'defense',signature:'defense'};
+    function mockTurn(s){
+      if(s.zone==='district_court'){
+        const [who,line,,prompt,choices,stage]=districtSteps(s.judge)[s.step];
+        return {who,line,prompt,stage,turn:trialTurn[s.step],options:trialTurn[s.step]?choices.map(([to,label])=>[to,label,to]):[]};
+      }
+      const node=additions[s.step]||hearing[s.step];
+      const redirects={seal:'appear',boundary:'finalR',hard:'finalM',finalM:s.reserve?'reply':'end'};
+      return {...node,who:node.who.startsWith('scj-')?'bench':node.who,
+        options:node.options.map(([id,text,to,reason])=>[id,text,redirects[s.step]||to,reason])};
+    }
+    function newPractice(zone,judge,now){
+      if(!Object.hasOwn(mockPlaces,zone)||(zone==='district_court'&&!Object.hasOwn(judges,judge)))throw Error('Choose a case and judge.');
+      return {zone,judge:zone==='district_court'?judge:null,version:COURT_VERSION,
+        step:zone==='district_court'?'call':'witness',history:[],rev:0,at:now,deadline:0,reserve:0,sealed:false};
+    }
+    function decide(s,side,rev,id,now){
+      const node=mockTurn(s);
+      if(!node.turn||side!==node.turn||rev!==s.rev||s.version!==COURT_VERSION||rev>=60)return null;
+      const answer=node.options.find(move=>move[0]===id);
+      if(!answer)return null;
+      const history=[...s.history,{step:s.step,id}];
+      const reserve=id==='reserve'?20:s.reserve;
+      let step=answer[2],deadline=s.deadline;
+      // At the red light accept the pending answer once. No new question starts.
+      if(deadline&&now>=deadline)step=['rebut','reply'].includes(s.step)?'end':node.turn==='rider'?'ruleM':reserve?'reply':'end';
+      if(step==='rule')deadline=now+1000*(90-reserve);
+      if(step==='ruleM')deadline=now+90000;
+      if(step==='reply')deadline=now+reserve*1000;
+      if(step==='end')deadline=0;
+      return {...s,step,reserve,deadline,history,rev:s.rev+1,at:now,sealed:s.sealed||s.step==='seal'};
+    }
+    function minutesOfCase(s){
+      return s.history.map(({step,id})=>{
+        const n=mockTurn({...s,step}), choice=n.options.find(m=>m[0]===id);
+        return {turn:n.turn,stage:n.stage,line:n.line,answer:choice[1],note:choice[3]};
+      });
+    }
+    // A typed suggestion is strictly local. An explicit click always commits the move.
+    function suggestMove(input,options){
+      const tokens=s=>new Set(s.toLowerCase().match(/[a-z]{4,}/g)||[]);
+      const words=tokens(input);
+      const scores=options.map(([id,label])=>({id,count:[...tokens(label)].filter(w=>words.has(w)).length})).sort((a,b)=>b.count-a.count);
+      return scores[0]?.count>=3&&scores[0].count>(scores[1]?.count||0)+1?scores[0].id:null;
+    }
+    Object.assign(exports, { COURT_VERSION, mockPlaces, courtRoles, roleLabels, trialExhibits, exhibits, mockTurn, newPractice, decide, minutesOfCase, suggestMove });
+  },
+  "js/data/appeal.js": (exports, require) => {
+    // Fictional record for private and shared moot court.
+    const evidence = {
+      rule:['Dome Transit Rule 12','A fleet operator must enter a safe stop when a marked crossing is occupied and visibility falls below ten meters. The fictional rule does not define “enter.”'],
+      A:['A  ·  Street recording','At 18:04:10 a pedestrian is in the marked crossing. The warning light comes on. At :12 the front of cab 7 crosses the line. A bus obscures the wheels.'],
+      B:['B  ·  System log','The visibility reading drops to eight meters at :10. Cab 7 sends a brake command at :11, then strikes a bollard at :13. The log has no wheel-speed channel.'],
+      C:['C  ·  Agreed posture','The injured passenger appeals. The lower tribunal treated the brake command alone as sufficient. The parties agree that the timeline is accurate. The only issue is the meaning of “enter a safe stop.”']
+    };
+    const hearing = {
+      witness:{turn:'rider',stage:'Interview',who:'pix',line:'My camera caught the crossing. Want to see it?',clip:'pix',
+        prompt:'You represent the injured passenger. Question P.I.X. before the appeal.',
+        options:[
+          ['guess','Why did the computer decide to ignore the crossing?','objection'],
+          ['view','What did you see at the crossing?','seen','You asked the witness for a direct observation.'],
+          ['both','What did you see and how fast was the cab moving?','compound']
+        ]},
+      objection:{turn:'rider',stage:'Interview',who:'linda',line:'Objection. That calls for speculation.',clip:'linda',
+        prompt:'Linda Firestone represents Movemo, LLC. Her objection is recorded. Narrow the question to what the camera shows.',
+        options:[['rephrase','What happened after the light came on?','seen','A visible sequence can go in the record. The computer’s intent cannot.']]},
+      compound:{turn:'rider',stage:'Interview',who:'linda',line:'Objection. Two questions. Start with the view.',
+        prompt:'Split the question. The street camera has no speed readout.',
+        options:[['split','What did you see at the crossing?','seen','You separated perception from speed.']]},
+      seen:{turn:'rider',stage:'Interview',who:'pix',line:'The warning light came on. Then the taxi crossed the line.',clip:'pix_fact',
+        prompt:'Find the limit of that observation.',
+        options:[['wheels','Could you see the wheels?','limit','You tested the camera angle.'],['brakes','So the software never applied the brakes?','foundation']]},
+      foundation:{turn:'rider',stage:'Interview',who:'linda',line:'Objection. The witness has not seen the brake log.',
+        prompt:'There is a log. First establish what this witness could see.',
+        options:[['foundation','What blocked your view of the wheels?','limit','You kept the witness within the view in Exhibit A.']]},
+      limit:{turn:'movemo',stage:'Interview',who:'pix',line:'The bus blocked my view of the wheels.',clip:'pix_limit',
+        prompt:'You are working with Linda. Which qualification belongs in the agreed record?',
+        options:[['limit','The camera confirms the crossing. Braking is a separate question.','seal','The distinction protects both sides.'],['exclude','Discard the whole video because a bus was there.','seal','The bus hides the wheels, not the crossing. Exhibit A stays in the record.']]},
+      seal:{turn:'rider',stage:'Record',who:'depo_reporter',line:'The interview is closed. Exhibits A and B are marked. Both parties stipulate to the timeline.',
+        prompt:'The appellate record is fixed. Read the rule and posture before taking the lectern.',
+        options:[['seal','Take the appeal to the Supreme Court of Mars','open']]},
+      open:{turn:'rider',stage:'Opening',who:'scj-109',line:'Counsel, what does “enter a safe stop” require beyond sending a command?',
+        prompt:'Answer for the rider. Tie the rule to the evidence.',
+        options:[['text','The cab must begin a controlled stop. The command in B cannot establish motion.','boundary','Your reading gives “enter” a physical meaning without demanding instant success.'],['crash','A collision alone proves a violation.','boundary','The crash matters, but the rule asks when a stop began. Address that word.']]},
+      boundary:{turn:'rider',stage:'Opening',who:'scj-112',line:'Suppose the cab slowed at once but still struck the bollard. Does your rule make the operator liable every time?',
+        prompt:'Give the bench a limiting principle.',
+        options:[['limit','No. A controlled response can start before the vehicle comes to rest.','response','That separates a duty to respond from a guarantee of safety.'],['all','Yes. Any collision requires judgment for the passenger.','response','That reading adds a guarantee the rule never spells out.']]},
+      response:{turn:'movemo',stage:'Response',who:'scj-115',line:'Counsel for Movemo, does a command count even if the brakes never receive it?',
+        prompt:'Argue with Linda for the fleet operator.',
+        options:[['log','Exhibit B marks activation at :11. A shows the line, not the wheels. The rule specifies no stopping distance.','hard','You identified a measurable start and acknowledged the blind spot.'],['speed','The driver slowed at once. I can tell from the video.','hard','The taxi was autonomous. Neither exhibit measures wheel speed. This assertion stays outside the record.']]},
+      hard:{turn:'movemo',stage:'Response',who:'scj-113',line:'Where do we draw the line between a verified safety command and a message that goes nowhere?',
+        prompt:'State a workable rule and its limit.',
+        options:[['mode','Require a logged transition into braking mode. A mere warning is insufficient.','rebut','The log records a command. Be ready to explain whether that proves a transition.'],['fault','The rider has to prove every software fault first.','rebut','Nothing in Rule 12 allocates that burden. Return to the stipulated issue.']]},
+      rebut:{turn:'rider',stage:'Rebuttal',who:'scj-109',line:'If you prevail, what precisely should we order?',
+        prompt:'Choose a remedy supported by the closed record.',
+        options:[['return','Send it back to determine whether controlled braking began. B alone cannot resolve that fact.','end','A narrow remedy addresses the gap without inventing a speed reading.'],['win','Enter final judgment. P.I.X. saw that the brakes failed.','end','P.I.X. never saw the wheels. Separate reversing a rule from deciding a fact.']]},
+      end:{stage:'Debrief',who:'derek_balam',line:'The argument is submitted.',prompt:'Compare both theories. Did counsel distinguish sending a command from physical braking, answer the hypothetical and request a supported remedy?',options:[]}
+    };
+    Object.assign(exports, { evidence, hearing });
+  },
+  "js/ui/trial-stage.js": (exports, require) => {
+    const { Actor } = require("js/entities/actor.js");
+    const { findPath } = require("js/engine/pathfind.js");
+    const { gridToScreen } = require("js/engine/iso.js");
+    const { GALLERY_SEATS } = require("js/data/gallery.js");
+    const { ZONES } = require("js/world/zones.js");
+    const { courtRoles } = require("js/data/mock-court.js");
+
+    const cast=new Map(['tailor','widget_exec','linda_office','newsroom'].flatMap(id=>ZONES[id].npcs.map(n=>[n.id,n.look])));
+    const gallery=[14,16,18,20].flatMap(y=>[20,21].map(x=>({x,y})));
+    const point=(x,y)=>({x,y});
+    const bench=new Set(['bench','derek_balam','depo_reporter']);
+
+    // The staging view owns temporary actors only. Account coordinates, paths and
+    // the ordinary room continue to be authoritative after a player stands up.
+    function trialStage(){
+      let people=new Map(), key='',focus=false,skip=false,judge=null,witness=null,anchor;
+      function clear(){people.clear();key='';skip=false;focus=false;judge=witness=null;}
+      function frame(scene,env,dt,element){
+        const {state,roles,gallery:observers}=scene;
+        const {zone,player,npcs,remotes,me,walkable,view,clock}=env;
+        const district=zone.id==='district_court';
+        const node=scene.cue, turn=node.turn, choice=state.step;
+        const closing=!turn;
+        const now=clock(), elapsed=Math.max(0,now-state.at);
+        const next=scene.session+'|'+state.rev;
+        const changed=next!==key;
+        if(changed){key=next;skip=false;}
+        const snap=skip||scene.instantRev===state.rev||view.reducedMotion?.matches;
+        const staged=[], excluded=new Set();
+        const entry=district?point(12,20):point(12,19);
+        const speed=7.2;
+        const place=(id,look,target,sitting,from=entry,delay=0)=>{
+          const leaving=closing&&!id.startsWith('watch-');
+          if(leaving){
+            target=id==='judge'?point(3,1):entry;
+            sitting=false;
+          }
+          let person=people.get(id);
+          if(!person){
+            person={actor:new Actor(from.x,from.y,look,{speed}),start:now,target:null};
+            people.set(id,person);
+          }
+          const {actor}=person;
+          if(look)actor.look=look;
+          if(person.target?.x!==target.x||person.target?.y!==target.y){
+            person.target=target;person.start=state.at+delay;
+            const path=findPath(walkable,zone.w,zone.h,actor.tileX,actor.tileY,target.x,target.y);
+            actor.stop();
+            actor.activity=null;
+            if(path?.length&&!snap&&elapsed<5200){
+              actor.setPath(path);
+              // A late arrival sees the current beat instead of a replay.
+              person.tick=person.start;
+            }else Object.assign(actor,target);
+          }
+          if(snap||now-person.start>5300){if(actor.walking)actor.stop();Object.assign(actor,target);}
+          if(now<person.start&&!snap)return actor;
+          // Integrate against the shared event clock, even when rendering is slow.
+          if(actor.walking){
+            for(let ms=Math.max(0,now-person.tick);ms>0&&actor.walking;ms-=20)actor.update(Math.min(ms,20)/1000);
+            person.tick=now;
+          }
+          if(leaving&&!actor.walking)return actor;
+          actor.activity=sitting&&!actor.walking?'sitting':null;
+          actor.facing=actor.x<12?1:-1;
+          staged.push({actor,def:{}});
+          return actor;
+        };
+        const position=(pid,fallback)=>{
+          if(pid&&pid===me)return player.look;
+          const remote=remotes.find(r=>r.pid===pid);
+          if(remote){excluded.add(pid);return remote.actor.look;}
+          return fallback;
+        };
+        const ids=courtRoles[zone.id], counsel=[];
+        for(const [index,role] of ids.entries()){
+          const pid=roles[role], side=index?1:-1;
+          const rising=turn===role, end=district?point(rising?(index?14:10):(index?15:8),rising?7:10):rising?point(12,5):point(12+side*4,8);
+          const fallback=index&&!district?cast.get('linda'):{robotLawClerk:true,suit:index?'#332745':'#234c59'};
+          const look=scene.session.startsWith('private-')&&index===0?player.look:position(pid,fallback);
+          const actor=place(role,look,end,!rising,entry,index*480);
+          counsel.push(actor);
+        }
+        let speaker=counsel[ids.indexOf(turn)]||counsel[0];
+        if(district){
+          const assigned=scene.judge;
+          if(assigned){
+            const presider=place('judge',{robotJustice:assigned.surname},point(9,1),false,point(3,1));
+            judge=closing||presider.walking?null:assigned;
+            if(judge)staged.splice(staged.findIndex(p=>p.actor===presider),1);
+            if(node.who===state.judge)speaker=closing?presider:point(12,1);
+          }
+          const onStand=['direct','leading','ruling','seen','story','limit'].includes(choice)?'tailor':
+            ['defendant','attack','receipt'].includes(choice)?'moneybags':null;
+          witness=null;
+          for(const id of ['tailor','moneybags']){
+            const testifying=id===onStand;
+            const seat=id==='moneybags'?point(16,10):point(18,13);
+            const actor=place(id,cast.get(id),testifying?point(19,6):seat,true,entry,id==='tailor'?250:850);
+            if(testifying&&!actor.walking&&staged.some(p=>p.actor===actor)){
+              witness=actor;staged.splice(staged.findIndex(p=>p.actor===actor),1);
+            }
+            if(node.who===id)speaker=testifying?point(20,5):actor;
+          }
+          const reporter=npcs.find(p=>p.def.id==='district_reporter');
+          if(reporter)reporter.actor.facing=speaker.x>16?1:-1;
+        }else{
+          const interview=!state.sealed;
+          if(interview){
+            const pix=place('pix',cast.get('pix'),point(16,4),false);
+            if(node.who==='pix')speaker=pix;
+          }
+          if(roles.movemo){
+            const linda=place('linda',cast.get('linda'),point(17,8),true,entry,680);
+            if(node.who==='linda')speaker=linda;
+          }
+          if(bench.has(node.who))speaker=point(12,2);
+        }
+        for(const [index,pid] of observers.entries()){
+          if(!pid)continue;
+          const seat=(district?gallery:GALLERY_SEATS)[index];
+          const actor=place('watch-'+index,position(pid,{robotButler:true}),point(seat.x,seat.y-1),true);
+          if(!actor.walking){actor.y=seat.y;actor.activity='sitting';}
+        }
+        const rect=element.getBoundingClientRect();
+        anchor=gridToScreen(speaker.x,speaker.y);
+        view.trialFrame={rect,anchor,focus};
+        // Render one copy of each participant. No player path or position is written.
+        const role=scene.session.startsWith('private-')?ids[0]:scene.role;
+        const local=staged.find(p=>p.actor===people.get(role==='watch'?'watch-'+observers.indexOf(me):role)?.actor);
+        const remaining=npcs.filter(p=>p.def.talk!=='mars_justice');
+        return {player:local?.actor||player,npcs:remaining.concat(staged.filter(p=>p!==local)),remotes:remotes.filter(r=>!excluded.has(r.pid))};
+      }
+      return {frame,clear,skip:()=>{skip=true;},focus:()=>focus=!focus,get focused(){return focus;},
+        get judge(){return judge;},get witness(){return witness;}};
+    }
+    Object.assign(exports, { trialStage });
+  },
   "js/entities/actor.js": (exports, require) => {
     // Actors: the player and NPCs. Position is fractional grid coords; movement
     // follows an A* path of tile steps. Drawing is a layered paper-doll figure.
 
-    const { cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
+    const { silk, cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, bolo, luxuryCase, sunsetDeck } = require("js/entities/regalia.js");
     const { PAL, shade } = require("js/engine/palette.js");
     const { drawRobotJustice } = require("js/entities/justices.js");
     const { drawCounselHead } = require("js/entities/advocates.js");
@@ -7098,7 +7652,8 @@
             poly([[4,-62],[7,-57],[4.5,-53],[5.5,-51],[1.5,-43],[2,-53]],'#30303a');
             line([[-6.2,-56],[-2.6,-46]],'#ffffff22',.6); line([[6.2,-56],[2.6,-46]],'#ffffff22',.6);
           } else {
-            if(look.bolo) bolo(ctx);
+            if(look.cut!=null) silk(ctx,look);
+            else if(look.bolo) bolo(ctx);
             else {
               poly([[-1.1,-56],[1.2,-56],[1.7,-44],[0,-42],[-1.7,-44]],tie);
               poly([[-1.4,-58],[1.4,-58],[1,-55],[-1,-55]],shade(tie,-.08));
@@ -7547,7 +8102,24 @@
       }
       ctx.restore();
     }
-    Object.assign(exports, { stardust, wizardHat, flyingBroom, cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck, boardWake });
+    // The cut clips both the tie and the weave. Actor handles pose and back view.
+    function silk(ctx,look){
+      const bow=look.cut===2,w=look.cut===1?1.25:2.2;
+      ctx.save();
+      const edge=bow?[[-5,-59],[0,-57.6],[5,-59],[5,-54],[0,-56],[-5,-54]]:
+        [[-1,-57],[1,-57],[w,-44],[0,-42],[-w,-44]];
+      ctx.beginPath();for(const [x,y] of edge)ctx.lineTo(x,y);ctx.closePath();
+      ctx.fillStyle=look.tie;ctx.fill();ctx.strokeStyle='#190c197f';ctx.lineWidth=.4;ctx.stroke();
+      ctx.save();ctx.clip();ctx.fillStyle=ctx.strokeStyle='#fff5d8da';ctx.lineWidth=.64;
+      for(let y=-60;y<-39;y+=3){
+        if(look.fabric===1){ctx.beginPath();ctx.moveTo(-6,y+5);ctx.lineTo(6,y-2);ctx.stroke();}
+        if(look.fabric===2)for(let x=-4;x<=4;x+=2){ctx.beginPath();ctx.arc(x,y,.5,0,Math.PI*2);ctx.fill();}
+        if(look.fabric===3){ctx.fillRect(-6,y,12,.54);for(let x=-5;x<6;x+=3)ctx.fillRect(x,y,.45,3);}
+      }
+      ctx.restore();ctx.fillStyle=look.tie;ctx.fillRect(-1.3,-58,2.6,2.5);
+      ctx.fillStyle='#1b051e66';ctx.fillRect(-1.3,-56,2.6,.65);ctx.restore();
+    }
+    Object.assign(exports, { stardust, wizardHat, flyingBroom, cowboyHat, vegasShades, boot, bolo, luxuryCase, sunsetDeck, boardWake, silk });
   },
   "js/entities/robots.js": (exports, require) => {
     // Original character art.
@@ -8549,6 +9121,126 @@
     }
     Object.assign(exports, { COUNSEL, counselLook, drawCounselHead });
   },
+  "js/engine/pathfind.js": (exports, require) => {
+    // A* over a zone's walkability grid. 4-directional movement keeps paths
+    // readable on the iso grid and avoids corner-clipping through solid props.
+
+    // walkable: (x, y) => boolean. Returns array of {x, y} from start (exclusive)
+    // to goal (inclusive), or null if unreachable.
+    function findPath(walkable, w, h, sx, sy, gx, gy) {
+      if (sx === gx && sy === gy) return [];
+      if (!inBounds(gx, gy, w, h) || !walkable(gx, gy)) return null;
+
+      const key = (x, y) => y * w + x;
+      const open = [{ x: sx, y: sy, f: 0 }];
+      const gScore = new Map([[key(sx, sy), 0]]);
+      const came = new Map();
+      const closed = new Set();
+      const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+      while (open.length) {
+        // Small maps (< ~500 tiles): a linear scan beats heap bookkeeping.
+        let bi = 0;
+        for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
+        const cur = open.splice(bi, 1)[0];
+        const ck = key(cur.x, cur.y);
+        if (closed.has(ck)) continue;
+        closed.add(ck);
+
+        if (cur.x === gx && cur.y === gy) {
+          const path = [];
+          let k = ck;
+          while (came.has(k)) {
+            path.push({ x: k % w, y: Math.floor(k / w) });
+            k = came.get(k);
+          }
+          return path.reverse();
+        }
+
+        for (const [dx, dy] of DIRS) {
+          const nx = cur.x + dx, ny = cur.y + dy;
+          if (!inBounds(nx, ny, w, h) || !walkable(nx, ny)) continue;
+          const nk = key(nx, ny);
+          if (closed.has(nk)) continue;
+          const g = gScore.get(ck) + 1;
+          if (g < (gScore.get(nk) ?? Infinity)) {
+            gScore.set(nk, g);
+            came.set(nk, ck);
+            open.push({ x: nx, y: ny, f: g + Math.abs(gx - nx) + Math.abs(gy - ny) });
+          }
+        }
+      }
+      return null;
+    }
+
+    // Nearest walkable tile adjacent to (tx, ty), preferring the one closest to (fx, fy).
+    function adjacentTile(walkable, w, h, tx, ty, fx, fy) {
+      let best = null, bestD = Infinity;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+        const x = tx + dx, y = ty + dy;
+        if (!inBounds(x, y, w, h) || !walkable(x, y)) continue;
+        const d = Math.abs(x - fx) + Math.abs(y - fy);
+        if (d < bestD) { bestD = d; best = { x, y }; }
+      }
+      return best;
+    }
+
+    function inBounds(x, y, w, h) {
+      return x >= 0 && y >= 0 && x < w && y < h;
+    }
+    Object.assign(exports, { findPath, adjacentTile });
+  },
+  "js/engine/iso.js": (exports, require) => {
+    // Isometric projection math. 2:1 diamond tiles, 64x32 px.
+    const TILE_W = 64;
+    const TILE_H = 32;
+    const HW = TILE_W / 2, HH = TILE_H / 2;
+
+    // Grid coords (can be fractional for smooth movement) -> screen coords of the
+    // tile's diamond center, before camera translation.
+    function gridToScreen(gx, gy) {
+      return { x: (gx - gy) * HW, y: (gx + gy) * HH };
+    }
+
+    // Inverse: screen point (already camera-adjusted) -> fractional grid coords.
+    function screenToGrid(sx, sy) {
+      return { gx: (sx / HW + sy / HH) / 2, gy: (sy / HH - sx / HW) / 2 };
+    }
+
+    // Painter's-algorithm sort key: things further "down-screen" draw later.
+    function depthOf(gx, gy) {
+      return gx + gy;
+    }
+
+    // Trace the diamond outline of the tile whose center is at (cx, cy).
+    function diamondPath(ctx, cx, cy, w = TILE_W, h = TILE_H) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - h / 2);
+      ctx.lineTo(cx + w / 2, cy);
+      ctx.lineTo(cx, cy + h / 2);
+      ctx.lineTo(cx - w / 2, cy);
+      ctx.closePath();
+    }
+    Object.assign(exports, { TILE_W, TILE_H, gridToScreen, screenToGrid, depthOf, diamondPath });
+  },
+  "js/data/gallery.js": (exports, require) => {
+    // The server needs the runtime, but never loads the printed transcript.
+    const RECORDING_SECONDS = 9543.049;
+
+    // Everyone occupies the same block, from the aisle inward. Each north-facing
+    // bench is two tiles wide. Preserve occupied seats as people come and go.
+    const GALLERY_SEATS = [17,19].flatMap(y => [10,9,8,7,6].map(x => ({x,y})));
+    const PROCESSION_MS = 5400;
+    const HEARING_MS = PROCESSION_MS + Math.round(RECORDING_SECONDS * 1000);
+    function freeGallerySeat(occupied) {
+      const used = new Set(occupied);
+      if (!used.size) return 0;
+      const adjacent = GALLERY_SEATS.findIndex(({x,y},index) => !used.has(index) &&
+        GALLERY_SEATS.some((seat,i) => used.has(i) && seat.y===y && Math.abs(seat.x-x)===1));
+      return adjacent < 0 ? GALLERY_SEATS.findIndex((_,index) => !used.has(index)) : adjacent;
+    }
+    Object.assign(exports, { RECORDING_SECONDS, GALLERY_SEATS, PROCESSION_MS, HEARING_MS, freeGallerySeat });
+  },
   "js/world/zones.js": (exports, require) => {
     // Zone definitions: floor tiles, props, portals, NPCs, and interaction nodes.
     // The world is an office suite, apartment, the Supreme Court of Mars, Shannon’s lounge and
@@ -9485,7 +10177,7 @@
         schemaVersion: SCHEMA_VERSION,
         runId: newRunId(),
         runStatus: 'active',
-        visited: [], firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
+        visited: [], met:{}, guestVisit:false, shipment:0, firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
         clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
         wishlist: [], petAttire: 'off', atMansion: false,
         outfits: [], legacySuit: null,
@@ -9661,6 +10353,14 @@
         Array.isArray(data.missed)&&data.missed.some(m=>m?.reviewed)&&'law_library',
         data.mineral?.role==='defense'&&'defender',data.mineral?.role==='prosecution'&&'prosecutor'
       ];
+      next.guestVisit=data.guestVisit===true && data.zone==='apartment';
+      next.shipment=[1,2,3].includes(data.shipment)?data.shipment:0;
+      next.met={};
+      for(const [id,event] of Object.entries(data.met||{}).slice(0,128)){
+        if(/^[a-z][a-z0-9_-]{0,39}$/.test(id)&&Number.isFinite(event?.first)&&Object.hasOwn(CAMPUS,event.place)){
+          next.met[id]={first:event.first,place:event.place};
+        }
+      }
       next.visited=[...new Set(visits.filter(id=>Object.hasOwn(CAMPUS,id)))];
       // Preserve the local time and the remaining cafe cooldown from accelerated saves.
       const previousMinute=data.schemaVersion<10?750:data.schemaVersion===10?1_109_250/1440:MINUTE_MS;
@@ -21055,7 +21755,7 @@
   },
   "js/apprenticeship.js": (exports, require) => {
     const { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } = require("js/data/apprenticeship.js");
-    const { collectible, tidyWishlist } = require("js/data/collectibles.js");
+    const { tidyWishlist } = require("js/data/collectibles.js");
     const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
 
     const PARTNER_DELAY_MS = 5_000;
@@ -21167,7 +21867,10 @@
           return `Answer ${item.unlock.correct} ${pack?.label || item.unlock.pack} questions correctly (${have}/${item.unlock.correct}).`;
         }
       }
-      if (collectible(item.id) && player.zone !== 'depot' && item.price) return 'Visit the Shipping Depot to buy this item.';
+      if(item.price){
+        if(item.slot==='board')return player.zone==='depot'?null:'Visit the Shipping Depot to buy this item.';
+        if(player.zone!=='tailor')return 'Visit Hem at the Tailor to buy clothing.';
+      }
       return null;
     }
 
@@ -21202,13 +21905,14 @@
     function equipCosmetic(player, id, worn) {
       const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
       if (!item || !player.apprenticeship.cosmetics.includes(id)) throw new Error('You do not own that item.');
+      if(item.slot!=='board' && (player.guestVisit||!['apartment','tailor'].includes(player.zone)))throw Error('Change clothes at home or at the Tailor.');
       const equipped = player.apprenticeship.equipped;
       player.apprenticeship.equipped = worn ? outfitWith(equipped, item) : equipped.filter(entry => entry !== id);
       if (item.slot === 'board') player.riding = !!worn || player.board;
       return { id, worn: !!worn };
     }
 
-    function buyCosmetic(player, id) {
+    function buyCosmetic(player, id, wear=true) {
       if (!activeRun(player) || pendingAttempt(player)) throw new Error('Finish the pending partner reply before making a purchase.');
       const item = COSMETICS.find((cosmetic) => cosmetic.id === id);
       if (!item || item.hidden) throw new Error('Unknown wardrobe item.');
@@ -21219,7 +21923,7 @@
       player.gold -= item.price;
       player.apprenticeship.cosmetics.push(id);
       tidyWishlist(player);
-      equipCosmetic(player, id, true);
+      if(wear||item.slot==='board')equipCosmetic(player, id, true);
       return item;
     }
 
@@ -21432,7 +22136,9 @@
     // Wardrobe catalog. `look` is layered onto appearanceLook() while equipped;
     // `slot` makes items mutually exclusive; `requires` names an upgrade that must
     // be owned before purchase. Only zero-price unlocks are awarded automatically.
+    const { neckwear } = require("js/data/neckwear.js");
     const COSMETICS = [
+      ...neckwear,
       { id: 'tie-brass', slot:'tie', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
       { id: 'case-oxblood', slot:'case', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
       { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },
@@ -21462,6 +22168,17 @@
       return null;
     }
     Object.assign(exports, { CURRICULUM_VERSION, TRAINING_JURISDICTION, FIRM_PACKS, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt });
+  },
+  "js/data/neckwear.js": (exports, require) => {
+    const cuts=['Classic tie','Slim tie','Bow tie'];
+    const fabrics=['Solid','Diagonal stripe','Polka dot','Check'];
+    const colors=['Mars red','Navy','Emerald','Saffron','Violet','Ice blue','Rose','Silver','Onyx','Copper'];
+    const inks=['#ca334a','#214084','#14805d','#ffbd32','#8959c5','#63d8ef','#ee8bb0','#bbc7cf','#242435','#be703e'];
+    const neckwear=cuts.flatMap((cut,i)=>fabrics.flatMap((fabric,j)=>colors.map((color,k)=>({
+      id:'tie-'+i+j+k,price:i===2?45:35,slot:'tie',label:[cut,color,fabric].join(' · '),
+      note:'Hand finished by Hem. Replaces other neckwear and formalwear.',look:{tie:inks[k],cut:i,fabric:j}
+    }))));
+    Object.assign(exports, { cuts, fabrics, colors, neckwear });
   },
   "js/day.js": (exports, require) => {
     // Solo uses active time. The firm shares a server epoch. Quotas and billable
@@ -21771,7 +22488,7 @@
     }
 
     const staff = [
-      { id: 'district_clerk', name: 'Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
+      { id: 'district_clerk', name: 'Mina Reyes · District Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
       { id: 'district_reporter', name: 'Copperfield · Robot Court Reporter', x: 16, y: 3, robot: true,
         note: 'Twelve fingers, twelve keys. Give me one speaker at a time and I’ll keep every word on the record. Select a judge at the bench to start.' },
     ];
@@ -21785,10 +22502,9 @@
       },
       props: [
         {type:'bronzedoors',x:3,y:0,interact:{action:'chambers',label:'Judge’s Chambers',standAt:{x:3,y:1}}},
-        { type: 'flag', x: 20, y: 1 },
         { type: 'districtbench', x: 10, y: 1, interact: { label: 'Select judge', action: 'district_judge', standAt: { x: 10, y: 3 } } },
         ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
-        { ...fixture('clerkcounter', 11, 4, 'Clerk', 'The clerk sits directly below the raised bench.'), screen: 'n' },
+        { ...fixture('clerkcounter', 11, 4, 'Mina Reyes · District Clerk', 'Mina Reyes calls the docket below the raised bench.'), screen: 'n' },
         fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
         ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
           ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
@@ -21864,7 +22580,7 @@
     EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
     const school=EAST_ZONES.law_school;
     school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Jev',8,3),
-      {type:'lectern',x:8,y:4},{type:'plant',x:1,y:1},{type:'plant',x:15,y:1});
+      {type:'lectern',x:8,y:4});
     for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Jev'),level:(y-6)/2});
     school.npcs.push({id:'claus',name:'Professor Jev',x:7,y:3,talk:'class',icon:'dot',look:{professor:true}});
 
@@ -22852,6 +23568,12 @@
         entry.loaded=new Promise(resolve=>{
           image.onload=async()=>{
             try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
+            // This plate is only visible near the dome overview. Downsample once
+            // before first use so the compositor needn't mipmap the full street.
+            if(name==='district-wide' && globalThis.createImageBitmap){
+              try{entry.image=await createImageBitmap(image,{resizeWidth:2148,resizeHeight:1056,resizeQuality:'high'});}
+              catch{/* The decoded image is a usable fallback on older browsers. */}
+            }
             entry.ready=!!image.naturalWidth;
             resolve();
           };
@@ -23153,6 +23875,189 @@
       footer: 'A brass plaque above the taps at Shannon’s. LawScape is fiction; the tribute is real.',
     };
     Object.assign(exports, { SIDEBAR_ROOM, SHANNONS_PLAQUE });
+  },
+  "js/clock.js": (exports, require) => {
+    // Game clock. Solo play reads the browser clock; online play keeps an offset
+    // to the account service so cooldowns and slow effects use server time.
+
+    let offset = 0;
+
+    function now() { return Date.now() + offset; }
+
+    function setServerNow(serverNow) {
+      if (Number.isFinite(serverNow)) offset = serverNow - Date.now();
+    }
+
+    function clockOffset() { return offset; }
+    Object.assign(exports, { now, setServerNow, clockOffset });
+  },
+  "js/audio/voice.js": (exports, require) => {
+    // Voices for the people across the conference table, through the browser's
+    // speech synthesis. No network, no audio files: whichever English voices the
+    // operating system offers, ranked so the most natural ones are used first. One
+    // voice is chosen per persona and kept for the session so a witness sounds like
+    // the same person from question to answer.
+    //
+    // WebKit (Safari) refuses speech until the page has spoken once from a user
+    // gesture, and online every line arrives after a server round trip, long after
+    // the click. `primeSpeech()` speaks a silent utterance from the first gesture
+    // so the lines that follow are allowed; `speechStatus()` reports what happened.
+
+    const { gameVoicesAllowed, lowerScore } = require("js/audio/music.js");
+    let currentLine=null;
+    // Only authored event captions reach this path. Never speak chat or input.
+    function narrate(text,key='professor',volume=1,explicitPlayback=false){
+      if(!gameVoicesAllowed(explicitPlayback)||!voicesAvailable()||!text||globalThis.document?.hidden)return false;
+      hush();
+      const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix'};
+      const line=new globalThis.SpeechSynthesisUtterance(spokenForm(text));
+      const voice=personaVoice(persona);
+      if(voice)line.voice=voice;
+      Object.assign(line,deliveryFor(persona));
+      line.volume=Math.max(0,Math.min(volume,1));
+      const finish=()=>{
+        if(currentLine!==line)return;
+        currentLine=null;clearTimeout(timer);lowerScore(false);
+      };
+      const timer=setTimeout(finish,Math.max(8000,text.length*130));
+      line.onend=line.onerror=finish;
+      currentLine=line;lowerScore(true);
+      try{globalThis.speechSynthesis.speak(line);return true;}catch{finish();return false;}
+    }
+    function endNarration(){if(currentLine)hush();}
+    const personas = new Map();
+    let voicesCache = null;
+    let primed = false;
+    let lastError = null;
+    let spoken = 0;
+
+    function voicesAvailable() {
+      return typeof globalThis.speechSynthesis !== 'undefined' && typeof globalThis.SpeechSynthesisUtterance !== 'undefined';
+    }
+
+    function allVoices() {
+      if (!voicesAvailable()) return [];
+      const list = globalThis.speechSynthesis.getVoices() || [];
+      if (list.length) voicesCache = list;
+      return voicesCache || list;
+    }
+
+    // Quality ranking by name: the platforms label their better voices.
+    const PREMIUM = /premium|enhanced|natural|neural|siri|wavenet|studio|journey|\(hd\)/i;
+    const GOOD = /google|microsoft|aria|jenny|guy|libby|sonia|ryan|samantha|daniel|karen|moira|tessa|ava|allison|susan|tom|oliver|serena|kate/i;
+    const NOVELTY = /compact|espeak|eloquence|zarvox|bells|boing|bubbles|cellos|whisper|trinoids|albert|bad news|good news|bahh|jester|organ|superstar|wobble|junior|kathy|ralph|hysterical|deranged|rocko|shelley|grandma|grandpa|\bflo\b|sandy|reed|eddy|fred|novelty|pipe organ/i;
+    function rankVoice(voice) {
+      const name = String(voice?.name || ''), lang = String(voice?.lang || '');
+      let score = 0;
+      if (PREMIUM.test(name)) score += 4;
+      if (GOOD.test(name)) score += 2;
+      if (NOVELTY.test(name)) score -= 6;
+      if (/^en[-_](us|gb)/i.test(lang)) score += 1;
+      if (voice?.default) score += 0.3;
+      return score;
+    }
+
+    // Pick a voice for a persona: English, matching the hinted gender by name when
+    // the platform says so, the best-ranked tier, then spread across that tier by a
+    // stable hash so two witnesses do not share a voice when they need not.
+    const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia|zoe|nicky|siri voice 1|siri voice 2/i;
+    const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|male|man|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
+    function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+    function chooseVoice(voices, { key = 'default', gender = null } = {}) {
+      const english = voices.filter((voice) => /^en[-_]/i.test(voice.lang || ''));
+      const pool = english.length ? english : voices;
+      if (!pool.length) return null;
+      const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
+        : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
+      const candidates = hinted.length ? hinted : pool;
+      const best = Math.max(...candidates.map(rankVoice));
+      const tier = candidates.filter((voice) => rankVoice(voice) === best);
+      return tier[hash(key) % tier.length];
+    }
+
+    function personaVoice(persona) {
+      const key = persona?.key || 'default';
+      if (!personas.has(key)) personas.set(key, chooseVoice(allVoices(), persona || {}));
+      return personas.get(key);
+    }
+
+    // Delivery. Pitch stays near the voice's own; a small per-persona offset keeps
+    // two people apart. Robots speak low and even.
+    function deliveryFor(persona = {}) {
+      const wobble = ((hash(persona.key || 'default') % 7) - 3) / 100; // −0.03 … +0.03
+      if (persona.robot) return { rate: persona.rate ?? 0.92, pitch: persona.pitch ?? 0.7 };
+      const base = persona.gender === 'female' ? 1.04 : persona.gender === 'male' ? 0.96 : 1;
+      return { rate: persona.rate ?? Math.min(1.02, Math.max(0.92, 0.97 + wobble)), pitch: persona.pitch ?? Math.min(1.08, Math.max(0.92, base + wobble)) };
+    }
+
+    // Text as it should be read aloud: citations in words, dashes as pauses.
+    function spokenForm(text) {
+      return String(text ?? '')
+        .replace(/Fed\. R\. Civ\. P\./g, 'Federal Rule of Civil Procedure')
+        .replace(/Cal\. Code Civ\. Proc\./g, 'California Code of Civil Procedure')
+        .replace(/§§\s*/g, 'sections ').replace(/§\s*/g, 'section ')
+        .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/—/g, ', ').replace(/\s+/g, ' ').trim();
+    }
+    // One utterance per sentence gives a natural pause between them.
+    function sentences(text) {
+      return (String(text ?? '').match(/[^.!?…]+(?:[.!?…]+["')\]]*|$)/g) || []).map((part) => part.trim()).filter(Boolean);
+    }
+
+    function utter(text, persona, volume) {
+      const utterance = new globalThis.SpeechSynthesisUtterance(text);
+      const voice = personaVoice(persona);
+      if (voice) utterance.voice = voice;
+      const delivery = deliveryFor(persona);
+      utterance.rate = delivery.rate;
+      utterance.pitch = delivery.pitch;
+      utterance.volume = volume;
+      utterance.onerror = (event) => { if (event?.error !== 'interrupted' && event?.error !== 'canceled') lastError = event?.error || 'error'; };
+      utterance.onend = () => { spoken += 1; };
+      globalThis.speechSynthesis.speak(utterance);
+    }
+
+    // Say a line. `persona` = { key, gender, robot?, pitch?, rate?, volume? }. Returns true if queued.
+    function speak(text, persona = {}, { enabled = true } = {}) {
+      if (!enabled || !voicesAvailable()) return false;
+      const parts = sentences(spokenForm(text));
+      if (!parts.length) return false;
+      try { for (const part of parts) utter(part, persona, persona.volume ?? 1); } catch { lastError = 'exception'; return false; }
+      return true;
+    }
+
+    // Speak silence from a user gesture so the browser lets later lines through.
+    function primeSpeech() {
+      if (primed || !voicesAvailable()) return primed;
+      try {
+        const utterance = new globalThis.SpeechSynthesisUtterance(' ');
+        utterance.volume = 0;
+        utterance.onerror = (event) => { if (event?.error && event.error !== 'interrupted' && event.error !== 'canceled') lastError = event.error; };
+        globalThis.speechSynthesis.speak(utterance);
+        primed = true;
+      } catch { lastError = 'exception'; }
+      return primed;
+    }
+
+    function hush() {
+      currentLine?.onend();
+      if (voicesAvailable()) { try { globalThis.speechSynthesis.cancel(); } catch { /* nothing to stop */ } }
+    }
+
+    // For the Settings panel: what the browser offers and whether it has refused.
+    function speechStatus() {
+      const voices = allVoices();
+      return {
+        available: voicesAvailable(), primed, spoken, lastError, voices: voices.length,
+        chosen: [...personas.entries()].filter(([, voice]) => voice).map(([key, voice]) => ({ key, name: voice.name, lang: voice.lang })),
+      };
+    }
+    function clearSpeechError() { lastError = null; }
+
+    // Some browsers load the voice list late; ask once so the first line has a voice.
+    if (voicesAvailable() && typeof globalThis.speechSynthesis.addEventListener === 'function') {
+      globalThis.speechSynthesis.addEventListener('voiceschanged', () => { voicesCache = null; personas.clear(); allVoices(); });
+    }
+    Object.assign(exports, { narrate, endNarration, voicesAvailable, rankVoice, chooseVoice, personaVoice, deliveryFor, spokenForm, sentences, speak, primeSpeech, hush, speechStatus, clearSpeechError });
   },
   "js/ui/case-law.js": (exports, require) => {
     const { CLERK_LIBRARY, clerkNotes } = require("js/data/clerk-cases.js");
@@ -24054,6 +24959,11 @@
       if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
       const seq = isInt(raw.seq) ? raw.seq : 0;
       switch (raw.t) {
+        case 'practice': {
+          if(!['host','join','watch','resume','move','substitute','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
+          const token=key=>typeof raw[key]==='string'&&raw[key].length<=100?raw[key]:'';
+          return {ok:true,msg:{t:'practice',seq,op:raw.op,version:raw.version,rev:raw.rev,judge:token('judge'),move:token('move'),session:token('session')}};
+        }
         case 'join':
         case 'zone': {
           if (!SHARED_ZONES.includes(raw.zone)) return { ok: false, code: 'bad_zone' };
@@ -24198,6 +25108,7 @@
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
     const { US_BENCH } = require("js/data/court.js");
+    const { narrate } = require("js/audio/voice.js");
     const { apiFetch } = require("js/online/client.js");
 
     const shelves = RULE_LIBRARY.filter(s => s.code && ETHICS_ATLAS.places.some(p => p.code===s.code));
@@ -24252,6 +25163,39 @@
         statePicker.value=selected?.code || '';
         add(panel,'small','Practice only. Check the applicable rule and date. This choice leaves your practice pack unchanged.');
       }
+      if(teaching){
+        const quiz=add(panel,'article',null,'npc-card');
+        const problems=[
+          ['confidence','A courier log names your client. May you upload it to a public tool for a summary?',['Upload the log now','Check permission, retention and access first'],1,'Who else could read the log?'],
+          ['conflict','A rider and a fleet operator both ask you to represent them against each other. What comes first?',['Identify adverse interests and check whether consent can work','Accept both if each pays half'],0,'Would winning for one hurt the other?'],
+          ['funds','The client and a repair shop dispute part of a settlement. What should you do first?',['Keep all of it as your fee','Identify and separate the disputed portion'],1,'Which amount is actually disputed?'],
+          ['confidence','One fact changes. You write a wholly fictional courier log with no client information. What changed?',['The exercise no longer exposes the original log','The real file can now be uploaded too'],0,'What information actually leaves the office?'],
+        ];
+        let index=0;
+        const start=()=>{index=0;selected??=shelves.find(s=>s.code==='nv')||shelves[0];statePicker.value=selected.code;question();};
+        function question(){
+          quiz.replaceChildren();
+          const [key,text,answers,correct,hint]=problems[index];
+          const lesson=lessons[key], shelf=selected;
+          add(quiz,'small',(index===3?'Follow-up · One fact changes':'Question '+(index+1)+' of 3')+' · '+shelf.title+' · Ungraded · Independent review pending');
+          add(quiz,'strong',text);
+          const actions=add(quiz,'div',null,'npc-actions');
+          narrate(text);
+          for(const [n,answer] of answers.entries()){
+            add(actions,'button',answer).onclick=()=>{
+              actions.replaceChildren();
+              const reason=(n===correct?'Good call. ':'Try this approach. ')+(index===3?'A fictional log avoids exposing the client. Permission for the real file is a separate issue.':lesson.answer);
+              add(quiz,'p',reason);showRule(quiz,shelf,lesson);narrate(reason);
+              add(quiz,'button','Replay explanation').onclick=()=>narrate(reason);
+              add(quiz,'button',['Next question','Next question','Change one fact','Play again'][index],'primary').onclick=()=>{index=(index+1)%problems.length;question();};
+            };
+          }
+          add(actions,'button','Hint').onclick=e=>{e.currentTarget.textContent=hint;narrate(hint);};
+          add(actions,'button','Replay').onclick=()=>narrate(text);
+        }
+        add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;
+        statePicker.addEventListener('change',()=>{quiz.replaceChildren();add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;});
+      }
       const form=add(panel,'form');
       form.autocomplete='off';
       const label=add(form,'label',teaching?'Ask an ethics question':'Ask about the U.S. Court or our Mars courtroom');
@@ -24282,6 +25226,8 @@
         add(box,'strong',lesson.question);
         add(box,'p',lesson.answer);
         if (teaching) {
+          narrate(lesson.answer);
+          add(box,'button','Replay lesson').onclick=()=>narrate(lesson.answer);
           if (selected) showRule(box,selected,lesson);
           else add(box,'small','General issue spotting. Select a state above to see its rule and source.');
         } else if (lesson.source) {
@@ -31847,7 +32793,7 @@
       strip.className='mail-wishes';
       for (const item of earned) {
         const line=document.createElement('strong');
-        line.textContent='Earned · '+item.label+' · Equip in Journal → Wardrobe';
+        line.textContent='Earned · '+item.label+' · Wear at home or at Hem’s';
         strip.append(line);
       }
       if (pack) wishes.sort((a,b)=>Number(b.unlock?.pack===pack)-Number(a.unlock?.pack===pack));
@@ -31862,7 +32808,7 @@
         const row=document.createElement('div');
         const title=document.createElement('strong');
         const goals=goalsFor(state,item);
-        title.textContent=(ready(goals)?'Ready at the Depot · ':'Wishlist · ')+item.label;
+        title.textContent=(ready(goals)?(item.look&&item.slot!=='board'?'Ready at Hem’s · ':'Ready at the Depot · '):'Wishlist · ')+item.label;
         row.append(title);renderGoals(row,goals);
         (more || strip).append(row);
       });
@@ -31914,7 +32860,10 @@
       }
       button(nav,'Shop catalog',ui.catalog);
       if(!views[tab].length) add(box,'p',tab==='Wishlist'?'Choose All, then select Add to wishlist on any item.':'Earn a practice reward or purchase an item to see it here.');
+      const search=add(box,'input',null,'route-search');
+      search.type='search';search.placeholder='Filter collections';search.setAttribute('aria-label',search.placeholder);
       const grid=add(box,'div',null,'collect-grid');
+      search.oninput=()=>{for(const row of grid.children)row.style.display=row.innerText.toLowerCase().includes(search.value.trim().toLowerCase())?'':'none';};
       const body=box.closest('#panel-body');
       for (const item of views[tab]) {
         const row=add(grid,'article');
@@ -31946,11 +32895,14 @@
           const wish=button(actions,saved?'★ Saved':'☆ Add to wishlist',()=>run({type:'wishlist',id:item.id,saved:!saved}));
           wish.setAttribute('aria-pressed',String(saved));
           wish.setAttribute('aria-label',(saved?'Remove from wishlist · ':'Add to wishlist · ')+item.label);
-          if(item.price) {
+          if(item.look&&item.slot!=='board')button(actions,'Find Hem',()=>{ui.close();ui.guideTo('tailor');});
+          else if(item.price) {
             const buy=button(actions,'Buy · '+number(item.price),()=>run({type:item.look?'apprenticeship_buy_cosmetic':'buy_upgrade',id:item.id}),'primary');
             buy.disabled=!ready(goals);
             buy.setAttribute('aria-label','Buy '+item.label+' for '+number(item.price)+' gold');
           }
+        } else if(item.look&&item.slot!=='board'){
+          button(actions,'Wardrobe at Hem’s',()=>{ui.close();ui.guideTo('tailor');});
         } else if(item.look) {
           button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
         } else if(item.id==='butler') {
@@ -32122,8 +33074,9 @@
   "js/ui/dome.js": (exports, require) => {
     const { state, hasUpgrade } = require("js/state.js");
     const { openCollectibles, petButtons } = require("js/ui/collectibles.js");
-    const { collectible } = require("js/data/collectibles.js");
-    const { outfitWith } = require("js/apprenticeship.js");
+    const { cuts, fabrics, colors, neckwear } = require("js/data/neckwear.js");
+    const { mountAppearanceEditor } = require("js/ui/appearance.js");
+    const { outfitWith, cosmeticLock } = require("js/apprenticeship.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
     const { appearanceLook } = require("js/data/appearance.js");
     const { Actor } = require("js/entities/actor.js");
@@ -32297,10 +33250,16 @@
         else session.set(s.id,{s,entry:{choiceIndex,at:Date.now()}});
       }
       function outfits(shop=false,hats=false){
-        const box=hats ? page('Tailor · Hat rack',state.gold+' GOLD','Try on a hat','Preview each style on your avatar. Buying a hat puts it on and saves it in your wardrobe.') : page(shop?'Tailor':state.zone==='depot'?'Shipping Depot · Owned':'Apartment wardrobe',shop?'FORMALWEAR & ACCESSORIES  /  '+state.gold+' GOLD':'OWNED ITEMS',shop?'Try it on':'Dress for the day',shop?'Preview a look before buying. Your purchases also appear at Shipping Depot.':'Find earned pieces and character editing in your Journal.');
+        if(state.guestVisit||!(state.zone==='tailor'||(!shop&&state.zone==='apartment')))return notify('Use your own wardrobe or visit Hem.');
+        const box=page(shop?'Hem’s · Tailor':'Wardrobe',shop?state.gold+' GOLD':'OWNED & EARNED',
+          shop?(hats==='ties'?'Tie shop':hats?'Hat rack':'Accessories and formalwear'):'Dress for the day',
+          shop?'Try anything on for free. Confirm a price to keep a piece, then choose Wear now.':'Free changes. Visit Hem to buy new clothing.');
+        if(state.zone==='tailor'){
+          const tabs=add(box,'nav',null,'npc-actions');
+          for(const [label,mode] of [['Shop',false],['Tie shop','ties'],['Hats',true],['Wardrobe',null]])button(tabs,label,()=>outfits(mode!==null,mode));
+        }
         const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-        const pieces=COSMETICS.filter(item=>hats ? ['hat-cap','hat-fedora','hat-sun'].includes(item.id) : shop?!item.hidden&&!collectible(item.id)&&(item.slot==='head'||item.slot==='formal'||item.slot==='shades'||item.id==='watch-gold')&&!item.unlock:owned.includes(item.id));
-        if(!shop && state.zone==='depot') button(box,'Your collectibles · View home deliveries and gear',()=>openCollectibles(ui,'Owned'));
+        const pieces=COSMETICS.filter(item=>!shop?owned.includes(item.id):!item.hidden&&item.price&&item.slot!=='board'&&item.look.cut==null&&(!hats||item.slot==='head'));
         if(!shop && state.pet && hasUpgrade('pet-suit')) {
           const controls=card(box,'Pet attorney outfit · '+state.pet.name);
           petButtons(ui,add(controls,'div',null,'collect-actions'),async action=>{
@@ -32318,6 +33277,14 @@
           actor.draw(ctx,0,0,0,true);
         }
         if(!shop){
+          if(state.legacySuit)button(box,'Restore pre-update look',async()=>{await act({type:'legacy_suit'});refresh();outfits();});
+          const detail=add(box,'details');
+          add(detail,'summary','Appearance · Face and facial hair');
+          detail.ontoggle=()=>{
+            if(!detail.open||detail.querySelector('canvas'))return;
+            mountAppearanceEditor(add(detail,'div'),{prefix:'wardrobe',mode:'wardrobe',read:()=>state,equipped:()=>state.apprenticeship.equipped,
+              onChange:async(key,value)=>{await act({type:'set_appearance',key,value});refresh();}});
+          };
           if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
           state.outfits.forEach((suit,index)=>{
             const row=card(rack,'Suit '+(index+1)+' · '+suit.outfit);
@@ -32325,18 +33292,50 @@
             button(row,'Wear suit',async()=>{await act({type:'wear_suit',index});refresh();outfits();});
           });
         }
-        for(const item of pieces){
-          const bought=owned.includes(item.id),on=worn.includes(item.id);
+        if(shop && hats==='ties'){
+          const nav=add(box,'nav',null,'npc-actions');
+          box.insertBefore(nav,rack);
+          const design=[cuts,fabrics,colors].map((list,i)=>{
+            const label=add(nav,'label',['Shape ','Pattern ','Color '][i]);
+            const select=add(label,'select');
+            for(const [n,value] of list.entries())select.append(new Option(value,String(n)));
+            select.onchange=display;
+            return select;
+          });
+          function display(){
+            rack.replaceChildren();
+            const [cut,pattern,color]=design.map(s=>Number(s.value));
+            piece(neckwear[40*cut+10*pattern+color]);
+          }
+          display();return;
+        }
+        for(const item of pieces)piece(item);
+        function piece(item){
+          const bought=state.apprenticeship.cosmetics.includes(item.id),on=state.apprenticeship.equipped.includes(item.id);
           const row=card(rack,item.label);
           portrait(row,state,outfitWith(worn,item));
           if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
           if(shop)add(row,'p',item.note);
           if(hats && bought)add(row,'strong',on?'Wearing':'Owned');
-          const b=button(row,bought?(on?'Put away':'Wear'):'Buy · '+item.price+' gold',async()=>{
-            await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on});
-            refresh();outfits(shop,hats);
+          const lock=!bought&&cosmeticLock(state,item);
+          if(lock)add(row,'small',lock);
+          const b=button(row,bought?(on?'Put away':'Wear now'):'Buy · '+item.price+' gold',async()=>{
+            if(!bought && b.dataset.confirm!=='yes'){
+              b.textContent='Confirm · '+item.price+' gold';b.dataset.confirm='yes';
+              const cancel=button(row,'Cancel',()=>{b.dataset.confirm='';b.textContent='Buy · '+item.price+' gold';cancel.remove();});
+              return;
+            }
+            await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on,wear:false});
+            refresh();
+            if(!bought){
+              sound('coin');
+              if(!box.isConnected)return;
+              box.querySelector('small').textContent=state.gold+' GOLD';
+              row.remove();piece(item);return;
+            }
+            outfits(shop,hats);
           });
-          b.disabled=!bought&&state.gold<item.price;
+          b.disabled=!!lock||(!bought&&state.gold<item.price);
         }
       }
       function guide(box){
@@ -32358,6 +33357,7 @@
         for(const id of FLOORS_WIDGET.slice().reverse()){
           const [,name,desc]=CAMPUS[id];
           const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
+          b.dataset.lift=id;
           if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
         }
       }
@@ -32396,10 +33396,175 @@
           card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
       }
       const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>outfits(),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>outfits(true,'ties'),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
       return {cleanup,remember,actions,guide,founder:lq.founder};
     }
     Object.assign(exports, { domeActivities });
+  },
+  "js/ui/appearance.js": (exports, require) => {
+    const { PAL } = require("js/engine/palette.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { HAIR_STYLES, HAIR_COLORS, FACIAL_HAIR, EYE_COLORS, SKIN_COLORS, TIE_COLORS, SUIT_COLORS, SHIRT_COLORS, FACE_SHAPES, OUTFITS, appearanceLook, appearanceDescription, normalizeAppearance } = require("js/data/appearance.js");
+
+    // The creator, wardrobe, tailor and barber share the same catalog and renderer.
+    function mountAppearanceEditor(container, { prefix, mode = 'creator', read, equipped = () => [], onChange }) {
+      const events = new AbortController();
+      let category = 'hair', pose = mode === 'barber' ? 'sit' : 'stand', facing = 0, frame = 0, disposed = false;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const groups = {
+        hair: { label: 'Hair & grooming', description: 'Choose a silhouette, then make the color your own.', fields: [
+          { key: 'hairStyle', label: 'Hair style', choices: HAIR_STYLES },
+          { key: 'hair', label: 'Hair color', colors: PAL.hair, names: HAIR_COLORS },
+          { key: 'facialHair', label: 'Facial hair', choices: FACIAL_HAIR },
+        ] },
+        face: { label: 'Face & build', description: 'Human proportions, distinct features, and options open to everyone.', fields: [
+          { key: 'faceShape', label: 'Face shape', choices: FACE_SHAPES },
+          { key: 'skin', label: 'Skin tone', colors: PAL.skin, names: SKIN_COLORS },
+          { key: 'eye', label: 'Eye color', colors: PAL.eyes, names: EYE_COLORS },
+          { key: 'silhouette', label: 'Build', choices: ['Tailored', 'Relaxed', 'Slim'], values: ['tailored', 'relaxed', 'slim'] },
+          { key: 'glasses', label: 'Glasses', choices: ['Without glasses', 'With glasses'], values: [false, true] },
+        ] },
+        clothes: { label: 'Suit & colors', description: 'Trousers are the default. A skirt suit is available for any attorney.', fields: [
+          { key: 'outfit', label: 'Outfit', choices: OUTFITS.map((item) => item.label), values: OUTFITS.map((item) => item.id) },
+          { key: 'suitColor', label: 'Suit color', colors: PAL.suits, names: SUIT_COLORS, hex: true },
+          { key: 'shirtColor', label: 'Shirt color', colors: PAL.shirts, names: SHIRT_COLORS, hex: true },
+          { key: 'tieColor', label: 'Tie color', colors: PAL.ties, names: TIE_COLORS, hex: true },
+        ] },
+      };
+
+      let footnote = 'Your starting appearance is free.';
+      if (mode === 'wardrobe') {
+        groups.hair = { label: 'Grooming', description: 'Choose your facial hair.', fields: groups.hair.fields.filter((field) => field.key === 'facialHair') };
+        delete groups.clothes;
+        footnote = 'Visit Tailor for a new suit and the barber for a new haircut.';
+      }
+      if (mode === 'tailor') {
+        category = 'clothes';
+        delete groups.hair;
+        delete groups.face;
+        footnote = 'Confirm once for the whole outfit. Your wardrobe keeps every accessory you own.';
+      }
+      if (mode === 'barber') {
+        groups.hair = { label: 'Cut & color', description: 'Choose a style and color in the mirror.', fields: groups.hair.fields.filter((field) => field.key !== 'facialHair') };
+        delete groups.face;
+        delete groups.clothes;
+        footnote = 'Your haircut is saved when you confirm.';
+      }
+
+      container.innerHTML = `<div class="appearance-editor"><section class="avatar-stage" aria-label="Attorney preview"><p class="avatar-eyebrow">${mode === 'barber' ? 'Barber’s mirror' : 'Your attorney'}</p><canvas class="avatar-portrait" width="300" height="360" role="img"></canvas><div class="avatar-facing" role="group" aria-label="Preview angle"><button type="button" data-facing="-1" aria-label="View attorney facing left">↶</button><button type="button" data-facing="0" aria-label="View attorney from the front" aria-pressed="true">Front</button><button type="button" data-facing="1" aria-label="View attorney facing right">↷</button></div><div class="avatar-poses" role="group" aria-label="Preview pose"><button type="button" data-pose="stand" aria-pressed="${pose === 'stand'}">Stand</button><button type="button" data-pose="walk">Walk</button><button type="button" data-pose="sit" aria-pressed="${pose === 'sit'}">Sit</button></div><div class="avatar-world-scale"><canvas width="90" height="96" class="avatar-mini" role="img" aria-label="Attorney at game scale"></canvas><p>In-world size<br><span>Same character, every room.</span></p></div></section><section class="appearance-options"><div class="appearance-tabs" role="tablist" aria-label="Appearance categories">${Object.entries(groups).map(([id, group]) => `<button id="${prefix}-tab-${id}" type="button" role="tab" data-category="${id}" aria-controls="${prefix}-options" aria-selected="${id === category}" tabindex="${id === category ? 0 : -1}">${group.label}</button>`).join('')}</div><div id="${prefix}-options" class="appearance-fields" role="tabpanel" aria-labelledby="${prefix}-tab-${category}"></div><p class="appearance-status" role="status" aria-live="polite"></p><p class="appearance-footnote">${footnote}</p></section></div>`;
+      const fields = container.querySelector('.appearance-fields');
+      const portrait = container.querySelector('.avatar-portrait');
+      const mini = container.querySelector('.avatar-mini');
+
+      function renderFields() {
+        const group = groups[category];
+        fields.setAttribute('aria-labelledby', `${prefix}-tab-${category}`);
+        fields.innerHTML = `<p class="appearance-intro">${group.description}</p>` + group.fields.map((field) => {
+          if (field.choices) return `<div class="appearance-field"><label for="${prefix}-${field.key}">${field.label}</label><div class="appearance-cycle"><button type="button" data-step="-1" data-key="${field.key}" aria-label="Previous ${field.label.toLowerCase()}">‹</button><select id="${prefix}-${field.key}" data-key="${field.key}">${field.choices.map((label, i) => `<option value="${i}">${label}</option>`).join('')}</select><button type="button" data-step="1" data-key="${field.key}" aria-label="Next ${field.label.toLowerCase()}">›</button></div></div>`;
+          return `<fieldset class="appearance-field"><legend>${field.label} <span data-color-name="${field.key}"></span></legend><div class="appearance-colors" role="group" aria-label="${field.label}">${field.colors.map((color, i) => `<button type="button" class="appearance-swatch" style="--swatch:${color}" data-key="${field.key}" data-color="${i}" title="${field.names[i]}" aria-label="${field.label}: ${field.names[i]}" aria-pressed="false"><span aria-hidden="true">✓</span></button>`).join('')}</div></fieldset>`;
+        }).join('');
+        sync();
+      }
+
+      function sync() {
+        const value = normalizeAppearance(read());
+        for (const field of groups[category].fields) {
+          if (field.choices) {
+            const selected = field.values ? field.values.indexOf(value[field.key]) : value[field.key];
+            fields.querySelector(`select[data-key="${field.key}"]`).value = String(selected);
+          } else {
+            const selected = field.hex ? field.colors.indexOf(value[field.key]) : value[field.key];
+            fields.querySelector(`[data-color-name="${field.key}"]`).textContent = field.names[selected];
+            fields.querySelectorAll(`[data-key="${field.key}"]`).forEach((btn) => btn.setAttribute('aria-pressed', Number(btn.dataset.color) === selected ? 'true' : 'false'));
+          }
+        }
+        portrait.setAttribute('aria-label', appearanceDescription(value));
+        draw(performance.now());
+      }
+
+      function draw(now) {
+        const look = appearanceLook(read(), equipped());
+        const actor = new Actor(0, 0, look);
+        actor.facing = facing;
+        actor.riding = mode === 'wardrobe' && pose === 'stand' && !!(look.sunsetBoard || look.broom);
+        if (pose === 'sit') { actor.activity = 'sitting'; actor.look.previewSeat = true; }
+        if (pose === 'walk') actor.path = [{ x: 1, y: 0 }];
+        const time = reducedMotion ? 0.4 : now / 1000;
+        const ctx = portrait.getContext('2d');
+        ctx.clearRect(0, 0, portrait.width, portrait.height);
+        const gradient = ctx.createLinearGradient(0, 0, 0, 360);
+        gradient.addColorStop(0, '#233b3a'); gradient.addColorStop(1, '#3d5248');
+        ctx.fillStyle = gradient; ctx.fillRect(0, 0, 300, 360);
+        ctx.strokeStyle = 'rgba(216,192,138,.22)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(30, 18, 240, 320, [110,110,5,5]); ctx.stroke();
+        ctx.fillStyle = '#657263'; ctx.beginPath(); ctx.ellipse(150, 327, 78, 18, 0, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#7c8874'; ctx.beginPath(); ctx.ellipse(150, 319, 78, 17, 0, 0, Math.PI*2); ctx.fill();
+        const scale = Math.min(actor.riding ? 3.06 : 3.6, 302 / actor.height);
+        ctx.save(); ctx.translate(150, 311); ctx.scale(scale, scale);
+        actor.draw(ctx, 0, 0, time, true); ctx.restore();
+        const small = mini.getContext('2d'); small.clearRect(0, 0, mini.width, mini.height);
+        small.save();
+        small.translate(40, 88);
+        const smallScale = Math.min(actor.riding ? .88 : 1, 85 / actor.height);
+        small.scale(smallScale, smallScale);
+        actor.draw(small, 0, 0, time, true);
+        small.restore();
+      }
+      function animate(now) {
+        if (disposed || !container.isConnected || container.closest('.hidden')) { frame = 0; return; }
+        draw(now);
+        frame = pose === 'walk' && !reducedMotion ? requestAnimationFrame(animate) : 0;
+      }
+      function changed(field, i) {
+        const value = field.choices ? (field.values ? field.values[i] : i) : field.hex ? field.colors[i] : i;
+        const label = field.choices ? field.choices[i] : field.names[i];
+        onChange(field.key, value);
+        container.querySelector('.appearance-status').textContent = `${field.label}: ${label}`;
+        sync();
+      }
+
+      container.addEventListener('change', (event) => {
+        if (!event.target.matches('select[data-key]')) return;
+        const field = groups[category].fields.find((item) => item.key === event.target.dataset.key);
+        if (field) changed(field, Number(event.target.value));
+      }, { signal: events.signal });
+      container.addEventListener('click', (event) => {
+        const btn = event.target.closest('button');
+        if (!btn) return;
+        if (btn.dataset.category) {
+          category = btn.dataset.category;
+          container.querySelectorAll('[data-category]').forEach((tab) => { tab.setAttribute('aria-selected', String(tab === btn)); tab.tabIndex = tab === btn ? 0 : -1; });
+          renderFields();
+        } else if (btn.dataset.facing !== undefined) {
+          facing = Number(btn.dataset.facing);
+          container.querySelectorAll('[data-facing]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          draw(performance.now());
+        } else if (btn.dataset.pose) {
+          pose = btn.dataset.pose;
+          container.querySelectorAll('[data-pose]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+          draw(performance.now());
+          if (!frame && pose === 'walk' && !reducedMotion) frame = requestAnimationFrame(animate);
+        } else if (btn.dataset.key) {
+          const field = groups[category].fields.find((item) => item.key === btn.dataset.key);
+          if (!field) return;
+          if (btn.dataset.step) {
+            const current = Number(fields.querySelector(`select[data-key="${field.key}"]`).value);
+            changed(field, (current + Number(btn.dataset.step) + field.choices.length) % field.choices.length);
+          } else changed(field, Number(btn.dataset.color));
+        }
+      }, { signal: events.signal });
+      container.querySelector('[role="tablist"]').addEventListener('keydown', (event) => {
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+        event.preventDefault(); event.stopPropagation();
+        const tabs = [...container.querySelectorAll('[data-category]')];
+        const index = tabs.findIndex((tab) => tab.dataset.category === category);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length-1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        tabs[next].click(); tabs[next].focus();
+      });
+      renderFields();
+      return { draw, destroy() { disposed = true; cancelAnimationFrame(frame); events.abort(); } };
+    }
+    Object.assign(exports, { mountAppearanceEditor });
   },
   "js/data/collections.js": (exports, require) => {
     // The study indexes point to the questions' existing teaching notes. Keep
@@ -32693,13 +33858,16 @@
         return {id:miss.id};
       },
       legacy_suit(p) {
+        requireZone(p,'apartment','tailor');
+        if(p.guestVisit)throw Error('Use your own wardrobe.');
         if(!p.legacySuit || p.runStatus!=='active')throw new Error('No previous look available.');
         Object.assign(p,p.legacySuit);
         clearLayers(p);
         return {cost:0};
       },
       wear_suit(p,a) {
-        requireZone(p,'apartment','tailor','depot');
+        requireZone(p,'apartment','tailor');
+        if(p.guestVisit)throw Error('Use your own wardrobe.');
         const suit = Number.isInteger(a.index) && p.outfits[a.index];
         if (!suit) throw new Error('That suit is not in your wardrobe.');
         Object.assign(p,suit);
@@ -32918,6 +34086,7 @@
           const [,name,description]=CAMPUS[id];
           const b=button(box,(i||'G')+'   ·   '+name,()=>go(id,id==='lq_lobby'?{x:7,y:7}:null,true));
           add(b,'span',id===state.zone?'You’re here':description);
+          b.dataset.lift=id;
           b.disabled=id===state.zone;
         }
         box.querySelector('button:enabled')?.focus();
@@ -33757,6 +34926,7 @@
   },
   "js/ui/bench.js": (exports, require) => {
     const { Actor } = require("js/entities/actor.js");
+    const { CAMPUS } = require("js/data/campus.js");
     const { COURT_LABELS } = require("js/data/mars-court.js");
 
     // The portrait and the row of chairs use the live actors' artwork without
@@ -33826,15 +34996,15 @@
         const member = court.members[selected];
         const available = court.canTalk(member);
         const status = COURT_LABELS[court.phase];
-        const key = status + member.place;
+        const key = status + member.place + member.destination;
         if (key === lastStatus) return;
         lastStatus = key;
         const visiting = member.place==='chambers' && court.phase==='recess';
-        const location = visiting ? 'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
+        const location = visiting ? CAMPUS[member.destination]?.[1]||'In Judge’s Chambers' : available ? 'On the courtroom floor' : member.place === 'seat' ? 'At the bench' : 'Taking the aisle';
         profile.querySelector('p').textContent = 'Seat ' + (selected + 1) + ' · ' +
           (portraits ? 'On the Court since ' + member.def.since : location);
         hello.disabled = !available && !visiting;
-        hello.textContent = visiting ? 'Visit in chambers' : available ? 'Talk to ' + member.def.surname
+        hello.textContent = visiting ? (member.destination==='supreme_chambers'?'Visit in chambers':'Show entrance') : available ? 'Talk to ' + member.def.surname
           : court.phase === 'recess' ? 'Leaving bench…' : status;
         statusLine.textContent = status + ' · ' + (court.phase === 'recess'
           ? 'Fictional robot dialogue' : 'Conversations resume at recess');
@@ -35073,21 +36243,6 @@
     }
     Object.assign(exports, { personalDay });
   },
-  "js/clock.js": (exports, require) => {
-    // Game clock. Solo play reads the browser clock; online play keeps an offset
-    // to the account service so cooldowns and slow effects use server time.
-
-    let offset = 0;
-
-    function now() { return Date.now() + offset; }
-
-    function setServerNow(serverNow) {
-      if (Number.isFinite(serverNow)) offset = serverNow - Date.now();
-    }
-
-    function clockOffset() { return offset; }
-    Object.assign(exports, { now, setServerNow, clockOffset });
-  },
   "js/progress.js": (exports, require) => {
     // Client-side progress dispatch.
     //
@@ -35251,6 +36406,7 @@
     // with server-supplied time. Partner replies that have come due are settled
     // first, and a failed action leaves the character exactly as it was.
 
+    const { encounter, meetTable } = require("js/encounters.js");
     const { DOME_ACTIONS } = require("js/dome-life.js");
     const { redeemWrit } = require("js/writs.js");
     const { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } = require("js/apprenticeship.js");
@@ -35260,6 +36416,14 @@
 
     const HANDLERS = {
       ...DOME_ACTIONS,
+      encounter,
+      dispatch_parcel(p,a,ctx){
+        if(p.runStatus==='ended'||a.stage!==p.shipment||p.shipment>=3)throw Error('Check the latest manifest.');
+        const place=['depot','datacenter','depot'][p.shipment];
+        if(p.zone!==place)throw Error('Go to '+(place==='depot'?'QuickShip':'Mara at the Data Center')+'.');
+        encounter(p,{id:place==='depot'?'benson_defend':'mara_calder'},ctx);
+        return {shipment:++p.shipment};
+      },
       redeem_writ: redeemWrit,
       answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
       buy_hint: (p, a) => buyHint(p, a.scenarioId),
@@ -35280,7 +36444,11 @@
       arcade_play: (p) => arcadeInsertCoin(p),
       arcade_round: (p, a, ctx) => arcadeStartRound(p, a.game, ctx),
       paperstack_result: (p, a, ctx) => paperstackResult(p, a, ctx),
-      deposition_stage:depositionStage,
+      deposition_stage(p,a,ctx){
+        const result=depositionStage(p,a,ctx);
+        if(a.op!=='leave')meetTable(p,ctx);
+        return result;
+      },
       deposition_start: (p, a, ctx) => depositionStart(p, a, ctx),
       deposition_answer: (p, a, ctx) => depositionAnswer(p, a.choice, a.ms, ctx),
       deposition_ask: (p, a, ctx) => depositionAsk(p, a.option, a.ms, ctx),
@@ -35315,7 +36483,7 @@
       },
       apprenticeship_commit: (p, a, ctx) => commitWriting(p, a.taskId, ctx.now),
       apprenticeship_submit_review: (p, a, ctx) => submitReview(p, a.packId, Array.isArray(a.selected) ? a.selected : [], a.notes, ctx.now),
-      apprenticeship_buy_cosmetic: (p, a) => buyCosmetic(p, a.id),
+      apprenticeship_buy_cosmetic: (p, a) => buyCosmetic(p, a.id, a.wear!==false),
       apprenticeship_equip: (p, a) => equipCosmetic(p, a.id, !!a.worn),
       apprenticeship_request_jurisdiction: (p, a) => requestJurisdiction(p, a.label, a.topic, a.help),
       canada_draft: (p, a) => { saveCanadaDraft(p, a.id, a.text); return { saved: true }; },
@@ -35337,6 +36505,8 @@
       if (!handler) throw new Error(`Unknown action: ${type}`);
       if (!ctx || !Number.isFinite(ctx.now)) throw new Error('Action context requires a clock.');
       const context = { rng: Math.random, ...ctx };
+      if(ctx.world?.guest&&['wear_suit','legacy_suit','apprenticeship_equip'].includes(type))
+        throw Error('Use your own wardrobe.');
       if(type.startsWith('deposition_')&&type!=='deposition_start'){
         const s=player.deposition;
         if(action.run!==undefined&&(action.run!==s?.run||action.revision!==s?.revision))
@@ -35362,6 +36532,60 @@
       }
     }
     Object.assign(exports, { ACTION_TYPES, isAction, applyAction });
+  },
+  "js/encounters.js": (exports, require) => {
+    const { ZONES } = require("js/world/zones.js");
+    const { MARS_JUSTICES, DISTRICT_VISITORS } = require("js/data/mars-court.js");
+
+    const { DEPOSITION_FILE_IDS, depositionRoles } = require("js/deposition.js");
+
+    const roles={
+      marshal:'Custody officer',courier17:'Courier drone',da_secretary:'DA secretary',clerk:'Bar registrar',
+      john_adams:'Defense counsel',preet_bharara:'District Attorney',sales0:'Sales',sales1:'Sales',sales2:'Sales',
+      moneybags:'Chief executive',larry:'Chief technology officer',builder0:'Chassis fitter',builder1:'Arm technician',
+      builder2:'Head technician',juris_barber:'Barber',secretary:'Secretary',paralegal:'Paralegal',jim:'Managing partner',
+      linda:'Partner',sidebar_host:'Bartender',dc_tech:'Facilities technician',
+      tailor:'Tailor',claus:'Ethics professor',pix:'Camera operator',iris:'Correspondent',
+      district_clerk:'District Clerk',district_reporter:'Court reporter',derek_balam:'Bailiff',grill_waiter:'Server',
+      benson_defend:'Rover Driver',mara_calder:'Mining supervisor',depo_reporter:'Court reporter',
+      defender_clerk:'Law clerk',prosecutor_clerk:'Law clerk',butler:'Personal butler',pet:'Companion'};
+    const registry=new Map();
+    function register(def,room){
+      const id=def.justiceId||def.id;
+      if(!id||['depo_witness','depo_counsel'].includes(id))return;
+      if(!registry.has(id))registry.set(id,{id,name:def.name?.split?.(/ · |, /)[0]||def.name,look:def.look,role:def.justiceId?'Judicial robot':roles[id]||def.talk?.replaceAll('_',' ')||'Resident',rooms:[]});
+      if(!registry.get(id).rooms.includes(room))registry.get(id).rooms.push(room);
+    }
+    for(const [key,room] of Object.entries(ZONES))for(const def of room.npcs||[])register(def,key);
+    for(const justice of MARS_JUSTICES)for(const key of ['courtroom','supreme_chambers','great_hall','steakhouse','law_library'])register(justice,key);
+    const tableParties=new Map();
+    for(const id of DEPOSITION_FILE_IDS)for(const mode of ['defend','take']){
+      const {witness,counsel}=depositionRoles({id,mode});
+      const witnessId=id==='benson'?'benson_defend':'witness_'+id+(witness.name===depositionRoles({id,mode:'defend'}).witness.name?'':'_take');
+      const lawyerId='counsel_'+id;
+      register({id:witnessId,name:witness.name,look:witness.look,talk:'Witness'},'conference_room');
+      register({id:lawyerId,name:counsel.name,look:counsel.look,talk:'Opposing counsel'},'conference_room');
+      tableParties.set(id+mode,[witnessId,lawyerId,'depo_reporter']);
+    }
+    function meetTable(player,ctx){
+      const s=player.deposition;
+      if(s?.turn===0&&player.zone==='conference_room')
+        for(const id of tableParties.get(s.id+s.mode)||[])encounter(player,{id},ctx);
+    }
+    registry.get('prosecutor_clerk').rooms.push('attorneys_lobby');
+    for(const id of ['tailor','moneybags','preet_bharara','john_adams',...DISTRICT_VISITORS.map(d=>d.justiceId)])
+      registry.get(id).rooms.push('district_court');
+    for(const id of ['linda','pix'])registry.get(id).rooms.push('courtroom');
+    const residents=[...registry.values()];
+    function encounter(player,{id},{now}){
+      const person=registry.get(id);
+      if(!person?.rooms.includes(player.zone)||player.guestVisit)throw Error('Meet this resident in person.');
+      player.met??={};
+      const first=player.met[id]?.first??now;
+      player.met[id]={first,place:player.zone};
+      return {id};
+    }
+    Object.assign(exports, { meetTable, residents, encounter });
   },
   "js/writs.js": (exports, require) => {
     // Easter eggs, not credentials. The first digest travels with the action,
@@ -35436,6 +36660,7 @@
       if (writ === 'hat-wizard' || writ === 'broom') {
         const owned = player.apprenticeship.cosmetics;
         if (!owned.includes(writ)) owned.push(writ);
+        if(writ==='hat-wizard' && (player.guestVisit||!['tailor','apartment'].includes(player.zone)))return {id:writ,worn:false};
         return equipCosmetic(player, writ, true);
       }
       throw new Error('Motion denied. Try another phrase.');
@@ -36116,6 +37341,7 @@
       }
       if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
       if(zone!=='street')player.fishing.cast=null;
+      player.guestVisit = zone==='apartment'&&!!ctx.guest;
       player.atMansion = !!ctx.mansion;
       player.zone = zone;
       let ethicsLost = 0, disbarred = false;
@@ -36682,151 +37908,6 @@
     }
     Object.assign(exports, { headphoneSettings, showMusicDevice });
   },
-  "js/audio/voice.js": (exports, require) => {
-    // Voices for the people across the conference table, through the browser's
-    // speech synthesis. No network, no audio files: whichever English voices the
-    // operating system offers, ranked so the most natural ones are used first. One
-    // voice is chosen per persona and kept for the session so a witness sounds like
-    // the same person from question to answer.
-    //
-    // WebKit (Safari) refuses speech until the page has spoken once from a user
-    // gesture, and online every line arrives after a server round trip, long after
-    // the click. `primeSpeech()` speaks a silent utterance from the first gesture
-    // so the lines that follow are allowed; `speechStatus()` reports what happened.
-
-    const personas = new Map();
-    let voicesCache = null;
-    let primed = false;
-    let lastError = null;
-    let spoken = 0;
-
-    function voicesAvailable() {
-      return typeof globalThis.speechSynthesis !== 'undefined' && typeof globalThis.SpeechSynthesisUtterance !== 'undefined';
-    }
-
-    function allVoices() {
-      if (!voicesAvailable()) return [];
-      const list = globalThis.speechSynthesis.getVoices() || [];
-      if (list.length) voicesCache = list;
-      return voicesCache || list;
-    }
-
-    // Quality ranking by name: the platforms label their better voices.
-    const PREMIUM = /premium|enhanced|natural|neural|siri|wavenet|studio|journey|\(hd\)/i;
-    const GOOD = /google|microsoft|aria|jenny|guy|libby|sonia|ryan|samantha|daniel|karen|moira|tessa|ava|allison|susan|tom|oliver|serena|kate/i;
-    const NOVELTY = /compact|espeak|eloquence|zarvox|bells|boing|bubbles|cellos|whisper|trinoids|albert|bad news|good news|bahh|jester|organ|superstar|wobble|junior|kathy|ralph|hysterical|deranged|rocko|shelley|grandma|grandpa|\bflo\b|sandy|reed|eddy|fred|novelty|pipe organ/i;
-    function rankVoice(voice) {
-      const name = String(voice?.name || ''), lang = String(voice?.lang || '');
-      let score = 0;
-      if (PREMIUM.test(name)) score += 4;
-      if (GOOD.test(name)) score += 2;
-      if (NOVELTY.test(name)) score -= 6;
-      if (/^en[-_](us|gb)/i.test(lang)) score += 1;
-      if (voice?.default) score += 0.3;
-      return score;
-    }
-
-    // Pick a voice for a persona: English, matching the hinted gender by name when
-    // the platform says so, the best-ranked tier, then spread across that tier by a
-    // stable hash so two witnesses do not share a voice when they need not.
-    const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia|zoe|nicky|siri voice 1|siri voice 2/i;
-    const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|male|man|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
-    function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
-    function chooseVoice(voices, { key = 'default', gender = null } = {}) {
-      const english = voices.filter((voice) => /^en[-_]/i.test(voice.lang || ''));
-      const pool = english.length ? english : voices;
-      if (!pool.length) return null;
-      const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
-        : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
-      const candidates = hinted.length ? hinted : pool;
-      const best = Math.max(...candidates.map(rankVoice));
-      const tier = candidates.filter((voice) => rankVoice(voice) === best);
-      return tier[hash(key) % tier.length];
-    }
-
-    function personaVoice(persona) {
-      const key = persona?.key || 'default';
-      if (!personas.has(key)) personas.set(key, chooseVoice(allVoices(), persona || {}));
-      return personas.get(key);
-    }
-
-    // Delivery. Pitch stays near the voice's own; a small per-persona offset keeps
-    // two people apart. Robots speak low and even.
-    function deliveryFor(persona = {}) {
-      const wobble = ((hash(persona.key || 'default') % 7) - 3) / 100; // −0.03 … +0.03
-      if (persona.robot) return { rate: persona.rate ?? 0.92, pitch: persona.pitch ?? 0.7 };
-      const base = persona.gender === 'female' ? 1.04 : persona.gender === 'male' ? 0.96 : 1;
-      return { rate: persona.rate ?? Math.min(1.02, Math.max(0.92, 0.97 + wobble)), pitch: persona.pitch ?? Math.min(1.08, Math.max(0.92, base + wobble)) };
-    }
-
-    // Text as it should be read aloud: citations in words, dashes as pauses.
-    function spokenForm(text) {
-      return String(text ?? '')
-        .replace(/Fed\. R\. Civ\. P\./g, 'Federal Rule of Civil Procedure')
-        .replace(/Cal\. Code Civ\. Proc\./g, 'California Code of Civil Procedure')
-        .replace(/§§\s*/g, 'sections ').replace(/§\s*/g, 'section ')
-        .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/—/g, ', ').replace(/\s+/g, ' ').trim();
-    }
-    // One utterance per sentence gives a natural pause between them.
-    function sentences(text) {
-      return (String(text ?? '').match(/[^.!?…]+(?:[.!?…]+["')\]]*|$)/g) || []).map((part) => part.trim()).filter(Boolean);
-    }
-
-    function utter(text, persona, volume) {
-      const utterance = new globalThis.SpeechSynthesisUtterance(text);
-      const voice = personaVoice(persona);
-      if (voice) utterance.voice = voice;
-      const delivery = deliveryFor(persona);
-      utterance.rate = delivery.rate;
-      utterance.pitch = delivery.pitch;
-      utterance.volume = volume;
-      utterance.onerror = (event) => { if (event?.error !== 'interrupted' && event?.error !== 'canceled') lastError = event?.error || 'error'; };
-      utterance.onend = () => { spoken += 1; };
-      globalThis.speechSynthesis.speak(utterance);
-    }
-
-    // Say a line. `persona` = { key, gender, robot?, pitch?, rate?, volume? }. Returns true if queued.
-    function speak(text, persona = {}, { enabled = true } = {}) {
-      if (!enabled || !voicesAvailable()) return false;
-      const parts = sentences(spokenForm(text));
-      if (!parts.length) return false;
-      try { for (const part of parts) utter(part, persona, persona.volume ?? 1); } catch { lastError = 'exception'; return false; }
-      return true;
-    }
-
-    // Speak silence from a user gesture so the browser lets later lines through.
-    function primeSpeech() {
-      if (primed || !voicesAvailable()) return primed;
-      try {
-        const utterance = new globalThis.SpeechSynthesisUtterance(' ');
-        utterance.volume = 0;
-        utterance.onerror = (event) => { if (event?.error && event.error !== 'interrupted' && event.error !== 'canceled') lastError = event.error; };
-        globalThis.speechSynthesis.speak(utterance);
-        primed = true;
-      } catch { lastError = 'exception'; }
-      return primed;
-    }
-
-    function hush() {
-      if (voicesAvailable()) { try { globalThis.speechSynthesis.cancel(); } catch { /* nothing to stop */ } }
-    }
-
-    // For the Settings panel: what the browser offers and whether it has refused.
-    function speechStatus() {
-      const voices = allVoices();
-      return {
-        available: voicesAvailable(), primed, spoken, lastError, voices: voices.length,
-        chosen: [...personas.entries()].filter(([, voice]) => voice).map(([key, voice]) => ({ key, name: voice.name, lang: voice.lang })),
-      };
-    }
-    function clearSpeechError() { lastError = null; }
-
-    // Some browsers load the voice list late; ask once so the first line has a voice.
-    if (voicesAvailable() && typeof globalThis.speechSynthesis.addEventListener === 'function') {
-      globalThis.speechSynthesis.addEventListener('voiceschanged', () => { voicesCache = null; personas.clear(); allVoices(); });
-    }
-    Object.assign(exports, { voicesAvailable, rankVoice, chooseVoice, personaVoice, deliveryFor, spokenForm, sentences, speak, primeSpeech, hush, speechStatus, clearSpeechError });
-  },
   "js/data/lawyer-names.js": (exports, require) => {
     // Synthetic combinations only. No sign-in, profile or registry data.
     const given = ['Ari','Imani','Jules','Bea','Cameron','Gita','Ellis','Hana','Kei','Jo','Leila','Lin','Malik','Milo','Nia','Noor','Nico','Priya','Rae','Remy','Sofia','Tariq','Theo','Wren','Zuri'];
@@ -37345,11 +38426,12 @@
     const { state } = require("js/state.js");
     const { dispatch } = require("js/progress.js");
     const { now } = require("js/clock.js");
-    const { DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, FIRM_PACKS, COSMETICS, TRAINING_JURISDICTION, evidenceAt } = require("js/data/apprenticeship.js");
-    const { taskById, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, requestIssueUrl, cosmeticLock, partnerReply } = require("js/apprenticeship.js");
+    const { DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, FIRM_PACKS, TRAINING_JURISDICTION, evidenceAt } = require("js/data/apprenticeship.js");
+    const { taskById, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, requestIssueUrl, partnerReply } = require("js/apprenticeship.js");
     const { Actor } = require("js/entities/actor.js");
-    const { appearanceLook, HAIRCUT_PRICE } = require("js/data/appearance.js");
-    const { mountAppearanceEditor } = require("js/ui/appearance.js");
+    const { appearanceLook } = require("js/data/appearance.js");
+    const { residents } = require("js/encounters.js");
+    const { CAMPUS } = require("js/data/campus.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
     const { PRACTICE_PACKS, practicePack } = require("js/data/practice-packs.js");
     const { inMpreIntro } = require("js/data/mail.js");
@@ -37366,7 +38448,7 @@
     const button = (text, action, value = '', extra = '') => `<button type="button" data-action="${action}" data-value="${e(value)}" ${extra}>${e(text)}</button>`;
     const note = (text) => `<p class="desk-note">${e(text)}</p>`;
 
-    function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWriting, onWritingExit, notify }) {
+    function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWriting, onWritingExit, guideTo, notify }) {
       const modal = $('apprenticeship'), body = $('desk-body');
       const home = body.parentElement;
       let writingEmbedded = false;
@@ -37395,7 +38477,7 @@
         else if (view === 'writing') renderWriting();
         else if (view === 'files') renderFiles();
         else if (view === 'firm') renderFirm();
-        else if (view === 'wardrobe') renderWardrobe();
+        else if (view === 'characters') renderCharacters();
         drawAvatar();
       }
 
@@ -37449,7 +38531,7 @@
           + `<div class="desk-hero"><div><span class="desk-badge">${e(TRAINING_JURISDICTION)}</span><h3>${finished ? 'Your first handoff is complete.' : 'Your apprenticeship starts here.'}</h3><p>Linda wants evidence. Jim wants it yesterday. Liz has put the files in order, which is more than can be said for the partners.</p>${button(pending ? 'Read sent correspondence' : next ? 'Continue your assignments' : 'Open the capstone', 'task', pending?.taskId || next?.id || 'capstone')}</div><canvas id="desk-portrait" width="168" height="200" aria-label="Your attorney portrait"></canvas></div>`
           + `<div class="desk-metrics"><span><b>${done}/6</b> partner replies</span><span><b>${reviews}/2</b> files reviewed</span><span><b>${finished ? 'Complete' : 'In progress'}</b> first firm day</span></div>`
           + (pending ? `<p class="desk-pending" role="status">Sent — awaiting partner review. Your submitted answer is locked. You can walk around while Linda or Jim replies.</p>` : '')
-          + `<ol class="quest-path"><li><b>Read the source file</b><span>Open the exhibits and flag exact passages that need follow-up.</span>${button('Open files', 'files')}</li><li><b>Write and commit</b><span>Draft your reply, select your issue, next step and evidence. Sending locks that attempt.</span>${button('Open BarMail writing', 'writing')}</li><li><b>Read the partner’s reply</b><span>Compare the authored guidance to your prose. Study gold is based on the explicit checklist choices.</span></li><li><b>Make it your practice</b><span>Earn a 30-gold tie, improve your office, then bring both matters together.</span>${button('Open wardrobe', 'wardrobe')}</li></ol>`
+          + `<ol class="quest-path"><li><b>Read the source file</b><span>Open the exhibits and flag exact passages that need follow-up.</span>${button('Open files', 'files')}</li><li><b>Write and commit</b><span>Draft your reply, select your issue, next step and evidence. Sending locks that attempt.</span>${button('Open BarMail writing', 'writing')}</li><li><b>Read the partner’s reply</b><span>Compare the authored guidance to your prose. Study gold is based on the explicit checklist choices.</span></li><li><b>Make it your practice</b><span>Earn a 30-gold tie, improve your office, then bring both matters together.</span>${button('Characters met', 'characters')}</li></ol>`
           + `<details class="desk-disclosure"><summary>How this local apprenticeship works</summary><p>The new files are synthetic and governed by fictional office policies. Authored partner replies assess your three checklist choices; your prose and review notes are saved for self-comparison, not AI graded. New exercises award local study gold without Ethics damage. Existing BarMail ethics dilemmas retain full-reset disbarment at zero Ethics. Gold, drafts, quests and cosmetics are lost when that run ends.</p><p>This build stores progress in this browser. It has no accounts or shared room. Other careers, reviewed jurisdiction packs and online assessment are later releases.</p></details>`;
       }
 
@@ -37568,27 +38650,21 @@
         });
       }
 
-      function renderWardrobe() {
-        body.innerHTML = section('The wardrobe', 'An attorney with character.', `For a new haircut or hair color, visit the barber next to the Juris Data Center. A visit costs ${HAIRCUT_PRICE} gold. Change your face and facial hair here. Visit Tailor beside the law firm for a new outfit (100 gold).`)
-          + (state.legacySuit ? button('Restore pre-update look','legacy-suit') : '')
-          + '<div id="wardrobe-appearance"></div>'
-          + `<h3 class="desk-subheading">Accessories, jewelry and formal wear</h3><div class="desk-card-grid">${COSMETICS.filter(item => !item.hidden || state.apprenticeship.cosmetics.includes(item.id)).map((item) => {
-            const owned = state.apprenticeship.cosmetics.includes(item.id), equipped = state.apprenticeship.equipped.includes(item.id);
-            const lock = owned ? null : cosmeticLock(state, item);
-            const badge = owned ? 'Owned' : item.price === 0 ? 'Earned reward' : `${item.price} gold`;
-            const label = owned ? (equipped ? 'Unequip' : 'Equip') : item.price === 0 ? 'Claim & wear' : 'Purchase & wear';
-            return `<article class="desk-card"><span class="desk-badge">${badge}</span><h3>${e(item.label)}</h3><p>${e(item.note)}</p>${lock ? `<p class="desk-note">${e(lock)}</p>` : ''}${button(label, owned ? 'equip' : 'buy', item.id, !owned && (lock || state.gold < item.price || pendingAttempt(state)) ? 'disabled' : '')}</article>`;
-          }).join('')}</div>` + note('The gold tie overrides the base tie color while equipped; selecting another tie color puts it away. The tuxedo and gown replace your suit while worn. Only one formal outfit is worn at a time.');
-        mountAppearanceEditor($('wardrobe-appearance'), {
-          prefix: 'wardrobe', mode: 'wardrobe', read: () => state, equipped: () => state.apprenticeship.equipped,
-          onChange: (key, value) => {
-            dispatch({ type: 'set_appearance', key, value }).then(() => {
-              onChange();
-              // Keep accessory button labels in sync without remounting the editor.
-              const tie = body.querySelector('[data-action="equip"][data-value="tie-brass"]');
-              if (tie) tie.textContent = state.apprenticeship.equipped.includes('tie-brass') ? 'Unequip' : 'Equip';
-            }).catch((error) => notify(error.message));
-          },
+      function renderCharacters() {
+        const known=residents.filter(p=>state.met?.[p.id]);
+        body.innerHTML=section('Field journal',known.length+' of '+residents.length+' characters met','Talk to a resident to reveal their name. Routes lead to the last place you met.')+
+          '<div class="encounters">'+residents.map(person=>{
+            const last=state.met?.[person.id];
+            if(!last)return '<article class="unknown" aria-label="Unmet character"><i aria-hidden="true"></i></article>';
+            const name=person.id==='butler'?state.butlerName:person.id==='pet'?state.pet?.name:person.name;
+            return '<article><canvas width="160" height="200" aria-hidden="true"></canvas><strong>'+e(name||person.role)+'</strong><span>'+e(person.role)+'</span><small>'+e(CAMPUS[last.place][1])+'</small>'+button('Show entrance','guide',last.place)+'</article>';
+          }).join('')+'</div>';
+        body.querySelectorAll('.encounters canvas').forEach((canvas,i)=>{
+          const person=known[i];
+          const look=typeof person.look==='function'?person.look():person.look;
+          const ctx=canvas.getContext('2d');
+          ctx.scale(2,2);
+          new Actor(0,0,look).draw(ctx,40,94,0,true);
         });
       }
 
@@ -37600,8 +38676,8 @@
         const target = event.target.closest('button[data-action]');
         if (!target) return;
         const { action, value } = target.dataset;
-        if (['journal', 'writing', 'files', 'firm', 'wardrobe'].includes(action)) navigate(action);
-        else if(action==='legacy-suit')dispatch({type:'legacy_suit'}).then(()=>{onChange();render();}).catch(e=>notify(e.message));
+        if (['journal', 'writing', 'files', 'firm', 'characters'].includes(action)) navigate(action);
+        else if(action==='guide'){close();guideTo(value);}
         else if (action === 'task') navigate('writing', value);
         else if (action === 'file') navigate('files', value);
         else if (action === 'practice-pack' && PRACTICE_PACKS.some(pack => pack.id === value)) { close(); onPractice(value); }
@@ -37614,11 +38690,6 @@
           dispatch({ type: 'apprenticeship_submit_review', packId: value, selected: selectedAnchors, notes: $('review-notes').value })
             .then(() => { render(); onChange(); })
             .catch(fail('review-error'));
-        } else if (action === 'buy') {
-          dispatch({ type: 'apprenticeship_buy_cosmetic', id: value }).then(() => { onChange(); render(); }).catch((error) => notify(error.message));
-        } else if (action === 'equip' && state.apprenticeship.cosmetics.includes(value)) {
-          const worn = !state.apprenticeship.equipped.includes(value);
-          dispatch({ type: 'apprenticeship_equip', id: value, worn }).then(() => { onChange(); render(); }).catch((error) => notify(error.message));
         }
       });
       document.querySelectorAll('[data-desk-tab]').forEach((tab) => tab.addEventListener('click', () => navigate(tab.dataset.deskTab)));
@@ -37655,171 +38726,6 @@
       return { open, close, isOpen, tick, embedWriting, releaseWriting, handleDelivered };
     }
     Object.assign(exports, { escapeHtml, createApprenticeshipUI });
-  },
-  "js/ui/appearance.js": (exports, require) => {
-    const { PAL } = require("js/engine/palette.js");
-    const { Actor } = require("js/entities/actor.js");
-    const { HAIR_STYLES, HAIR_COLORS, FACIAL_HAIR, EYE_COLORS, SKIN_COLORS, TIE_COLORS, SUIT_COLORS, SHIRT_COLORS, FACE_SHAPES, OUTFITS, appearanceLook, appearanceDescription, normalizeAppearance } = require("js/data/appearance.js");
-
-    // The creator, wardrobe, tailor and barber share the same catalog and renderer.
-    function mountAppearanceEditor(container, { prefix, mode = 'creator', read, equipped = () => [], onChange }) {
-      const events = new AbortController();
-      let category = 'hair', pose = mode === 'barber' ? 'sit' : 'stand', facing = 0, frame = 0, disposed = false;
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const groups = {
-        hair: { label: 'Hair & grooming', description: 'Choose a silhouette, then make the color your own.', fields: [
-          { key: 'hairStyle', label: 'Hair style', choices: HAIR_STYLES },
-          { key: 'hair', label: 'Hair color', colors: PAL.hair, names: HAIR_COLORS },
-          { key: 'facialHair', label: 'Facial hair', choices: FACIAL_HAIR },
-        ] },
-        face: { label: 'Face & build', description: 'Human proportions, distinct features, and options open to everyone.', fields: [
-          { key: 'faceShape', label: 'Face shape', choices: FACE_SHAPES },
-          { key: 'skin', label: 'Skin tone', colors: PAL.skin, names: SKIN_COLORS },
-          { key: 'eye', label: 'Eye color', colors: PAL.eyes, names: EYE_COLORS },
-          { key: 'silhouette', label: 'Build', choices: ['Tailored', 'Relaxed', 'Slim'], values: ['tailored', 'relaxed', 'slim'] },
-          { key: 'glasses', label: 'Glasses', choices: ['Without glasses', 'With glasses'], values: [false, true] },
-        ] },
-        clothes: { label: 'Suit & colors', description: 'Trousers are the default. A skirt suit is available for any attorney.', fields: [
-          { key: 'outfit', label: 'Outfit', choices: OUTFITS.map((item) => item.label), values: OUTFITS.map((item) => item.id) },
-          { key: 'suitColor', label: 'Suit color', colors: PAL.suits, names: SUIT_COLORS, hex: true },
-          { key: 'shirtColor', label: 'Shirt color', colors: PAL.shirts, names: SHIRT_COLORS, hex: true },
-          { key: 'tieColor', label: 'Tie color', colors: PAL.ties, names: TIE_COLORS, hex: true },
-        ] },
-      };
-
-      let footnote = 'Your starting appearance is free.';
-      if (mode === 'wardrobe') {
-        groups.hair = { label: 'Grooming', description: 'Choose your facial hair.', fields: groups.hair.fields.filter((field) => field.key === 'facialHair') };
-        delete groups.clothes;
-        footnote = 'Visit Tailor for a new suit and the barber for a new haircut.';
-      }
-      if (mode === 'tailor') {
-        category = 'clothes';
-        delete groups.hair;
-        delete groups.face;
-        footnote = 'Confirm once for the whole outfit. Your wardrobe keeps every accessory you own.';
-      }
-      if (mode === 'barber') {
-        groups.hair = { label: 'Cut & color', description: 'Choose a style and color in the mirror.', fields: groups.hair.fields.filter((field) => field.key !== 'facialHair') };
-        delete groups.face;
-        delete groups.clothes;
-        footnote = 'Your haircut is saved when you confirm.';
-      }
-
-      container.innerHTML = `<div class="appearance-editor"><section class="avatar-stage" aria-label="Attorney preview"><p class="avatar-eyebrow">${mode === 'barber' ? 'Barber’s mirror' : 'Your attorney'}</p><canvas class="avatar-portrait" width="300" height="360" role="img"></canvas><div class="avatar-facing" role="group" aria-label="Preview angle"><button type="button" data-facing="-1" aria-label="View attorney facing left">↶</button><button type="button" data-facing="0" aria-label="View attorney from the front" aria-pressed="true">Front</button><button type="button" data-facing="1" aria-label="View attorney facing right">↷</button></div><div class="avatar-poses" role="group" aria-label="Preview pose"><button type="button" data-pose="stand" aria-pressed="${pose === 'stand'}">Stand</button><button type="button" data-pose="walk">Walk</button><button type="button" data-pose="sit" aria-pressed="${pose === 'sit'}">Sit</button></div><div class="avatar-world-scale"><canvas width="90" height="96" class="avatar-mini" role="img" aria-label="Attorney at game scale"></canvas><p>In-world size<br><span>Same character, every room.</span></p></div></section><section class="appearance-options"><div class="appearance-tabs" role="tablist" aria-label="Appearance categories">${Object.entries(groups).map(([id, group]) => `<button id="${prefix}-tab-${id}" type="button" role="tab" data-category="${id}" aria-controls="${prefix}-options" aria-selected="${id === category}" tabindex="${id === category ? 0 : -1}">${group.label}</button>`).join('')}</div><div id="${prefix}-options" class="appearance-fields" role="tabpanel" aria-labelledby="${prefix}-tab-${category}"></div><p class="appearance-status" role="status" aria-live="polite"></p><p class="appearance-footnote">${footnote}</p></section></div>`;
-      const fields = container.querySelector('.appearance-fields');
-      const portrait = container.querySelector('.avatar-portrait');
-      const mini = container.querySelector('.avatar-mini');
-
-      function renderFields() {
-        const group = groups[category];
-        fields.setAttribute('aria-labelledby', `${prefix}-tab-${category}`);
-        fields.innerHTML = `<p class="appearance-intro">${group.description}</p>` + group.fields.map((field) => {
-          if (field.choices) return `<div class="appearance-field"><label for="${prefix}-${field.key}">${field.label}</label><div class="appearance-cycle"><button type="button" data-step="-1" data-key="${field.key}" aria-label="Previous ${field.label.toLowerCase()}">‹</button><select id="${prefix}-${field.key}" data-key="${field.key}">${field.choices.map((label, i) => `<option value="${i}">${label}</option>`).join('')}</select><button type="button" data-step="1" data-key="${field.key}" aria-label="Next ${field.label.toLowerCase()}">›</button></div></div>`;
-          return `<fieldset class="appearance-field"><legend>${field.label} <span data-color-name="${field.key}"></span></legend><div class="appearance-colors" role="group" aria-label="${field.label}">${field.colors.map((color, i) => `<button type="button" class="appearance-swatch" style="--swatch:${color}" data-key="${field.key}" data-color="${i}" title="${field.names[i]}" aria-label="${field.label}: ${field.names[i]}" aria-pressed="false"><span aria-hidden="true">✓</span></button>`).join('')}</div></fieldset>`;
-        }).join('');
-        sync();
-      }
-
-      function sync() {
-        const value = normalizeAppearance(read());
-        for (const field of groups[category].fields) {
-          if (field.choices) {
-            const selected = field.values ? field.values.indexOf(value[field.key]) : value[field.key];
-            fields.querySelector(`select[data-key="${field.key}"]`).value = String(selected);
-          } else {
-            const selected = field.hex ? field.colors.indexOf(value[field.key]) : value[field.key];
-            fields.querySelector(`[data-color-name="${field.key}"]`).textContent = field.names[selected];
-            fields.querySelectorAll(`[data-key="${field.key}"]`).forEach((btn) => btn.setAttribute('aria-pressed', Number(btn.dataset.color) === selected ? 'true' : 'false'));
-          }
-        }
-        portrait.setAttribute('aria-label', appearanceDescription(value));
-        draw(performance.now());
-      }
-
-      function draw(now) {
-        const look = appearanceLook(read(), equipped());
-        const actor = new Actor(0, 0, look);
-        actor.facing = facing;
-        actor.riding = mode === 'wardrobe' && pose === 'stand' && !!(look.sunsetBoard || look.broom);
-        if (pose === 'sit') { actor.activity = 'sitting'; actor.look.previewSeat = true; }
-        if (pose === 'walk') actor.path = [{ x: 1, y: 0 }];
-        const time = reducedMotion ? 0.4 : now / 1000;
-        const ctx = portrait.getContext('2d');
-        ctx.clearRect(0, 0, portrait.width, portrait.height);
-        const gradient = ctx.createLinearGradient(0, 0, 0, 360);
-        gradient.addColorStop(0, '#233b3a'); gradient.addColorStop(1, '#3d5248');
-        ctx.fillStyle = gradient; ctx.fillRect(0, 0, 300, 360);
-        ctx.strokeStyle = 'rgba(216,192,138,.22)'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.roundRect(30, 18, 240, 320, [110,110,5,5]); ctx.stroke();
-        ctx.fillStyle = '#657263'; ctx.beginPath(); ctx.ellipse(150, 327, 78, 18, 0, 0, Math.PI*2); ctx.fill();
-        ctx.fillStyle = '#7c8874'; ctx.beginPath(); ctx.ellipse(150, 319, 78, 17, 0, 0, Math.PI*2); ctx.fill();
-        const scale = Math.min(actor.riding ? 3.06 : 3.6, 302 / actor.height);
-        ctx.save(); ctx.translate(150, 311); ctx.scale(scale, scale);
-        actor.draw(ctx, 0, 0, time, true); ctx.restore();
-        const small = mini.getContext('2d'); small.clearRect(0, 0, mini.width, mini.height);
-        small.save();
-        small.translate(40, 88);
-        const smallScale = Math.min(actor.riding ? .88 : 1, 85 / actor.height);
-        small.scale(smallScale, smallScale);
-        actor.draw(small, 0, 0, time, true);
-        small.restore();
-      }
-      function animate(now) {
-        if (disposed || !container.isConnected || container.closest('.hidden')) { frame = 0; return; }
-        draw(now);
-        frame = pose === 'walk' && !reducedMotion ? requestAnimationFrame(animate) : 0;
-      }
-      function changed(field, i) {
-        const value = field.choices ? (field.values ? field.values[i] : i) : field.hex ? field.colors[i] : i;
-        const label = field.choices ? field.choices[i] : field.names[i];
-        onChange(field.key, value);
-        container.querySelector('.appearance-status').textContent = `${field.label}: ${label}`;
-        sync();
-      }
-
-      container.addEventListener('change', (event) => {
-        if (!event.target.matches('select[data-key]')) return;
-        const field = groups[category].fields.find((item) => item.key === event.target.dataset.key);
-        if (field) changed(field, Number(event.target.value));
-      }, { signal: events.signal });
-      container.addEventListener('click', (event) => {
-        const btn = event.target.closest('button');
-        if (!btn) return;
-        if (btn.dataset.category) {
-          category = btn.dataset.category;
-          container.querySelectorAll('[data-category]').forEach((tab) => { tab.setAttribute('aria-selected', String(tab === btn)); tab.tabIndex = tab === btn ? 0 : -1; });
-          renderFields();
-        } else if (btn.dataset.facing !== undefined) {
-          facing = Number(btn.dataset.facing);
-          container.querySelectorAll('[data-facing]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-          draw(performance.now());
-        } else if (btn.dataset.pose) {
-          pose = btn.dataset.pose;
-          container.querySelectorAll('[data-pose]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-          draw(performance.now());
-          if (!frame && pose === 'walk' && !reducedMotion) frame = requestAnimationFrame(animate);
-        } else if (btn.dataset.key) {
-          const field = groups[category].fields.find((item) => item.key === btn.dataset.key);
-          if (!field) return;
-          if (btn.dataset.step) {
-            const current = Number(fields.querySelector(`select[data-key="${field.key}"]`).value);
-            changed(field, (current + Number(btn.dataset.step) + field.choices.length) % field.choices.length);
-          } else changed(field, Number(btn.dataset.color));
-        }
-      }, { signal: events.signal });
-      container.querySelector('[role="tablist"]').addEventListener('keydown', (event) => {
-        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
-        event.preventDefault(); event.stopPropagation();
-        const tabs = [...container.querySelectorAll('[data-category]')];
-        const index = tabs.findIndex((tab) => tab.dataset.category === category);
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length-1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-        tabs[next].click(); tabs[next].focus();
-      });
-      renderFields();
-      return { draw, destroy() { disposed = true; cancelAnimationFrame(frame); events.abort(); } };
-    }
-    Object.assign(exports, { mountAppearanceEditor });
   },
   "js/data/jurisdictions.js": (exports, require) => {
     // Aggregate place names only, derived from the supplied July 1, 2026 member
@@ -37927,7 +38833,7 @@
       conference_room: [485, 237, 1.1014, 'plant'],
       great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
       courtroom: [493, 196, 0.5589, 'drape marblecolumn'],
-      district_court: [493, 177, 0.5605, 'bronzedoors flag'],
+      district_court: [493, 177, 0.5605, 'bronzedoors'],
       steakhouse: [489, 220, 0.9691, 'grillpass sconce drape plant'],
       barbershop: [520, 239, 1.2124, 'barbermirror benchv plant'],
     };
@@ -37984,6 +38890,19 @@
         // Swap the shelving and launch pad window around the floor's centre.
         ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
       }else ctx.drawImage(image,x,y,w,h);
+      if(room===INTERIORS.district_court){
+        // Extend the next unoccupied wood bay over the old painted standard.
+        // Below the baseboard follow the floorboards in the opposite direction.
+        ctx.save();ctx.translate(x,y);ctx.scale(w/1040,h/650);
+        const copy=(points,dx,dy)=>{
+          ctx.save();ctx.beginPath();
+          points.forEach(([u,v])=>ctx.lineTo(u,v));ctx.closePath();ctx.clip();
+          ctx.drawImage(image,dx,dy,1040,650);ctx.restore();
+        };
+        copy([[813,295],[849,313],[849,362],[813,344]],-30,-15);
+        copy([[813,343],[849,361],[849,385],[813,367]],-34,-17);
+        ctx.restore();
+      }
       if(room===INTERIORS.great_hall){
         ctx.save();ctx.translate(x,y);ctx.scale(w/1586,h/992);hallPanels(ctx);ctx.restore();
       }
@@ -38090,7 +39009,7 @@
     // sequence and hover time overlap the network and decode work.
     function roomFiles(id){
       if(!CAMPUS[id])return [];
-      const files=id==='street'?['ground','civic','market','orbital','east','garden','orchard','port','widget']
+      const files=id==='street'?['ground','civic','market','orbital','east','district-wide','garden','orchard','port','widget']
         : INTERIORS[id]?[INTERIORS[id].file]
         : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
       if(id==='apartment')files.push('sunrise','tudorbed');
@@ -38104,7 +39023,7 @@
     }
     async function prepareRoom(id){
       const files=roomFiles(id);
-      const required=id==='street'?files.filter(f=>!['garden','orchard'].includes(f))
+      const required=id==='street'?files.filter(f=>!['district-wide','garden','orchard'].includes(f))
         :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
       prepareTextures(files,undefined,true);
       let deadline;
@@ -41704,6 +42623,9 @@
 
     // Keep the court visible. The server supplies the firm chat pair, while
     // this composer owns the local pending state and the citation disclosure.
+    // Volatile only. A recess ending never commits an unfinished question.
+    const drafts=new Map();
+    function clearJusticeDrafts(){drafts.clear();}
     function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
       const id = def.justiceId;
       const guide = JUSTICE_SOURCES[id];
@@ -41760,7 +42682,18 @@
       $('.jc-bar strong').textContent=speaker;
       $('.jc-start h3').textContent = guide.caption;
       $('.jc-start p').textContent = guide.facts;
-      for(const key of Object.keys(guide.passages))$('.jc-start').append(sourceBlock(justiceCitation(id,key)));
+      const citations=Object.keys(guide.passages).map(key=>justiceCitation(id,key));
+      for(const source of citations)$('.jc-start').append(sourceBlock(source));
+      // Keep a direct, page-specific link outside the scrolling excerpts.
+      const reading=element('div','jc-reading');
+      const opinion=element('a','jc-primary','Read the opinion ↗');
+      opinion.href=citations[0].url;
+      opinion.target='_blank';
+      opinion.rel='noopener noreferrer';
+      opinion.setAttribute('aria-label','Read the opinion in '+guide.caption+' in a new tab');
+      reading.append(opinion,element('span','',guide.short+' · '+citations[0].pin));
+      scroll.before(reading);
+      if(!live)$('summary').textContent='Case facts and excerpts';
       scroll.open=!live;
       showSpeech('justice',actor,guide.title,def.greeting);
       $('.jc-bench').onclick = onPreside || onBench;
@@ -41768,6 +42701,7 @@
       if (onPreside) $('.jc-bench').textContent = 'Ask to preside';
       $('.jc-done').onclick = onClose;
       input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
+      if(live)input.value=drafts.get(id)||'';
       input.placeholder='Ask about an opinion or try a hypothetical…';
       body.scrollTop = 0;
 
@@ -41777,6 +42711,8 @@
         send.hidden = busy;
         send.disabled = busy || !available || !live || !input.value.trim();
         $('.jc-choices').hidden = $('.jc-compose').hidden = !live;
+        reading.hidden=live;
+        root.setAttribute('aria-label',live?'Ask a Justice':'Read the opinion');
         cancel.hidden = !busy;
         for (const button of buttons) {
           const group = button.dataset.group;
@@ -41785,10 +42721,10 @@
           button.textContent = change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
             : group === 'turns' ? 'Case question' : 'Hypothetical';
         }
-        notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
-          : !shared ? 'Solo reading room · Join the online firm to talk to this robot.'
+        notice.textContent = !shared ? 'Live Q&A requires an online firm'
+          : !available ? 'Court is assembling. New questions resume at recess.'
           : !live ? failures.disabled
-          : 'Firm-wide Q&A · Anthropic receives your question and the previous question here. Legal keywords may go to CourtListener. Leave out client details.';
+          : 'Warning: do not put information from active cases on Earth.';
       }
 
       for (const button of buttons) button.onclick = () => {
@@ -41843,7 +42779,8 @@
             next[request.group] = (options.indexOf(request.question) + 1) % options.length;
           }
           previous={question:request.question,passageId:result.passageId||''};
-          input.placeholder='Ask a follow-up or change the facts…';
+          if(live)input.value=drafts.get(id)||'';
+      input.placeholder='Ask a follow-up or change the facts…';
           addReply(result);
           const label=result.stub?'Test':'AI';
           showSpeech('justice',actor,speaker+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),spokenJusticeReply(result));
@@ -41918,7 +42855,7 @@
         }
       };
       controls();
-      (live ? input : $('summary')).focus({ preventScroll: true });
+      (live ? input : opinion).focus({ preventScroll: true });
       return {
         refresh() {
           if (available !== canAsk()) { available = canAsk(); controls(); }
@@ -41928,12 +42865,13 @@
           disposed = true;
           transcriptSize.disconnect();
           stop();
+          if(live)drafts.set(id,input.value);
           input.value = '';
           root.remove();
         },
       };
     }
-    Object.assign(exports, { openJusticeChat });
+    Object.assign(exports, { clearJusticeDrafts, openJusticeChat });
   },
   "js/data/justice-questions.js": (exports, require) => {
     // Editable conversation starters. Every submission goes to the selected robot’s live service.
@@ -42253,6 +43191,7 @@
             <div class="arg-choices">
               <button type="button" class="arg-primary" data-start>${online?firmLabel:startLabel}</button>
               ${saved?'<button type="button" data-restart>Start over</button>':''}
+              ${options.onVega?'<button type="button" data-vega>Vega v. Movemo · Interactive appeal</button>':''}
               ${onPractice?'<button type="button" data-practice>Start oral argument · Mars practice</button>':''}
               <button type="button" data-visit>Visiting the Court</button>
               ${options.onRequest?'<button type="button" data-request>Request an oral argument</button>':''}
@@ -42288,6 +43227,7 @@
       get('[data-start]').onclick=()=>start(saved?resume:0);
       if(saved) get('[data-restart]').onclick=()=>start(0);
       get('[data-close]').onclick=()=>close();
+      if(options.onVega)get('[data-vega]').onclick=()=>close(options.onVega);
       if(onPractice) get('[data-practice]').onclick=()=>close(onPractice);
       get('[data-visit]').onclick=()=>close(onVisit);
       const request=get('[data-request]');
@@ -42712,24 +43652,6 @@
       };
     }
     Object.assign(exports, { RECORDING_PARTS, recordingPartAt, argumentRecording });
-  },
-  "js/data/gallery.js": (exports, require) => {
-    // The server needs the runtime, but never loads the printed transcript.
-    const RECORDING_SECONDS = 9543.049;
-
-    // Everyone occupies the same block, from the aisle inward. Each north-facing
-    // bench is two tiles wide. Preserve occupied seats as people come and go.
-    const GALLERY_SEATS = [17,19].flatMap(y => [10,9,8,7,6].map(x => ({x,y})));
-    const PROCESSION_MS = 5400;
-    const HEARING_MS = PROCESSION_MS + Math.round(RECORDING_SECONDS * 1000);
-    function freeGallerySeat(occupied) {
-      const used = new Set(occupied);
-      if (!used.size) return 0;
-      const adjacent = GALLERY_SEATS.findIndex(({x,y},index) => !used.has(index) &&
-        GALLERY_SEATS.some((seat,i) => used.has(i) && seat.y===y && Math.abs(seat.x-x)===1));
-      return adjacent < 0 ? GALLERY_SEATS.findIndex((_,index) => !used.has(index)) : adjacent;
-    }
-    Object.assign(exports, { RECORDING_SECONDS, GALLERY_SEATS, PROCESSION_MS, HEARING_MS, freeGallerySeat });
   },
   "js/data/argument.js": (exports, require) => {
     // Learning Resources (24-1287) and V.O.S. Selections (25-250), November 5, 2025.
@@ -46609,6 +47531,7 @@
     const { INTERIORS, paintInterior } = require("js/engine/interiors.js");
     const { texture, landscape, elevation, flooring, frameInterior } = require("js/engine/habitat.js");
 
+    const DISTANT_PROPS=new Set(['basalt','gardenisland','perennials','cropbed','fir','palm','saguaro','tropical','succulent','tree','cactus','parasol']);
     const TILE_COLORS = {
       '.': PAL.grass,
       ',': PAL.grassDark,
@@ -46732,6 +47655,18 @@
         return s;
       }
 
+      surfaceTile(zone,x,y,t){
+        const ch=zone.tile(x,y);
+        if(ch==='x')return;
+        const s=gridToScreen(x,y), ctx=this.ctx;
+        const roadTile=zone.traffic && (ch==='a'||ch==='c');
+        const c=TILE_COLORS[roadTile?'p':ch]||PAL.stone;
+        diamondPath(ctx,s.x,s.y);
+        ctx.fillStyle=shade(c,((x*31+y*17)%5)*.008-.016);
+        ctx.fill();
+        if(!roadTile)this.drawFloorDetail(zone,ch,x,y,s,c,t);
+      }
+
       render(zone, player, npcs, hover, t, remotes = [], extras = []) {
         const { ctx } = this;
         const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
@@ -46781,6 +47716,15 @@
           this.cam.x=freeW/(2*scale)-center.x;
           this.cam.y=(freeH*.55+29)/scale-center.y+38;
         }
+        if(this.trialFrame && interior){
+          const {rect,anchor,focus}=this.trialFrame;
+          const side=rect.left>w*.45, freeW=side?rect.left:w,freeH=side?h:rect.top;
+          const {x,y,w:width,h:height}=interior.bounds;
+          const fit=Math.min(freeW/(width*.9),freeH/(height*.92));
+          this.viewScale=focus?Math.min(1.7,fit*2.4):fit;
+          this.cam.x=freeW/(2*this.viewScale)-(focus?anchor.x:x+width/2);
+          this.cam.y=freeH/(2*this.viewScale)-(focus?anchor.y-52:y+height/2);
+        }
         if (this.presentation) {
           const {x,y,width,height}=this.presentation;
           this.viewScale=Math.min(w/width,h/height);
@@ -46814,6 +47758,18 @@
         }
         if (street) {
           drawMarsSurface(ctx,street,w,h,texture('ground'),texture('port'),this.directory);
+          // Prepaint the two granular garden details once on entry, in separate
+          // idle slices. They otherwise first appear together on an overview pull.
+          if(!this.shoreReady && !this.presentation){
+            this.shoreReady=true;
+            const warm=(left,right)=>{
+              const sample=document.createElement('canvas');sample.width=240;sample.height=96;
+              const brush=sample.getContext('2d');
+              brush.scale(.15,.15);brush.translate(-left,left<0?-100:-1600);
+              landscapeFloor(brush,left,right,0);
+            };
+            requestAnimationFrame(()=>{warm(-500,100);requestAnimationFrame(()=>warm(2800,4400));});
+          }
         } else if (backdrop) {
           ctx.fillStyle='#030304';
           ctx.fillRect(0,0,w,h);
@@ -46834,37 +47790,30 @@
 
         const left = -this.cam.x, right = left + w/(this.viewScale*this.aspect);
         const top = -this.cam.y, bottom = top + h/this.viewScale;
+        const wide=street && this.viewScale<.69 && texture('district-wide');
         let furnished = !!backdrop;
         if (backdrop) {
           paintInterior(ctx,backdrop,interior);
         } else {
+          // Distant architecture and paving share one world-aligned raster. The
+          // renderer still projects actors, cars, portal glows, weather and glass.
+          if(wide)ctx.drawImage(wide,-840,-640,3580/(.55*STREET_ASPECT),1760/.55);
           // Skip tile detail outside the canvas at walking zoom.
-          for (let y = 0; y < zone.h; y++) {
+          if(!wide)for (let y = 0; y < zone.h; y++) {
             // Intersect this isometric row with the viewport before asking for
             // terrain. Keep a half-tile margin for diamonds touching the edge.
             const start = Math.max(0, Math.ceil(left*2/TILE_W + y - 1), Math.ceil(top*2/TILE_H - y - 1));
             const end = Math.min(street ? BEACH_START-1 : zone.w-1,
               Math.floor(right*2/TILE_W + y + 1), Math.floor(bottom*2/TILE_H - y + 1));
-            for (let x = start; x <= end; x++) {
-              const ch = zone.tile(x, y);
-              if (ch === 'x') continue;
-              const s = gridToScreen(x, y);
-              const roadTile = zone.traffic && (ch === 'a' || ch === 'c');
-              const c = TILE_COLORS[roadTile ? 'p' : ch] || PAL.stone;
-              diamondPath(ctx, s.x, s.y);
-              // tiny per-tile variation keeps large floors from looking flat
-              ctx.fillStyle = shade(c, ((x * 31 + y * 17) % 5) * 0.008 - 0.016);
-              ctx.fill();
-              if (!roadTile) this.drawFloorDetail(zone, ch, x, y, s, c, t);
-            }
+            for (let x=start;x<=end;x++)this.surfaceTile(zone,x,y,t);
           }
 
           if (zone.traffic) {
-            this.drawRoad(zone);
+            if(!wide)this.drawRoad(zone);
             landscapeFloor(ctx,left,right,this.reducedMotion?.matches?0:t);
             // Late-afternoon light along the avenue, with long shadows cast across the park.
             ctx.save();
-            for (const prop of zone.props) {
+            if(!wide)for (const prop of zone.props) {
               if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
               const at = gridToScreen(prop.x,prop.y);
               if(at.x<left-180 || at.x>right+60 || at.y<top-80 || at.y>bottom+50)continue;
@@ -46878,7 +47827,7 @@
             }
             ctx.restore();
           }
-          this.drawFloorEdge(zone);
+          if(!wide)this.drawFloorEdge(zone);
           if (zone.walls) flooring(ctx,zone);
           this.drawRoomLight(zone, t);
           if (zone.mansion) {
@@ -46887,7 +47836,7 @@
           } else furnished = zone.walls && elevation(ctx,zone);
         }
 
-        if(zone.id==='district_court')districtStandards(ctx,this.flags,t,this.presentation?.assets);
+        if(zone.id==='registry')districtStandards(ctx,this.flags,t,this.presentation?.assets);
         // ---- hover highlight (under the target) ----
         if (hover && hover.tiles) {
           ctx.strokeStyle = PAL.brassLight;
@@ -46930,6 +47879,7 @@
           const def = PROPS[prop.type];
           if (!def) continue;
           if(street){
+            if(wide && (def.backdrop||prop.growth||DISTANT_PROPS.has(prop.type)))continue;
             const {x,y}=gridToScreen(prop.x,prop.y);
             // Rooflines can reach well above the camera. Cull buildings only
             // horizontally, leaving space for their wings and projecting signs.
@@ -47527,39 +48477,6 @@
     }
     Object.assign(exports, { actorDepth, WorldRenderer });
   },
-  "js/engine/iso.js": (exports, require) => {
-    // Isometric projection math. 2:1 diamond tiles, 64x32 px.
-    const TILE_W = 64;
-    const TILE_H = 32;
-    const HW = TILE_W / 2, HH = TILE_H / 2;
-
-    // Grid coords (can be fractional for smooth movement) -> screen coords of the
-    // tile's diamond center, before camera translation.
-    function gridToScreen(gx, gy) {
-      return { x: (gx - gy) * HW, y: (gx + gy) * HH };
-    }
-
-    // Inverse: screen point (already camera-adjusted) -> fractional grid coords.
-    function screenToGrid(sx, sy) {
-      return { gx: (sx / HW + sy / HH) / 2, gy: (sy / HH - sx / HW) / 2 };
-    }
-
-    // Painter's-algorithm sort key: things further "down-screen" draw later.
-    function depthOf(gx, gy) {
-      return gx + gy;
-    }
-
-    // Trace the diamond outline of the tile whose center is at (cx, cy).
-    function diamondPath(ctx, cx, cy, w = TILE_W, h = TILE_H) {
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - h / 2);
-      ctx.lineTo(cx + w / 2, cy);
-      ctx.lineTo(cx, cy + h / 2);
-      ctx.lineTo(cx - w / 2, cy);
-      ctx.closePath();
-    }
-    Object.assign(exports, { TILE_W, TILE_H, gridToScreen, screenToGrid, depthOf, diamondPath });
-  },
   "js/world/court-flags.js": (exports, require) => {
     const { FLAG_CODES, FOUNDING_FLAGS } = require("js/data/court-flags.js");
 
@@ -47584,15 +48501,14 @@
       return [...FOUNDING_FLAGS,...extra.slice(page*3,page*3+3)];
     }
 
-    // The District Court painting already includes a US standard at (833,366)
-    // on its 1040px guide. Continue that row along the wall beside the judge.
+    // The State Bar displays all founding flags along the left wall.
     function districtStandards(ctx,flags=FOUNDING_FLAGS,t=0,assets){
-      const positions=[-1,-2,1,-3,2];
-      for(const [i,code] of displayedFlags(flags,t).slice(1).entries()){
+      const positions=[0,1,2,3,4,5];
+      for(const [i,code] of displayedFlags(flags,t).entries()){
         const image=flagImage(code,assets);
         if(!image)continue;
         const offset=positions[i]*43;
-        ctx.save();ctx.translate(607+offset,337+offset/2);
+        ctx.save();ctx.translate(-36-offset,55+offset/2);ctx.scale(.86,.86);
         const brass=ctx.createLinearGradient(-13,0,13,0);
         ['#5e2b0c','#dda045','#fff3aa','#a36220','#4d2109'].forEach((c,j)=>brass.addColorStop(j/4,c));
         function ellipse(x,y,w,h,fill){
@@ -50960,7 +51876,7 @@
       if (typeof document === 'undefined') { paint(ctx, ox, oy); return; }
       let entry = SPRITES.get(key);
       if (!entry) {
-        const scale = Math.min(4, 2 * (globalThis.devicePixelRatio || 1));
+        const scale = Math.min(2.5, 2 * (globalThis.devicePixelRatio || 1));
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil(width * scale); canvas.height = Math.ceil(tall * scale);
         const c = canvas.getContext('2d');
@@ -52992,74 +53908,51 @@
     }
     Object.assign(exports, { showPaintings });
   },
-  "js/engine/pathfind.js": (exports, require) => {
-    // A* over a zone's walkability grid. 4-directional movement keeps paths
-    // readable on the iso grid and avoids corner-clipping through solid props.
+  "js/ui/route.js": (exports, require) => {
+    const { connectedRooms } = require("js/world/zones.js");
+    const { CAMPUS } = require("js/data/campus.js");
 
-    // walkable: (x, y) => boolean. Returns array of {x, y} from start (exclusive)
-    // to goal (inclusive), or null if unreachable.
-    function findPath(walkable, w, h, sx, sy, gx, gy) {
-      if (sx === gx && sy === gy) return [];
-      if (!inBounds(gx, gy, w, h) || !walkable(gx, gy)) return null;
-
-      const key = (x, y) => y * w + x;
-      const open = [{ x: sx, y: sy, f: 0 }];
-      const gScore = new Map([[key(sx, sy), 0]]);
-      const came = new Map();
-      const closed = new Set();
-      const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-
-      while (open.length) {
-        // Small maps (< ~500 tiles): a linear scan beats heap bookkeeping.
-        let bi = 0;
-        for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
-        const cur = open.splice(bi, 1)[0];
-        const ck = key(cur.x, cur.y);
-        if (closed.has(ck)) continue;
-        closed.add(ck);
-
-        if (cur.x === gx && cur.y === gy) {
-          const path = [];
-          let k = ck;
-          while (came.has(k)) {
-            path.push({ x: k % w, y: Math.floor(k / w) });
-            k = came.get(k);
-          }
-          return path.reverse();
-        }
-
-        for (const [dx, dy] of DIRS) {
-          const nx = cur.x + dx, ny = cur.y + dy;
-          if (!inBounds(nx, ny, w, h) || !walkable(nx, ny)) continue;
-          const nk = key(nx, ny);
-          if (closed.has(nk)) continue;
-          const g = gScore.get(ck) + 1;
-          if (g < (gScore.get(nk) ?? Infinity)) {
-            gScore.set(nk, g);
-            came.set(nk, ck);
-            open.push({ x: nx, y: ny, f: g + Math.abs(gx - nx) + Math.abs(gy - ny) });
-          }
+    // Projected thresholds in the 1360 × 768 survey plate, in percent.
+    const thresholds={"office":[24.47,38.15],"tailor":[26.73,39.72],"lobby":[28.09,40.67],"great_hall":[33.96,42.24],"sidebar":[36.67,46.65],"steakhouse":[39.83,48.86],"law_library":[41.64,50.12],"datacenter":[43.45,51.38],"barbershop":[45.71,52.95],"depot":[47.06,53.9],"lq_lobby":[49.32,55.47],"district_court":[53.39,58.31],"widget":[57,60.83],"law_school":[60.62,63.35],"jail":[63.78,65.55],"defenders_lobby":[66.49,67.44],"attorneys_lobby":[69.2,69.33],"newsroom":[72.36,71.54],"registry":[75.08,73.43]};
+    function itinerary(from,to) {
+      const seen=new Set([from]), queue=[[from]];
+      for(const path of queue){
+        const here=path.at(-1);
+        if(here===to)return path;
+        for(const id of Object.keys(CAMPUS)){
+          if(seen.has(id)||!connectedRooms(here,id))continue;
+          // The lift stops at the residential hallway before a public apartment.
+          if(here==='lobby'&&id==='apartment')continue;
+          seen.add(id);queue.push([...path,id]);
         }
       }
-      return null;
+      return [];
     }
-
-    // Nearest walkable tile adjacent to (tx, ty), preferring the one closest to (fx, fy).
-    function adjacentTile(walkable, w, h, tx, ty, fx, fy) {
-      let best = null, bestD = Infinity;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-        const x = tx + dx, y = ty + dy;
-        if (!inBounds(x, y, w, h) || !walkable(x, y)) continue;
-        const d = Math.abs(x - fx) + Math.abs(y - fy);
-        if (d < bestD) { bestD = d; best = { x, y }; }
+    function mapPoint(id){
+      return thresholds[itinerary('street',id)[1]]||[50,50];
+    }
+    function entrance(room,destination,ownFloor=true,suite=false,guest=false) {
+      const here=room.id;
+      let next=itinerary(here,destination)[1];
+      if(here===destination&&!guest&&!room.mansion&&(here!=='hallway'||ownFloor))return null;
+      if(room.mansion||guest&&here==='apartment')next=room.portals[0].to;
+      else if(here==='hallway'&&!ownFloor&&['apartment','hallway'].includes(destination))next='hallway';
+      if(suite&&destination==='apartment'&&['lobby','hallway'].includes(here))next='apartment';
+      if(!next)return null;
+      let door=room.portals.find(p=>p.to===next);
+      let prop;
+      if(here.startsWith('lq_')&&next.startsWith('lq_'))door=room.portals.find(p=>p.lift);
+      else if(here.startsWith('widget')&&next.startsWith('widget')){
+        prop=room.props.find(p=>p.interact?.action==='widget_lift');
+      }else if(!door&&['hallway','lobby'].includes(here)){
+        prop=room.props.find(p=>next==='apartment'&&!suite ? p.type==='aptdoor'&&p.mine : p.interact?.action==='elevator');
       }
-      return best;
+      const target=prop||door;
+      if(!target)return null;
+      const lift=door?.lift||['widget_lift','elevator'].includes(prop?.interact?.action);
+      return {next,target,prop,lift,label:(lift?'Lift → ':'Walk to ')+CAMPUS[next][1]};
     }
-
-    function inBounds(x, y, w, h) {
-      return x >= 0 && y >= 0 && x < w && y < h;
-    }
-    Object.assign(exports, { findPath, adjacentTile });
+    Object.assign(exports, { itinerary, mapPoint, entrance });
   },
   "js/entities/vehicles.js": (exports, require) => {
     // Driverless traffic shares one route, including the underground connections.
@@ -53328,8 +54221,16 @@
 
     const $ = (id) => document.getElementById(id);
 
-    let lastStats;
+    let lastStats, lastTravel;
     function updateHUD() {
+      if(lastTravel!==!!state.teleport){
+        lastTravel=!!state.teleport;
+        const travel=$('btn-travel');
+        travel.classList.toggle('instant',lastTravel);
+        travel.firstElementChild.textContent=lastTravel?'✦':'↗';
+        travel.lastElementChild.textContent=lastTravel?'Instant teleport':'Travel';
+        travel.setAttribute('aria-label',lastTravel?'Instant teleport · Open dome map':'Open travel menu');
+      }
       const cap=maxEthics(),time=formatBillableTime(displayedBillableMs());
       const remaining = Math.max(0, Math.ceil((state.slowUntil - now()) / 1000));
       const key=[state.gold,cap,state.ethics,state.streak,time,remaining].join('|');
@@ -54522,6 +55423,7 @@
       const live=()=>!!session()&&!session().done;
       const choice=(label,fn)=>({label,fn});
       let clock=null,wait=null,busy=false,generation=0,askedAt=0,ready=false;
+      let arming=false,queued=null;
       const log=()=>session()?.transcript||[];
       const controls=()=>({run:session()?.run,revision:session()?.revision});
       const box=()=>document.getElementById('dialogue');
@@ -54530,7 +55432,7 @@
         clearScene();hideDialogueTimer();delete box().dataset.feedback;
       }
       function cancel(){
-        generation++;leaving=false;busy=false;ready=false;clear();stand(false);music(false);
+        generation++;leaving=false;busy=false;ready=false;arming=false;queued=null;clear();stand(false);music(false);
       }
       let leaving=false;
       async function walkOut(done){
@@ -54574,7 +55476,8 @@
         const f=depositionFile(getFile()),rules=depositionRules(getRules());
         const next=rules.id==='federal'?'california':'federal';
         const repeat=Object.entries(getState().depositionPaid).some(([k,v])=>v===dayKey(now())&&k.endsWith(':'+mode));
-        table({name:f.caption,text:f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
+        const timing=mode==='defend'?'Defense · '+DEPOSITION_OBJECTION_MS/1000+' seconds per question. Use Pause timer or Esc for a break.':'Taking testimony · Untimed. Take as long as you need.';
+        table({name:f.caption,text:timing+' '+f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
           choices:[choice((mode==='defend'?'✓ ':'')+'Defend '+f.defend.witness.name,()=>setup('defend')),
             choice((mode==='take'?'✓ ':'')+'Take testimony from '+f.take.witness.name,()=>setup('take')),
             choice('Switch to '+depositionRules(next).label,()=>{setRules(next);setup(mode);}),
@@ -54591,8 +55494,10 @@
           arrived=true;buildNpcs();
           const lines=sceneFor(openingEntries(session()));
           const duration=say(lines)??sceneDuration(lines);
-          table({name:'S.T.E.N.O. · On the record',text:openingEntries(session())[0].text,choices:[choice('First question',prompt),choice('Take a break',pause)]});
-          wait=setTimeout(prompt,duration+100);
+          const timed=mode==='defend';
+          table({name:'S.T.E.N.O. · On the record',text:(timed?'Start when you’re ready. Pause timer saves your time. ':'')+openingEntries(session())[0].text,
+            choices:[choice('First question · '+(timed?clockLabel(DEPOSITION_OBJECTION_MS):'Untimed'),prompt),choice('Take a break',pause)]});
+          if(!timed)wait=setTimeout(prompt,duration+100);
         };
         table({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
         entrance(seated);
@@ -54604,6 +55509,7 @@
         return true;
       }
       async function pause(end=false){
+        if(arming){queued??=()=>pause(end);return;}
         if(leaving||busy||session()?.paused)return;
         ready=false;clear();music(false);hideDialogue();
         if(!await stage('pause'))return;
@@ -54611,7 +55517,8 @@
         if(end===true)confirmEnd();else breakMenu();
       }
       function breakMenu(){
-        table({name:'S.T.E.N.O. · Off the record.',text:'Your place is saved.'+(session().mode==='defend'?' '+clockLabel(session().remaining)+' remaining.':'')+' The firm clock continues online.',
+        table({name:session().mode==='defend'?'Timer paused · '+clockLabel(session().remaining)+' left':'S.T.E.N.O. · Off the record.',
+          text:'Your place is saved. Resume when you’re ready. The firm clock continues online.',
           choices:[choice('Resume deposition',()=>prompt(true)),choice('Review file',()=>file(breakMenu)),choice('End deposition',confirmEnd)]});
       }
       function open(){
@@ -54622,35 +55529,60 @@
         return prompt();
       }
       function timer(s){
-        const name=document.getElementById('dialogue-name'),base=name.textContent;
+        const counter=box().querySelector('.table-clock');
         const tick=()=>{
           const left=s.deadline-now();
           if(left<=0){step({type:'deposition_answer',choice:'timeout'});return;}
-          const label=base+' · '+clockLabel(left);
-          if(name.textContent!==label)name.textContent=label;
+          const label=clockLabel(left);
+          if(counter.textContent!==label)counter.textContent=label;
           showDialogueTimer(left/DEPOSITION_OBJECTION_MS);clock=setTimeout(tick,Math.min(left,100));
         };
         tick();
+      }
+      // Paint the clickable question first. During the paint and the server round
+      // trip accept one early answer or pause. A saved deadline is never restarted.
+      async function startClock(resume,entries){
+        const token=generation;
+        arming=true;
+        if(!session().deadline){
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          if(token!==generation)return;
+        }
+        try{
+          if(!await stage(resume?'resume':'ready'))return;
+        }catch(error){
+          if(token!==generation)return;
+          arming=false;queued=null;hideDialogueTimer();
+          table({name:'S.T.E.N.O.',text:error.message,choices:[choice('Return to the record',open)]});
+          return;
+        }
+        arming=false;ready=true;askedAt=now();
+        const early=queued;queued=null;
+        if(early)return early();
+        say(sceneFor(entries));
+        timer(session());
       }
       async function prompt(resume=false){
         clear();
         if(!session())return;
         if(session().done)return finish();
         document.querySelector('.exhibit-reader[open]')?.close();
-        if(!await stage(resume?'resume':'ready'))return;
-        ready=true;sit();music(true);
+        sit();music(true);
         const s=session(),roles=depositionRoles(s),q=currentQuestion(s),f=depositionFile(s.id);
-        const tools=[choice('Take a break',pause),choice('End deposition',()=>pause(true))];
+        const tools=[s.mode==='defend'?{label:'Pause timer',fn:pause,pauseTimer:true}:choice('Take a break',pause),
+          choice('End deposition',()=>pause(true))];
         const back=resume?[{who:'reporter',text:'Back on the record.'}]:[];
-        askedAt=now();
         if(s.mode==='defend'){
           const entries=questionEntries(s);
-          say(sceneFor([...back,...(resume?[]:entries)]));
+          const left=s.deadline?Math.max(0,s.deadline-now()):s.remaining;
           table({name:roles.counsel.name+' · Q'+(s.turn+1)+' of '+f.defend.turns.length+' · '+depositionRules(s.jurisdiction).short,
-            text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),tools, numbered:true,choices:[...objectionKeys(s).map(k=>choice(callLabel(k),()=>step({type:'deposition_answer',choice:k}))),
+            text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),tools, countdown:clockLabel(left), numbered:true,choices:[...objectionKeys(s).map(k=>choice(callLabel(k),()=>step({type:'deposition_answer',choice:k}))),
               choice('No objection',()=>step({type:'deposition_answer',choice:'none'}))]});
-          timer(s);return;
+          showDialogueTimer(left/DEPOSITION_OBJECTION_MS);
+          return startClock(resume,resume?back:entries);
         }
+        if(!await stage(resume?'resume':'ready'))return;
+        ready=true;askedAt=now();
         if(resume)say(sceneFor(back));
         if(s.pending){
           const flaw=s.pending.flaw;
@@ -54661,6 +55593,7 @@
           choices:[...q.options.map(o=>choice(o.text,()=>step({type:'deposition_ask',option:o.index})))],tools,numbered:true});
       }
       async function step(action){
+        if(arming){queued??=()=>step(action);return;}
         if(busy||!ready||!live())return;
         ready=false;busy=true;clear();
         const token=generation,s=session(),skip=s.mode==='defend'?questionEntries(s).length:0;
@@ -54692,7 +55625,7 @@
         table({name:'Off the record',text:summary+' Objections to review · '+(groups.map(g=>g.title+' × '+g.items.length).join(', ')||'None'),
           choices:[choice('Review objections and transcript',()=>readBack(finish)),choice('Close the file',quit)]});
       }
-      return {open,review:()=>file(),resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>clock!==null,get log(){return log();},WHO};
+      return {open,review:()=>file(),resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>arming||clock!==null,get log(){return log();},WHO};
     }
     Object.assign(exports, { WHO, callFeedback, createDepositionScene });
   },
@@ -54770,14 +55703,28 @@
     // The table owns the bottom strip only during the exercise. Keep action
     // buttons separate from the numbered answers and move focus out of chat.
     function tableDialogue(show,options) {
-      const {tools=[],review,numbered=false,...rest}=options;
+      const {tools=[],review,countdown,numbered=false,...rest}=options;
       show(rest);
       const panel=document.getElementById('dialogue');
       panel.dataset.table=numbered?'question':'stage';
       const actions=append(panel,'div','');
       actions.className='table-actions';
+      if(countdown){
+        actions.classList.add('table-timed');
+        const counter=append(actions,'span',countdown);
+        counter.className='table-clock';
+        counter.setAttribute('role','timer');
+        counter.setAttribute('aria-live','off');
+        counter.setAttribute('aria-label','Time left');
+      }
       for(const tool of tools){
         const button=append(actions,'button',tool.label);
+        if(tool.pauseTimer){
+          button.className='table-pause';
+          button.setAttribute('aria-keyshortcuts','Escape');
+          button.title='Pause timer (Esc)';
+          append(button,'kbd','Esc').setAttribute('aria-hidden','true');
+        }
         button.onclick=()=>tool.fn();
       }
       if(review){
@@ -55225,7 +56172,7 @@
             const index=visitors.indexOf(m);
             const row = bench.y - 1.1;
             Object.assign(actor, {x:door.x+index, y:door.y, speed:4.6});
-            m.delay = 1.9 + index * .35;
+            m.delay = 1.7 + index * .25;
             actor.setPath([{x:door.x,y:door.y}, {x:bench.x+8.6,y:row}, {x:m.chair.x,y:row}, m.chair], () => seat(m));
             continue;
           }
@@ -55250,7 +56197,7 @@
         actor.activity = null;
         m.rest = 1;
         m.stop = 0;
-        if(justiceZone(m.def.justiceId,minute)==='supreme_chambers'){
+        if((m.destination=justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom'){
           m.place='chambers';
           m.delay=0;
           return;
@@ -55320,7 +56267,7 @@
         members.forEach(seat);
         court.phase = 'session';
       } else if (period === 'returning') change(period);
-      else for(const m of members)if(justiceZone(m.def.justiceId,minute)==='supreme_chambers')leaveBench(m);
+      else for(const m of members)if((m.destination=justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom')leaveBench(m);
       return court;
     }
     Object.assign(exports, { createCourt });

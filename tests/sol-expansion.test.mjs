@@ -100,12 +100,14 @@ test('shared wardrobe, hoverboard and rod persist. Reeling needs timing after th
   assert.throws(()=>act(p,{type:'buy_board'}),/2,500/);
   p.gold=2695;
   for(const type of ['buy_board','buy_board','buy_rod'])act(p,{type});
+  p.zone='tailor';
   act(p,{type:'apprenticeship_buy_cosmetic',id:'watch-gold'});
   assert.equal(p.gold,0);
   const q=normalizeSave(p);
   assert.ok(q.board&&q.riding&&q.fishing.rod&&q.apprenticeship.cosmetics.includes('watch-gold'));
   q.outfits=[{suit:'#765432'}];
-  for(const zone of ['depot','apartment']){
+  q.zone='depot';assert.throws(()=>act(q,{type:'wear_suit',index:0}));
+  for(const zone of ['tailor','apartment']){
     q.zone=zone;
     assert.equal(act(q,{type:'wear_suit',index:0}).cost,0);
     assert.equal(q.suit,'#765432');

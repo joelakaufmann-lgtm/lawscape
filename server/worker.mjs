@@ -65,7 +65,7 @@ async function handleApi(request, env, ctx, url, identity) {
   if (route === 'POST /api/account/act') {
     const body = await readJsonBody(request);
     if (!body || typeof body !== 'object' || Array.isArray(body) || !body.action || typeof body.action !== 'object') return badRequest();
-    const needsRoom=['sleep','day_checkpoint','set_zone','arrange_paintings','coffee','cafe_eat'].includes(body.action.type)
+    const needsRoom=['sleep','day_checkpoint','set_zone','arrange_paintings','coffee','cafe_eat','wear_suit','legacy_suit','apprenticeship_equip'].includes(body.action.type)
       || (body.action.type === 'select_music' && body.action.device === 'apartment_speakers');
     const world=needsRoom?await firmRoom(env).world(email):null;
     if(!world && ['sleep','day_checkpoint'].includes(body.action.type))return badRequest();

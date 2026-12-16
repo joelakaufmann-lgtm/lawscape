@@ -55,11 +55,27 @@ export function chamberVisitors(minute) {
     return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
   });
 }
+const recessTrips=[
+  ['great_hall',[1,6],[[[3,5],[3,7],[3,9]],[[5,5],[5,7],[5,9]]]],
+  ['law_library',[0,7],[[[4,5],[4,7],[4,9]],[[5,5],[5,7],[5,9]]]],
+  ['steakhouse',[5,8],[[[4,4],[4,6],[4,7]],[[7,4],[7,6],[7,7]]]],
+];
+export const visitorStops=recessTrips.map(([key])=>key);
+export function visitingRobots(zone,minute){
+  const trip=recessTrips[chambersGroup(minute)];
+  if(!trip||zone!==trip[0])return [];
+  return trip[1].map((seat,index)=>{
+    const justice=MARS_JUSTICES[seat],route=trip[2][index], [x,y]=route[0];
+    return {...justice,talk:'chambers_justice',roaming:true,x,y,route,wander:true,speed:1.45,
+      look:{robotJustice:justice.surname},facing:index?-1:1};
+  });
+}
 export function justiceZone(id,minute) {
   if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
   const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
   const group=chambersGroup(minute);
   if(seat<0 || group<0)return null;
+  if(recessTrips[group][1].includes(seat))return recessTrips[group][0];
   return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
 }
 

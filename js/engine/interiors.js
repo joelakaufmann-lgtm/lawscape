@@ -24,7 +24,7 @@ const plans = {
   conference_room: [485, 237, 1.1014, 'plant'],
   great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
   courtroom: [493, 196, 0.5589, 'drape marblecolumn'],
-  district_court: [493, 177, 0.5605, 'bronzedoors flag'],
+  district_court: [493, 177, 0.5605, 'bronzedoors'],
   steakhouse: [489, 220, 0.9691, 'grillpass sconce drape plant'],
   barbershop: [520, 239, 1.2124, 'barbermirror benchv plant'],
 };
@@ -81,6 +81,19 @@ export function paintInterior(ctx,image,room) {
     // Swap the shelving and launch pad window around the floor's centre.
     ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
   }else ctx.drawImage(image,x,y,w,h);
+  if(room===INTERIORS.district_court){
+    // Extend the next unoccupied wood bay over the old painted standard.
+    // Below the baseboard follow the floorboards in the opposite direction.
+    ctx.save();ctx.translate(x,y);ctx.scale(w/1040,h/650);
+    const copy=(points,dx,dy)=>{
+      ctx.save();ctx.beginPath();
+      points.forEach(([u,v])=>ctx.lineTo(u,v));ctx.closePath();ctx.clip();
+      ctx.drawImage(image,dx,dy,1040,650);ctx.restore();
+    };
+    copy([[813,295],[849,313],[849,362],[813,344]],-30,-15);
+    copy([[813,343],[849,361],[849,385],[813,367]],-34,-17);
+    ctx.restore();
+  }
   if(room===INTERIORS.great_hall){
     ctx.save();ctx.translate(x,y);ctx.scale(w/1586,h/992);hallPanels(ctx);ctx.restore();
   }
@@ -187,7 +200,7 @@ function widgetInlay(ctx) {
 // sequence and hover time overlap the network and decode work.
 function roomFiles(id){
   if(!CAMPUS[id])return [];
-  const files=id==='street'?['ground','civic','market','orbital','east','garden','orchard','port','widget']
+  const files=id==='street'?['ground','civic','market','orbital','east','district-wide','garden','orchard','port','widget']
     : INTERIORS[id]?[INTERIORS[id].file]
     : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
   if(id==='apartment')files.push('sunrise','tudorbed');
@@ -201,7 +214,7 @@ export function warmRoom(id){
 }
 export async function prepareRoom(id){
   const files=roomFiles(id);
-  const required=id==='street'?files.filter(f=>!['garden','orchard'].includes(f))
+  const required=id==='street'?files.filter(f=>!['district-wide','garden','orchard'].includes(f))
     :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
   prepareTextures(files,undefined,true);
   let deadline;

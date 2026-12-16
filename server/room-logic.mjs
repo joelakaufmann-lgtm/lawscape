@@ -27,6 +27,8 @@ const VIOLATIONS_BEFORE_CLOSE = 3;
 
 // `units` is the apartment register: unit number -> { pid, name, at, home }.
 // The adapter loads it from storage and saves it again when `fx.units` is set.
+import { practiceMessage, leavePractice, sweepPractices } from './mock-court.mjs';
+
 export function createRoom({ seq = 0, units = {} } = {}) {
   return { seq, conns: new Map(), units };
 }
@@ -242,6 +244,7 @@ export function onLeave(room, cid, reason = 'left', now = Date.now()) {
   leaveDinner(room, fx, conn);
   releaseDesk(room, fx, conn);
   leaveClass(room,fx,conn,now);
+  leavePractice(room,fx,conn,now,true);
   room.conns.delete(cid);
   showGuestsOut(room, fx, conn, now);
   if (conn.joined) broadcast(room, fx, { t: 'left', pid: conn.pid, reason });
@@ -303,6 +306,7 @@ export function onMessage(room, cid, raw, now) {
   }
 
   switch (msg.t) {
+    case 'practice': return practiceMessage(room,fx,conn,msg,now);
     case 'ping': unicast(fx, cid, { t: 'pong' }); return fx;
     case 'resync': fx.unicast.push({ cid, msg: snapshotFor(room, cid, now) }); return fx;
     case 'join': return conn.joined ? changeZone(room, fx, conn, msg, now) : join(room, fx, conn, msg, now);
@@ -389,6 +393,7 @@ function changeZone(room, fx, conn, msg, now) {
   releaseDesk(room, fx, conn);
   leaveDinner(room, fx, conn);
   leaveClass(room,fx,conn,now);
+  if(conn.zone!==msg.zone||msg.hearing)leavePractice(room,fx,conn,now);
   const wasHome = isHome(conn);
   const start=msg.hearing && conn.zone==='great_hall' && msg.zone==='courtroom';
   place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
@@ -632,6 +637,7 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
 // lets the adapter fold in the runtime's auto-response (ping) timestamps.
 export function sweepIdle(room, now, lastSeen = (conn) => conn.lastAt) {
   const fx = effects();
+  sweepPractices(room,fx,now);
   finishHearing(room,fx,now);
   const called=students(room).find(c=>c.student.until&&c.student.until<=now);
   if(called)rotate(room,fx,called,called.student.index+1,now,'Time. Next question.');

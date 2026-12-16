@@ -37,6 +37,8 @@ test('the twelve Depot goals support a private, persistent wishlist without rese
   assert.deepEqual(saved.wishlist,p.wishlist);
   assert.equal(JSON.stringify(presenceOf({character:p})).includes('wishlist'),false);
   buy(saved,'neon');
+  assert.throws(()=>buy(saved,'tie-bolo'),/Tailor/);
+  saved.zone='tailor';
   buy(saved,'tie-bolo');
   assert.equal(saved.gold,4550);
   assert.deepEqual(saved.wishlist,p.wishlist.filter(id=>id!=='neon' && id!=='tie-bolo'));
@@ -81,19 +83,23 @@ test('old saves receive already earned gear without spending or granting price-l
   assert.deepEqual(normalizeSave(player({packCorrect:{nv:'bad',tx:-5}})).apprenticeship.cosmetics,[]);
 });
 
-test('the New York case and California board require both scored answers and payment at the Depot', () => {
+test('the New York case and California board require scored answers and payment at their respective shops', () => {
   const p = player({packCorrect:{ny:9,ca:9}});
   assert.throws(()=>buy(p,'case-ny'),/New York/);
   assert.throws(()=>buy(p,'board-california'),/California/);
   p.packCorrect = {ny:10,ca:10};
   p.zone = 'office';
-  assert.throws(()=>buy(p,'case-ny'),/Shipping Depot/);
+  assert.throws(()=>buy(p,'case-ny'),/Tailor/);
   assert.throws(()=>buy(p,'neon'),/Shipping Depot/);
   p.zone = 'depot';
+  assert.throws(()=>buy(p,'case-ny'),/Tailor/);
+  p.zone='tailor';
   p.gold = 300;
   buy(p,'case-ny');
   assert.equal(p.gold,0);
   assert.throws(()=>buy(p,'case-ny'),/already own/);
+  assert.throws(()=>buy(p,'board-california'),/Shipping Depot/);
+  p.zone='depot';
   assert.throws(()=>buy(p,'board-california'),/1500/);
   p.gold = 1500;
   buy(p,'board-california');
@@ -112,9 +118,14 @@ test('the New York case and California board require both scored answers and pay
 
 test('all six pieces can be worn together and covered items yield to the new selection', () => {
   const p = normalizeSave(player({packCorrect:{nv:10,tx:10,ny:10,ca:10}}));
+  p.zone='tailor';
   for (const id of ['hat-fedora','aviators','case-oxblood','tie-brass']) act(p,{type:'apprenticeship_buy_cosmetic',id});
   const pieces = COLLECTIBLES.filter(i=>i.look);
-  for (const item of pieces) item.price ? buy(p,item.id) : wear(p,item.id);
+  for (const item of pieces){
+    p.zone=item.slot==='board'?'depot':'tailor';
+    item.price ? buy(p,item.id) : wear(p,item.id);
+  }
+  p.zone='apartment';
   wear(p,'hat-fedora',false);
   assert.deepEqual(p.apprenticeship.equipped,pieces.map(i=>i.id));
   const look = appearanceLook(p,p.apprenticeship.equipped);
@@ -122,6 +133,7 @@ test('all six pieces can be worn together and covered items yield to the new sel
   assert.equal(look.sunglasses,'vegas');
   assert.equal(look.initials,'TP');
   assert.ok(look.boots && look.bolo && look.sunsetBoard);
+  p.zone='tailor';
   act(p,{type:'apprenticeship_buy_cosmetic',id:'outfit-gown'});
   assert.ok(!p.apprenticeship.equipped.includes('boots-texas'));
   assert.ok(!p.apprenticeship.equipped.includes('tie-bolo'));
@@ -131,7 +143,7 @@ test('all six pieces can be worn together and covered items yield to the new sel
 
 test('online purchase retries charge once and remove only the purchased wish', () => {
   const doc = freshDoc('depot@example.com',now);
-  doc.character = player({wishlist:['shades-vegas','mansion']});
+  doc.character = player({zone:'tailor',wishlist:['shades-vegas','mansion']});
   const ledger = createMemoryLedger();
   const post = () => applyAccountAction(doc,{clientId:'depot',seq:1,action:{
     type:'apprenticeship_buy_cosmetic',id:'shades-vegas',
@@ -168,11 +180,11 @@ test('home deliveries respect their prerequisites and expose only display detail
 });
 
 test('a second attorney sees live equipment and the same saved look on reconnect, never a stale echo', () => {
-  const p = player({packCorrect:{ny:10},wishlist:['mansion']});
+  const p = player({zone:'tailor',visited:['tailor'],packCorrect:{ny:10},wishlist:['mansion']});
   const presence = () => presenceOf({character:p});
   const room = createRoom(), client = newRoom();
   onConnect(room,{cid:'host',pid:'a',...presence()},now);
-  send(room,'host','join',{zone:'depot',x:3,y:4});
+  send(room,'host','join',{zone:'tailor',x:3,y:4});
   onConnect(room,{cid:'guest',pid:'b',name:'Guest'},now);
   const refresh = () => applyRoomMessage(client,snapshotFor(room,'guest',now));
   refresh();

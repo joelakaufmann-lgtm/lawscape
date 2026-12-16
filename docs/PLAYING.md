@@ -107,7 +107,11 @@ over and interact. WASD and arrow keys also move. Press `E` beside a door or obj
 line **The Judicial Dome**. Hover over a building to see its name. Select the building to walk to its door. **Travel**
 (or T) shows all 38 destinations. Visit a room through its entrance to
 unlock its shortcut. Reach the upper floors of LQ HQ by elevator from the lobby.
-Locked cards give directions. A launch-page preview leaves the lock in place.
+Search the dome map, select a destination and choose **Show entrance**.
+Follow the gold marker or tap the instruction to walk to the next door.
+Choose the highlighted stop at a lift. The marker advances with you. Use
+**Cancel route** to clear it. Previewing a place leaves its shortcut locked.
+With the Instant teleport upgrade, check the destination and confirm the jump.
 Each attorney keeps their own discoveries. Outside, **Go Home** returns you to
 your apartment. **Go to Work** takes you to the Law Office in solo play and
 the Associates’ Floor in the online firm, even on your first commute.
@@ -121,7 +125,9 @@ Explore your office, Jim's corner office, Linda's office, the conference room,
 the Associates' Floor, the Supreme Court of Mars, Shannon’s, The Judicial Dome and its park,
 and The Tudor, where your apartment is (lobby, lift, a hallway on each floor).
 Scroll, pinch or press `+` and `-` to zoom. Press `0` to reset the zoom or `M` to mute.
-In **Settings**, use **Music** for tracks, **Ambience** for room sounds like
+Outside, choose **Dome overview** for the whole district and **Return to street**
+to restore your walking zoom. Smaller steps near the overview help you keep
+track of your position. In **Settings**, use **Music** for tracks, **Ambience** for room sounds like
 the Data Center fans and **Sound effects** for actions like opening doors.
 
 ### Choose your music
@@ -164,11 +170,16 @@ section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
 the bailiff, where everyone sits. Choose **Ask about the Supreme Court** for
 the U.S. Court’s procedures, opinions, argument audio or Mars recess hours.
 
-During **recess**, six robots stay on the courtroom floor. Three others visit
+During **recess**, four robots stay on the courtroom floor. Look for a pair
+chatting in the Great Hall, Law Library or Mothership Cafe. Three others visit
 **Judge’s Chambers**, through the door to the right of the bench. The group
 changes at each recess. Tap a robot, press **E** beside one, or choose **Meet
-the justices**. Select **Visit in chambers** to follow a Justice there. You can
-also sit at the conference table.
+the justices**. The directory shows where to meet each robot. Visit chambers or
+follow the entrance marker for a public stop. The robots return before a session.
+
+In solo play, choose **Read the opinion** to open the source at the cited page.
+**Case facts and excerpts** gives you the background and selected passages.
+Live Q&A requires an online firm.
 
 In the online firm, choose **Ask a question** or tap a visitor in chambers.
 Write your own question or choose **Case question**, **Hypothetical** or
@@ -181,8 +192,7 @@ The robots are fictional. They speak in the first person and quote excerpts from
 their Justice’s writings. **Read exchange** shows the opinion type, exact words
 and a page link for each passage. The robot’s explanation can be wrong. If its
 sources only cover part of the question, look for the **Law clerk** section
-with suggestions for further research. In solo play or with live answers off,
-you can still read excerpts and open the opinions.
+with suggestions for further research.
 
 Answering a question uses the firm’s Anthropic allowance. Anthropic receives
 the current question and, for follow-ups, the previous one. The law clerk may
@@ -239,8 +249,9 @@ California exercise. Select **Begin** to bring in the witness, opposing
 counsel and S.T.E.N.O., the robot court reporter. Skip their entrance or watch
 them take their seats. In Settings you can turn speech on or off.
 
-- **Defend** the witness. You have 20 seconds to object or deliberately choose
-  **No objection**. Click a choice or use its number. Chat is covered while
+- **Defend** the witness. Choose **First question** when you’re ready.
+  You have 20 seconds per question to object or choose **No objection**.
+  Click a choice or use its number. Chat is covered while
   the table is in use. Compare **Your call**, **Correct call** and **Why**
   before continuing. Select **Off the record** at the end to watch the
   parties leave and see the summary.
@@ -250,9 +261,10 @@ them take their seats. In Settings you can turn speech on or off.
   practice. A perfect nine-question Penrose defense pays 900 gold. A timeout,
   mistake, withdrawal or break pays zero. On the first run of each side per UTC
   day, a wrong objection or flawed question costs 1 Ethics. Practice is risk-free.
-- **Take a break** during a question or between turns. The reporter goes off
-  the record. Resume at the same decision with the same time left. Use
-  **End deposition** to leave the file. The shared online clock keeps running.
+- Choose **Pause timer** or press `Esc` during a timed question. Resume
+  with the same time left. Choose **Take a break** between turns or while
+  taking testimony. Use **End deposition** to leave the file. The shared
+  online clock keeps running.
 
 Five **files** are on the table: *Penrose v. Juris Stationers* and four adapted
 from the author's [Depo Doom](https://github.com/joelakaufmann-lgtm/depo-doom)
@@ -338,13 +350,20 @@ Try `find lq in London` to find a signal.
 Visit **Tailor** between the law office and The Tudor. Try on a suit
 and choose its colors for free. A confirmed fitting costs **100 gold** for the
 first fitting of each combination. Wear purchased looks again free from your
-wardrobe to the right of your apartment coffee machine or **Shipping Depot → Owned**. Use **Journal → Wardrobe** for character edits, earned
-pieces and the saved look from an earlier version. **Tailor → Accessories**
-has shades and a watch. Try the **Hat rack** for a Mars cap (40 gold), soft
-fedora (65) or Dome sun hat (80). Buying a hat equips it immediately.
+wardrobe at home, including Redacre, or at Hem’s. Wardrobe holds owned
+and earned items and a saved look from earlier versions. Use **Tailor → Shop**
+for accessories and formalwear. Try the **Hat rack** or **Tie shop**. Classic
+and slim ties cost 35 gold and bow ties cost 45. Mix ten colors with four
+patterns. Preview a piece, confirm the purchase and choose **Wear now**.
+Only one piece of neckwear fits at a time.
+
+**Journal → Characters met** starts with unnamed silhouettes. Talk to people
+to reveal their names, jobs and the last place you met. Choose **Show entrance**
+to get back there. The journal stays private. It saves no conversation text.
 
 Head east past The Tudor, the Supreme Court of Mars and Shannon’s. At
-**Mothership Cafe**, pick one of two chairs at a table. Copper will take your order.
+**Mothership Cafe**, pick one of two chairs at a table. Copper will take your order. With character voices on, listen for a welcome,
+an order confirmation and a line when the food arrives.
 The vegan kitchen serves a Martian harvest bowl, Red mesa tacos and a Sunrise
 citrus tart at no charge. Choose **Eat** to restore **30 Ethics**. **Green juice**
 costs **100 gold** and restores Ethics to your current maximum. Wait one game
@@ -362,13 +381,15 @@ away to free your seat.
 Between the barber and LQ HQ, visit the **Shipping Depot**, owned by
 **QuickShip Logistics, LLC**. Select **Bobby · Rover Driver** to ask
 Bobby “Big Rig” Benson about deliveries to pods without tunnels. His
-Sandoval deposition is in the firm’s conference room.
+Sandoval deposition is in the firm’s conference room. Open **Dispatch** to
+take a digger tooth to Mara Calder at the Data Center, then return to QuickShip
+to file the delivery receipt.
 
 To shop, select the gold
-**Shipping Department** plaque on the counter. Open the catalog to order a
-**400-gold leather couch**, other apartment furnishings, a watch or a fishing
-rod. Deliveries appear at home immediately. A leather couch replaces the
-blue couch if you have City View. The catalog also sells a **2,500-gold hoverboard**.
+**Shipping Department** plaque on the counter. **Home deliveries** includes a
+**400-gold leather couch** and other apartment furnishings. Deliveries appear at
+home immediately. A leather couch replaces the blue couch if you have City View.
+Open **Equipment** for headphones, a fishing rod or a **2,500-gold hoverboard**.
 Ride at six tiles per second outdoors or switch back to walking. The board
 stows when you go inside or fish.
 
@@ -379,8 +400,8 @@ replies from this attorney count, including those in Mixed practice.
 
 - Answer **10 Nevada** questions correctly for the Silver State Cowboy Hat,
   or **10 Texas** questions for the Texas Cowboy Boots. Both go straight to
-  your wardrobe for free. Wear them from **Owned** or **Journal → Wardrobe**.
-- The Turquoise Bolo Tie costs **100 gold** and Vegas After Dark Sunglasses
+  your wardrobe for free. Wear them at home or at the Tailor.
+- At Hem’s, the Turquoise Bolo Tie costs **100 gold** and Vegas After Dark Sunglasses
   cost **150**. The New York Luxury Briefcase costs **300** after **10 New
   York** answers. The California Convertible Hoverboard costs **1,500** after
   **10 California** answers. Only correct answers count. The sunset board
@@ -415,11 +436,28 @@ Continue east past LQ HQ to the **District Court of Mars**. Enter through the re
 box is on your left and the witness box on your right. Use **Select judge**
 at the empty bench or **Ask to preside** in chambers. In *Mars v. Moneybags*,
 question Hem and the defendant, respond to objections and compare two
-exhibits. Copperfield keeps notes for this private, ungraded session.
-Close the panel to view the courtroom, then return to the bench to resume.
-Adjourning or reloading ends the exercise. Take the bronze side door by the jury box to
+exhibits. Mina Reyes calls the matter and Copperfield keeps notes. Follow the
+witness to the stand, choose **Focus speaker** or return to a view of the whole
+courtroom. **Skip walk** affects only your view. Close and reopen the bench
+to resume. Private practice ends when you adjourn or reload.
+
+At the Great Hall desk or through Derek Balam, choose **Vega v. Movemo**.
+Interview P.I.X., respond to Linda Firestone’s objections and seal the record
+before arguing the meaning of a safe stop. Vega can reserve 20 of 90 seconds
+for rebuttal. Movemo gets 90 seconds. The light lets you finish a pending
+answer. Draft your wording locally or choose a scripted move directly. Review
+the transcript for coaching. Recorded arguments use a separate player.
+
+Both exercises are ungraded. Play both sides in private. Online, choose
+**Host**, **Join** or **Watch from gallery** in the same courtroom. An advocate
+can call on scripted counsel for an empty seat. The gallery can change its view,
+captions and voice volume. **Hear line** uses your device’s available voices.
+Leaving the hearing releases a seat. A disconnected advocate has 30 seconds
+to return. Only confirmed moves are shared with participants.
+
+Take the bronze side door by the District Court jury box to
 **Judge’s Chambers**. The Ruth Bader Ginsburg, Antonin Scalia, Anthony Kennedy,
-Stephen Breyer and John Paul Stevens robots are here at any hour. Select one
+Stephen Breyer and John Paul Stevens robots are here between hearings. Select one
 to read an opinion in solo play. Online, choose one of six starter questions
 or type your own, then ask a follow-up. The firm can see the exchange.
 Use **Production Schedule** on the left to browse
@@ -447,6 +485,12 @@ Sit at a **Law School** bench to join Professor Jev’s class. Answer in chat
 or type **Pass**. Online, the professor rotates among seated students.
 Choose **Ask about ethics** for office hours, then pick a state to see
 the matching library entry and its [Ethics Check source](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
+Choose **Quiz me** for three ungraded ethics decisions and a follow-up that
+changes one fact. Pick a jurisdiction, request a hint or replay an explanation.
+Each answer includes a reason and source. These exercises await independent
+review and leave BarMail progress alone. Character voices and mute control the
+spoken prompts. Your typed questions stay out of the audio.
+
 On a configured firm server, **Ask Jev** sends just the typed question for
 topic matching at TypeSafe. Use fictional questions without client details.
 The professor and Derek share a limit of 30 questions per day per account.
@@ -502,7 +546,7 @@ review. Keep documents, client information and credentials out of the game.
 Email instructions are also available. The developer verifies licensure
 and identity. Track or withdraw the request in **My jurisdictions and reviews**.
 
-The U.S., Canadian and UK flags stand to the right of the District Court judge. Approved licenses
+The U.S., Canadian and UK flags hang at the State Bar of Mars. Approved licenses
 add flags for the represented jurisdictions in the online firm. These flags
 carry no names. Choose separately whether to show your jurisdiction on your
 name tag. You can also review matching questions privately.

@@ -81,7 +81,7 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
         const index=visitors.indexOf(m);
         const row = bench.y - 1.1;
         Object.assign(actor, {x:door.x+index, y:door.y, speed:4.6});
-        m.delay = 1.9 + index * .35;
+        m.delay = 1.7 + index * .25;
         actor.setPath([{x:door.x,y:door.y}, {x:bench.x+8.6,y:row}, {x:m.chair.x,y:row}, m.chair], () => seat(m));
         continue;
       }
@@ -106,7 +106,7 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     actor.activity = null;
     m.rest = 1;
     m.stop = 0;
-    if(justiceZone(m.def.justiceId,minute)==='supreme_chambers'){
+    if((m.destination=justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom'){
       m.place='chambers';
       m.delay=0;
       return;
@@ -176,6 +176,6 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     members.forEach(seat);
     court.phase = 'session';
   } else if (period === 'returning') change(period);
-  else for(const m of members)if(justiceZone(m.def.justiceId,minute)==='supreme_chambers')leaveBench(m);
+  else for(const m of members)if((m.destination=justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom')leaveBench(m);
   return court;
 }

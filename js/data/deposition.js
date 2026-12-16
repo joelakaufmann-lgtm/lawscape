@@ -154,7 +154,7 @@ export const DEPOSITIONS = {
           answer: 'No. I mean, not always. Sometimes things slip.',
           rephrase: 'How many deadlines did Juris Stationers miss last year?',
           rephrasedAnswer: 'Three, out of about four hundred orders.',
-          why: '“Always” is argumentative and assumes facts not in evidence: a form objection, stated briefly.' },
+          why: '“Always” assumes every delivery was late. Only this order’s delay is in the record. The question is argumentative because it asks the witness to accept that unsupported conclusion.' },
         { q: 'After the complaint was served, what did you tell your company’s lawyer about the delay?', flaw: 'privilege',
           answer: 'I told our lawyer that the laminator log would show—',
           rephrase: 'Without telling me what you discussed with counsel: did you keep a laminator maintenance log?',

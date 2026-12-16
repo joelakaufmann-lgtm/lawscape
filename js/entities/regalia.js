@@ -169,3 +169,20 @@ export function boardWake(ctx, actor, t, aspect) {
   }
   ctx.restore();
 }
+// The cut clips both the tie and the weave. Actor handles pose and back view.
+export function silk(ctx,look){
+  const bow=look.cut===2,w=look.cut===1?1.25:2.2;
+  ctx.save();
+  const edge=bow?[[-5,-59],[0,-57.6],[5,-59],[5,-54],[0,-56],[-5,-54]]:
+    [[-1,-57],[1,-57],[w,-44],[0,-42],[-w,-44]];
+  ctx.beginPath();for(const [x,y] of edge)ctx.lineTo(x,y);ctx.closePath();
+  ctx.fillStyle=look.tie;ctx.fill();ctx.strokeStyle='#190c197f';ctx.lineWidth=.4;ctx.stroke();
+  ctx.save();ctx.clip();ctx.fillStyle=ctx.strokeStyle='#fff5d8da';ctx.lineWidth=.64;
+  for(let y=-60;y<-39;y+=3){
+    if(look.fabric===1){ctx.beginPath();ctx.moveTo(-6,y+5);ctx.lineTo(6,y-2);ctx.stroke();}
+    if(look.fabric===2)for(let x=-4;x<=4;x+=2){ctx.beginPath();ctx.arc(x,y,.5,0,Math.PI*2);ctx.fill();}
+    if(look.fabric===3){ctx.fillRect(-6,y,12,.54);for(let x=-5;x<6;x+=3)ctx.fillRect(x,y,.45,3);}
+  }
+  ctx.restore();ctx.fillStyle=look.tie;ctx.fillRect(-1.3,-58,2.6,2.5);
+  ctx.fillStyle='#1b051e66';ctx.fillRect(-1.3,-56,2.6,.65);ctx.restore();
+}

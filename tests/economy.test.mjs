@@ -121,6 +121,7 @@ test('five correct SQE answers grant the powdered wig once, owned but not worn',
   assert.deepEqual(granted, [[], [], [], [], ['wig-powdered'], []]);
   assert.equal(p.packCorrect.sqe, 6);
   assert.ok(p.apprenticeship.cosmetics.includes('wig-powdered')); assert.ok(!p.apprenticeship.equipped.includes('wig-powdered'));
+  p.zone='apartment';
   assert.equal(run(p, { type: 'apprenticeship_equip', id: 'wig-powdered', worn: true }).result.worn, true);
   assert.deepEqual(p.apprenticeship.equipped, ['wig-powdered']);
 });

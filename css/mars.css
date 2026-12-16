@@ -989,6 +989,37 @@
   #dialogue[data-table] #dialogue-text{max-height:28vh}
 }
 
+/* Keep the clock and break in one place, above the answers on small screens. */
+#dialogue[data-table] .table-timed {
+  align-items:center; flex-wrap:nowrap; gap:clamp(6px,1vw,12px);
+  order:-1; flex-shrink:0; position:sticky; top:0; z-index:1;
+  background:#0c151f; border-radius:8px;
+}
+.table-clock {
+  color:#ffda9e; font:700 20px/1 var(--font); font-variant-numeric:tabular-nums;
+  min-width:4ch; text-align:center; white-space:nowrap;
+}
+#dialogue:has(#dialogue-timer.urgent) .table-clock {color:#ff9d8e}
+#dialogue[data-table] .table-pause {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px;
+  padding:7px 13px; background:#ffcc86; color:#211709; border:1px solid #ffdcaa;
+  border-radius:7px; font:700 15px/1.15 var(--font); white-space:nowrap;
+}
+#dialogue[data-table] .table-pause::before {
+  content:""; width:4px; height:13px; border-inline:3px solid currentColor; box-sizing:content-box;
+}
+#dialogue[data-table] .table-pause kbd {background:#ffdfac;color:#56370d;border-color:#9d692e}
+#dialogue[data-table] .table-pause:is(:focus-visible,:hover) {background:#ffe5bc;outline:2px solid #fff;outline-offset:2px}
+@media(max-width:620px),(max-height:550px){
+  #dialogue[data-table] .table-timed {justify-content:space-between}
+  #dialogue[data-table] .table-pause {padding:6px 10px;font-size:14px;gap:6px}
+  #dialogue[data-table] .table-timed button:last-child {padding-inline:4px}
+  .table-clock{font-size:17px}
+}
+@media(max-width:359px),(min-width:540px) and (max-width:750px) and (max-height:550px){
+  #dialogue[data-table] .table-pause {padding-inline:6px;font-size:13px}
+  #dialogue[data-table] .table-timed {gap:4px}
+}
 #game.changing-room::after {content:'Opening doors…';position:absolute;inset:0;display:grid;place-items:center;background:#06090e;color:#ffcd97;font:italic 20px var(--serif);z-index:65}
 .actor-speech{position:absolute;z-index:12;width:max-content;max-width:min(320px,80vw);font:15px/1.32 var(--font);padding:10px 14px;overflow-wrap:anywhere;color:#1b2330;background:#fffaf1;box-shadow:0 3px 14px #0007;border:1px solid #412f22;border-radius:12px;pointer-events:auto}
 .actor-speech::after{position:absolute;left:var(--tail);bottom:-6px;content:'';width:11px;height:11px;background:#fffaf1;transform:translateX(-50%) rotate(45deg)}
@@ -1006,3 +1037,67 @@
  #game:has(.actor-speech) :is(#hud,#chat){visibility:hidden}
  #dialogue[data-speaking] #dialogue-choices button{padding:6px;font-size:13px}
 }
+/* Mars route planner */
+#zoom-tools #dome-view{width:auto;font:600 11px var(--font);padding:0 9px}
+#hud #wayfinding,#hud #route-pin{position:absolute;pointer-events:auto;z-index:8}
+#hud #wayfinding{bottom:56px;left:50%;transform:translateX(-50%);display:flex;max-width:95vw;width:max-content;gap:3px}
+#wayfinding button,#hud #route-pin{min-height:44px;background:#112131;color:#ffdb8d;border:2px solid #ffcc77;border-radius:10px;font:600 13px var(--font);padding:5px 10px}
+#hud #route-pin{left:0;top:0;border-radius:50%;width:44px;background:#ffdb80;color:#271a0a;box-shadow:0 0 0 5px #ebbb5b44,0 4px 12px #0009}
+#hud #route-pin[hidden],#hud #wayfinding[hidden],#hud #dome-view[hidden],.travel-panel [hidden]{display:none!important}
+#game .route-lift{outline:3px solid #5de4be;outline-offset:-2px}
+.survey{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;align-items:center;margin:16px 0}
+.atlas{position:relative;background:center/100% 100% url(../assets/mars/overview.webp);aspect-ratio:1360/768;border-radius:10px}
+.atlas i{position:absolute;width:14px;height:14px;border-radius:50%;background:#60ffda;box-shadow:0 0 0 4px #152335aa;border:2px solid white;transform:translate(-50%,-50%)}
+.atlas i+i{background:#ffbd50;border-radius:50% 50% 0 50%;transform:translate(-50%,-120%) rotate(45deg)}
+.itinerary small{color:var(--aqua)}.itinerary strong{font:26px var(--serif);display:block;margin:6px 0}.itinerary p{font-size:14px;line-height:1.45}
+.itinerary button{padding:10px;border-radius:8px;min-height:44px}.itinerary .jump{background:#ffc667;color:#101820}
+.travel-panel input.route-search{width:100%;margin:0 0 8px;min-height:44px;padding:10px 14px;color:white;border:1px solid #6b8491;background:#122535;border-radius:8px;font:16px var(--font)}
+.travel-panel .destinations .locked{cursor:pointer}
+@media(max-width:640px){.survey{grid-template-columns:1fr;gap:8px}.itinerary strong{font-size:20px}.itinerary p{margin:4px 0 8px}#hud #wayfinding{bottom:101px}}
+.encounters{display:grid;grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:12px}
+.encounters article{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px;text-align:center;border:1px solid #7f908966;border-radius:9px;min-height:165px}
+.encounters i{display:block;width:51px;height:50px;background:radial-gradient(circle at 50% 26%,currentColor 0 12px,transparent 13px),radial-gradient(ellipse at 50% 100%,currentColor 0 23px,transparent 24px);color:#bf8e44}
+.encounters .unknown{background:#7772;filter:grayscale(1);opacity:.65}
+/* The world canvas remains the courtroom, with the transcript along its edge. */
+#game:has(#panel:not(.hidden) .practice) :is(#hud,#chat){display:none!important}
+#panel:has(.practice){background:transparent;align-items:end;justify-content:center;backdrop-filter:none}
+#panel-inner:has(.practice){width:min(1050px,100%);max-height:40dvh;background:#101c29;color:#edf5f1;border:1px solid #8b7148;box-shadow:0 -6px 30px #0004}
+#panel-inner:has(.practice) #panel-header{padding:5px 15px;background:#162839;color:#ffd998}
+#panel-inner:has(.practice) #panel-body{padding:8px 14px;scrollbar-color:#74654a #101c29}
+.practice{font:14px/1.35 var(--font);text-align:left;color:#edf5f1}
+.practice p{margin:5px 0}.practice small{color:#b3c6cd}
+.practice .practice-line{font:19px/1.15 var(--serif);color:#ffe1aa}
+.practice-top,.practice-choices{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0}
+.practice-top button,.practice-choices button{background:#223951;box-shadow:none;border:1px solid #516477;color:white;font:13px/1.25 var(--font);padding:6px 10px;border-radius:6px}
+.practice-choices button{flex:1 1 220px;background:#155755;min-height:42px}
+.practice button:is(:focus-visible,:hover,.suggested){border-color:#ffd37e;background:#2d6267}
+.practice-clock{color:#ffce7a;font-weight:bold}
+.practice details{padding:6px 0}.practice summary{cursor:pointer;color:#8bdece}
+.practice canvas,.practice input{max-width:100%}.practice input{width:99%;font-size:16px}
+@media(max-width:630px){#panel-inner:has(.practice){max-height:53dvh}.practice-top button{padding:8px}.practice .practice-line{font-size:17px}}
+@media(max-height:540px) and (orientation:landscape){#panel:has(.practice){justify-content:end}
+#panel-inner:has(.practice){width:44vw;max-height:100dvh;height:100dvh}.practice-top button{padding:6px}}
+.dome-page nav.npc-actions button{width:auto;flex:1;min-height:42px;text-align:center}
+.dome-page nav.npc-actions{display:flex;flex-wrap:wrap;gap:8px}
+#hud #wayfinding{position:fixed;top:auto;bottom:76px}
+#hud #route-pin{position:fixed;top:0}
+#hud #btn-travel.instant{background:linear-gradient(120deg,#143042,#215056);border:1px solid #efc677;color:#ffedbf;border-radius:8px;padding:5px 9px;gap:6px}
+#btn-travel.instant span:first-child{color:#ffc569}
+#hud #btn-travel.instant:hover,#hud #btn-travel.instant:focus-visible{border-color:white;background:#224862}
+@media(max-width:990px){
+  #hud #wayfinding{bottom:154px}
+  #game:has(#wayfinding:not([hidden])) #chat:not(:focus-within) #chat-log{display:none}
+  #game:has(#wayfinding:not([hidden])):has(.actor-speech) #hud :is(#route-pin,#wayfinding){visibility:visible}
+  #game:has(#wayfinding:not([hidden])):has(#dialogue:not(.hidden)) #hud :is(#route-pin,#wayfinding){visibility:hidden}
+}
+.practice .practice-top input[type=range]{width:104px;accent-color:#ffd37e}
+.practice [role=status]{color:#ffce7a}
+@media(max-width:730px){
+  #hud #btn-travel.instant{padding:2px;gap:0;white-space:normal;line-height:1.05}
+  #hud #btn-travel.instant span:last-child{max-width:100%;white-space:normal}
+}
+@media(max-height:520px){
+  #hud #wayfinding{bottom:18px;left:auto;right:6px;max-width:43vw;transform:none}
+  #game:has(#wayfinding:not([hidden])) #station-tools{max-width:46vw;left:7px;transform:none;justify-content:flex-start}
+}
+.encounters canvas{width:64px;height:80px;object-fit:contain}

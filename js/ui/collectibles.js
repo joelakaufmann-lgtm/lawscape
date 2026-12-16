@@ -38,7 +38,7 @@ export function renderWishes(parent, pack = null, unlocked = []) {
   strip.className='mail-wishes';
   for (const item of earned) {
     const line=document.createElement('strong');
-    line.textContent='Earned · '+item.label+' · Equip in Journal → Wardrobe';
+    line.textContent='Earned · '+item.label+' · Wear at home or at Hem’s';
     strip.append(line);
   }
   if (pack) wishes.sort((a,b)=>Number(b.unlock?.pack===pack)-Number(a.unlock?.pack===pack));
@@ -53,7 +53,7 @@ export function renderWishes(parent, pack = null, unlocked = []) {
     const row=document.createElement('div');
     const title=document.createElement('strong');
     const goals=goalsFor(state,item);
-    title.textContent=(ready(goals)?'Ready at the Depot · ':'Wishlist · ')+item.label;
+    title.textContent=(ready(goals)?(item.look&&item.slot!=='board'?'Ready at Hem’s · ':'Ready at the Depot · '):'Wishlist · ')+item.label;
     row.append(title);renderGoals(row,goals);
     (more || strip).append(row);
   });
@@ -105,7 +105,10 @@ export function openCollectibles(ui, tab='All', focus=null, scroll=0) {
   }
   button(nav,'Shop catalog',ui.catalog);
   if(!views[tab].length) add(box,'p',tab==='Wishlist'?'Choose All, then select Add to wishlist on any item.':'Earn a practice reward or purchase an item to see it here.');
+  const search=add(box,'input',null,'route-search');
+  search.type='search';search.placeholder='Filter collections';search.setAttribute('aria-label',search.placeholder);
   const grid=add(box,'div',null,'collect-grid');
+  search.oninput=()=>{for(const row of grid.children)row.style.display=row.innerText.toLowerCase().includes(search.value.trim().toLowerCase())?'':'none';};
   const body=box.closest('#panel-body');
   for (const item of views[tab]) {
     const row=add(grid,'article');
@@ -137,11 +140,14 @@ export function openCollectibles(ui, tab='All', focus=null, scroll=0) {
       const wish=button(actions,saved?'★ Saved':'☆ Add to wishlist',()=>run({type:'wishlist',id:item.id,saved:!saved}));
       wish.setAttribute('aria-pressed',String(saved));
       wish.setAttribute('aria-label',(saved?'Remove from wishlist · ':'Add to wishlist · ')+item.label);
-      if(item.price) {
+      if(item.look&&item.slot!=='board')button(actions,'Find Hem',()=>{ui.close();ui.guideTo('tailor');});
+      else if(item.price) {
         const buy=button(actions,'Buy · '+number(item.price),()=>run({type:item.look?'apprenticeship_buy_cosmetic':'buy_upgrade',id:item.id}),'primary');
         buy.disabled=!ready(goals);
         buy.setAttribute('aria-label','Buy '+item.label+' for '+number(item.price)+' gold');
       }
+    } else if(item.look&&item.slot!=='board'){
+      button(actions,'Wardrobe at Hem’s',()=>{ui.close();ui.guideTo('tailor');});
     } else if(item.look) {
       button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
     } else if(item.id==='butler') {

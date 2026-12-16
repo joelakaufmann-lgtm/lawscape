@@ -165,7 +165,7 @@ function sprite(ctx, key, w, depth, height, ox, oy, paint) {
   if (typeof document === 'undefined') { paint(ctx, ox, oy); return; }
   let entry = SPRITES.get(key);
   if (!entry) {
-    const scale = Math.min(4, 2 * (globalThis.devicePixelRatio || 1));
+    const scale = Math.min(2.5, 2 * (globalThis.devicePixelRatio || 1));
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(width * scale); canvas.height = Math.ceil(tall * scale);
     const c = canvas.getContext('2d');

@@ -117,6 +117,11 @@ export function validateClientMessage(raw) {
   if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
   const seq = isInt(raw.seq) ? raw.seq : 0;
   switch (raw.t) {
+    case 'practice': {
+      if(!['host','join','watch','resume','move','substitute','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
+      const token=key=>typeof raw[key]==='string'&&raw[key].length<=100?raw[key]:'';
+      return {ok:true,msg:{t:'practice',seq,op:raw.op,version:raw.version,rev:raw.rev,judge:token('judge'),move:token('move'),session:token('session')}};
+    }
     case 'join':
     case 'zone': {
       if (!SHARED_ZONES.includes(raw.zone)) return { ok: false, code: 'bad_zone' };

@@ -37,6 +37,7 @@ export function openArgumentDesk(options) {
         <div class="arg-choices">
           <button type="button" class="arg-primary" data-start>${online?firmLabel:startLabel}</button>
           ${saved?'<button type="button" data-restart>Start over</button>':''}
+          ${options.onVega?'<button type="button" data-vega>Vega v. Movemo · Interactive appeal</button>':''}
           ${onPractice?'<button type="button" data-practice>Start oral argument · Mars practice</button>':''}
           <button type="button" data-visit>Visiting the Court</button>
           ${options.onRequest?'<button type="button" data-request>Request an oral argument</button>':''}
@@ -72,6 +73,7 @@ export function openArgumentDesk(options) {
   get('[data-start]').onclick=()=>start(saved?resume:0);
   if(saved) get('[data-restart]').onclick=()=>start(0);
   get('[data-close]').onclick=()=>close();
+  if(options.onVega)get('[data-vega]').onclick=()=>close(options.onVega);
   if(onPractice) get('[data-practice]').onclick=()=>close(onPractice);
   get('[data-visit]').onclick=()=>close(onVisit);
   const request=get('[data-request]');

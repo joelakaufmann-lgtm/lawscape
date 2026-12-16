@@ -4,6 +4,7 @@
 // with server-supplied time. Partner replies that have come due are settled
 // first, and a failed action leaves the character exactly as it was.
 
+import { encounter, meetTable } from './encounters.js';
 import { DOME_ACTIONS } from './dome-life.js';
 import { redeemWrit } from './writs.js';
 import { settleReplies, saveDraft, commitWriting, submitReview, buyCosmetic, equipCosmetic, requestJurisdiction } from './apprenticeship.js';
@@ -18,6 +19,14 @@ import {
 
 const HANDLERS = {
   ...DOME_ACTIONS,
+  encounter,
+  dispatch_parcel(p,a,ctx){
+    if(p.runStatus==='ended'||a.stage!==p.shipment||p.shipment>=3)throw Error('Check the latest manifest.');
+    const place=['depot','datacenter','depot'][p.shipment];
+    if(p.zone!==place)throw Error('Go to '+(place==='depot'?'QuickShip':'Mara at the Data Center')+'.');
+    encounter(p,{id:place==='depot'?'benson_defend':'mara_calder'},ctx);
+    return {shipment:++p.shipment};
+  },
   redeem_writ: redeemWrit,
   answer_scenario: (p, a, ctx) => answerScenario(p, a.scenarioId, a.choiceIndex, ctx),
   buy_hint: (p, a) => buyHint(p, a.scenarioId),
@@ -38,7 +47,11 @@ const HANDLERS = {
   arcade_play: (p) => arcadeInsertCoin(p),
   arcade_round: (p, a, ctx) => arcadeStartRound(p, a.game, ctx),
   paperstack_result: (p, a, ctx) => paperstackResult(p, a, ctx),
-  deposition_stage:depositionStage,
+  deposition_stage(p,a,ctx){
+    const result=depositionStage(p,a,ctx);
+    if(a.op!=='leave')meetTable(p,ctx);
+    return result;
+  },
   deposition_start: (p, a, ctx) => depositionStart(p, a, ctx),
   deposition_answer: (p, a, ctx) => depositionAnswer(p, a.choice, a.ms, ctx),
   deposition_ask: (p, a, ctx) => depositionAsk(p, a.option, a.ms, ctx),
@@ -73,7 +86,7 @@ const HANDLERS = {
   },
   apprenticeship_commit: (p, a, ctx) => commitWriting(p, a.taskId, ctx.now),
   apprenticeship_submit_review: (p, a, ctx) => submitReview(p, a.packId, Array.isArray(a.selected) ? a.selected : [], a.notes, ctx.now),
-  apprenticeship_buy_cosmetic: (p, a) => buyCosmetic(p, a.id),
+  apprenticeship_buy_cosmetic: (p, a) => buyCosmetic(p, a.id, a.wear!==false),
   apprenticeship_equip: (p, a) => equipCosmetic(p, a.id, !!a.worn),
   apprenticeship_request_jurisdiction: (p, a) => requestJurisdiction(p, a.label, a.topic, a.help),
   canada_draft: (p, a) => { saveCanadaDraft(p, a.id, a.text); return { saved: true }; },
@@ -95,6 +108,8 @@ export function applyAction(player, action, ctx) {
   if (!handler) throw new Error(`Unknown action: ${type}`);
   if (!ctx || !Number.isFinite(ctx.now)) throw new Error('Action context requires a clock.');
   const context = { rng: Math.random, ...ctx };
+  if(ctx.world?.guest&&['wear_suit','legacy_suit','apprenticeship_equip'].includes(type))
+    throw Error('Use your own wardrobe.');
   if(type.startsWith('deposition_')&&type!=='deposition_start'){
     const s=player.deposition;
     if(action.run!==undefined&&(action.run!==s?.run||action.revision!==s?.revision))

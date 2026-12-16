@@ -161,6 +161,21 @@ exporting the accounts first.
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
 
+## Shared practice hearings
+
+Each firm can host one Moneybags exercise at the District Court and one Vega
+argument at the Supreme Court at a time. Two counsel seats and eight gallery
+seats are available per case. Joining requires entering the correct courtroom.
+The firm server checks the session, case version, role, location, turn and
+revision. It stores the scripted choices, current stage, time and participant
+IDs. Draft answers and the Characters met journal are absent from the hearing.
+The server sends the current record only to participants. No microphone is used.
+
+An advocate can stand in for an empty seat using scripted counsel. Disconnects
+reserve counsel seats for 30 seconds. Cases expire after 20 minutes without a
+move or when the last advocate leaves. Refresh clients on version mismatch.
+The recorded gallery and private practice remain separate.
+
 ## Optional Jev name suggestions
 
 In the project directory, run `npm run jev:setup` in an interactive terminal.
@@ -220,7 +235,7 @@ desk** to review the evidence. Decide each jurisdiction separately and keep
 sensitive details out of the decision note. Expiry of in-game data has no
 effect on the developer’s email.
 
-Approved licenses contribute anonymous flag codes to both courts. Withdrawal,
+Approved licenses contribute anonymous flag codes to the State Bar display. Withdrawal,
 revocation and expiry remove a jurisdiction once its last approval ends.
 The three founding national flags remain. Publishing a name tag is optional.
 
@@ -328,7 +343,8 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
   Each request allows one 20-second model call with up to 900 output tokens.
 - The same-origin `POST /api/ask-justice` requires Access, an active character
   and a connected player. The saved location and socket must agree. At recess,
-  six Justices stay on the floor and three rotate through `supreme_chambers`.
+  four robots stay on the floor, three visit `supreme_chambers` and two rotate
+  through `great_hall`, `law_library` and `steakhouse`.
   Ginsburg, Scalia, Kennedy, Breyer and Stevens stay in the District Court’s
   `judges_chambers` all day.
   The server checks the Justice’s location again before publication.

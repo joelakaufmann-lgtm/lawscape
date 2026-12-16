@@ -14,6 +14,38 @@ import { clockLabel } from '../js/deposition-scene.js';
 import { buildDepositionLedger, ledgerSummary, ledgerRuns, describeEntry } from '../js/deposition-ledger.js';
 import { freshState, normalizeSave } from '../js/state.js';
 import { applyAction } from '../js/actions.js';
+import { callReview } from '../js/ui/table.js';
+
+test('waiting for the first question costs no time and repeated ready signals never extend a turn', () => {
+  for (const mode of ['defend','take']) {
+    const p=freshState();
+    p.zone='conference_room';
+    applyAction(p,{type:'deposition_start',mode},{now:1000});
+    assert.equal(p.deposition.deadline,0);
+    const stage=(op,now)=>applyAction(p,{type:'deposition_stage',op},{now});
+    stage('ready',60000);
+    stage('ready',61500);
+    assert.equal(p.deposition.deadline,mode==='defend'?80000:0);
+    stage('pause',65250);
+    stage('resume',90000);
+    assert.equal(p.deposition.deadline,mode==='defend'?104750:0);
+    assert.equal(p.depositionLedger.length,0);
+  }
+});
+
+test('the Penrose review identifies the unsupported premise under both sets of rules', () => {
+  for(const [jurisdiction,call] of [['federal','Form'],['california','Argumentative']]){
+    const s=startDeposition('demo','defend',jurisdiction);
+    s.turn=DEPOSITIONS.demo.defend.turns.findIndex(turn=>turn.q.includes('always delivers late'));
+    const question=currentQuestion(s);
+    const review=Object.fromEntries(callReview({call:'none',key:flawKey(question,jurisdiction,s)},question,s));
+    assert.equal(review['Your call'],'No objection');
+    assert.equal(review['Correct call'],call);
+    assert.match(review.Why,/always/i);
+    assert.match(review.Why,/only this order/i);
+    assert.ok(review.Why.includes(question.rephrase));
+  }
+});
 
 test('every file is complete: answers on every question, known objections, real exhibits, a clean option per topic', () => {
   assert.ok(DEPOSITION_FILE_IDS.includes('demo'));

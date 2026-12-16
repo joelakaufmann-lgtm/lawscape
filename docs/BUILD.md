@@ -43,3 +43,18 @@ and evidence files, check the four library stations, Ask LQ-AI and the globe, tr
 continue. Repeat the main flow at a mobile viewport. After publication, compare
 the live manifest and asset hashes with the deployment artifact and repeat the
 browser smoke test. See [Deployment](DEPLOYMENT.md).
+## Measure the first dome overview
+
+Start the local game with `npm start`. With Playwright available, run
+`node scripts/measure-overview.mjs 20` from a second terminal. Set
+`PLAYWRIGHT_PATH` to the module directory and `CHROME_PATH` to an installed
+Chrome executable if using a separate browser toolchain. Set `PORT` in both
+terminals for a port other than 8000.
+
+Each pass opens fresh solo browser contexts at 1360 × 768 and 390 × 844, enters
+the street, settles at 80% and samples 700 ms around the first and second pulls
+to the overview. Each output line gives frame counts, p95 and peak intervals in
+milliseconds. Compare like hardware and browser settings. These are local frame
+intervals, excluding initial download time. Check the first peak against 100 ms
+and the warm p95 against 34 ms. A physical touch test and a loaded firm require
+separate checks.

@@ -2,6 +2,7 @@ import { NPC_LESSONS, localLesson, localRuleNumber } from '../data/npc-lessons.j
 import { RULE_LIBRARY } from '../data/rules.js';
 import { ETHICS_ATLAS } from '../data/ethics-atlas.js';
 import { US_BENCH } from '../data/court.js';
+import { narrate } from '../audio/voice.js';
 import { apiFetch } from '../online/client.js';
 
 const shelves = RULE_LIBRARY.filter(s => s.code && ETHICS_ATLAS.places.some(p => p.code===s.code));
@@ -56,6 +57,39 @@ export function openNpcLessons(body,role,pack,online) {
     statePicker.value=selected?.code || '';
     add(panel,'small','Practice only. Check the applicable rule and date. This choice leaves your practice pack unchanged.');
   }
+  if(teaching){
+    const quiz=add(panel,'article',null,'npc-card');
+    const problems=[
+      ['confidence','A courier log names your client. May you upload it to a public tool for a summary?',['Upload the log now','Check permission, retention and access first'],1,'Who else could read the log?'],
+      ['conflict','A rider and a fleet operator both ask you to represent them against each other. What comes first?',['Identify adverse interests and check whether consent can work','Accept both if each pays half'],0,'Would winning for one hurt the other?'],
+      ['funds','The client and a repair shop dispute part of a settlement. What should you do first?',['Keep all of it as your fee','Identify and separate the disputed portion'],1,'Which amount is actually disputed?'],
+      ['confidence','One fact changes. You write a wholly fictional courier log with no client information. What changed?',['The exercise no longer exposes the original log','The real file can now be uploaded too'],0,'What information actually leaves the office?'],
+    ];
+    let index=0;
+    const start=()=>{index=0;selected??=shelves.find(s=>s.code==='nv')||shelves[0];statePicker.value=selected.code;question();};
+    function question(){
+      quiz.replaceChildren();
+      const [key,text,answers,correct,hint]=problems[index];
+      const lesson=lessons[key], shelf=selected;
+      add(quiz,'small',(index===3?'Follow-up · One fact changes':'Question '+(index+1)+' of 3')+' · '+shelf.title+' · Ungraded · Independent review pending');
+      add(quiz,'strong',text);
+      const actions=add(quiz,'div',null,'npc-actions');
+      narrate(text);
+      for(const [n,answer] of answers.entries()){
+        add(actions,'button',answer).onclick=()=>{
+          actions.replaceChildren();
+          const reason=(n===correct?'Good call. ':'Try this approach. ')+(index===3?'A fictional log avoids exposing the client. Permission for the real file is a separate issue.':lesson.answer);
+          add(quiz,'p',reason);showRule(quiz,shelf,lesson);narrate(reason);
+          add(quiz,'button','Replay explanation').onclick=()=>narrate(reason);
+          add(quiz,'button',['Next question','Next question','Change one fact','Play again'][index],'primary').onclick=()=>{index=(index+1)%problems.length;question();};
+        };
+      }
+      add(actions,'button','Hint').onclick=e=>{e.currentTarget.textContent=hint;narrate(hint);};
+      add(actions,'button','Replay').onclick=()=>narrate(text);
+    }
+    add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;
+    statePicker.addEventListener('change',()=>{quiz.replaceChildren();add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;});
+  }
   const form=add(panel,'form');
   form.autocomplete='off';
   const label=add(form,'label',teaching?'Ask an ethics question':'Ask about the U.S. Court or our Mars courtroom');
@@ -86,6 +120,8 @@ export function openNpcLessons(body,role,pack,online) {
     add(box,'strong',lesson.question);
     add(box,'p',lesson.answer);
     if (teaching) {
+      narrate(lesson.answer);
+      add(box,'button','Replay lesson').onclick=()=>narrate(lesson.answer);
       if (selected) showRule(box,selected,lesson);
       else add(box,'small','General issue spotting. Select a state above to see its rule and source.');
     } else if (lesson.source) {

@@ -106,6 +106,7 @@ test('the complete first-day arc unlocks and pays the capstone, with separate co
   draft(player, CAPSTONE); commitWriting(player, CAPSTONE.id, 0); settleReplies(player, PARTNER_DELAY_MS);
   assert.equal(player.gold, 565);
   const ethicsBefore = player.ethics;
+  player.zone='tailor';
   buyCosmetic(player, 'tie-brass');
   assert.equal(player.gold, 535);
   assert.deepEqual(player.apprenticeship.equipped, ['tie-brass']);
@@ -116,6 +117,7 @@ test('the complete first-day arc unlocks and pays the capstone, with separate co
 test('formal wear is available without a rail and worn one outfit at a time; the wig is earned, not bought', () => {
   const player = freshState(); player.gold = 1000;
   assert.ok(!player.upgrades.includes('wardrobe_rack'));
+  player.zone='tailor';
   buyCosmetic(player, 'outfit-tuxedo');
   assert.deepEqual(player.apprenticeship.equipped, ['outfit-tuxedo']); assert.equal(player.gold, 700);
   buyCosmetic(player, 'outfit-gown');

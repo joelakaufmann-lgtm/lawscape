@@ -10,10 +10,13 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.31.0
+game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.32.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Try **District Court → Select judge** to question Hem and Mr. Moneybags.
+Visit the **Great Hall** to interview P.I.X. and argue *Vega v. Movemo, LLC*.
+Play both sides in private, host a case in the online firm or watch from the gallery.
+Use **Travel → Show entrance** to find the next door or lift.
 Ask Professor Jev about ethics, visit Nora in the defense office or call
 Mateo from DA reception to look up public cases. At the Shipping Depot,
 meet Bobby the rover driver, then ask Mara in the Data Center about the
@@ -28,12 +31,13 @@ At the **Great Hall Information Desk**, choose **Request an oral argument**.
 Search the [2026 Term docket](planning/mars/oral-arguments-2026.md) or suggest a
 different case. Copy the request or review it on GitHub before posting.
 
-At recess, six robots stay on the **Supreme Court of Mars** floor. Three visit
+At recess, four robots stay on the **Supreme Court of Mars** floor. Two visit
+the Great Hall, Law Library or Mothership Cafe. Three visit
 **Judge’s Chambers** through the door to the right of the bench. **Meet the
 justices** shows where to find them. Each of the nine robots greets you in
 its own synthetic voice. Select **▶ Robot voice** to replay the greeting.
 Questions and answers stay in text. Visit Ginsburg, Scalia, Kennedy, Breyer
-and Stevens at any hour in **District Court of Mars → Judge’s Chambers**.
+and Stevens between practice hearings in **District Court of Mars → Judge’s Chambers**.
 
 In the online firm, type a question or try **AI scenario → Send**, then
 **Change the facts**. The selected robot responds in the first person and
@@ -84,7 +88,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.31.0** includes lighting, zoom, an
+Version **0.32.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -184,7 +188,7 @@ npm start                     # http://127.0.0.1:8000
    in BarMail or **Journal → Firm jurisdictions**. Your choice is saved.
 5. Walk out into The Judicial Dome to reach the Supreme Court of Mars, Shannon’s and your
    apartment (or use **Travel** as a shortcut), talk to the partners, and use
-   **Journal → Wardrobe** to change your look. Gold buys accessories, jewelry,
+   **Journal → Characters met** to find people again. Change clothes at home or at Hem’s. Gold buys accessories, jewelry,
    formal wear, upgrades and a pet.
 
 Click or tap to walk and interact. WASD and arrow keys also move your attorney.
@@ -194,7 +198,7 @@ collect on your study list, which you can export from **Record**. **Law Library
 
 The [online setup guide](docs/ONLINE.md#optional-jev-name-suggestions) covers
 Jev name suggestions, Professor Jev’s ethics lessons, Derek Balam’s Supreme Court
-answers, the private attorney registry and courtroom flags.
+answers, the private attorney registry and State Bar flags.
 
 ## Jurisdictions and practice
 

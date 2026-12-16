@@ -16,7 +16,7 @@ import { now } from './clock.js';
 import { prefs, setPref, ZOOM_MIN, ZOOM_MAX } from './prefs.js';
 import { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, stopJusticeGreeting, sfx } from './audio/music.js';
 import { showMusicDevice, headphoneSettings } from './ui/soundtrack.js';
-import { speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } from './audio/voice.js';
+import { narrate, endNarration, speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } from './audio/voice.js';
 import { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } from './progress.js';
 import { tipPool, docReviewActive } from './economy.js';
 import { nameOptions } from './data/lawyer-names.js';
@@ -37,7 +37,7 @@ import { openDarts } from './ui/darts.js';
 import { openCampus } from './ui/campus.js';
 import { showBench } from './ui/bench.js';
 import { spokenJusticeReply } from './data/justice-sources.js';
-import { openJusticeChat } from './ui/justice-chat.js';
+import { openJusticeChat, clearJusticeDrafts } from './ui/justice-chat.js';
 import { oralArgument } from './ui/oral-argument.js';
 import { openArgumentDesk } from './ui/argument.js';
 import { openArgumentRequests } from './ui/argument-requests.js';
@@ -46,6 +46,7 @@ import { showPaintings } from './ui/paintings.js';
 import { PAINTINGS, PAINTING_PRICE } from './data/paintings.js';
 import { aislePath } from './world/lq-lobby.js';
 import { CUSTODY_POS } from './world/east.js';
+import { entrance, mapPoint, itinerary } from './ui/route.js';
 import { ZONES, MANSION, tileBlocked } from './world/zones.js';
 import { PROPS } from './world/props.js';
 import { PAL } from './engine/palette.js';
@@ -79,7 +80,7 @@ import { speechMs } from './deposition-scene.js';
 import { depositionRoles, depositionFile } from './deposition.js';
 import { buildDepositionLedger, ledgerSummary,ledgerRuns,reviewGroups } from './deposition-ledger.js';
 import { COURT_SEATING } from './data/court.js';
-import { COURT_HOURS, COURT_LABELS, MARS_JUSTICES, DISTRICT_VISITORS, chambersGroup, chamberVisitors } from './data/mars-court.js';
+import { COURT_HOURS, COURT_LABELS, MARS_JUSTICES, DISTRICT_VISITORS, chambersGroup, chamberVisitors, visitingRobots, visitorStops, justiceZone } from './data/mars-court.js';
 import { createCourt } from './world/court.js';
 import { createDelivery, filterInbox } from './ui/inbox.js';
 import { viewMinute, clockText } from './day.js';
@@ -171,6 +172,7 @@ function act(action, options) {
 }
 
 const desk = createApprenticeshipUI({
+  guideTo,
   beforeOpen: () => { activities.cleanup();closeEmail(); $('panel').classList.add('hidden'); hideDialogue(); stopDocumentReview(false); player?.stop(); },
   onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
   onPractice: (pack) => {
@@ -246,6 +248,10 @@ function greeting(intrusion=false){
     };
     if(delay)setTimeout(speak,delay);else speak();
   };
+  if(prefix==='steakhouse'){
+    const line='Welcome to the Mothership Cafe. Take any open seat.';
+    say('grill_waiter',line);narrate(line,'cafe');
+  }
   if(prefix==='depot')say('benson_defend','Rover to Greenhouse Pod leaves in ten!');
   if(prefix==='datacenter')say('mara_calder','Rill, hold the pipe steady. Spade’s waiting on parts.');
   if(prefix==='attorneys_lobby')say('da_secretary','Hey, are you here for the files for Mr. Moneybags’ case?');
@@ -254,7 +260,9 @@ function greeting(intrusion=false){
     say('preet_bharara','What are you doing here?',3000);
   }
 }
-const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click());
+const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click(),{
+  client:()=>online?.client,zone:()=>zone?.id,toast,remember,
+});
 let spectator=null;
 function buildNpcs() {
   if(zone.id==='district_court') {
@@ -274,8 +282,9 @@ function buildNpcs() {
   const empty=zone.id==='conference_room'&&(!table||table.done&&!table.awaitingExit);
   const minute=inGame ? viewMinute() : state.clock.minute;
   visitingGroup=chambersGroup(minute);
-  const occupants=zone.id==='supreme_chambers'?chamberVisitors(minute):zone.npcs;
-  npcs = (empty?[]:occupants || []).map((def) => {
+  const occupants=zone.id==='supreme_chambers'?chamberVisitors(minute):[...(zone.npcs||[]),...visitingRobots(zone.id,minute)];
+  const available=zone.id==='judges_chambers'?occupants.filter(d=>d.justiceId!==districtTrial.reserved):occupants;
+  npcs = (empty?[]:available || []).map((def) => {
     if(zone.id==='conference_room'&&!state.deposition&&def.id!=='depo_reporter'){
       const role=depositionRoles(table)[def.id==='depo_witness'?'witness':'counsel'];
       def={...def,look:role.look,name:role.name};
@@ -287,7 +296,7 @@ function buildNpcs() {
   });
   if (zone.id === 'courtroom') {
     court ??= createCourt(zone, isWalkable, minute, renderer.reducedMotion?.matches);
-    court.bench.getCourt = () => court;
+    court.bench.getCourt = () => renderer.trialFrame?null:court;
     npcs.push(...court.members);
   } else if (court) {
     delete court.bench.getCourt;
@@ -329,14 +338,30 @@ function localDepoEntry() {
 }
 function depoBoardEntries() { return online ? online.depo || [] : localDepoEntry(); }
 
+let nextConversation=0, chatTurn=0;
+const smallTalk=[
+  ['Who has the right of way in a dust storm?','Check the beacon log. The rover may have been on emergency duty.'],
+  ['Can a drone sign for a parcel?','Only if the consignee delegated that job. Who held the key?'],
+  ['Which clock controls a filing from Earth?','The clerk’s sol. I’d save the relay timestamp too.'],
+];
+function recessChat(t){
+  if(overlayOpen()||dialogueOpen()||player.walking){dismissSpeech('smalltalk');nextConversation=t+3200;chatTurn-=chatTurn%2;return;}
+  if(t<nextConversation)return;
+  const pair=npcs.filter(n=>n.def.roaming);
+  if(pair.length!==2||pair.some(n=>n.wander.waiting)){nextConversation=t+1000;return;}
+  const side=chatTurn%2, who=pair[side];
+  showSpeech('smalltalk',who.actor,who.def.name,smallTalk[Math.floor(chatTurn/2)%smallTalk.length][side],3900);
+  nextConversation=t+(side?45000:4100);chatTurn++;
+}
 function updateNpcs(dt) {
   const t = now();
-  if(zone.id==='supreme_chambers' && visitingGroup!==chambersGroup(viewMinute())){
+  if((zone.id==='supreme_chambers'||visitorStops.includes(zone.id)) && visitingGroup!==chambersGroup(viewMinute())){
     if(justiceChat)$('panel-close').click();
+    dismissSpeech('smalltalk');
     buildNpcs();
     syncRoomAudio();
     refreshStations(true);
-    toast(visitingGroup<0?'The justices have returned to court.':'Recess. The justices are in chambers.');
+    if(zone.id==='supreme_chambers')toast(visitingGroup<0?'The justices have returned to court.':'Recess. The justices are in chambers.');
   }
   if (court && zone.id === 'courtroom') {
     const talking = !!justiceChat || (dialogueOpen() && !!$('dialogue').dataset.justice);
@@ -347,6 +372,7 @@ function updateNpcs(dt) {
     if (refreshBench) refreshBench();
     justiceChat?.refresh();
   }
+  if(visitorStops[visitingGroup]===zone.id)recessChat(t);
   if (zone.id === 'steakhouse') updateDiningRoom(t);
   for (const npc of npcs) {
     if(npc.arrivalAt){
@@ -370,6 +396,8 @@ function updateNpcs(dt) {
       const [x,y] = npc.def.route[i];
       npc.wander.stop = (i + 1) % npc.def.route.length;
       npc.wander.nextAt = t + 950;
+      if(npc.def.roaming && (npcs.some(other=>other!==npc&&other.actor.tileX===x&&other.actor.tileY===y)||
+        [...(online?.remotes.values()||[])].some(other=>other.actor?.tileX===x&&other.actor.tileY===y)))continue;
       if (x !== player.tileX || y !== player.tileY) {
         const path = findPath(isWalkable, zone.w, zone.h, npc.actor.tileX, npc.actor.tileY, x, y);
         if (path?.length) npc.actor.setPath(path);
@@ -471,6 +499,7 @@ async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearin
     }
   } catch(error){toast(error.message);return;}
   finally{reveal();entering=false;}
+  if(zone?.id!==id)districtTrial.depart();
   spectator=null;zoneInst=nextInst;
   zone = currentZone();
   const p = pos || zone.spawn;
@@ -481,10 +510,12 @@ async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearin
   buildNpcs();
   applyDeskOccupancy();
   refreshHallway();
+  if(routeGoal)guideTo(routeGoal);
   setZoneName(zoneTitle());
   refreshZoomTools();
   syncRoomAudio(true);
   if (teleport && !renderer.reducedMotion?.matches) player.sparkleAt = performance.now()/1000;
+  endNarration();
   sfx(teleport ? 'chime' : 'door');
   updateQuickActions();
   hover = null;
@@ -743,12 +774,22 @@ function approachTarget(target) {
 // ---------------------------------------------------------------------------
 // Zoom (wheel, +/- keys, HUD buttons, pinch) and sound controls
 // ---------------------------------------------------------------------------
+let walkScale=1;
+function stepZoom(sign){
+  const stops=[.6,.62,.64,.68,.72,.8,1,1.2,1.4,1.6,1.8,2];
+  const value=zone?.traffic?(sign>0?stops:stops.reverse()).find(z=>(z-renderer.zoom)*sign>0):null;
+  setZoom(value??(renderer.zoom+sign*.2));
+}
+$('dome-view').onclick=()=>setZoom(renderer.zoom===ZOOM_MIN?walkScale:ZOOM_MIN);
 function setZoom(value) {
+  if(renderer.zoom>=.8)walkScale=renderer.zoom;
   setPref('zoom', renderer.setZoom(value));
   refreshZoomTools();
 }
 function refreshZoomTools() {
   const domeOverview = renderer.zoom === ZOOM_MIN;
+  $('dome-view').hidden=!zone?.traffic;
+  $('dome-view').textContent=domeOverview?'Return to street':'Dome overview';
   $('zoom-reset').textContent = domeOverview ? (zone?.outdoor ? 'Dome' : 'Room') : `${Math.round(renderer.zoom * 100)}%`;
   $('zoom-out').title = zone?.id === 'street' ? 'Zoom out to see the Martian biodome' : 'Zoom out';
   $('zoom-out').disabled = renderer.zoom <= ZOOM_MIN;
@@ -807,8 +848,8 @@ function wheelZoom(event) {
 }
 canvas.addEventListener('wheel', wheelZoom, { passive: false });
 $('avenue-doors').addEventListener('wheel', wheelZoom, { passive: false });
-$('zoom-in').addEventListener('click', () => setZoom(renderer.zoom + 0.2));
-$('zoom-out').addEventListener('click', () => setZoom(renderer.zoom - 0.2));
+$('zoom-in').addEventListener('click', () => stepZoom(1));
+$('zoom-out').addEventListener('click', () => stepZoom(-1));
 $('zoom-reset').addEventListener('click', () => setZoom(1));
 $('btn-mute').addEventListener('click', toggleMute);
 
@@ -955,19 +996,19 @@ function interactNearby() {
 // This also makes off-screen stations reachable with a keyboard or a phone.
 const stationNames = {
   great_hall: {court_information:'Information Desk'},
-  tailor: {tailoring:'Try on a suit',hat_rack:'Hat rack',accessories:'Formalwear & accessories',suit_rail:'Wardrobe · Suit rail'},
+  tailor: {tailoring:'Try on a suit',ties:'Tie shop',hat_rack:'Hat rack',accessories:'Shop',wardrobe:'Wardrobe',suit_rail:'Suit rail'},
   office:{research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
   apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
   law_school:{class:'Professor Jev',ethics_question:'Ask about ethics'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
   attorneys_lobby:{mateo_line:'Call Mateo · Case law'},
   defender:{tribute:'John Adams',case_file:'Client file',defense_clerk:'Nora · Case law'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Mateo · Case law'},
-  courtroom:{bailiff:'Derek Balam',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',chambers:'Judge’s Chambers',press:'Talk to the press'},
+  courtroom:{bailiff:'Derek Balam',vega:'Vega v. Movemo',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',chambers:'Judge’s Chambers',press:'Talk to the press'},
   newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
   widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
   widget_legal:{widget_lift:'Elevator'},
   widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
   datacenter: {mining_crew:'Mara · Mining crew',ops_console:'Operations console'},
-  depot: {shop_apartment:'Shop catalog',rover_driver:'Bobby · Rover Driver',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
+  depot: {manifest:'Dispatch',shop_apartment:'Home deliveries',equipment:'Equipment',rover_driver:'Bobby · Rover Driver',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
   widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
   conference_room: {deposition:'Deposition training',review_objections:'Review file',exhibit_tv:'Exhibits'},
   sidebar: {darts:'Play darts',jukebox:'Jukebox'},
@@ -1143,7 +1184,7 @@ const activities=domeActivities({
   catalog:()=>openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES),reportPurchase,openButlerName,
   mansion:()=>{$('panel-close').click();return enterZone('apartment',null,0,null,{mansion:true});},
   refreshStations:()=>refreshStations(true),
-  act,openPanel,refresh:()=>{
+  act,openPanel,guideTo,refresh:()=>{
     player.look=playerLook();sendLook();updateHUD();
     const pet=npcs.find(n=>n.def.id==='pet');
     if (pet) pet.actor.look=pet.def.look();
@@ -1182,23 +1223,31 @@ function approachSeat(){
   approachTarget({walkOnto:true,approach:chair.interact.standAt,run:()=>runAction('sit',chair)});
 }
 
-function askGuide(role) {
+function askGuide(role,quiz=false) {
   const title=role==='professor'?'Professor Jev':'Derek Balam';
   openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev);
+  if(quiz)document.querySelector('#panel-body .npc-card button')?.click();
 }
 
 function runAction(action, prop = null) {
+  const host=npcs.find(n=>n.def.talk===action && !n.def.justiceId);
+  if(host)remember(host.def.id);
+  else if(action==='ethics_question')remember('claus');
+  else if(action==='mateo_line')remember('prosecutor_clerk');
   if(action==='mateo_line' && zone.id==='attorneys_lobby') return askLawClerk('mateo');
   if(action==='ethics_question' && zone.id==='law_school') return askGuide('professor');
   if(action==='press'&&zone.id==='courtroom'&&!state.mineral.role){
     return showDialogue({name:zone.npcs.find(n=>n.talk==='press').name,
       text:'“if you’re not a criminal lawyer, we don’t have anything to talk about”'});
   }
+  if(action==='manifest')return openManifest();
+  if(action==='equipment'&&zone.id==='depot')return openShop('Rover bay · Equipment',APARTMENT_UPGRADES,true);
   if(action==='class'&&zone.id==='law_school'){
+    narrate('Welcome to class. Take a seat for the missing mugs case, or try my ethics quiz.');
     if(student)return showDialogue({name:'Professor Jev',text:'You’re seated. You can return to class chat or ask a private ethics question.',
-      choices:[{label:'Class chat',fn:focusChat},{label:'Ask about ethics',fn:()=>askGuide('professor')}]});
+      choices:[{label:'Class chat',fn:focusChat},{label:'Quiz me',fn:()=>askGuide('professor',true)},{label:'Ask about ethics',fn:()=>askGuide('professor')}]});
     return showDialogue({name:'Professor Jev',text:'Take a seat. I’ll call on you by name. Answer in chat or type Pass.',
-      choices:[{label:'Ask about ethics',fn:()=>askGuide('professor')},{label:'Take a seat',fn:()=>{
+      choices:[{label:'Quiz me',fn:()=>askGuide('professor',true)},{label:'Ask about ethics',fn:()=>askGuide('professor')},{label:'Take a seat',fn:()=>{
         const bench=zone.props.find(p=>p.type==='tier'&&!Object.values(online?.room.players||{}).some(s=>s.zone===zone.id&&s.x===p.x&&s.y===p.y));
         if(!bench)return toast('Every seat is taken. Watch the discussion in chat.');
         approachTarget({walkOnto:true,approach:bench.interact.standAt,run:()=>runAction('class_seat',bench)});
@@ -1263,6 +1312,7 @@ function runAction(action, prop = null) {
     case 'judge': openBench(prop); break;
     case 'us_bench': openBench(court.bench, 4, true); break;
     case 'lq_terminal': openLQGlobe(action); break;
+    case 'vega': if(zone.id==='courtroom')districtTrial.open(); break;
     case 'district_judge':
       if (zone.id==='district_court') districtTrial.open();
       break;
@@ -1297,7 +1347,7 @@ function runAction(action, prop = null) {
       player.facing = 1;
       player.activity = 'sitting';
       showDialogue({ name: prop.section + ' · Gallery', text: (districtTrial.judge ? districtTrial.judge.name+' is presiding.' : 'Select a judge at the empty bench.')+' The jury sits to your left and the witness box to your right.',
-        choices: [{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
+        choices: [{label:'Private or shared hearing',fn:districtTrial.open},{ label: 'Stand up', fn: stopWatchingTV }, { label: 'Stay seated' }] });
       break;
     case 'flavor_coffee':
       drinkCoffee();
@@ -1362,7 +1412,16 @@ function talkToClerk(def){
   ]});
 }
 
+const pendingEncounters=new Set();
+function remember(id) {
+  if(!id||visitingHome()||state.met?.[id]?.place===zone.id||['depo_witness','depo_counsel'].includes(id))return;
+  const key=zone.id+'|'+id;
+  if(pendingEncounters.has(key))return;
+  pendingEncounters.add(key);
+  dispatch({type:'encounter',id}).catch(()=>{}).finally(()=>pendingEncounters.delete(key)); // optional journal, never block a service
+}
 function talkTo(def) {
+  if(!def.justiceId)remember(def.id);
   const invitation={
     tailoring:['Let’s find a suit that fits. You can try hats on the rack by the wall.','Try on a suit'],
     sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
@@ -1377,6 +1436,8 @@ function talkTo(def) {
   if (def.talk === 'chambers_justice') {
     const member=npcs.find(n=>n.def===def);
     if(!member)return toast('The justices have returned to court.');
+    waitForPlayer(member);
+    member.actor.facing=player.x>member.actor.x?1:-1;
     return askJusticeAt(member);
   }
   if (def.wander) waitForPlayer(npcs.find(npc=>npc.def===def));
@@ -1385,6 +1446,7 @@ function talkTo(def) {
     const choices=def.topics.map(([label,text])=>({label,fn:()=>showDialogue({
       name,text,choices:[{label:'Ask another question',fn:()=>talkTo(def)},{label:'Goodbye'}],
     })}));
+    if(['rover_driver','mining_crew'].includes(def.talk))choices.unshift({label:'QuickShip manifest',fn:openManifest});
     if(def.talk==='rover_driver')choices.push({label:'Browse the catalog',fn:()=>runAction('shop_apartment')});
     return showDialogue({name,text:def.line,choices:[...choices,{label:'Goodbye'}]});
   }
@@ -1406,16 +1468,26 @@ function talkTo(def) {
     const label=districtTrial.judge?'Resume trial':'Select judge';
     const text=districtTrial.judge && def.id==='district_reporter'
       ? districtTrial.judge.name+' is presiding. I have your practice notes right here.' : def.note;
-    return showDialogue({name:def.name,text,choices:[{label,fn:districtTrial.open},{label:'Goodbye'}]});
+    const choices=[{label,fn:districtTrial.open}];
+    if(def.id==='district_clerk')choices.push({label:'Where are the judges?',fn:()=>showDialogue({name:'Mina Reyes',
+      text:'Five visiting judges take district cases. The Supreme Court robots follow a separate public schedule.',
+      choices:[{label:'Visiting judges · Chambers',fn:()=>guideTo('judges_chambers')},...MARS_JUSTICES.map(j=>{
+        const location=justiceZone(j.justiceId,viewMinute())||'courtroom';
+        return {label:j.surname+' · '+CAMPUS[location][1],fn:()=>guideTo(location)};
+      })]})});
+    return showDialogue({name:def.name,text,choices:[...choices,{label:'Goodbye'}]});
   }
   if (def.talk === 'staff_note') {
     showDialogue({ name: def.name, text: def.note });
   } else if (def.talk === 'bailiff') {
     showDialogue({
       name: def.name,
-      text: court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find six justices on the floor and three in chambers through the right door. Choose Meet the justices to find one.'
+      text: court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find four robots on the floor, three in chambers and two out visiting. Choose Meet the justices to find one.'
         : 'Please keep the center aisle clear. You can talk to the justices at the next recess.',
       choices: [
+        {label:'Vega v. Movemo, LLC · Interactive appeal',fn:districtTrial.open},
+        {label:'Vale v. Dome Transit · Quick practice',fn:()=>oralArgument(showDialogue)},
+        {label:'Learning Resources · Recorded hearing',fn:()=>guideTo('great_hall')},
         ...courtControls(),
         { label: 'Ask about the Supreme Court', fn: () => askGuide('balam') },
         { label: 'Court docket', fn: openJudgeStatus },
@@ -1575,10 +1647,84 @@ function openAssignments(def) {
 
 // ---------------------------------------------------------------------------
 // Quick travel reuses the door transition, including firm presence and saves.
+let routeGoal=null, routeStep=null;
+function guideTo(id){
+  routeGoal=id;
+  const ownFloor=zoneInst===floorOfUnit(myUnit()||1);
+  routeStep=id && entrance(zone,id,ownFloor,!myUnit(),!!visiting);
+  $('wayfinding').hidden=$('route-pin').hidden=!routeStep;
+  if(!routeStep){
+    if(id)toast(zone.id===id?'Arrived · '+CAMPUS[id][1]:directions(id));
+    routeGoal=null;
+    return;
+  }
+  $('route-step').textContent=routeStep.label+' · '+CAMPUS[id][1];
+  $('route-step').title='Walk to the next entrance';
+  projectRoute();
+}
+function projectRoute(){
+  if(!routeStep)return;
+  const p=routeStep.target, pin=$('route-pin');
+  const {x,y}=renderer.worldToScreen(p.x,p.y);
+  const margin=innerHeight<=520?83:innerWidth<=990?220:144;
+  const a=Math.min(innerWidth-25,Math.max(25,x)), b=Math.min(innerHeight-margin,Math.max(102,y-29));
+  const off=x!==a||y-29!==b;
+  pin.style.transform='translate('+Math.round(a-22)+'px,'+Math.round(b-22)+'px) rotate('+(off?Math.atan2(y-b,x-a)-Math.PI/2:0)+'rad)';
+}
+$('route-cancel').onclick=()=>guideTo(null);
+$('route-pin').onclick=$('route-step').onclick=()=>{
+  if(!routeStep||overlayOpen()||entering)return;
+  const {target,prop,next,lift}=routeStep;
+  if(player.activity==='sitting')stopWatchingTV();
+  if(dialogueOpen())hideDialogue();
+  approachTarget({walkOnto:!prop||!!prop.interact.standAt,approach:prop?.interact.standAt||target,run:()=>{
+    if(prop)runAction(prop.interact.action,prop);else useDoor(target);
+    if(lift){
+      const option=document.querySelector('[data-lift="'+next+'"]')||[...$('dialogue-choices').children].find(b=>b.textContent.includes(next==='hallway'?'your floor':next==='lobby'?'Lobby':'private suite'));
+      if(option){option.classList.add('route-lift');option.focus();}
+    }
+  }});
+};
+
 function openTravelMenu() {
   const teleport = state.teleport;
   const body = openPanel(teleport ? 'Instant teleport  /  Mars' : 'Travel  /  Mars');
   $('panel-inner').classList.add('travel-panel');
+  const survey=document.createElement('section');
+  survey.className='survey';
+  survey.innerHTML='<div class="atlas"><i></i><i hidden></i></div><div class="itinerary"><small></small><strong></strong><p></p><div><button>Show entrance</button> <button class="jump"></button></div></div>';
+  const [origin,pin]=survey.querySelectorAll('i'), [guide,jump]=survey.querySelectorAll('button');
+  const point=(mark,id)=>{const [x,y]=mapPoint(id);mark.style.left=x+'%';mark.style.top=y+'%';};
+  point(origin,zone.id);
+  const search=document.createElement('input');
+  search.type='search';search.placeholder='Search places, people or activities';search.setAttribute('aria-label',search.placeholder);
+  search.className='route-search';
+  body.append(survey,search);
+  search.oninput=()=>{
+    for(const group of body.querySelectorAll('.destinations')){
+      for(const b of group.children)b.hidden=!b.dataset.search.includes(search.value.trim().toLowerCase());
+      group.hidden=group.previousElementSibling.hidden=![...group.children].some(b=>!b.hidden);
+    }
+  };
+  function select(id,here,locked){
+    const name=CAMPUS[id][1];
+    point(pin,id);pin.hidden=here;
+    survey.querySelector('small').textContent='● You are at '+zoneTitle();
+    survey.querySelector('strong').textContent=name;
+    survey.querySelector('p').textContent=here?'Choose a destination below.':itinerary(zone.id,id).slice(1).map(key=>CAMPUS[key][1]).join(' → ')||directions(id);
+    guide.hidden=here; jump.hidden=here||locked;
+    jump.textContent=teleport?'✦ Confirm instant teleport':'Travel now';
+    jump.onclick=()=>{
+      if(id==='apartment'&&!instanceFor(id))return toast('Waiting for your Tudor unit.');
+      $('panel-close').click();guideTo(null);
+      if(teleport)return enterZone(id,null,0,null,{teleport:true});
+      travelTo(id);
+    };
+    guide.onclick=()=>{$('panel-close').click();guideTo(id);};
+    body.scrollTop=0;
+    if(!here)(locked?guide:jump).focus({preventScroll:true});
+  }
+  select(zone.id,true,false);
   if(zone.id==='street'){
     const shortcuts=document.createElement('div');
     shortcuts.className='travel-street';
@@ -1623,6 +1769,7 @@ function openTravelMenu() {
       if (area !== district) continue;
       const button = document.createElement('button');
       button.dataset.travel = id;
+      button.dataset.search=[heading,name,activity,...(ZONES[id]?.npcs||[]).map(n=>typeof n.name==='string'?n.name:'')].join(' ').toLowerCase();
       const here = id===zone.id && !visitingHome() && !zone.mansion && !(id==='hallway' && zoneInst!==floorOfUnit(myUnit() || 1));
       if (here) button.setAttribute('aria-current', 'location');
       const {file,position,size} = travelImage(id);
@@ -1632,20 +1779,12 @@ function openTravelMenu() {
       button.innerHTML = '<b>'+escapeHtml(name)+'</b><small>'+(here?'You are here':escapeHtml(activity))+'</small>';
       if(!teleport&&!here&&(upperFloor(id)||!state.visited.includes(id))){
         button.classList.add('locked');
-        button.setAttribute('aria-disabled','true');
+        button.setAttribute('aria-label',name+' · Show entrance');
         button.querySelector('b').prepend('🔒 ');
-        button.querySelector('small').textContent=directions(id);
+        button.querySelector('small').textContent='Show entrance · '+directions(id);
         button.title=directions(id);
       }
-      button.onclick = () => {
-        if(button.classList.contains('locked'))return toast(directions(id));
-        if (id==='apartment' && !instanceFor('apartment')) {
-          toast('The Tudor has no free apartment for you yet.'); return;
-        }
-        $('panel-close').click();
-        if (!here && teleport) return enterZone(id,null,0,null,{teleport:true});
-        if (!here) travelTo(id);
-      };
+      button.onclick=()=>select(id,here,button.classList.contains('locked'));
       destinations.append(button);
     }
   }
@@ -1952,7 +2091,7 @@ function renderScenarioResult(s, choice, result) {
     deltaEl.innerHTML = `<span class="gain">+${result.earned} gold</span>${bonus} &nbsp; ${streakNote}`;
     if (result.unlocked?.length) {
       const names = result.unlocked.map((id) => COSMETICS.find((item) => item.id === id)?.label || id).join(', ');
-      toast(`Wardrobe unlocked: ${names}. Find it in Journal → Wardrobe.`);
+      toast(`Wardrobe unlocked: ${names}. Wear it at home or at Hem’s.`);
     }
   } else {
     verdictEl.textContent = result.grade === 'very_wrong'
@@ -2062,6 +2201,7 @@ function gameOver(reason = DEFAULT_GAMEOVER_TEXT) {
   const scoreNote = archived.recorded ? ` Your ${formatBillableTime(state.billableStudyMs)} billable time was recorded on the ${archived.persisted ? 'local' : 'session-only'} Shannon’s board.` : online ? ' The firm has recorded the end of this run on your account.' : '';
   stopDocumentReview(false);
   inGame = false;
+  guideTo(null);clearJusticeDrafts();
   stopWatchingTV();
   showChat(false);
   desk.close();
@@ -2106,6 +2246,7 @@ function openPanel(title) {
   if (docReview.active) stopDocumentReview(false);
   player?.stop();
   hideDialogue();
+  endNarration();
   $('panel-inner').classList.remove('darts-panel', 'campus-panel', 'travel-panel', 'sidebar-panel', 'arcade-panel', 'stack-panel', 'zen-panel', 'ops-panel');
   opsConsole?.stop(); opsConsole = null;
   $('panel-title').textContent = title;
@@ -2116,6 +2257,7 @@ function openPanel(title) {
   return $('panel-body');
 }
 $('panel-close').addEventListener('click', () => {
+  endNarration();
   // The transcript can be dismissed with its button, Escape or the panel X.
   if (!$('panel').classList.contains('hidden') && $('depo-back')) return $('depo-back').click();
   closeJusticeChat();
@@ -2176,7 +2318,14 @@ function requestDinner(table, action, meal) {
   } catch (error) { toast(error.message); }
 }
 
-let cafePending=false;
+let cafePending=false, lastCafeCue='';
+function cafeVoice(visit,stage){
+  const key=[visit.table,visit.greeting,visit.delivery,stage].join('-');
+  const caption={seated:'Make yourself comfortable. I’ll be right with you.',ordered:visit.table%2?'Yes, right away!':'Coming up!',served:'Here you go. Enjoy your meal!'}[stage];
+  if(!caption||key===lastCafeCue)return;
+  lastCafeCue=key;
+  narrate(caption,'cafe');
+}
 async function eatDinner(visit) {
   if(cafePending)return;
   cafePending=true;
@@ -2196,8 +2345,8 @@ function showDinnerMenu(visit) {
   const messages = {
     seated: 'Make yourself comfortable. I’ll be at your table shortly.',
     menu: 'Meals restore 30 Ethics. Green juice fully restores Ethics for 100 gold. One order per game hour.',
-    ordered: dish.name + ' coming right up. ' + dish.description,
-    served: dish.name + ' · ' + dish.description + ' Enjoy!',
+    ordered: (visit.table%2?'Yes, right away! ':'Coming up! ')+dish.name + ' · ' + dish.description,
+    served: 'Here you go. '+dish.name + ' · ' + dish.description + ' Enjoy!',
     finished: 'Thank you for dining with us. Stay as long as you like.',
   };
   const choices = [];
@@ -2242,6 +2391,8 @@ function updateDiningRoom(t) {
     player.stop(); player.x = seat.x; player.y = seat.y; player.activity = 'sitting';
   }
   if (stage !== diningStageShown && !overlayOpen() && (!dialogueOpen() || $('dialogue-name').textContent === DINING_SPEAKER)) {
+    if(stage==='seated')remember('grill_waiter');
+    cafeVoice(visit,stage);
     diningStageShown = stage;
     showDinnerMenu(visit);
   }
@@ -2362,6 +2513,7 @@ function openBench(bench, seat = 4, portraits = false) {
     const member = court?.members[i];
     if(member?.place==='chambers' && court.phase==='recess'){
       $('panel-close').click();
+      if(member.destination!=='supreme_chambers')return guideTo(member.destination);
       const door=zone.portals.find(p=>p.to==='supreme_chambers');
       return approachTarget({walkOnto:true,approach:door,run:()=>enterZone(door.to,door.dest,0,()=>{
         const visitor=npcs.find(n=>n.def.justiceId===member.def.justiceId);
@@ -2381,6 +2533,7 @@ function talkToJustice(member) {
   if (Math.max(Math.abs(player.tileX-actor.tileX), Math.abs(player.tileY-actor.tileY)) > 1) {
     return approachTarget(speakerTarget(member));
   }
+  remember(def.justiceId);
   const text = def.greeting;
   court.hold(member, speechMs(text) / 1000);
   actor.facing = player.x - player.y < actor.x - actor.y ? -1 : 1;
@@ -2411,6 +2564,7 @@ function askJusticeAt(member) {
   const canAsk = () => inGame && !attending && court === room && (room?room.canTalk(member):npcs.includes(member));
   if (!canAsk()) return toast('Conversations resume at recess.');
   if (bubbles.delete('bench')) hush();
+  remember(member.def.justiceId);
   const body = openPanel('Ask the Justices');
   room?.hold(member);
   $('chat-input').blur();
@@ -2560,7 +2714,17 @@ function reportPurchase(u, result) {
   }
 }
 
-function openShop(title, catalog) {
+function openManifest(){
+  const stage=state.shipment||0, destination=stage===1?'datacenter':'depot';
+  const title='QuickShip Logistics, LLC · QS-17';
+  const copy=['Bobby “Big Rig” Benson, Rover Driver, needs a replacement digger tooth delivered to Mara Calder at the Data Center.','In transit · Spade is waiting at the Data Center. Bring the sealed part to Mara.','Mara signed for one replacement tooth. Return the signed receipt to Bobby.','Delivery complete · Mara accepted the part. Bobby filed the receipt and Spade is back at work.'][stage];
+  const choices=[{label:'Close'}];
+  if(stage<3)choices.unshift(zone.id===destination?{label:['Accept manifest','Deliver to Mara','File receipt'][stage],fn:async()=>{
+    await act({type:'dispatch_parcel',stage});openManifest();
+  }}:{label:'Show entrance · '+CAMPUS[destination][1],fn:()=>guideTo(destination)});
+  showDialogue({name:title,text:copy,choices});
+}
+function openShop(title, catalog, equipment=false) {
   if (pendingAttempt(state)) { toast('Wait for the partner reply before making purchases.'); return; }
   const body = openPanel(title);
   let items=catalog;
@@ -2580,16 +2744,20 @@ function openShop(title, catalog) {
     art.onclick = openPaintings;
     body.append(art);
     const owned=document.createElement('button');
-    owned.textContent='Owned · Clothing and accessories';owned.onclick=activities.actions.owned;
+    owned.textContent='Owned · Collection receipts';owned.onclick=activities.actions.owned;
     body.append(owned);
-    const watch=COSMETICS.find(c=>c.id==='watch-gold');
-    items=[
+    const switcher=document.createElement('button');
+    switcher.textContent=equipment?'Home deliveries':'Equipment';
+    switcher.onclick=()=>openShop(switcher.textContent,catalog,!equipment);
+    body.append(switcher);
+    const info=document.createElement('p');
+    info.textContent=equipment?'Use the rod at Tudor Pond, ride outside and listen to music between hearings.':'Furniture is installed at The Tudor. Redacre purchases require a deed. Shop for clothes at Hem’s.';
+    body.append(info);
+    items=equipment?[
       HEADPHONES,
       {name:'Tudor Pond fishing rod',cost:ROD_COST,desc:'Fish across from The Tudor. Catch and release, no bait or fees.',owned:state.fishing.rod,action:{type:'buy_rod'}},
       {name:'Hoverboard',cost:2500,desc:'Glide at 6 tiles per second outdoors. Stows indoors and while fishing.',owned:state.board,action:{type:'buy_board'}},
-      {name:watch.label,cost:watch.price,desc:watch.note,owned:state.apprenticeship.cosmetics.includes(watch.id),action:{type:'apprenticeship_buy_cosmetic',id:watch.id}},
-      ...catalog,
-    ];
+    ]:catalog;
   }
   for (const u of items) {
     const row = document.createElement('div');
@@ -2611,14 +2779,14 @@ function openShop(title, catalog) {
           if(u.action?.type==='apprenticeship_buy_cosmetic'){player.look=playerLook();sendLook();}
           reportPurchase(u, result);
           if (!result.audit && u.id==='butler') return openButlerName();
-          if (!result.audit) openShop(title, catalog);
+          if (!result.audit) openShop(title, catalog, equipment);
         }).catch(() => { btn.disabled = state.gold < u.cost; });
       };
     }
     row.appendChild(btn);
     body.appendChild(row);
   }
-  if (catalog === APARTMENT_UPGRADES) appendPetRow(body);
+  if (!equipment && catalog === APARTMENT_UPGRADES) appendPetRow(body);
 }
 
 // Pet adoption lives at the Shipping Depot: pick a kind, name
@@ -3186,6 +3354,7 @@ function visitCourtDesk(prop, direct=false) {
     remote:pid=>online?.remotes.get(pid), flags:()=>online?.room.flags,
     onVisit: () => openPlaque(prop),
     onRequest: openArgumentRequests,
+    onVega:()=>enterZone('courtroom',null,0,districtTrial.open),
     onPractice: () => enterZone('courtroom',{x:12,y:6},0,()=>{
       if(!firm && court?.phase==='recess'){
         court.call('session');
@@ -3430,13 +3599,13 @@ function openHelp() {
   const body = openPanel('How to play');
   body.innerHTML = `
     <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Take a break to save the countdown. Review missed objections in Record.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod, gold watch or 2,500-gold hoverboard at Shipping Depot. Find Tailor purchases in Owned and in your wardrobe.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Defense gives you 20 seconds per question. Choose <b>Pause timer</b> or press Esc to keep your remaining time. Taking testimony is untimed. Review missed objections in Record.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to revisit rules from missed questions. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
     <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Journal → Wardrobe</b> for accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Home or Tailor → Wardrobe</b> for owned accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
@@ -3679,9 +3848,9 @@ document.addEventListener('keydown', (event) => {
   } else if (key === 'o' && online && !overlayOpen()) {
     openRoster();
   } else if ((key === '+' || key === '=') && !overlayOpen()) {
-    setZoom(renderer.zoom + 0.2);
+    stepZoom(1);
   } else if ((key === '-' || key === '_') && !overlayOpen()) {
-    setZoom(renderer.zoom - 0.2);
+    stepZoom(-1);
   } else if (key === '0' && !overlayOpen()) {
     setZoom(1);
   } else if (key === 'm') {
@@ -3904,6 +4073,7 @@ async function startGame() {
   }
   buildNpcs();
   refreshHallway();
+  if(routeGoal)guideTo(routeGoal);
   setZoneName(zoneTitle());
   refreshZoomTools();
   syncRoomAudio(true);
@@ -4008,6 +4178,7 @@ function leaveOnline() {
 function backToTitle() {
   closeJusticeChat();
   inGame = false;
+  guideTo(null);clearJusticeDrafts();
   stopWatchingTV();
   showChat(false);
   depo.cancel();
@@ -4030,6 +4201,7 @@ function handleExpiredSession() {
   closeJusticeChat();
   online.client?.close();
   inGame = false;
+  guideTo(null);clearJusticeDrafts();
   showChat(false);
   desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden');
   setOnlineStatus('expired');
@@ -4058,6 +4230,7 @@ function onRoomState(status) {
   } else if (status === 'replaced' || status === 'full') {
     visitNumber++;
     inGame = false;
+  guideTo(null);clearJusticeDrafts();
     showChat(false);
     activities.cleanup();desk.close(); closeEmail(); $('panel').classList.add('hidden'); $('hud').classList.add('hidden'); hideDialogue();
     showDialogue({ name: 'Online session',
@@ -4106,6 +4279,7 @@ function onRoomMessage(msg) {
     }
     return;
   }
+  if(msg.t==='practice')return districtTrial.receive(msg);
   const effects = applyRoomMessage(online.room, msg);
   for (const effect of effects) applyRoomEffect(effect);
   if((msg.t==='hearing'||msg.t==='snapshot') && inGame && zone?.id==='courtroom' && !closeArgument) {
@@ -4163,6 +4337,7 @@ async function applyRoomEffect(effect) {
         else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();syncRoomAudio();updateQuickActions();}
         const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
         online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
+        districtTrial.resume();
         if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);
         sendLook();
         if(claimedDesk)online.client.sendSit(claimedDesk);
@@ -4453,9 +4628,14 @@ function loop(frameNow) {
     renderer.speakerFrame=speakerFrame(justiceChat?$('panel-inner'):dialogueOpen()?$('dialogue'):null);
     renderer.tablePanel=$('dialogue').dataset.table ? $('dialogue').getBoundingClientRect() : null;
     renderer.bubbles = bubbles.size ? speechBubbles(remotes) : [];
-    renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
+    const practice=districtTrial.frame({zone,player,npcs,remotes,me:online?.room.me?.pid,walkable:isWalkable,view:renderer},dt);
+    if(practice){
+      renderer.bubbles=[];renderer.speakerFrame=null;
+      renderer.render(zone,practice.player,practice.npcs,null,t,practice.remotes);
+    }else renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
     positionSpeech(renderer);
     positionDoors();
+    projectRoute();
     drawClickFx(frameNow);
     drawMinimap(zone, player, isWalkable, remotes);
     updateHUD();
@@ -4537,6 +4717,7 @@ window.addEventListener('storage', (event) => {
   if (event.key !== 'lawscape_save_v2' || !inGame || online) return;
   closeJusticeChat();
   inGame = false;
+  guideTo(null);clearJusticeDrafts();
   stopWatchingTV();
   showChat(false);
   desk.close();

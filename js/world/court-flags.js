@@ -21,15 +21,14 @@ function displayedFlags(flags,t){
   return [...FOUNDING_FLAGS,...extra.slice(page*3,page*3+3)];
 }
 
-// The District Court painting already includes a US standard at (833,366)
-// on its 1040px guide. Continue that row along the wall beside the judge.
+// The State Bar displays all founding flags along the left wall.
 export function districtStandards(ctx,flags=FOUNDING_FLAGS,t=0,assets){
-  const positions=[-1,-2,1,-3,2];
-  for(const [i,code] of displayedFlags(flags,t).slice(1).entries()){
+  const positions=[0,1,2,3,4,5];
+  for(const [i,code] of displayedFlags(flags,t).entries()){
     const image=flagImage(code,assets);
     if(!image)continue;
     const offset=positions[i]*43;
-    ctx.save();ctx.translate(607+offset,337+offset/2);
+    ctx.save();ctx.translate(-36-offset,55+offset/2);ctx.scale(.86,.86);
     const brass=ctx.createLinearGradient(-13,0,13,0);
     ['#5e2b0c','#dda045','#fff3aa','#a36220','#4d2109'].forEach((c,j)=>brass.addColorStop(j/4,c));
     function ellipse(x,y,w,h,fill){

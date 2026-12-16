@@ -186,7 +186,9 @@ export const CAPSTONE = {
 // Wardrobe catalog. `look` is layered onto appearanceLook() while equipped;
 // `slot` makes items mutually exclusive; `requires` names an upgrade that must
 // be owned before purchase. Only zero-price unlocks are awarded automatically.
+import { neckwear } from './neckwear.js';
 export const COSMETICS = [
+  ...neckwear,
   { id: 'tie-brass', slot:'tie', label: 'Partner’s gold tie', price: 30, note: 'A little ambition. Absolutely no grading advantage.', look: { tie: '#cba64b' } },
   { id: 'case-oxblood', slot:'case', label: 'Oxblood briefcase', price: 60, note: 'Carries documents and unreasonable expectations.', look: { briefcase: '#713c46' } },
   { id: 'pocket-square', label: 'Silk pocket square', price: 40, note: 'Folded once, with intent.', look: { pocketSquare: '#d9b656' } },

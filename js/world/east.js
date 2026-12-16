@@ -45,7 +45,7 @@ for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
 EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
 const school=EAST_ZONES.law_school;
 school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Jev',8,3),
-  {type:'lectern',x:8,y:4},{type:'plant',x:1,y:1},{type:'plant',x:15,y:1});
+  {type:'lectern',x:8,y:4});
 for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Jev'),level:(y-6)/2});
 school.npcs.push({id:'claus',name:'Professor Jev',x:7,y:3,talk:'class',icon:'dot',look:{professor:true}});
 

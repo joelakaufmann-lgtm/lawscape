@@ -419,7 +419,8 @@ test('the District Court matches the entrance seating plan and offers judge sele
   assert.ok(byTitle('Jury box').x < byTitle('Prosecution').x);
   assert.ok(byTitle('Prosecution').x < byTitle('Defense').x);
   assert.ok(byTitle('Defense').x < byTitle('Witness box').x);
-  assert.ok(byTitle('Clerk').x < byTitle('Court reporter').x);
+  assert.equal(room.props.some(p=>p.type==='flag'),false);
+  assert.ok(byTitle('Mina Reyes · District Clerk').x < byTitle('Court reporter').x);
   const benches = room.props.filter(prop => prop.interact?.action === 'district_gallery');
   const rows = [...new Set(benches.map(prop => prop.y))].sort((a, b) => a - b);
   assert.deepEqual(rows.map(row => benches.filter(prop => prop.y === row).sort((a, b) => a.x - b.x).map(prop => prop.section)), [

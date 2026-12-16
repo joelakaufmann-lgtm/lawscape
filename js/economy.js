@@ -600,6 +600,7 @@ export function setZone(player, zone, ctx) {
   }
   if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
   if(zone!=='street')player.fishing.cast=null;
+  player.guestVisit = zone==='apartment'&&!!ctx.guest;
   player.atMansion = !!ctx.mansion;
   player.zone = zone;
   let ethicsLost = 0, disbarred = false;

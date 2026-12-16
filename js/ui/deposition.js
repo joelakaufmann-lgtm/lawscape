@@ -25,6 +25,7 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
   const live=()=>!!session()&&!session().done;
   const choice=(label,fn)=>({label,fn});
   let clock=null,wait=null,busy=false,generation=0,askedAt=0,ready=false;
+  let arming=false,queued=null;
   const log=()=>session()?.transcript||[];
   const controls=()=>({run:session()?.run,revision:session()?.revision});
   const box=()=>document.getElementById('dialogue');
@@ -33,7 +34,7 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     clearScene();hideDialogueTimer();delete box().dataset.feedback;
   }
   function cancel(){
-    generation++;leaving=false;busy=false;ready=false;clear();stand(false);music(false);
+    generation++;leaving=false;busy=false;ready=false;arming=false;queued=null;clear();stand(false);music(false);
   }
   let leaving=false;
   async function walkOut(done){
@@ -77,7 +78,8 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     const f=depositionFile(getFile()),rules=depositionRules(getRules());
     const next=rules.id==='federal'?'california':'federal';
     const repeat=Object.entries(getState().depositionPaid).some(([k,v])=>v===dayKey(now())&&k.endsWith(':'+mode));
-    table({name:f.caption,text:f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
+    const timing=mode==='defend'?'Defense · '+DEPOSITION_OBJECTION_MS/1000+' seconds per question. Use Pause timer or Esc for a break.':'Taking testimony · Untimed. Take as long as you need.';
+    table({name:f.caption,text:timing+' '+f.summary+' '+rules.label+' · '+(repeat?'Practice · No Ethics loss.':'Wrong objections or flawed questions cost 1 Ethics.')+' Correct calls and clean questions earn 100 gold. Marking alone earns nothing.',
       choices:[choice((mode==='defend'?'✓ ':'')+'Defend '+f.defend.witness.name,()=>setup('defend')),
         choice((mode==='take'?'✓ ':'')+'Take testimony from '+f.take.witness.name,()=>setup('take')),
         choice('Switch to '+depositionRules(next).label,()=>{setRules(next);setup(mode);}),
@@ -94,8 +96,10 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
       arrived=true;buildNpcs();
       const lines=sceneFor(openingEntries(session()));
       const duration=say(lines)??sceneDuration(lines);
-      table({name:'S.T.E.N.O. · On the record',text:openingEntries(session())[0].text,choices:[choice('First question',prompt),choice('Take a break',pause)]});
-      wait=setTimeout(prompt,duration+100);
+      const timed=mode==='defend';
+      table({name:'S.T.E.N.O. · On the record',text:(timed?'Start when you’re ready. Pause timer saves your time. ':'')+openingEntries(session())[0].text,
+        choices:[choice('First question · '+(timed?clockLabel(DEPOSITION_OBJECTION_MS):'Untimed'),prompt),choice('Take a break',pause)]});
+      if(!timed)wait=setTimeout(prompt,duration+100);
     };
     table({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
     entrance(seated);
@@ -107,6 +111,7 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     return true;
   }
   async function pause(end=false){
+    if(arming){queued??=()=>pause(end);return;}
     if(leaving||busy||session()?.paused)return;
     ready=false;clear();music(false);hideDialogue();
     if(!await stage('pause'))return;
@@ -114,7 +119,8 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     if(end===true)confirmEnd();else breakMenu();
   }
   function breakMenu(){
-    table({name:'S.T.E.N.O. · Off the record.',text:'Your place is saved.'+(session().mode==='defend'?' '+clockLabel(session().remaining)+' remaining.':'')+' The firm clock continues online.',
+    table({name:session().mode==='defend'?'Timer paused · '+clockLabel(session().remaining)+' left':'S.T.E.N.O. · Off the record.',
+      text:'Your place is saved. Resume when you’re ready. The firm clock continues online.',
       choices:[choice('Resume deposition',()=>prompt(true)),choice('Review file',()=>file(breakMenu)),choice('End deposition',confirmEnd)]});
   }
   function open(){
@@ -125,35 +131,60 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     return prompt();
   }
   function timer(s){
-    const name=document.getElementById('dialogue-name'),base=name.textContent;
+    const counter=box().querySelector('.table-clock');
     const tick=()=>{
       const left=s.deadline-now();
       if(left<=0){step({type:'deposition_answer',choice:'timeout'});return;}
-      const label=base+' · '+clockLabel(left);
-      if(name.textContent!==label)name.textContent=label;
+      const label=clockLabel(left);
+      if(counter.textContent!==label)counter.textContent=label;
       showDialogueTimer(left/DEPOSITION_OBJECTION_MS);clock=setTimeout(tick,Math.min(left,100));
     };
     tick();
+  }
+  // Paint the clickable question first. During the paint and the server round
+  // trip accept one early answer or pause. A saved deadline is never restarted.
+  async function startClock(resume,entries){
+    const token=generation;
+    arming=true;
+    if(!session().deadline){
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      if(token!==generation)return;
+    }
+    try{
+      if(!await stage(resume?'resume':'ready'))return;
+    }catch(error){
+      if(token!==generation)return;
+      arming=false;queued=null;hideDialogueTimer();
+      table({name:'S.T.E.N.O.',text:error.message,choices:[choice('Return to the record',open)]});
+      return;
+    }
+    arming=false;ready=true;askedAt=now();
+    const early=queued;queued=null;
+    if(early)return early();
+    say(sceneFor(entries));
+    timer(session());
   }
   async function prompt(resume=false){
     clear();
     if(!session())return;
     if(session().done)return finish();
     document.querySelector('.exhibit-reader[open]')?.close();
-    if(!await stage(resume?'resume':'ready'))return;
-    ready=true;sit();music(true);
+    sit();music(true);
     const s=session(),roles=depositionRoles(s),q=currentQuestion(s),f=depositionFile(s.id);
-    const tools=[choice('Take a break',pause),choice('End deposition',()=>pause(true))];
+    const tools=[s.mode==='defend'?{label:'Pause timer',fn:pause,pauseTimer:true}:choice('Take a break',pause),
+      choice('End deposition',()=>pause(true))];
     const back=resume?[{who:'reporter',text:'Back on the record.'}]:[];
-    askedAt=now();
     if(s.mode==='defend'){
       const entries=questionEntries(s);
-      say(sceneFor([...back,...(resume?[]:entries)]));
+      const left=s.deadline?Math.max(0,s.deadline-now()):s.remaining;
       table({name:roles.counsel.name+' · Q'+(s.turn+1)+' of '+f.defend.turns.length+' · '+depositionRules(s.jurisdiction).short,
-        text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),tools, numbered:true,choices:[...objectionKeys(s).map(k=>choice(callLabel(k),()=>step({type:'deposition_answer',choice:k}))),
+        text:entries.filter(e=>e.who==='examiner').map(e=>e.text).join(' '),tools, countdown:clockLabel(left), numbered:true,choices:[...objectionKeys(s).map(k=>choice(callLabel(k),()=>step({type:'deposition_answer',choice:k}))),
           choice('No objection',()=>step({type:'deposition_answer',choice:'none'}))]});
-      timer(s);return;
+      showDialogueTimer(left/DEPOSITION_OBJECTION_MS);
+      return startClock(resume,resume?back:entries);
     }
+    if(!await stage(resume?'resume':'ready'))return;
+    ready=true;askedAt=now();
     if(resume)say(sceneFor(back));
     if(s.pending){
       const flaw=s.pending.flaw;
@@ -164,6 +195,7 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
       choices:[...q.options.map(o=>choice(o.text,()=>step({type:'deposition_ask',option:o.index})))],tools,numbered:true});
   }
   async function step(action){
+    if(arming){queued??=()=>step(action);return;}
     if(busy||!ready||!live())return;
     ready=false;busy=true;clear();
     const token=generation,s=session(),skip=s.mode==='defend'?questionEntries(s).length:0;
@@ -195,5 +227,5 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
     table({name:'Off the record',text:summary+' Objections to review · '+(groups.map(g=>g.title+' × '+g.items.length).join(', ')||'None'),
       choices:[choice('Review objections and transcript',()=>readBack(finish)),choice('Close the file',quit)]});
   }
-  return {open,review:()=>file(),resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>clock!==null,get log(){return log();},WHO};
+  return {open,review:()=>file(),resume:prompt,pause,cancel,quit,transcript:()=>readBack(()=>{}),active:live,timed:()=>arming||clock!==null,get log(){return log();},WHO};
 }

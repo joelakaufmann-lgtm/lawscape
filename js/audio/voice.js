@@ -9,6 +9,28 @@
 // the click. `primeSpeech()` speaks a silent utterance from the first gesture
 // so the lines that follow are allowed; `speechStatus()` reports what happened.
 
+import { gameVoicesAllowed, lowerScore } from './music.js';
+let currentLine=null;
+// Only authored event captions reach this path. Never speak chat or input.
+export function narrate(text,key='professor',volume=1,explicitPlayback=false){
+  if(!gameVoicesAllowed(explicitPlayback)||!voicesAvailable()||!text||globalThis.document?.hidden)return false;
+  hush();
+  const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix'};
+  const line=new globalThis.SpeechSynthesisUtterance(spokenForm(text));
+  const voice=personaVoice(persona);
+  if(voice)line.voice=voice;
+  Object.assign(line,deliveryFor(persona));
+  line.volume=Math.max(0,Math.min(volume,1));
+  const finish=()=>{
+    if(currentLine!==line)return;
+    currentLine=null;clearTimeout(timer);lowerScore(false);
+  };
+  const timer=setTimeout(finish,Math.max(8000,text.length*130));
+  line.onend=line.onerror=finish;
+  currentLine=line;lowerScore(true);
+  try{globalThis.speechSynthesis.speak(line);return true;}catch{finish();return false;}
+}
+export function endNarration(){if(currentLine)hush();}
 const personas = new Map();
 let voicesCache = null;
 let primed = false;
@@ -123,6 +145,7 @@ export function primeSpeech() {
 }
 
 export function hush() {
+  currentLine?.onend();
   if (voicesAvailable()) { try { globalThis.speechSynthesis.cancel(); } catch { /* nothing to stop */ } }
 }
 

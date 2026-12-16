@@ -1,5 +1,14 @@
 # LawScape changelog
 
+## 0.32.0 — December 15, 2026 · From the street to the stand
+
+- Find doors and lifts with a searchable dome map. Step into the overview with less scenery work on the first zoom and return to the previous scale.
+- Start timed deposition questions after the choices appear, pause beside the clock and review the call. Open a cited opinion directly in solo play.
+- Meet visiting judicial robots around the dome. Find people again in a private journal. Try Professor Jev’s voiced quiz and listen for service at the cafe.
+- Shop at Hem’s for 120 tie and bow tie combinations. Change outfits there or at home. Take Bobby’s first delivery to Mara and return the receipt to QuickShip.
+- Question witnesses in view of the whole courtroom in *Mars v. Moneybags*. Interview P.I.X. and argue *Vega v. Movemo, LLC*. Play privately or take a counsel or gallery seat online.
+- Meet District Clerk Mina Reyes, see the flags at the State Bar and enjoy more space in the Law School.
+
 ## 0.31.0 — December 15, 2026 · Meet the Mars crew
 
 - Invite one of five visiting judges to preside over *Mars v. Moneybags*. Question Hem and Mr. Moneybags, handle objections and examine two exhibits with Copperfield keeping the record.
