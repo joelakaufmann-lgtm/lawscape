@@ -1,5 +1,6 @@
 import { cachedArt, seeded } from './landscape.js';
 import { dusk } from '../day.js';
+import { texture } from '../engine/habitat.js';
 
 function oval(c,x,y,w,h,color,angle=0){
   c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,angle,0,2*Math.PI);c.fill();
@@ -33,29 +34,48 @@ export function growLights(ctx,x,y,prop) {
   if(!h)return;
   const wide=prop.type==='gardenisland', pair=prop.type==='perennials';
   x+=pair?17:0;y+=wide?26:pair?11:4;
-  const radius=wide?36:pair?22:h>32?14:10;
+  const radius=wide?36:pair?22:h>32?14:10, night=dusk();
   ctx.save();
   for(const side of [-1,1]){
     const u=x+radius*side,v=y+(pair?side*7:0);
     oval(ctx,u,v,6,2.8,'#253632');
     const wash=ctx.createRadialGradient(u,v,0,u,v,h*.92);
     wash.addColorStop(0,'#fffad9e0');wash.addColorStop(.22,'#ffd39766');wash.addColorStop(1,'#d4ff8300');
-    ctx.fillStyle=wash;ctx.globalAlpha=.54+.4*dusk();ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
-    ctx.globalAlpha=1;
-    if(dusk()){
+    ctx.fillStyle=wash;ctx.globalAlpha=.12+.8*night;ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
+    if(night){
       const halo=ctx.createRadialGradient(u,v,1,u,v,radius+9);
       halo.addColorStop(0,'#fffcc5de');halo.addColorStop(1,'#ffbc4800');
-      ctx.fillStyle=halo;ctx.globalAlpha=dusk();ctx.fillRect(u-46,v-46,92,92);ctx.globalAlpha=1;
+      ctx.fillStyle=halo;ctx.globalAlpha=night;ctx.fillRect(u-46,v-46,92,92);
     }
+    ctx.globalAlpha=.36+.64*night;
     oval(ctx,u,v-.6,4.5,1.45,'#fff6ac');
     oval(ctx,u,v-1,3,.8,'#fefff0');
+    ctx.globalAlpha=1;
   }
   ctx.restore();
+}
+
+// Each cutout has its own root position. Scaling and leaning happen around
+// the tile center, even for the palm with its off-center crown.
+const foliage={
+  palm:[65,0,510,635,265,626,156],
+  fir:[680,0,523,635,958,628,156],
+  pear:[30,640,578,614,287,1240,70],
+  barrel:[613,658,641,578,917,1194,43],
+};
+export function drawFoliage(ctx,x,y,kind){
+  const sheet=texture('dome-plants');
+  if(!sheet)return false;
+  const [u,v,w,h,rootX,rootY,size]=foliage[kind];
+  const scale=size/h;
+  ctx.drawImage(sheet,u,v,w,h,x-(rootX-u)*scale,y-(rootY-v)*scale,w*scale,size);
+  return true;
 }
 
 // Fine, irregular boughs leave the snow on the ground, keeping both trees
 // green against the white patch.
 export function fir(ctx,x,y,prop){
+  if(drawFoliage(ctx,x,y,'fir'))return;
   cachedArt(ctx,'fir'+prop.x,x-57,y-167,114,173,c=>{
     const rand=seeded(prop.x*951);
     const height=prop.x===2?157:131;
@@ -141,7 +161,36 @@ function plant(c,x,y,kind,rand) {
   }
 }
 
-export function cropBed(ctx,x,y,p){
+// Source rectangles include a narrow clear gutter around each canopy.
+// All five copper boxes share the same front corner on the walking grid.
+const cropFrames={
+  'Dwarf wheat':[8,69,494,419],
+  'Swiss chard':[504,88,506,400],
+  Peas:[1019,6,509,482],
+  'Dwarf tomatoes':[175,521,531,437],
+  Strawberries:[788,556,548,402],
+};
+const bedWidth=112, bedLeft=-36, bedBottom=31;
+
+// The general column of elevated hit tiles can catch clicks on the road
+// behind a low crop. Follow the slope of the box and its actual canopy.
+export function cropHit(renderer,prop,mx,my){
+  const origin=renderer.worldToScreen(prop.x,prop.y);
+  const u=(mx-origin.x)/renderer.viewScale-bedLeft;
+  const v=bedBottom-(my-origin.y)/renderer.viewScale;
+  const [,,w,h]=cropFrames[prop.first];
+  const bottom=Math.max((90-u)*.35,u-90)-3;
+  const top=bedWidth*h/w-Math.max(0,u-44)*.47;
+  return u>=0 && u<=bedWidth && v>=bottom && v<=top;
+}
+
+export function cropIllustration(ctx,x,y,p){
+  const sheet=texture('kitchen-garden');
+  if(sheet){
+    const [u,v,w,h]=cropFrames[p.first],height=h*bedWidth/w;
+    ctx.drawImage(sheet,u,v,w,h,x+bedLeft,y+bedBottom-height,bedWidth,height);
+    return;
+  }
   cachedArt(ctx,'crop'+p.first,x-42,y-74,132,116,c=>{
     const rand=seeded(p.x*300+p.y);
     c.translate(42,74);
@@ -164,16 +213,29 @@ export function cropBed(ctx,x,y,p){
       plant(c,u-1,v-19,i<4?p.first:p.second,rand);
     }
   });
+}
+
+export function cropBed(ctx,x,y,p){
+  // Ground the long copper base with a narrow contact shadow.
   ctx.save();
-  for(const [u,v] of [[-15,1],[15,13],[54,17]]){
+  ctx.translate(x,y);
+  poly(ctx,[[-36,1],[55,34],[79,9],[33,-6]],'#20151140');
+  poly(ctx,[[-34,1],[54,32],[77,8],[33,-6]],'#20151160');
+  ctx.restore();
+  cropIllustration(ctx,x,y,p);
+  const night=dusk();
+  if(!night)return;
+  ctx.save();
+  for(const [u,v] of [[-17,-4],[11,5],[38,15]]){
     const g=ctx.createRadialGradient(x+u,y+v,0,x+u,y+v,20);
     g.addColorStop(0,'#fffab8aa');g.addColorStop(1,'#ffe16f00');
-    ctx.globalAlpha=.56+.42*dusk();ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
+    ctx.globalAlpha=.86*night;ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
   }
   ctx.restore();
 }
 
 export function beachPalm(ctx,x,y,prop){
+  if(drawFoliage(ctx,x,y,'palm'))return;
   cachedArt(ctx,'palm'+prop.x,x-70,y-161,154,168,c=>{
     const rand=seeded(32452+prop.x);
     c.translate(70,160);c.lineCap='round';

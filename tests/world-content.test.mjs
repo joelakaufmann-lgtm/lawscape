@@ -566,7 +566,7 @@ test('travel covers every zone and all Mars scenery ships with the game', () => 
   for (const file of ['arboretum','barber','chambers','counsel','lobby-vista','observatory','tropics','sunrise','east','desert','district','chesterfield','gardenbed','conservatory','tudorbed','pillar','walnutdesk','orbital','civic','market','zenkit','port','orchard']) assert.ok(existsSync('assets/mars/'+file+'.webp'));
   assert.deepEqual(Object.keys(CAMPUS).sort(), Object.keys(ZONES).sort());
   for (const [id, [, , , left,right]] of Object.entries(CAMPUS)) {
-    for (const sheet of [travelImage(id).file,...(id==='street'?['horizon','ground','garden','canopy']:['ground','floors',left.slice(0,-1),right.slice(0,-1)])]) {
+    for (const sheet of [travelImage(id).file,...(id==='street'?['horizon','ground','garden','canopy','kitchen-garden','dome-plants']:['ground','floors',left.slice(0,-1),right.slice(0,-1)])]) {
       assert.ok(existsSync('assets/mars/'+sheet+'.webp'),sheet);
     }
   }

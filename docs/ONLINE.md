@@ -310,6 +310,20 @@ The fourteen robots share **one Anthropic API key**. Every submission sends
 question text, including the six editable starters for each Justice. The
 Worker requires `share: "firm"` and rejects legacy suggestion indices.
 Without the key, players can read selected excerpts and open the opinions.
+The default `JUSTICES_MODEL` is `claude-opus-5-5`. The Worker requests low
+effort and leaves adaptive thinking enabled.
+
+The [AI debate](PLAYING.md#three-players-at-the-ai-debate) runs from a
+shared script without a provider call or quota charge. The first player to
+join hosts. The room keeps the turn, join order and each pending ballot in
+the participants’ socket attachments. Each participant sees their own
+selection and the number of votes cast. At reveal, the server replaces
+individual ballots with totals. Leaving the session, changing rooms or
+disconnecting releases a player’s place. The final departure clears the debate.
+
+**Listen** uses the player’s browser speech engine, which may process
+speech online. The game sends no voice stream over the firm connection.
+Only the asker can request playback of their latest Justice reply.
 
 ### Turn on live questions
 
@@ -338,9 +352,10 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
 
 - Set `JUSTICES_ENABLED` to `"0"` and redeploy to suspend live replies. All
   questions share a daily allowance of 10 per player and 100 per firm, reset
-  at midnight UTC. One request per player and two firm-wide can run at once.
+  at midnight UTC. One request per player and three firm-wide can run at once.
   Cancellation or provider failure after dispatch still consumes a request.
-  Each request allows one 20-second model call with up to 900 output tokens.
+  Each request allows one 20-second model call. Opus 5.5 has a budget of
+  1,800 output tokens for thinking and the structured reply together.
 - The same-origin `POST /api/ask-justice` requires Access, an active character
   and a connected player. The saved location and socket must agree. At recess,
   four robots stay on the floor, three visit `supreme_chambers` and two rotate

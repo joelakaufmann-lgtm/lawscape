@@ -28,6 +28,9 @@ export async function handleJustice(env, email, body, account, room, provider) {
       return failure(502, 'provider_error');
     }
     const {research,...reply}=answer;
+    // Confirm the provider's actual model only to the asker. A local
+    // rehearsal or a configured model name alone cannot earn this label.
+    if (!stub && raw.model === 'claude-opus-5-5') reply.model = raw.model;
     if(research && !stub)reply.leads=await researchOpinions(env, research);
     return { status: 200, body: { ok: true, requestId, justiceId, ...reply, remaining: slot.remaining, stub } };
   } catch (error) {

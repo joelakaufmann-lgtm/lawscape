@@ -1,5 +1,13 @@
 # LawScape changelog
 
+## 0.34.0 — December 15, 2026 · Four minutes to save a crop
+
+- Follow tutorial arrows out of The Tudor and choose a route to the garden, a deposition or the AI debate. Replay the guide under **Help → Show arrows**.
+- Visit the kitchen garden to learn why the dome grows ten edible crops. See the new plant artwork, shifting shadows and clearer groups of attorneys at shared entrances.
+- Meet five robots in the District Court’s Judge’s Chambers. Vote on how much authority a grower should give an AI agent. Play the scripted debate solo or together, with a separate exchange for a tie.
+- Live Justice questions use Claude Opus 5.5. Three different attorneys can ask at once. Choose **Listen** to hear a reply or the debate through synthetic browser voices.
+- Deposition speakers now wait for the previous line to finish and pause between turns.
+
 ## 0.33.0 — December 15, 2026 · My Notes
 
 - Open **Law Library → My Notes** to explore a personal map of 13 topics across 346 questions. Select two connected topics to compare the questions they share, including their rules, explanations and sources.

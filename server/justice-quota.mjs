@@ -25,7 +25,7 @@ export function reserveJusticeQuota(sql, owner, token, now, env) {
   const day = Math.floor(now / DAY);
   const cap = limit(env.JUSTICES_DAILY_PER_PLAYER, 10);
   const total = limit(env.JUSTICES_DAILY_TOTAL, 100);
-  const simultaneous = limit(env.JUSTICES_MAX_IN_FLIGHT, 2);
+  const simultaneous = limit(env.JUSTICES_MAX_IN_FLIGHT, 3);
   // A reservation crossing UTC midnight still occupies a slot. Closed
   // entries from yesterday also suppress replay across the date boundary.
   sql.exec('DELETE FROM justice_asks WHERE day < ?', day - 1);

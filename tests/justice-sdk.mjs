@@ -10,6 +10,21 @@ const env = { JUSTICES_API_KEY: 'model-test-only' };
 const argument = { mode: 'analogy', passageId: 'factors', text: 'I would argue that one alert alone does not establish the likelihood of irreparable harm.' };
 const wrap = data => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({references:[], research:'', ...data}) }] });
 
+test('a fetch timeout from the installed SDK returns 504 without retrying and releases the slot', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    throw new DOMException('Request timed out', 'AbortError');
+  });
+  const warn = t.mock.method(console, 'warn', () => {});
+  const finishJustice = t.mock.fn(async () => {});
+  const result = await handleJustice(env, 'visitor@example.org', input, { atCourt: async () => 'courtroom' }, {
+    reserveJustice: async () => ({ ok: true, remaining: 1 }), finishJustice,
+  }, generateJustice);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(finishJustice.mock.callCount(), 1);
+  assert.deepEqual(result, { status: 504, body: { ok: false, code: 'timeout' } });
+  assert.deepEqual(warn.mock.calls[0].arguments, ['justice-service', 'timeout']);
+});
+
 test('the installed Anthropic SDK can send and parse a structured reply without a network call', async t => {
   const email = 'visitor@example.org';
   let sent, released = false;
@@ -17,7 +32,9 @@ test('the installed Anthropic SDK can send and parse a structured reply without 
     const request = new Request(url, init);
     sent = { path: new URL(request.url).pathname, method: request.method,
       usedSecret: request.headers.get('authorization') === 'Bearer ' + env.JUSTICES_API_KEY, body: await request.json() };
-    return Response.json({ type: 'message', role: 'assistant', ...wrap(argument) });
+    const reply = wrap(argument);
+    reply.content.unshift({ type: 'thinking', thinking: '', signature: 'test' });
+    return Response.json({ type: 'message', role: 'assistant', model: 'claude-opus-5-5', ...reply });
   });
   const result = await handleJustice(env, email, input, { atCourt: async () => 'courtroom' }, {
     reserveJustice: async () => ({ ok: true, remaining: 1 }),
@@ -27,14 +44,15 @@ test('the installed Anthropic SDK can send and parse a structured reply without 
   assert.equal(sent.method, 'POST');
   assert.equal(sent.path, '/v1/messages');
   assert(sent.usedSecret && released);
-  assert.equal(sent.body.model, 'claude-haiku-5-5');
-  assert.equal(sent.body.thinking.type, 'disabled');
+  assert.equal(sent.body.model, 'claude-opus-5-5');
+  assert(!Object.hasOwn(sent.body, 'thinking'));
   assert.equal(sent.body.output_config.effort, 'low');
-  assert.equal(sent.body.max_tokens, 900);
+  assert.equal(sent.body.max_tokens, 1800);
   assert.equal(sent.body.output_config.format.type, 'json_schema');
   assert.equal(sent.body.messages.length, 1);
   assert(!JSON.stringify(sent.body).includes(email));
   assert(!JSON.stringify(sent.body).includes(input.requestId));
   assert.equal(result.body.text, argument.text);
+  assert.equal(result.body.model, 'claude-opus-5-5');
   assert.equal(result.body.source.quote, JUSTICE_SOURCES[input.justiceId].passages.factors.quote);
 });

@@ -28,6 +28,7 @@ const VIOLATIONS_BEFORE_CLOSE = 3;
 // `units` is the apartment register: unit number -> { pid, name, at, home }.
 // The adapter loads it from storage and saves it again when `fx.units` is set.
 import { practiceMessage, leavePractice, sweepPractices } from './mock-court.mjs';
+import { debateMessage, leaveDebate } from './debate.mjs';
 
 export function createRoom({ seq = 0, units = {} } = {}) {
   return { seq, conns: new Map(), units };
@@ -245,6 +246,7 @@ export function onLeave(room, cid, reason = 'left', now = Date.now()) {
   releaseDesk(room, fx, conn);
   leaveClass(room,fx,conn,now);
   leavePractice(room,fx,conn,now,true);
+  leaveDebate(room, fx, conn);
   room.conns.delete(cid);
   showGuestsOut(room, fx, conn, now);
   if (conn.joined) broadcast(room, fx, { t: 'left', pid: conn.pid, reason });
@@ -306,6 +308,7 @@ export function onMessage(room, cid, raw, now) {
   }
 
   switch (msg.t) {
+    case 'debate': return debateMessage(room, fx, conn, msg);
     case 'practice': return practiceMessage(room,fx,conn,msg,now);
     case 'ping': unicast(fx, cid, { t: 'pong' }); return fx;
     case 'resync': fx.unicast.push({ cid, msg: snapshotFor(room, cid, now) }); return fx;
@@ -394,6 +397,7 @@ function changeZone(room, fx, conn, msg, now) {
   leaveDinner(room, fx, conn);
   leaveClass(room,fx,conn,now);
   if(conn.zone!==msg.zone||msg.hearing)leavePractice(room,fx,conn,now);
+  if (conn.zone !== msg.zone) leaveDebate(room, fx, conn);
   const wasHome = isHome(conn);
   const start=msg.hearing && conn.zone==='great_hall' && msg.zone==='courtroom';
   place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
@@ -610,6 +614,7 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
     if(run){
       conn.ended=run.ended;
       if(conn.ended&&conn.joined&&(conn.zone!=='jail'||conn.x!==CUSTODY_POS.x||conn.y!==CUSTODY_POS.y)){
+        leaveDebate(room, fx, conn);
         releaseDesk(room,fx,conn);leaveClass(room,fx,conn,Date.now());
         leaveDinner(room,fx,conn);showGuestsOut(room,fx,conn,Date.now());
         place(conn,'jail',CUSTODY_POS.x,CUSTODY_POS.y,Date.now());conn.activity=null;conn.guestOf=0;

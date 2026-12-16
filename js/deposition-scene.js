@@ -19,7 +19,12 @@ export function splitSpeech(text, max = SPEECH_MAX_CHARS) {
     let cut = -1;
     for (const re of [/[.!?…]["”’)]?\s/g, /[;:,—]\s/g, /\s/g]) {
       let m; let last = -1;
-      while ((m = re.exec(window))) last = m.index + m[0].length;
+      while ((m = re.exec(window))) {
+        // Each page is also read aloud. Don't end one at "Mr." in the
+        // middle of counsel's question about Mr. Penrose.
+        if (/\b(?:Mr|Mrs|Ms|Dr|[ap]\.m)\.$/i.test(window.slice(0, m.index + 1))) continue;
+        last = m.index + m[0].length;
+      }
       if (last > max * 0.35) { cut = last; break; }
     }
     if (cut < 0) cut = max;

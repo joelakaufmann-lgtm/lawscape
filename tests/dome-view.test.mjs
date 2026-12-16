@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gridToScreen } from '../js/engine/iso.js';
 import { STREET_ASPECT, frameDome, marsDome } from '../js/engine/mars-dome.js';
-import { WorldRenderer } from '../js/engine/renderer.js';
+import { WorldRenderer, arrivalOffsets } from '../js/engine/renderer.js';
+import { sunlight } from '../js/engine/lighting.js';
 import { ZONES } from '../js/world/zones.js';
 
 // Compute the real roof silhouette without rasterizing any canvas paths.
@@ -22,6 +23,42 @@ const bounds = streetBounds();
 const ends = [gridToScreen(4,6),gridToScreen(76,6)];
 const displays = [[1024,700],[1440,900],[390,844]];
 const near = (a,b) => assert.ok(Math.abs(a-b) < 1e-8, `${a} should match ${b}`);
+
+test('the sun crosses the street, shortens shadows at noon and fades at dusk', () => {
+  const morning = sunlight(420, 0), noon = sunlight(720, 0), evening = sunlight(1020, 0);
+  assert(morning.x > 0 && evening.x < 0);
+  near(noon.x, 0);
+  assert(noon.y < morning.y && noon.y < evening.y);
+  assert(morning.opacity > 0);
+  near(sunlight(1200, 1).opacity, 0);
+});
+
+test('three attorneys sharing a door are visible without moving their game positions', () => {
+  const player = Object.freeze({ x: 3, y: 4 });
+  const [first, second, walking, seated, away] = [{}, {}, { walking: true }, { activity: 'sitting' }, { x: 4 }]
+    .map(extra => Object.freeze({ ...player, ...extra }));
+  const offsets = arrivalOffsets(player, [first, second, walking, seated, away].map(actor => ({ actor })));
+  assert.equal(offsets.size, 3);
+  assert.equal(offsets.get(player), 0);
+  assert(offsets.get(first) < 0 && offsets.get(second) > 0);
+  const view = Object.assign(Object.create(WorldRenderer.prototype), { aspect: 1, offsets });
+  assert.deepEqual(view.spritePoint(player), gridToScreen(3,4));
+  assert(view.spritePoint(first).x < view.spritePoint(player).x);
+  assert(view.spritePoint(second).x > view.spritePoint(player).x);
+});
+
+test('wide nameplates stay separate on a phone and offscreen visitors stay out of view', () => {
+  const ctx = new Proxy({ measureText: () => ({ width: 115 }) }, { get: (obj, key) => obj[key] || (() => {}) });
+  const view = Object.assign(Object.create(WorldRenderer.prototype), {
+    ctx, aspect: 1, viewScale: .85, cam: { x: 0, y: 0 }, tagBoxes: [], canvas: { clientWidth: 390 },
+  });
+  for (const x of [70,32,108,-100,500]) view.drawNameTag({ name:'A long name' }, { x, y: 500 }, {}, {});
+  assert.equal(view.tagBoxes.length, 3);
+  for (const [i, plate] of view.tagBoxes.entries()) {
+    assert(plate.center >= plate.width/2);
+    if (i) assert(plate.base < view.tagBoxes[i-1].top);
+  }
+});
 
 test('the overview fits the full dome from either end of the street', () => {
   for (const [w,h] of displays) {

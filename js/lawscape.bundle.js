@@ -23,16 +23,17 @@
     const { personalDay } = require("js/ui/day.js");
     const { now } = require("js/clock.js");
     const { prefs, setPref, ZOOM_MIN, ZOOM_MAX } = require("js/prefs.js");
-    const { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, gameVoicesAllowed, stopJusticeGreeting, sfx } = require("js/audio/music.js");
+    const { unlockAudio, setMusicZone, setMusicPaused, setRecordingActive, applyAudioPrefs, audioScene, stopJusticeGreeting, sfx } = require("js/audio/music.js");
     const { showMusicDevice, headphoneSettings } = require("js/ui/soundtrack.js");
-    const { narrate, endNarration, speak, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } = require("js/audio/voice.js");
+    const { narrate, endNarration, hush, voicesAvailable, primeSpeech, speechStatus, clearSpeechError } = require("js/audio/voice.js");
+    const { createDepositionAudio } = require("js/audio/deposition.js");
     const { dispatch, recordStudy, configureProgress, flushStudy, adoptAccountState } = require("js/progress.js");
     const { tipPool, docReviewActive } = require("js/economy.js");
     const { nameOptions } = require("js/data/lawyer-names.js");
     const { apiFetch, serverPossible, detectServer, fetchSession, goToLogin, createAccountTransport, createPresenceClient, fetchBoard } = require("js/online/client.js");
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
     const { upperFloor, COMMITTEE_DATE } = require("js/data/legalquants.js");
-    const { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
+    const { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, hallwayForHome, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
     const { coldCall,discuss,CLASS_TURN_MS } = require("js/classroom.js");
     const { mountChat, showChat, chatLine, chatNotice, chatReward, chatFocused, focusChat } = require("js/ui/chat.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster, dockRoster } = require("js/ui/online.js");
@@ -47,6 +48,7 @@
     const { showBench } = require("js/ui/bench.js");
     const { spokenJusticeReply } = require("js/data/justice-sources.js");
     const { openJusticeChat, clearJusticeDrafts } = require("js/ui/justice-chat.js");
+    const { openDebate } = require("js/ui/agent-debate.js");
     const { oralArgument } = require("js/ui/oral-argument.js");
     const { openArgumentDesk } = require("js/ui/argument.js");
     const { openArgumentRequests } = require("js/ui/argument-requests.js");
@@ -56,8 +58,10 @@
     const { aislePath } = require("js/world/lq-lobby.js");
     const { CUSTODY_POS } = require("js/world/east.js");
     const { entrance, mapPoint, itinerary } = require("js/ui/route.js");
+    const { createTutorial } = require("js/ui/tutorial.js");
     const { ZONES, MANSION, tileBlocked } = require("js/world/zones.js");
     const { PROPS } = require("js/world/props.js");
+    const { inspectCrop } = require("js/ui/crops.js");
     const { PAL } = require("js/engine/palette.js");
     const { gridToScreen } = require("js/engine/iso.js");
     const { WorldRenderer } = require("js/engine/renderer.js");
@@ -463,7 +467,6 @@
       if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
       if (docReview.active) stopDocumentReview(false);
       stopWatchingTV();
-      if(id==='hallway' && inst>FLOORS){id='lobby';inst=0;pos=null;}
       const nextInst = instanceFor(id, inst);
       if(id==='apartment'&&!nextInst)return toast('Waiting for the Tudor apartment assignment.');
       // Whose furniture is on screen: a host's while visiting, otherwise your own.
@@ -499,7 +502,6 @@
       buildNpcs();
       applyDeskOccupancy();
       refreshHallway();
-      if(routeGoal)guideTo(routeGoal);
       setZoneName(zoneTitle());
       refreshZoomTools();
       syncRoomAudio(true);
@@ -507,6 +509,7 @@
       endNarration();
       sfx(teleport ? 'chime' : 'door');
       updateQuickActions();
+      if(routeGoal)guideTo(routeGoal);
       hover = null;
       hoverLabel(null);
       bubbles.clear();clearSpeech();greeting(intrusion);
@@ -523,10 +526,10 @@
     // Mouse targeting
     // ---------------------------------------------------------------------------
     function useDoor(door) {
-      if (zone.mansion && visiting) return enterZone('hallway',null,floorOfUnit(zoneInst));
+      if (zone.mansion && visiting) return enterZone('hallway',null,hallwayForHome(zoneInst));
       if(door.lift)return runAction('lq_lift');
       if(!door.to)return openTravelMenu();
-      return enterZone(door.to,door.dest,door.to==='hallway'?floorOfUnit(zoneInst||1):0);
+      return enterZone(door.to,door.dest,door.to==='hallway'?hallwayForHome(zoneInst):0);
     }
     function speakerTarget(npc) {
       const approach = { x:npc.actor.tileX, y:npc.actor.tileY };
@@ -874,7 +877,7 @@
         <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
         <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Press M to silence music, voices and effects.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
         <div id="headphone-settings" class="row-item"></div>
-        <div class="row-item"><div class="grow"><h4>Character voices</h4><p>The nine Mars justices use synthetic voices for greetings only. Their answers stay in text.</p>
+        <div class="row-item"><div class="grow"><h4>Character voices</h4><p>Hear robot greetings, or choose Listen during a Justice reply or the AI debate. Synthetic voices vary by device. Your browser may process speech online.</p>
           <p>${voicesAvailable() ? 'Also hear the witness, opposing counsel and reporter during depositions.' : 'Deposition voices are unavailable in this browser.'} Speech bubbles stay visible with sound off.</p>
           <p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test deposition voices</button></div></div><button id="set-voices" type="button">${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
         <p class="settings-note">Ambience controls room sounds like the Data Center fans. Volume and zoom stay in this browser. Your attorney keeps equipment and music choices.</p>`;
@@ -890,24 +893,30 @@
       bind('set-zoom', (value) => setZoom(value));
       $('set-mute').addEventListener('click', () => { toggleMute(); $('set-mute').textContent = prefs.muted ? 'Unmute' : 'Mute'; });
       $('set-voices').addEventListener('click', () => { setPref('voices', !prefs.voices); if (!prefs.voices) hush(); applyAudioPrefs(); $('set-voices').textContent = prefs.voices ? 'Voices on' : 'Voices off'; });
-      // The test speaks a witness line and a reporter line from the click itself,
-      // then reports which voices were used and whether the browser refused.
+      // Use the same pacing and delivery as the live table, without broadcasting.
+      const preview = createDepositionAudio(new Map(), npc => ({
+        key: 'test:' + npc.slice(5), gender: npc === 'depo_witness' ? 'female' : null, robot: npc === 'depo_reporter',
+      }));
+      $('panel-close').addEventListener('click', preview.clear, { once: true });
       $('set-voices-test').addEventListener('click', () => {
-        if (audioScene().quiet || prefs.muted) {
-          $('set-voices-status').textContent = prefs.muted ? 'Unmute to test voices.' : 'Please test voices outside court.';
+        const output = $('set-voices-status');
+        if (audioScene().quiet || prefs.muted || !prefs.voices) {
+          output.textContent = prefs.muted ? 'Unmute to test voices.' : !prefs.voices ? 'Turn on character voices first.' : 'Please test voices outside court.';
           return;
         }
         clearSpeechError(); primeSpeech();
-        const ok = speak('I do. I manage operations: the schedule, the bindery floor and deliveries.', { key: 'test:witness', gender: 'female' }, { enabled: true })
-          && speak('Marked as Exhibit 2 for identification.', { key: 'test:reporter', robot: true }, { enabled: true });
+        output.textContent = 'Playing a sample exchange…';
         const report = () => {
           const status = speechStatus();
           const names = status.chosen.filter((entry) => entry.key.startsWith('test:')).map((entry) => `${entry.key.slice(5)}: ${entry.name}`).join(' · ');
-          $('set-voices-status').textContent = !ok ? 'Speech could not be queued in this browser.'
-            : status.lastError ? `The browser refused to speak (${status.lastError}). Click or tap the page once, then try again.`
-              : `${status.voices} voices available${names ? ` · ${names}` : ''}${status.spoken ? ' · speaking' : ' · queued'}${prefs.muted ? ' · the game is muted, so the table stays quiet' : !prefs.voices ? ' · voices are switched off for the table' : ''}`;
+          output.textContent = status.lastError ? `The browser could not speak (${status.lastError}). Click or tap the page once, then try again.`
+            : `${status.voices} voices available${names ? ` · ${names}` : ''}`;
         };
-        report(); setTimeout(report, 1500);
+        preview.play([
+          { npc: 'depo_reporter', text: 'We are on the record.' },
+          { npc: 'depo_counsel', text: 'Please state your name and your position at Juris Stationers.' },
+          { npc: 'depo_witness', text: 'Dana Okafor. I manage operations: the schedule, the bindery floor and deliveries.' },
+        ], 'sample', report);
       });
     }
     $('btn-settings').addEventListener('click', openSettings);
@@ -1119,6 +1128,21 @@
           approachTarget(speakerTarget(npc));
         };
         bar.append(b);
+      }
+      if (zone.id === 'judges_chambers') {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.station = 'debate';
+        button.textContent = 'AI debate';
+        button.title = 'How much authority should an AI agent have?';
+        button.onclick = () => {
+          if (overlayOpen()) return;
+          dismissSpeech('visitor-question');
+          dismissSpeech('visitor-reply');
+          const body = openPanel('AI delegation');
+          justiceChat = openDebate(body, online?.client, () => $('panel-close').click());
+        };
+        bar.append(button);
       }
       const stations = zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',speakers:'Speakers',swim:'Swim',leave_mansion:'Leave Redacre'}
         : stationNames[state.zone] || {};
@@ -1642,7 +1666,10 @@
     // ---------------------------------------------------------------------------
     // Quick travel reuses the door transition, including firm presence and saves.
     let routeGoal=null, routeStep=null;
+    const tutorial = createTutorial({ walk: walkRoute, guide: guideTo, garden: walkToKitchenGarden });
     function guideTo(id){
+      if (id && tutorial.active) tutorial.finish();
+      tutorial.routeChanged(id, zone?.id);
       routeGoal=id;
       const ownFloor=zoneInst===floorOfUnit(myUnit()||1);
       routeStep=id && entrance(zone,id,ownFloor,!myUnit(),!!visiting);
@@ -1652,7 +1679,7 @@
         routeGoal=null;
         return;
       }
-      $('route-step').textContent=routeStep.label+' · '+CAMPUS[id][1];
+      $('route-step').textContent = routeStep.next === id ? routeStep.label : routeStep.label + ' · ' + CAMPUS[id][1];
       $('route-step').title='Walk to the next entrance';
       projectRoute();
     }
@@ -1661,14 +1688,16 @@
       const p=routeStep.target, pin=$('route-pin');
       const {x,y}=renderer.worldToScreen(p.x,p.y);
       const margin=innerHeight<=520?83:innerWidth<=990?220:144;
-      const a=Math.min(innerWidth-25,Math.max(25,x)), b=Math.min(innerHeight-margin,Math.max(102,y-29));
+      const top = innerWidth <= 730 ? (online ? 190 : 150) : 102;
+      const a=Math.min(innerWidth-25,Math.max(25,x)), b=Math.min(innerHeight-margin,Math.max(top,y-29));
       const off=x!==a||y-29!==b;
       pin.style.transform='translate('+Math.round(a-22)+'px,'+Math.round(b-22)+'px) rotate('+(off?Math.atan2(y-b,x-a)-Math.PI/2:0)+'rad)';
     }
     $('route-cancel').onclick=()=>guideTo(null);
-    $('route-pin').onclick=$('route-step').onclick=()=>{
-      if(!routeStep||overlayOpen()||entering)return;
-      const {target,prop,next,lift}=routeStep;
+    $('route-pin').onclick=$('route-step').onclick=()=>walkRoute(routeStep);
+    function walkRoute(step) {
+      if(!step||overlayOpen()||entering)return;
+      const {target,prop,next,lift}=step;
       if(player.activity==='sitting')stopWatchingTV();
       if(dialogueOpen())hideDialogue();
       approachTarget({walkOnto:!prop||!!prop.interact.standAt,approach:prop?.interact.standAt||target,run:()=>{
@@ -1678,9 +1707,18 @@
           if(option){option.classList.add('route-lift');option.focus();}
         }
       }});
-    };
+    }
+
+    function walkToKitchenGarden() {
+      if (zone.id !== 'street' || overlayOpen()) return;
+      guideTo(null);
+      if (renderer.zoom === ZOOM_MIN) setZoom(1);
+      if (player.activity === 'sitting') stopWatchingTV();
+      approachTarget({walkOnto:true, approach:{x:34, y:14}, run:() => toast('Kitchen garden · Tap a row to find out why we grow it on Mars.', 5000)});
+    }
 
     function openTravelMenu() {
+      if (tutorial.active && zone.id === 'street') tutorial.finish();
       const teleport = state.teleport;
       const body = openPanel(teleport ? 'Instant teleport  /  Mars' : 'Travel  /  Mars');
       $('panel-inner').classList.add('travel-panel');
@@ -1734,6 +1772,7 @@
           if(renderer.zoom===ZOOM_MIN)setZoom(1);
           travelTo('street',{x:125,y:10});
         });
+        shortcut('Kitchen garden', walkToKitchenGarden);
         shortcut('Walk to garden',()=>{
           if(renderer.zoom===ZOOM_MIN)setZoom(1);
           if(player.activity==='sitting')stopWatchingTV();
@@ -3161,6 +3200,11 @@
       }
       if (zone.id !== 'lobby') choices.push({ label: 'Lobby', fn: () => enterZone('lobby', { x: 4, y: 2 }) });
       showDialogue({ name: 'The Tudor — Lift', text: mine ? `Your apartment is ${unitLabel(mine)}, on floor ${home}. Which floor?` : 'Which floor?', choices });
+      if (tutorial.active && zone.id === 'hallway') {
+        const lobby = $('dialogue-choices').lastElementChild;
+        lobby.classList.add('route-lift', 'tutorial-lobby');
+        lobby.focus();
+      }
     }
 
     function openDirectory() {
@@ -3252,45 +3296,23 @@
         const seated = zone.id === 'conference_room' && actor.activity === 'sitting';
         const lift = seated ? 96 + Math.max(0, gridToScreen(actor.x,actor.y).y - gridToScreen(3,4).y)
           : pid === 'me' || actor.activity === 'sitting' ? 96 : 128;
-        list.push({x:actor.x, y:actor.y, text:bubble.text, lift, seated});
+        list.push({x:actor.x, y:actor.y, anchor:actor, text:bubble.text, lift, seated});
       }
       return list;
     }
 
-    // Scripted speech: timed lines over the player (`npc` null) or a room NPC.
-    // Online, the same lines go to everyone else in the room as one `scene`.
-    const sceneTimers = new Set();
-    function scheduleLines(lines, speakerKey) {
-      let end = 0;
-      for (const line of lines) {
-        const key = line.npc ? `npc:${line.npc}` : speakerKey;
-        const t = setTimeout(() => {
-          sceneTimers.delete(t);
-          bubbles.set(key, { text: line.text, until: performance.now() + speechMs(line.text) });
-          if (line.npc) speak(line.text, voicePersona(line.npc), { enabled: gameVoicesAllowed() });
-        }, line.delayMs);
-        sceneTimers.add(t);
-        end = Math.max(end, line.delayMs + speechMs(line.text));
-      }
-      return end;
-    }
-    function sayLines(lines) {
-      const end = scheduleLines(lines, 'me');
+    // Observers hear the same script at their own device's speaking pace.
+    const { play: scheduleLines, clear: clearScene } = createDepositionAudio(bubbles, voicePersona);
+    function sayLines(lines, done) {
+      scheduleLines(lines, 'me', done);
       if (online?.client?.connected) {
         const wire = lines.map(({ npc, text, delayMs }) => ({ npc, text, delayMs }));
         for (let i = 0; i < wire.length; i += LIMITS.sceneLines) online.client.sendScene(wire.slice(i, i + LIMITS.sceneLines));
       }
-      return end;
     }
-    function clearScene() {
-      for (const t of sceneTimers) clearTimeout(t);
-      sceneTimers.clear();
-      for(const k of ['me','npc:depo_counsel','npc:depo_witness','npc:depo_reporter'])bubbles.delete(k);
-      hush();
-    }
-    // Who an NPC sounds like: the look's gender picks the voice family.
+    // A spectator's own save may have a different witness than the one seated here.
     function voicePersona(npcId) {
-      const def = zone?.npcs.find((npc) => npc.id === npcId);
+      const def = npcs.find(n => n.def.id === npcId)?.def;
       const look = typeof def?.look === 'function' ? def.look() : def?.look;
       if (look && Object.keys(look).some((key) => key.startsWith('robot'))) return { key: `${npcId}:robot`, gender: null, robot: true };
       return { key: `${npcId}:${look?.gender || ''}:${look?.skin ?? ''}`, gender: look?.gender || null };
@@ -3395,6 +3417,11 @@
       });
     }
     function openPlaque(prop) {
+      if(prop.type==='cropbed'){
+        hover=null;
+        hoverLabel(null);
+        return inspectCrop(prop);
+      }
       if(prop.type==='founder')return activities.founder(prop.portrait);
       const text = Array.isArray(prop.text) ? prop.text : [prop.text || ''];
       const title = prop.title || 'LawScape';
@@ -3597,6 +3624,7 @@
     function openHelp() {
       const body = openPanel('How to play');
       body.innerHTML = `
+        <div class="row-item"><div class="grow"><h4>Tutorial arrows</h4><p>Find your way out of The Tudor or pick a route to the AI debate or deposition from your current room.</p></div><button type="button" id="start-tutorial">Show arrows</button></div>
         <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Defense gives you 20 seconds per question. Choose <b>Pause timer</b> or press Esc to keep your remaining time. Taking testimony is untimed. Review missed objections in Record.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to explore the topics, rules and explanations behind your BarMail replies. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
@@ -3611,6 +3639,11 @@
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat and the shared board are available online. During recess, visit the robots on the Supreme Court floor or in chambers. In the online firm, everyone sees each answered question. In solo play, read excerpts from the opinions. At the Great Hall Information Desk, attend the full oral argument in Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
+      $('start-tutorial').onclick = () => {
+        $('panel-close').click();
+        guideTo(null);
+        tutorial.begin(state, !!online, true);
+      };
     }
 
     // ---------------------------------------------------------------------------
@@ -3817,6 +3850,7 @@
         else if (!$('panel').classList.contains('hidden')) $('panel-close').click();
         else if (depo.timed()) depo.pause();
         else if (dialogueOpen()) hideDialogue();
+        else if (inGame && tutorial.active) tutorial.finish();
         return;
       }
 
@@ -3854,7 +3888,7 @@
         setZoom(1);
       } else if (key === 'm') {
         toggleMute();
-      } else if (key === 'enter' && !overlayOpen() && !dialogueOpen() && !chatFocused()) {
+      } else if (key === 'enter' && !(target instanceof HTMLButtonElement) && !overlayOpen() && !dialogueOpen() && !chatFocused()) {
         event.preventDefault();
         focusChat();
       }
@@ -4081,6 +4115,7 @@
       refreshMailBadge();
       $('hud').classList.remove('hidden');
       inGame = true;
+      tutorial.begin(state, !!online);
       if (!online) showChat('solo');
       greeting();
       dayCycle.reset();
@@ -4210,7 +4245,10 @@
 
     function onRoomState(status) {
       if (!online) return;
-      if (status !== 'online' && justiceChat) $('panel-close').click();
+      if (status !== 'online' && justiceChat) {
+        if (status === 'reconnecting' && justiceChat.reconnecting) justiceChat.reconnecting();
+        else $('panel-close').click();
+      }
       if (status !== 'online' && inGame) closeArgument?.();
       online.status = status;
       if(status!=='online'&&$('panel-body').querySelector('.dome-page,.tudor-art'))$('panel-close').click();
@@ -4279,6 +4317,7 @@
         return;
       }
       if(msg.t==='practice')return districtTrial.receive(msg);
+      if(msg.t==='debate')return justiceChat?.receive?.(msg);
       const effects = applyRoomMessage(online.room, msg);
       for (const effect of effects) applyRoomEffect(effect);
       if((msg.t==='hearing'||msg.t==='snapshot') && inGame && zone?.id==='courtroom' && !closeArgument) {
@@ -4336,6 +4375,7 @@
             else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();syncRoomAudio();updateQuickActions();}
             const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
             online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
+            justiceChat?.resume?.();
             districtTrial.resume();
             if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);
             sendLook();
@@ -4536,7 +4576,7 @@
         } else remotes.push(remote);
       }
       const t = performance.now();
-      renderer.ownTag=online.room.me?.flair?.length ? {name:state.name,flair:online.room.me.flair}:null;
+      renderer.ownTag=online.room.me ? {name:state.name,flair:online.room.me.flair}:null;
       if(t-(online.lastRoster||0)>250){
         const me = rosterSelf();
         const changed = dockRoster(online.room,me,online.status==='online');
@@ -4604,6 +4644,7 @@
         // The hearing camera draws and advances these same actors. Do not run
         // the usual recess, navigation or billable-time loop under the hearing.
         if(attending){
+          if (tutorial.active) tutorial.hide();
           if(online)tickOnline(0);
           schedule();
           return;
@@ -4635,6 +4676,10 @@
         positionSpeech(renderer);
         positionDoors();
         projectRoute();
+        if (tutorial.active) {
+          if (overlayOpen() || dialogueOpen() || chatFocused() || (online && (online.status !== 'online' || online.awaitingSnapshot))) tutorial.hide();
+          else tutorial.draw(zone, renderer);
+        }
         drawClickFx(frameNow);
         drawMinimap(zone, player, isWalkable, remotes);
         updateHUD();
@@ -4846,7 +4891,12 @@
         let cut = -1;
         for (const re of [/[.!?…]["”’)]?\s/g, /[;:,—]\s/g, /\s/g]) {
           let m; let last = -1;
-          while ((m = re.exec(window))) last = m.index + m[0].length;
+          while ((m = re.exec(window))) {
+            // Each page is also read aloud. Don't end one at "Mr." in the
+            // middle of counsel's question about Mr. Penrose.
+            if (/\b(?:Mr|Mrs|Ms|Dr|[ap]\.m)\.$/i.test(window.slice(0, m.index + 1))) continue;
+            last = m.index + m[0].length;
+          }
           if (last > max * 0.35) { cut = last; break; }
         }
         if (cut < 0) cut = max;
@@ -23034,15 +23084,28 @@
       return x>=shoreline(y)?'o':'d';
     }
 
+    // The Dome's fictional kitchen garden. Crop selection and crew morale draw on
+    // https://www.nasa.gov/podcasts/curious-universe/how-to-grow-plants-in-space/
+    // https://www.nasa.gov/missions/station/iss-research/space-gardens/
     const beds=[
-      [17,13,'Dwarf wheat','Potatoes','Golden heads of wheat rise over flowering potato plants.'],
-      [31,16,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the south path.'],
-      [31,11,'Peas','Basil','Pea tendrils wrap around the brass lattice above a row of basil.'],
-      [34,11,'Dwarf tomatoes','Peppers','A cluster of tiny red tomatoes and golden peppers brightens the walk.'],
-      [31,13,'Strawberries','Radishes','White flowers, red berries and pink radish crowns crowd the edge of the bed.'],
+      [17,13,'Dwarf wheat','Potatoes',
+        'We mill the wheat for flatbread and dig up potatoes for stew. When a freighter runs late, those extra calories matter on Mars.',
+        'Short stalks fit under the grow lights. The potatoes need room below the surface, so we gave them a deeper tray. Lift the lid at harvest and the tubers are right there.'],
+      [31,16,'Swiss chard','Lettuce',
+        'A head of lettuce would wilt long before it got to Mars. Here we pick it just before lunch. We cut the outer leaves of the chard and leave the center to grow another helping.',
+        'Hear that hum? A pump sends water and nutrients past the roots. The water drains into a tank under the path, where we filter it and send it around again.'],
+      [31,11,'Peas','Basil',
+        'Floor space is scarce under the Dome. Peas give us a little extra protein in one narrow row. A few basil leaves give a whole pot of rehydrated soup the smell of summer.',
+        'The pea vines climb a brass trellis on the far side of the bed. That leaves a sunny strip for basil. Pinch off a leafy tip for the kitchen and two new shoots can take its place.'],
+      [34,11,'Dwarf tomatoes','Peppers',
+        'The Mothership Cafe gets tomatoes ripe off the vine. The peppers add vitamin C and a sweet crunch to the same dry rations we unpacked when we landed on Mars.',
+        'The dwarf plants fit on low greenhouse shelves. When a dust storm dims the Dome, lamps take over. We gently shake the flowers to move pollen so the fruit can set.'],
+      [31,13,'Strawberries','Radishes',
+        'Fresh strawberries bruise on the trip across town. Imagine shipping them to Mars. We grow them here for birthdays and pull a quick crop of crisp radishes while the berries ripen.',
+        'The Dome holds in warm air. Inside the copper tray, clean growing mix keeps the roots away from Martian dust. We brush pollen across each strawberry flower by hand.'],
     ];
-    const STREET_BEDS=beds.map(([x,y,first,second,text])=>({
-      type:'cropbed',x,y,first,second,title:first+' · '+second,text,
+    const STREET_BEDS=beds.map(([x,y,first,second,text,growing])=>({
+      type:'cropbed',x,y,first,second,title:first+' · '+second,text,growing,
       interact:{label:first+' · '+second,action:'read_plaque',standAt:{x,y:y+1}},
     }));
 
@@ -23155,6 +23218,7 @@
   "js/world/planting.js": (exports, require) => {
     const { cachedArt, seeded } = require("js/world/landscape.js");
     const { dusk } = require("js/day.js");
+    const { texture } = require("js/engine/habitat.js");
 
     function oval(c,x,y,w,h,color,angle=0){
       c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,angle,0,2*Math.PI);c.fill();
@@ -23188,29 +23252,48 @@
       if(!h)return;
       const wide=prop.type==='gardenisland', pair=prop.type==='perennials';
       x+=pair?17:0;y+=wide?26:pair?11:4;
-      const radius=wide?36:pair?22:h>32?14:10;
+      const radius=wide?36:pair?22:h>32?14:10, night=dusk();
       ctx.save();
       for(const side of [-1,1]){
         const u=x+radius*side,v=y+(pair?side*7:0);
         oval(ctx,u,v,6,2.8,'#253632');
         const wash=ctx.createRadialGradient(u,v,0,u,v,h*.92);
         wash.addColorStop(0,'#fffad9e0');wash.addColorStop(.22,'#ffd39766');wash.addColorStop(1,'#d4ff8300');
-        ctx.fillStyle=wash;ctx.globalAlpha=.54+.4*dusk();ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
-        ctx.globalAlpha=1;
-        if(dusk()){
+        ctx.fillStyle=wash;ctx.globalAlpha=.12+.8*night;ctx.beginPath();ctx.moveTo(u-5,v);ctx.lineTo(u-24,v-h);ctx.lineTo(u+24,v-h);ctx.lineTo(u+5,v);ctx.fill();
+        if(night){
           const halo=ctx.createRadialGradient(u,v,1,u,v,radius+9);
           halo.addColorStop(0,'#fffcc5de');halo.addColorStop(1,'#ffbc4800');
-          ctx.fillStyle=halo;ctx.globalAlpha=dusk();ctx.fillRect(u-46,v-46,92,92);ctx.globalAlpha=1;
+          ctx.fillStyle=halo;ctx.globalAlpha=night;ctx.fillRect(u-46,v-46,92,92);
         }
+        ctx.globalAlpha=.36+.64*night;
         oval(ctx,u,v-.6,4.5,1.45,'#fff6ac');
         oval(ctx,u,v-1,3,.8,'#fefff0');
+        ctx.globalAlpha=1;
       }
       ctx.restore();
+    }
+
+    // Each cutout has its own root position. Scaling and leaning happen around
+    // the tile center, even for the palm with its off-center crown.
+    const foliage={
+      palm:[65,0,510,635,265,626,156],
+      fir:[680,0,523,635,958,628,156],
+      pear:[30,640,578,614,287,1240,70],
+      barrel:[613,658,641,578,917,1194,43],
+    };
+    function drawFoliage(ctx,x,y,kind){
+      const sheet=texture('dome-plants');
+      if(!sheet)return false;
+      const [u,v,w,h,rootX,rootY,size]=foliage[kind];
+      const scale=size/h;
+      ctx.drawImage(sheet,u,v,w,h,x-(rootX-u)*scale,y-(rootY-v)*scale,w*scale,size);
+      return true;
     }
 
     // Fine, irregular boughs leave the snow on the ground, keeping both trees
     // green against the white patch.
     function fir(ctx,x,y,prop){
+      if(drawFoliage(ctx,x,y,'fir'))return;
       cachedArt(ctx,'fir'+prop.x,x-57,y-167,114,173,c=>{
         const rand=seeded(prop.x*951);
         const height=prop.x===2?157:131;
@@ -23296,7 +23379,36 @@
       }
     }
 
-    function cropBed(ctx,x,y,p){
+    // Source rectangles include a narrow clear gutter around each canopy.
+    // All five copper boxes share the same front corner on the walking grid.
+    const cropFrames={
+      'Dwarf wheat':[8,69,494,419],
+      'Swiss chard':[504,88,506,400],
+      Peas:[1019,6,509,482],
+      'Dwarf tomatoes':[175,521,531,437],
+      Strawberries:[788,556,548,402],
+    };
+    const bedWidth=112, bedLeft=-36, bedBottom=31;
+
+    // The general column of elevated hit tiles can catch clicks on the road
+    // behind a low crop. Follow the slope of the box and its actual canopy.
+    function cropHit(renderer,prop,mx,my){
+      const origin=renderer.worldToScreen(prop.x,prop.y);
+      const u=(mx-origin.x)/renderer.viewScale-bedLeft;
+      const v=bedBottom-(my-origin.y)/renderer.viewScale;
+      const [,,w,h]=cropFrames[prop.first];
+      const bottom=Math.max((90-u)*.35,u-90)-3;
+      const top=bedWidth*h/w-Math.max(0,u-44)*.47;
+      return u>=0 && u<=bedWidth && v>=bottom && v<=top;
+    }
+
+    function cropIllustration(ctx,x,y,p){
+      const sheet=texture('kitchen-garden');
+      if(sheet){
+        const [u,v,w,h]=cropFrames[p.first],height=h*bedWidth/w;
+        ctx.drawImage(sheet,u,v,w,h,x+bedLeft,y+bedBottom-height,bedWidth,height);
+        return;
+      }
       cachedArt(ctx,'crop'+p.first,x-42,y-74,132,116,c=>{
         const rand=seeded(p.x*300+p.y);
         c.translate(42,74);
@@ -23319,16 +23431,29 @@
           plant(c,u-1,v-19,i<4?p.first:p.second,rand);
         }
       });
+    }
+
+    function cropBed(ctx,x,y,p){
+      // Ground the long copper base with a narrow contact shadow.
       ctx.save();
-      for(const [u,v] of [[-15,1],[15,13],[54,17]]){
+      ctx.translate(x,y);
+      poly(ctx,[[-36,1],[55,34],[79,9],[33,-6]],'#20151140');
+      poly(ctx,[[-34,1],[54,32],[77,8],[33,-6]],'#20151160');
+      ctx.restore();
+      cropIllustration(ctx,x,y,p);
+      const night=dusk();
+      if(!night)return;
+      ctx.save();
+      for(const [u,v] of [[-17,-4],[11,5],[38,15]]){
         const g=ctx.createRadialGradient(x+u,y+v,0,x+u,y+v,20);
         g.addColorStop(0,'#fffab8aa');g.addColorStop(1,'#ffe16f00');
-        ctx.globalAlpha=.56+.42*dusk();ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
+        ctx.globalAlpha=.86*night;ctx.fillStyle=g;ctx.fillRect(x+u-20,y+v-20,40,40);
       }
       ctx.restore();
     }
 
     function beachPalm(ctx,x,y,prop){
+      if(drawFoliage(ctx,x,y,'palm'))return;
       cachedArt(ctx,'palm'+prop.x,x-70,y-161,154,168,c=>{
         const rand=seeded(32452+prop.x);
         c.translate(70,160);c.lineCap='round';
@@ -23418,267 +23543,7 @@
         for(let i=0;i<8;i++)fragment(rand()*64-32,rand()*8+3,2+rand()*4,3+rand()*4);
       });
     }
-    Object.assign(exports, { plantShape, growLights, fir, cropBed, beachPalm, parasol, rock });
-  },
-  "js/data/legalquants.js": (exports, require) => {
-    // The lobby stays public. Keep membership separate from a firm invitation,
-    // apartment assignment or saved visit. A future members-only release needs a
-    // verified membership from the identity service for both account and room.
-    const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
-    const LQ_PREVIEW = true;
-    function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
-    function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {
-      if (!upperFloor(to)) return true;
-      return (preview || member===true) && (resume ? from===to : teleport || LQ_FLOORS.includes(from));
-    }
-
-    const LQ_PROGRAMS = {
-      lq_assess: ['Take LQ Assess','Work through a timed client matter with Claude Code or Codex. See the application process, sample work and assessment criteria.','https://www.legalquants.com/assess'],
-      lq_residency: ['Join the Residency','Build a tool for your practice with a legal quant as your mentor. Explore the four-week programme and upcoming cohorts.','https://residency.legalquants.com/'],
-      lq_foundations: ['Foundations','Spend a week learning to work with AI agents in Claude Code and Codex, then try a mock matter.','https://foundations.legalquants.com/'],
-    };
-
-    const FOUNDERS = {
-      'jamie-tso': {
-        name:'Jamie Tso', role:'Founder',
-        bio:[
-          'A funds lawyer by training, Jamie started automating fund document reviews as a trainee in 2020. At his former firm he single-handedly built internal AI tools used by around 500 lawyers across 18 offices.',
-          'In late 2025 he rebuilt the core tabular review feature of Harvey and Legora in an afternoon and open-sourced it. His demos of lawyer-built tools have drawn more than 160,000 views on LinkedIn. His essay “The Jane Street of Law” is credited with coining the term “legal quant”.',
-          'In March 2026 he left practice to build LegalQuants full time. Anthropic named this selective network of legal quants an early contributor to Claude for Legal, and OpenAI selected it as a launch partner for Astra for Law.',
-          'Jamie built the Residency programme, featured in Law.com and The Lawyer. It has delivered more than 800 hours of one-on-one mentoring to 65 senior lawyers from 14 countries. He also built Foundations, a one-week course in Claude Code and Codex, the LQ Assess admissions test, the LQBrain knowledge base, The Mirror self-assessment, the LQClaw community agent and the member platform.',
-        ],
-      },
-      'raymond-sun': {
-        name:'Raymond Sun', role:'Co-founder',
-        bio:[
-          'Raymond founded techieray labs, the regulatory intelligence lab behind the Global AI Regulation Tracker. The first tracker of its kind with global coverage, it spans more than 2,000 AI regulations across over 200 jurisdictions and serves more than 70,000 active users a month. AI safety institutes, governance platforms and universities worldwide use its commercial API.',
-          'He created the Synctrainer app and algorithm to analyse dance synchronisation. K-pop and J-pop companies use it to train their dancers.',
-          'Named Australian 30 Under 30 Technology Lawyer of the Year in 2023 and a LinkedIn Top Voice on AI, Raymond also runs the Data Science and AI Association of Australia. He previously built legal document automation at LawPath as a legal engineer and smart contract infrastructure at IBM on secondment as a software engineer.',
-        ],
-      },
-    };
-
-    // Edited dispatches with permanent story links, available even when offline.
-    // The fictional mineral case and its on-air actions are a separate desk.
-    const JANE_STREET = 'insights/the-jane-street-of-law-the-rise-of-the-legal-quant';
-    const LQ_STORIES = [
-      ['Newsroom','18 Oct 2026','Weil and Sheppard Mullin lawyers finish the Residency','The first three cohorts brought 45 lawyers through the programme. Each paired up with a mentor to build a working tool for their practice.','newsroom/residency-weil-sheppard-mullin'],
-      ['Newsroom','13 Oct 2026','How well can AI forecast a ruling?','John J. Hughes III put models to the test with briefs from 91 federal cases. LegalForecastBench checks the predictions against what judges actually decided.','newsroom/legalforecastbench'],
-      ['Insights','27 Jul 2026 · Joel Kaufmann','How Cheating at Video Games Created a LegalQuant','A teenager with limited computer time wanted to skip the grind. Tinkering with game scripts became an attorney’s first lesson in automation.','insights/how-cheating-at-video-games-created-a-legalquant'],
-      ['Insights','7 Mar 2026 · Jamie Tso','The Jane Street of Law','What could a law firm learn from a trading firm? Jamie Tso explores what changes when lawyers build the tools they work with.',JANE_STREET],
-    ];
-    const LQ_AI = 'https://www.legalquants.com/lqai';
-
-    // Public weekly records in LegalQuants/lq-ai-community at f99bc96.
-    // Short subject labels come from the decision log, including the two cancellations.
-    const MEETING_INDEX = 'https://github.com/LegalQuants/lq-ai-community/tree/main/meetings';
-    const MEETINGS = [
-      ['11-29','Document intake'],
-      ['11-22','New interface'],
-      ['11-15','Progress videos'],
-      ['11-08','Project direction'],
-      ['11-01','Gateway proposal'],
-      ['10-25','Release 0.9.1'],
-      ['10-18','Workspace events'],
-      ['10-11','Canceled'],
-      ['10-04','Contributor stories'],
-      ['09-27','Canceled'],
-      ['09-20','Request budgets'],
-      ['09-13','Review process'],
-      ['09-06','Survey proposals'],
-      ['08-30','Operator trust'],
-      ['08-23','Release timing'],
-      ['08-16','Document tools'],
-      ['08-09','Version policy'],
-      ['07-26','Governance'],
-      ['07-19','Decision process'],
-    ].map(([day,topic])=>{
-      const date='2026-'+day;
-      return {date,topic,url:'https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/'+date+'-weekly/notes.md'};
-    });
-
-    // Original dialogue dramatizing the published, anonymous committee summary.
-    const COMMITTEE_DATE='November 29, 2026';
-    const DISCUSSION_RECORD=MEETINGS.find(record=>record.date==='2026-11-29').url;
-    const DISCUSSION=[
-      [0,'What should a new contributor try first?'],
-      [1,'Start in Labs. A small project makes a good introduction.'],
-      [2,'Could we help people bring Word files into a matter?'],
-      [0,'Yes. Let’s start with the document ingestion proposal.'],
-      [1,'What if a firm already keeps matters in Clio or Filevine?'],
-      [2,'Try reading one matter through the official MCP server.'],
-      [0,'Read only for the first version?'],
-      [1,'Right. We can test the connection without changing a file.'],
-      [2,'I’ll ask who still wants to pick up an open task.'],
-    ];
-    const HOLOGRAMS=[
-      {x:5,y:3,facing:1,style:6},
-      {x:10,y:6,facing:-1,style:3},
-      {x:9,y:3,facing:-1,style:9},
-    ];
-    function conferenceLine(t){
-      const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];
-      return {...HOLOGRAMS[index],index,text,lift:98};
-    }
-    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, MEETING_INDEX, MEETINGS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
-  },
-  "js/world/lq-lobby.js": (exports, require) => {
-    const { LQ_PROGRAMS, FOUNDERS, HOLOGRAMS } = require("js/data/legalquants.js");
-    const { goldPlaque } = require("js/world/signs.js");
-    const { texture } = require("js/engine/habitat.js");
-
-    function founder(portrait, x, y, standAt) {
-      const {name:title}=FOUNDERS[portrait];
-      return {type:'founder', title, portrait, x,y,
-        interact:{label:'Read plaque · '+title,action:'read_plaque',standAt}};
-    }
-
-    function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
-      const kiosk=action==='lq_assess'||action==='lq_join';
-      return {type:'lq_desk',x,y,kiosk,plate:label,interact:{label,action,standAt:{x:x+1,y:y+1}}};
-    }
-    const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
-
-    const LQ_LOBBY = {
-      id:'lq_lobby', name:'LQ HQ — Founders’ Lobby', walls:'graphite', w:17,h:17,
-      spawn:{x:13,y:13},light:{pool:'78,226,156',poolAlpha:.13,dark:.28},
-      // The far wall and both plinths sit on the same marble course.
-      tile(x,y){return x+y<12 || x+y>31 || Math.abs(x-y)>14 ? 'x':'m';},
-      props:[
-        founder('jamie-tso',3,9,{x:6,y:10}),
-        founder('raymond-sun',9,3,{x:10,y:6}),
-        // Face the aisle, one kiosk below each plinth, clear of the inscriptions.
-        terminal(7,14,'lq_assess'),
-        terminal(13,8,'lq_join','Join Us'),
-      ],
-      portals:[
-        {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
-        {x:15,y:15,label:'Leave LQ HQ — The Judicial Dome',to:'street',dest:{x:59,y:6}},
-      ],
-      npcs:[],
-    };
-
-    function floor(id,name,props){
-      return {id,name,w:14,h:11,walls:'graphite',spawn:{x:6,y:9},
-        tile(x,y){return id==='lq_lab'?'f':x>=3&&x<=10&&y>=3&&y<=8?'r':'w';},
-        light:{pool:'98,236,191',poolAlpha:.15,dark:.32},
-        props,npcs:[],portals:[{...LQ_LANDING}]};
-    }
-
-    const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
-      terminal(3,6,'lq_review','Tabular review'),
-      terminal(6,3,'lq_playbook','Playbooks'),
-      terminal(10,6,'lq_routing','Model routing'),
-      terminal(10,2,'lq_plugins','Astra for Law'),
-      {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
-      {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
-      {type:'plant',x:12,y:1},
-    ]);
-
-    const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
-      {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
-      {type:'boardtable',x:4,y:5},
-      ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
-      ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
-        interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
-      {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
-    ]);
-
-    // Alternate grid axes on the straight marble aisle. Elsewhere use normal A*.
-    function aislePath(x,y,dest) {
-      if(x!==y||dest.x!==dest.y)return null;
-      const path=[], step=Math.sign(dest.x-x);
-      while(x!==dest.x){
-        x+=step;path.push({x,y});
-        y+=step;path.push({x,y});
-      }
-      return path;
-    }
-
-    const FOUNDER = {
-      w:3,h:3,solid:true,
-      draw(ctx,x,y,prop){
-        ctx.save();
-        ctx.translate(x,y+52);
-        const art=texture(prop.portrait);
-        ctx.fillStyle='#02191199';
-        ctx.beginPath();ctx.ellipse(0,-8,85,18,0,0,Math.PI*2);ctx.fill();
-        if(art){
-          ctx.save();
-          ctx.scale(1,-.44);ctx.globalAlpha=.13;
-          ctx.drawImage(art,0,art.height*.7,art.width,art.height*.3,-110,-99,220,99);
-          ctx.restore();
-          ctx.drawImage(art,-110,-330,220,330);
-        }
-        const {name,role}=FOUNDERS[prop.portrait];
-        goldPlaque(ctx,0,-26,96,27,[name,role],10);
-        ctx.restore();
-      }
-    };
-
-    // The landing at the front edge of each upper floor opens the elevator.
-    function drawLQLanding(ctx,x,y){
-      ctx.save();ctx.translate(x,y);
-      // Project the stair treads onto the same plane as the gold floor inlay.
-      ctx.transform(1,.5,0,1,0,0);
-      const rail=ctx.createLinearGradient(-44,0,18,0);
-      rail.addColorStop(0,'#945e28');rail.addColorStop(.48,'#ffdb83');rail.addColorStop(1,'#9b6528');
-      for(let i=0;i<5;i++){
-        const x=-18-i*6,v=4+i*12;
-        ctx.fillStyle='#082721';ctx.fillRect(x,v,36,8);
-        ctx.fillStyle='#457665';ctx.beginPath();ctx.moveTo(x,v);ctx.lineTo(x+36,v);
-        ctx.lineTo(x+42,v-6);ctx.lineTo(x+6,v-6);ctx.fill();
-        ctx.fillStyle=rail;ctx.fillRect(x,v,36,1.45);
-      }
-      ctx.restore();
-    }
-
-    // Draw the staircase at the foot of the brass doors, in world coordinates.
-    function drawLQStairs(ctx) {
-      ctx.save();
-      ctx.translate(0,147);
-      const gold=ctx.createLinearGradient(-95,0,95,0);
-      ['#8b551d','#ffde90','#b27728','#fff0be','#ae6d21'].forEach((c,i)=>gold.addColorStop(i/4,c));
-      ctx.fillStyle='#020e0ac4';ctx.fillRect(-97,38,194,19);
-      for(let i=0;i<7;i++){
-        const y=7.5*i, w=66+i*5;
-        const marble=ctx.createLinearGradient(0,y,0,y+8);
-        marble.addColorStop(0,'#8cbaa1');marble.addColorStop(.45,'#38675a');
-        marble.addColorStop(.5,'#104437');marble.addColorStop(1,'#001e1b');
-        ctx.fillStyle=marble;ctx.fillRect(-w,y,2*w,8);
-        ctx.fillStyle=gold;ctx.fillRect(-w,y+3,2*w,1.1);
-      }
-      for(const dir of [-1,1]){
-        ctx.save();ctx.scale(dir,1);ctx.strokeStyle='#684517';ctx.lineWidth=5;
-        ctx.beginPath();ctx.moveTo(66,1);ctx.lineTo(66,-30);ctx.lineTo(96,16);ctx.lineTo(96,50);ctx.stroke();
-        ctx.lineWidth=2;ctx.strokeStyle='#ffe4a0';ctx.stroke();
-        ctx.fillStyle='#ffe0a0';ctx.beginPath();ctx.arc(96,15,4,0,7);ctx.fill();ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    // Both displays face the entrance so the text stays horizontal under the plaques.
-    function drawLobbyKiosk(ctx,x,y,label){
-      ctx.save();ctx.translate(x,y);
-      const metal=ctx.createLinearGradient(-49,0,49,0);
-      for(const [p,c] of [[0,'#0c2421'],[.16,'#40655b'],[.53,'#142e2a'],[.85,'#2e4b46'],[1,'#081512']])metal.addColorStop(p,c);
-      function panel(w,y,h,r,color,stroke){
-        ctx.beginPath();ctx.roundRect(-w/2,y,w,h,r);ctx.fillStyle=color;ctx.fill();
-        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();}
-      }
-      ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,3,63,11,0,0,Math.PI*2);ctx.fill();
-      panel(104,-9,14,5,'#031410','#9d7940');
-      panel(94,-16,16,4,metal,'#a68a4e');
-      panel(80,-47,36,3,metal);
-      panel(68,-21,2,1,'#8ee8c8');
-      panel(122,-80,52,6,metal,'#d7b775');
-      panel(114,-76,44,3,'#061f1b','#629685');
-      ctx.textAlign='center';
-      ctx.fillStyle='#83ddc1';ctx.font='bold 9px Arial';ctx.fillText('L Q   /   A C A D E M Y',0,-61,92);
-      ctx.fillStyle='#fff4cc';ctx.font='bold 15px Arial';ctx.fillText(label,0,-41,104);
-      ctx.restore();
-    }
-    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs, drawLobbyKiosk });
+    Object.assign(exports, { plantShape, growLights, drawFoliage, fir, cropHit, cropIllustration, cropBed, beachPalm, parasol, rock });
   },
   "js/engine/habitat.js": (exports, require) => {
     const { windowLight } = require("js/engine/weather.js");
@@ -23985,6 +23850,266 @@
     }
     Object.assign(exports, { windowLight, atmosphere });
   },
+  "js/data/legalquants.js": (exports, require) => {
+    // The lobby stays public. Keep membership separate from a firm invitation,
+    // apartment assignment or saved visit. A future members-only release needs a
+    // verified membership from the identity service for both account and room.
+    const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
+    const LQ_PREVIEW = true;
+    function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
+    function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {
+      if (!upperFloor(to)) return true;
+      return (preview || member===true) && (resume ? from===to : teleport || LQ_FLOORS.includes(from));
+    }
+
+    const LQ_PROGRAMS = {
+      lq_assess: ['Take LQ Assess','Work through a timed client matter with Claude Code or Codex. See the application process, sample work and assessment criteria.','https://www.legalquants.com/assess'],
+      lq_residency: ['Join the Residency','Build a tool for your practice with a legal quant as your mentor. Explore the four-week programme and upcoming cohorts.','https://residency.legalquants.com/'],
+      lq_foundations: ['Foundations','Spend a week learning to work with AI agents in Claude Code and Codex, then try a mock matter.','https://foundations.legalquants.com/'],
+    };
+
+    const FOUNDERS = {
+      'jamie-tso': {
+        name:'Jamie Tso', role:'Founder',
+        bio:[
+          'A funds lawyer by training, Jamie started automating fund document reviews as a trainee in 2020. At his former firm he single-handedly built internal AI tools used by around 500 lawyers across 18 offices.',
+          'In late 2025 he rebuilt the core tabular review feature of Harvey and Legora in an afternoon and open-sourced it. His demos of lawyer-built tools have drawn more than 160,000 views on LinkedIn. His essay “The Jane Street of Law” is credited with coining the term “legal quant”.',
+          'In March 2026 he left practice to build LegalQuants full time. Anthropic named this selective network of legal quants an early contributor to Claude for Legal, and OpenAI selected it as a launch partner for Astra for Law.',
+          'Jamie built the Residency programme, featured in Law.com and The Lawyer. It has delivered more than 800 hours of one-on-one mentoring to 65 senior lawyers from 14 countries. He also built Foundations, a one-week course in Claude Code and Codex, the LQ Assess admissions test, the LQBrain knowledge base, The Mirror self-assessment, the LQClaw community agent and the member platform.',
+        ],
+      },
+      'raymond-sun': {
+        name:'Raymond Sun', role:'Co-founder',
+        bio:[
+          'Raymond founded techieray labs, the regulatory intelligence lab behind the Global AI Regulation Tracker. The first tracker of its kind with global coverage, it spans more than 2,000 AI regulations across over 200 jurisdictions and serves more than 70,000 active users a month. AI safety institutes, governance platforms and universities worldwide use its commercial API.',
+          'He created the Synctrainer app and algorithm to analyse dance synchronisation. K-pop and J-pop companies use it to train their dancers.',
+          'Named Australian 30 Under 30 Technology Lawyer of the Year in 2023 and a LinkedIn Top Voice on AI, Raymond also runs the Data Science and AI Association of Australia. He previously built legal document automation at LawPath as a legal engineer and smart contract infrastructure at IBM on secondment as a software engineer.',
+        ],
+      },
+    };
+
+    // Edited dispatches with permanent story links, available even when offline.
+    // The fictional mineral case and its on-air actions are a separate desk.
+    const JANE_STREET = 'insights/the-jane-street-of-law-the-rise-of-the-legal-quant';
+    const LQ_STORIES = [
+      ['Newsroom','18 Oct 2026','Weil and Sheppard Mullin lawyers finish the Residency','The first three cohorts brought 45 lawyers through the programme. Each paired up with a mentor to build a working tool for their practice.','newsroom/residency-weil-sheppard-mullin'],
+      ['Newsroom','13 Oct 2026','How well can AI forecast a ruling?','John J. Hughes III put models to the test with briefs from 91 federal cases. LegalForecastBench checks the predictions against what judges actually decided.','newsroom/legalforecastbench'],
+      ['Insights','27 Jul 2026 · Joel Kaufmann','How Cheating at Video Games Created a LegalQuant','A teenager with limited computer time wanted to skip the grind. Tinkering with game scripts became an attorney’s first lesson in automation.','insights/how-cheating-at-video-games-created-a-legalquant'],
+      ['Insights','7 Mar 2026 · Jamie Tso','The Jane Street of Law','What could a law firm learn from a trading firm? Jamie Tso explores what changes when lawyers build the tools they work with.',JANE_STREET],
+    ];
+    const LQ_AI = 'https://www.legalquants.com/lqai';
+
+    // Public weekly records in LegalQuants/lq-ai-community at f99bc96.
+    // Short subject labels come from the decision log, including the two cancellations.
+    const MEETING_INDEX = 'https://github.com/LegalQuants/lq-ai-community/tree/main/meetings';
+    const MEETINGS = [
+      ['11-29','Document intake'],
+      ['11-22','New interface'],
+      ['11-15','Progress videos'],
+      ['11-08','Project direction'],
+      ['11-01','Gateway proposal'],
+      ['10-25','Release 0.9.1'],
+      ['10-18','Workspace events'],
+      ['10-11','Canceled'],
+      ['10-04','Contributor stories'],
+      ['09-27','Canceled'],
+      ['09-20','Request budgets'],
+      ['09-13','Review process'],
+      ['09-06','Survey proposals'],
+      ['08-30','Operator trust'],
+      ['08-23','Release timing'],
+      ['08-16','Document tools'],
+      ['08-09','Version policy'],
+      ['07-26','Governance'],
+      ['07-19','Decision process'],
+    ].map(([day,topic])=>{
+      const date='2026-'+day;
+      return {date,topic,url:'https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/'+date+'-weekly/notes.md'};
+    });
+
+    // Original dialogue dramatizing the published, anonymous committee summary.
+    const COMMITTEE_DATE='November 29, 2026';
+    const DISCUSSION_RECORD=MEETINGS.find(record=>record.date==='2026-11-29').url;
+    const DISCUSSION=[
+      [0,'What should a new contributor try first?'],
+      [1,'Start in Labs. A small project makes a good introduction.'],
+      [2,'Could we help people bring Word files into a matter?'],
+      [0,'Yes. Let’s start with the document ingestion proposal.'],
+      [1,'What if a firm already keeps matters in Clio or Filevine?'],
+      [2,'Try reading one matter through the official MCP server.'],
+      [0,'Read only for the first version?'],
+      [1,'Right. We can test the connection without changing a file.'],
+      [2,'I’ll ask who still wants to pick up an open task.'],
+    ];
+    const HOLOGRAMS=[
+      {x:5,y:3,facing:1,style:6},
+      {x:10,y:6,facing:-1,style:3},
+      {x:9,y:3,facing:-1,style:9},
+    ];
+    function conferenceLine(t){
+      const [index,text]=DISCUSSION[Math.floor(t/5)%DISCUSSION.length];
+      return {...HOLOGRAMS[index],index,text,lift:98};
+    }
+    Object.assign(exports, { LQ_FLOORS, LQ_PREVIEW, upperFloor, allowsLQEntry, LQ_PROGRAMS, FOUNDERS, JANE_STREET, LQ_STORIES, LQ_AI, MEETING_INDEX, MEETINGS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, HOLOGRAMS, conferenceLine });
+  },
+  "js/world/lq-lobby.js": (exports, require) => {
+    const { LQ_PROGRAMS, FOUNDERS, HOLOGRAMS } = require("js/data/legalquants.js");
+    const { goldPlaque } = require("js/world/signs.js");
+    const { texture } = require("js/engine/habitat.js");
+
+    function founder(portrait, x, y, standAt) {
+      const {name:title}=FOUNDERS[portrait];
+      return {type:'founder', title, portrait, x,y,
+        interact:{label:'Read plaque · '+title,action:'read_plaque',standAt}};
+    }
+
+    function terminal(x,y,action,label=LQ_PROGRAMS[action][0]){
+      const kiosk=action==='lq_assess'||action==='lq_join';
+      return {type:'lq_desk',x,y,kiosk,plate:label,interact:{label,action,standAt:{x:x+1,y:y+1}}};
+    }
+    const LQ_LANDING = {x:6,y:10,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_lobby',dest:{x:7,y:7}};
+
+    const LQ_LOBBY = {
+      id:'lq_lobby', name:'LQ HQ — Founders’ Lobby', walls:'graphite', w:17,h:17,
+      spawn:{x:13,y:13},light:{pool:'78,226,156',poolAlpha:.13,dark:.28},
+      // The far wall and both plinths sit on the same marble course.
+      tile(x,y){return x+y<12 || x+y>31 || Math.abs(x-y)>14 ? 'x':'m';},
+      props:[
+        founder('jamie-tso',3,9,{x:6,y:10}),
+        founder('raymond-sun',9,3,{x:10,y:6}),
+        // Face the aisle, one kiosk below each plinth, clear of the inscriptions.
+        terminal(7,14,'lq_assess'),
+        terminal(13,8,'lq_join','Join Us'),
+      ],
+      portals:[
+        {x:6,y:6,station:'Elevator',lift:true,label:'LQ HQ · Choose a floor',to:'lq_hq',dest:{x:6,y:9}},
+        {x:15,y:15,label:'Leave LQ HQ — The Judicial Dome',to:'street',dest:{x:59,y:6}},
+      ],
+      npcs:[],
+    };
+
+    function floor(id,name,props){
+      return {id,name,w:14,h:11,walls:'graphite',spawn:{x:6,y:9},
+        tile(x,y){return id==='lq_lab'?'f':x>=3&&x<=10&&y>=3&&y<=8?'r':'w';},
+        light:{pool:'98,236,191',poolAlpha:.15,dark:.32},
+        props,npcs:[],portals:[{...LQ_LANDING}]};
+    }
+
+    const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
+      terminal(3,6,'lq_review','Tabular review'),
+      terminal(6,3,'lq_playbook','Playbooks'),
+      terminal(10,6,'lq_routing','Model routing'),
+      terminal(10,2,'lq_plugins','Astra for Law'),
+      {type:'serverrack',kind:'gpu',x:1,y:2,label:'GPU'},
+      {type:'serverrack',kind:'storage',x:1,y:4,label:'DATA'},
+      {type:'plant',x:12,y:1},
+    ]);
+
+    const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
+      {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
+      {type:'boardtable',x:4,y:5},
+      ...HOLOGRAMS.map((guest,index)=>({...guest,index,type:'committee'})),
+      ...[4,6,8].flatMap(x=>[4,7].map(y=>({type:'clientchair',x,y,facing:y===7?'n':'s',
+        interact:{action:'sit',label:'Sit at the conference table',standAt:{x,y:y===7?8:3}}}))),
+      {type:'plant',x:2,y:1},{type:'plant',x:12,y:2},
+    ]);
+
+    // Alternate grid axes on the straight marble aisle. Elsewhere use normal A*.
+    function aislePath(x,y,dest) {
+      if(x!==y||dest.x!==dest.y)return null;
+      const path=[], step=Math.sign(dest.x-x);
+      while(x!==dest.x){
+        x+=step;path.push({x,y});
+        y+=step;path.push({x,y});
+      }
+      return path;
+    }
+
+    const FOUNDER = {
+      w:3,h:3,solid:true,
+      draw(ctx,x,y,prop){
+        ctx.save();
+        ctx.translate(x,y+52);
+        const art=texture(prop.portrait);
+        ctx.fillStyle='#02191199';
+        ctx.beginPath();ctx.ellipse(0,-8,85,18,0,0,Math.PI*2);ctx.fill();
+        if(art){
+          ctx.save();
+          ctx.scale(1,-.44);ctx.globalAlpha=.13;
+          ctx.drawImage(art,0,art.height*.7,art.width,art.height*.3,-110,-99,220,99);
+          ctx.restore();
+          ctx.drawImage(art,-110,-330,220,330);
+        }
+        const {name,role}=FOUNDERS[prop.portrait];
+        goldPlaque(ctx,0,-26,96,27,[name,role],10);
+        ctx.restore();
+      }
+    };
+
+    // The landing at the front edge of each upper floor opens the elevator.
+    function drawLQLanding(ctx,x,y){
+      ctx.save();ctx.translate(x,y);
+      // Project the stair treads onto the same plane as the gold floor inlay.
+      ctx.transform(1,.5,0,1,0,0);
+      const rail=ctx.createLinearGradient(-44,0,18,0);
+      rail.addColorStop(0,'#945e28');rail.addColorStop(.48,'#ffdb83');rail.addColorStop(1,'#9b6528');
+      for(let i=0;i<5;i++){
+        const x=-18-i*6,v=4+i*12;
+        ctx.fillStyle='#082721';ctx.fillRect(x,v,36,8);
+        ctx.fillStyle='#457665';ctx.beginPath();ctx.moveTo(x,v);ctx.lineTo(x+36,v);
+        ctx.lineTo(x+42,v-6);ctx.lineTo(x+6,v-6);ctx.fill();
+        ctx.fillStyle=rail;ctx.fillRect(x,v,36,1.45);
+      }
+      ctx.restore();
+    }
+
+    // Draw the staircase at the foot of the brass doors, in world coordinates.
+    function drawLQStairs(ctx) {
+      ctx.save();
+      ctx.translate(0,147);
+      const gold=ctx.createLinearGradient(-95,0,95,0);
+      ['#8b551d','#ffde90','#b27728','#fff0be','#ae6d21'].forEach((c,i)=>gold.addColorStop(i/4,c));
+      ctx.fillStyle='#020e0ac4';ctx.fillRect(-97,38,194,19);
+      for(let i=0;i<7;i++){
+        const y=7.5*i, w=66+i*5;
+        const marble=ctx.createLinearGradient(0,y,0,y+8);
+        marble.addColorStop(0,'#8cbaa1');marble.addColorStop(.45,'#38675a');
+        marble.addColorStop(.5,'#104437');marble.addColorStop(1,'#001e1b');
+        ctx.fillStyle=marble;ctx.fillRect(-w,y,2*w,8);
+        ctx.fillStyle=gold;ctx.fillRect(-w,y+3,2*w,1.1);
+      }
+      for(const dir of [-1,1]){
+        ctx.save();ctx.scale(dir,1);ctx.strokeStyle='#684517';ctx.lineWidth=5;
+        ctx.beginPath();ctx.moveTo(66,1);ctx.lineTo(66,-30);ctx.lineTo(96,16);ctx.lineTo(96,50);ctx.stroke();
+        ctx.lineWidth=2;ctx.strokeStyle='#ffe4a0';ctx.stroke();
+        ctx.fillStyle='#ffe0a0';ctx.beginPath();ctx.arc(96,15,4,0,7);ctx.fill();ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // Both displays face the entrance so the text stays horizontal under the plaques.
+    function drawLobbyKiosk(ctx,x,y,label){
+      ctx.save();ctx.translate(x,y);
+      const metal=ctx.createLinearGradient(-49,0,49,0);
+      for(const [p,c] of [[0,'#0c2421'],[.16,'#40655b'],[.53,'#142e2a'],[.85,'#2e4b46'],[1,'#081512']])metal.addColorStop(p,c);
+      function panel(w,y,h,r,color,stroke){
+        ctx.beginPath();ctx.roundRect(-w/2,y,w,h,r);ctx.fillStyle=color;ctx.fill();
+        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.6;ctx.stroke();}
+      }
+      ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(0,3,63,11,0,0,Math.PI*2);ctx.fill();
+      panel(104,-9,14,5,'#031410','#9d7940');
+      panel(94,-16,16,4,metal,'#a68a4e');
+      panel(80,-47,36,3,metal);
+      panel(68,-21,2,1,'#8ee8c8');
+      panel(122,-80,52,6,metal,'#d7b775');
+      panel(114,-76,44,3,'#061f1b','#629685');
+      ctx.textAlign='center';
+      ctx.fillStyle='#83ddc1';ctx.font='bold 9px Arial';ctx.fillText('L Q   /   A C A D E M Y',0,-61,92);
+      ctx.fillStyle='#fff4cc';ctx.font='bold 15px Arial';ctx.fillText(label,0,-41,104);
+      ctx.restore();
+    }
+    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs, drawLobbyKiosk });
+  },
   "js/data/sidebar.js": (exports, require) => {
     // Shannon's: the lounge inside The Judicial Dome. Its topic tables and private lounge
     // notes are gone (the room chat replaced them). What remains is the brass
@@ -24022,9 +24147,8 @@
     Object.assign(exports, { now, setServerNow, clockOffset });
   },
   "js/audio/voice.js": (exports, require) => {
-    // Voices for the people across the conference table, through the browser's
-    // speech synthesis. No network, no audio files: whichever English voices the
-    // operating system offers, ranked so the most natural ones are used first. One
+    // The browser provides the available voices, which can include online services.
+    // English voices are ranked so the most natural ones are used first. One
     // voice is chosen per persona and kept for the session so a witness sounds like
     // the same person from question to answer.
     //
@@ -24034,27 +24158,13 @@
     // so the lines that follow are allowed; `speechStatus()` reports what happened.
 
     const { gameVoicesAllowed, lowerScore } = require("js/audio/music.js");
-    let currentLine=null;
+    let reading = null;
     // Only authored event captions reach this path. Never speak chat or input.
     function narrate(text,key='professor',volume=1,explicitPlayback=false){
-      if(!gameVoicesAllowed(explicitPlayback)||!voicesAvailable()||!text||globalThis.document?.hidden)return false;
-      hush();
-      const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix'};
-      const line=new globalThis.SpeechSynthesisUtterance(spokenForm(text));
-      const voice=personaVoice(persona);
-      if(voice)line.voice=voice;
-      Object.assign(line,deliveryFor(persona));
-      line.volume=Math.max(0,Math.min(volume,1));
-      const finish=()=>{
-        if(currentLine!==line)return;
-        currentLine=null;clearTimeout(timer);lowerScore(false);
-      };
-      const timer=setTimeout(finish,Math.max(8000,text.length*130));
-      line.onend=line.onerror=finish;
-      currentLine=line;lowerScore(true);
-      try{globalThis.speechSynthesis.speak(line);return true;}catch{finish();return false;}
+      const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix',volume};
+      return readSpeech(text,persona,{explicitPlayback,narration:true});
     }
-    function endNarration(){if(currentLine)hush();}
+    function endNarration(){if(reading?.narration)hush();}
     const personas = new Map();
     let voicesCache = null;
     let primed = false;
@@ -24091,15 +24201,25 @@
     // the platform says so, the best-ranked tier, then spread across that tier by a
     // stable hash so two witnesses do not share a voice when they need not.
     const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia|zoe|nicky|siri voice 1|siri voice 2/i;
-    const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|male|man|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
+    const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|\b(?:male|man)\b|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
     function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
-    function chooseVoice(voices, { key = 'default', gender = null } = {}) {
+    function chooseVoice(voices, { key = 'default', gender = null, castSlot } = {}) {
       const english = voices.filter((voice) => /^en[-_]/i.test(voice.lang || ''));
       const pool = english.length ? english : voices;
       if (!pool.length) return null;
       const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
         : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
       const candidates = hinted.length ? hinted : pool;
+      // For a back-and-forth scene, distribute the speakers across the
+      // available natural voices, even if one voice outranks all the others.
+      if (Number.isInteger(castSlot) && hinted.length) {
+        const distinct = new Map();
+        for (const voice of hinted) {
+          if (!NOVELTY.test(voice.name)) distinct.set(voice.name, voice);
+        }
+        const cast = [...distinct.values()].sort((a, b) => rankVoice(b) - rankVoice(a) || a.name.localeCompare(b.name));
+        if (cast.length) return cast[castSlot % cast.length];
+      }
       const best = Math.max(...candidates.map(rankVoice));
       const tier = candidates.filter((voice) => rankVoice(voice) === best);
       return tier[hash(key) % tier.length];
@@ -24128,30 +24248,88 @@
         .replace(/§§\s*/g, 'sections ').replace(/§\s*/g, 'section ')
         .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/—/g, ', ').replace(/\s+/g, ' ').trim();
     }
-    // One utterance per sentence gives a natural pause between them.
+    // Keep titles, times, initials and decimals intact. "Ms. Goodman" and
+    // "2 a.m. round" both occur in the conference-room questions.
     function sentences(text) {
-      return (String(text ?? '').match(/[^.!?…]+(?:[.!?…]+["')\]]*|$)/g) || []).map((part) => part.trim()).filter(Boolean);
+      const parts = [];
+      for (const part of String(text ?? '').match(/\S[\s\S]*?(?:[.!?…]+["')\]]*(?=\s|$)|$)/g) || []) {
+        if (/\b(?:Mr|Mrs|Ms|Dr|Prof|Jr|Sr|vs?|[ap]\.m|[A-Z])\.$/i.test(parts.at(-1) || '')) parts[parts.length-1] += ' ' + part;
+        else parts.push(part);
+      }
+      return parts;
     }
 
-    function utter(text, persona, volume) {
-      const utterance = new globalThis.SpeechSynthesisUtterance(text);
-      const voice = personaVoice(persona);
-      if (voice) utterance.voice = voice;
-      const delivery = deliveryFor(persona);
-      utterance.rate = delivery.rate;
-      utterance.pitch = delivery.pitch;
-      utterance.volume = volume;
-      utterance.onerror = (event) => { if (event?.error !== 'interrupted' && event?.error !== 'canceled') lastError = event?.error || 'error'; };
-      utterance.onend = () => { spoken += 1; };
-      globalThis.speechSynthesis.speak(utterance);
+    // Let the engine phrase short sentences together. Bound long readings so a
+    // stalled voice can recover without waiting for an entire paragraph.
+    function phrases(text, limit = 160) {
+      if (text.length <= limit) return [text];
+      const parts = [];
+      for (let sentence of sentences(text)) {
+        while (sentence.length > limit) {
+          const cut = sentence.lastIndexOf(' ', limit);
+          const end = cut > 0 ? cut : limit;
+          parts.push(sentence.slice(0, end));
+          sentence = sentence.slice(end).trimStart();
+        }
+        if (parts.length && parts.at(-1).length + 1 + sentence.length <= limit) parts[parts.length - 1] += ' ' + sentence;
+        else parts.push(sentence);
+      }
+      return parts;
     }
 
-    // Say a line. `persona` = { key, gender, robot?, pitch?, rate?, volume? }. Returns true if queued.
-    function speak(text, persona = {}, { enabled = true } = {}) {
-      if (!enabled || !voicesAvailable()) return false;
-      const parts = sentences(spokenForm(text));
-      if (!parts.length) return false;
-      try { for (const part of parts) utter(part, persona, persona.volume ?? 1); } catch { lastError = 'exception'; return false; }
+    // One active reading. If accepted, onDone fires once, even on browsers that
+    // don't emit an end event after cancel(). A late event cannot revive a turn.
+    function readSpeech(text, persona = {}, { explicitPlayback = false, narration = false, onDone } = {}) {
+      const allowed = () => voicesAvailable() && gameVoicesAllowed(explicitPlayback) && !globalThis.document?.hidden;
+      const words = spokenForm(text);
+      if (!words || !allowed()) return false;
+      if (reading) hush();
+      const parts = phrases(words);
+      const job = { narration, finish };
+      reading = job;
+      lowerScore(true);
+      let timer;
+      function finish(status) {
+        if (reading !== job) return;
+        clearTimeout(timer);
+        reading = null;
+        lowerScore(false);
+        if (status !== 'ended') {
+          try { globalThis.speechSynthesis.cancel(); } catch { /* already stopped */ }
+        }
+        onDone?.(status);
+      }
+      function next() {
+        if (!parts.length) return finish('ended');
+        if (!allowed()) return finish('canceled');
+        try {
+          const phrase = parts.shift();
+          const line = new globalThis.SpeechSynthesisUtterance(phrase);
+          job.line = line;
+          const voice = personaVoice(persona);
+          if (voice) line.voice = voice;
+          Object.assign(line, deliveryFor(persona));
+          line.volume = Math.max(0, Math.min(persona.volume ?? 1, 1));
+          line.onerror = event => {
+            if (reading !== job || job.line !== line) return;
+            if (['interrupted', 'canceled'].includes(event?.error)) return finish('canceled');
+            lastError = event?.error || 'error';
+            finish('error');
+          };
+          line.onend = () => {
+            if (reading !== job || job.line !== line) return;
+            clearTimeout(timer);
+            spoken++;
+            next();
+          };
+          timer = setTimeout(() => line.onerror({error:'timeout'}), Math.max(8000, phrase.length * 130));
+          globalThis.speechSynthesis.speak(line);
+        } catch {
+          lastError = 'exception';
+          finish('error');
+        }
+      }
+      next();
       return true;
     }
 
@@ -24169,7 +24347,7 @@
     }
 
     function hush() {
-      currentLine?.onend();
+      if (reading) return reading.finish('canceled');
       if (voicesAvailable()) { try { globalThis.speechSynthesis.cancel(); } catch { /* nothing to stop */ } }
     }
 
@@ -24187,7 +24365,7 @@
     if (voicesAvailable() && typeof globalThis.speechSynthesis.addEventListener === 'function') {
       globalThis.speechSynthesis.addEventListener('voiceschanged', () => { voicesCache = null; personas.clear(); allVoices(); });
     }
-    Object.assign(exports, { narrate, endNarration, voicesAvailable, rankVoice, chooseVoice, personaVoice, deliveryFor, spokenForm, sentences, speak, primeSpeech, hush, speechStatus, clearSpeechError });
+    Object.assign(exports, { narrate, endNarration, voicesAvailable, rankVoice, chooseVoice, personaVoice, deliveryFor, spokenForm, sentences, readSpeech, primeSpeech, hush, speechStatus, clearSpeechError });
   },
   "js/ui/case-law.js": (exports, require) => {
     const { CLERK_LIBRARY, clerkNotes } = require("js/data/clerk-cases.js");
@@ -24985,6 +25163,7 @@
     //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
     //   look   { appearance, equipped }    wardrobe change
     //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
+    //   debate { op: join | next | vote | leave, step?, choice? }  District Court AI debate
     //   resync {}                          ask for a fresh snapshot
     //   ping   {}                          answered automatically by the service
     //
@@ -25005,6 +25184,7 @@
     const { DINING_SEATS, CAFE_MENU } = require("js/steakhouse.js");
     const { COSMETICS, WRITING_TASKS, CAPSTONE } = require("js/data/apprenticeship.js");
     const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
+    const { mandates, lastStep } = require("js/data/agent-debate.js");
 
     const PROTOCOL_VERSION = 1;
     // Every zone is shared. Two of them come in numbered copies ("instances"):
@@ -25015,6 +25195,9 @@
     const UNITS_PER_FLOOR = 2;
     const UNITS = FLOORS * UNITS_PER_FLOOR;
     const floorOfUnit = (unit) => Math.ceil(unit / UNITS_PER_FLOOR);
+    // Private suites share the first-floor lift. Exiting straight into the lobby
+    // would skip the hallway required by the first-visit travel rules.
+    const hallwayForHome = inst => inst > UNITS ? 1 : floorOfUnit(inst || 1);
     const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UNITS_PER_FLOOR]}`;
     const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
     function instanceOk(zone, inst) {
@@ -25089,6 +25272,15 @@
       if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
       const seq = isInt(raw.seq) ? raw.seq : 0;
       switch (raw.t) {
+        case 'debate': {
+          const { op, step, choice } = raw;
+          if (op === 'join' || op === 'leave') return { ok: true, msg: { t: 'debate', op, seq } };
+          if (!isInt(step) || step < 0 || step > lastStep ||
+              !(op === 'next' || (op === 'vote' && isInt(choice) && choice >= 0 && choice < mandates.length))) {
+            return { ok: false, code: 'bad_message' };
+          }
+          return { ok: true, msg: { t: 'debate', op, seq, step, choice } };
+        }
         case 'practice': {
           if(!['host','join','watch','resume','move','substitute','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
           const token=key=>typeof raw[key]==='string'&&raw[key].length<=100?raw[key]:'';
@@ -25231,7 +25423,67 @@
       if (seated || kind === 'desk' || kind === 'lounge') return 'sitting';
       return null;
     }
-    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, NPC_IDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, assignedDesk, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
+    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, hallwayForHome, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, NPC_IDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, assignedDesk, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
+  },
+  "js/data/agent-debate.js": (exports, require) => {
+    // An original, fictional Mars problem. Only turn numbers and ballots go over
+    // the socket. A room member cannot supply dialogue or change the speakers.
+    const opening = [
+      ['scj-101', 'The grower told her AI agent, “Get the water back on today.” The supplier wants her to drop a claim for a lost crop. The offer expires in four minutes.'],
+      ['scj-103', 'Stevens, read me the verb again. Get the water back on. Where did the grower say, “Give up my claim for the lost crop”?'],
+      ['scj-108', 'She didn’t. But suppose the agent can send a counteroffer in ten seconds. The lawyer is in a tunnel. Do we let the next crop die too?'],
+      ['scj-107', 'Stephen, whose crop? The manager has a radio. The families sharing that water line don’t. Did the agent even see their names?'],
+      ['scj-104', 'And once the deal is sent, how does a family say no? I’d want a way to stop the agent before it speaks for anyone.'],
+      ['scj-108', 'Then try this. The grower approves one sentence in advance. Restore water today, reserve every claim. Can the machine send that?'],
+    ];
+
+    const mandates = [
+      { label: 'Draft only', detail: 'A human sends every message.' },
+      { label: 'Send exact terms', detail: 'Send the approved sentence once.' },
+      { label: 'Negotiate', detail: 'Trade up to 500 gold for water. No waivers.' },
+    ];
+
+    const replies = [
+      [
+        ['scj-108', 'The draft sits in the outbox. Two minutes left. Scalia, if a second lawyer can sign on the surface, why didn’t we page her?'],
+        ['scj-103', 'Page her. You’ve identified the real omission. Nobody gave a person who could act the job of answering the alarm.'],
+      ],
+      [
+        ['scj-103', 'Send those words, once, to the water company. Now the company replies, “Agreed, subject to our usual release.” What happens?'],
+        ['scj-101', 'Stop there. The grower approved a sentence. She never approved the release tucked behind that word “usual.”'],
+      ],
+      [
+        ['scj-108', 'Good. The agent offers 300 gold. Back comes a price of 400, plus a lien on next season’s crop. Still below the cap, yes?'],
+        ['scj-104', 'Below the cap, and suddenly the grower’s future is collateral. I’d stop at the first new term and put that choice to the grower.'],
+      ],
+      [
+        ['scj-101', 'We’re split. Can we agree on one smaller power? Let the agent request more time, with no concession attached.'],
+        ['scj-103', 'Only if that request is authorized too. A polite request can still tell the other side how badly you need the water.'],
+      ],
+    ];
+    const closing = [
+      ['scj-107', 'Keep the instructions and the exact message together. If a family challenges the deal tomorrow, I want them to see who made the choice.'],
+      ['scj-101', 'One minute left. Name the person who can stop the agent, the fact that triggers a call, and who answers if the first lawyer is still in that tunnel.'],
+    ];
+
+    const voteStep = opening.length;
+    const lastStep = voteStep + replies[0].length + closing.length;
+    function debateLine(step, branch) {
+      if (step === voteStep) return null;
+      const [justiceId, text] = step < voteStep ? opening[step] :
+        [...replies[branch], ...closing][step - voteStep - 1];
+      return { justiceId, text };
+    }
+
+    // No vote is assumed for an absent player. A tie has its own exchange.
+    function countVotes(votes) {
+      const counts = mandates.map((_, i) => votes.filter(v => v === i).length);
+      const high = Math.max(...counts);
+      if (!high) return null;
+      const first = counts.indexOf(high);
+      return { counts, branch: first === counts.lastIndexOf(high) ? first : mandates.length };
+    }
+    Object.assign(exports, { mandates, voteStep, lastStep, debateLine, countVotes });
   },
   "js/ui/npc-lessons.js": (exports, require) => {
     const { NPC_LESSONS, localLesson, localRuleNumber } = require("js/data/npc-lessons.js");
@@ -38813,6 +39065,85 @@
     }
     Object.assign(exports, { headphoneSettings, showMusicDevice });
   },
+  "js/audio/deposition.js": (exports, require) => {
+    const { speechMs } = require("js/deposition-scene.js");
+    const { hush, readSpeech } = require("js/audio/voice.js");
+
+    // Give a witness a moment to think. A page break halfway through a sentence
+    // is just a breath.
+    function pauseAfter(line, next) {
+      if (next?.npc === line.npc) return /[.!?…]$/.test(line.text) ? 180 : 40;
+      if (next?.npc === 'depo_witness') return 380;
+      return 260;
+    }
+
+    function tableVoice(npc, persona, text) {
+      if (npc === 'depo_reporter') return { ...persona, rate: 0.98, pitch: 0.87 };
+      if (npc === 'depo_counsel') return { ...persona, rate: text.startsWith('Objection') ? 1.04 : 0.99 };
+      if (npc === 'depo_witness') return { ...persona, rate: 0.94 };
+      return persona;
+    }
+
+    // The listener's own speech engine sets the pace. Wire delays still mark the
+    // start of a new turn. Continuation packets join the same speaker queue.
+    function createDepositionAudio(bubbles, personaFor) {
+      let active = null;
+
+      function clear() {
+        const turn = active;
+        if (!turn) return;
+        active = null;
+        clearTimeout(turn.timer);
+        if (bubbles.get(turn.key) === turn.bubble) bubbles.delete(turn.key);
+        if (turn.speaking) hush();
+      }
+
+      function play(lines, speaker, done) {
+        if (!lines.length) return done?.();
+        if (lines[0].delayMs > 0 && active?.speaker === speaker) {
+          active.lines.push(...lines);
+          return;
+        }
+        clear();
+        const turn = { lines: lines.slice(), speaker };
+        active = turn;
+        function next() {
+          if (active !== turn) return;
+          if (bubbles.get(turn.key) === turn.bubble) bubbles.delete(turn.key);
+          const line = turn.lines.shift();
+          if (!line) {
+            active = null;
+            done?.();
+            return;
+          }
+          const started = performance.now();
+          const hold = speechMs(line.text);
+          turn.key = line.npc ? 'npc:' + line.npc : speaker;
+          turn.bubble = { text: line.text, until: Infinity };
+          bubbles.set(turn.key, turn.bubble);
+          function advance(status) {
+            if (active !== turn) return;
+            turn.speaking = false;
+            if (status === 'error' || status === 'canceled') turn.silent = true;
+            const now = performance.now();
+            const delay = status === 'ended' ? pauseAfter(line, turn.lines[0]) : Math.max(0, started + hold - now);
+            turn.bubble.until = now + delay;
+            turn.timer = setTimeout(next, delay);
+          }
+          // The player's choices are captions only. Mute, unavailable voices and
+          // errors all retain the normal reading time, including mid-line mute.
+          if (line.npc && !turn.silent) {
+            turn.speaking = true;
+            if (readSpeech(line.text, tableVoice(line.npc, personaFor(line.npc), line.text), { onDone: advance })) return;
+          }
+          advance();
+        }
+        next();
+      }
+      return { play, clear };
+    }
+    Object.assign(exports, { tableVoice, createDepositionAudio });
+  },
   "js/data/lawyer-names.js": (exports, require) => {
     // Synthetic combinations only. No sign-in, profile or registry data.
     const given = ['Ari','Imani','Jules','Bea','Cameron','Gita','Ellis','Hana','Kei','Jo','Leila','Lin','Malik','Milo','Nia','Noor','Nico','Priya','Rae','Remy','Sofia','Tariq','Theo','Wren','Zuri'];
@@ -39910,11 +40241,12 @@
       ctx.restore();
     }
 
+    const streetDetails=['district-wide','garden','orchard','dome-plants','kitchen-garden'];
     // Warm only destinations that the player is about to use. The arrival
     // sequence and hover time overlap the network and decode work.
     function roomFiles(id){
       if(!CAMPUS[id])return [];
-      const files=id==='street'?['ground','civic','market','orbital','east','district-wide','garden','orchard','port','widget']
+      const files=id==='street'?['ground','civic','market','orbital','east','port','widget',...streetDetails]
         : INTERIORS[id]?[INTERIORS[id].file]
         : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
       if(id==='apartment')files.push('sunrise','tudorbed');
@@ -39928,7 +40260,7 @@
     }
     async function prepareRoom(id){
       const files=roomFiles(id);
-      const required=id==='street'?files.filter(f=>!['district-wide','garden','orchard'].includes(f))
+      const required=id==='street'?files.filter(f=>!streetDetails.includes(f))
         :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
       prepareTextures(files,undefined,true);
       let deadline;
@@ -43482,6 +43814,7 @@
     const { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } = require("js/data/justice-sources.js");
     const { askJustice } = require("js/online/client.js");
     const { showSpeech, dismissSpeech } = require("js/ui/speech.js");
+    const { justiceReader, voiceHint } = require("js/audio/justice.js");
 
     const failures = {
       disabled: 'Live answers are off. You can still read the opinion.',
@@ -43536,6 +43869,7 @@
     function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
       const id = def.justiceId;
       const guide = JUSTICE_SOURCES[id];
+      const reader = justiceReader();
       const groups = JUSTICE_QUESTIONS[id];
       const next = { turns: 0, hypotheticals: 0, aiCases: 0 };
       let pending = null, disposed = false, activeGroup = null, previous;
@@ -43544,6 +43878,7 @@
         <section class="justice-chat" aria-label="Ask a Justice">
           <div class="jc-thread">
             <div class="jc-bar"><strong></strong>
+              <button type="button" class="jc-listen" hidden title="Read this answer in a synthetic voice. Your browser may process speech online.">▶ Listen</button>
               <button type="button" class="jc-bench">Meet the justices</button>
               <button type="button" class="jc-done">Done</button>
             </div>
@@ -43573,6 +43908,13 @@
       const root = $('.justice-chat'), form = $('.jc-form'), input = $('#justice-question');
       const log = $('.jc-log'), scroll = $('.jc-scroll'), pages = $('.jc-pages'), thinking = $('.jc-thinking');
       const notice = $('.jc-note'), send = $('.jc-send'), cancel = $('.jc-cancel');
+      const listen = $('.jc-listen');
+      function stopAnswer() {
+        reader.stop();
+        listen.textContent = '▶ Listen';
+      }
+      function hideVoice() { if (document.hidden) stopAnswer(); }
+      document.addEventListener('visibilitychange', hideVoice);
       const buttons = [...form.querySelectorAll('[data-group]')];
       // A transcript can reflow as the opinion font loads or the phone rotates.
       // Follow the new reply until the player scrolls back to an earlier turn.
@@ -43614,6 +43956,8 @@
 
       function controls() {
         const busy = !!pending;
+        listen.hidden = busy || !previous;
+        listen.disabled = !available;
         input.readOnly = busy || !live || !available;
         send.hidden = busy;
         send.disabled = busy || !available || !live || !input.value.trim();
@@ -43631,7 +43975,7 @@
         notice.textContent = !shared ? 'Live Q&A requires an online firm'
           : !available ? 'Court is assembling. New questions resume at recess.'
           : !live ? failures.disabled
-          : 'Warning: do not put information from active cases on Earth.';
+          : 'Answered questions appear in firm chat. Leave out client details.';
       }
 
       for (const button of buttons) button.onclick = () => {
@@ -43646,11 +43990,26 @@
       input.oninput = () => { activeGroup = null; controls(); };
 
       function addReply(result) {
+        // Only this player's validated server reply. Never narrate a draft,
+        // another player's exchange, or messages received from the room.
+        listen.onclick = () => {
+          if (reader.playing) return stopAnswer();
+          thinking.textContent = '';
+          listen.textContent = '■ Stop';
+          if (!reader.play(id, spokenJusticeReply(result), status => {
+            stopAnswer();
+            if (status === 'error') thinking.textContent = 'Voice unavailable. Read the exchange below.';
+          })) {
+            stopAnswer();
+            thinking.textContent = voiceHint() || 'Voice unavailable. Read the exchange below.';
+          }
+        };
         const row = element('article', 'jc-answer');
         const who = element('small', '', speaker);
         const analogy = result.mode === 'analogy';
         if (analogy) who.append(element('span', 'jc-mode', ' · Hypothetical'));
-        who.append(element('span', 'jc-mode', result.stub ? ' · Test' : ' · AI'));
+        const provider = result.stub ? 'Test' : result.model === 'claude-opus-5-5' ? 'AI · Opus 5.5' : 'AI';
+        who.append(element('span', 'jc-mode', ' · ' + provider));
         const text = element('p', '', result.text);
         row.append(who);
         if (result.source) row.append(sourceBlock(result.source,true));
@@ -43686,8 +44045,9 @@
             next[request.group] = (options.indexOf(request.question) + 1) % options.length;
           }
           previous={question:request.question,passageId:result.passageId||''};
-          if(live)input.value=drafts.get(id)||'';
-      input.placeholder='Ask a follow-up or change the facts…';
+          drafts.delete(id);
+          input.value = '';
+          input.placeholder = 'Ask a follow-up or change the facts…';
           addReply(result);
           const label=result.stub?'Test':'AI';
           showSpeech('justice',actor,speaker+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),spokenJusticeReply(result));
@@ -43716,6 +44076,7 @@
       async function submit() {
         const question = input.value.trim();
         if (!live || !question || disposed || pending || !canAsk()) return;
+        stopAnswer();
         const row = element('article', 'jc-mine');
         row.append(element('small', '', 'You'), element('p', '', question));
         $('.jc-start').hidden = true;
@@ -43765,9 +44126,15 @@
       (live ? input : opinion).focus({ preventScroll: true });
       return {
         refresh() {
-          if (available !== canAsk()) { available = canAsk(); controls(); }
+          if (available !== canAsk()) {
+            available = canAsk();
+            if (!available) stopAnswer();
+            controls();
+          }
         },
         close() {
+          document.removeEventListener('visibilitychange', hideVoice);
+          stopAnswer();
           dismissSpeech('question');dismissSpeech('justice');
           disposed = true;
           transcriptSize.disconnect();
@@ -43981,6 +44348,315 @@
       }
     };
     Object.assign(exports, { JUSTICE_QUESTIONS });
+  },
+  "js/audio/justice.js": (exports, require) => {
+    const { readSpeech, hush, voicesAvailable } = require("js/audio/voice.js");
+    const { gameVoicesAllowed, stopJusticeGreeting } = require("js/audio/music.js");
+    const { prefs } = require("js/prefs.js");
+
+    // Stock, synthetic character voices. These delivery differences are fictional.
+    // The device's speech engine may use a network service. Only play by request.
+    const delivery = {
+      // Rate, pitch and position among the available voices for that part.
+      'scj-101': [.94, .94, 0], 'scj-103': [1.02, .89, 1], 'scj-104': [.93, 1.02, 3],
+      'scj-107': [.97, 1.03, 0], 'scj-108': [1, .99, 2],
+    };
+    function justiceVoice(id) {
+      const female = ['scj-107','scj-111','scj-112','scj-115','scj-116'].includes(id);
+      const [rate, pitch, castSlot] = delivery[id] || [.97, female ? 1.03 : .96];
+      return { key: 'court-' + id, gender: female ? 'female' : 'male', rate, pitch, castSlot };
+    }
+
+    function voiceHint() {
+      if (!voicesAvailable()) return 'Speech is unavailable in this browser.';
+      if (prefs.muted) return 'Press M to unmute the game.';
+      if (!prefs.voices) return 'Enable Character voices in Settings.';
+      if (!gameVoicesAllowed(true)) return 'Finish the recording first.';
+      return '';
+    }
+
+    // Each panel owns one reader. Moving on or closing a panel cannot leave a
+    // queued line, advance a different scene, or silence a later conversation.
+    function justiceReader() {
+      let active = null;
+      function stop() {
+        if (!active) return;
+        active = null;
+        hush();
+      }
+      function play(id, text, done) {
+        stop();
+        if (voiceHint()) return false;
+        stopJusticeGreeting();
+        const token = active = {};
+        const accepted = readSpeech(text.replace(/\bv\. /g, 'versus '), justiceVoice(id), {
+          explicitPlayback: true,
+          onDone(status) {
+            if (token !== active) return;
+            active = null;
+            done(status);
+          },
+        });
+        if (!accepted) active = null;
+        return accepted;
+      }
+      return { play, stop, get playing() { return !!active; } };
+    }
+    Object.assign(exports, { justiceVoice, voiceHint, justiceReader });
+  },
+  "js/ui/agent-debate.js": (exports, require) => {
+    const { mandates, debateLine, lastStep, voteStep, countVotes } = require("js/data/agent-debate.js");
+    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
+    const { justiceReader, voiceHint } = require("js/audio/justice.js");
+    const { drawDebateBench } = require("js/ui/debate-bench.js");
+
+    function openDebate(body, client, onClose) {
+      body.innerHTML = `
+        <section class="justice-chat agent-debate" aria-label="How much authority should an AI agent have?">
+          <header><span>AI delegation · Fictional robot debate</span><button type="button" class="ad-close">Leave</button></header>
+          <canvas width="2000" height="600" aria-hidden="true"></canvas>
+          <div class="ad-turn" aria-live="polite"><strong></strong><p></p></div>
+          <div class="ad-ballot" role="group" aria-label="Choose the AI agent’s authority" hidden></div>
+          <div class="ad-note" role="status"></div>
+          <div class="ad-status" role="status"></div>
+          <footer>
+            <span class="ad-room">Joining chambers…</span>
+            <button type="button" class="ad-audio" hidden title="Use your browser’s synthetic voices. Your browser may process speech online.">▶ Listen</button>
+            <button type="button" class="ad-next" hidden>Next</button>
+          </footer>
+        </section>`;
+      body.scrollTop = 0;
+      const $ = selector => body.querySelector(selector);
+      const ballot = $('.ad-ballot'), audio = $('.ad-audio'), next = $('.ad-next');
+      const bench = $('canvas'), note = $('.ad-note'), statusLine = $('.ad-status'), reader = justiceReader();
+      let current, listening = false, timer, closed = false;
+      $('.ad-close').onclick = onClose;
+
+      function action(op, choice) {
+        if (closed) return;
+        if (client) {
+          if (!client.send('debate', { op, step: current?.step, choice })) {
+            stop();
+            statusLine.textContent = 'Reconnect to the firm and open the debate again.';
+          }
+          return;
+        }
+        if (op === 'join') return receive({ host: true, size: 1, step: 0, vote: null, voted: 0 });
+        if (op === 'vote') return receive({ ...current, vote: choice, voted: 1 });
+        const result = current.step === voteStep ? countVotes([current.vote]) : current.result;
+        if (current.step === lastStep) return action('join');
+        receive({ ...current, result, step: current.step + 1 });
+      }
+
+      function stop() {
+        clearTimeout(timer);
+        reader.stop();
+        listening = false;
+        audio.textContent = '▶ Listen';
+      }
+      function readTurn() {
+        const { step, result } = current;
+        const line = debateLine(step, result?.branch);
+        if (!line) return;
+        statusLine.textContent = '';
+        listening = true;
+        audio.textContent = '■ Stop';
+        function ended(status) {
+          if (status === 'ended' && step < lastStep) {
+            // Only the host paces the room. A vote always waits for a human.
+            if (current.host) timer = setTimeout(() => action('next'), 620);
+            return;
+          }
+          stop();
+          if (status === 'error') statusLine.textContent = 'Voice unavailable. You can still follow the text.';
+        }
+        if (!reader.play(line.justiceId, line.text, ended)) {
+          stop();
+          statusLine.textContent = voiceHint() || 'Voice unavailable. You can still follow the text.';
+        }
+      }
+
+      audio.onclick = () => {
+        if (listening) stop();
+        else readTurn();
+      };
+      next.onclick = () => {
+        clearTimeout(timer);
+        if (current.step === lastStep) stop();
+        action('next');
+      };
+      for (const [i, { label, detail }] of mandates.entries()) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        const title = document.createElement('b');
+        title.textContent = label;
+        button.append(title, detail);
+        button.onclick = () => action('vote', i);
+        ballot.append(button);
+      }
+
+      function receive(msg) {
+        if (closed) return;
+        if (msg.error) { stop(); statusLine.textContent = msg.error; return; }
+        const { step, result, host, size, voted, vote } = msg;
+        const changed = current?.step !== step;
+        const poll = step === voteStep;
+        // Becoming the host should never turn local playback into autoplay for the room.
+        if (host && current && !current.host) {
+          stop();
+          statusLine.textContent = 'You now control the debate.';
+        }
+        current = msg;
+        const room = client ? size + (size === 1 ? ' player' : ' players') +
+          (host ? ' · You host' : ' · Host: ' + msg.hostName) : 'Solo';
+        $('.ad-room').textContent = room + (poll ? ' · ' + voted + '/' + size + ' voted' :
+          ' · ' + (step + (step < voteStep ? 1 : 0)) + ' of ' + lastStep);
+        next.hidden = !host;
+        next.disabled = poll && !voted;
+        next.textContent = poll ? 'Reveal vote' : step === lastStep ? 'Restart' : 'Next →';
+        if (poll) {
+          [...ballot.children].forEach((b, i) => b.setAttribute('aria-pressed', String(vote === i)));
+          note.textContent = host ? 'Reveal when ready. Only votes cast count.' : 'The host will reveal the tally.';
+        }
+        // Presence updates and other players’ votes never interrupt narration.
+        if (!changed) return;
+        clearTimeout(timer);
+        reader.stop();
+        statusLine.textContent = '';
+        if (!poll) note.textContent = '';
+        ballot.hidden = !poll;
+        audio.hidden = poll;
+        if (poll) {
+          stop();
+          drawDebateBench(bench, null);
+          $('strong').textContent = 'Where would you draw the line?';
+          $('.ad-turn p').textContent = 'What may the agent do while the lawyer is out of reach?';
+          return;
+        }
+        const line = debateLine(step, result?.branch);
+        const def = DISTRICT_VISITORS.find(j => j.justiceId === line.justiceId);
+        $('strong').textContent = def.name;
+        $('.ad-turn p').textContent = line.text;
+        drawDebateBench(bench, line.justiceId);
+        if (result) {
+          const outcome = mandates[result.branch]?.label || 'Split vote';
+          note.textContent = outcome + '  ·  ' + mandates.map((m,i) => m.label + ' ' + result.counts[i]).join('  /  ');
+        }
+        if (listening) readTurn();
+      }
+
+      const pause = () => { if (document.hidden) stop(); };
+      document.addEventListener('visibilitychange', pause);
+      action('join');
+      return {
+        receive,
+        refresh() {},
+        reconnecting() {
+          stop();
+          current = null;
+          audio.hidden = next.hidden = ballot.hidden = true;
+          note.textContent = statusLine.textContent = '';
+          $('.ad-room').textContent = 'Reconnecting to chambers…';
+        },
+        resume() {
+          // The server owns the turn and host assignment. Never resubmit a
+          // disconnected player's ballot or restart their narration.
+          if (!current) action('join');
+        },
+        close() {
+          closed = true;
+          stop();
+          document.removeEventListener('visibilitychange', pause);
+          client?.send('debate', { op: 'leave' });
+          $('.agent-debate')?.remove();
+        },
+      };
+    }
+    Object.assign(exports, { openDebate });
+  },
+  "js/ui/debate-bench.js": (exports, require) => {
+    const { drawRobotJustice } = require("js/entities/justices.js");
+    const { line, oval, rounded } = require("js/entities/robots.js");
+    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
+
+    const cast = ['scj-104', 'scj-107', 'scj-101', 'scj-103', 'scj-108']
+      .map(id => DISTRICT_VISITORS.find(j => j.justiceId === id));
+
+    // A static, front-facing view during the debate. The assembly floor, players
+    // and their network positions are untouched. Repaint only on speaker change.
+    function drawDebateBench(canvas, speaker) {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.scale(canvas.width / 1000, canvas.height / 300);
+      function band(y, height, colors) {
+        const gradient = ctx.createLinearGradient(0, y, 0, y + height);
+        colors.forEach((color, i) => gradient.addColorStop(i / (colors.length - 1), color));
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, y, 1000, height);
+      }
+      band(0, 221, ['#170d0ba6','#110b1100','#110c1660','#0d111bea']);
+      for (let i = 0; i <= 5; i++) {
+        const x = i * 200;
+        const brass = ctx.createLinearGradient(x-9,0,x+9,0);
+        ['#281919','#a86a3c','#f0c990','#6c4733','#36251e','#1b1314'].forEach((c,j) => brass.addColorStop(j/5,c));
+        ctx.fillStyle = brass;
+        ctx.fillRect(x-9,0,18,216);
+        line(ctx,[[x,16],[x,79]],'#ffcc82',2.5);
+      }
+
+      ctx.save();
+      ctx.beginPath();ctx.rect(0,0,1000,219);ctx.clip();
+      for (const [i, member] of cast.entries()) {
+        const x = 100 + i * 200;
+        ctx.save();
+        ctx.translate(x, 388);
+        ctx.scale(3.85, 3.85);
+        drawRobotJustice(ctx, 0, 0, member.surname, { seated: true, facing: i > 2 ? -1 : 1 });
+        ctx.restore();
+        if (speaker && member.justiceId !== speaker) {
+          ctx.fillStyle = '#100e2057';
+          ctx.fillRect(x-91,0,182,220);
+        }
+      }
+      ctx.restore();
+
+      // Polished walnut, a brass lip, individual gooseneck mics and nameplates.
+      band(219, 22, ['#603422','#b77b50','#73391c','#351717']);
+      band(241, 59, ['#a46332','#4d2113','#2d1614','#140e11']);
+      band(241, 6, ['#51341b','#ffd08b','#95542c']);
+      for (const [i, member] of cast.entries()) {
+        const x = 100 + i * 200, active = member.justiceId === speaker;
+        const glow = active ? '#90ffe6' : '#b69262';
+        const side = i > 2 ? 1 : -1;
+        ctx.save();ctx.translate(x,0);
+        ctx.scale(side,1);
+        oval(ctx,68,231,21,4,'#23150ec2');
+        rounded(ctx,55,220,25,10,4,'#10151a');
+        const arm = [[67,223],[67,180],[45,156]];
+        line(ctx,arm,'#0e1117',6);
+        line(ctx,arm,'#928b7e',1.5);
+        line(ctx,[[47,158],[39,150]],'#10141c',13);
+        line(ctx,[[50,160],[45,165]],glow,3);
+        ctx.restore();
+        rounded(ctx,x-87,253,174,37,4,glow);
+        rounded(ctx,x-85,255,170,33,3,active ? '#103e3d' : '#211918');
+        ctx.fillStyle = active ? '#d7fff5' : '#efd0a4';
+        ctx.font = 'bold 28px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(member.surname, x, 281, 158);
+        if (active) {
+          const spot = ctx.createRadialGradient(x,241,0,x,241,85);
+          spot.addColorStop(0,'#6affe08a');
+          spot.addColorStop(1,'#6affe000');
+          ctx.fillStyle = spot;
+          ctx.fillRect(x-86,200,172,55);
+          line(ctx,[[x-81,243],[x+81,243]],glow,4);
+        }
+      }
+      ctx.restore();
+    }
+    Object.assign(exports, { drawDebateBench });
   },
   "js/ui/oral-argument.js": (exports, require) => {
     // An invented rule and a closed record. The player can argue either side.
@@ -48422,6 +49098,7 @@
     const { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } = require("js/engine/iso.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { atmosphere } = require("js/engine/weather.js");
+    const { figureShadow, plantShadow, sunlight } = require("js/engine/lighting.js");
     const { dusk } = require("js/day.js");
     const { landscapeFloor, BEACH_START } = require("js/world/landscape.js");
     const { districtStandards } = require("js/world/court-flags.js");
@@ -48474,6 +49151,28 @@
     // A figure seated on a north-facing seat (a gallery bench) shows its back.
     function facesAway(zone, actor) {
       return ['sitting', 'watching', 'reviewing'].includes(actor.activity) && seatFacingAt(zone, actor.x, actor.y) === 'n';
+    }
+
+    // Standing attorneys often land on the same tile at a door. Fan out the
+    // artwork only. The player, paths, chairs and click targets never move.
+    function arrivalOffsets(player, remotes) {
+      const groups = new Map(), offsets = new Map();
+      if (!remotes.length) return offsets;
+      for (const { actor } of [{ actor: player }, ...remotes]) {
+        if (actor.walking || actor.activity || actor.riding) continue;
+        const key = actor.x + '/' + actor.y;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(actor);
+      }
+      for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        const centered = group[0] === player;
+        group.forEach((actor, i) => {
+          const slot = centered ? Math.ceil(i/2) * (i%2 ? -1 : 1) : i - (group.length-1)/2;
+          offsets.set(actor, slot * Math.min(38, 128 / group.length));
+        });
+      }
+      return offsets;
     }
 
     function actorDepth(zone, actor) {
@@ -48556,9 +49255,9 @@
         return { x: (s.x + this.cam.x) * this.viewScale * this.aspect, y: (s.y + this.cam.y) * this.viewScale };
       }
 
-      spritePoint({ x, y }) {
-        const s=gridToScreen(x,y);
-        s.x *= this.aspect;
+      spritePoint(point) {
+        const s=gridToScreen(point.x,point.y);
+        s.x = s.x * this.aspect + (this.offsets?.get(point) || 0);
         return s;
       }
 
@@ -48606,6 +49305,8 @@
           else this.streetZoom = from + (this.zoom-from)*p*p*(3-2*p);
         }
         const street = dome && frameDome(dome.bounds,this.focus,this.streetZoom,w,h,this.directory);
+        const sun = street && sunlight();
+        this.offsets = remotes.length && !this.presentation ? arrivalOffsets(player, remotes) : null;
         this.aspect = street ? STREET_ASPECT : 1;
         this.viewScale = street ? street.scale : this.zoom;
         this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
@@ -48718,19 +49419,13 @@
           if (zone.traffic) {
             if(!wide)this.drawRoad(zone);
             landscapeFloor(ctx,left,right,this.reducedMotion?.matches?0:t);
-            // Late-afternoon light along the avenue, with long shadows cast across the park.
+            // The wide overview already contains its own baked shadows.
             ctx.save();
             if(!wide)for (const prop of zone.props) {
               if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
               const at = gridToScreen(prop.x,prop.y);
-              if(at.x<left-180 || at.x>right+60 || at.y<top-80 || at.y>bottom+50)continue;
-              const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
-              ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
-              ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
-              if (prop.type==='tree') {
-                ctx.fillStyle='#28180e47';
-                ctx.beginPath();ctx.ellipse(at.x+r*1.26,at.y+r*.34,37,16,.27,0,2*Math.PI);ctx.fill();
-              }
+              if(at.x<left-180 || at.x>right+180 || at.y<top-80 || at.y>bottom+50)continue;
+              plantShadow(ctx,at,prop,PROPS[prop.type].draw,sun,this.aspect);
             }
             ctx.restore();
           }
@@ -48864,6 +49559,7 @@
             d.def.drawBack(ctx,s.x,s.y);
           } else if (d.kind === 'npc') {
             const s = this.spritePoint(d.npc.actor);
+            figureShadow(ctx,d.npc.actor,s,sun);
             d.npc.actor.backView = facesAway(zone, d.npc.actor);
             d.npc.actor.draw(ctx, s.x, s.y, t, false);
             if(!this.presentation)this.drawIndicator(d.npc.def, s, t);
@@ -48873,12 +49569,14 @@
             d.extra.draw(ctx, t, this.aspect);
           } else if (d.kind === 'remote') {
             const s = this.spritePoint(d.remote.actor);
+            if (!poolDepth(zone,d.remote.actor)) figureShadow(ctx,d.remote.actor,s,sun);
             d.remote.actor.backView = facesAway(zone, d.remote.actor);
             this.drawAttorney(zone,d.remote.actor,s,t);
           } else {
             const s = this.spritePoint(player);
             player.backView = facesAway(zone, player);
-            if (backdrop && player.activity!=='sitting') {
+            if (!poolDepth(zone,player)) figureShadow(ctx,player,s,sun);
+            if ((backdrop || this.offsets?.has(player)) && player.activity!=='sitting') {
               ctx.save();
               ctx.shadowBlur=9; ctx.shadowColor='#65ffc8';
               ctx.strokeStyle='#9bffd9'; ctx.lineWidth=1.8;
@@ -48914,7 +49612,10 @@
         // Name tags last, so another attorney's name is never hidden behind furniture.
         // A visitor's nameplate would cover the witness and reporter during testimony.
         if (zone.id !== 'conference_room' || (!this.tablePanel && !npcs.length)) {
-          if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+          this.tagBoxes = [];
+          if(this.ownTag && (this.ownTag.flair?.length || this.offsets?.has(player))) {
+            this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+          }
           if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
         }
         if(showingArchive)this.drawBubble(conferenceLine(archiveTime),0);
@@ -49073,7 +49774,7 @@
       // Speech bubbles stay at reading size regardless of the room zoom.
       drawBubble(bubble, t) {
         const { ctx } = this;
-        const at = this.spritePoint(bubble), k = 1 / this.viewScale;
+        const at = this.spritePoint(bubble.anchor || bubble), k = 1 / this.viewScale;
         const words = String(bubble.text).split(' '), rows = [];
         ctx.save();
         const font = bubble.speaker ? '12px Verdana, sans-serif' : '11px Verdana, sans-serif';
@@ -49117,13 +49818,16 @@
         const { ctx } = this;
         // Tags keep one size on screen at every zoom level.
         const k = 1 / this.viewScale;
+        const screenX = (at.x + this.cam.x * this.aspect) * this.viewScale;
+        if (screenX < 0 || screenX > this.canvas.clientWidth) return;
         ctx.save();
         const lift = Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
-        ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
+        const top = at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0);
+        ctx.translate(at.x, top);
         ctx.scale(k, k);
         const s = { x: 0, y: 92 };
         const name = String(remote.name || 'Attorney');
-        const label = String(remote.label || '');
+        const label = this.offsets?.has(actor) ? '' : String(remote.label || '');
         ctx.font = 'bold 11px Verdana, sans-serif';
         const nameWidth = ctx.measureText(name).width;
         ctx.font = '10px Verdana, sans-serif';
@@ -49137,8 +49841,20 @@
         }
         const width=Math.max(nameWidth,labelWidth,...rows.map(r=>r.size))+12;
         const height=(label?30:18)+rows.length*15;
+        const shift = Math.max(width/2 + 3 - screenX, Math.min(0, this.canvas.clientWidth - width/2 - 3 - screenX));
+        // Long names at a shared doorway can still overlap after the people
+        // spread out. Stack only the plates that would cover one another.
+        const center = screenX + shift, bottom = (top + this.cam.y) * this.viewScale;
+        let base = bottom;
+        for (const box of this.tagBoxes) {
+          if (Math.abs(center - box.center) < (width + box.width) / 2 + 3 &&
+              base > box.top - 3 && base - height < box.base + 3) base = box.top - 3;
+        }
+        this.tagBoxes.push({ center, width, base, top: base - height });
+        this.tagBoxes.sort((a, b) => b.base - a.base);
+        ctx.translate(shift, base - bottom);
         const x = s.x - width / 2, y = s.y - 92 - height;
-        ctx.fillStyle = 'rgba(243,233,210,0.92)';
+        ctx.fillStyle = remote === this.ownTag ? '#b6f4dc' : 'rgba(243,233,210,0.92)';
         ctx.strokeStyle = PAL.ink;
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.roundRect(x, y, width, height, 3); ctx.fill(); ctx.stroke();
@@ -49382,7 +50098,87 @@
         ctx.textBaseline = 'alphabetic';
       }
     }
-    Object.assign(exports, { actorDepth, WorldRenderer });
+    Object.assign(exports, { arrivalOffsets, actorDepth, WorldRenderer });
+  },
+  "js/engine/lighting.js": (exports, require) => {
+    const { viewMinute, dusk } = require("js/day.js");
+    const { texture } = require("js/engine/habitat.js");
+
+    // Ground projection in sprite units. The dome sun crosses the avenue from
+    // left to right. Near noon shadows shorten, then fade as the grow lamps take over.
+    function sunlight(minute = viewMinute(), dim = dusk()) {
+      const angle = Math.max(-1, Math.min(1, (720 - minute) / 360));
+      return { x: .68 * angle, y: .14 + .1 * angle * angle, opacity: .29 * (1 - dim) };
+    }
+
+    const silhouettes = new Map();
+    function canopy(prop, draw) {
+      const tree = prop.type === 'tree';
+      const species = tree ? prop.species ?? (prop.x + 3 * prop.y) % 7 : '';
+      // Wait for the actual art before caching. A fallback drawn during loading
+      // should not leave a different species' outline on the ground.
+      const sheet = tree ? species === 6 ? 'canopy' : 'arboretum' : 'dome-plants';
+      if (!texture(sheet)) return;
+      const key = prop.type + species;
+      if (!silhouettes.has(key)) {
+        const mask = document.createElement('canvas');
+        mask.width = mask.height = 180;
+        const c = mask.getContext('2d');
+        draw(c, 90, 170, prop, 0);
+        c.globalCompositeOperation = 'source-in';
+        c.fillStyle = '#111c2b';
+        c.fillRect(0, 0, 180, 180);
+        silhouettes.set(key, mask);
+      }
+      return silhouettes.get(key);
+    }
+
+    function plantShadow(ctx, at, prop, draw, sun, aspect) {
+      if (!sun.opacity) return;
+      const mask = ['tree','fir','palm'].includes(prop.type) && canopy(prop, draw);
+      const { height = 1, width = 1, lean = 0 } = prop.growth || {};
+      ctx.save();
+      ctx.translate(at.x, at.y);
+      ctx.scale(1 / aspect, 1);
+      ctx.globalAlpha = sun.opacity;
+      if (mask) {
+        // Project from the trunk, preserving the shape and gaps between leaves.
+        ctx.transform(width * .78, -width * .17, lean - sun.x * height, -sun.y * height, 0, 0);
+        ctx.drawImage(mask, -90, -170);
+      } else {
+        const length = (prop.type === 'lamppost' ? 86 : prop.type === 'saguaro' ? 95 : 52) * height;
+        ctx.scale(1, .52);
+        ctx.strokeStyle = '#152130';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = prop.type === 'lamppost' ? 5 : 15;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(length * sun.x, length * sun.y / .52);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // A soft cast beyond the short, dark contact patch drawn by each character.
+    // Seated figures, vehicles and swimmers have their own grounding.
+    function figureShadow(ctx, actor, at, sun) {
+      if (actor.activity || actor.riding || actor.look.pet || actor.rise < 1) return;
+      const x = sun ? sun.x * 76 : -16, y = sun ? sun.y * 76 : 10;
+      ctx.save();
+      ctx.translate(at.x, at.y + 1);
+      ctx.rotate(Math.atan2(y, x));
+      const reach = Math.hypot(x, y);
+      ctx.scale(reach, 10);
+      const shade = ctx.createRadialGradient(.4, 0, .1, .45, 0, .65);
+      shade.addColorStop(0, '#111520');
+      shade.addColorStop(.6, '#111520c9');
+      shade.addColorStop(1, '#11152000');
+      ctx.globalAlpha = sun ? .09 + sun.opacity * .75 : .24;
+      ctx.fillStyle = shade;
+      ctx.fillRect(-.2, -.7, 1.3, 1.4);
+      ctx.restore();
+    }
+    Object.assign(exports, { sunlight, plantShadow, figureShadow });
   },
   "js/world/court-flags.js": (exports, require) => {
     const { FLAG_CODES, FOUNDING_FLAGS } = require("js/data/court-flags.js");
@@ -49480,7 +50276,7 @@
     const { drawScreen } = require("js/world/exhibits.js");
     const { drawHoursWall } = require("js/world/hours-wall.js");
     const { drawDartboard } = require("js/ui/darts.js");
-    const { fir, cropBed, beachPalm, parasol, rock } = require("js/world/planting.js");
+    const { fir, cropBed, cropHit, drawFoliage, beachPalm, parasol, rock } = require("js/world/planting.js");
     const { goldPlaque } = require("js/world/signs.js");
     const { projectionGuest } = require("js/world/holograms.js");
     const { FOUNDER, drawLobbyKiosk } = require("js/world/lq-lobby.js");
@@ -50572,7 +51368,7 @@
           }
         },
       },
-      cropbed:{w:2,h:1,solid:true,draw:cropBed},
+      cropbed:{w:2,h:1,solid:true,draw:cropBed,hitTest:cropHit},
       fir:{w:1,h:1,solid:true,draw:fir},
       palm:{w:1,h:1,solid:true,draw:beachPalm},
       parasol:{w:1,h:1,solid:true,draw:parasol},
@@ -52477,6 +53273,7 @@
         },
       },
       cactus:furniture(1,1,(ctx,x,y,prop)=>{
+        if(drawFoliage(ctx,x,y,prop.variant===1?'barrel':'pear'))return;
         ctx.save();ctx.translate(x,y);
         if(prop.variant===1){
           for(const [u,v,r] of [[-13,-7,10],[9,-13,17],[-6,-4,8]]){
@@ -54861,6 +55658,192 @@
     }
     Object.assign(exports, { itinerary, mapPoint, entrance });
   },
+  "js/ui/tutorial.js": (exports, require) => {
+    // The tutorial follows the local attorney's actual room. It never advances a
+    // save, moves a second player or sends a message to the firm.
+    const { entrance } = require("js/ui/route.js");
+
+    const doorSteps = {
+      apartment: ['Leave your apartment', 'Tap the arrow to walk out. Tap the floor or use WASD to move.'],
+      hallway: ['Take the lift', 'Tap the arrow on the lift, then choose Lobby.'],
+      lobby: ['Step outside', 'Tap the arrow or press E beside the exit to reach the street.'],
+    };
+
+    function tutorialStep(room, online) {
+      const step = doorSteps[room.id];
+      if (step && !room.mansion) {
+        const route = entrance(room, 'street');
+        if (route) return { title: step[0], hint: step[1], route };
+      }
+      return {
+        title: 'Where to next?',
+        hint: online
+          ? 'Find your team under Who’s in. Press Enter for room chat.'
+          : 'Follow a route below or open Travel to explore the dome.',
+      };
+    }
+
+    // Match the inbox's per-run storage, keeping online guidance off the server.
+    function tutorialProgress(storage) {
+      let key, active = false;
+      function set(value) {
+        active = value;
+        try { (storage || localStorage).setItem(key, value ? 'on' : 'off'); }
+        catch { /* Still playable with storage disabled. */ }
+        return value;
+      }
+      return {
+        get active() { return active; },
+        begin({runId, visited}, replay = false) {
+          const next = 'lawscape_tutorial_v1/' + runId;
+          if (key === next && !replay) return active;
+          key = next;
+          if (replay) return set(true);
+          let saved;
+          try { saved = (storage || localStorage).getItem(key); } catch {}
+          active = saved === 'on';
+          if (!saved && visited.length === 1 && visited[0] === 'apartment') return set(true);
+          return active;
+        },
+        finish() { if (active) set(false); },
+      };
+    }
+
+    function createTutorial({walk, guide, garden}) {
+      const progress = tutorialProgress();
+      const hud = document.getElementById('hud');
+      const card = document.createElement('aside');
+      card.id = 'tutorial';
+      card.setAttribute('aria-label', 'Tutorial');
+      card.innerHTML = `<button type="button" id="skip-tutorial">Skip</button>
+        <div role="status" aria-atomic="true">
+          <small></small><strong></strong><p></p>
+        </div>
+        <div class="tutorial-routes">
+          <button type="button" data-destination="judges_chambers" data-action="debate">AI debate</button>
+          <button type="button" data-destination="conference_room" data-action="deposition">Deposition</button>
+          <button type="button" data-destination="garden" title="Walk to the kitchen garden">Garden</button>
+        </div>`;
+      const skip = card.querySelector('#skip-tutorial');
+      const arrow = document.createElement('button');
+      arrow.id = 'tutorial-arrow';
+      arrow.type = 'button';
+      arrow.innerHTML = `<svg viewBox="0 0 36 40" aria-hidden="true">
+        <path d="M12 3h12v16h9L18 37 3 19h9Z" fill="#ffda77" stroke="#281b10" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M15 6h6v16h6l-9 11-9-11h6Z" fill="#fff6cd"/>
+      </svg>`;
+      card.hidden = arrow.hidden = true;
+      hud.append(card, arrow);
+      let room, step, online, choice;
+
+      function hide() { if (!card.hidden) card.hidden = arrow.hidden = true; }
+      function finish() {
+        progress.finish();
+        hide();
+      }
+      skip.onclick = finish;
+      for (const button of card.querySelectorAll('[data-destination]')) {
+        button.onclick = () => {
+          finish();
+          if (button.dataset.destination === 'garden') return garden();
+          choice = button.dataset;
+          guide(choice.destination);
+        };
+      }
+      arrow.onclick = () => { if (!arrow.hidden) walk(step.route); };
+
+      function show(current) {
+        room = current;
+        step = tutorialStep(room, online);
+        arrow.hidden = !step.route;
+        const index = Object.keys(doorSteps).indexOf(room.id);
+        card.dataset.stage = step.route ? room.id : 'choose';
+        card.querySelector('small').textContent = 'Tutorial · ' + (step.route ? index + 1 : 4) + ' / 4';
+        card.querySelector('strong').textContent = step.title;
+        card.querySelector('p').textContent = step.hint;
+        card.querySelector('.tutorial-routes').hidden = !!step.route;
+        card.querySelector('[data-destination=garden]').hidden = room.id !== 'street';
+        skip.textContent = step.route ? 'Skip' : 'Done';
+        skip.setAttribute('aria-label', step.route ? 'Skip tutorial' : 'Done with tutorial');
+        arrow.setAttribute('aria-label', step.title);
+      }
+
+      return {
+        get active() { return progress.active; },
+        begin(state, connected, replay = false) {
+          room = null;
+          choice = null;
+          hud.querySelector('.tutorial-station')?.classList.remove('tutorial-station');
+          online = connected;
+          hide();
+          progress.begin(state, replay);
+        },
+        // A route ends in a room, not at a particular button. Point out the
+        // chosen activity there without starting a shared session on arrival.
+        routeChanged(goal, here) {
+          if (!choice) return;
+          if (choice.destination === goal && goal !== here) return;
+          const button = goal === choice.destination && document.querySelector('#station-tools [data-station="' + choice.action + '"]');
+          if (button) {
+            button.classList.add('tutorial-station');
+            button.addEventListener('click', () => button.classList.remove('tutorial-station'), { once: true });
+          }
+          choice = null;
+        },
+        hide, finish,
+        draw(current, renderer) {
+          if (current !== room) {
+            // Following a different destination is a choice to explore.
+            if (room && !doorSteps[current.id] && current.id !== 'street') return finish();
+            show(current);
+          }
+          if (card.hidden) {
+            card.hidden = false;
+            arrow.hidden = !step.route;
+          }
+          if (!step.route) return;
+          const {target,lift} = step.route;
+          const at = renderer.worldToScreen(target.x, target.y);
+          // The lift is a tall fixture. Point at the doors above its floor tile.
+          const x = at.x - (lift ? 12 * renderer.viewScale : 0);
+          const y = at.y - (lift ? 38 * renderer.viewScale : 0) - 29;
+          const a = Math.min(innerWidth - 24, Math.max(24, x));
+          const top = innerWidth <= 730 ? 150 : innerWidth <= 1080 ? 106 : 76;
+          const b = Math.min(innerHeight - 64, Math.max(top, y));
+          const angle = a === x && b === y ? 0 : Math.atan2(y + 29 - b, x - a) - Math.PI / 2;
+          arrow.style.transform = 'translate(' + Math.round(a - 22) + 'px,' + Math.round(b - 22) + 'px) rotate(' + angle + 'rad)';
+        },
+      };
+    }
+    Object.assign(exports, { tutorialStep, tutorialProgress, createTutorial });
+  },
+  "js/ui/crops.js": (exports, require) => {
+    const { showDialogue } = require("js/ui/dialogue.js");
+    const { cropIllustration } = require("js/world/planting.js");
+
+    // Keep the first page about the food. Players can stay to hear how the bed
+    // works without opening a separate panel or moving the other attorneys.
+    function inspectCrop(bed, growing = false) {
+      showDialogue({
+        name: bed.title,
+        text: growing ? bed.growing : bed.text,
+        choices: [
+          { label: 'Back to the path' },
+          { label: growing ? 'Why these crops?' : 'How they grow', fn: () => inspectCrop(bed, !growing) },
+        ],
+      });
+      const sample = document.createElement('canvas');
+      sample.className = 'crop-study';
+      sample.setAttribute('aria-hidden', 'true');
+      sample.width = 464;
+      sample.height = 440;
+      const ctx = sample.getContext('2d');
+      ctx.scale(4, 4);
+      cropIllustration(ctx, 38, 77, bed);
+      document.getElementById('dialogue-text').prepend(sample);
+    }
+    Object.assign(exports, { inspectCrop });
+  },
   "js/entities/vehicles.js": (exports, require) => {
     // Driverless traffic shares one route, including the underground connections.
     const { gridToScreen } = require("js/engine/iso.js");
@@ -56306,7 +57289,7 @@
     const { callLabel, callReview, reviewObjections, tableDialogue } = require("js/ui/table.js");
     const { OBJECTIONS } = require("js/data/deposition.js");
     const { depositionFile,depositionFiles,currentQuestion,depositionRoles,depositionRules,objectionKeys,questionEntries,openingEntries,exhibitsIntroduced,REPORTER_LINES,depositionSummary } = require("js/deposition.js");
-    const { sceneFor,sceneDuration,clockLabel,summaryText } = require("js/deposition-scene.js");
+    const { sceneFor,clockLabel,summaryText } = require("js/deposition-scene.js");
     const { DEPOSITION_OBJECTION_MS,dayKey } = require("js/data/work.js");
     const { showDialogueTimer,hideDialogueTimer } = require("js/ui/dialogue.js");
     const { reviewGroups } = require("js/deposition-ledger.js");
@@ -56400,11 +57383,12 @@
           if(arrived||token!==generation)return;
           arrived=true;buildNpcs();
           const lines=sceneFor(openingEntries(session()));
-          const duration=say(lines)??sceneDuration(lines);
           const timed=mode==='defend';
           table({name:'S.T.E.N.O. · On the record',text:(timed?'Start when you’re ready. Pause timer saves your time. ':'')+openingEntries(session())[0].text,
             choices:[choice('First question · '+(timed?clockLabel(DEPOSITION_OBJECTION_MS):'Untimed'),prompt),choice('Take a break',pause)]});
-          if(!timed)wait=setTimeout(prompt,duration+100);
+          // Taking testimony can advance when counsel finishes. Starting early,
+          // pausing or leaving clears the playback and its completion callback.
+          say(lines,timed?undefined:prompt);
         };
         table({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
         entrance(seated);

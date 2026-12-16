@@ -1,6 +1,5 @@
-// Voices for the people across the conference table, through the browser's
-// speech synthesis. No network, no audio files: whichever English voices the
-// operating system offers, ranked so the most natural ones are used first. One
+// The browser provides the available voices, which can include online services.
+// English voices are ranked so the most natural ones are used first. One
 // voice is chosen per persona and kept for the session so a witness sounds like
 // the same person from question to answer.
 //
@@ -10,27 +9,13 @@
 // so the lines that follow are allowed; `speechStatus()` reports what happened.
 
 import { gameVoicesAllowed, lowerScore } from './music.js';
-let currentLine=null;
+let reading = null;
 // Only authored event captions reach this path. Never speak chat or input.
 export function narrate(text,key='professor',volume=1,explicitPlayback=false){
-  if(!gameVoicesAllowed(explicitPlayback)||!voicesAvailable()||!text||globalThis.document?.hidden)return false;
-  hush();
-  const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix'};
-  const line=new globalThis.SpeechSynthesisUtterance(spokenForm(text));
-  const voice=personaVoice(persona);
-  if(voice)line.voice=voice;
-  Object.assign(line,deliveryFor(persona));
-  line.volume=Math.max(0,Math.min(volume,1));
-  const finish=()=>{
-    if(currentLine!==line)return;
-    currentLine=null;clearTimeout(timer);lowerScore(false);
-  };
-  const timer=setTimeout(finish,Math.max(8000,text.length*130));
-  line.onend=line.onerror=finish;
-  currentLine=line;lowerScore(true);
-  try{globalThis.speechSynthesis.speak(line);return true;}catch{finish();return false;}
+  const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix',volume};
+  return readSpeech(text,persona,{explicitPlayback,narration:true});
 }
-export function endNarration(){if(currentLine)hush();}
+export function endNarration(){if(reading?.narration)hush();}
 const personas = new Map();
 let voicesCache = null;
 let primed = false;
@@ -67,15 +52,25 @@ export function rankVoice(voice) {
 // the platform says so, the best-ranked tier, then spread across that tier by a
 // stable hash so two witnesses do not share a voice when they need not.
 const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia|zoe|nicky|siri voice 1|siri voice 2/i;
-const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|male|man|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
+const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|\b(?:male|man)\b|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
 function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
-export function chooseVoice(voices, { key = 'default', gender = null } = {}) {
+export function chooseVoice(voices, { key = 'default', gender = null, castSlot } = {}) {
   const english = voices.filter((voice) => /^en[-_]/i.test(voice.lang || ''));
   const pool = english.length ? english : voices;
   if (!pool.length) return null;
   const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
     : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
   const candidates = hinted.length ? hinted : pool;
+  // For a back-and-forth scene, distribute the speakers across the
+  // available natural voices, even if one voice outranks all the others.
+  if (Number.isInteger(castSlot) && hinted.length) {
+    const distinct = new Map();
+    for (const voice of hinted) {
+      if (!NOVELTY.test(voice.name)) distinct.set(voice.name, voice);
+    }
+    const cast = [...distinct.values()].sort((a, b) => rankVoice(b) - rankVoice(a) || a.name.localeCompare(b.name));
+    if (cast.length) return cast[castSlot % cast.length];
+  }
   const best = Math.max(...candidates.map(rankVoice));
   const tier = candidates.filter((voice) => rankVoice(voice) === best);
   return tier[hash(key) % tier.length];
@@ -104,30 +99,88 @@ export function spokenForm(text) {
     .replace(/§§\s*/g, 'sections ').replace(/§\s*/g, 'section ')
     .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/—/g, ', ').replace(/\s+/g, ' ').trim();
 }
-// One utterance per sentence gives a natural pause between them.
+// Keep titles, times, initials and decimals intact. "Ms. Goodman" and
+// "2 a.m. round" both occur in the conference-room questions.
 export function sentences(text) {
-  return (String(text ?? '').match(/[^.!?…]+(?:[.!?…]+["')\]]*|$)/g) || []).map((part) => part.trim()).filter(Boolean);
+  const parts = [];
+  for (const part of String(text ?? '').match(/\S[\s\S]*?(?:[.!?…]+["')\]]*(?=\s|$)|$)/g) || []) {
+    if (/\b(?:Mr|Mrs|Ms|Dr|Prof|Jr|Sr|vs?|[ap]\.m|[A-Z])\.$/i.test(parts.at(-1) || '')) parts[parts.length-1] += ' ' + part;
+    else parts.push(part);
+  }
+  return parts;
 }
 
-function utter(text, persona, volume) {
-  const utterance = new globalThis.SpeechSynthesisUtterance(text);
-  const voice = personaVoice(persona);
-  if (voice) utterance.voice = voice;
-  const delivery = deliveryFor(persona);
-  utterance.rate = delivery.rate;
-  utterance.pitch = delivery.pitch;
-  utterance.volume = volume;
-  utterance.onerror = (event) => { if (event?.error !== 'interrupted' && event?.error !== 'canceled') lastError = event?.error || 'error'; };
-  utterance.onend = () => { spoken += 1; };
-  globalThis.speechSynthesis.speak(utterance);
+// Let the engine phrase short sentences together. Bound long readings so a
+// stalled voice can recover without waiting for an entire paragraph.
+function phrases(text, limit = 160) {
+  if (text.length <= limit) return [text];
+  const parts = [];
+  for (let sentence of sentences(text)) {
+    while (sentence.length > limit) {
+      const cut = sentence.lastIndexOf(' ', limit);
+      const end = cut > 0 ? cut : limit;
+      parts.push(sentence.slice(0, end));
+      sentence = sentence.slice(end).trimStart();
+    }
+    if (parts.length && parts.at(-1).length + 1 + sentence.length <= limit) parts[parts.length - 1] += ' ' + sentence;
+    else parts.push(sentence);
+  }
+  return parts;
 }
 
-// Say a line. `persona` = { key, gender, robot?, pitch?, rate?, volume? }. Returns true if queued.
-export function speak(text, persona = {}, { enabled = true } = {}) {
-  if (!enabled || !voicesAvailable()) return false;
-  const parts = sentences(spokenForm(text));
-  if (!parts.length) return false;
-  try { for (const part of parts) utter(part, persona, persona.volume ?? 1); } catch { lastError = 'exception'; return false; }
+// One active reading. If accepted, onDone fires once, even on browsers that
+// don't emit an end event after cancel(). A late event cannot revive a turn.
+export function readSpeech(text, persona = {}, { explicitPlayback = false, narration = false, onDone } = {}) {
+  const allowed = () => voicesAvailable() && gameVoicesAllowed(explicitPlayback) && !globalThis.document?.hidden;
+  const words = spokenForm(text);
+  if (!words || !allowed()) return false;
+  if (reading) hush();
+  const parts = phrases(words);
+  const job = { narration, finish };
+  reading = job;
+  lowerScore(true);
+  let timer;
+  function finish(status) {
+    if (reading !== job) return;
+    clearTimeout(timer);
+    reading = null;
+    lowerScore(false);
+    if (status !== 'ended') {
+      try { globalThis.speechSynthesis.cancel(); } catch { /* already stopped */ }
+    }
+    onDone?.(status);
+  }
+  function next() {
+    if (!parts.length) return finish('ended');
+    if (!allowed()) return finish('canceled');
+    try {
+      const phrase = parts.shift();
+      const line = new globalThis.SpeechSynthesisUtterance(phrase);
+      job.line = line;
+      const voice = personaVoice(persona);
+      if (voice) line.voice = voice;
+      Object.assign(line, deliveryFor(persona));
+      line.volume = Math.max(0, Math.min(persona.volume ?? 1, 1));
+      line.onerror = event => {
+        if (reading !== job || job.line !== line) return;
+        if (['interrupted', 'canceled'].includes(event?.error)) return finish('canceled');
+        lastError = event?.error || 'error';
+        finish('error');
+      };
+      line.onend = () => {
+        if (reading !== job || job.line !== line) return;
+        clearTimeout(timer);
+        spoken++;
+        next();
+      };
+      timer = setTimeout(() => line.onerror({error:'timeout'}), Math.max(8000, phrase.length * 130));
+      globalThis.speechSynthesis.speak(line);
+    } catch {
+      lastError = 'exception';
+      finish('error');
+    }
+  }
+  next();
   return true;
 }
 
@@ -145,7 +198,7 @@ export function primeSpeech() {
 }
 
 export function hush() {
-  currentLine?.onend();
+  if (reading) return reading.finish('canceled');
   if (voicesAvailable()) { try { globalThis.speechSynthesis.cancel(); } catch { /* nothing to stop */ } }
 }
 

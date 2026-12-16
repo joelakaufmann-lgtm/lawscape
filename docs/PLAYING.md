@@ -18,7 +18,11 @@ The firm server can use Jev. Offline play offers a local pick.
 New attorneys wake up in a cab heading to **The Tudor**. The music pauses
 for the driver's greeting before the cab pulls up outside.
 Press Escape or **Skip ride** to start in your apartment
-at 6 AM. Leave by the gold square, take the lift down and follow the Law Office sign.
+at 6 AM. Tap the gold tutorial arrows to walk to the apartment door,
+take the lift down to **Lobby** and reach the street. Choose **AI debate**,
+**Deposition** or **Garden** for a guided route, or follow the Law Office sign.
+**Skip** or **Escape** hides the arrows. **Help → Show arrows** brings them
+back from your current room. Each player can take their own route.
 Online, Liz tells you which desk to use on the Associates’ Floor.
 
 - **A quick ethics question:** open **BarMail** at your office computer and
@@ -148,9 +152,12 @@ Recordings and depositions take priority over music.
 
 At recess, each of the nine Mars justices has a short, fictional greeting
 in a synthetic voice. Only the player who starts the conversation hears it.
-Select **▶ Robot voice** in the bubble to hear it again. Questions and answers
-stay in text. **Settings → Character voices** controls both these greetings
-and deposition voices. Use **M** to mute the whole game.
+Select **▶ Robot voice** in the bubble to hear it again. After asking any
+Justice a question online, select **Listen** to hear the latest reply.
+Only your browser plays it. Your question and firm chat stay in text.
+The voices are synthetic and vary by device. Your browser may process
+speech online. **Settings → Character voices** also controls the debate and
+deposition voices. Use **M** to mute the whole game.
 
 ### Around the Dome
 
@@ -247,7 +254,9 @@ selected rules. The reference is also available during setup and breaks.
 At the **conference table**, choose a file, a side and the federal or
 California exercise. Select **Begin** to bring in the witness, opposing
 counsel and S.T.E.N.O., the robot court reporter. Skip their entrance or watch
-them take their seats. In Settings you can turn speech on or off.
+them take their seats. With voices on, each speaker finishes before the next
+line starts. The witness pauses briefly before answering. With voices off,
+the captions stay up long enough to read.
 
 - **Defend** the witness. Choose **First question** when you’re ready.
   You have 20 seconds per question to object or choose **No objection**.
@@ -470,6 +479,30 @@ The central terminal lets you propose a robot
 judge. Preview and copy the instructions for your agent. You decide whether
 to submit the proposed public issue.
 
+### Three players at the AI debate
+
+- Meet in **District Court of Mars → Judge’s Chambers**. Have the person
+   running the conversation open **AI debate** first. The other two players
+   select the same button. Wait until the host sees **3 players**.
+- The host chooses **Next** to read at the group’s pace or **Listen** to
+   play through to the vote. For a shared recording, play the voices on one
+   device. All three screens follow the same speaker.
+- A grower needs water, the lawyer is unreachable and the supplier wants a
+   claim dropped. Each player votes on what the AI can do. Change a vote by
+   selecting another choice. Wait for **3/3 voted**, then choose **Reveal vote**.
+   Only votes cast count. A tie opens a separate exchange.
+- Select **Listen** again or step through the response. Discuss who can
+   stop the agent and what should trigger a call to a human. Choose
+   **Restart** to test a different outcome or **Leave** to exit.
+
+If the host leaves, control passes to whoever joined next. A reconnecting
+player rejoins the current turn with audio paused. If the vote is still
+open, select a choice again. The last exit ends the session. The robots
+follow a fictional script and the vote chooses the next exchange.
+You can try all three choices in solo play.
+
+### Visit Widget
+
 Just past the District Court of Mars, **Widget, Inc.** occupies a twisting glass tower with
 planted balconies. Select the lobby sign or **Preview in-house counsel**. Dispatch
 needs a decision before the last van leaves for Mothership Cafe. Compare the signed
@@ -576,8 +609,10 @@ Each attorney can own the lot once per run, including in multiplayer.
 Use **Travel → Go to Beach** for a shortcut to the sand.
 
 Look for snow on the ground under the two firs across from the Law Office.
-Select the illuminated garden beds opposite the Supreme Court and Shannon’s
-to identify the crops. The lights under the trees come into view after sunset.
+On the street, choose **Travel → Kitchen garden**. Tap any of the five
+illuminated beds opposite the Supreme Court and Shannon’s to learn why the
+dome grows that pair of crops. Select **How they grow** to see how the
+gardeners manage each bed. The lights under the trees come into view after sunset.
 Select **Travel → See full dome** or zoom all the way out to see the surrounding
 Martian plain, launch pad and distant habitats. Choose **Travel → Street view** to return.
 

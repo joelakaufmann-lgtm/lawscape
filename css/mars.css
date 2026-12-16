@@ -164,6 +164,20 @@
   .record-player footer {flex-wrap:wrap;font-size:12px}
 }
 #dialogue-name {color:var(--sun);background:none;padding:0;font:italic 22px var(--serif)}
+#game:has(#dialogue:not(.hidden) .crop-study) #station-tools{visibility:hidden}
+#dialogue:has(.crop-study){background:linear-gradient(110deg,#182c29fa,#09151cf7)}
+.crop-study{float:right;width:34%;margin:0 0 6px 10px;filter:drop-shadow(2px 5px 4px #0006)}
+#dialogue:has(.crop-study) #dialogue-choices{clear:both}
+@media(min-width:640px){
+  #dialogue:has(.crop-study){padding:18px 20px 18px 206px;min-height:188px}
+  .crop-study{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:174px;margin:0}
+}
+@media(min-width:1024px) and (min-height:680px){
+  #dialogue:has(.crop-study){top:135px;bottom:auto}
+}
+@media(max-width:360px){
+  #dialogue:has(.crop-study) #dialogue-choices button{font-size:13px;padding:7px 10px}
+}
 #dialogue-choices button {background:#1d2933;color:#ffddba;border:1px solid var(--line);box-shadow:none;font:500 14px var(--font);padding:10px 15px}
 #panel-inner:is(.travel-panel,.campus-panel,.darts-panel) {
   width:min(1030px,96vw);max-height:92dvh;background:#0c1119;color:#faf6ef;
@@ -1042,7 +1056,8 @@
 #hud #wayfinding,#hud #route-pin{position:absolute;pointer-events:auto;z-index:8}
 #hud #wayfinding{bottom:56px;left:50%;transform:translateX(-50%);display:flex;max-width:95vw;width:max-content;gap:3px}
 #wayfinding button,#hud #route-pin{min-height:44px;background:#112131;color:#ffdb8d;border:2px solid #ffcc77;border-radius:10px;font:600 13px var(--font);padding:5px 10px}
-#hud #route-pin{left:0;top:0;border-radius:50%;width:44px;background:#ffdb80;color:#271a0a;box-shadow:0 0 0 5px #ebbb5b44,0 4px 12px #0009}
+#hud #route-pin{left:0;top:0;border-radius:50%;width:44px;background:#ffdb80;color:#271a0a;box-shadow:0 0 0 5px #ebbb5b44,0 4px 12px #0009;font-size:0}
+#hud #route-pin::before{display:block;content:"";width:20px;height:24px;background:currentColor;clip-path:polygon(32% 0,68% 0,68% 46%,100% 46%,50% 100%,0 46%,32% 46%)}
 #hud #route-pin[hidden],#hud #wayfinding[hidden],#hud #dome-view[hidden],.travel-panel [hidden]{display:none!important}
 #game .route-lift{outline:3px solid #5de4be;outline-offset:-2px}
 .survey{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;align-items:center;margin:16px 0}
@@ -1101,3 +1116,81 @@
   #game:has(#wayfinding:not([hidden])) #station-tools{max-width:46vw;left:7px;transform:none;justify-content:flex-start}
 }
 .encounters canvas{width:64px;height:80px;object-fit:contain}
+
+/* The first walk out of The Tudor. Leave the canvas and chat interactive. */
+#hud:has(#tutorial:not([hidden])) #control-hint {display:none}
+#hud #tutorial {
+  position:fixed;top:64px;left:12px;z-index:7;width:min(290px,calc(100vw - 24px));
+  padding:13px 15px;color:#fffbef;background:linear-gradient(116deg,#192537f7,#0a111cf7);
+  border:1px solid #ba975e;border-radius:10px;box-shadow:0 4px 20px #06091466;
+}
+#tutorial small {display:block;font:600 11px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.09em;color:#ffcb8e}
+#tutorial strong {display:block;margin:6px 0 3px;font:22px/1.14 var(--serif);letter-spacing:-.02em}
+#tutorial p {font:14px/1.36 var(--font);color:#e0e6ea}
+#hud #tutorial button {border:1px solid #ffc18482;color:#ffe1b5;padding:10px;font:600 14px var(--font)}
+#hud #tutorial #skip-tutorial {float:right;margin:-9px -9px 0 0;font-size:12px;padding:9px;border-color:transparent;box-shadow:none;background:transparent}
+#hud #tutorial .tutorial-routes:not([hidden]) {display:flex;gap:5px;margin-top:10px}
+#hud #tutorial .tutorial-routes button {flex:auto;white-space:nowrap;padding:11px 5px;font-size:13px}
+#hud #tutorial button:is(:hover,:focus-visible),#hud #tutorial #skip-tutorial:is(:hover,:focus-visible) {background:#ffd197;color:#17110c}
+#hud #tutorial[data-stage=choose] {top:148px}
+#hud #tutorial-arrow {
+  position:fixed;top:0;left:0;z-index:8;width:44px;height:44px;border:0;padding:2px;
+  background:none;box-shadow:none;filter:drop-shadow(0 2px 5px #311903d9);
+}
+#tutorial-arrow svg {height:100%;width:100%;display:block}
+#hud #tutorial-arrow:is(:hover,:focus-visible) {background:none;filter:drop-shadow(0 0 7px #ffdc86)}
+#game .tutorial-lobby::before {content:"➜ ";color:#5de4be}
+#hud:has(#tutorial[data-stage=choose]:not([hidden])) #btn-travel,#hud .tutorial-station {position:relative}
+#hud:has(#tutorial[data-stage=choose]:not([hidden])) #btn-travel::after,#hud .tutorial-station::after {
+  content:"";position:absolute;top:calc(100% + 6px);left:calc(50% - 10px);width:20px;height:22px;
+  pointer-events:none;background:#ffdc85;clip-path:polygon(50% 0,100% 54%,68% 54%,68% 100%,32% 100%,32% 54%,0 54%);
+}
+#hud .tutorial-station::after {top:auto;bottom:calc(100% + 4px);transform:rotate(180deg)}
+#hud #station-tools button.tutorial-station {outline:2px solid #ffdc85;outline-offset:1px}
+@media(max-width:1250px){
+  #hud .tutorial-station::after {display:none}
+  #hud .tutorial-station::before {content:"➜ "}
+}
+@media(prefers-reduced-motion:no-preference){
+  #tutorial-arrow svg {animation:tutorial-bob 1.2s ease-in-out infinite alternate}
+}
+@keyframes tutorial-bob {from{translate:0 -3px}to{translate:0 3px}}
+@media(max-width:1080px){
+  #hud #tutorial {top:100px;width:250px}
+  #hud #tutorial .tutorial-routes button {font-size:12px}
+}
+@media(max-width:760px){
+  #hud #tutorial {left:8px;top:170px;width:min(286px,calc(100vw - 16px));padding:10px 12px}
+  #hud #tutorial[data-stage=choose] {top:210px}
+  #tutorial strong {font-size:19px;margin-top:3px}
+  #tutorial p {font-size:13px}
+}
+@media(max-width:760px),(max-height:540px){
+  #hud #tutorial-arrow {padding:6px}
+}
+@media(max-width:990px) and (max-height:710px) {
+  #game:has(#tutorial:not([hidden])) #chat:not(:focus-within) #chat-log {display:none}
+  #tutorial strong {display:none}
+  #tutorial p {font-size:12px;margin-top:3px}
+  #hud #tutorial {padding:7px 10px}
+  #hud #tutorial .tutorial-routes:not([hidden]) {margin-top:5px}
+  #hud #tutorial .tutorial-routes button {padding:8px 3px}
+}
+@media(max-height:540px) {
+  #hud #tutorial, #hud #tutorial[data-stage=choose] {top:100px;width:min(265px,43vw)}
+  #hud #tutorial[data-stage=choose] {top:130px}
+}
+@media(max-height:540px) and (max-width:730px) {
+  #hud #tutorial {top:130px;width:35vw}
+  #hud #tutorial[data-stage=lobby] {width:28vw}
+  #tutorial small {letter-spacing:0;font-size:10px}
+  #hud #tutorial[data-stage=choose] {top:130px;width:240px}
+  #game:has(#tutorial:not([hidden])) #hud #zoom-tools {left:auto;right:8px;top:auto;bottom:52px;transform:none}
+  #hud:has(#tutorial:not([hidden])) #dome-clock {left:auto;right:8px;top:134px;transform:none}
+  #game:has(#tutorial:not([hidden])) #chat {bottom:55px;width:26vw}
+  #hud:has(#tutorial:not([hidden])) #firm-list {top:166px}
+  #game:has(#wayfinding:not([hidden])) #hud #station-tools:not(:empty) {left:8px;right:auto;transform:none;max-width:48vw}
+  #hud:has(#wayfinding:not([hidden])):has(#station-tools[data-zone=street]) #zoom-tools {left:8px;top:160px;bottom:auto}
+  #hud #wayfinding {bottom:7px;max-width:48vw}
+  #hud #route-step {font-size:12px}
+}

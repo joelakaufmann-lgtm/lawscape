@@ -2,6 +2,7 @@ import { JUSTICE_QUESTIONS } from '../data/justice-questions.js';
 import { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } from '../data/justice-sources.js';
 import { askJustice } from '../online/client.js';
 import { showSpeech, dismissSpeech } from './speech.js';
+import { justiceReader, voiceHint } from '../audio/justice.js';
 
 const failures = {
   disabled: 'Live answers are off. You can still read the opinion.',
@@ -56,6 +57,7 @@ export function clearJusticeDrafts(){drafts.clear();}
 export function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
   const id = def.justiceId;
   const guide = JUSTICE_SOURCES[id];
+  const reader = justiceReader();
   const groups = JUSTICE_QUESTIONS[id];
   const next = { turns: 0, hypotheticals: 0, aiCases: 0 };
   let pending = null, disposed = false, activeGroup = null, previous;
@@ -64,6 +66,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
     <section class="justice-chat" aria-label="Ask a Justice">
       <div class="jc-thread">
         <div class="jc-bar"><strong></strong>
+          <button type="button" class="jc-listen" hidden title="Read this answer in a synthetic voice. Your browser may process speech online.">▶ Listen</button>
           <button type="button" class="jc-bench">Meet the justices</button>
           <button type="button" class="jc-done">Done</button>
         </div>
@@ -93,6 +96,13 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   const root = $('.justice-chat'), form = $('.jc-form'), input = $('#justice-question');
   const log = $('.jc-log'), scroll = $('.jc-scroll'), pages = $('.jc-pages'), thinking = $('.jc-thinking');
   const notice = $('.jc-note'), send = $('.jc-send'), cancel = $('.jc-cancel');
+  const listen = $('.jc-listen');
+  function stopAnswer() {
+    reader.stop();
+    listen.textContent = '▶ Listen';
+  }
+  function hideVoice() { if (document.hidden) stopAnswer(); }
+  document.addEventListener('visibilitychange', hideVoice);
   const buttons = [...form.querySelectorAll('[data-group]')];
   // A transcript can reflow as the opinion font loads or the phone rotates.
   // Follow the new reply until the player scrolls back to an earlier turn.
@@ -134,6 +144,8 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
 
   function controls() {
     const busy = !!pending;
+    listen.hidden = busy || !previous;
+    listen.disabled = !available;
     input.readOnly = busy || !live || !available;
     send.hidden = busy;
     send.disabled = busy || !available || !live || !input.value.trim();
@@ -151,7 +163,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
     notice.textContent = !shared ? 'Live Q&A requires an online firm'
       : !available ? 'Court is assembling. New questions resume at recess.'
       : !live ? failures.disabled
-      : 'Warning: do not put information from active cases on Earth.';
+      : 'Answered questions appear in firm chat. Leave out client details.';
   }
 
   for (const button of buttons) button.onclick = () => {
@@ -166,11 +178,26 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   input.oninput = () => { activeGroup = null; controls(); };
 
   function addReply(result) {
+    // Only this player's validated server reply. Never narrate a draft,
+    // another player's exchange, or messages received from the room.
+    listen.onclick = () => {
+      if (reader.playing) return stopAnswer();
+      thinking.textContent = '';
+      listen.textContent = '■ Stop';
+      if (!reader.play(id, spokenJusticeReply(result), status => {
+        stopAnswer();
+        if (status === 'error') thinking.textContent = 'Voice unavailable. Read the exchange below.';
+      })) {
+        stopAnswer();
+        thinking.textContent = voiceHint() || 'Voice unavailable. Read the exchange below.';
+      }
+    };
     const row = element('article', 'jc-answer');
     const who = element('small', '', speaker);
     const analogy = result.mode === 'analogy';
     if (analogy) who.append(element('span', 'jc-mode', ' · Hypothetical'));
-    who.append(element('span', 'jc-mode', result.stub ? ' · Test' : ' · AI'));
+    const provider = result.stub ? 'Test' : result.model === 'claude-opus-5-5' ? 'AI · Opus 5.5' : 'AI';
+    who.append(element('span', 'jc-mode', ' · ' + provider));
     const text = element('p', '', result.text);
     row.append(who);
     if (result.source) row.append(sourceBlock(result.source,true));
@@ -206,8 +233,9 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
         next[request.group] = (options.indexOf(request.question) + 1) % options.length;
       }
       previous={question:request.question,passageId:result.passageId||''};
-      if(live)input.value=drafts.get(id)||'';
-  input.placeholder='Ask a follow-up or change the facts…';
+      drafts.delete(id);
+      input.value = '';
+      input.placeholder = 'Ask a follow-up or change the facts…';
       addReply(result);
       const label=result.stub?'Test':'AI';
       showSpeech('justice',actor,speaker+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),spokenJusticeReply(result));
@@ -236,6 +264,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   async function submit() {
     const question = input.value.trim();
     if (!live || !question || disposed || pending || !canAsk()) return;
+    stopAnswer();
     const row = element('article', 'jc-mine');
     row.append(element('small', '', 'You'), element('p', '', question));
     $('.jc-start').hidden = true;
@@ -285,9 +314,15 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   (live ? input : opinion).focus({ preventScroll: true });
   return {
     refresh() {
-      if (available !== canAsk()) { available = canAsk(); controls(); }
+      if (available !== canAsk()) {
+        available = canAsk();
+        if (!available) stopAnswer();
+        controls();
+      }
     },
     close() {
+      document.removeEventListener('visibilitychange', hideVoice);
+      stopAnswer();
       dismissSpeech('question');dismissSpeech('justice');
       disposed = true;
       transcriptSize.disconnect();

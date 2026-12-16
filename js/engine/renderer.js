@@ -4,6 +4,7 @@
 import { TILE_W, TILE_H, gridToScreen, screenToGrid, diamondPath } from './iso.js';
 import { PAL, shade, litGradient } from './palette.js';
 import { atmosphere } from './weather.js';
+import { figureShadow, plantShadow, sunlight } from './lighting.js';
 import { dusk } from '../day.js';
 import { landscapeFloor, BEACH_START } from '../world/landscape.js';
 import { districtStandards } from '../world/court-flags.js';
@@ -56,6 +57,28 @@ const WALL_COLORS = {
 // A figure seated on a north-facing seat (a gallery bench) shows its back.
 function facesAway(zone, actor) {
   return ['sitting', 'watching', 'reviewing'].includes(actor.activity) && seatFacingAt(zone, actor.x, actor.y) === 'n';
+}
+
+// Standing attorneys often land on the same tile at a door. Fan out the
+// artwork only. The player, paths, chairs and click targets never move.
+export function arrivalOffsets(player, remotes) {
+  const groups = new Map(), offsets = new Map();
+  if (!remotes.length) return offsets;
+  for (const { actor } of [{ actor: player }, ...remotes]) {
+    if (actor.walking || actor.activity || actor.riding) continue;
+    const key = actor.x + '/' + actor.y;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(actor);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const centered = group[0] === player;
+    group.forEach((actor, i) => {
+      const slot = centered ? Math.ceil(i/2) * (i%2 ? -1 : 1) : i - (group.length-1)/2;
+      offsets.set(actor, slot * Math.min(38, 128 / group.length));
+    });
+  }
+  return offsets;
 }
 
 export function actorDepth(zone, actor) {
@@ -138,9 +161,9 @@ export class WorldRenderer {
     return { x: (s.x + this.cam.x) * this.viewScale * this.aspect, y: (s.y + this.cam.y) * this.viewScale };
   }
 
-  spritePoint({ x, y }) {
-    const s=gridToScreen(x,y);
-    s.x *= this.aspect;
+  spritePoint(point) {
+    const s=gridToScreen(point.x,point.y);
+    s.x = s.x * this.aspect + (this.offsets?.get(point) || 0);
     return s;
   }
 
@@ -188,6 +211,8 @@ export class WorldRenderer {
       else this.streetZoom = from + (this.zoom-from)*p*p*(3-2*p);
     }
     const street = dome && frameDome(dome.bounds,this.focus,this.streetZoom,w,h,this.directory);
+    const sun = street && sunlight();
+    this.offsets = remotes.length && !this.presentation ? arrivalOffsets(player, remotes) : null;
     this.aspect = street ? STREET_ASPECT : 1;
     this.viewScale = street ? street.scale : this.zoom;
     this.cam.x = street ? street.x : w/(2*this.zoom)-this.focus.x;
@@ -300,19 +325,13 @@ export class WorldRenderer {
       if (zone.traffic) {
         if(!wide)this.drawRoad(zone);
         landscapeFloor(ctx,left,right,this.reducedMotion?.matches?0:t);
-        // Late-afternoon light along the avenue, with long shadows cast across the park.
+        // The wide overview already contains its own baked shadows.
         ctx.save();
         if(!wide)for (const prop of zone.props) {
           if (!['tree','fir','palm','lamppost','tropical','saguaro','succulent'].includes(prop.type)) continue;
           const at = gridToScreen(prop.x,prop.y);
-          if(at.x<left-180 || at.x>right+60 || at.y<top-80 || at.y>bottom+50)continue;
-          const r = (['tree','fir','palm','saguaro'].includes(prop.type) ? 46 : prop.type==='lamppost'?31:12)*(.66+dusk());
-          ctx.fillStyle=dusk()>.2?'#5b210f66':'#1f2c444a';
-          ctx.beginPath();ctx.ellipse(at.x+r*.85,at.y+r*.24,r,r*.12,.27,0,2*Math.PI);ctx.fill();
-          if (prop.type==='tree') {
-            ctx.fillStyle='#28180e47';
-            ctx.beginPath();ctx.ellipse(at.x+r*1.26,at.y+r*.34,37,16,.27,0,2*Math.PI);ctx.fill();
-          }
+          if(at.x<left-180 || at.x>right+180 || at.y<top-80 || at.y>bottom+50)continue;
+          plantShadow(ctx,at,prop,PROPS[prop.type].draw,sun,this.aspect);
         }
         ctx.restore();
       }
@@ -446,6 +465,7 @@ export class WorldRenderer {
         d.def.drawBack(ctx,s.x,s.y);
       } else if (d.kind === 'npc') {
         const s = this.spritePoint(d.npc.actor);
+        figureShadow(ctx,d.npc.actor,s,sun);
         d.npc.actor.backView = facesAway(zone, d.npc.actor);
         d.npc.actor.draw(ctx, s.x, s.y, t, false);
         if(!this.presentation)this.drawIndicator(d.npc.def, s, t);
@@ -455,12 +475,14 @@ export class WorldRenderer {
         d.extra.draw(ctx, t, this.aspect);
       } else if (d.kind === 'remote') {
         const s = this.spritePoint(d.remote.actor);
+        if (!poolDepth(zone,d.remote.actor)) figureShadow(ctx,d.remote.actor,s,sun);
         d.remote.actor.backView = facesAway(zone, d.remote.actor);
         this.drawAttorney(zone,d.remote.actor,s,t);
       } else {
         const s = this.spritePoint(player);
         player.backView = facesAway(zone, player);
-        if (backdrop && player.activity!=='sitting') {
+        if (!poolDepth(zone,player)) figureShadow(ctx,player,s,sun);
+        if ((backdrop || this.offsets?.has(player)) && player.activity!=='sitting') {
           ctx.save();
           ctx.shadowBlur=9; ctx.shadowColor='#65ffc8';
           ctx.strokeStyle='#9bffd9'; ctx.lineWidth=1.8;
@@ -496,7 +518,10 @@ export class WorldRenderer {
     // Name tags last, so another attorney's name is never hidden behind furniture.
     // A visitor's nameplate would cover the witness and reporter during testimony.
     if (zone.id !== 'conference_room' || (!this.tablePanel && !npcs.length)) {
-      if(this.ownTag)this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+      this.tagBoxes = [];
+      if(this.ownTag && (this.ownTag.flair?.length || this.offsets?.has(player))) {
+        this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
+      }
       if(!this.presentation)for (const remote of remotes) this.drawNameTag(remote, this.spritePoint(remote.actor),remote.actor,zone);
     }
     if(showingArchive)this.drawBubble(conferenceLine(archiveTime),0);
@@ -655,7 +680,7 @@ export class WorldRenderer {
   // Speech bubbles stay at reading size regardless of the room zoom.
   drawBubble(bubble, t) {
     const { ctx } = this;
-    const at = this.spritePoint(bubble), k = 1 / this.viewScale;
+    const at = this.spritePoint(bubble.anchor || bubble), k = 1 / this.viewScale;
     const words = String(bubble.text).split(' '), rows = [];
     ctx.save();
     const font = bubble.speaker ? '12px Verdana, sans-serif' : '11px Verdana, sans-serif';
@@ -699,13 +724,16 @@ export class WorldRenderer {
     const { ctx } = this;
     // Tags keep one size on screen at every zoom level.
     const k = 1 / this.viewScale;
+    const screenX = (at.x + this.cam.x * this.aspect) * this.viewScale;
+    if (screenX < 0 || screenX > this.canvas.clientWidth) return;
     ctx.save();
     const lift = Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
-    ctx.translate(at.x, at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0));
+    const top = at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0);
+    ctx.translate(at.x, top);
     ctx.scale(k, k);
     const s = { x: 0, y: 92 };
     const name = String(remote.name || 'Attorney');
-    const label = String(remote.label || '');
+    const label = this.offsets?.has(actor) ? '' : String(remote.label || '');
     ctx.font = 'bold 11px Verdana, sans-serif';
     const nameWidth = ctx.measureText(name).width;
     ctx.font = '10px Verdana, sans-serif';
@@ -719,8 +747,20 @@ export class WorldRenderer {
     }
     const width=Math.max(nameWidth,labelWidth,...rows.map(r=>r.size))+12;
     const height=(label?30:18)+rows.length*15;
+    const shift = Math.max(width/2 + 3 - screenX, Math.min(0, this.canvas.clientWidth - width/2 - 3 - screenX));
+    // Long names at a shared doorway can still overlap after the people
+    // spread out. Stack only the plates that would cover one another.
+    const center = screenX + shift, bottom = (top + this.cam.y) * this.viewScale;
+    let base = bottom;
+    for (const box of this.tagBoxes) {
+      if (Math.abs(center - box.center) < (width + box.width) / 2 + 3 &&
+          base > box.top - 3 && base - height < box.base + 3) base = box.top - 3;
+    }
+    this.tagBoxes.push({ center, width, base, top: base - height });
+    this.tagBoxes.sort((a, b) => b.base - a.base);
+    ctx.translate(shift, base - bottom);
     const x = s.x - width / 2, y = s.y - 92 - height;
-    ctx.fillStyle = 'rgba(243,233,210,0.92)';
+    ctx.fillStyle = remote === this.ownTag ? '#b6f4dc' : 'rgba(243,233,210,0.92)';
     ctx.strokeStyle = PAL.ink;
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.roundRect(x, y, width, height, 3); ctx.fill(); ctx.stroke();

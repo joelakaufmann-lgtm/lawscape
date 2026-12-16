@@ -196,11 +196,12 @@ function widgetInlay(ctx) {
   ctx.restore();
 }
 
+const streetDetails=['district-wide','garden','orchard','dome-plants','kitchen-garden'];
 // Warm only destinations that the player is about to use. The arrival
 // sequence and hover time overlap the network and decode work.
 function roomFiles(id){
   if(!CAMPUS[id])return [];
-  const files=id==='street'?['ground','civic','market','orbital','east','district-wide','garden','orchard','port','widget']
+  const files=id==='street'?['ground','civic','market','orbital','east','port','widget',...streetDetails]
     : INTERIORS[id]?[INTERIORS[id].file]
     : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
   if(id==='apartment')files.push('sunrise','tudorbed');
@@ -214,7 +215,7 @@ export function warmRoom(id){
 }
 export async function prepareRoom(id){
   const files=roomFiles(id);
-  const required=id==='street'?files.filter(f=>!['district-wide','garden','orchard'].includes(f))
+  const required=id==='street'?files.filter(f=>!streetDetails.includes(f))
     :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
   prepareTextures(files,undefined,true);
   let deadline;

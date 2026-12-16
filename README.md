@@ -10,7 +10,7 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.33.0
+game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.34.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Try **District Court → Select judge** to question Hem and Mr. Moneybags.
@@ -36,8 +36,14 @@ the Great Hall, Law Library or Mothership Cafe. Three visit
 **Judge’s Chambers** through the door to the right of the bench. **Meet the
 justices** shows where to find them. Each of the nine robots greets you in
 its own synthetic voice. Select **▶ Robot voice** to replay the greeting.
-Questions and answers stay in text. Visit Ginsburg, Scalia, Kennedy, Breyer
-and Stevens between practice hearings in **District Court of Mars → Judge’s Chambers**.
+Select **Listen** to hear an answer in your browser’s synthetic voice.
+
+Follow the tutorial arrows out of The Tudor and choose **AI debate** to meet
+Ginsburg, Scalia, Kennedy, Breyer and Stevens in **District Court of Mars →
+Judge’s Chambers**. The five robots debate how far a grower can trust an AI
+agent to negotiate for water. Vote on its instructions and hear the robots
+challenge your choice. Play solo or [join the same debate](docs/PLAYING.md#three-players-at-the-ai-debate)
+with the firm. **Help → Show arrows** brings back the tutorial.
 
 In the online firm, type a question or try **AI scenario → Send**, then
 **Change the facts**. The selected robot responds in the first person and
@@ -88,7 +94,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.33.0** includes lighting, zoom, an
+Version **0.34.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,

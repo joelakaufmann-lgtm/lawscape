@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { MARS_JUSTICES, DISTRICT_VISITORS } from '../js/data/mars-court.js';
-import { MINUTE_MS } from '../js/day.js';
+import { registerHooks } from 'node:module';
+import { MARS_JUSTICES, DISTRICT_VISITORS, visitorStops, visitingRobots } from '../js/data/mars-court.js';
+import { DAWN, MINUTE_MS } from '../js/day.js';
 import { JUSTICE_QUESTIONS } from '../js/data/justice-questions.js';
 import { JUSTICE_SOURCES, justiceCitation, spokenJusticeReply, officialOpinion } from '../js/data/justice-sources.js';
 import { evidenceFor, sourceFor, justiceRequest, validateJusticeRequest, parseJusticeResponse,
@@ -159,6 +160,33 @@ test('answers take quote, pin and credit from the correct writing and reject fab
   assert.equal(parseJusticeResponse(input.justiceId, { stop_reason: 'refusal' }).mode, 'unsupported');
 });
 
+test('the account accepts roaming stops while the firm still requires the right Justice at recess', async t => {
+  // Load the actual Worker method under Node with just its runtime base class substituted.
+  const hooks = registerHooks({ resolve(id, context, next) {
+    return id === 'cloudflare:workers'
+      ? { url: 'data:text/javascript,export class DurableObject {}', shortCircuit: true }
+      : next(id, context);
+  } });
+  t.after(() => hooks.deregister());
+  const { Account } = await import('../server/account.mjs');
+  const savedZone = character => Account.prototype.atCourt.call({
+    ctx: { storage: { get: async key => key === 'doc' ? { character } : null } },
+  });
+  const world = { epoch: 1000, age: 0, firstDay: 1 };
+  for (const [i, zone] of visitorStops.entries()) {
+    const minute = [480, 610, 730][i];
+    const [visitor] = visitingRobots(zone, minute);
+    const conn = { joined: true, zone: await savedZone({ zone, runStatus: 'active' }) };
+    assert.equal(conn.zone, zone);
+    assert.ok(canVisitJustice(conn, world, world.epoch + (minute - DAWN) * MINUTE_MS, visitor.justiceId));
+    assert.ok(!canVisitJustice(conn, world, world.epoch + (minute - DAWN) * MINUTE_MS, DISTRICT_VISITORS[0].justiceId));
+    assert.ok(!canVisitJustice(conn, world, world.epoch + (550 - DAWN) * MINUTE_MS, visitor.justiceId));
+    assert.equal(await savedZone({ zone, runStatus: 'ended' }), null);
+  }
+  assert.equal(await savedZone({ zone: 'apartment', runStatus: 'active' }), null);
+  assert.equal(await savedZone(null), null);
+});
+
 test('no call outside court, without a key, during a hearing or when the firm refuses the reservation', async () => {
   const world = { epoch: 1000, age: 0, firstDay: 1 }, conn = { joined: true, zone: 'courtroom' };
   assert(canVisitJustice(conn, world, world.epoch,input.justiceId));
@@ -200,8 +228,10 @@ test('dispatch releases on every outcome and keeps raw provider errors out of lo
   assert.equal(live.body.source.short, 'Starbucks');
   assert.equal(live.body.remaining, 9);
   assert.equal(live.body.stub, false);
+  assert.equal(live.body.model, undefined, 'request settings alone cannot confirm the model');
   const stub = await call(() => assert.fail(), { JUSTICES_STUB: '1', DEV_IDENTITY_EMAIL: email });
   assert.equal(stub.body.stub, true);
+  assert.equal(stub.body.model, undefined);
   assert.equal((await call(() => null)).status, 502);
   assert.equal((await call(() => ({ stop_reason: 'max_tokens' }))).status, 502);
   const failed = await call(() => { throw Object.assign(new Error(input.question + env.JUSTICES_API_KEY), { status: 401 }); });
@@ -209,6 +239,19 @@ test('dispatch releases on every outcome and keeps raw provider errors out of lo
   assert.equal((await call(() => { throw Object.assign(new Error(), { name: 'APIConnectionTimeoutError' }); })).status, 504);
   assert.deepEqual(calls, Array(6).fill([[email, input.requestId, input.justiceId, 'courtroom'],[email, input.requestId]]).flat());
   assert.deepEqual(logs, ['invalid_response', 'output_limit', 'http_401', 'timeout'].map(code => ['justice-service', code]));
+});
+
+test('the default firm allows three different attorneys to ask at once', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const sql = { exec(query, ...args) { const rows = db.prepare(query).all(...args); return { toArray: () => rows }; } };
+  installJusticeQuota(sql);
+  const reserve = (owner, token) => reserveJusticeQuota(sql, owner, token, 1000, {});
+  assert.equal(reserve('a', '1').remaining, 9);
+  assert.equal(reserve('a', '2').code, 'busy');
+  assert(reserve('b', '3').ok);
+  assert(reserve('c', '4').ok);
+  assert.equal(reserve('d', '5').code, 'busy');
 });
 
 test('SQLite caps both player and firm across seats, expires stuck calls and rejects midnight replays', t => {

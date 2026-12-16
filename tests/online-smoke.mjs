@@ -8,6 +8,7 @@ import process from 'node:process';
 import { ZONES } from '../js/world/zones.js';
 import { CUSTODY_POS } from '../js/world/east.js';
 import { DISTRICT_VISITORS } from '../js/data/mars-court.js';
+import { voteStep } from '../js/data/agent-debate.js';
 import { JUSTICE_SOURCES, justiceCitation } from '../js/data/justice-sources.js';
 import { assignedDesk,deskSeats,LIMITS, CLOSE_CODES } from '../js/online/protocol.js';
 
@@ -319,6 +320,39 @@ await check('chat reaches the same room only', async () => {
   expect(sawAway === false, 'chat stayed in its room');
   for (const s of [one, two, away]) s.close();
   await sleep(300);
+});
+
+await check('three players debate AI delegation, split the vote and hand off the host', async () => {
+  const trio = [];
+  const view = (socket, match) => socket.next(msg => msg.t === 'debate' && match(msg));
+  const views = match => Promise.all(trio.map(socket => view(socket, match)));
+  try {
+    for (const slot of [71,72,73]) {
+      const socket = await connect(email(slot));
+      trio.push(socket);
+      await socket.next(is('snapshot'));
+      socket.send({ t: 'join', zone: 'judges_chambers', ...ZONES.judges_chambers.spawn });
+      socket.send({ t: 'debate', op: 'join' });
+      const members = await views(msg => msg.size === trio.length);
+      expect(members.every((m, i) => m.host === (i === 0) && m.step === 0), 'one host');
+    }
+    for (let step = 0; step < voteStep; step++) {
+      trio[0].send({ t: 'debate', op: 'next', step });
+      await views(msg => msg.step === step + 1);
+    }
+    trio.forEach((socket, choice) => socket.send({ t: 'debate', op: 'vote', choice, step: voteStep }));
+    const ballots = await views(msg => msg.voted === 3);
+    expect(ballots.every((m, i) => m.vote === i && !m.result), 'votes private until reveal');
+    trio[0].send({ t: 'debate', op: 'next', step: voteStep });
+    const results = await views(msg => msg.step === voteStep + 1);
+    expect(results.every(m => m.result.counts.join() === '1,1,1' && m.vote === null), 'same split decision');
+    trio[0].close();
+    const host = await view(trio[1], m => m.size === 2 && m.host);
+    trio[1].send({ t: 'debate', op: 'next', step: host.step });
+    await view(trio[2], msg => msg.step === voteStep + 2);
+  } finally {
+    for (const socket of trio) socket.close();
+  }
 });
 
 await check('ask-justice requires identity, same origin, an active player and a live socket in the selected Justice’s room', async () => {

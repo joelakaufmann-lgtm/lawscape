@@ -15,7 +15,7 @@ import { texture } from '../engine/habitat.js';
 import { drawScreen } from './exhibits.js';
 import { drawHoursWall } from './hours-wall.js';
 import { drawDartboard } from '../ui/darts.js';
-import { fir, cropBed, beachPalm, parasol, rock } from './planting.js';
+import { fir, cropBed, cropHit, drawFoliage, beachPalm, parasol, rock } from './planting.js';
 import { goldPlaque } from './signs.js';
 import { projectionGuest } from './holograms.js';
 import { FOUNDER, drawLobbyKiosk } from './lq-lobby.js';
@@ -1107,7 +1107,7 @@ export const PROPS = {
       }
     },
   },
-  cropbed:{w:2,h:1,solid:true,draw:cropBed},
+  cropbed:{w:2,h:1,solid:true,draw:cropBed,hitTest:cropHit},
   fir:{w:1,h:1,solid:true,draw:fir},
   palm:{w:1,h:1,solid:true,draw:beachPalm},
   parasol:{w:1,h:1,solid:true,draw:parasol},
@@ -3012,6 +3012,7 @@ Object.assign(PROPS,{
     },
   },
   cactus:furniture(1,1,(ctx,x,y,prop)=>{
+    if(drawFoliage(ctx,x,y,prop.variant===1?'barrel':'pear'))return;
     ctx.save();ctx.translate(x,y);
     if(prop.variant===1){
       for(const [u,v,r] of [[-13,-7,10],[9,-13,17],[-6,-4,8]]){

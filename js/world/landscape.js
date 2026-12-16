@@ -9,15 +9,28 @@ export function beachTile(x,y){
   return x>=shoreline(y)?'o':'d';
 }
 
+// The Dome's fictional kitchen garden. Crop selection and crew morale draw on
+// https://www.nasa.gov/podcasts/curious-universe/how-to-grow-plants-in-space/
+// https://www.nasa.gov/missions/station/iss-research/space-gardens/
 const beds=[
-  [17,13,'Dwarf wheat','Potatoes','Golden heads of wheat rise over flowering potato plants.'],
-  [31,16,'Swiss chard','Lettuce','Ruby stems and soft lettuce hearts line the south path.'],
-  [31,11,'Peas','Basil','Pea tendrils wrap around the brass lattice above a row of basil.'],
-  [34,11,'Dwarf tomatoes','Peppers','A cluster of tiny red tomatoes and golden peppers brightens the walk.'],
-  [31,13,'Strawberries','Radishes','White flowers, red berries and pink radish crowns crowd the edge of the bed.'],
+  [17,13,'Dwarf wheat','Potatoes',
+    'We mill the wheat for flatbread and dig up potatoes for stew. When a freighter runs late, those extra calories matter on Mars.',
+    'Short stalks fit under the grow lights. The potatoes need room below the surface, so we gave them a deeper tray. Lift the lid at harvest and the tubers are right there.'],
+  [31,16,'Swiss chard','Lettuce',
+    'A head of lettuce would wilt long before it got to Mars. Here we pick it just before lunch. We cut the outer leaves of the chard and leave the center to grow another helping.',
+    'Hear that hum? A pump sends water and nutrients past the roots. The water drains into a tank under the path, where we filter it and send it around again.'],
+  [31,11,'Peas','Basil',
+    'Floor space is scarce under the Dome. Peas give us a little extra protein in one narrow row. A few basil leaves give a whole pot of rehydrated soup the smell of summer.',
+    'The pea vines climb a brass trellis on the far side of the bed. That leaves a sunny strip for basil. Pinch off a leafy tip for the kitchen and two new shoots can take its place.'],
+  [34,11,'Dwarf tomatoes','Peppers',
+    'The Mothership Cafe gets tomatoes ripe off the vine. The peppers add vitamin C and a sweet crunch to the same dry rations we unpacked when we landed on Mars.',
+    'The dwarf plants fit on low greenhouse shelves. When a dust storm dims the Dome, lamps take over. We gently shake the flowers to move pollen so the fruit can set.'],
+  [31,13,'Strawberries','Radishes',
+    'Fresh strawberries bruise on the trip across town. Imagine shipping them to Mars. We grow them here for birthdays and pull a quick crop of crisp radishes while the berries ripen.',
+    'The Dome holds in warm air. Inside the copper tray, clean growing mix keeps the roots away from Martian dust. We brush pollen across each strawberry flower by hand.'],
 ];
-export const STREET_BEDS=beds.map(([x,y,first,second,text])=>({
-  type:'cropbed',x,y,first,second,title:first+' · '+second,text,
+export const STREET_BEDS=beds.map(([x,y,first,second,text,growing])=>({
+  type:'cropbed',x,y,first,second,title:first+' · '+second,text,growing,
   interact:{label:first+' · '+second,action:'read_plaque',standAt:{x,y:y+1}},
 }));
 

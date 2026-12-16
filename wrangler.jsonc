@@ -37,10 +37,10 @@
     "ACCESS_TEAM_DOMAIN": "dry-dust-26a4.cloudflareaccess.com",
     "ACCESS_AUD": "175d13a57b51a2a954434984482dda00e6b3fdb2a124d73561ed1049d9304a4a",
     "JUSTICES_ENABLED": "1",
-    "JUSTICES_MODEL": "claude-haiku-5-5",
+    "JUSTICES_MODEL": "claude-opus-5-5",
     "JUSTICES_DAILY_PER_PLAYER": "10",
     "JUSTICES_DAILY_TOTAL": "100",
-    "JUSTICES_MAX_IN_FLIGHT": "2"
+    "JUSTICES_MAX_IN_FLIGHT": "3"
   },
   "observability": { "enabled": true }
 }

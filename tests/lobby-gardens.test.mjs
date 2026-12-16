@@ -260,6 +260,13 @@ test('open paths to the crops, Redacre and beach stop at the artificial sea',()=
   const plants=z.props.filter(p=>p.type==='cropbed');
   assert.ok(plants.some(p=>Math.abs(p.x-21)<=4)&&plants.some(p=>p.x===31));
   assert.equal(new Set(plants.flatMap(p=>[p.first,p.second])).size,10);
+  for(const bed of plants){
+    const {x,y}=bed.interact.standAt;
+    assert.ok(reachable.has(x+','+y),bed.title+' is reachable');
+    assert.equal(bed.interact.action,'read_plaque');
+    assert.match(bed.text,/Mars|Dome/);
+    assert.match(bed.growing,/tray|roots|trellis|greenhouse/);
+  }
   assert.equal(z.props.filter(p=>p.type==='fir'&&p.x>=2&&p.x<=6).length,2);
   assert.ok(!z.props.some(p=>['spruce','gazebo'].includes(p.type)||p.type==='fir'&&p.x>6));
   assert.equal(new Set(z.props.filter(p=>p.type==='basalt').map(p=>p.variant)).size,6);
@@ -271,4 +278,21 @@ test('open paths to the crops, Redacre and beach stop at the artificial sea',()=
   assert.equal(new Set(growth).size,growth.length);
   const chard=plants.find(p=>p.first==='Swiss chard'),fountain=z.props.find(p=>p.type==='fountain');
   assert.ok(Math.hypot(chard.x-fountain.x,chard.y-fountain.y)>6);
+});
+
+test('both crops in each bed respond at walking zoom without capturing the road behind them',()=>{
+  const beds=ZONES.street.props.filter(p=>p.type==='cropbed');
+  for(const viewScale of [.8,1,2]){
+    const renderer={viewScale,worldToScreen:(x,y)=>({
+      x:450+(x-y)*32*1.27*viewScale,y:210+(x+y)*16*viewScale,
+    })};
+    for(const bed of beds){
+      const origin=renderer.worldToScreen(bed.x,bed.y);
+      const hits=(u,v)=>beds.filter(p=>PROPS.cropbed.hitTest(renderer,p,
+        origin.x+u*viewScale,origin.y+v*viewScale));
+      assert.deepEqual(hits(0,-24),[bed],bed.first);
+      assert.deepEqual(hits(41,-8),[bed],bed.second);
+      assert.deepEqual(hits(0,-90),[]);
+    }
+  }
 });

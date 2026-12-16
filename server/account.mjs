@@ -6,12 +6,15 @@
 import { reserve } from './reservations.mjs';
 import { reserveName, reserveLesson } from './jev.mjs';
 import { DurableObject } from 'cloudflare:workers';
+import { visitorStops } from '../js/data/mars-court.js';
 import { painting } from '../js/data/paintings.js';
 import { verifyWrit } from '../js/writs.js';
 import { purchasePainting } from './paintings.mjs';
 import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, boardRowOf } from './account-logic.mjs';
 
 const LEDGER_ROWS_PER_CLIENT = 200;
+// FirmRoom checks the live socket and the selected Justice's current schedule.
+const JUSTICE_ZONES = new Set(['courtroom', 'supreme_chambers', 'judges_chambers', ...visitorStops]);
 
 function progressOf(doc) {
   const presence = presenceOf(doc);
@@ -78,7 +81,7 @@ export class Account extends DurableObject {
 
   async atCourt() {
     const character = (await this.ctx.storage.get('doc'))?.character;
-    return character?.runStatus !== 'ended' && ['courtroom','supreme_chambers','judges_chambers'].includes(character?.zone)
+    return character?.runStatus !== 'ended' && JUSTICE_ZONES.has(character?.zone)
       ? character.zone : null;
   }
 

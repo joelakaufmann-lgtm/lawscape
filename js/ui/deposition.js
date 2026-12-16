@@ -1,7 +1,7 @@
 import { callLabel, callReview, reviewObjections, tableDialogue } from './table.js';
 import { OBJECTIONS } from '../data/deposition.js';
 import { depositionFile,depositionFiles,currentQuestion,depositionRoles,depositionRules,objectionKeys,questionEntries,openingEntries,exhibitsIntroduced,REPORTER_LINES,depositionSummary } from '../deposition.js';
-import { sceneFor,sceneDuration,clockLabel,summaryText } from '../deposition-scene.js';
+import { sceneFor,clockLabel,summaryText } from '../deposition-scene.js';
 import { DEPOSITION_OBJECTION_MS,dayKey } from '../data/work.js';
 import { showDialogueTimer,hideDialogueTimer } from './dialogue.js';
 import { reviewGroups } from '../deposition-ledger.js';
@@ -95,11 +95,12 @@ export function createDepositionScene({act,showDialogue,hideDialogue,say,clearSc
       if(arrived||token!==generation)return;
       arrived=true;buildNpcs();
       const lines=sceneFor(openingEntries(session()));
-      const duration=say(lines)??sceneDuration(lines);
       const timed=mode==='defend';
       table({name:'S.T.E.N.O. · On the record',text:(timed?'Start when you’re ready. Pause timer saves your time. ':'')+openingEntries(session())[0].text,
         choices:[choice('First question · '+(timed?clockLabel(DEPOSITION_OBJECTION_MS):'Untimed'),prompt),choice('Take a break',pause)]});
-      if(!timed)wait=setTimeout(prompt,duration+100);
+      // Taking testimony can advance when counsel finishes. Starting early,
+      // pausing or leaving clears the playback and its completion callback.
+      say(lines,timed?undefined:prompt);
     };
     table({name:'Conference room',text:'The parties are taking their seats.',choices:[choice('Skip entrance',seated)]});
     entrance(seated);

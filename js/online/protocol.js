@@ -13,6 +13,7 @@
 //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
 //   look   { appearance, equipped }    wardrobe change
 //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
+//   debate { op: join | next | vote | leave, step?, choice? }  District Court AI debate
 //   resync {}                          ask for a fresh snapshot
 //   ping   {}                          answered automatically by the service
 //
@@ -33,6 +34,7 @@ import { normalizeAppearance } from '../data/appearance.js';
 import { DINING_SEATS, CAFE_MENU } from '../steakhouse.js';
 import { COSMETICS, WRITING_TASKS, CAPSTONE } from '../data/apprenticeship.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
+import { mandates, lastStep } from '../data/agent-debate.js';
 
 export const PROTOCOL_VERSION = 1;
 // Every zone is shared. Two of them come in numbered copies ("instances"):
@@ -43,6 +45,9 @@ export const FLOORS = 5;
 export const UNITS_PER_FLOOR = 2;
 export const UNITS = FLOORS * UNITS_PER_FLOOR;
 export const floorOfUnit = (unit) => Math.ceil(unit / UNITS_PER_FLOOR);
+// Private suites share the first-floor lift. Exiting straight into the lobby
+// would skip the hallway required by the first-visit travel rules.
+export const hallwayForHome = inst => inst > UNITS ? 1 : floorOfUnit(inst || 1);
 export const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UNITS_PER_FLOOR]}`;
 export const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
 export function instanceOk(zone, inst) {
@@ -117,6 +122,15 @@ export function validateClientMessage(raw) {
   if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
   const seq = isInt(raw.seq) ? raw.seq : 0;
   switch (raw.t) {
+    case 'debate': {
+      const { op, step, choice } = raw;
+      if (op === 'join' || op === 'leave') return { ok: true, msg: { t: 'debate', op, seq } };
+      if (!isInt(step) || step < 0 || step > lastStep ||
+          !(op === 'next' || (op === 'vote' && isInt(choice) && choice >= 0 && choice < mandates.length))) {
+        return { ok: false, code: 'bad_message' };
+      }
+      return { ok: true, msg: { t: 'debate', op, seq, step, choice } };
+    }
     case 'practice': {
       if(!['host','join','watch','resume','move','substitute','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
       const token=key=>typeof raw[key]==='string'&&raw[key].length<=100?raw[key]:'';

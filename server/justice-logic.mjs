@@ -60,16 +60,16 @@ When the facts need clarification, ask a precise first-person question with mode
 export function justiceRequest(env, { justiceId, question, previous }) {
   const writings = evidenceFor(justiceId);
   const skill = JUSTICE_SKILLS[justiceId];
-  const model = env.JUSTICES_MODEL || 'claude-haiku-5-5';
-  const haiku = model === 'claude-haiku-5-5';
+  const model = env.JUSTICES_MODEL || 'claude-opus-5-5';
+  const opus = model === 'claude-opus-5-5';
   const keys = writings.flatMap(w => Object.keys(w.passages));
   return {
-    model, max_tokens: 900,
-    ...(haiku ? { thinking: { type: 'disabled' } } : {}),
+    // Opus 5.5 includes adaptive thinking in the same budget as the JSON reply.
+    model, max_tokens: opus ? 1800 : 900,
     system: system + '\n' + JUSTICE_SOURCES[justiceId].title + ' · ' + skill.name + '\n' + skill.instructions
       + '\nReviewed writings:\n' + JSON.stringify(writings),
     messages: [{ role: 'user', content: JSON.stringify({ question, previous }) }],
-    output_config: { ...(haiku ? { effort: 'low' } : {}), format: { type: 'json_schema', schema: {
+    output_config: { ...(opus ? { effort: 'low' } : {}), format: { type: 'json_schema', schema: {
       type: 'object', additionalProperties: false,
       required: ['mode','passageId','references','text','research'],
       properties: {
