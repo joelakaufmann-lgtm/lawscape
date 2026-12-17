@@ -14,6 +14,7 @@
 //   look   { appearance, equipped }    wardrobe change
 //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
 //   debate { op: join | next | vote | leave, step?, choice? }  District Court AI debate
+//   moot   { op: start | watch | leave | submit | end, id?, rev?, ... }
 //   resync {}                          ask for a fresh snapshot
 //   ping   {}                          answered automatically by the service
 //
@@ -24,6 +25,8 @@
 //   zone     { seq, pid, zone, x, y }  moved  { seq, pid, path, at }
 //   desk     { seq, deskId, pid|null, name|null }
 //   status   { seq, pid, label, activity }
+//   moot     { moot }                 private view per socket, also in snapshot
+//   moot_error { message }            unicast to the sender
 //   look     { seq, pid, look }
 //   error    { code, detail }          (unicast, no seq)
 //   pong     {}
@@ -35,6 +38,7 @@ import { DINING_SEATS, CAFE_MENU } from '../steakhouse.js';
 import { COSMETICS, WRITING_TASKS, CAPSTONE } from '../data/apprenticeship.js';
 import { PRACTICE_PACKS } from '../data/practice-packs.js';
 import { mandates, lastStep } from '../data/agent-debate.js';
+import { MOOT_CHARS, MOOT_INPUTS } from '../data/moot-limits.js';
 
 export const PROTOCOL_VERSION = 1;
 // Every zone is shared. Two of them come in numbered copies ("instances"):
@@ -61,6 +65,9 @@ export const NPC_IDS = [...new Set(Object.values(ZONES).flatMap((zone) => (zone.
 export const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
 export const LIMITS = {
   messageBytes: 2048,
+  mootChars: MOOT_CHARS,
+  mootInputs: MOOT_INPUTS,
+  mootBytes: MOOT_CHARS * 6 + 512, // Worst-case JSON escaping, only for moot packets.
   pathSteps: 64,
   messagesPerSecond: 20,
   burst: 40,
@@ -117,11 +124,36 @@ function tileInZone(zone, x, y) {
     && !(def.walls && (x === 0 || y === 0));
 }
 
+// Only counsel's submissions travel over the wire. The pinned rehearsal
+// engine supplies every question and speaker independently on each client.
+function validateMoot(raw, seq) {
+  const { op, id, rev, docket, advocate, format, turn, reserve = 3, pass = false, yieldTime = false } = raw;
+  const bad = { ok: false, code: 'bad_message' };
+  const accept = data => ({ ok: true, msg: { t: 'moot', op, seq, ...data } });
+  if (op === 'start') {
+    if (typeof docket !== 'string' || !/^\d{2}-\d{1,5}$/.test(docket) ||
+        !['short','round','full','branch'].includes(format) ||
+        !(isInt(advocate) && advocate >= 0 && advocate <= 2 || advocate === 'all' && format === 'full') ||
+        !isInt(reserve) || reserve < 0 || reserve > 5 ||
+        (format === 'branch' ? !isInt(turn) || turn <= 0 : turn != null && turn !== 0)) return bad;
+    return accept({ docket, advocate, format, reserve, ...(turn ? { turn } : {}) });
+  }
+  if (typeof id !== 'string' || !id || id.length > 64) return bad;
+  if (['watch','leave','end'].includes(op)) return accept({ id });
+  if (op !== 'submit' || !isInt(rev) || rev < 0 || rev > MOOT_INPUTS ||
+      typeof pass !== 'boolean' || typeof yieldTime !== 'boolean' ||
+      (raw.answer !== undefined && typeof raw.answer !== 'string')) return bad;
+  const answer = (raw.answer ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (answer.length > MOOT_CHARS || pass === !!answer) return bad;
+  return accept({ id, rev, answer, pass, yieldTime });
+}
+
 export function validateClientMessage(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'bad_message' };
   if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
   const seq = isInt(raw.seq) ? raw.seq : 0;
   switch (raw.t) {
+    case 'moot': return validateMoot(raw, seq);
     case 'debate': {
       const { op, step, choice } = raw;
       if (op === 'join' || op === 'leave') return { ok: true, msg: { t: 'debate', op, seq } };
@@ -132,9 +164,9 @@ export function validateClientMessage(raw) {
       return { ok: true, msg: { t: 'debate', op, seq, step, choice } };
     }
     case 'practice': {
-      if(!['host','join','watch','resume','move','substitute','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
+      if(!['host','join','watch','resume','roam','move','substitute','jury','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
       const token=key=>typeof raw[key]==='string'&&raw[key].length<=100?raw[key]:'';
-      return {ok:true,msg:{t:'practice',seq,op:raw.op,version:raw.version,rev:raw.rev,judge:token('judge'),move:token('move'),session:token('session')}};
+      return {ok:true,msg:{t:'practice',seq,op:raw.op,version:raw.version,rev:raw.rev,judge:token('judge'),move:token('move'),session:token('session'),...(raw.op==='jury'?{focus:token('focus')}:{})}};
     }
     case 'join':
     case 'zone': {

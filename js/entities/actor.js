@@ -5,11 +5,14 @@ import { silk, cowboyHat, wizardHat, flyingBroom, stardust, vegasShades, boot, b
 import { PAL, shade } from '../engine/palette.js';
 import { drawRobotJustice } from './justices.js';
 import { drawCounselHead } from './advocates.js';
+import { drawCrew } from './crew.js';
 import { drawLawClerk, drawProfessor, drawLithium, drawCopperfield, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } from './robots.js';
 
-// A seated figure is drawn from behind when the renderer asks for the back
-// view (a seat that faces into the scene). Robots and pets ignore it.
-export function facesAway(activity, backView) { return !!backView && ['reviewing','watching','sitting'].includes(activity); }
+// Counsel faces the bench while standing. Seated figures turn only when
+// their furniture faces into the scene. Robots and pets ignore this.
+export function facesAway(activity, backView) {
+  return activity === 'arguing' || (!!backView && ['reviewing','watching','sitting'].includes(activity));
+}
 
 export class Actor {
   constructor(x, y, look = {}, opts = {}) {
@@ -415,6 +418,11 @@ export class Actor {
       }
     }
 
+    if (look.robotCrew) {
+      drawCrew(ctx,look,seated,t,this.speechLeft>0);
+      ctx.restore();
+      return;
+    }
     // Arms, cuffs and hands are separate tapered shapes, with a restrained swing.
     for (const side of [-1,1]) {
       if (back) {

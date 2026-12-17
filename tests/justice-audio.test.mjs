@@ -133,6 +133,26 @@ test('muting midway cancels a reading without queuing the remaining phrases', t 
   assert.deepEqual(outcomes, ['canceled']);
 });
 
+test('bench pacing varies by speaker and a pause can be interrupted safely', t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const { reader, spoken, outcomes } = mockSpeech(t);
+  const chief = justiceVoice('scj-109');
+  assert.ok(justiceVoice('scj-111').rate < chief.rate && chief.rate < justiceVoice('scj-115').rate);
+  assert.ok(justiceVoice('scj-111').pauseMs > chief.pauseMs);
+  assert.ok(reader.play('scj-109','First question. Second question. Last question.',s=>outcomes.push(s)));
+  spoken[0].onend();
+  spoken[0].onend();
+  t.mock.timers.tick(chief.pauseMs - 1);
+  assert.equal(spoken.length,1);
+  t.mock.timers.tick(1);
+  assert.equal(spoken[1].text,'Second question.');
+  spoken[1].onend();
+  reader.stop();
+  t.mock.timers.tick(1000);
+  assert.equal(spoken.length,2);
+  assert.deepEqual(outcomes,[]);
+});
+
 test('skip, stop and closing an old panel cannot complete a turn or cancel a newer reader', t => {
   const { play, reader, spoken, outcomes, cancel } = mockSpeech(t);
   assert.ok(play('Skip me.'));

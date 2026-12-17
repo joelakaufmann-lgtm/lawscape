@@ -88,3 +88,21 @@ export const DC_TECH_LINES = [
 ];
 
 // Signs in the park across the avenue.
+
+// Two free tiles at each stop, in front of the equipment in the isometric view.
+export const DC_TOUR = [
+  {title:'Entrance',guide:[6,13],guest:[7,13],
+    text:'I’m Mara Calder. I run this hall. Pick a question for a robot judge and keep it in your head. Let’s follow it through the machines.'},
+  {title:'Network racks',guide:[14,11],guest:[13,11],
+    text:'See the blinking ports? Switches send your question down a strand of glass as pulses of light. Next door, flash drives hold the numbers a model learned.'},
+  {title:'Battery bank',guide:[17,3],guest:[16,3],
+    text:'If the power blinks halfway through a ruling, these batteries take over until the generators start. The boxes at the ends of the rows split power among the racks.'},
+  {title:'Cold aisle',guide:[16,7],guest:[17,7],
+    text:'Look between the rows. Cold air comes up through holes in the raised floor. Fans pull it over the chips. I check the air going in before I check the exhaust.'},
+  {title:'Compute racks',guide:[8,11],guest:[9,11],
+    text:'Inside each steel cabinet are servers full of silicon chips. Graphics processors share the math that helps a model choose the next piece of its answer.'},
+  {title:'Cooling loop',guide:[3,10],guest:[3,11],
+    text:'Feel that draft? The grey cabinets pull warm air across coils of chilled water. Our pipes run under the avenue to Holmes Lake. That’s where all this heat goes.'},
+  {title:'Operations console',guide:[11,13],guest:[10,13],
+    text:'I watch for hot racks and slow replies here. This hall is a model. The judges’ live answers come from a remote service. Now try the console yourself.'},
+];

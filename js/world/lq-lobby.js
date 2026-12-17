@@ -50,6 +50,15 @@ export const LQ_LAB=floor('lq_lab','LQ HQ — LQ Laboratory',[
   {type:'plant',x:12,y:1},
 ]);
 
+export const LQ_REGULATORY=floor('lq_regulatory','Ray’s Regulatory Room',[
+  {type:'regulatory_wall',x:1,y:0,interact:{action:'regulatory_map',label:'Global Regulatory Map',standAt:{x:7,y:3}}},
+  // The long axis follows the window. Read the screens from the center aisle.
+  {type:'regulatory_console',x:2,y:3,interact:{action:'ray_guide',label:'AI contracts',standAt:{x:3,y:4}}},
+  {type:'regulatory_console',x:2,y:7,interact:{action:'ray_profiles',label:'Profiles',standAt:{x:3,y:8}}},
+  {type:'hifi_tower',x:12,y:4},
+  {type:'hifi_tower',x:12,y:8},
+]);
+
 export const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
   {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
   {type:'boardtable',x:4,y:5},

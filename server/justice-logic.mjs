@@ -57,19 +57,20 @@ The game speaks a first-person introduction with the verified case name, writing
 Do not generate quotations, claims of authorship, case captions, citations, links or markdown. Only passage IDs can supply those. Use record for a documented answer, analogy for new facts, and limited for a partial answer. In limited mode give the best grounded analysis you can, then name the missing fact or authority. The game will direct counsel to your law clerk.
 When the facts need clarification, ask a precise first-person question with mode clarify and no sources. If nothing in the record fits or a request is inappropriate, return unsupported with empty text and no sources. For current law, distinguish the historical principle from anything needing verification. In limited or unsupported mode, if legal research could help, provide 2–8 general legal keywords as research. Exclude personal names, identifiers, private facts and player wording. Otherwise leave research empty.`;
 
+export const CHIEF_MODEL = 'claude-fable-5-2';
 export function justiceRequest(env, { justiceId, question, previous }) {
   const writings = evidenceFor(justiceId);
   const skill = JUSTICE_SKILLS[justiceId];
-  const model = env.JUSTICES_MODEL || 'claude-opus-5-5';
-  const opus = model === 'claude-opus-5-5';
+  const model = justiceId === 'scj-109' ? CHIEF_MODEL : env.JUSTICES_MODEL || 'claude-opus-5-5';
+  const adaptive = model === 'claude-opus-5-5' || model === CHIEF_MODEL;
   const keys = writings.flatMap(w => Object.keys(w.passages));
   return {
-    // Opus 5.5 includes adaptive thinking in the same budget as the JSON reply.
-    model, max_tokens: opus ? 1800 : 900,
+    // These models include adaptive thinking in the same budget as the JSON reply.
+    model, max_tokens: adaptive ? 1800 : 900,
     system: system + '\n' + JUSTICE_SOURCES[justiceId].title + ' · ' + skill.name + '\n' + skill.instructions
       + '\nReviewed writings:\n' + JSON.stringify(writings),
     messages: [{ role: 'user', content: JSON.stringify({ question, previous }) }],
-    output_config: { ...(opus ? { effort: 'low' } : {}), format: { type: 'json_schema', schema: {
+    output_config: { ...(adaptive ? { effort: 'low' } : {}), format: { type: 'json_schema', schema: {
       type: 'object', additionalProperties: false,
       required: ['mode','passageId','references','text','research'],
       properties: {

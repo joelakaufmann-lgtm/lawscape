@@ -25,8 +25,18 @@ export function openArgumentDesk(options) {
   const firmLabel=options.session?.()?'Join the argument in progress':'Yes, start the argument';
   dialog.innerHTML=`
     <section class="arg-offer">
-      <div class="arg-rubric">Great Hall &nbsp; / &nbsp; Information Desk</div>
-      <h1 id="argument-heading" tabindex="-1" autofocus>${title}</h1>
+      <div id="argument-heading" class="arg-rubric" tabindex="-1" autofocus>Great Hall &nbsp; / &nbsp; Information Desk</div>
+      ${options.onRehearse?`<section class="arg-moot">
+        <h2>Simulated oral argument</h2>
+        ${options.onLiveMoot?`<p data-live-info></p>
+          <button type="button" class="arg-primary" data-live-moot></button>`:''}
+        <p>Private practice · Ask Supreme Court · 27 cases</p>
+        <div class="arg-choices">
+          <button type="button" data-rehearse>Take the lectern</button>
+          <button type="button" data-briefs>From the briefs</button>
+        </div>
+      </section>`:''}
+      <h1>${title}</h1>
       <p class="arg-meta">${companion}</p>
       <div class="arg-cast"></div>
       <div class="arg-invite">
@@ -74,6 +84,27 @@ export function openArgumentDesk(options) {
   if(saved) get('[data-restart]').onclick=()=>start(0);
   get('[data-close]').onclick=()=>close();
   if(options.onVega)get('[data-vega]').onclick=()=>close(options.onVega);
+  function refreshLive() {
+    if (!options.onLiveMoot || started) return;
+    const moot = options.moot?.();
+    const busy = !!options.session?.();
+    const button = get('[data-live-moot]');
+    button.disabled = busy;
+    button.textContent = moot ? 'Watch live' : online ? 'Host live argument' : 'Argue in court';
+    get('[data-live-info]').textContent = busy ? 'The recorded hearing is using the courtroom.'
+      : moot ? moot.name + ' is arguing No. ' + moot.docket + '. Join the gallery to hear Court clips and synthetic voices and read counsel’s answers.'
+      : 'Stand at the lectern, hear the robot Justices and type your answers.' + (online ? ' Other players can join the gallery.' : '');
+    get('[data-start]').disabled = !!moot;
+    get('[data-start]').textContent = moot ? 'Recording available after the live argument' : online ? (busy ? 'Join the argument in progress' : startLabel) : startLabel;
+  }
+  if(options.onLiveMoot && !direct) {
+    get('[data-live-moot]').onclick = () => close(options.onLiveMoot);
+    refreshLive();
+  }
+  if(options.onRehearse) {
+    get('[data-rehearse]').onclick=()=>{dispose=options.onRehearse('practice')};
+    get('[data-briefs]').onclick=()=>{dispose=options.onRehearse('briefs')};
+  }
   if(onPractice) get('[data-practice]').onclick=()=>close(onPractice);
   get('[data-visit]').onclick=()=>close(onVisit);
   const request=get('[data-request]');
@@ -84,7 +115,7 @@ export function openArgumentDesk(options) {
   dialog.showModal();
   dialog.scrollTop=0;
   if(direct)start(0);
-  return () => close(null,true);
+  return Object.assign(() => close(null,true), {refreshLive});
 }
 
 function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {

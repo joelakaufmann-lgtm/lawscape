@@ -34,7 +34,7 @@
     const { newRoom, applyRoomMessage, playersInZone, deskOccupant } = require("js/online/room.js");
     const { upperFloor, COMMITTEE_DATE } = require("js/data/legalquants.js");
     const { deriveStatus, assignedDesk, deskSeats, sanitizeDeskLabel, FLOORS, UNITS, floorOfUnit, hallwayForHome, unitLabel, unitsOnFloor, LIMITS } = require("js/online/protocol.js");
-    const { coldCall,discuss,CLASS_TURN_MS } = require("js/classroom.js");
+    const { LESSON,coldCall,discuss,CLASS_TURN_MS } = require("js/classroom.js");
     const { mountChat, showChat, chatLine, chatNotice, chatReward, chatFocused, focusChat } = require("js/ui/chat.js");
     const { setOnlineStatus, hideOnlineStatus, renderRoster, dockRoster } = require("js/ui/online.js");
     const { CAMPUS, DISTRICTS, travelImage, directions } = require("js/data/campus.js");
@@ -51,13 +51,17 @@
     const { openDebate } = require("js/ui/agent-debate.js");
     const { oralArgument } = require("js/ui/oral-argument.js");
     const { openArgumentDesk } = require("js/ui/argument.js");
+    const { openRehearsal } = require("js/ui/rehearsal.js");
+    const { openLiveMoot } = require("js/ui/live-moot.js");
+    const { GALLERY_SEATS } = require("js/data/gallery.js");
     const { openArgumentRequests } = require("js/ui/argument-requests.js");
     const { openWidgetPreview } = require("js/ui/widget.js");
     const { showPaintings } = require("js/ui/paintings.js");
     const { PAINTINGS, PAINTING_PRICE } = require("js/data/paintings.js");
     const { aislePath } = require("js/world/lq-lobby.js");
     const { CUSTODY_POS } = require("js/world/east.js");
-    const { entrance, mapPoint, itinerary } = require("js/ui/route.js");
+    const { entrance, itinerary } = require("js/ui/route.js");
+    const { mountTravelMap } = require("js/ui/travel-map.js");
     const { createTutorial } = require("js/ui/tutorial.js");
     const { ZONES, MANSION, tileBlocked } = require("js/world/zones.js");
     const { PROPS } = require("js/world/props.js");
@@ -71,6 +75,7 @@
     const { cafeWait } = require("js/dome-life.js");
     const { CAFE_MENU, DINING_SEATS, diningStage, diningAction, waiterAt } = require("js/steakhouse.js");
     const { updateHUD, setZoneName, toast, hoverLabel, drawMinimap } = require("js/ui/hud.js");
+    const { tourDataCenter, updateGuide } = require("js/ui/data-tour.js");
     const { showDialogue, hideDialogue, dialogueOpen } = require("js/ui/dialogue.js");
     const { createApprenticeshipUI, escapeHtml } = require("js/ui/apprenticeship.js");
     const { pendingAttempt, taskAttempts, capstoneReady } = require("js/apprenticeship.js");
@@ -137,6 +142,7 @@
     let clickFx = null;       // { x, y, at } — OSRS yellow X on click
     let inGame = false;
     let closeArgument = null;
+    let liveMoot = null;
     let attending = false;
     const docReview = { active: false, settling: false };
     const PLAYER_BASE_SPEED = 4;
@@ -246,7 +252,7 @@
         say('grill_waiter',line);narrate(line,'cafe');
       }
       if(prefix==='depot')say('benson_defend','Rover to Greenhouse Pod leaves in ten!');
-      if(prefix==='datacenter')say('mara_calder','Rill, hold the pipe steady. Spade’s waiting on parts.');
+      if(prefix==='datacenter')say('mara_calder','I’m Mara, the supervisor. Want to see how a question travels through these racks?');
       if(prefix==='attorneys_lobby')say('da_secretary','Hey, are you here for the files for Mr. Moneybags’ case?');
       if(intrusion){
         say('prosecutor_clerk','I believe we could indict Mr. Moneybags for fraud!');
@@ -254,10 +260,11 @@
       }
     }
     const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click(),{
-      client:()=>online?.client,zone:()=>zone?.id,toast,remember,
+      client:()=>online?.client,zone:()=>zone?.id,toast,remember,refreshStations:()=>refreshStations(true),
+      liveChief:()=>!!(online?.client?.connected && serverFeatures?.justices),
     });
     let spectator=null;
-    function buildNpcs() {
+    function buildNpcs(refreshVisitors=false) {
       if(zone.id==='district_court') {
         for(const prop of zone.props) {
           if(prop.party || prop.type==='districtbench' || prop.type==='districtwitnessbox') prop.trial=districtTrial;
@@ -265,8 +272,8 @@
       }
       const table=state.deposition||spectator?.table;
       if(zone.id==='conference_room')zone.props.find(p=>p.type==='exhibits').session=()=>state.deposition||spectator?.table;
-      traffic = createTraffic(zone, now());
-      if(zone.id!=='street'){
+      if (!refreshVisitors) traffic = createTraffic(zone, now());
+      if(!refreshVisitors && zone.id!=='street'){
         const here=zone;
         const next=()=>{if(zone===here)for(const door of here.portals)warmRoom(door.to);};
         if(window.requestIdleCallback)window.requestIdleCallback(next,{timeout:1500});else setTimeout(next,300);
@@ -278,6 +285,9 @@
       const occupants=zone.id==='supreme_chambers'?chamberVisitors(minute):[...(zone.npcs||[]),...visitingRobots(zone.id,minute)];
       const available=zone.id==='judges_chambers'?occupants.filter(d=>d.justiceId!==districtTrial.reserved):occupants;
       npcs = (empty?[]:available || []).map((def) => {
+        // Keep residents in place when a pair of visiting Justices changes.
+        const resident=refreshVisitors && npcs.find(n=>n.def===def);
+        if (resident) return resident;
         if(zone.id==='conference_room'&&!state.deposition&&def.id!=='depo_reporter'){
           const role=depositionRoles(table)[def.id==='depo_witness'?'witness':'counsel'];
           def={...def,look:role.look,name:role.name};
@@ -351,7 +361,7 @@
       if((zone.id==='supreme_chambers'||visitorStops.includes(zone.id)) && visitingGroup!==chambersGroup(viewMinute())){
         if(justiceChat)$('panel-close').click();
         dismissSpeech('smalltalk');
-        buildNpcs();
+        buildNpcs(true);
         syncRoomAudio();
         refreshStations(true);
         if(zone.id==='supreme_chambers')toast(visitingGroup<0?'The justices have returned to court.':'Recess. The justices are in chambers.');
@@ -359,8 +369,13 @@
       if (court && zone.id === 'courtroom') {
         const talking = !!justiceChat || (dialogueOpen() && !!$('dialogue').dataset.justice);
         if (!talking && bubbles.delete('bench')) hush();
-        const previous = court.phase;
+        const previous = court.phase, speaker = talking && court.held;
         court.update(dt, viewMinute(), player, talking);
+        if (speaker && !court.canTalk(speaker)) {
+          if (justiceChat) $('panel-close').click();
+          if ($('dialogue').dataset.justice) hideDialogue();
+          if (court.phase === 'recess') toast(speaker.def.name+' stepped out. Check Meet the justices for the new location.');
+        }
         if (previous !== court.phase) courtChanged();
         if (refreshBench) refreshBench();
         justiceChat?.refresh();
@@ -368,6 +383,7 @@
       if(visitorStops[visitingGroup]===zone.id)recessChat(t);
       if (zone.id === 'steakhouse') updateDiningRoom(t);
       for (const npc of npcs) {
+        if(npc.def.id==='mara_calder'){updateGuide(npc,dt,player,zone,isWalkable);continue;}
         if(npc.arrivalAt){
           if(t>=npc.arrivalAt){
             if(npc.departing)npc.actor.activity=null;
@@ -389,8 +405,9 @@
           const [x,y] = npc.def.route[i];
           npc.wander.stop = (i + 1) % npc.def.route.length;
           npc.wander.nextAt = t + 950;
-          if(npc.def.roaming && (npcs.some(other=>other!==npc&&other.actor.tileX===x&&other.actor.tileY===y)||
-            [...(online?.remotes.values()||[])].some(other=>other.actor?.tileX===x&&other.actor.tileY===y)))continue;
+          if(npc.def.justiceId && (npcs.some(other=>other!==npc&&other.actor.tileX===x&&other.actor.tileY===y)||
+            [...(online?.remotes.values()||[])].some(other=>other.record.zone===state.zone &&
+              (other.record.inst||0)===zoneInst && other.actor?.tileX===x && other.actor.tileY===y)))continue;
           if (x !== player.tileX || y !== player.tileY) {
             const path = findPath(isWalkable, zone.w, zone.h, npc.actor.tileX, npc.actor.tileY, x, y);
             if (path?.length) npc.actor.setPath(path);
@@ -463,7 +480,7 @@
       }
       if (justiceChat) $('panel-close').click();
 
-      if ($('dialogue').dataset.justice) hideDialogue();
+      if ($('dialogue').dataset.justice || zone?.id==='datacenter') hideDialogue();
       if (zone?.id === 'steakhouse' && $('dialogue-name').textContent === DINING_SPEAKER) hideDialogue();
       if (docReview.active) stopDocumentReview(false);
       stopWatchingTV();
@@ -543,6 +560,11 @@
     // Finish the current half-step and wait for the attorney to arrive and speak.
     function waitForPlayer(npc) {
       if (npc?.def.talk === 'mars_justice') return court.hold(npc);
+      if (npc?.def.id==='mara_calder') {
+        // Hold the guide if approached while returning to reception.
+        if(npc.actor.walking)npc.actor.setPath([{x:npc.actor.tileX,y:npc.actor.tileY}]);
+        return;
+      }
       if (!npc?.wander || npc.wander.waiting) return;
       npc.actor.setPath([{ x:npc.actor.tileX, y:npc.actor.tileY }]);
       npc.wander.waiting = true;
@@ -969,7 +991,10 @@
         const def = PROPS[prop.type];
         if (def && touch(prop.x, prop.y, def.w, def.h)) {
           const label = prop.interact.label;
-          nearby.push({ label: typeof label === 'function' ? label(prop) : label, fn: () => runAction(prop.interact.action, prop) });
+          const run=()=>runAction(prop.interact.action,prop);
+          const fn=prop.type==='firmdirectory'
+            ? ()=>approachTarget({walkOnto:true,approach:prop.interact.standAt,run}) : run;
+          nearby.push({label:typeof label==='function'?label(prop):label,fn});
         }
       }
       for (const {def,actor} of npcs)if(def.talk && (!def.visible||def.visible()) && touch(actor.tileX,actor.tileY)){
@@ -995,27 +1020,29 @@
     const stationNames = {
       great_hall: {court_information:'Information Desk'},
       tailor: {tailoring:'Try on a suit',ties:'Tie shop',hat_rack:'Hat rack',accessories:'Shop',wardrobe:'Wardrobe',suit_rail:'Suit rail'},
-      office:{research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
+      office:{firm_lift:'Elevator',research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
       apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
-      law_school:{class:'Professor Jev',ethics_question:'Ask about ethics'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
+      law_school:{class:'Professor Jev',ethics_quiz:'Ethics quiz',ethics_question:'Ask about ethics'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
       attorneys_lobby:{mateo_line:'Call Mateo · Case law'},
       defender:{tribute:'John Adams',case_file:'Client file',defense_clerk:'Nora · Case law'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Mateo · Case law'},
-      courtroom:{bailiff:'Derek Balam',vega:'Vega v. Movemo',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',chambers:'Judge’s Chambers',press:'Talk to the press'},
+      courtroom:{bailiff:'Derek Balam',vega:'Vega v. Movemo',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',district_staff:'Tim Tungsten · Clerk',chambers:'Judge’s Chambers',press:'Talk to the press'},
       newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
-      datacenter: {mining_crew:'Mara · Mining crew',ops_console:'Operations console'},
+      datacenter: {mining_crew:'Mara · Guided tour',ops_console:'Operations console'},
       depot: {manifest:'Dispatch',shop_apartment:'Home deliveries',equipment:'Equipment',rover_driver:'Bobby · Rover Driver',collectibles:'Collectibles',wishlist:'Wishlist',paintings:'Paintings',owned:'Owned'},
       widget: {widget_lift:'Elevator',widget_preview:'Preview in-house counsel'},
-      conference_room: {deposition:'Deposition training',review_objections:'Review file',exhibit_tv:'Exhibits'},
+      conference_room: {firm_lift:'Elevator',deposition:'Deposition training',review_objections:'Review file',exhibit_tv:'Exhibits'},
       sidebar: {darts:'Play darts',jukebox:'Jukebox'},
       law_library: {treatise:'Treatises',reports:'My Library',notes:'My Notes',rules:'Search Rules',compare:'Case study',us_atlas:'U.S. sources',world_atlas:'World'},
       lq_lobby:{lq_assess:'Take LQ Assess',lq_join:'Join Us'},
       lq_lab:{lq_review:'Tabular review',lq_playbook:'Playbooks',lq_routing:'Model routing',lq_plugins:'Astra for Law'},
+      lq_regulatory:{regulatory_map:'Global Regulatory Map',ray_guide:'AI contracts',ray_profiles:'Profiles'},
       lq_conference:{sit:'Take a seat',meeting:'LQ Archive'},
       supreme_chambers:{sit:'Take a seat'},
-      linda_office:{sit:'Take a seat'},
+      corner_office:{firm_lift:'Elevator'},
+      linda_office:{firm_lift:'Elevator',sit:'Take a seat'},
       barbershop:{sit:'Sit on the bench'},
       lq_hq: {ask_lq:'Ask LQ-AI',lq_terminal:'Find LQ · Discovery Terminal'},
     };
@@ -1144,6 +1171,26 @@
         };
         bar.append(button);
       }
+      if(zone.id==='courtroom' || (zone.id==='great_hall' && online?.room.moot)){
+        const button=document.createElement('button');
+        button.type='button';
+        button.dataset.station='live_moot';
+        button.textContent=mootLabel();
+        button.title=online?.room.moot ? 'Join the gallery for '+online.room.moot.name : 'Type your answers at the lectern';
+        button.onclick=()=>{if(!overlayOpen())visitLiveMoot();};
+        bar.append(button);
+      }
+      if(zone.id==='district_court'&&districtTrial.watchable){
+        const watch=document.createElement('button');
+        watch.type='button';watch.dataset.station='watch_hearing';
+        watch.textContent='Watch live';
+        watch.title='Take a gallery seat for Mars v. Moneybags';
+        watch.onclick=()=>{
+          if(overlayOpen())return;
+          hideDialogue();stopWatchingTV();districtTrial.watch();
+        };
+        bar.append(watch);
+      }
       const stations = zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',speakers:'Speakers',swim:'Swim',leave_mansion:'Leave Redacre'}
         : stationNames[state.zone] || {};
       for (const [action,label] of Object.entries(stations)) {
@@ -1154,12 +1201,16 @@
         b.dataset.station = action;
         b.textContent = action==='rest'&&online?'Rest':label;
         b.title = action==='rest'&&online?'Rest for tonight':typeof prop?.interact.label==='string'?prop.interact.label:label;
+        if(action==='district_judge'&&(districtTrial.active||districtTrial.watchable)){
+          b.title=b.textContent=districtTrial.active?'Resume trial':'Join trial';
+        }
         b.onclick = () => {
           if (overlayOpen()) return;
           const speaker=!prop && npcs.find(n=>n.def.talk===action);
           if(action==='exhibit_tv'||(!prop&&!speaker))return runAction(action,prop);
           hideDialogue();
           if (['watching','sitting'].includes(player.activity)) stopWatchingTV();
+          if(action==='district_judge'&&(districtTrial.active||districtTrial.watchable))return districtTrial.open();
           if(action==='sit')return approachSeat();
           if(action==='judge') return openBench(prop);
           if(speaker){
@@ -1218,12 +1269,18 @@
       chatLine({name:'Professor Jev',text});
       bubbles.set('npc:claus',{text,until:performance.now()+9500});
     }
+    function voiceLesson(index){
+      // Speak the local script only. Chat includes the student's display name.
+      if(student && !overlayOpen() && Number.isSafeInteger(index) && index>=0)narrate(LESSON[index%LESSON.length][0]);
+    }
     function askStudent(){
       professorLine(coldCall(state.name,soloTurn));
+      voiceLesson(soloTurn);
       clearTimeout(classTimer);
       classTimer=setTimeout(()=>{if(student&&!online){soloTurn++;askStudent();}},CLASS_TURN_MS);
     }
     function seatStudent({x,y}){
+      remember('claus');
       student={x,y};watchReturnPos={x,y:y+1};player.stop();
       Object.assign(player,{x,y,activity:'sitting',facing:-1});
       if(!online){
@@ -1243,17 +1300,17 @@
 
     function askGuide(role,quiz=false) {
       const title=role==='professor'?'Professor Jev':'Derek Balam';
-      openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev);
-      if(quiz)document.querySelector('#panel-body .npc-card button')?.click();
+      openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev,quiz);
     }
 
     function runAction(action, prop = null) {
       const host=npcs.find(n=>n.def.talk===action && !n.def.justiceId);
       if(host)remember(host.def.id);
-      else if(action==='ethics_question')remember('claus');
+      else if(action==='ethics_question'||action==='ethics_quiz')remember('claus');
       else if(action==='mateo_line')remember('prosecutor_clerk');
       if(action==='mateo_line' && zone.id==='attorneys_lobby') return askLawClerk('mateo');
       if(action==='ethics_question' && zone.id==='law_school') return askGuide('professor');
+      if(action==='ethics_quiz' && zone.id==='law_school') return askGuide('professor',true);
       if(action==='press'&&zone.id==='courtroom'&&!state.mineral.role){
         return showDialogue({name:zone.npcs.find(n=>n.talk==='press').name,
           text:'“if you’re not a criminal lawyer, we don’t have anything to talk about”'});
@@ -1299,7 +1356,7 @@
             finally { if (player) player.look=playerLook(); updateHUD(); sendLook(); }
           }, ()=>$('panel-close').click());
           break;
-        case 'suit_rail': openShop('Tailor · Wardrobe',TAILOR_FURNITURE); break;
+        case 'suit_rail': openShop('Tailor · Suit rail',TAILOR_FURNITURE); break;
         case 'shop_apartment': openShop('Shipping Depot · Catalog', APARTMENT_UPGRADES); break;
         case 'paintings': openPaintings(); break;
         case 'record': openRecord(); break;
@@ -1385,7 +1442,11 @@
         case 'review_objections': return depo.review();
         case 'deposition': openDeposition(); break;
         case 'court_information': visitCourtDesk(prop); break;
-        case 'court_plaque': case 'read_plaque': openPlaque(prop); break;
+        case 'court_plaque':
+          if (prop.type === 'lectern') openLectern(prop);
+          else openPlaque(prop);
+          break;
+        case 'read_plaque': openPlaque(prop); break;
         case 'ops_console': openOpsConsole(); break;
         case 'treadmill': {
           // Touch Linda's treadmill and Linda notices, whether she is on it or at her desk.
@@ -1436,18 +1497,22 @@
       const key=zone.id+'|'+id;
       if(pendingEncounters.has(key))return;
       pendingEncounters.add(key);
-      dispatch({type:'encounter',id}).catch(()=>{}).finally(()=>pendingEncounters.delete(key)); // optional journal, never block a service
+      dispatch({type:'encounter',id}).then(desk.refreshCharacters).catch(()=>{}).finally(()=>pendingEncounters.delete(key)); // optional journal, never block a service
     }
     function talkTo(def) {
       if(!def.justiceId)remember(def.id);
       const invitation={
-        tailoring:['Let’s find a suit that fits. You can try hats on the rack by the wall.','Try on a suit'],
         sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
         prisoner_interview:['One more espresso. One more filing. The clerk closes at five! Can we speak in private?','Start private interview'],
         registry:['Welcome to the State Bar of Mars. How can I help?','Open registry'],
         press:['Do you have a statement for the record?','Review press questions'],
         interview:['Are you here about the missing sample?','Open interview notes'],
       }[def.talk];
+      if(def.talk==='tailoring')return showDialogue({name:def.name,
+        text:'Let’s find a suit that fits. I keep silk ties and bow ties beside the velvet bench.',
+        choices:['tailoring','ties','hat_rack','accessories','wardrobe'].map(action=>({
+          label:stationNames.tailor[action],fn:()=>runAction(action),
+        })).concat({label:'Goodbye'})});
       if(invitation&&!(def.talk==='press'&&zone.id==='courtroom'&&!state.mineral.role))
         return showDialogue({name:def.name,text:invitation[0],choices:[{label:invitation[1],fn:()=>def.talk==='sidebar_host'?openBartender():runAction(def.talk)},{label:'Goodbye'}]});
       if (def.talk === 'mars_justice') return talkToJustice(court?.members[def.seat]);
@@ -1465,6 +1530,11 @@
           name,text,choices:[{label:'Ask another question',fn:()=>talkTo(def)},{label:'Goodbye'}],
         })}));
         if(['rover_driver','mining_crew'].includes(def.talk))choices.unshift({label:'QuickShip manifest',fn:openManifest});
+        if(def.id==='mara_calder'){
+          const npc=npcs.find(n=>n.def===def);
+          npc.actor.stop();
+          choices.unshift({label:'Give me a guided tour',fn:()=>tourDataCenter({npc,zone,player,walkTo,isWalkable,toast})});
+        }
         if(def.talk==='rover_driver')choices.push({label:'Browse the catalog',fn:()=>runAction('shop_apartment')});
         return showDialogue({name,text:def.line,choices:[...choices,{label:'Goodbye'}]});
       }
@@ -1487,7 +1557,7 @@
         const text=districtTrial.judge && def.id==='district_reporter'
           ? districtTrial.judge.name+' is presiding. I have your practice notes right here.' : def.note;
         const choices=[{label,fn:districtTrial.open}];
-        if(def.id==='district_clerk')choices.push({label:'Where are the judges?',fn:()=>showDialogue({name:'Mina Reyes',
+        if(def.id==='district_clerk')choices.push({label:'Where are the judges?',fn:()=>showDialogue({name:'Tim Tungsten',
           text:'Five visiting judges take district cases. The Supreme Court robots follow a separate public schedule.',
           choices:[{label:'Visiting judges · Chambers',fn:()=>guideTo('judges_chambers')},...MARS_JUSTICES.map(j=>{
             const location=justiceZone(j.justiceId,viewMinute())||'courtroom';
@@ -1503,6 +1573,7 @@
           text: court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find four robots on the floor, three in chambers and two out visiting. Choose Meet the justices to find one.'
             : 'Please keep the center aisle clear. You can talk to the justices at the next recess.',
           choices: [
+            {label:'Simulated oral argument · Ask Supreme Court',fn:()=>openLectern()},
             {label:'Vega v. Movemo, LLC · Interactive appeal',fn:districtTrial.open},
             {label:'Vale v. Dome Transit · Quick practice',fn:()=>oralArgument(showDialogue)},
             {label:'Learning Resources · Recorded hearing',fn:()=>guideTo('great_hall')},
@@ -1724,26 +1795,35 @@
       $('panel-inner').classList.add('travel-panel');
       const survey=document.createElement('section');
       survey.className='survey';
-      survey.innerHTML='<div class="atlas"><i></i><i hidden></i></div><div class="itinerary"><small></small><strong></strong><p></p><div><button>Show entrance</button> <button class="jump"></button></div></div>';
-      const [origin,pin]=survey.querySelectorAll('i'), [guide,jump]=survey.querySelectorAll('button');
-      const point=(mark,id)=>{const [x,y]=mapPoint(id);mark.style.left=x+'%';mark.style.top=y+'%';};
-      point(origin,zone.id);
+      survey.innerHTML='<nav class="atlas" aria-label="The Judicial Dome"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><i></i><i hidden></i></nav><div class="itinerary"><small></small><strong aria-live="polite"></strong><p></p><div><button>Show entrance</button> <button class="jump"></button></div><nav class="map-rooms" aria-label="In the same building"></nav></div>';
+      const [guide,jump]=survey.querySelectorAll('button');
+      const showPlace=mountTravelMap(survey,zone.id,id=>body.querySelector('[data-travel="'+id+'"]').click());
       const search=document.createElement('input');
       search.type='search';search.placeholder='Search places, people or activities';search.setAttribute('aria-label',search.placeholder);
       search.className='route-search';
-      body.append(survey,search);
+      const count=document.createElement('h3');
+      count.setAttribute('role','status');
+      count.className='map-count';
+      body.append(survey,count,search);
       search.oninput=()=>{
+        let visible=0;
         for(const group of body.querySelectorAll('.destinations')){
-          for(const b of group.children)b.hidden=!b.dataset.search.includes(search.value.trim().toLowerCase());
+          for(const b of group.children){
+            b.hidden=!b.dataset.search.includes(search.value.trim().toLowerCase());
+            if(!b.hidden)visible++;
+          }
           group.hidden=group.previousElementSibling.hidden=![...group.children].some(b=>!b.hidden);
         }
+        count.textContent=visible?visible+' destination'+(visible===1?'':'s'):'No matches · Try another name or activity';
       };
       function select(id,here,locked){
         const name=CAMPUS[id][1];
-        point(pin,id);pin.hidden=here;
+        showPlace(id);
+        for(const b of body.querySelectorAll('[data-travel]'))b.setAttribute('aria-pressed',String(b.dataset.travel===id));
         survey.querySelector('small').textContent='● You are at '+zoneTitle();
-        survey.querySelector('strong').textContent=name;
-        survey.querySelector('p').textContent=here?'Choose a destination below.':itinerary(zone.id,id).slice(1).map(key=>CAMPUS[key][1]).join(' → ')||directions(id);
+        survey.querySelector('strong').textContent=here?'The Judicial Dome':name;
+        survey.querySelector('p').textContent=here?'Pick a landmark on the map or search below.':
+          teleport?CAMPUS[id][2]:itinerary(zone.id,id).slice(1).map(key=>CAMPUS[key][1]).join(' → ')||directions(id);
         guide.hidden=here; jump.hidden=here||locked;
         jump.textContent=teleport?'✦ Confirm instant teleport':'Travel now';
         jump.onclick=()=>{
@@ -1756,11 +1836,10 @@
         body.scrollTop=0;
         if(!here)(locked?guide:jump).focus({preventScroll:true});
       }
-      select(zone.id,true,false);
       if(zone.id==='street'){
         const shortcuts=document.createElement('div');
         shortcuts.className='travel-street';
-        body.append(shortcuts);
+        count.before(shortcuts);
         function shortcut(label,run){
           const b=document.createElement('button');
           b.type='button';b.textContent=label;
@@ -1821,8 +1900,10 @@
           destinations.append(button);
         }
       }
-      body.scrollTop = 0;
-      body.querySelector('button').focus({preventScroll:true});
+      search.oninput();
+      select(zone.id,true,false);
+      survey.tabIndex=-1;
+      survey.focus({preventScroll:true});
     }
 
     // ---------------------------------------------------------------------------
@@ -2282,8 +2363,8 @@
       refreshPaintings = null;
       activities.cleanup();
       if (docReview.active) stopDocumentReview(false);
-      player?.stop();
       hideDialogue();
+      player?.stop();
       endNarration();
       $('panel-inner').classList.remove('darts-panel', 'campus-panel', 'travel-panel', 'sidebar-panel', 'arcade-panel', 'stack-panel', 'zen-panel', 'ops-panel');
       opsConsole?.stop(); opsConsole = null;
@@ -2296,6 +2377,7 @@
     }
     $('panel-close').addEventListener('click', () => {
       endNarration();
+      districtTrial.roam();
       // The transcript can be dismissed with its button, Escape or the panel X.
       if (!$('panel').classList.contains('hidden') && $('depo-back')) return $('depo-back').click();
       closeJusticeChat();
@@ -2577,7 +2659,7 @@
       actor.facing = player.x - player.y < actor.x - actor.y ? -1 : 1;
       player.facing = -actor.facing;
       const choices = [
-        { label: online && serverFeatures?.justices ? 'Ask a question' : 'Read the opinion', fn: () => askJusticeAt(member) },
+        { label: 'Ask a question', fn: () => askJusticeAt(member) },
         { label: 'Court docket', fn: openJudgeStatus },
         { label: 'Goodbye' },
       ];
@@ -2661,9 +2743,7 @@
         choices: [
           ...courtControls(),
           { label: 'Meet the justices', fn: () => openBench(court.bench) },
-          { label: 'Oral arguments', fn: () => showDialogue({ name: 'Oral arguments',
-            text: 'Visit the Great Hall Information Desk to hear the full recording of Learning Resources v. Trump or to practice arguing a Mars appeal.',
-          }) },
+          { label: 'Oral arguments', fn: () => openLectern() },
           { label: 'Close' },
         ],
       });
@@ -2683,7 +2763,7 @@
 
     function startDocumentReview() {
       if (state.zone !== 'office' && !(state.zone === 'associates' && claimedDesk)) {
-        toast('The active files are in the main office.');
+        toast('The active files are in the firm lobby.');
         return;
       }
       hideDialogue();
@@ -3062,7 +3142,7 @@
         onlineStandRequest();
       }
       if(student){
-        student=null;clearTimeout(classTimer);
+        student=null;clearTimeout(classTimer);endNarration();
         if(online)online.client.sendStand();else if(inGame)showChat('solo');
       }
       if (!player || !['watching', 'sitting'].includes(player.activity)) return;
@@ -3360,6 +3440,85 @@
     // A readable plaque, bust, statue, sign or rack label: a dialogue for a short
     // note, a panel for the longer reads. `prop.footer` names the tour it belongs to.
     const COURT_FOOTER = 'Supreme Court of Mars tour · educational notes, not legal advice. Seat counts follow SCOTUSblog’s courtroom guide.';
+    function openLectern(prop) {
+      showDialogue({
+        name: 'Simulated oral argument · Ask Supreme Court',
+        text: 'Stand before the robot bench and type your answers.' + (online ? ' Anyone in your firm can watch a live argument.' : '') + ' For private drills, choose Take the lectern or From the briefs.',
+        choices: [
+          { label: mootLabel(), fn: visitLiveMoot },
+          { label: 'Take the lectern', fn: () => startRehearsal('practice') },
+          { label: 'From the briefs', fn: () => startRehearsal('briefs') },
+          ...(prop ? [{ label: 'Read the lectern plaque', fn: () => openPlaque(prop) }] : []),
+          { label: 'Leave' },
+        ],
+      });
+    }
+
+    function mootLabel() {
+      return online?.room.moot ? 'Watch live' : online ? 'Host live argument' : 'Argue in court';
+    }
+
+    function visitLiveMoot() {
+      if (closeArgument || !inGame || entering) return;
+      if (online?.room.hearing) return toast('The recorded hearing is using the courtroom.');
+      hideDialogue();
+      if (zone.id === 'great_hall') return enterZone('courtroom', null, 0, visitLiveMoot);
+      if (zone.id !== 'courtroom') return guideTo('great_hall');
+      if (online && (!online.room.me || online.status !== 'online')) return toast('Waiting for the firm to reconnect.');
+      player.stop();
+      hush();
+      stopJusticeGreeting();
+      const me = online?.room.me || {pid:'solo',name:state.name};
+      function position(pos, activity) {
+        player.stop();
+        Object.assign(player, pos, {activity});
+        state.pos = {...pos};
+      }
+      liveMoot = openLiveMoot({
+        me, watch:online?.room.moot,
+        send:online && (data => online?.client.send('moot',data)),
+        look(pid) {
+          const record = online?.room.players[pid];
+          return pid === me.pid ? player.look : record ? remoteLook(record) : {};
+        },
+        onJoin(seat) {
+          if (seat == null) position({x:12,y:6},'arguing');
+          else position(GALLERY_SEATS[seat],'sitting');
+        },
+        onClose(joined, notice) {
+          liveMoot = closeArgument = null;
+          if (joined && zone?.id === 'courtroom') position(ZONES.courtroom.spawn,null);
+          if (!inGame) return;
+          refreshZoomTools();
+          refreshStations(true);
+          canvas.focus({preventScroll:true});
+          if (notice) toast(notice);
+        },
+      });
+      closeArgument = () => liveMoot?.close();
+    }
+
+    // A private exercise never calls the shared hearing's onStart, moves the
+    // attorney or sends a room action. The desk owns teardown when it is open.
+    function startRehearsal(mode, fromDesk = false) {
+      if (!fromDesk && closeArgument) return;
+      player.stop();
+      hush();
+      stopJusticeGreeting();
+      setRecordingActive(true);
+      const close = openRehearsal({ mode, muted: prefs.muted, fromDesk, onClose(returnToPlay) {
+        setRecordingActive(false);
+        if (!fromDesk) {
+          closeArgument = null;
+          canvas.focus({preventScroll:true});
+          // Another player can start a shared gallery while we are at the lectern.
+          if (returnToPlay) joinAssignedHearing();
+        }
+      } });
+      if (!fromDesk) closeArgument = close;
+      return close;
+    }
+
     function visitCourtDesk(prop, direct=false) {
       if (closeArgument || (!direct && (zone.id !== 'great_hall' || !prop))) return;
       player.stop();
@@ -3375,6 +3534,8 @@
         remote:pid=>online?.remotes.get(pid), flags:()=>online?.room.flags,
         onVisit: () => openPlaque(prop),
         onRequest: openArgumentRequests,
+        onLiveMoot: visitLiveMoot, moot:()=>online?.room.moot,
+        onRehearse: mode => startRehearsal(mode, true),
         onVega:()=>enterZone('courtroom',null,0,districtTrial.open),
         onPractice: () => enterZone('courtroom',{x:12,y:6},0,()=>{
           if(!firm && court?.phase==='recess'){
@@ -3631,13 +3792,13 @@
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 38 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At LQ HQ, try the three lobby computers or take the elevator to the Observatory, LQ Laboratory or Conference Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 39 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At Hardsell &amp; Firestone, take the lobby’s brass elevator to the Conference Room (2), Linda (3) or Jim (4). Use the side door for the Associates’ Floor. Ask Mara for a guided tour of the Data Center. At LQ HQ, use the lobby computers or ride the elevator to the Observatory, Laboratory, Conference Room or Ray’s Regulatory Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Home or Tailor → Wardrobe</b> for owned accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Gold and Ethics</h4><p>Correct answers in scored packs earn gold, multiplied by your correct streak. Repeated wrong answers cause increasing Ethics damage. Correct streaks, resting in your apartment, coffee, the office espresso machine and the snack fridge restore Ethics. At zero Ethics the character run ends: gold, upgrades and drafts are reset. Wrong answers collect on your study list (Record), which you can export as Markdown. The separate billable timer counts only while a question or assignment is open.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first firm day</h4><p>Read the two synthetic files, flag evidence and complete six writing assignments to unlock the capstone. Committing locks each reply until the partner responds. Checklist choices receive authored feedback and study gold without Ethics damage; your prose is saved for self-comparison, not graded by live AI.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat and the shared board are available online. During recess, visit the robots on the Supreme Court floor or in chambers. In the online firm, everyone sees each answered question. In solo play, read excerpts from the opinions. At the Great Hall Information Desk, attend the full oral argument in Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Research and local play</h4><p>Visit the free Law Library for state rules, MPRE study notes, Canadian materials and SRA standards. The Ethics Treatise Shelf upgrade opens the same library at your office. Solo progress stays in this browser, with no account or cross-device sync. Shannon’s has scripted characters. Room chat and the shared board are available online. Find the robots on the Supreme Court floor, in chambers or on walks around the dome. In the online firm, everyone sees answered Justice chat questions. In solo play, try guided questions and listen to the answers. At the Great Hall Information Desk or courtroom lectern, select <b>Host live argument</b> online or <b>Argue in court</b> solo. Type at the lectern and hear the robot bench. Other players can select <b>Watch live</b> to hear each question and see submitted answers. For private practice, choose <b>Take the lectern</b> or <b>From the briefs</b>. The desk also offers the full recording of Learning Resources v. Trump. In the online firm, enter the courtroom to join other listeners mid-argument.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Need help?</h4><p><a href="docs/PLAYING.html" target="_blank" rel="noopener">Player guide</a> · <a href="docs/JURISDICTIONS.html" target="_blank" rel="noopener">Jurisdictions and sources</a>. <b>Email HR · Report a bug</b> prepares a GitHub report for you to review and submit. Nothing is sent automatically. This is unofficial educational practice, not legal advice.</p></div></div>`;
       $('start-tutorial').onclick = () => {
         $('panel-close').click();
@@ -4210,6 +4371,7 @@
     }
 
     function backToTitle() {
+      closeArgument?.();
       closeJusticeChat();
       inGame = false;
       guideTo(null);clearJusticeDrafts();
@@ -4232,6 +4394,7 @@
 
     function handleExpiredSession() {
       if (!online) return;
+      closeArgument?.();
       closeJusticeChat();
       online.client?.close();
       inGame = false;
@@ -4303,6 +4466,7 @@
         }
         if(['zone','left'].includes(msg.t)&&msg.pid===spectator?.pid){spectator=null;buildNpcs();clearScene();}
       }
+      if(msg.t==='chat'&&msg.pid==='npc:claus'&&zone?.id==='law_school')voiceLesson(msg.lesson);
       if(msg.t==='student'&&zone?.id==='law_school'){
         if(msg.pid===online.room.me.pid){
           if(msg.seated)seatStudent(msg);
@@ -4316,14 +4480,44 @@
         }
         return;
       }
-      if(msg.t==='practice')return districtTrial.receive(msg);
+      if(msg.t==='practice'||msg.t==='court_floor')return districtTrial.receive(msg);
       if(msg.t==='debate')return justiceChat?.receive?.(msg);
+      if(msg.t==='moot_error'){
+        if(liveMoot)liveMoot.error(msg.message);
+        else {
+          // Another player can claim the lectern during the walk from the desk.
+          if(attending && online.room.moot) closeArgument?.();
+          toast(msg.message);
+        }
+        return;
+      }
+      const previousMoot = online.room.moot;
       const effects = applyRoomMessage(online.room, msg);
       for (const effect of effects) applyRoomEffect(effect);
-      if((msg.t==='hearing'||msg.t==='snapshot') && inGame && zone?.id==='courtroom' && !closeArgument) {
-        const {hearing,me}=online.room;
-        if(hearing?.seats.some(s=>s.pid===me?.pid))visitCourtDesk(null,true);
+      if(msg.t==='moot'||msg.t==='snapshot'){
+        const moot = online.room.moot;
+        if (inGame && previousMoot?.id !== moot?.id) {
+          refreshStations(true);
+          closeArgument?.refreshLive?.();
+          if (moot && !moot.inputs && !closeArgument) toast(moot.name+' is at the lectern. Watch live at the Supreme Court of Mars.');
+        }
+        if (liveMoot) liveMoot.receive(moot);
+        // A start or watch acknowledgement can arrive just after closing setup.
+        else if (moot?.inputs && !previousMoot?.inputs) {
+          online.client.send('moot',{op:moot.pid===online.room.me?.pid?'end':'leave',id:moot.id});
+        }
       }
+      if(msg.t==='hearing'||msg.t==='snapshot') {
+        if (liveMoot && online.room.hearing) liveMoot.close();
+        closeArgument?.refreshLive?.();
+        joinAssignedHearing();
+      }
+    }
+
+    function joinAssignedHearing() {
+      if(!online || !inGame || zone?.id!=='courtroom' || closeArgument) return;
+      const {hearing,me}=online.room;
+      if(hearing?.seats.some(s=>s.pid===me?.pid))visitCourtDesk(null,true);
     }
 
     function remoteActor(pid) {
@@ -4529,6 +4723,7 @@
         prop.occupant = holder ? (holder.pid === online.room.me?.pid ? state.name : holder.name) : (claimedDesk === prop.deskId ? state.name : null);
         const unit=(Number(prop.deskId[1])-1)*2+(prop.deskId[0]==='A'?1:2);
         const owner=online?.room.units[unit];
+        prop.deskOwner = owner || '';
         prop.assignment=online?'Desk '+prop.deskId+' · '+(owner?owner+' · '+(prop.occupant?'Seated':'Away'):'Unassigned')+(holder?.label?' · '+holder.label:''):'';
         const seat=ZONES.associates.props.find(p=>p.forDesk===prop.deskId);
         seat.interact={label:()=>prop.interact.label(prop),action:'desk_chair'};
@@ -4643,7 +4838,7 @@
         dayCycle.tick(performance.now());
         // The hearing camera draws and advances these same actors. Do not run
         // the usual recess, navigation or billable-time loop under the hearing.
-        if(attending){
+        if(attending || liveMoot){
           if (tutorial.active) tutorial.hide();
           if(online)tickOnline(0);
           schedule();
@@ -4670,8 +4865,8 @@
         renderer.bubbles = bubbles.size ? speechBubbles(remotes) : [];
         const practice=districtTrial.frame({zone,player,npcs,remotes,me:online?.room.me?.pid,walkable:isWalkable,view:renderer},dt);
         if(practice){
-          renderer.bubbles=[];renderer.speakerFrame=null;
-          renderer.render(zone,practice.player,practice.npcs,null,t,practice.remotes);
+          if(renderer.trialFrame){renderer.bubbles=[];renderer.speakerFrame=null;}
+          renderer.render(zone,practice.player,practice.npcs,renderer.trialFrame?null:hover,t,practice.remotes);
         }else renderer.render(zone, player, npcs, hover, t, remotes, traffic ? traffic.drawables() : []);
         positionSpeech(renderer);
         positionDoors();
@@ -4759,6 +4954,7 @@
     // Another tab must not continue spending or reviving an out-of-date character.
     window.addEventListener('storage', (event) => {
       if (event.key !== 'lawscape_save_v2' || !inGame || online) return;
+      closeArgument?.();
       closeJusticeChat();
       inGame = false;
       guideTo(null);clearJusticeDrafts();
@@ -5884,7 +6080,7 @@
     const QUICKSHIP = 'QuickShip Logistics, LLC';
     const BOBBY_BENSON = {
       name:'Bobby “Big Rig” Benson', role:'Rover Driver',
-      look:{workwear:'freight',suit:'#415263',shirt:'#5d3c34',hat:'cap',boots:true,silhouette:'relaxed',gender:'male',skin:2,hair:1,hairStyle:0,eye:0,facialHair:4},
+      look:{robotCrew:'bobby',workwear:'freight',suit:'#415263',shirt:'#5d3c34',hat:'cap',boots:true,silhouette:'relaxed'},
     };
 
     const ROVER_CREW = {
@@ -5893,15 +6089,16 @@
         x:6,y:3,facing:-1,icon:'dot',talk:'rover_driver',
         line:'No tunnel yet? That’s my route. I drive rovers between pods for '+QUICKSHIP+'.',
         topics:[
-          ['What’s on the rover today?', 'Two new teeth for a digger named Spade and one very small box of peaches. Mara Calder runs the mining crew from the Data Center. The peaches are for her.'],
+          ['What’s on the rover today?', 'Two new teeth for a digger named Spade and one very small box of peaches. Mara Calder runs the Data Center and keeps the diggers working. The peaches are for her.'],
+          ['What’s in your headphones?', 'Bobby’s Packet Run. I sampled the dispatch keyboard for the beat. A little lo-fi techno makes the long haul to Greenhouse Pod fly by.'],
           ['Why “Big Rig”?', 'I drove trucks back on Earth. If you’re here about Sandoval, save those questions for my deposition in the firm’s conference room.'],
         ],
       },
       supervisor:{
-        id:'mara_calder',name:'Mara Calder · Mining Supervisor',role:'Mining Supervisor',
+        id:'mara_calder',name:'Mara Calder · Data Center Supervisor',role:'Data Center Supervisor',
         x:6,y:13,facing:1,icon:'dot',talk:'mining_crew',
-        look:{gender:'female',skin:4,hair:0,hairStyle:10,eye:1,workwear:'mining',suit:'#bf5425',shirt:'#243e4a',hardHat:true,boots:true},
-        line:'My robots dig. I decide where. I’m the human supervisor of the robot miners terraforming Mars.',
+        look:{robotCrew:'mara',workwear:'mining',suit:'#bf5425',shirt:'#243e4a',hardHat:true,boots:true},
+        line:'I supervise the Juris Data Center. I keep the servers cool and the backup power ready. I also send the mining crew their routes from here.',
         topics:[
           ['How does the crew terraform Mars?', 'Spade cuts shallow channels in the ice field. Rill follows with a meltwater pipe. We’re turning a patch of dust at Greenhouse Pod into our first orchard.'],
           ['Check the shift log', 'Spade is down two teeth. I called Bobby at the Shipping Depot. Until we have a tunnel, he’s the only one who can get the spares out here before sundown.'],
@@ -6013,6 +6210,8 @@
     const { prefs } = require("js/prefs.js");
     const { BENCH_GREETINGS, US_BENCH } = require("js/data/court.js");
     const { resolveScene } = require("js/audio/scene.js");
+    const { MERIDIAN, meridianPulse } = require("js/audio/meridian.js");
+    const { BOBBY } = require("js/audio/bobby.js");
 
     let ctx = null;
     let musicBus = null, ambienceBus = null, sfxBus = null;
@@ -6030,6 +6229,8 @@
     // Chords are MIDI note lists; `lead` holds one melody note (or 0 for a rest)
     // per eighth note, eight to the bar, looping over the whole progression.
     const THEMES = {
+      meridian: MERIDIAN,
+      bobby: BOBBY,
       // Warm and unhurried: the firm's main floor.
       office: {
         bpm: 84, swing: 0, pad: 'triangle', leadWave: 'triangle', drums: 'soft',
@@ -6098,6 +6299,11 @@
     function setRecordingActive(value) { recording=value; levels(); }
     function gameVoicesAllowed(explicitPlayback=false) { return !recording && (explicitPlayback || !scene.quiet) && !prefs.muted && prefs.voices; }
     function audioScene() { return scene; }
+    function roomWoofer(){
+      if(!ctx || ctx.state!=='running' || current?.theme!==MERIDIAN || scene.source!=='room' ||
+         prefs.muted || paused || recording || !prefs.music)return 0;
+      return meridianPulse(current.step+(ctx.currentTime-current.nextAt)*MERIDIAN.bpm/30);
+    }
 
     function greetingsAllowed() {
       return scene.justiceGreetings && !recording && !prefs.muted && prefs.voices && !globalThis.document?.hidden;
@@ -6315,15 +6521,17 @@
     }
 
     function synthTrack(id) {
-      const gain = fadeIn(musicBus, 1.6);
+      const theme = THEMES[id];
+      const gain = fadeIn(musicBus, theme.sequencer ? .24 : 1.6);
       // Keep the existing echo inside the track so a previous room cannot
       // leak into a hearing or reappear when leaving a silent room.
       const echo = ctx.createGain(); echo.gain.value = 0.28;
-      const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
+      const delay = ctx.createDelay(1); delay.delayTime.value = theme.echoSeconds ?? 0.29;
       const feedback = ctx.createGain(); feedback.gain.value = 0.34;
       const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
       echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(gain);
-      return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
+      const sequencer = theme.sequencer?.(ctx, gain, echo);
+      return { id, theme, sequencer, step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
     }
 
     function syncSources(previous) {
@@ -6337,7 +6545,8 @@
         if (current) {
           const {gain, feedback, stop, direct} = current;
           const disconnect = stop || (() => { feedback.disconnect(); gain.disconnect(); });
-          if (crossingCourt || !scene.music || direct) disconnect();
+          // Cut sequenced rhythms and all scheduled hits at the door.
+          if (crossingCourt || !scene.music || direct || current.sequencer) disconnect();
           else {
             gain.gain.cancelScheduledValues(ctx.currentTime);
             gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
@@ -6372,7 +6581,8 @@
       if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
       const eighth = 30 / current.theme.bpm;
       while (current.nextAt < ctx.currentTime + 0.25) {
-        playStep(current, current.step, current.nextAt);
+        if (current.sequencer) current.sequencer(current.step, current.nextAt);
+        else playStep(current, current.step, current.nextAt);
         current.step += 1;
         current.nextAt += eighth;
       }
@@ -6421,7 +6631,7 @@
         default: break;
       }
     }
-    Object.assign(exports, { lowerScore, setRecordingActive, gameVoicesAllowed, audioScene, stopJusticeGreeting, playJusticeGreeting, applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
+    Object.assign(exports, { lowerScore, setRecordingActive, gameVoicesAllowed, audioScene, roomWoofer, stopJusticeGreeting, playJusticeGreeting, applyAudioPrefs, audioContext, sfxOutput, unlockAudio, setMusicZone, setMusicPaused, musicPaused, sfx });
   },
   "js/prefs.js": (exports, require) => {
     // Per-browser preferences: zoom, sound levels, the name on your desk plate.
@@ -6644,6 +6854,8 @@
       partner:    { title: 'Corner Office', style: 'Slow analog chords' },
       apartment:  { title: 'Goodnight, Tudor', style: 'Music-box lullaby' },
       courtroom:  { title: 'All Rise', style: 'Chamber organ' },
+      meridian:   { title: 'Signal Meridian', style: 'Techno · 132 BPM' },
+      bobby:      { title: 'Bobby’s Packet Run', style: 'Lo-fi techno · 96 BPM' },
       assembly:   { title: 'Built to Order', style: 'Light techno', planned: true },
     };
 
@@ -6686,6 +6898,7 @@
       lq_hq:            { music: 'associates' },
       lq_lab:           { music: 'associates' },
       lq_conference:    { music: 'partner' },
+      lq_regulatory:    { music: 'meridian' },
       datacenter:       { ambience: ['fans'], effects: 'storm' },
 
       law_school:       { music: 'office' },
@@ -6720,17 +6933,260 @@
       apartment:        { music: 'apartment', device: 'apartment_speakers' },
       sidebar:          { music: 'sidebar', device: 'jukebox' },
       steakhouse:       { music: 'sidebar' },
-      depot:            { music: 'associates' },
+      depot:            { music: 'bobby' },
       tailor:           { music: 'apartment' },
       barbershop:       { music: 'apartment' },
     };
     Object.assign(exports, { TRACKS, AMBIENCE, PLAYABLE_TRACKS, MUSIC_DEVICES, hasDevice, validSelection, normalizeListening, SOUND_PROFILES });
+  },
+  "js/audio/meridian.js": (exports, require) => {
+    // Signal Meridian • original G minor techno for Ray's Regulatory Room.
+    // Make a small kit on the first visit. The audio clock plays the hits, so
+    // panning a map or waiting on a search doesn't drive the rhythm.
+    const { instrumentKit } = require("js/audio/kit.js");
+
+    const bpm = 132;
+    const sixteenth = 15 / bpm;
+    const tau = Math.PI * 2;
+    const { sin, exp, tanh } = Math;
+    const instruments = instrumentKit(0x436f7572, sample => {
+      return {
+        // Pitch falls to G1. The clipped transient remains audible on a phone.
+        kick: sample(.36, (t,n) => {
+          const phase = tau * (49*t + 2.3*(1-exp(-58*t)) + .35*(1-exp(-700*t)));
+          return .47*tanh(2.8*exp(-9*t)*sin(phase))*exp(-5*t) + .14*n*exp(-380*t);
+        }),
+        clap: sample(.22, (t,n,h) => {
+          const bursts = t < .03 ? exp(-200*(t % .01)) : .72*exp(-23*(t-.03));
+          return bursts*(.24*n + .08*h + .11*sin(tau*182*t)*exp(-22*t));
+        }),
+        hat: sample(.2, (t,n,h) => exp(-23*t)*(.19*h + .035*sin(tau*6227*t)*sin(tau*1129*t))),
+        tick: sample(.052, (t,n,h) => .16*h*exp(-89*t)),
+        rim: sample(.12, (t,n) => .11*exp(-46*t)*(sin(tau*563*t) + .6*sin(tau*811*t) + .7*n)),
+        bass: sample(.14, t => {
+          const p = tau*49*t;
+          return .28*Math.min(1, t*330)*exp(-11*t)*tanh(1.6*sin(p) + .8*sin(2*p) + .6*exp(-21*t)*sin(4*p));
+        }),
+        // A short FM pluck with a glassy attack and soft tail, tuned to G4.
+        ping: sample(.48, t => {
+          const p = tau*392*t;
+          return .115*exp(-11*t)*(sin(p+1.7*exp(-36*t)*sin(2*p)) + .32*sin(1.006*p));
+        }),
+        chord: sample(.36, t => {
+          const p = tau*196*t;
+          return .056*exp(-13*t)*(sin(p) + .64*sin(p*1.008) + .48*sin(2*p) + .3*sin(3*p));
+        }),
+      };
+    });
+
+    // Each pair of bars moves from G minor through E-flat and F, then home.
+    const harmony = [
+      [0, 3, 7, 10], [0, 3, 7, 14], [-4, 0, 3, 7], [-2, 2, 5, 12],
+    ];
+    const hook = [
+      [1, 0], [3, 7], [6, 10], [9, 7], [14, 3],
+      [16, 0], [19, 7], [22, 12], [26, 10], [29, 5],
+    ];
+    const melody = new Map(hook);
+
+    function kickActive(bar,slot){
+      return !(bar>=16 && bar<20) && !(bar%8===7 && slot>=12);
+    }
+
+    // Position is measured in eighth notes. Use the same breaks and release
+    // as the kick so the speaker cones settle during the quieter bars.
+    function meridianPulse(position){
+      if(position<0)return 0;
+      const bar=Math.floor(position/8)%32;
+      if(!kickActive(bar,Math.floor(position%8)*2))return 0;
+      return Math.exp(-9*(position%2)*30/bpm);
+    }
+
+    function sequencer(ctx, output, echo) {
+      const hit = instruments(ctx, output, echo);
+      return (step, start) => {
+        const bar = Math.floor(step/8) % 32;
+        const chord = harmony[Math.floor(bar/2) % harmony.length];
+        const breakdown = bar >= 16 && bar < 20;
+        const lift = bar >= 20 && bar < 28;
+        // Swing only the ghost sixteenths. The kick and open hats stay straight.
+        for (let sub = 0; sub < 2; sub++) {
+          const at = start + sub*sixteenth*1.065;
+          const slot = step % 8 * 2 + sub;
+          const beat = slot % 4;
+          const turnaround = bar % 8 === 7 && slot >= 12;
+          if (kickActive(bar,slot)) {
+            if (beat === 0) hit('kick', at);
+            if (beat === 2) {
+              hit('bass', at, 1, chord[0]);
+              hit('hat', at, .74);
+            }
+            if (beat === 3 && slot !== 7) hit('bass', at, .58, chord[0] + (slot === 11 ? 12 : 0));
+            if (beat === 1 && bar >= 4) hit('bass', at, .45, chord[0]);
+            if (slot === 4 || slot === 12) hit('clap', at, .8);
+          }
+          if (sub && (!breakdown || bar >= 18)) hit('tick', at, beat === 1 ? .37 : .6);
+          if (slot === 7 || (slot === 13 && bar % 2)) hit('rim', at, .54, 0, true);
+          if (slot === 3 || (slot === 10 && bar % 2) || (breakdown && slot === 0)) {
+            for (const interval of chord) hit('chord', at, breakdown ? .96 : .66, interval, true);
+          }
+          const note = melody.get(16*(bar % 2)+slot);
+          if (note !== undefined && (bar % 8 < 6 || lift)) {
+            hit('ping', at, lift ? .95 : .74, note, true);
+            if (lift && sub) hit('ping', at + sixteenth, .34, note+12);
+          }
+          if (turnaround || (bar === 19 && slot >= 8)) hit('clap', at, .08 + (slot-8)*.07, slot-10);
+        }
+      };
+    }
+
+    const MERIDIAN = { bpm, sequencer, echoSeconds: 3*sixteenth };
+    Object.assign(exports, { meridianPulse, MERIDIAN });
+  },
+  "js/audio/kit.js": (exports, require) => {
+    // Synthesize short mono samples once per AudioContext. A deterministic noise
+    // stream keeps previews and in-game performances of each kit in sync.
+    function sampler(ctx, seed) {
+      return (length, waveform) => {
+        const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * length), ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let previous = 0;
+        for (let i = 0; i < data.length; i++) {
+          const t = i / ctx.sampleRate;
+          seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+          const noise = seed / 2147483648 - 1;
+          const edge = Math.min(1, t * 1800, (length - t) * 150);
+          data[i] = edge * waveform(t, noise, (noise - previous) / 2);
+          previous = noise;
+        }
+        return buffer;
+      };
+    }
+
+    // Only the buffers are shared. All hits and echo sends belong to the active
+    // track, so they disconnect together when the player leaves.
+    function instrumentKit(seed, build) {
+      const kits = new WeakMap();
+      return (ctx, output, echo) => {
+        if (!kits.has(ctx)) kits.set(ctx, build(sampler(ctx, seed)));
+        const kit = kits.get(ctx);
+        return (name, at, volume = 1, semitones = 0, wet = false) => {
+          const source = ctx.createBufferSource();
+          source.buffer = kit[name];
+          source.playbackRate.value = 2 ** (semitones/12);
+          const level = ctx.createGain();
+          level.gain.value = volume;
+          source.connect(level);
+          level.connect(output);
+          if (wet) level.connect(echo);
+          source.start(at);
+        };
+      };
+    }
+    Object.assign(exports, { instrumentKit });
+  },
+  "js/audio/bobby.js": (exports, require) => {
+    // Bobby’s Packet Run • an instrumental shift on the QuickShip terminal.
+    const { instrumentKit } = require("js/audio/kit.js");
+
+    const bpm = 96;
+    const sixteenth = 15 / bpm;
+    const tau = Math.PI * 2;
+    const { sin, exp, tanh } = Math;
+    const instruments = instrumentKit(0x526967, sample => ({
+      kick: sample(.43, (t,n) => {
+        const p = tau * (53*t + 1.64*(1-exp(-61*t)));
+        return .42*tanh(1.9*sin(p))*exp(-8*t) + .07*n*exp(-230*t);
+      }),
+      snare: sample(.23, (t,n,h) => {
+        const skin = .16*sin(tau*(179*t + .35*(1-exp(-75*t))));
+        return skin*exp(-39*t) + (.21*n - .14*h)*exp(-20*t);
+      }),
+      hat: sample(.16, (t,n,h) => (.12*h + .026*sin(tau*4540*t))*exp(-37*t)),
+      // Two resonances for the switch and a softer click on key-up.
+      key: sample(.13, (t,n) => {
+        const hit = (s) => exp(-91*s)*(.18*n + .14*sin(tau*514*s) + .1*sin(tau*1474*s));
+        return t < .065 ? hit(t) : .48*hit(t-.065);
+      }),
+      // A low, slightly driven rover motor (D2) under the keyboard.
+      bass: sample(.48, t => {
+        const p = tau*73.416*t + .09*sin(tau*5*t);
+        return .21*Math.min(1, t*120)*exp(-5.8*t)*tanh(1.3*sin(p) + .5*sin(2*p) + .2*sin(3*p));
+      }),
+      // An electric piano with a slow tape wobble. Strum the four notes.
+      piano: sample(1.72, t => {
+        const p = tau*146.832*t + .21*sin(tau*1.4*t);
+        const tine = sin(p + .65*exp(-13*t)*sin(3*p)) + .43*sin(1.004*p);
+        return .065*Math.min(1,t*94)*exp(-2.3*t)*tine;
+      }),
+      // A soft, stepped four-bit signal answers the piano (D4).
+      bit: sample(.64, t => {
+        const p = tau*293.665*t;
+        const wave = Math.round(7*sin(p))/7;
+        return .093*Math.min(1,t*155)*exp(-6*t)*(wave + .22*sin(2*p) + .11*sin(3*p));
+      }),
+    }));
+
+    // Dm9, Bbmaj9, Fmaj9, C6/9. Intervals in semitones above each sample's D.
+    const route = [
+      {root:0, keys:[3,7,10,14]},
+      {root:-4, keys:[0,3,7,10]},
+      {root:-9, keys:[2,5,7,10]},
+      {root:-2, keys:[2,5,7,12]},
+    ];
+    const signal = [
+      [[2,7], [5,10], [8,14], [14,12]],
+      [[1,10], [4,7], [10,3]],
+      [[2,7], [6,12], [9,10], [12,7]],
+      [[3,5], [7,2], [10,0]],
+    ].map(notes => new Map(notes));
+    const typing = [[3,6,7,11], [2,3,9,14,15], [1,7,9,10], [3,5,6,11,14]];
+
+    function sequencer(ctx, output, echo) {
+      const hit = instruments(ctx, output, echo);
+      return (step, start) => {
+        const bar = Math.floor(step/8) % 32;
+        const turn = bar % 4;
+        const { root, keys } = route[turn];
+        const parked = bar >= 16 && bar < 20;
+        const rolling = (bar >= 8 && bar < 16) || (bar >= 20 && bar < 28);
+        for (let sub = 0; sub < 2; sub++) {
+          const slot = step % 8 * 2 + sub;
+          const at = start + sub*sixteenth*1.13;
+          const coast = bar % 8 === 7 && slot >= 12;
+          if (!parked && !coast) {
+            if (slot === 0 || slot === 8 || (rolling ? slot === 4 || slot === 12 : slot === 7)) {
+              hit('kick', at, slot === 7 ? .53 : .93);
+            }
+            if (slot === 4 || slot === 12) hit('snare', at+.016, .87);
+            if (slot === 2 || slot === 6 || slot === 10 || slot === 14) hit('hat', at, slot === 6 ? .58 : .87);
+            if (slot === 1 || slot === 6 || slot === 9 || slot === 14) {
+              const lift = slot === 14 ? (turn === 3 ? 2 : 7) : 0;
+              hit('bass', at, slot === 6 ? .72 : 1, root+lift);
+            }
+          }
+          if (typing[turn].includes(slot)) hit('key', at, parked ? .61 : .38, (slot*5)%9-4);
+          if (slot === 0 || slot === (turn%2 ? 11 : 9)) {
+            keys.forEach((note,i) => hit('piano', at + i*.011, slot ? .55 : .93, note, true));
+          }
+          const note = signal[turn].get(slot);
+          if (note !== undefined && (bar < 4 || rolling || parked || bar >= 30)) {
+            hit('bit', at, parked ? .53 : .85, note, true);
+            if (rolling && sub) hit('bit', at + sixteenth, .26, note+12);
+          }
+        }
+      };
+    }
+
+    const BOBBY = { bpm, sequencer, echoSeconds: 3*sixteenth };
+    Object.assign(exports, { BOBBY });
   },
   "js/ui/district-trial.js": (exports, require) => {
     const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
     const { judges } = require("js/data/district-trial.js");
     const { COURT_VERSION, mockPlaces, courtRoles, roleLabels, newPractice, mockTurn, minutesOfCase, exhibits, decide, suggestMove } = require("js/data/mock-court.js");
     const { trialStage } = require("js/ui/trial-stage.js");
+    const { mountJury } = require("js/ui/jury.js");
     const { now } = require("js/clock.js");
     const { narrate, endNarration } = require("js/audio/voice.js");
     const { Actor } = require("js/entities/actor.js");
@@ -6760,11 +7216,13 @@
 
     function createDistrictTrial(openPanel,close,api){
       const stage=trialStage(), local=new Map();
-      let shared=null, scene=null, panel=null, pending=false, compact=false, caption=true, volume=.85;
+      let shared=null, floor=null, panel=null, pending=false, compact=false, caption=true, volume=.85;
+      let jury=null;
       const current=()=>shared?.state.zone===api.zone()?shared:local.get(api.zone());
       const visitor=id=>DISTRICT_VISITORS.find(j=>j.justiceId===id);
       const visible=()=>panel?.isConnected&&!panel.closest('#panel')?.classList.contains('hidden');
-      function reset(){local.clear();shared=panel=scene=null;pending=false;stage.clear();}
+      function depart(){shared=floor=panel=jury=null;pending=false;stage.clear();}
+      function reset(){local.clear();depart();}
       function send(op,payload={}){
         const client=api.client();
         if(!client?.send('practice',{op,version:COURT_VERSION,session:shared?.session,rev:shared?.state.rev,...payload})){
@@ -6773,30 +7231,40 @@
         pending=true;
       }
       function receive(msg){
-        pending=false;
         if(msg.zone!==api.zone())return;
+        if(msg.t==='court_floor'){
+          const before=!!floor;
+          floor=msg.closed?null:{...msg,judge:visitor(msg.state.judge)};
+          if(before!==!!floor)api.refreshStations();
+          if(!floor&&!current())stage.clear();
+          return;
+        }
+        pending=false;
         if(msg.error){
-          if(shared&&/expired|No active|Rejoin/.test(msg.error)){shared=null;stage.clear();if(visible())open();}
+          if(shared&&/expired|No active|Rejoin/.test(msg.error)){shared=null;stage.clear();api.refreshStations();if(visible())open();}
           if(visible()){
-            const status=panel.querySelector('[role="status"]')||add(panel.querySelector('.practice-top'),'span');
+            const status=panel.querySelector('.practice-error')||add(panel.querySelector('.practice-top'),'span',null,'practice-error');
             status.setAttribute('role','status');status.textContent=msg.error;
           }else api.toast(msg.error);
           return;
         }
         if(msg.closed){
-          if(shared&&visible())close();
-          shared=null;stage.clear();return;
+          const dismiss=shared&&visible();
+          shared=null;stage.clear();api.refreshStations();
+          if(dismiss)close();
+          return;
         }
         if(msg.state?.version!==COURT_VERSION)return api.toast('Reload to update the hearing.');
-        const redraw=!shared||visible();
-        const instantRev=shared?.session===msg.session?shared.instantRev:msg.role==='watch'||msg.state.rev>0?msg.state.rev:-1;
-        shared={...msg,judge:visitor(msg.state.judge),instantRev};
+        const redraw=!shared||visible(), first=!shared;
+        floor=null;
+        shared={...msg,judge:visitor(msg.state.judge),cue:mockTurn(msg.state)};
+        if(first)api.refreshStations();
         if(redraw)present(shared);
       }
       function start(zone,judge){
         const state=newPractice(zone,judge,now());
         const file={state,judge:visitor(judge),gallery:[],session:'private-'+now(),roles:{},role:districtRole(state)};
-        local.set(zone,file);stage.clear();present(file);
+        local.set(zone,file);stage.clear();api.refreshStations();present(file);
       }
       function districtRole(state){return mockTurn(state).turn||courtRoles[state.zone][0];}
       function invite(person){
@@ -6806,16 +7274,23 @@
       function open(){
         const zone=api.zone(),district=zone==='district_court';
         const existing=current();
-        if(existing)return present(existing);
-        const body=openPanel(district?'Select judge':'Oral argument');
+        if(existing){
+          if(district&&shared)send('resume');
+          return present(existing);
+        }
+        const body=openPanel(district?floor?'Join trial':'Select judge':'Oral argument');
         const box=add(body,'section',null,'npc-panel');
         add(box,'strong',mockPlaces[zone]);
-        add(box,'p',district?'Mina Reyes · Choose a visiting judge. Question Hem and Mr. Moneybags and weigh the Gate 4 exhibits.':'Interview P.I.X. and argue a robot taxi crash. Represent Rosa Vega or join Linda Firestone for Movemo. Private practice lets you play both sides.');
+        add(box,'p',district?floor?'Tim Tungsten · '+floor.judge.name+' is presiding. Take an open seat below or start a private rehearsal.':
+          'Tim Tungsten · Choose a visiting judge. Question Hem and Mr. Moneybags and weigh the Gate 4 exhibits.':
+          'Interview P.I.X. and argue a robot taxi crash. Represent Rosa Vega or join Linda Firestone for Movemo. Private practice lets you play both sides.');
         const firm=!!api.client(),bar=add(box,'nav',null,'npc-actions');
         if(firm){
-          button(bar,'Join as '+roleLabels[courtRoles[zone][1]],()=>send('join'));
+          const seat=floor?courtRoles[zone].find(role=>!floor.roles[role]):courtRoles[zone][1];
+          if(seat)button(bar,'Join as '+roleLabels[seat],()=>send('join'));
           button(bar,'Watch from gallery',()=>send('watch'));
-          add(box,'small','Hosting shares the scripted record and your avatar with participants. A co-counsel seat stays reserved for 30 seconds after disconnect.');
+          add(box,'small',district?'Hosting shows the trial on the courtroom floor. Join the gallery for live captions and the transcript. A disconnected attorney’s seat is reserved for 30 seconds.':
+            'Hosting shares the scripted record and your avatar with participants. A co-counsel seat stays reserved for 30 seconds after disconnect.');
         }
         if(district){
           const grid=add(box,'div',null,'district-grid');
@@ -6825,7 +7300,7 @@
             new Actor(0,0,person.look).draw(pic.getContext('2d'),42,99,0);
             add(row,'strong',person.name);add(row,'p',judges[person.justiceId]);
             button(row,'Private practice',()=>invite(person));
-            if(firm)button(row,'Host shared case',()=>send('host',{judge:person.justiceId}));
+            if(firm&&!floor)button(row,'Host shared case',()=>send('host',{judge:person.justiceId}));
           }
         }else{
           button(bar,'Private practice',()=>start(zone));
@@ -6835,27 +7310,50 @@
       }
       function present(file){
         const s=file.state, node=mockTurn(s), online=file===shared, spectator=file.role==='watch';
+        const district=s.zone==='district_court';
+        const same=visible()&&panel.dataset.session===file.session&&+panel.dataset.rev===s.rev;
+        const scroll=same?panel.parentElement.scrollTop:0;
         endNarration();
         const body=openPanel(mockPlaces[s.zone]);
-        body.scrollTop=0;
-        scene=file;
-        scene.cue=node;
+        file.cue=node;
         // Only participants who hear a character in an exchange make a journal entry.
         if(!spectator&&node.who!=='bench'&&node.who!=='depo_reporter')api.remember(node.who);
         panel=add(body,'section',null,'practice');
+        panel.dataset.session=file.session;
+        panel.dataset.rev=s.rev;
+        if(district)add(panel,'small','Tim Tungsten · District Clerk  /  '+(online?'Gallery · '+file.gallery.filter(Boolean).length+' of 8':'Private hearing'),'practice-clerk');
         const top=add(panel,'div',null,'practice-top');
         add(top,'strong',(online?roleLabels[file.role]:'Private')+' · '+node.stage);
         const timer=add(top,'output',null,'practice-clock');
         timer.setAttribute('aria-label','Argument time');
         const view=button(top,stage.focused?'Return to room':'Focus speaker',()=>{view.textContent=stage.focus()?'Return to room':'Focus speaker';});
         button(top,'Skip walk',stage.skip);
-        const collapse=button(top,compact?'Show choices':'Hide choices',()=>{compact=!compact;collapse.textContent=compact?'Show choices':'Hide choices';main.hidden=compact;});
+        const collapse=button(top,compact?'Show details':'Hide details',()=>{compact=!compact;collapse.textContent=compact?'Show details':'Hide details';main.hidden=compact;});
+        if(district)button(top,'Walk around',close);
         const speaker=names[node.who]||file.judge?.name||'Court';
-        const captionBox=add(panel,'p',speaker+' · '+node.line,'practice-line');
-        captionBox.hidden=!caption&&spectator;
-        if(spectator)button(top,'Captions',()=>{caption=!caption;captionBox.hidden=!caption;});
+        const minutes=minutesOfCase(s);
+        const captions=add(panel,'div');
+        if(district&&minutes.length){
+          const last=minutes.at(-1);
+          add(captions,'p',roleLabels[last.turn]+' · '+last.answer,'practice-previous');
+        }
+        add(captions,'p',speaker+' · '+node.line,'practice-line');
+        captions.setAttribute('aria-live','polite');
+        captions.hidden=!caption&&spectator;
+        if(spectator){
+          const toggle=button(top,'Captions',()=>{caption=!caption;captions.hidden=!caption;toggle.setAttribute('aria-pressed',caption);});
+          toggle.setAttribute('aria-pressed',caption);
+        }
         const main=add(panel,'div');main.hidden=compact;
         add(main,'p',node.prompt);
+        if(district&&s.step==='gap'){
+          const key=JSON.stringify([file.session,s.jury?null:file.roles,s.jury]);
+          if(jury?.key!==key){
+            jury={key,element:document.createElement('section')};
+            mountJury(jury.element,s,{shared:online,spectator,role:file.role,roles:file.roles,session:file.session,client:api.client(),live:api.liveChief?.()});
+          }
+          main.append(jury.element);
+        }
         const choices=add(main,'div',null,'practice-choices');
         if(node.turn&&(!online||node.turn===file.role)){
           for(const [id,label] of node.options){
@@ -6898,7 +7396,7 @@
           if(key==='B'&&s.zone==='district_court')gateImage(facts);
         }
         const record=add(main,'details');add(record,'summary',(s.zone==='district_court'?'Copperfield’s notes':'Transcript')+' · '+s.rev+' moves');
-        for(const entry of minutesOfCase(s)){
+        for(const entry of minutes){
           add(record,'p',entry.stage+' · '+entry.line);
           add(record,'strong',roleLabels[entry.turn]+' · '+entry.answer);
           if(!spectator&&entry.note&&(!online||entry.turn===file.role))add(record,'p','Coaching · '+entry.note);
@@ -6907,33 +7405,45 @@
         if(!node.turn){
           add(controls,'strong','Record closed · Review the hearing below');
         }
-        button(controls,'View courtroom',close);
+        if(!district)button(controls,'View courtroom',close);
         if(online)button(controls,'Leave hearing',()=>send('leave'));
         if(!online||!spectator&&(!file.roles[courtRoles[s.zone][0]]||file.role===courtRoles[s.zone][0])){
           button(controls,'Adjourn',()=>{
             if(online)return send('end');
-            local.delete(s.zone);stage.clear();close();
+            local.delete(s.zone);stage.clear();api.refreshStations();close();
           });
         }
         add(main,'small','Fictional exercise · Ungraded · '+(online?'Shared scripted moves':'Private practice'));
+        body.scrollTop=scroll;
       }
       function frame(env,dt){
         env.view.trialFrame=null;
-        if(!visible()||!scene||scene.state.zone!==env.zone.id)return null;
+        const district=env.zone.id==='district_court';
+        if(!district&&env.zone.id!=='courtroom')return null;
+        const scene=current()||floor;
+        const active=visible();
+        if(!scene||scene.state.zone!==env.zone.id||!active&&!district)return null;
         const s=scene.state;
-        if(s.deadline){
+        if(active&&s.deadline){
           const clock=panel.querySelector('output');
           const seconds=Math.ceil((s.deadline-now())/1000);
           const light=seconds<=0?'Red light · finish answer':seconds+'s'+(['rule','ruleM'].includes(s.step)&&now()-s.at<15000?' · opening':'')+(s.reserve&&s.step!=='reply'&&s.step!=='rebut'?' · 20s reserved':'');
           if(clock.textContent!==light)clock.textContent=light;
         }
-        return stage.frame(scene,{...env,clock:now},dt,panel.closest('#panel-inner'));
+        return stage.frame(scene,{...env,clock:now},dt,active?panel.closest('#panel-inner'):null);
       }
       return {open,invite,reset,receive,frame,atTable:()=>null,
-        resume(){pending=false;if(shared&&api.zone()===shared.state.zone)send(shared.role==='watch'?'watch':'resume');},
-        depart(){shared=null;scene=panel=null;stage.clear();},
+        resume(){pending=false;if(shared&&api.zone()===shared.state.zone){
+          send(shared.role==='watch'?'watch':'resume');
+          if(!visible()&&api.zone()==='district_court')send('roam');
+        }},
+        roam(){if(shared&&visible()&&api.zone()==='district_court')send('roam');},
+        watch(){if(floor&&!current())send('watch');else open();},
+        get watchable(){return !!floor&&!current();},
+        get active(){return !!current();},
+        depart,
         get reserved(){return local.get('district_court')?.judge?.justiceId;},
-        get judge(){return visible()?stage.judge:current()?.judge;},get witness(){return visible()?stage.witness:null;}};
+        get judge(){return stage.judge;},get witness(){return stage.witness;}};
     }
     Object.assign(exports, { createDistrictTrial });
   },
@@ -6968,14 +7478,19 @@
     const COURT_LABELS = { recess: 'Recess', returning: 'All rise', session: 'In session' };
     const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 1 to 2 PM and 3 to 4 PM.';
 
+    const districtWalks = [
+      [[8,8],[8,9],[10,9]], [[12,4],[11,4],[11,6]], [[7,5],[5,5],[5,4],[9,4]],
+      [[11,9],[11,8],[13,8]], [[14,7],[13,7],[13,5]],
+    ];
     const DISTRICT_VISITORS = [
       ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
       ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
       ['scj-104','Anthony Kennedy','Kennedy',9,5,'Counsel, what freedom does your client stand to lose?'],
       ['scj-108','Stephen Breyer','Breyer',13,9,'Who would carry out your rule, counsel? Walk me through it.'],
       ['scj-101','John Paul Stevens','Stevens',14,5,'Counsel, what is the narrowest question we need to decide?'],
-    ].map(([justiceId,fullName,surname,x,y,greeting])=>({
+    ].map(([justiceId,fullName,surname,x,y,greeting],i)=>({
       justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
+      wander:true,speed:1.22,route:[[x,y],...districtWalks[i]],
       icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:x>=12?-1:1,
     }));
 
@@ -6984,21 +7499,30 @@
 
     // Rotate three visitors at each recess. Both rooms and the firm use the same clock.
     const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];
-    const loungeSpots = [[4,7],[8,3],[13,7]];
+    const loungeWalks = [
+      [[4,7],[4,4],[5,4],[5,9],[3,9]],
+      [[8,3],[6,3],[6,4],[10,4],[10,3]],
+      [[13,7],[12,9],[11,9],[12,4],[13,4]],
+    ];
     function chambersGroup(minute) {
       if(courtPeriod(minute)!=='recess')return -1;
-      return [600,720,840,960].filter(end=>minute>=end).length%3;
+      // The final recess lasts until dawn. Keep changing places after adjournment.
+      if(minute>=960)return (4+Math.floor((minute-960)/60))%recessTrips.length;
+      return [600,720,840].filter(end=>minute>=end).length;
     }
     function chamberVisitors(minute) {
-      return (recessGroups[chambersGroup(minute)]||[]).map((seat,index)=>{
-        const [x,y]=loungeSpots[index];
-        return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
+      return (recessGroups[chambersGroup(minute)%3]||[]).map((seat,index)=>{
+        const route=loungeWalks[index], [x,y]=route[0];
+        return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1,route,wander:true,speed:1.32};
       });
     }
     const recessTrips=[
       ['great_hall',[1,6],[[[3,5],[3,7],[3,9]],[[5,5],[5,7],[5,9]]]],
       ['law_library',[0,7],[[[4,5],[4,7],[4,9]],[[5,5],[5,7],[5,9]]]],
       ['steakhouse',[5,8],[[[4,4],[4,6],[4,7]],[[7,4],[7,6],[7,7]]]],
+      ['law_school',[2,3],[[[4,3],[4,7],[4,9]],[[12,3],[12,7],[12,9]]]],
+      ['street',[4,8],[[[63,6],[58,6],[53,6]],[[65,6],[70,6],[75,6]]]],
+      ['registry',[0,6],[[[3,3],[3,6],[4,6]],[[7,3],[7,6],[8,6]]]],
     ];
     const visitorStops=recessTrips.map(([key])=>key);
     function visitingRobots(zone,minute){
@@ -7016,7 +7540,7 @@
       const group=chambersGroup(minute);
       if(seat<0 || group<0)return null;
       if(recessTrips[group][1].includes(seat))return recessTrips[group][0];
-      return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
+      return recessGroups[group%3].includes(seat)?'supreme_chambers':'courtroom';
     }
 
     // Use the same local sol as the HUD. A ten-minute call gives the judges
@@ -7048,7 +7572,7 @@
     // Each turn supplies a speaker, line, optional audition, prompt, choices and stage.
     function districtSteps(bench) {
      return {
-      call:[bench,'I’ll preside. '+judges[bench],'','Mina Reyes calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
+      call:[bench,'I’ll preside. '+judges[bench],'','Tim Tungsten calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
       direct:['preet_bharara','Hem, let’s start at your shop window.','','Choose the prosecution’s first question.',[['seen','What did you see near the inspection gate?'],['leading','You saw Mr. Moneybags smuggle those spores, correct?']],'DA · Direct'],
       leading:['john_adams','Objection. That supplies the identity and the contents.','','Pause for the judge’s ruling.',[['ruling','Request a ruling']],'Defense · Objection'],
       ruling:[bench,'Sustained. Ask what the witness saw.','', 'The question is excluded. Try a neutral question.',[['seen','What did the person do with the parcel?']],'Ruling'],
@@ -7095,6 +7619,13 @@
         options:[['rejoin','A sent command can fail in transit. The cab must begin to respond.','rebut','You answered the other side’s proposed threshold.'],['repeat','The collision proves everything.','rebut','Address what the log can establish.']]},
     };
     const trialTurn={call:'da',direct:'da',leading:'da',ruling:'da',seen:'defense',story:'defense',limit:'defense',defendant:'da',attack:'da',receipt:'defense',signature:'defense'};
+    // The ordinary room only needs to know who is standing and who is in the box.
+    // The transcript and testimony are for players who join the hearing.
+    function districtFloor({at,rev,judge,step}){
+      const witness=['direct','leading','ruling','seen','story','limit'].includes(step)?'tailor':
+        ['defendant','attack','receipt'].includes(step)?'moneybags':null;
+      return {zone:'district_court',at,rev,judge,turn:trialTurn[step]||null,witness};
+    }
     function mockTurn(s){
       if(s.zone==='district_court'){
         const [who,line,,prompt,choices,stage]=districtSteps(s.judge)[s.step];
@@ -7139,7 +7670,7 @@
       const scores=options.map(([id,label])=>({id,count:[...tokens(label)].filter(w=>words.has(w)).length})).sort((a,b)=>b.count-a.count);
       return scores[0]?.count>=3&&scores[0].count>(scores[1]?.count||0)+1?scores[0].id:null;
     }
-    Object.assign(exports, { COURT_VERSION, mockPlaces, courtRoles, roleLabels, trialExhibits, exhibits, mockTurn, newPractice, decide, minutesOfCase, suggestMove });
+    Object.assign(exports, { COURT_VERSION, mockPlaces, courtRoles, roleLabels, trialExhibits, exhibits, districtFloor, mockTurn, newPractice, decide, minutesOfCase, suggestMove });
   },
   "js/data/appeal.js": (exports, require) => {
     // Fictional record for private and shared moot court.
@@ -7200,67 +7731,78 @@
     const { gridToScreen } = require("js/engine/iso.js");
     const { GALLERY_SEATS } = require("js/data/gallery.js");
     const { ZONES } = require("js/world/zones.js");
-    const { courtRoles } = require("js/data/mock-court.js");
+    const { courtRoles, districtFloor } = require("js/data/mock-court.js");
 
     const cast=new Map(['tailor','widget_exec','linda_office','newsroom'].flatMap(id=>ZONES[id].npcs.map(n=>[n.id,n.look])));
     const gallery=[14,16,18,20].flatMap(y=>[20,21].map(x=>({x,y})));
     const point=(x,y)=>({x,y});
     const bench=new Set(['bench','derek_balam','depo_reporter']);
+    const jury=[
+      {skin:4,hair:2,hairStyle:4,suit:'#446978',tie:'#efbb78'},
+      {skin:1,hair:1,hairStyle:8,suit:'#96534d',tie:'#efe3cb'},
+      {skin:5,hair:0,hairStyle:2,suit:'#305a47',tie:'#a5d6cc'},
+      {skin:2,hair:4,hairStyle:6,suit:'#574872',tie:'#d4cbec'}
+    ];
 
-    // The staging view owns temporary actors only. Account coordinates, paths and
-    // the ordinary room continue to be authoritative after a player stands up.
+    // Use the existing world canvas and its walkability grid. A placed avatar is
+    // a view of the player, never a move into a solid bench on the account.
     function trialStage(){
-      let people=new Map(), key='',focus=false,skip=false,judge=null,witness=null,anchor;
-      function clear(){people.clear();key='';skip=false;focus=false;judge=witness=null;}
+      const people=new Map();
+      let session='',rev=-1,focus=false,skip=false,judge=null,witness=null;
+      function clear(){people.clear();session='';rev=-1;skip=false;focus=false;judge=witness=null;}
       function frame(scene,env,dt,element){
-        const {state,roles,gallery:observers}=scene;
+        const {state,roles,gallery:observers,entered={}}=scene;
         const {zone,player,npcs,remotes,me,walkable,view,clock}=env;
-        const district=zone.id==='district_court';
-        const node=scene.cue, turn=node.turn, choice=state.step;
-        const closing=!turn;
-        const now=clock(), elapsed=Math.max(0,now-state.at);
-        const next=scene.session+'|'+state.rev;
-        const changed=next!==key;
-        if(changed){key=next;skip=false;}
-        const snap=skip||scene.instantRev===state.rev||view.reducedMotion?.matches;
-        const staged=[], excluded=new Set();
-        const entry=district?point(12,20):point(12,19);
-        const speed=7.2;
-        const place=(id,look,target,sitting,from=entry,delay=0)=>{
+        const district=zone.id==='district_court', node=scene.cue;
+        const floor=district&&(state.step?districtFloor(state):state);
+        const turn=district?floor.turn:node.turn;
+        // For a district debrief the jurors and counsel remain until adjournment.
+        const closing=!district&&!turn;
+        const now=clock();
+        if(session!==scene.session){clear();session=scene.session;}
+        if(state.rev!==rev){rev=state.rev;skip=false;}
+        const staged=[],excluded=new Set(),onFloor=new Set();
+        const entry=zone.spawn;
+        const place=(id,look,target,sitting,{from=entry,delay=0,seat,pid}={})=>{
+          onFloor.add(id);
           const leaving=closing&&!id.startsWith('watch-');
-          if(leaving){
-            target=id==='judge'?point(3,1):entry;
-            sitting=false;
-          }
+          if(leaving){target=entry;sitting=false;seat=null;}
           let person=people.get(id);
-          if(!person){
-            person={actor:new Actor(from.x,from.y,look,{speed}),start:now,target:null};
+          const arrival=entered[pid];
+          const joining=!person||person.pid!==pid||person.arrival!==arrival;
+          if(joining){
+            person={actor:new Actor(from.x,from.y,look,{speed:6}),pid,arrival};
             people.set(id,person);
           }
           const {actor}=person;
           if(look)actor.look=look;
+          const snap=skip||view.reducedMotion?.matches;
           if(person.target?.x!==target.x||person.target?.y!==target.y){
-            person.target=target;person.start=state.at+delay;
+            person.target=target;
+            person.start=joining?(arrival??state.at)+delay:state.at;
             const path=findPath(walkable,zone.w,zone.h,actor.tileX,actor.tileY,target.x,target.y);
-            actor.stop();
-            actor.activity=null;
-            if(path?.length&&!snap&&elapsed<5200){
+            actor.stop();actor.activity=null;
+            // Do not replay an earlier entrance for someone joining mid-case.
+            const stale=joining&&rev>0&&(!arrival||arrival<state.at);
+            if(path?.length&&!snap&&!stale&&now-person.start<6500){
               actor.setPath(path);
-              // A late arrival sees the current beat instead of a replay.
               person.tick=person.start;
             }else Object.assign(actor,target);
           }
-          if(snap||now-person.start>5300){if(actor.walking)actor.stop();Object.assign(actor,target);}
+          if(snap||now-person.start>6500){actor.stop();Object.assign(actor,target);}
           if(now<person.start&&!snap)return actor;
-          // Integrate against the shared event clock, even when rendering is slow.
           if(actor.walking){
+            // Integrate against the shared event clock, including slow frames.
             for(let ms=Math.max(0,now-person.tick);ms>0&&actor.walking;ms-=20)actor.update(Math.min(ms,20)/1000);
             person.tick=now;
           }
           if(leaving&&!actor.walking)return actor;
           actor.activity=sitting&&!actor.walking?'sitting':null;
-          actor.facing=actor.x<12?1:-1;
-          staged.push({actor,def:{}});
+          if(!actor.walking){
+            if(seat)Object.assign(actor,seat);
+            actor.facing=actor.x<12?1:-1;
+          }
+          staged.push({actor,def:{},pid});
           return actor;
         };
         const position=(pid,fallback)=>{
@@ -7269,63 +7811,72 @@
           if(remote){excluded.add(pid);return remote.actor.look;}
           return fallback;
         };
-        const ids=courtRoles[zone.id], counsel=[];
+        const roaming=pid=>pid&&(pid===me?!element:entered[pid]===null);
+        const ids=courtRoles[zone.id],counsel=[];
+        const solo=scene.session.startsWith('private-');
         for(const [index,role] of ids.entries()){
-          const pid=roles[role], side=index?1:-1;
-          const rising=turn===role, end=district?point(rising?(index?14:10):(index?15:8),rising?7:10):rising?point(12,5):point(12+side*4,8);
+          const pid=roles[role],side=index?1:-1;
+          if(roaming(pid)||(solo&&!index&&!element)){
+            counsel.push(pid===me||solo?player:remotes.find(r=>r.pid===pid)?.actor);
+            continue;
+          }
+          const rising=turn===role;
+          const end=district?point(rising?(index?14:10):(index?15:8),rising?7:10):
+            rising?point(12,6):point(12+side*4,8);
+          const seat=district&&!rising?point(end.x,9):null;
           const fallback=index&&!district?cast.get('linda'):{robotLawClerk:true,suit:index?'#332745':'#234c59'};
-          const look=scene.session.startsWith('private-')&&index===0?player.look:position(pid,fallback);
-          const actor=place(role,look,end,!rising,entry,index*480);
-          counsel.push(actor);
+          const look=solo&&index===0?player.look:position(pid,fallback);
+          counsel.push(place(role,look,end,!rising,{pid,seat,delay:index*480}));
         }
-        let speaker=counsel[ids.indexOf(turn)]||counsel[0];
+        let speaker=counsel[ids.indexOf(turn)]||counsel[0]||player;
         if(district){
           const assigned=scene.judge;
           if(assigned){
-            const presider=place('judge',{robotJustice:assigned.surname},point(9,1),false,point(3,1));
-            judge=closing||presider.walking?null:assigned;
+            const presider=place('judge',{robotJustice:assigned.surname},point(9,1),false,{from:point(3,1)});
+            judge=presider.walking?null:assigned;
             if(judge)staged.splice(staged.findIndex(p=>p.actor===presider),1);
-            if(node.who===state.judge)speaker=closing?presider:point(12,1);
+            if(node?.who===state.judge)speaker=judge?point(12,1):presider;
           }
-          const onStand=['direct','leading','ruling','seen','story','limit'].includes(choice)?'tailor':
-            ['defendant','attack','receipt'].includes(choice)?'moneybags':null;
           witness=null;
           for(const id of ['tailor','moneybags']){
-            const testifying=id===onStand;
-            const seat=id==='moneybags'?point(16,10):point(18,13);
-            const actor=place(id,cast.get(id),testifying?point(19,6):seat,true,entry,id==='tailor'?250:850);
-            if(testifying&&!actor.walking&&staged.some(p=>p.actor===actor)){
-              witness=actor;staged.splice(staged.findIndex(p=>p.actor===actor),1);
+            const testifying=id===floor.witness;
+            const seat=id==='moneybags'?point(16,9):point(16,14);
+            const aisle=point(seat.x,seat.y+(id==='moneybags'?1:-1));
+            const actor=place(id,cast.get(id),testifying?point(19,6):aisle,true,
+              {delay:id==='tailor'?250:850,seat:testifying?null:seat});
+            const at=staged.findIndex(p=>p.actor===actor);
+            if(testifying&&!actor.walking&&at>=0){
+              witness=actor;staged.splice(at,1);
             }
-            if(node.who===id)speaker=testifying?point(20,5):actor;
+            if(node?.who===id)speaker=witness===actor?point(20,5):actor;
+          }
+          for(const [i,look] of jury.entries()){
+            const y=3+i*2;
+            place('juror-'+i,look,point(3,y),true,{seat:point(4,y),delay:1200+i*420});
           }
           const reporter=npcs.find(p=>p.def.id==='district_reporter');
           if(reporter)reporter.actor.facing=speaker.x>16?1:-1;
         }else{
-          const interview=!state.sealed;
-          if(interview){
+          if(!state.sealed){
             const pix=place('pix',cast.get('pix'),point(16,4),false);
             if(node.who==='pix')speaker=pix;
           }
           if(roles.movemo){
-            const linda=place('linda',cast.get('linda'),point(17,8),true,entry,680);
+            const linda=place('linda',cast.get('linda'),point(17,8),true,{delay:680});
             if(node.who==='linda')speaker=linda;
           }
           if(bench.has(node.who))speaker=point(12,2);
         }
         for(const [index,pid] of observers.entries()){
-          if(!pid)continue;
+          if(!pid||roaming(pid))continue;
           const seat=(district?gallery:GALLERY_SEATS)[index];
-          const actor=place('watch-'+index,position(pid,{robotButler:true}),point(seat.x,seat.y-1),true);
-          if(!actor.walking){actor.y=seat.y;actor.activity='sitting';}
+          place('watch-'+index,position(pid,{robotButler:true}),point(seat.x,seat.y-1),true,{pid,seat});
         }
-        const rect=element.getBoundingClientRect();
-        anchor=gridToScreen(speaker.x,speaker.y);
-        view.trialFrame={rect,anchor,focus};
-        // Render one copy of each participant. No player path or position is written.
-        const role=scene.session.startsWith('private-')?ids[0]:scene.role;
-        const local=staged.find(p=>p.actor===people.get(role==='watch'?'watch-'+observers.indexOf(me):role)?.actor);
-        const remaining=npcs.filter(p=>p.def.talk!=='mars_justice');
+        for(const id of people.keys())if(!onFloor.has(id))people.delete(id);
+        view.trialFrame=element?{rect:element.getBoundingClientRect(),anchor:gridToScreen(speaker.x,speaker.y),focus}:null;
+        const role=solo?ids[0]:scene.role;
+        const local=element&&staged.find(p=>p.actor===people.get(role==='watch'?'watch-'+observers.indexOf(me):role)?.actor);
+        const remaining=npcs.filter(p=>p.def.talk!=='mars_justice'&&(!district||p.def.justiceId!==state.judge));
         return {player:local?.actor||player,npcs:remaining.concat(staged.filter(p=>p!==local)),remotes:remotes.filter(r=>!excluded.has(r.pid))};
       }
       return {frame,clear,skip:()=>{skip=true;},focus:()=>focus=!focus,get focused(){return focus;},
@@ -7341,11 +7892,14 @@
     const { PAL, shade } = require("js/engine/palette.js");
     const { drawRobotJustice } = require("js/entities/justices.js");
     const { drawCounselHead } = require("js/entities/advocates.js");
+    const { drawCrew } = require("js/entities/crew.js");
     const { drawLawClerk, drawProfessor, drawLithium, drawCopperfield, drawRobotButler, drawRobotTech, drawRobotReporter, drawRobotBarber, drawPet } = require("js/entities/robots.js");
 
-    // A seated figure is drawn from behind when the renderer asks for the back
-    // view (a seat that faces into the scene). Robots and pets ignore it.
-    function facesAway(activity, backView) { return !!backView && ['reviewing','watching','sitting'].includes(activity); }
+    // Counsel faces the bench while standing. Seated figures turn only when
+    // their furniture faces into the scene. Robots and pets ignore this.
+    function facesAway(activity, backView) {
+      return activity === 'arguing' || (!!backView && ['reviewing','watching','sitting'].includes(activity));
+    }
 
     class Actor {
       constructor(x, y, look = {}, opts = {}) {
@@ -7751,6 +8305,11 @@
           }
         }
 
+        if (look.robotCrew) {
+          drawCrew(ctx,look,seated,t,this.speechLeft>0);
+          ctx.restore();
+          return;
+        }
         // Arms, cuffs and hands are separate tapered shapes, with a restrained swing.
         for (const side of [-1,1]) {
           if (back) {
@@ -9181,6 +9740,130 @@
     }
     Object.assign(exports, { COUNSEL, counselLook, drawCounselHead });
   },
+  "js/entities/crew.js": (exports, require) => {
+    // Keep the common actor's walking legs, seat pose and clothing. These robots
+    // have articulated arms, tools and faceplates sized for the same collars.
+    const { line, rounded, oval, polygon } = require("js/entities/robots.js");
+    const { shade } = require("js/engine/palette.js");
+
+    const ink='#12212e', gold='#efb75c', steel='#b7d3dd';
+    const trim={
+      tim:{shell:'#b8cbe0',accent:'#eab15c',eyes:'#9cfaff'},
+      bobby:{shell:'#cc804a',accent:'#df553d',eyes:'#ffdb73'},
+      mara:{shell:'#47998f',accent:'#ffa535',eyes:'#8affde'},
+    };
+
+    function cowl(ctx,look,t,talking){
+      const {shell,accent,eyes}=trim[look.robotCrew];
+      const tim=look.robotCrew==='tim', bobby=look.robotCrew==='bobby';
+      const w=bobby?12:tim?10:10.5;
+      const metal=ctx.createLinearGradient(-w,-74,w,-69);
+      for(const [offset,color] of [[0,shade(shell,-.45)],[.3,shell],[.55,shade(shell,.26)],[1,shade(shell,-.25)]])
+        metal.addColorStop(offset,color);
+      rounded(ctx,-3,-66,6,6,1,ink);
+      line(ctx,[[-2.5,-61.8],[2.5,-61.8]],gold,1);
+      for(const s of [-1,1]){
+        rounded(ctx,w*s-2.5,-75.5,5,10,2,ink);
+        rounded(ctx,w*s-1.9,-74,3.8,7,1.8,accent);
+        oval(ctx,w*s,-70.5,1.25,2.2,ink);
+      }
+      rounded(ctx,-w,-82,2*w,19.5,tim?4:6,ink);
+      rounded(ctx,-w+.7,-81.4,2*w-1.4,18,tim?4:6,metal);
+      rounded(ctx,-w+2,-77,2*w-3,10,4,ink);
+      const blink=Math.sin(t*2.3)>.992;
+      for(const s of [-1,1]){
+        const x=.8+s*4.5;
+        if(tim){
+          rounded(ctx,x-4.3,-76.6,8.6,9.3,2.8,gold);
+          rounded(ctx,x-3.3,-75.6,6.6,7.3,2,ink);
+        }
+        oval(ctx,x+.4,-72,bobby?1.8:1.45,blink ? .5 : 2.5,eyes);
+        if(!blink)oval(ctx,x,-73,.8,.7,'#ffffff');
+      }
+      if(bobby){
+        // The driver's split grille follows his old handlebar moustache.
+        polygon(ctx,[[-7,-64],[-5,-68],[1,-67],[7,-68],[9,-64],[4,-65],[1,-64],[-3,-65]],'#522d22');
+        line(ctx,[[-12,-71],[-10,-64],[-4,-64]],ink,1.2);
+        rounded(ctx,-6,-65.5,4,2.5,1,ink);
+      }else{
+        line(ctx,[[-2.4,-66],[-1,-65],[2,-65],[3.7,-66]],ink,1);
+      }
+      if(talking)rounded(ctx,-2,-66,6,1.6+Math.sin(t*17),1,eyes);
+      if(look.hardHat){
+        // Ribbed hard hat and shielded headlamp.
+        rounded(ctx,-11,-88,22,12,6,'#c76514');
+        rounded(ctx,-10,-88,20,10,5,'#ffcb48');
+        rounded(ctx,-2,-89,4,10,1,gold);
+        rounded(ctx,-13,-80,27,3,1.5,'#f28f18');
+        rounded(ctx,-3,-85,8,6,2,ink);
+        oval(ctx,1,-82,2.6,2.4,'#fff5a4');oval(ctx,1,-82,1.3,1.5,'white');
+        line(ctx,[[-12,-78],[13,-78]],'#ffe693',.9);
+      }else if(look.hat==='cap'){
+        rounded(ctx,-11,-87,22,10,5,'#94312b');
+        rounded(ctx,-5,-87,15,10,5,accent);
+        rounded(ctx,-8,-80,25,3,1.5,'#b8392a');
+        polygon(ctx,[[0,-85],[5,-85],[8,-83],[5,-81],[0,-81],[3,-83]],'#fff2d1');
+      }else{
+        // Docket light and a brushed tungsten crest above the readers.
+        line(ctx,[[-8,-80],[-11,-86]],ink,1.8);
+        oval(ctx,-11,-86,2.4,2.4,gold);oval(ctx,-11,-86,1.5,1.5,eyes);
+        for(let i=-1;i<=1;i++)rounded(ctx,-1+i*3,-81,2,3,1,'#526981');
+      }
+    }
+
+    function arm(ctx,coat,side,x,y){
+      line(ctx,[[side*9,-56],[side*14,-45],[x,y]],ink,6);
+      line(ctx,[[side*9,-56],[side*14,-45]],coat,5);
+      line(ctx,[[side*14,-45],[x,y]],steel,3.6);
+      oval(ctx,side*14,-45,3.4,3.4,ink);
+      oval(ctx,side*14,-45,2.2,2.2,steel);
+      oval(ctx,side*14,-45,1,1,ink);
+    }
+    function grip(ctx,x,y){
+      rounded(ctx,x-3,y-3,6,6,2,ink);
+      for(let i=0;i<3;i++)rounded(ctx,x-2.4,y-2.5+i*1.8,4.8,1.5,.6,steel);
+    }
+
+    function drawCrew(ctx,look,seated,t,talking){
+      const coat=look.suit;
+      if(look.robotCrew==='tim'){
+        // Wax-red docket stamp and tabbed filing jacket.
+        arm(ctx,coat,-1,-18,-51);arm(ctx,coat,1,11,-43);
+        rounded(ctx,-20,-55,6,9,2,'#95372f');
+        rounded(ctx,-23,-48,12,4,1,gold);rounded(ctx,-23,-45,12,2,1,ink);
+        oval(ctx,-17,-55,4,3,'#da5246');grip(ctx,-19,-51);
+        rounded(ctx,6,-54,14,21,1,'#9e4b33');rounded(ctx,7,-53,12,18,1,'#fff2cc');
+        rounded(ctx,6,-50,14,17,1,'#dba14c');rounded(ctx,6,-52,7,4,1,'#dba14c');
+        rounded(ctx,10,-47,7,4,.5,'#ffefd4');grip(ctx,9,-40);
+      }else if(look.robotCrew==='bobby'){
+        if(seated){
+          // He leaves his parcel at the depot when called as a witness.
+          for(const side of [-1,1]){arm(ctx,coat,side,side*6,-36);grip(ctx,side*6,-36);}
+        }else{
+          arm(ctx,coat,-1,-12,-33);arm(ctx,coat,1,14,-35);
+          rounded(ctx,-15,-40,32,17,1,ink);
+          rounded(ctx,-14,-39,30,15,1,'#ce8747');
+          polygon(ctx,[[-14,-39],[-9,-43],[14,-43],[16,-39]],'#f7bc78');
+          rounded(ctx,-2,-43,5,19,.4,'#ffe0a0');
+          rounded(ctx,5,-35,8,6,1,'#fff4d5');
+          for(const x of [6,8,9,11])rounded(ctx,x,-34,1,4,0,ink);
+          grip(ctx,-13,-32);grip(ctx,15,-32);
+        }
+      }else{
+        // A survey screen and a yellow-handled spanner for the diggers.
+        arm(ctx,coat,-1,-17,-39);arm(ctx,coat,1,10,-38);
+        line(ctx,[[-15,-26],[-19,-50]],ink,4.5);
+        line(ctx,[[-15,-26],[-19,-50]],gold,2.5);
+        polygon(ctx,[[-20,-46],[-24,-50],[-23,-56],[-20,-51],[-17,-52],[-17,-57],[-14,-52],[-17,-47]],steel);
+        grip(ctx,-17,-39);
+        rounded(ctx,5,-51,15,21,2,ink);rounded(ctx,6,-50,13,17,1,'#18546a');
+        for(let i=0;i<3;i++)line(ctx,[[7,-42+i*3],[11,-46+i*3],[14,-44+i*3],[18,-47+i*3]],i===0?gold:'#74fae3',1.1);
+        grip(ctx,9,-36);
+      }
+      cowl(ctx,look,t,talking);
+    }
+    Object.assign(exports, { drawCrew });
+  },
   "js/engine/pathfind.js": (exports, require) => {
     // A* over a zone's walkability grid. 4-directional movement keeps paths
     // readable on the iso grid and avoids corner-clipping through solid props.
@@ -9302,9 +9985,10 @@
     Object.assign(exports, { RECORDING_SECONDS, GALLERY_SEATS, PROCESSION_MS, HEARING_MS, freeGallerySeat });
   },
   "js/world/zones.js": (exports, require) => {
+    const { firmLift, firmFloor } = require("js/data/firm.js");
     // Zone definitions: floor tiles, props, portals, NPCs, and interaction nodes.
     // The world is an office suite, apartment, the Supreme Court of Mars, Shannon’s lounge and
-    // the street that joins the buildings. Office portals lead to the partners'
+    // the street that joins the buildings. The firm elevator serves the partners’
     // offices and conference room; every building door opens onto the street.
     //
     // Tile chars: 'w' wood  'r' rug  'm'/'M' marble  'p' pavement  'a' asphalt
@@ -9330,10 +10014,10 @@
     const { AVENUE_WIDTH, BEACH_START, beachTile, STREET_BEDS } = require("js/world/landscape.js");
     const { plantShape } = require("js/world/planting.js");
     const { LQ_FLOORS } = require("js/data/legalquants.js");
-    const { LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, LQ_LANDING } = require("js/world/lq-lobby.js");
+    const { LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, LQ_REGULATORY, LQ_LANDING } = require("js/world/lq-lobby.js");
     const { SHANNONS_PLAQUE } = require("js/data/sidebar.js");
 
-    // The online firm has no computer in the main office: attorneys work from
+    // The online firm has no computer in the lobby: attorneys work from
     // the Associates' Floor.
     const onlineFirm = () => persistenceMode() === 'server';
 
@@ -9375,6 +10059,8 @@
         tile(){return 'w';},
         props:[
           {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
+          {type:'tierack',x:1,y:3,interact:{label:'Tie shop · Ties and bow ties',action:'ties',standAt:{x:2,y:3}}},
+          {type:'wardrobe',x:1,y:8,expanded:()=>true,interact:{label:'Wardrobe · Your clothes',action:'wardrobe',standAt:{x:2,y:8}}},
           {type:'hatstand',x:7,y:3,interact:{label:'Hat rack · Try on hats',action:'hat_rack',standAt:{x:6,y:4}}},
           {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
         ],
@@ -9408,7 +10094,7 @@
       // ------------------------------------------------------------------ OFFICE
       office: {
         id: 'office',
-        name: 'Hardsell & Firestone — Main Office',
+        name: '1 · Law Office Lobby',
         w: 14, h: 12,
         walls: 'wood',
         spawn: { x: 6, y: 10 },
@@ -9417,6 +10103,9 @@
           return 'w';
         },
         props: [
+          firmLift('office'),
+          {type:'firmdirectory',x:10,y:4,interact:{label:'Floor directory · Walk to elevator',
+            action:'firm_lift',standAt:firmFloor('office').landing}},
           { type: 'desk', x: 6, y: 1, visible: () => !onlineFirm(),
             tier: () => (hasUpgrade('subscription') ? 1 : 0),
             monitors: () => (hasUpgrade('monitor') ? 2 : 1),
@@ -9436,18 +10125,15 @@
           // Liz sits at the screen side of her desk. The chair is broken until the
           // "Chair for Liz Loza" upgrade replaces it.
           { type: 'officechair', x: 1, y: 9, broken: () => !hasUpgrade('liz_chair') },
-          { type: 'coffeemachine', x: 12, y: 1, owned: () => true, visible: () => hasUpgrade('espresso'),
-            interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso', standAt: { x: 12, y: 2 } } },
+          { type: 'coffeemachine', x: 9, y: 1, owned: () => true, visible: () => hasUpgrade('espresso'),
+            interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso', standAt: { x: 9, y: 2 } } },
           { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
           { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
           { type: 'fridge', x: 1, y: 5, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
             interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
         ],
         portals: [
-          { x: 13, y: 2, label: 'Jim Hardsell’s Corner Office', to: 'corner_office' },
-          { x: 13, y: 5, label: 'Linda Firestone’s Office', to: 'linda_office' },
-          { x: 13, y: 7, label: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
-          { x: 13, y: 9, label: 'Conference Room', to: 'conference_room' },
+          { x: 13, y: 7, label: 'Side entrance · Associates’ Floor', station: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
           { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 6 } },
         ],
         npcs: [
@@ -9464,7 +10150,7 @@
       // ---------------------------------------------------------- CORNER OFFICE
       corner_office: {
         id: 'corner_office',
-        name: 'Jim Hardsell’s Corner Office',
+        name: '4 · Jim Hardsell’s Office',
         w: 10, h: 8,
         walls: 'navy',
         spawn: { x: 5, y: 6 },
@@ -9473,23 +10159,21 @@
           return 'w';
         },
         props: [
+          firmLift('corner_office'),
           { type: 'wallwindow', x: 1, y: 0 },
           { type: 'wallwindow', x: 3, y: 0 },
           { type: 'wallwindow', x: 5, y: 0 },
-          { type: 'wallwindow', x: 7, y: 0 },
           { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
           ...[ [4,2],[3,5],[6,5] ].map(([x,y])=>({type:y===2?'officechair':'clientchair',x,y,
             facing:y===2?'s':'n',interact:{label:'Sit down',action:'glare'}})),
           { type: 'safe', x: 1, y: 5, empty: () => state.moneybagsStolen,
             interact: { label: 'Mr. Hardsell’s Safe — Client Gold', action: 'moneybags_safe' } },
-          { type: 'barcart', x: 8, y: 1,
+          { type: 'barcart', x: 6, y: 1,
             interact: { label: 'Bar Cart — Decanter and Glass', action: 'whiskey' } },
           { type: 'filecabinet', x: 1, y: 3,
             interact: { label: 'File Cabinet — Restricted Matter', action: 'conflict_files' } },
         ],
-        portals: [
-          { x: 5, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 2 } },
-        ],
+        portals: [],
         npcs: [
           { id: 'jim', name: 'Jim Hardsell, Managing Partner', x: 4, y: 2, seated: true,
             look: { suit: '#2b2b33', gender: 'male', skin: 4, hair: 3, hairStyle: 0, eye: 0 },
@@ -9500,7 +10184,7 @@
       // ----------------------------------------------------------- LINDA OFFICE
       linda_office: {
         id: 'linda_office',
-        name: 'Linda Firestone’s Office',
+        name: '3 · Linda Firestone’s Office',
         w: 9, h: 8,
         walls: 'burgundy',
         spawn: { x: 4, y: 6 },
@@ -9509,22 +10193,20 @@
           return 'w';
         },
         props: [
+          firmLift('linda_office'),
           { type: 'wallwindow', x: 1, y: 0 },
           { type: 'wallwindow', x: 3, y: 0 },
           { type: 'wallwindow', x: 5, y: 0 },
           { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
           { type: 'officechair', x: 4, y: 2 },
           ...[3,5].map(x=>({type:'clientchair',x,y:5,facing:'n',interact:{label:'Sit across from Linda',action:'sit',standAt:{x,y:6}}})),
-          { type: 'bookshelf', x: 7, y: 1, full: true, label: 'CASE REPORTS' },
           { type: 'plant', x: 1, y: 5 },
           { type: 'zengarden', x: 1, y: 3,
             interact: { label: 'Zen Garden — Rake the Sand', action: 'zen_garden' } },
           { type: 'treadmill', x: 7, y: 4,
             interact: { label: 'Walking Treadmill — Linda’s', action: 'treadmill' } },
         ],
-        portals: [
-          { x: 4, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 5 } },
-        ],
+        portals: [],
         npcs: [
           { id: 'linda', name: 'Linda Firestone, Partner', x: 4, y: 2, seated: true,
             look: { suit: '#6e2436', gender: 'female', skin: 1, hair: 2, hairStyle: 1, eye: 1 },
@@ -9537,7 +10219,7 @@
       // --------------------------------------------------------- CONFERENCE ROOM
       conference_room: {
         id: 'conference_room',
-        name: 'Conference Room',
+        name: '2 · Conference Room',
         w: 11, h: 9,
         walls: 'green',
         spawn: { x: 5, y: 7 },
@@ -9546,6 +10228,7 @@
           return 'w';
         },
         props: [
+          firmLift('conference_room'),
           { type:'filecabinet', x:1, y:5, study:true,
             interact:{label:'Review file · Objections',action:'review_objections',standAt:{x:2,y:5}} },
           { type:'exhibits',x:2,y:1,session:()=>state.deposition,
@@ -9562,12 +10245,9 @@
           { type: 'clientchair', x: 6, y: 6, facing: 'n' },
           { type: 'plant', x: 1, y: 2 },
           { type: 'plant', x: 1, y: 7 },
-          { type: 'plant', x: 10, y: 2 },
           { type: 'plant', x: 10, y: 7 },
         ],
-        portals: [
-          { x: 5, y: 8, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 9 } },
-        ],
+        portals: [],
         // The witness and opposing counsel sit on the far side of the table. Who
         // they are depends on the live deposition (defend or take), so name and
         // look are resolved when the room is built.
@@ -9797,7 +10477,7 @@
           { type: 'plant', x: 16, y: 11 },
         ],
         portals: [
-          { x: 17, y: 6, label: 'Main Office', to: 'office', dest: { x: 12, y: 7 } },
+          { x: 17, y: 6, label: 'Firm lobby · Floor 1', station: 'Firm lobby', to: 'office', dest: { x: 12, y: 7 } },
           { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 6 } },
         ],
         npcs: [],
@@ -9922,7 +10602,7 @@
           ...[[3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
         ],
         portals: [
-          { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
+          { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office Lobby', to: 'office', dest: { x: 6, y: 11 } },
           { x: 9, y: 5, label: 'Enter Tailor', to: 'tailor', dest: { x:4,y:7 } },
           { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
           { x: 21, y: 1, label: 'Supreme Court of Mars — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
@@ -9959,6 +10639,7 @@
       lq_lobby: LQ_LOBBY,
       lq_lab: LQ_LAB,
       lq_conference: LQ_CONFERENCE,
+      lq_regulatory: LQ_REGULATORY,
       lq_hq: {
         id: 'lq_hq', name: 'LQ HQ — Observatory',
         w: 14, h: 11, walls: 'graphite', spawn: { x: 6, y: 9 },
@@ -10183,10 +10864,35 @@
     function connectedRooms(from,to) {
       return from===to || ZONES[from]?.portals.some(p=>p.to===to)
         || ['hallway','lobby'].includes(from)&&['lobby','hallway','apartment'].includes(to)
+        || !!firmFloor(from)&&!!firmFloor(to)
         || LQ_FLOORS.includes(from)&&LQ_FLOORS.includes(to)
         || /^widget($|_)/.test(from)&&/^widget($|_)/.test(to);
     }
     Object.assign(exports, { tileBlocked, ZONES, MANSION, seatFacingAt, connectedRooms });
+  },
+  "js/data/firm.js": (exports, require) => {
+    // Stable room IDs keep existing saves, meetings and desk assignments intact.
+    // Lift arrivals stand one tile in front of the brass doors, clear of furniture.
+    // Each bay runs from the floor to the cornice. Its offset from (x, 0)
+    // follows that room's wall in projected pixels, before camera zoom.
+    const FIRM_FLOORS = [
+      { id:'office', name:'Lobby', x:12, bay:{dx:-2.5,dy:7,w:76,h:190,mat:36}, detail:'Reception · Associates’ side entrance · Street' },
+      { id:'conference_room', name:'Conference Room', x:9, bay:{dx:-5.5,dy:8.5,w:77,h:176,mat:60}, detail:'Depositions · Exhibit display' },
+      { id:'linda_office', name:'Linda Firestone’s Office', x:7, bay:{dx:-11.5,dy:14,w:78,h:161,mat:38}, detail:'Partner · Case assignments' },
+      { id:'corner_office', name:'Jim Hardsell’s Office', x:8, bay:{dx:-9.5,dy:0,w:80,h:170,mat:46}, detail:'Managing partner' },
+    ].map((floor,i)=>({...floor,number:i+1,landing:{x:floor.x,y:1}}));
+
+    function firmFloor(id) {
+      return FIRM_FLOORS.find(f=>f.id===id);
+    }
+
+    function firmLift(id) {
+      const floor=firmFloor(id);
+      return {type:'elevator',x:floor.x,y:0,bay:floor.bay,level:floor.number,interact:{
+        action:'firm_lift',label:'Hardsell & Firestone · Elevator · Floor '+floor.number,standAt:floor.landing,
+      }};
+    }
+    Object.assign(exports, { FIRM_FLOORS, firmFloor, firmLift });
   },
   "js/state.js": (exports, require) => {
     // Player state + persistence. Single mutable `state` object, saved to localStorage.
@@ -10469,7 +11175,7 @@
       next.incidents = Array.isArray(data.incidents) ? data.incidents.filter(e=>e && Number.isInteger(e.day) && Number.isFinite(e.loss)).slice(-100) : [];
       const suit = raw => Object.fromEntries(CLOTHING.map(key=>[key,normalizeAppearance(raw)[key]]));
       next.outfits = Array.isArray(data.outfits) ? data.outfits.filter(o=>o && CLOTHING.every(k=>o[k]===normalizeAppearance(o)[k])).map(suit) : [];
-      next.legacySuit = data.legacySuit ? suit(data.legacySuit) : (data.schemaVersion || 0)<9 ? suit(data) : null;
+      next.legacySuit = data.legacySuit ? suit(data.legacySuit) : !next.outfits.length ? suit(data) : null;
       const fishing = data.fishing || {};
       next.fishing = {rod:fishing.rod===true, serial:Number.isSafeInteger(fishing.serial) ? fishing.serial:0,
         cast:fishing.cast && Number.isInteger(fishing.cast.id) ? fishing.cast:null,
@@ -10539,9 +11245,11 @@
       next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
       next.butlerName = next.upgrades.includes('butler') ? cleanButlerName(data.butlerName) : '';
       next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
-      next.riding = hasBoard(next) && data.riding === true;
       // Credit practice done before the Depot opened. Never spend gold on migration.
       grantUnlocks(next);
+      const owned=new Set(next.apprenticeship.cosmetics);
+      next.apprenticeship.equipped=next.apprenticeship.equipped.filter(id=>owned.has(id));
+      next.riding = hasBoard(next) && data.riding === true;
       tidyWishlist(next);
       next.practicePack = practicePack(next.practicePack === 'canada-test' ? 'canada' : next.practicePack).id;
       next.mpreIntro = data.mpreIntro === true && next.practicePack === 'mixed';
@@ -10610,8 +11318,9 @@
       lq_hq:           ['campus', 'LQ Observatory', 'Ask LQ-AI & globe', 'social3', 'archive2', 215, 'observatory'],
       lq_lab:          ['campus', 'LQ Laboratory', 'Interactive LQAI exhibits', 'chambers2','chambers3',222],
       lq_conference:   ['campus', 'LQ Conference Room', 'LQ Archive & committee replay','chambers3','chambers3',224],
-      datacenter:      ['campus', 'Data Center', 'Operations & mining', 'justice3', 'archive2', 196],
-      law_school: ['east','Law School','Professor Jev · The missing mugs','district0','district0',252],
+      lq_regulatory:   ['campus', 'Ray’s Regulatory Room', 'Global Regulatory Map · techieray','archive2','chambers3',254],
+      datacenter:      ['campus', 'Data Center', 'Mara’s tour & operations', 'justice3', 'archive2', 196],
+      law_school: ['east','Law School','Professor Jev · Ethics quiz & missing mugs','district0','district0',252],
       jail: ['east','Jail','Private interviews','district1','district1',178],
       defenders_lobby: ['east','Public Defenders Office of Mars','Double doors on the right','chambers0','chambers1',180],
       defender: ['east','Defense office','Nora · Case law','archive0','firm1',180],
@@ -10624,10 +11333,10 @@
       widget_exec: ['tower','4 · Executive offices','Leadership floor','widgetoffice1','widgetoffice0',215],
       widget_board: ['tower','5 · Boardroom','Dome panorama','district3','district3',237],
       widget:          ['tower', 'Widget, Inc.', '1 · Lobby & delivery preview', 'widgetoffice0', 'widgetoffice1', 225, 'widget'],
-      office:          ['firm', 'Law Office', 'BarMail & upgrades', 'archive3', 'firm0', 197],
-      corner_office:   ['firm', 'Jim’s Office', 'Managing partner', 'archive0', 'firm1', 175],
-      linda_office:    ['firm', 'Linda’s Office', 'Case assignments & zen garden', 'firm2', 'archive3', 168],
-      conference_room: ['firm', 'Conference Room', 'Practice a deposition', 'firm3', 'social2', 177],
+      office:          ['firm', 'Law Office', '1 · Lobby & upgrades', 'archive3', 'firm0', 197],
+      corner_office:   ['firm', 'Jim’s Office', '4 · Managing partner', 'archive0', 'firm1', 175],
+      linda_office:    ['firm', 'Linda’s Office', '3 · Assignments & zen garden', 'firm2', 'archive3', 168],
+      conference_room: ['firm', 'Conference Room', '2 · Practice a deposition', 'firm3', 'social2', 177],
       associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
       great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
       courtroom:       ['courts', 'Supreme Court of Mars', 'Meet the nine justices', 'justice0', 'justice1', 275],
@@ -10640,7 +11349,7 @@
       sidebar:         ['leisure', 'Shannon’s', 'Jukebox, darts, drinks & arcade', 'social1', 'tudor1', 195],
       steakhouse:      ['leisure', 'Mothership Cafe', 'Vegan kitchen', 'tudor1', 'social0', 183, 'mothership'],
       depot:           ['tudor', 'Shipping Depot', 'QuickShip Logistics, LLC', 'firm3', 'justice3', 162, 'room-depot'],
-      tailor:          ['leisure', 'Tailor', 'New suit · 100 gold', 'tudor0', 'firm0', 162, 'room-tailor'],
+      tailor:          ['leisure', 'Tailor', 'Suits, ties, bow ties & wardrobe', 'tudor0', 'firm0', 162, 'room-tailor'],
       barbershop:      ['leisure', 'Barber Shop', 'A cut with Flo', 'tudor3', 'firm0', 162, 'barber'],
     };
 
@@ -10657,6 +11366,7 @@
         lq_hq:'Use the elevator in the LQ HQ lobby.',
         lq_lab:'Choose LQ Laboratory in the LQ HQ elevator.',
         lq_conference:'Choose the Conference Room in the LQ HQ elevator.',
+        lq_regulatory:'Take the elevator in the LQ HQ lobby to floor 4.',
         judges_chambers:'Use the bronze side door behind the District Court jury box.',
         supreme_chambers:'Take the door to the right of the Supreme Court bench.',
         great_hall:'Climb the Supreme Court steps at the crosswalk.',
@@ -10667,10 +11377,10 @@
         hallway:'Leave your apartment or take the Tudor lift.',
         apartment:'Take the Tudor lift to your floor and choose your door.',
         lobby:'Take the Tudor lift to the lobby.',
-        associates:'Use the Associates’ Floor door in the Law Office.',
-        corner_office:'Enter Jim’s corner office from the Law Office.',
-        linda_office:'Enter Linda’s office from the Law Office.',
-        conference_room:'Take the conference room door in the Law Office.',
+        associates:'Use the side entrance in the Law Office lobby.',
+        corner_office:'Take the elevator on the right of the Law Office lobby to floor 4.',
+        linda_office:'Take the elevator on the right of the Law Office lobby to floor 3.',
+        conference_room:'Take the elevator on the right of the Law Office lobby to floor 2.',
         depot:'Follow the Shipping Depot sign east of the Data Center.',
       };
       if(id.startsWith('widget_'))return 'Ride the Widget elevator to floor '+CAMPUS[id][1][0]+'.';
@@ -21793,7 +22503,7 @@
 
     // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
     // on the Associates' Floor once the player has claimed one. In the online firm
-    // the main office has no computer: the inbox opens at a claimed desk, and the
+    // the firm lobby has no computer: the inbox opens at a claimed desk, and the
     // Work Phone shows it read-only.
     function canAccessBarMail(player, seatedAtDesk = false, online = false) {
       const atDesk = player.zone === 'associates' && seatedAtDesk;
@@ -21897,6 +22607,7 @@
     ];
 
     function collectible(id) { return COLLECTIBLES.find(item => item.id === id); }
+    function tailorItem(item) { return item.id==='pet-suit'||!!item.look&&item.slot!=='board'; }
 
     function ownsCollectible(player, item) {
       return (item.look ? player.apprenticeship.cosmetics : player.upgrades).includes(item.id);
@@ -21931,7 +22642,7 @@
 
     // The broom and both hoverboards share a mount slot and the same outdoor rules.
     function rideSpeed(broom) { return broom ? 16 : 6; }
-    Object.assign(exports, { COLLECTIBLES, collectible, ownsCollectible, goalsFor, tidyWishlist, hasBoard, rideSpeed });
+    Object.assign(exports, { COLLECTIBLES, collectible, tailorItem, ownsCollectible, goalsFor, tidyWishlist, hasBoard, rideSpeed });
   },
   "js/apprenticeship.js": (exports, require) => {
     const { CURRICULUM_VERSION, TRAINING_JURISDICTION, DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, COSMETICS, evidenceAt } = require("js/data/apprenticeship.js");
@@ -22358,7 +23069,10 @@
       id:'tie-'+i+j+k,price:i===2?45:35,slot:'tie',label:[cut,color,fabric].join(' · '),
       note:'Hand finished by Hem. Replaces other neckwear and formalwear.',look:{tie:inks[k],cut:i,fabric:j}
     }))));
-    Object.assign(exports, { cuts, fabrics, colors, neckwear });
+    function tieDesign(cut,fabric,color){
+      return neckwear[(cut*fabrics.length+fabric)*colors.length+color];
+    }
+    Object.assign(exports, { cuts, fabrics, colors, inks, neckwear, tieDesign });
   },
   "js/day.js": (exports, require) => {
     // Solo uses active time. The firm shares a server epoch. Quotas and billable
@@ -22429,6 +23143,9 @@
     const HAIRCUT_PRICE = 100;
     const TAILOR_PRICE = 100;
     const CLOTHING = ['outfit', 'suitColor', 'shirtColor', 'tieColor'];
+    function ownsSuit(player, draft) {
+      return [player.legacySuit, ...player.outfits].some(suit=>suit&&CLOTHING.every(k=>suit[k]===draft[k]));
+    }
 
     // The first six hair IDs and the first six color indices match legacy saves.
     const HAIR_STYLES = ['Side part', 'Long waves', 'Low ponytail', 'Neat bun', 'Natural curls', 'Bald',
@@ -22496,7 +23213,7 @@
       const a = normalizeAppearance(value);
       return `${HAIR_COLORS[a.hair]} ${HAIR_STYLES[a.hairStyle].toLowerCase()}, ${FACIAL_HAIR[a.facialHair].toLowerCase()}, ${EYE_COLORS[a.eye].toLowerCase()} eyes, ${a.outfit === 'skirt' ? 'skirt suit' : 'trouser suit'}${a.glasses ? ', glasses' : ''}`;
     }
-    Object.assign(exports, { HAIRCUT_PRICE, TAILOR_PRICE, CLOTHING, HAIR_STYLES, HAIR_COLORS, FACIAL_HAIR, EYE_COLORS, SKIN_COLORS, TIE_COLORS, SUIT_COLORS, SHIRT_COLORS, FACE_SHAPES, OUTFITS, normalizeAppearance, appearanceLook, GENDER_IDS, randomAppearance, randomGender, appearanceDescription });
+    Object.assign(exports, { HAIRCUT_PRICE, TAILOR_PRICE, CLOTHING, ownsSuit, HAIR_STYLES, HAIR_COLORS, FACIAL_HAIR, EYE_COLORS, SKIN_COLORS, TIE_COLORS, SUIT_COLORS, SHIRT_COLORS, FACE_SHAPES, OUTFITS, normalizeAppearance, appearanceLook, GENDER_IDS, randomAppearance, randomGender, appearanceDescription });
   },
   "js/canada.js": (exports, require) => {
     const { CANADA_PACK, CANADA_DIGEST } = require("js/data/canada.js");
@@ -22668,8 +23385,11 @@
     }
 
     const staff = [
-      { id: 'district_clerk', name: 'Mina Reyes · District Clerk', x: 12, y: 3, skin: 3, hairStyle: 4, note: 'My desk is below the judge. Counsel sit at the two tables across the well.' },
+      { id: 'district_clerk', name: 'Tim Tungsten · District Clerk', x: 12, y: 3, robot: true,
+        look: { robotCrew: 'tim', suit: '#284463', shirt: '#fff4dd', tie: '#a93247', pocketSquare: '#efb55b' },
+        note: 'I’m Tim Tungsten, the district clerk. My desk is below the judge. Counsel sit at the two tables across the well.' },
       { id: 'district_reporter', name: 'Copperfield · Robot Court Reporter', x: 16, y: 3, robot: true,
+        look: { robotReporter: true, copperfield: true },
         note: 'Twelve fingers, twelve keys. Give me one speaker at a time and I’ll keep every word on the record. Select a judge at the bench to start.' },
     ];
 
@@ -22684,7 +23404,7 @@
         {type:'bronzedoors',x:3,y:0,interact:{action:'chambers',label:'Judge’s Chambers',standAt:{x:3,y:1}}},
         { type: 'districtbench', x: 10, y: 1, interact: { label: 'Select judge', action: 'district_judge', standAt: { x: 10, y: 3 } } },
         ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
-        { ...fixture('clerkcounter', 11, 4, 'Mina Reyes · District Clerk', 'Mina Reyes calls the docket below the raised bench.'), screen: 'n' },
+        { ...fixture('clerkcounter', 11, 4, 'Tim Tungsten · District Clerk', 'Tim Tungsten, the district clerk robot, calls the docket below the raised bench.'), screen: 'n' },
         fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
         ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
           ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
@@ -22706,7 +23426,6 @@
       ],
       npcs: [correspondent('pix',5,15),...staff.map(person => ({
         ...person, talk: 'district_staff', seated: true, facing: 1, icon: 'dot',
-        look: person.robot ? { robotReporter: true, copperfield: true } : { suit: '#37434b', shirt: '#f2e8d6', tie: '#395553', skin: person.skin, hair: 1, hairStyle: person.hairStyle },
       }))],
       portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } },{x:3,y:1,label:'Judge’s Chambers',to:'judges_chambers',dest:{x:7,y:9}}],
     };
@@ -22957,7 +23676,25 @@
     ];
 
     // Signs in the park across the avenue.
-    Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES });
+
+    // Two free tiles at each stop, in front of the equipment in the isometric view.
+    const DC_TOUR = [
+      {title:'Entrance',guide:[6,13],guest:[7,13],
+        text:'I’m Mara Calder. I run this hall. Pick a question for a robot judge and keep it in your head. Let’s follow it through the machines.'},
+      {title:'Network racks',guide:[14,11],guest:[13,11],
+        text:'See the blinking ports? Switches send your question down a strand of glass as pulses of light. Next door, flash drives hold the numbers a model learned.'},
+      {title:'Battery bank',guide:[17,3],guest:[16,3],
+        text:'If the power blinks halfway through a ruling, these batteries take over until the generators start. The boxes at the ends of the rows split power among the racks.'},
+      {title:'Cold aisle',guide:[16,7],guest:[17,7],
+        text:'Look between the rows. Cold air comes up through holes in the raised floor. Fans pull it over the chips. I check the air going in before I check the exhaust.'},
+      {title:'Compute racks',guide:[8,11],guest:[9,11],
+        text:'Inside each steel cabinet are servers full of silicon chips. Graphics processors share the math that helps a model choose the next piece of its answer.'},
+      {title:'Cooling loop',guide:[3,10],guest:[3,11],
+        text:'Feel that draft? The grey cabinets pull warm air across coils of chilled water. Our pipes run under the avenue to Holmes Lake. That’s where all this heat goes.'},
+      {title:'Operations console',guide:[11,13],guest:[10,13],
+        text:'I watch for hot racks and slow replies here. This hall is a model. The judges’ live answers come from a remote service. Now try the console yourself.'},
+    ];
+    Object.assign(exports, { DC_FOOTER, DC_LABELS, DC_TECH_LINES, DC_TOUR });
   },
   "js/world/avenue-road.js": (exports, require) => {
     // The straight lanes run into covered passages. Keep a single distance for
@@ -23662,7 +24399,7 @@
       for (const side of [-1,1]) {
         const length = ((side===1 ? zone.w : zone.h)-1)*32;
         ctx.save(); ctx.transform(side,.5,0,1,0,16);
-        if(zone.id==='lq_conference' && side<0){
+        if((zone.id==='lq_conference' && side<0) || (zone.id==='lq_regulatory' && side>0)){
           ctx.fillStyle='#091f1e';ctx.fillRect(0,-H,length,H);
         }else if(zone.id==='law_school'){
           const plaster=ctx.createLinearGradient(0,-H,0,0);
@@ -23715,7 +24452,7 @@
       const sw=sheet.width/2, sh=sheet.height/2;
       const w=(zone.w-1)*32,h=(zone.h-1)*32;
       ctx.save();ctx.transform(1,.5,-1,.5,0,16);
-      const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='sidebar';
+      const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='lq_regulatory'||zone.id==='sidebar';
       for(let y=1;y<zone.h;y++){
         for(let x=1;x<zone.w;x++){
           const ch=zone.tile(x,y);
@@ -23765,11 +24502,11 @@
       // On short landscape phones the seven controls share a single row.
       const compact = chambers && w>=480 && w<=730 && h<=500;
       const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
-      const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+      const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
       const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
       const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
       // Fit the entrance and all five District visitors together on narrow phones.
-      const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference' ? 596 : 0;
+      const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference'||zone.id==='lq_regulatory' ? 596 : 0;
       const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
         : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
       // On a phone, leave room for the full right wall and the attorney at
@@ -23854,7 +24591,7 @@
     // The lobby stays public. Keep membership separate from a firm invitation,
     // apartment assignment or saved visit. A future members-only release needs a
     // verified membership from the identity service for both account and room.
-    const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
+    const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory'];
     const LQ_PREVIEW = true;
     function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
     function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {
@@ -24005,6 +24742,15 @@
       {type:'plant',x:12,y:1},
     ]);
 
+    const LQ_REGULATORY=floor('lq_regulatory','Ray’s Regulatory Room',[
+      {type:'regulatory_wall',x:1,y:0,interact:{action:'regulatory_map',label:'Global Regulatory Map',standAt:{x:7,y:3}}},
+      // The long axis follows the window. Read the screens from the center aisle.
+      {type:'regulatory_console',x:2,y:3,interact:{action:'ray_guide',label:'AI contracts',standAt:{x:3,y:4}}},
+      {type:'regulatory_console',x:2,y:7,interact:{action:'ray_profiles',label:'Profiles',standAt:{x:3,y:8}}},
+      {type:'hifi_tower',x:12,y:4},
+      {type:'hifi_tower',x:12,y:8},
+    ]);
+
     const LQ_CONFERENCE=floor('lq_conference','LQ HQ — Conference Room',[
       {type:'meeting_wall',x:0,y:1,interact:{action:'meeting',label:'LQ Archive · Committee meetings',standAt:{x:2,y:6}}},
       {type:'boardtable',x:4,y:5},
@@ -24108,7 +24854,7 @@
       ctx.fillStyle='#fff4cc';ctx.font='bold 15px Arial';ctx.fillText(label,0,-41,104);
       ctx.restore();
     }
-    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs, drawLobbyKiosk });
+    Object.assign(exports, { LQ_LANDING, LQ_LOBBY, LQ_LAB, LQ_REGULATORY, LQ_CONFERENCE, aislePath, FOUNDER, drawLQLanding, drawLQStairs, drawLobbyKiosk });
   },
   "js/data/sidebar.js": (exports, require) => {
     // Shannon's: the lounge inside The Judicial Dome. Its topic tables and private lounge
@@ -24131,20 +24877,861 @@
     };
     Object.assign(exports, { SIDEBAR_ROOM, SHANNONS_PLAQUE });
   },
-  "js/clock.js": (exports, require) => {
-    // Game clock. Solo play reads the browser clock; online play keeps an offset
-    // to the account service so cooldowns and slow effects use server time.
+  "js/ui/jury.js": (exports, require) => {
+    const { JURY_FOCUS, juryDiscussion, juryWhatIf } = require("js/data/jury.js");
+    const { COURT_VERSION } = require("js/data/mock-court.js");
+    const { apiFetch } = require("js/online/client.js");
+    const { justiceVoice } = require("js/audio/justice.js");
+    const { readSpeech, endNarration } = require("js/audio/voice.js");
 
-    let offset = 0;
-
-    function now() { return Date.now() + offset; }
-
-    function setServerNow(serverNow) {
-      if (Number.isFinite(serverNow)) offset = serverNow - Date.now();
+    function add(parent,tag,text,cls) {
+      const el = document.createElement(tag);
+      if (text) el.textContent = text;
+      if (cls) el.className = cls;
+      parent.append(el);
+      return el;
+    }
+    function button(parent,label,action) {
+      const el = add(parent,'button',label);
+      el.type = 'button';
+      el.onclick = action;
+      return el;
     }
 
-    function clockOffset() { return offset; }
-    Object.assign(exports, { now, setServerNow, clockOffset });
+    function mountWhatIf(parent, turns) {
+      const box = add(parent,'fieldset',null,'jury-what-if');
+      add(box,'legend','What if? · Local only');
+      add(box,'small','Try either fact or both. The closed record and original finding stay unchanged.');
+      function option(text) {
+        const label = add(box,'label');
+        const input = add(label,'input');
+        input.type = 'checkbox';
+        label.append(text);
+        return input;
+      }
+      const photo = option('A clear photo shows Moneybags pushing the cart through Gate 4.');
+      const acknowledgment = option('In a verified message before the crossing, Moneybags acknowledged the spores in this cart.');
+      const results = add(box,'div');
+      results.setAttribute('aria-live','polite');
+      results.setAttribute('aria-atomic','true');
+      box.onchange = () => {
+        results.replaceChildren();
+        if (!photo.checked && !acknowledgment.checked) return;
+        const panel = juryWhatIf(turns,{photo:photo.checked, acknowledgment:acknowledgment.checked});
+        add(results,'small','Scripted responses · Hypothetical finding');
+        for (const seat of panel) {
+          const line = add(results,'p');
+          add(line,'strong',seat.name+' · '+seat.finding+'. ');
+          line.append(seat.response);
+        }
+      };
+    }
+
+    // Everyone in a shared case receives one discussion, with independent
+    // playback and paging. No gallery action can change the record or call AI.
+    function mountJury(parent,state,{shared,spectator,role,roles,session,client,live:enabled}) {
+      if (state.zone !== 'district_court' || state.step !== 'gap') return;
+      const host = !shared || (!spectator && role === (roles.da ? 'da' : 'defense'));
+      const box = add(parent,'section',null,'mock-jury');
+      box.setAttribute('aria-label','Simulated jury');
+      add(box,'strong','Simulated jury · Chief Justice Roberts');
+      const pane = add(box,'div');
+      const status = add(box,'small');
+      status.setAttribute('role','status');
+      function show(jury) {
+        const {turns,count,closing} = juryDiscussion(state,jury.focus,jury.chair);
+        let at = 0;
+        function turn() {
+          endNarration();
+          status.textContent = '';
+          pane.replaceChildren();
+          const current = turns[at];
+          const prompt = current ? current.prompt : closing;
+          const model = jury.stub ? 'Test' : jury.chair ? 'Fable 5.2' : 'Scripted';
+          add(pane,'small',model+' · '+(current ? 'Juror '+(at+1)+' of '+turns.length+' · '+JURY_FOCUS[current.id] : 'Finding · Gate Rule 4'));
+          add(pane,'p','Chief · '+prompt);
+          if (current) add(pane,'p',current.name+' · '+current.response);
+          else {
+            add(pane,'strong',count+' of '+turns.length+' jurors found the charge unproved.');
+            add(pane,'p','The spores crossed the gate. The record leaves both the carrier’s identity and Moneybags’s knowledge unresolved.');
+          }
+          const nav = add(pane,'nav');
+          button(nav,'Hear the Chief',()=>{
+            if (!readSpeech(prompt,justiceVoice('scj-109'),{explicitPlayback:true,narration:true}))
+              status.textContent = 'Check Character voices and the game volume.';
+          });
+          button(nav,'Back',()=>{at--;turn();}).disabled = at===0;
+          button(nav,current ? (at===turns.length-1 ? 'See finding' : 'Next juror') : 'Replay',()=>{
+            at = current ? at+1 : 0;
+            turn();
+          });
+          if (!current) mountWhatIf(pane,turns);
+        }
+        turn();
+      }
+      if (state.jury) return show(state.jury);
+      if (!host) {
+        add(pane,'p','The host can call four jurors to discuss this record with the Chief.');
+        return;
+      }
+      const label = add(pane,'label','Which evidence should the Chief start with? ');
+      const choice = add(label,'select');
+      for (const [id,name] of Object.entries(JURY_FOCUS)) choice.add(new Option(name,id));
+      const nav = add(pane,'nav');
+      function open(jury) {
+        if (!shared) state.jury = jury;
+        if (box.isConnected) show(jury);
+      }
+      const local = button(nav,'Call scripted jury',()=>{
+        const focus = choice.value;
+        if (!shared) return open({focus,chair:null});
+        if (!client?.send('practice',{op:'jury',session,version:COURT_VERSION,focus})) status.textContent = 'Reconnect to call the jury.';
+      });
+      if (!client || !enabled) return;
+      const live = button(nav,'Ask the Chief · 1 question',async()=>{
+        live.disabled = local.disabled = choice.disabled = true;
+        status.textContent = 'The Chief is reviewing the exhibits…';
+        const requestId = crypto.randomUUID();
+        const body = {requestId,focus:choice.value,session:shared ? session : null};
+        if (!shared) Object.assign(body,{judge:state.judge,moves:state.history.map(m=>m.id)});
+        const result = await apiFetch('api/jury',{method:'POST',body,timeoutMs:27000}).catch(()=>null);
+        const data = result?.data;
+        if (result?.ok && data?.ok && data.requestId === requestId && data.jury) return open(data.jury);
+        status.textContent = (data?.code === 'quota' ? 'Daily allowance used.' : 'The live chair is unavailable.')+' You can still use the scripted jury.';
+        live.disabled = local.disabled = choice.disabled = false;
+      });
+      nav.prepend(live);
+      add(pane,'small','Only the fictional exhibits and case choices inform this exercise.'+(shared?' Counsel and gallery share one discussion.':''));
+    }
+    Object.assign(exports, { mountJury });
+  },
+  "js/data/jury.js": (exports, require) => {
+    // This is a public teaching exercise after the case. Jurors weigh only the
+    // closed Mars record. A moderator can question them but cannot set their votes.
+    const JURY_FOCUS = { still:'Gate 4 photo', receipt:'Signed receipt', witness:'Hem’s testimony', rule:'Knowledge' };
+    const seats = {
+      still: ['Noor', 'What can you identify in the Gate 4 still?', 'I can make out the cart and the blue cloth. The hood hides the carrier’s face. I cannot identify Moneybags from this picture.'],
+      receipt: ['Sol', 'What exactly did the signature acknowledge?', 'I started with the signature because it links Moneybags to the order. Then I read the item description. It says blue cloth. The parcel is missing.'],
+      witness: ['Paz', 'How far does Hem’s view from the window take us?', 'Hem saw a red seal go under the cloth. On cross, Hem couldn’t identify a face. Seeing the parcel move is different from recognizing the carrier.'],
+      rule: ['Ivo', 'What must we still establish under Gate Rule 4?', 'Customs found restricted spores and there was no permit. To find a knowing violation by Moneybags, I still need a link between him and the concealed goods.'],
+    };
+
+    function jurySeats(state) {
+      const heard = new Set(state.history.map(m => m.step));
+      const corrections = {
+        still: heard.has('leading') && 'The leading question was excluded. I can’t use counsel’s identification as testimony.',
+        witness: heard.has('story') && 'The judge ruled out speculation about intent.',
+        receipt: heard.has('attack') && 'The objection to the wealth question was sustained.',
+        rule: heard.has('signature') && 'Counsel reconsidered the signature. That choice adds no evidence.',
+      };
+      return Object.entries(seats).map(([id, [name, prompt, response]]) => ({
+        id, name, prompt, response: [corrections[id], response].filter(Boolean).join(' '),
+        finding: 'Not proved',
+      }));
+    }
+
+    function juryDiscussion(state, focus, chair) {
+      if (state.zone !== 'district_court' || state.step !== 'gap' || !Object.hasOwn(seats, focus)) return null;
+      const panel = jurySeats(state);
+      const order = chair?.order ?? [focus, ...panel.map(s => s.id).filter(id => id !== focus)];
+      const turns = order.map(id => {
+        const seat = panel.find(s => s.id === id);
+        return { ...seat, prompt: chair?.questions[id] ?? seat.prompt };
+      });
+      return {
+        turns, count: turns.filter(s => s.finding === 'Not proved').length,
+        closing: chair?.closing ?? 'Which piece of evidence would change your assessment of who moved the parcel and what they knew?',
+      };
+    }
+
+    // A separate exercise, never part of the closed record or the chair's prompt.
+    const hypotheticalReasons = {
+      photo: {
+        still: 'I recognize Moneybags at the gate. The cloth still hides the spores.',
+        receipt: 'I can link the buyer to the cart, but he signed only for cloth.',
+        witness: 'The photo fills the gap in Hem’s view. Did Moneybags see the parcel go in?',
+        rule: 'I can identify the carrier. I still need proof he knew about the spores.',
+      },
+      acknowledgment: {
+        still: 'He knew about this cart, but the hood still hides the carrier’s face.',
+        receipt: 'This goes beyond the cloth receipt. Knowing the contents doesn’t put him at the gate.',
+        witness: 'I believe he knew. Hem still couldn’t identify who pushed the cart.',
+        rule: 'Knowledge is established. Someone else could have made the crossing.',
+      },
+      both: {
+        still: 'I see him pushing the very cart he knew held spores.',
+        receipt: 'His earlier acknowledgment covers the spores, and the photo places him at the gate.',
+        witness: 'Hem saw the parcel go in. Now I know who took it through and what he knew.',
+        rule: 'He knowingly moved restricted spores past inspection without a permit.',
+      },
+    };
+
+    function juryWhatIf(turns, {photo, acknowledgment}) {
+      const both = photo && acknowledgment;
+      const reasons = both ? hypotheticalReasons.both : photo ? hypotheticalReasons.photo :
+        acknowledgment ? hypotheticalReasons.acknowledgment : null;
+      return turns.map(({id, name, response, finding}) => ({
+        id, name, response: reasons?.[id] ?? response, finding: both ? 'Proved' : finding,
+      }));
+    }
+    Object.assign(exports, { JURY_FOCUS, jurySeats, juryDiscussion, juryWhatIf });
+  },
+  "js/online/client.js": (exports, require) => {
+    // Browser networking for the online firm: server detection, the Access
+    // session, the account transport used by progress.js, and the presence
+    // WebSocket with reconnect. All URLs are relative to the page so the same
+    // bundle works at the site root or under a sub-path.
+
+    const { PROTOCOL_VERSION, CLOSE_CODES, sameStatus } = require("js/online/protocol.js");
+
+    const HEALTH_TIMEOUT_MS = 2_500;
+    const PING_INTERVAL_MS = 30_000;
+    const MAX_BACKOFF_MS = 30_000;
+
+    function serverPossible() {
+      return typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
+    }
+
+    // Local development only: `wrangler dev` accepts `?dev_email=` to act as a
+    // named player, so forward the page's value to every request. Production
+    // ignores the parameter entirely.
+    function url(path) {
+      const target = new URL(path, location.href);
+      const devEmail = new URLSearchParams(location.search).get('dev_email');
+      if (devEmail && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) target.searchParams.set('dev_email', devEmail);
+      return target;
+    }
+
+    async function detectServer() {
+      if (!serverPossible()) return false;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+      try {
+        const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) return false;
+        const data = await response.json();
+        return data?.online === true ? { online: true, jev: data.jev === true, courtListener: data.courtListener === true, justices: data.justices === true } : false;
+      } catch { return false; } finally { clearTimeout(timer); }
+    }
+
+    // Same-origin JSON call. An expired Access session answers with a redirect
+    // to the login page, which a manual-redirect fetch reports as opaque.
+    async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0, signal } = {}) {
+      let response;
+      try {
+        response = await fetch(url(path), {
+          method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
+          headers: body ? { 'content-type': 'application/json' } : {},
+          body: body ? JSON.stringify(body) : undefined,
+          signal: signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined),
+        });
+      } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
+      if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
+        return { ok: false, status: response.status, expired: true, data: null };
+      }
+      let data = null;
+      try { data = await response.json(); } catch { data = null; }
+      return { ok: response.ok, status: response.status, expired: false, data };
+    }
+
+    function fetchBoard() { return apiFetch('api/board'); }
+    function askJustice(justiceId, question, requestId, signal, previous) {
+      return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, question, previous }, signal });
+    }
+
+    function loginUrl() { return url('api/login').href; }
+    function goToLogin() { location.assign(loginUrl()); }
+    function logoutUrl() { return url('api/logout').href; }
+
+    async function fetchSession() {
+      try {
+        const result = await apiFetch('api/me');
+        if (result.expired) return { ok: false, expired: true };
+        if (!result.ok || !result.data?.ok) return { ok: false, expired: false };
+        return { ok: true, expired: false, data: result.data };
+      } catch { return { ok: false, expired: false, network: true }; }
+    }
+
+    // Transport consumed by js/progress.js in online mode.
+    function createAccountTransport({ onExpired = null } = {}) {
+      return {
+        async act(envelope) {
+          const result = await apiFetch('api/account/act', { method: 'POST', body: envelope });
+          if (result.expired) return { expired: true };
+          if (!result.data || result.status >= 500) throw new Error('bad response');
+          return result.data;
+        },
+        beacon(envelope) {
+          try {
+            return navigator.sendBeacon(url('api/account/act'), new Blob([JSON.stringify(envelope)], { type: 'application/json' }));
+          } catch { return false; }
+        },
+        async fetchState() {
+          const result = await apiFetch('api/account/state');
+          if (result.expired) { onExpired?.(); throw new Error('expired'); }
+          if (!result.ok || !result.data?.ok) throw new Error(result.data?.code || 'state');
+          return result.data;
+        },
+        onExpired,
+      };
+    }
+
+    // Presence WebSocket. `onMessage(msg)` receives parsed server messages;
+    // `onState(status)` receives 'connecting' | 'online' | 'reconnecting' |
+    // 'offline' | 'replaced' | 'full' | 'expired'.
+    function createPresenceClient({ onMessage = null, onState = null } = {}) {
+      let ws = null, attempts = 0, timer = null, pingTimer = null, closedByUs = false, seq = 0, lastStatus = null, status = 'offline';
+
+      function setStatus(next) { status = next; onState?.(next); }
+
+      function socketUrl() { return url('ws').href.replace(/^http/, 'ws'); }
+
+      function stopPing() { clearInterval(pingTimer); pingTimer = null; }
+
+      function connect() {
+        closedByUs = false;
+        clearTimeout(timer);
+        if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
+        setStatus(attempts ? 'reconnecting' : 'connecting');
+        let socket;
+        try { socket = new WebSocket(socketUrl()); } catch { scheduleReconnect(1006); return; }
+        ws = socket;
+        socket.onopen = () => {
+          if (ws !== socket) return;
+          attempts = 0;
+          lastStatus = null;
+          stopPing();
+          pingTimer = setInterval(() => send('ping'), PING_INTERVAL_MS);
+          setStatus('online');
+        };
+        socket.onmessage = (event) => {
+          if (ws !== socket) return;
+          let msg;
+          try { msg = JSON.parse(event.data); } catch { return; }
+          onMessage?.(msg);
+        };
+        socket.onerror = () => {};
+        socket.onclose = (event) => {
+          if (ws !== socket) return;
+          ws = null;
+          stopPing();
+          if (closedByUs) { setStatus('offline'); return; }
+          if (event.code === CLOSE_CODES.replaced) { setStatus('replaced'); return; }
+          if (event.code === CLOSE_CODES.full) { setStatus('full'); return; }
+          if (event.code === CLOSE_CODES.abuse) { setStatus('offline'); return; }
+          scheduleReconnect(event.code);
+        };
+      }
+
+      function scheduleReconnect(code) {
+        setStatus('reconnecting');
+        const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** attempts) * (0.75 + Math.random() * 0.5);
+        attempts++;
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          if (closedByUs) return;
+          if (code === 1006 || code === 1008) {
+            // An expired Access cookie makes the upgrade fail before the room sees it.
+            const session = await fetchSession();
+            if (session.expired) { setStatus('expired'); return; }
+          }
+          connect();
+        }, delay);
+      }
+
+      function close() {
+        closedByUs = true;
+        clearTimeout(timer);
+        stopPing();
+        const socket = ws;
+        ws = null;
+        try { socket?.close(1000, 'bye'); } catch { /* already closed */ }
+        setStatus('offline');
+      }
+
+      function send(t, payload = {}) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, t, seq: ++seq, ...payload }));
+        return true;
+      }
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible' && !closedByUs && !ws && status !== 'replaced' && status !== 'expired' && status !== 'full') {
+            clearTimeout(timer);
+            attempts = Math.min(attempts, 1);
+            connect();
+          }
+        });
+      }
+
+      return {
+        connect, close, send,
+        sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
+        sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
+        sendChair:(x,y)=>send('chair',{x,y}),
+        sendStudent:(x,y)=>send('student',{x,y}),
+        sendChat: (text) => send('chat', { text }),
+        sendScene: (lines) => send('scene', { lines }),
+        sendRing: (unit) => send('ring', { unit }),
+        sendAdmit: (pid, ok) => send('admit', { pid, ok }),
+        sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
+        sendSit: (desk, label = '') => send('sit', { desk, label }),
+        sendStand: () => send('stand'),
+        sendStatus: (next) => { if (sameStatus(next, lastStatus)) return false; lastStatus = next; return send('status', next); },
+        sendLook: (appearance, equipped) => send('look', { appearance, equipped }),
+        sendResync: () => send('resync'),
+        resetStatus: () => { lastStatus = null; },
+        get status() { return status; },
+        get connected() { return !!ws && ws.readyState === WebSocket.OPEN; },
+      };
+    }
+    Object.assign(exports, { serverPossible, detectServer, apiFetch, fetchBoard, askJustice, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
+  },
+  "js/online/protocol.js": (exports, require) => {
+    // Online presence protocol shared by the browser client and the room service.
+    //
+    // Everything here is pure data and validation so the same rules run in the
+    // browser bundle and inside the Cloudflare Worker. Message shapes:
+    //
+    // Client → server (JSON text, every message `{ v: 1, t, seq, ... }`):
+    //   join   { zone, x, y }              enter the firm at a tile
+    //   zone   { zone, x, y }              change rooms (releases any desk)
+    //   move   { path: [[x, y], ...] }     walk a validated tile path
+    //   sit    { desk }                    claim an Associates' Floor desk
+    //   chair  { x, y }                    sit on a visitor chair or waiting bench
+    //   stand  {}                          release the seat or desk
+    //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
+    //   look   { appearance, equipped }    wardrobe change
+    //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
+    //   debate { op: join | next | vote | leave, step?, choice? }  District Court AI debate
+    //   moot   { op: start | watch | leave | submit | end, id?, rev?, ... }
+    //   resync {}                          ask for a fresh snapshot
+    //   ping   {}                          answered automatically by the service
+    //
+    //   justice is server-only. A complete, temporary question and reply reach all joined players.
+    // Server → client (every broadcast carries a room-monotonic `seq`):
+    //   snapshot { seq, you: { pid, name }, players: [player...], desks: { deskId: { pid, name, since } } }
+    //   joined   { seq, p: player }        left   { seq, pid, reason }
+    //   zone     { seq, pid, zone, x, y }  moved  { seq, pid, path, at }
+    //   desk     { seq, deskId, pid|null, name|null }
+    //   status   { seq, pid, label, activity }
+    //   moot     { moot }                 private view per socket, also in snapshot
+    //   moot_error { message }            unicast to the sender
+    //   look     { seq, pid, look }
+    //   error    { code, detail }          (unicast, no seq)
+    //   pong     {}
+    // player = { pid, name, zone, x, y, path, facing, activity, desk, label, look }
+
+    const { ZONES, tileBlocked } = require("js/world/zones.js");
+    const { normalizeAppearance } = require("js/data/appearance.js");
+    const { DINING_SEATS, CAFE_MENU } = require("js/steakhouse.js");
+    const { COSMETICS, WRITING_TASKS, CAPSTONE } = require("js/data/apprenticeship.js");
+    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
+    const { mandates, lastStep } = require("js/data/agent-debate.js");
+    const { MOOT_CHARS, MOOT_INPUTS } = require("js/data/moot-limits.js");
+
+    const PROTOCOL_VERSION = 1;
+    // Every zone is shared. Two of them come in numbered copies ("instances"):
+    // the apartment hallway has one per floor, and every attorney has their own
+    // apartment unit. Everything else is instance 0.
+    const SHARED_ZONES = Object.keys(ZONES);
+    const FLOORS = 5;
+    const UNITS_PER_FLOOR = 2;
+    const UNITS = FLOORS * UNITS_PER_FLOOR;
+    const floorOfUnit = (unit) => Math.ceil(unit / UNITS_PER_FLOOR);
+    // Private suites share the first-floor lift. Exiting straight into the lobby
+    // would skip the hallway required by the first-visit travel rules.
+    const hallwayForHome = inst => inst > UNITS ? 1 : floorOfUnit(inst || 1);
+    const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UNITS_PER_FLOOR]}`;
+    const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
+    function instanceOk(zone, inst) {
+      if (zone === 'hallway') return Number.isInteger(inst) && inst >= 1 && inst <= FLOORS;
+      if (zone === 'apartment') return Number.isInteger(inst) && ((inst >= 1 && inst <= UNITS) || (inst>=101 && inst<=110));
+      return inst === 0;
+    }
+    const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge', 'depo_defend', 'depo_take'];
+    // Every scripted character in the world, by id: a scene may put words in their mouths.
+    const NPC_IDS = [...new Set(Object.values(ZONES).flatMap((zone) => (zone.npcs || []).map((npc) => npc.id)))];
+    const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
+    const LIMITS = {
+      messageBytes: 2048,
+      mootChars: MOOT_CHARS,
+      mootInputs: MOOT_INPUTS,
+      mootBytes: MOOT_CHARS * 6 + 512, // Worst-case JSON escaping, only for moot packets.
+      pathSteps: 64,
+      messagesPerSecond: 20,
+      burst: 40,
+      tilesPerSecond: 5,
+      labelChars: 40,
+      deskLabelChars: 24,
+      nameChars: 40,
+      roomCapacity: 10,
+      chatChars: 200,
+      chatPerWindow: 5,
+      chatWindowMs: 10_000,
+      sceneLines: 6,
+      sceneChars: 900,
+      scenePerWindow: 12,
+      sceneWindowMs: 10_000,
+      sceneDelayMs: 30_000,
+      idleMs: 120_000,
+    };
+    const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'scene_rate', 'locked', 'not_home'];
+
+    const isInt = (value) => Number.isInteger(value);
+
+    function sanitizeName(value) {
+      return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.nameChars) || 'Attorney';
+    }
+
+    function clampLabel(value) {
+      const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+      return text.length > LIMITS.labelChars ? `${text.slice(0, LIMITS.labelChars - 1)}…` : text;
+    }
+
+    // One line of chat: no control characters or markup, bounded length.
+    function sanitizeChat(raw) {
+      return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.chatChars);
+    }
+
+    // The name an attorney gives their desk when claiming it: one short line.
+    function sanitizeDeskLabel(raw) {
+      return String(raw ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.deskLabelChars);
+    }
+
+    // Desk seats on the Associates' Floor, keyed by desk id.
+    function assignedDesk(unit){return unit>0&&unit<=UNITS?(unit%2?'A':'B')+floorOfUnit(unit):null;}
+    function deskSeats() {
+      const table=ZONES.associates.props.find(p=>p.type==='readingtable');
+      return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:table.x,y:table.y-1,deskX:table.x,deskY:table.y}])),...Object.fromEntries(ZONES.associates.props
+        .filter((prop) => prop.type === 'opendesk')
+        .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]))};
+    }
+
+    function tileInZone(zone, x, y) {
+      const def = ZONES[zone];
+      return !!def && isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < def.w && y < def.h && !tileBlocked(def.tile(x, y))
+        && !(def.walls && (x === 0 || y === 0));
+    }
+
+    // Only counsel's submissions travel over the wire. The pinned rehearsal
+    // engine supplies every question and speaker independently on each client.
+    function validateMoot(raw, seq) {
+      const { op, id, rev, docket, advocate, format, turn, reserve = 3, pass = false, yieldTime = false } = raw;
+      const bad = { ok: false, code: 'bad_message' };
+      const accept = data => ({ ok: true, msg: { t: 'moot', op, seq, ...data } });
+      if (op === 'start') {
+        if (typeof docket !== 'string' || !/^\d{2}-\d{1,5}$/.test(docket) ||
+            !['short','round','full','branch'].includes(format) ||
+            !(isInt(advocate) && advocate >= 0 && advocate <= 2 || advocate === 'all' && format === 'full') ||
+            !isInt(reserve) || reserve < 0 || reserve > 5 ||
+            (format === 'branch' ? !isInt(turn) || turn <= 0 : turn != null && turn !== 0)) return bad;
+        return accept({ docket, advocate, format, reserve, ...(turn ? { turn } : {}) });
+      }
+      if (typeof id !== 'string' || !id || id.length > 64) return bad;
+      if (['watch','leave','end'].includes(op)) return accept({ id });
+      if (op !== 'submit' || !isInt(rev) || rev < 0 || rev > MOOT_INPUTS ||
+          typeof pass !== 'boolean' || typeof yieldTime !== 'boolean' ||
+          (raw.answer !== undefined && typeof raw.answer !== 'string')) return bad;
+      const answer = (raw.answer ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (answer.length > MOOT_CHARS || pass === !!answer) return bad;
+      return accept({ id, rev, answer, pass, yieldTime });
+    }
+
+    function validateClientMessage(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'bad_message' };
+      if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
+      const seq = isInt(raw.seq) ? raw.seq : 0;
+      switch (raw.t) {
+        case 'moot': return validateMoot(raw, seq);
+        case 'debate': {
+          const { op, step, choice } = raw;
+          if (op === 'join' || op === 'leave') return { ok: true, msg: { t: 'debate', op, seq } };
+          if (!isInt(step) || step < 0 || step > lastStep ||
+              !(op === 'next' || (op === 'vote' && isInt(choice) && choice >= 0 && choice < mandates.length))) {
+            return { ok: false, code: 'bad_message' };
+          }
+          return { ok: true, msg: { t: 'debate', op, seq, step, choice } };
+        }
+        case 'practice': {
+          if(!['host','join','watch','resume','roam','move','substitute','jury','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
+          const token=key=>typeof raw[key]==='string'&&raw[key].length<=100?raw[key]:'';
+          return {ok:true,msg:{t:'practice',seq,op:raw.op,version:raw.version,rev:raw.rev,judge:token('judge'),move:token('move'),session:token('session'),...(raw.op==='jury'?{focus:token('focus')}:{})}};
+        }
+        case 'join':
+        case 'zone': {
+          if (!SHARED_ZONES.includes(raw.zone)) return { ok: false, code: 'bad_zone' };
+          const inst = raw.inst === undefined ? 0 : raw.inst;
+          if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
+          if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
+          const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
+          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
+        }
+        case 'move': {
+          const path = raw.path;
+          if (!Array.isArray(path) || !path.length || path.length > LIMITS.pathSteps) return { ok: false, code: 'bad_move' };
+          const steps = [];
+          for (const step of path) {
+            if (!Array.isArray(step) || step.length !== 2 || !isInt(step[0]) || !isInt(step[1])) return { ok: false, code: 'bad_move' };
+            const prev = steps.at(-1);
+            if (prev && Math.abs(prev[0] - step[0]) + Math.abs(prev[1] - step[1]) !== 1) return { ok: false, code: 'bad_move' };
+            steps.push([step[0], step[1]]);
+          }
+          return { ok: true, msg: { t: 'move', seq, path: steps } };
+        }
+        case 'chair':
+          return isInt(raw.x)&&isInt(raw.y)
+            ? {ok:true,msg:{t:'chair',seq,x:raw.x,y:raw.y}} : {ok:false,code:'bad_message'};
+        case 'student': {
+          const bench=ZONES.law_school.props.find(p=>p.type==='tier'&&p.x===raw.x&&p.y===raw.y);
+          return bench?{ok:true,msg:{t:'student',seq,x:bench.x,y:bench.y}}:{ok:false,code:'bad_message'};
+        }
+        case 'sit': {
+          if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
+          return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
+        }
+        case 'dining': {
+          if (!DINING_SEATS.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
+          if (raw.meal !== undefined && !CAFE_MENU.some(item => item.id === raw.meal)) return { ok: false, code: 'bad_message' };
+          return { ok: true, msg: { t: 'dining', seq, table: raw.table, action: raw.action, meal: raw.meal } };
+        }
+        case 'chat': {
+          const text = sanitizeChat(raw.text);
+          if (!text) return { ok: false, code: 'bad_message' };
+          return { ok: true, msg: { t: 'chat', seq, text } };
+        }
+        case 'scene': {
+          if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > LIMITS.sceneLines) return { ok: false, code: 'bad_message' };
+          const lines = [];
+          let chars = 0;
+          for (const line of raw.lines) {
+            if (!line || typeof line !== 'object') return { ok: false, code: 'bad_message' };
+            const text = sanitizeChat(line.text);
+            if (!text) return { ok: false, code: 'bad_message' };
+            const npc = line.npc == null ? null : line.npc;
+            if (npc !== null && !NPC_IDS.includes(npc)) return { ok: false, code: 'bad_message' };
+            chars += text.length;
+            if (chars > LIMITS.sceneChars) return { ok: false, code: 'bad_message' };
+            lines.push({ npc, text, delayMs: isInt(line.delayMs) ? Math.max(0, Math.min(LIMITS.sceneDelayMs, line.delayMs)) : 0 });
+          }
+          return { ok: true, msg: { t: 'scene', seq, lines } };
+        }
+        case 'ring': {
+          if (!instanceOk('apartment', raw.unit) || raw.unit>UNITS) return { ok: false, code: 'bad_zone' };
+          return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
+        }
+        case 'admit': {
+          if (typeof raw.pid !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(raw.pid)) return { ok: false, code: 'bad_message' };
+          return { ok: true, msg: { t: 'admit', seq, pid: raw.pid, ok: raw.ok !== false } };
+        }
+        case 'stand':
+        case 'resync':
+        case 'ping':
+          return { ok: true, msg: { t: raw.t, seq } };
+        case 'status': {
+          if (!STATUS_KINDS.includes(raw.kind)) return { ok: false, code: 'bad_message' };
+          const msg = { t: 'status', seq, kind: raw.kind };
+          if (typeof raw.pack === 'string' && PRACTICE_PACKS.some((pack) => pack.id === raw.pack)) msg.pack = raw.pack;
+          if (typeof raw.taskId === 'string' && [...WRITING_TASKS, CAPSTONE].some((task) => task.id === raw.taskId)) msg.taskId = raw.taskId;
+          return { ok: true, msg };
+        }
+        case 'look': {
+          const equipped = Array.isArray(raw.equipped) ? raw.equipped.filter((id) => COSMETICS.some((item) => item.id === id)).slice(0, COSMETICS.length) : [];
+          return { ok: true, msg: { t: 'look', seq, appearance: normalizeAppearance(raw.appearance || {}), equipped } };
+        }
+        default:
+          return { ok: false, code: 'bad_message' };
+      }
+    }
+
+    // Human-readable status tag composed from a whitelisted kind plus numbers the
+    // service trusts (the account's streak and review count), never free text.
+    function composeStatusLabel(kind, detail = {}, progress = {}) {
+      const streak = isInt(progress.streak) ? progress.streak : 0;
+      const reviewed = isInt(progress.documentsReviewed) ? progress.documentsReviewed : 0;
+      switch (kind) {
+        case 'review': return clampLabel(`Document review · cycle ${reviewed + 1}`);
+        case 'study': {
+          const pack = PRACTICE_PACKS.find((item) => item.id === detail.pack);
+          const name = pack ? pack.label : 'ethics';
+          return clampLabel(`Studying ${name} · streak x${streak}`);
+        }
+        case 'journal': {
+          const task = [...WRITING_TASKS, CAPSTONE].find((item) => item.id === detail.taskId);
+          return clampLabel(task ? `Writing: ${task.title}` : 'In the journal');
+        }
+        case 'library': return 'At the Rule Library';
+        case 'desk': return 'At my desk';
+        case 'lounge': return 'At Shannon’s bar';
+        case 'depo_defend': return 'Defending a deposition';
+        case 'depo_take': return 'Taking a deposition';
+        default: {
+          const zone = ZONES[detail.zone];
+          return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');
+        }
+      }
+    }
+
+    // Client-side: what to tell the room, from what the interface is showing.
+    // Pure so it can be unit-tested; main.js builds the context object.
+    function deriveStatus(ctx = {}) {
+      if (ctx.reviewing) return { kind: 'review' };
+      if (ctx.deposition === 'defend' || ctx.deposition === 'take') return { kind: `depo_${ctx.deposition}` };
+      if (ctx.mailOpen && ctx.scenarioOpen) return { kind: 'study', pack: ctx.pack };
+      if (ctx.journalOpen) return ctx.taskId ? { kind: 'journal', taskId: ctx.taskId } : { kind: 'journal' };
+      if (ctx.rulesOpen) return { kind: 'library' };
+      if (ctx.seated) return { kind: 'desk' };
+      if (ctx.activity === 'sitting' && ctx.zone === 'sidebar') return { kind: 'lounge' };
+      return { kind: 'idle' };
+    }
+
+    function sameStatus(a, b) {
+      return !!a && !!b && a.kind === b.kind && (a.pack ?? null) === (b.pack ?? null) && (a.taskId ?? null) === (b.taskId ?? null);
+    }
+
+    // Activity pose other players should render for a status kind.
+    function activityForStatus(kind, seated) {
+      if (kind === 'review') return 'reviewing';
+      if (seated || kind === 'desk' || kind === 'lounge') return 'sitting';
+      return null;
+    }
+    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, hallwayForHome, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, NPC_IDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, assignedDesk, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
+  },
+  "js/data/agent-debate.js": (exports, require) => {
+    // An original, fictional Mars problem. Only turn numbers and ballots go over
+    // the socket. A room member cannot supply dialogue or change the speakers.
+    const opening = [
+      ['scj-101', 'The grower told her AI agent, “Get the water back on today.” The supplier wants her to drop a claim for a lost crop. The offer expires in four minutes.'],
+      ['scj-103', 'Stevens, read me the verb again. Get the water back on. Where did the grower say, “Give up my claim for the lost crop”?'],
+      ['scj-108', 'She didn’t. But suppose the agent can send a counteroffer in ten seconds. The lawyer is in a tunnel. Do we let the next crop die too?'],
+      ['scj-107', 'Stephen, whose crop? The manager has a radio. The families sharing that water line don’t. Did the agent even see their names?'],
+      ['scj-104', 'And once the deal is sent, how does a family say no? I’d want a way to stop the agent before it speaks for anyone.'],
+      ['scj-108', 'Then try this. The grower approves one sentence in advance. Restore water today, reserve every claim. Can the machine send that?'],
+    ];
+
+    const mandates = [
+      { label: 'Draft only', detail: 'A human sends every message.' },
+      { label: 'Send exact terms', detail: 'Send the approved sentence once.' },
+      { label: 'Negotiate', detail: 'Trade up to 500 gold for water. No waivers.' },
+    ];
+
+    const replies = [
+      [
+        ['scj-108', 'The draft sits in the outbox. Two minutes left. Scalia, if a second lawyer can sign on the surface, why didn’t we page her?'],
+        ['scj-103', 'Page her. You’ve identified the real omission. Nobody gave a person who could act the job of answering the alarm.'],
+      ],
+      [
+        ['scj-103', 'Send those words, once, to the water company. Now the company replies, “Agreed, subject to our usual release.” What happens?'],
+        ['scj-101', 'Stop there. The grower approved a sentence. She never approved the release tucked behind that word “usual.”'],
+      ],
+      [
+        ['scj-108', 'Good. The agent offers 300 gold. Back comes a price of 400, plus a lien on next season’s crop. Still below the cap, yes?'],
+        ['scj-104', 'Below the cap, and suddenly the grower’s future is collateral. I’d stop at the first new term and put that choice to the grower.'],
+      ],
+      [
+        ['scj-101', 'We’re split. Can we agree on one smaller power? Let the agent request more time, with no concession attached.'],
+        ['scj-103', 'Only if that request is authorized too. A polite request can still tell the other side how badly you need the water.'],
+      ],
+    ];
+    const closing = [
+      ['scj-107', 'Keep the instructions and the exact message together. If a family challenges the deal tomorrow, I want them to see who made the choice.'],
+      ['scj-101', 'One minute left. Name the person who can stop the agent, the fact that triggers a call, and who answers if the first lawyer is still in that tunnel.'],
+    ];
+
+    const voteStep = opening.length;
+    const lastStep = voteStep + replies[0].length + closing.length;
+    function debateLine(step, branch) {
+      if (step === voteStep) return null;
+      const [justiceId, text] = step < voteStep ? opening[step] :
+        [...replies[branch], ...closing][step - voteStep - 1];
+      return { justiceId, text };
+    }
+
+    // No vote is assumed for an absent player. A tie has its own exchange.
+    function countVotes(votes) {
+      const counts = mandates.map((_, i) => votes.filter(v => v === i).length);
+      const high = Math.max(...counts);
+      if (!high) return null;
+      const first = counts.indexOf(high);
+      return { counts, branch: first === counts.lastIndexOf(high) ? first : mandates.length };
+    }
+    Object.assign(exports, { mandates, voteStep, lastStep, debateLine, countVotes });
+  },
+  "js/data/moot-limits.js": (exports, require) => {
+    // Shared by the live lectern, its replay engine and the firm room.
+    const MOOT_CHARS = 1200;
+    const MOOT_INPUTS = 240;
+    Object.assign(exports, { MOOT_CHARS, MOOT_INPUTS });
+  },
+  "js/audio/justice.js": (exports, require) => {
+    const { readSpeech, hush, voicesAvailable } = require("js/audio/voice.js");
+    const { gameVoicesAllowed, stopJusticeGreeting } = require("js/audio/music.js");
+    const { prefs } = require("js/prefs.js");
+
+    // Stock, synthetic character voices. The cast and pitch are fictional.
+    // The device's speech engine may use a network service. Only play by request.
+    const delivery = {
+      // Rate, pitch and cast slot. No acoustic sample for the visiting judges.
+      'scj-101': [.94, .94, 0], 'scj-103': [1.02, .89, 1], 'scj-104': [.93, 1.02, 3],
+      'scj-107': [.97, 1.03, 0], 'scj-108': [1, .99, 2],
+    };
+    // Ask Supreme Court 0.2.0, Oct 5–Dec 9, 2026 question turns. Use only
+    // aggregate pace and internal gap length to vary the rhythm of stock speech.
+    // [words/min, gap ms, cast slot, fictional pitch]. See docs/COURT-VOICES.md.
+    const rhythm = {
+      'scj-109':[171,370,0,.98], 'scj-106':[145,450,1,.94], 'scj-110':[144,390,2,1],
+      'scj-111':[141,550,0,1.02], 'scj-112':[167,420,1,.98], 'scj-113':[178,400,3,.97],
+      'scj-114':[163,370,4,1.01], 'scj-115':[201,430,2,1.04], 'scj-116':[168,400,3,1],
+    };
+    function justiceVoice(id) {
+      const female = ['scj-107','scj-111','scj-112','scj-115','scj-116'].includes(id);
+      if (rhythm[id]) {
+        const [pace,gap,castSlot,pitch] = rhythm[id];
+        // Engines already pause at punctuation and have different base speeds.
+        const rate = Math.max(.91,Math.min(1.1, 1+(pace-165)/300));
+        return {key:'court-'+id,gender:female?'female':'male',rate,pitch,castSlot,pauseMs:gap-270};
+      }
+      const [rate, pitch, castSlot] = delivery[id] || [.97, female ? 1.03 : .96];
+      return { key: 'court-' + id, gender: female ? 'female' : 'male', rate, pitch, castSlot };
+    }
+
+    function voiceHint() {
+      if (!voicesAvailable()) return 'Speech is unavailable in this browser.';
+      if (prefs.muted) return 'Press M to unmute the game.';
+      if (!prefs.voices) return 'Enable Character voices in Settings.';
+      if (!gameVoicesAllowed(true)) return 'Finish the recording first.';
+      return '';
+    }
+
+    // Each panel owns one reader. Moving on or closing a panel cannot leave a
+    // queued line, advance a different scene, or silence a later conversation.
+    function justiceReader() {
+      let active = null;
+      function stop() {
+        if (!active) return;
+        active = null;
+        hush();
+      }
+      function play(id, text, done) {
+        stop();
+        if (voiceHint()) return false;
+        stopJusticeGreeting();
+        const token = active = {};
+        const accepted = readSpeech(text.replace(/\bv\. /g, 'versus '), justiceVoice(id), {
+          explicitPlayback: true,
+          onDone(status) {
+            if (token !== active) return;
+            active = null;
+            done(status);
+          },
+        });
+        if (!accepted) active = null;
+        return accepted;
+      }
+      return { play, stop, get playing() { return !!active; } };
+    }
+    Object.assign(exports, { justiceVoice, voiceHint, justiceReader });
   },
   "js/audio/voice.js": (exports, require) => {
     // The browser provides the available voices, which can include online services.
@@ -24161,7 +25748,8 @@
     let reading = null;
     // Only authored event captions reach this path. Never speak chat or input.
     function narrate(text,key='professor',volume=1,explicitPlayback=false){
-      const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix',volume};
+      const persona=key==='professor' ? {key,gender:'male',castSlot:2,rate:.94,pitch:1.04,pauseMs:155,volume}
+        : {key,robot:key==='cafe'||key==='pix',volume};
       return readSpeech(text,persona,{explicitPlayback,narration:true});
     }
     function endNarration(){if(reading?.narration)hush();}
@@ -24284,7 +25872,7 @@
       const words = spokenForm(text);
       if (!words || !allowed()) return false;
       if (reading) hush();
-      const parts = phrases(words);
+      const parts = persona.pauseMs ? sentences(words).flatMap(s=>phrases(s)) : phrases(words);
       const job = { narration, finish };
       reading = job;
       lowerScore(true);
@@ -24320,7 +25908,10 @@
             if (reading !== job || job.line !== line) return;
             clearTimeout(timer);
             spoken++;
-            next();
+            if (parts.length && persona.pauseMs && /[.!?…]["')\]]*$/.test(phrase)) {
+              job.line = null;
+              timer = setTimeout(next,persona.pauseMs);
+            } else next();
           };
           timer = setTimeout(() => line.onerror({error:'timeout'}), Math.max(8000, phrase.length * 130));
           globalThis.speechSynthesis.speak(line);
@@ -24366,6 +25957,21 @@
       globalThis.speechSynthesis.addEventListener('voiceschanged', () => { voicesCache = null; personas.clear(); allVoices(); });
     }
     Object.assign(exports, { narrate, endNarration, voicesAvailable, rankVoice, chooseVoice, personaVoice, deliveryFor, spokenForm, sentences, readSpeech, primeSpeech, hush, speechStatus, clearSpeechError });
+  },
+  "js/clock.js": (exports, require) => {
+    // Game clock. Solo play reads the browser clock; online play keeps an offset
+    // to the account service so cooldowns and slow effects use server time.
+
+    let offset = 0;
+
+    function now() { return Date.now() + offset; }
+
+    function setServerNow(serverNow) {
+      if (Number.isFinite(serverNow)) offset = serverNow - Date.now();
+    }
+
+    function clockOffset() { return offset; }
+    Object.assign(exports, { now, setServerNow, clockOffset });
   },
   "js/ui/case-law.js": (exports, require) => {
     const { CLERK_LIBRARY, clerkNotes } = require("js/data/clerk-cases.js");
@@ -24935,562 +26541,12 @@
     }
     Object.assign(exports, { publicCaseTerms, suggestCaseTerms });
   },
-  "js/online/client.js": (exports, require) => {
-    // Browser networking for the online firm: server detection, the Access
-    // session, the account transport used by progress.js, and the presence
-    // WebSocket with reconnect. All URLs are relative to the page so the same
-    // bundle works at the site root or under a sub-path.
-
-    const { PROTOCOL_VERSION, CLOSE_CODES, sameStatus } = require("js/online/protocol.js");
-
-    const HEALTH_TIMEOUT_MS = 2_500;
-    const PING_INTERVAL_MS = 30_000;
-    const MAX_BACKOFF_MS = 30_000;
-
-    function serverPossible() {
-      return typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
-    }
-
-    // Local development only: `wrangler dev` accepts `?dev_email=` to act as a
-    // named player, so forward the page's value to every request. Production
-    // ignores the parameter entirely.
-    function url(path) {
-      const target = new URL(path, location.href);
-      const devEmail = new URLSearchParams(location.search).get('dev_email');
-      if (devEmail && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) target.searchParams.set('dev_email', devEmail);
-      return target;
-    }
-
-    async function detectServer() {
-      if (!serverPossible()) return false;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
-      try {
-        const response = await fetch(url('health'), { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) return false;
-        const data = await response.json();
-        return data?.online === true ? { online: true, jev: data.jev === true, courtListener: data.courtListener === true, justices: data.justices === true } : false;
-      } catch { return false; } finally { clearTimeout(timer); }
-    }
-
-    // Same-origin JSON call. An expired Access session answers with a redirect
-    // to the login page, which a manual-redirect fetch reports as opaque.
-    async function apiFetch(path, { method = 'GET', body = null, timeoutMs = 0, signal } = {}) {
-      let response;
-      try {
-        response = await fetch(url(path), {
-          method, credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
-          headers: body ? { 'content-type': 'application/json' } : {},
-          body: body ? JSON.stringify(body) : undefined,
-          signal: signal ?? (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined),
-        });
-      } catch (error) { throw new Error(error?.name === 'TimeoutError' ? 'timeout' : 'network'); }
-      if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
-        return { ok: false, status: response.status, expired: true, data: null };
-      }
-      let data = null;
-      try { data = await response.json(); } catch { data = null; }
-      return { ok: response.ok, status: response.status, expired: false, data };
-    }
-
-    function fetchBoard() { return apiFetch('api/board'); }
-    function askJustice(justiceId, question, requestId, signal, previous) {
-      return apiFetch('api/ask-justice', { method: 'POST', body: { share:'firm', justiceId, requestId, question, previous }, signal });
-    }
-
-    function loginUrl() { return url('api/login').href; }
-    function goToLogin() { location.assign(loginUrl()); }
-    function logoutUrl() { return url('api/logout').href; }
-
-    async function fetchSession() {
-      try {
-        const result = await apiFetch('api/me');
-        if (result.expired) return { ok: false, expired: true };
-        if (!result.ok || !result.data?.ok) return { ok: false, expired: false };
-        return { ok: true, expired: false, data: result.data };
-      } catch { return { ok: false, expired: false, network: true }; }
-    }
-
-    // Transport consumed by js/progress.js in online mode.
-    function createAccountTransport({ onExpired = null } = {}) {
-      return {
-        async act(envelope) {
-          const result = await apiFetch('api/account/act', { method: 'POST', body: envelope });
-          if (result.expired) return { expired: true };
-          if (!result.data || result.status >= 500) throw new Error('bad response');
-          return result.data;
-        },
-        beacon(envelope) {
-          try {
-            return navigator.sendBeacon(url('api/account/act'), new Blob([JSON.stringify(envelope)], { type: 'application/json' }));
-          } catch { return false; }
-        },
-        async fetchState() {
-          const result = await apiFetch('api/account/state');
-          if (result.expired) { onExpired?.(); throw new Error('expired'); }
-          if (!result.ok || !result.data?.ok) throw new Error(result.data?.code || 'state');
-          return result.data;
-        },
-        onExpired,
-      };
-    }
-
-    // Presence WebSocket. `onMessage(msg)` receives parsed server messages;
-    // `onState(status)` receives 'connecting' | 'online' | 'reconnecting' |
-    // 'offline' | 'replaced' | 'full' | 'expired'.
-    function createPresenceClient({ onMessage = null, onState = null } = {}) {
-      let ws = null, attempts = 0, timer = null, pingTimer = null, closedByUs = false, seq = 0, lastStatus = null, status = 'offline';
-
-      function setStatus(next) { status = next; onState?.(next); }
-
-      function socketUrl() { return url('ws').href.replace(/^http/, 'ws'); }
-
-      function stopPing() { clearInterval(pingTimer); pingTimer = null; }
-
-      function connect() {
-        closedByUs = false;
-        clearTimeout(timer);
-        if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
-        setStatus(attempts ? 'reconnecting' : 'connecting');
-        let socket;
-        try { socket = new WebSocket(socketUrl()); } catch { scheduleReconnect(1006); return; }
-        ws = socket;
-        socket.onopen = () => {
-          if (ws !== socket) return;
-          attempts = 0;
-          lastStatus = null;
-          stopPing();
-          pingTimer = setInterval(() => send('ping'), PING_INTERVAL_MS);
-          setStatus('online');
-        };
-        socket.onmessage = (event) => {
-          if (ws !== socket) return;
-          let msg;
-          try { msg = JSON.parse(event.data); } catch { return; }
-          onMessage?.(msg);
-        };
-        socket.onerror = () => {};
-        socket.onclose = (event) => {
-          if (ws !== socket) return;
-          ws = null;
-          stopPing();
-          if (closedByUs) { setStatus('offline'); return; }
-          if (event.code === CLOSE_CODES.replaced) { setStatus('replaced'); return; }
-          if (event.code === CLOSE_CODES.full) { setStatus('full'); return; }
-          if (event.code === CLOSE_CODES.abuse) { setStatus('offline'); return; }
-          scheduleReconnect(event.code);
-        };
-      }
-
-      function scheduleReconnect(code) {
-        setStatus('reconnecting');
-        const delay = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** attempts) * (0.75 + Math.random() * 0.5);
-        attempts++;
-        clearTimeout(timer);
-        timer = setTimeout(async () => {
-          if (closedByUs) return;
-          if (code === 1006 || code === 1008) {
-            // An expired Access cookie makes the upgrade fail before the room sees it.
-            const session = await fetchSession();
-            if (session.expired) { setStatus('expired'); return; }
-          }
-          connect();
-        }, delay);
-      }
-
-      function close() {
-        closedByUs = true;
-        clearTimeout(timer);
-        stopPing();
-        const socket = ws;
-        ws = null;
-        try { socket?.close(1000, 'bye'); } catch { /* already closed */ }
-        setStatus('offline');
-      }
-
-      function send(t, payload = {}) {
-        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, t, seq: ++seq, ...payload }));
-        return true;
-      }
-
-      if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && !closedByUs && !ws && status !== 'replaced' && status !== 'expired' && status !== 'full') {
-            clearTimeout(timer);
-            attempts = Math.min(attempts, 1);
-            connect();
-          }
-        });
-      }
-
-      return {
-        connect, close, send,
-        sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
-        sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
-        sendChair:(x,y)=>send('chair',{x,y}),
-        sendStudent:(x,y)=>send('student',{x,y}),
-        sendChat: (text) => send('chat', { text }),
-        sendScene: (lines) => send('scene', { lines }),
-        sendRing: (unit) => send('ring', { unit }),
-        sendAdmit: (pid, ok) => send('admit', { pid, ok }),
-        sendMove: (path) => send('move', { path: path.slice(0, 64).map((step) => [step.x, step.y]) }),
-        sendSit: (desk, label = '') => send('sit', { desk, label }),
-        sendStand: () => send('stand'),
-        sendStatus: (next) => { if (sameStatus(next, lastStatus)) return false; lastStatus = next; return send('status', next); },
-        sendLook: (appearance, equipped) => send('look', { appearance, equipped }),
-        sendResync: () => send('resync'),
-        resetStatus: () => { lastStatus = null; },
-        get status() { return status; },
-        get connected() { return !!ws && ws.readyState === WebSocket.OPEN; },
-      };
-    }
-    Object.assign(exports, { serverPossible, detectServer, apiFetch, fetchBoard, askJustice, loginUrl, goToLogin, logoutUrl, fetchSession, createAccountTransport, createPresenceClient });
-  },
-  "js/online/protocol.js": (exports, require) => {
-    // Online presence protocol shared by the browser client and the room service.
-    //
-    // Everything here is pure data and validation so the same rules run in the
-    // browser bundle and inside the Cloudflare Worker. Message shapes:
-    //
-    // Client → server (JSON text, every message `{ v: 1, t, seq, ... }`):
-    //   join   { zone, x, y }              enter the firm at a tile
-    //   zone   { zone, x, y }              change rooms (releases any desk)
-    //   move   { path: [[x, y], ...] }     walk a validated tile path
-    //   sit    { desk }                    claim an Associates' Floor desk
-    //   chair  { x, y }                    sit on a visitor chair or waiting bench
-    //   stand  {}                          release the seat or desk
-    //   status { kind, pack?, taskId? }    what the player is doing (label composed server-side)
-    //   look   { appearance, equipped }    wardrobe change
-    //   scene  { lines: [{ npc|null, text, delayMs }] }  timed speech bubbles for a scripted scene (a deposition)
-    //   debate { op: join | next | vote | leave, step?, choice? }  District Court AI debate
-    //   resync {}                          ask for a fresh snapshot
-    //   ping   {}                          answered automatically by the service
-    //
-    //   justice is server-only. A complete, temporary question and reply reach all joined players.
-    // Server → client (every broadcast carries a room-monotonic `seq`):
-    //   snapshot { seq, you: { pid, name }, players: [player...], desks: { deskId: { pid, name, since } } }
-    //   joined   { seq, p: player }        left   { seq, pid, reason }
-    //   zone     { seq, pid, zone, x, y }  moved  { seq, pid, path, at }
-    //   desk     { seq, deskId, pid|null, name|null }
-    //   status   { seq, pid, label, activity }
-    //   look     { seq, pid, look }
-    //   error    { code, detail }          (unicast, no seq)
-    //   pong     {}
-    // player = { pid, name, zone, x, y, path, facing, activity, desk, label, look }
-
-    const { ZONES, tileBlocked } = require("js/world/zones.js");
-    const { normalizeAppearance } = require("js/data/appearance.js");
-    const { DINING_SEATS, CAFE_MENU } = require("js/steakhouse.js");
-    const { COSMETICS, WRITING_TASKS, CAPSTONE } = require("js/data/apprenticeship.js");
-    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
-    const { mandates, lastStep } = require("js/data/agent-debate.js");
-
-    const PROTOCOL_VERSION = 1;
-    // Every zone is shared. Two of them come in numbered copies ("instances"):
-    // the apartment hallway has one per floor, and every attorney has their own
-    // apartment unit. Everything else is instance 0.
-    const SHARED_ZONES = Object.keys(ZONES);
-    const FLOORS = 5;
-    const UNITS_PER_FLOOR = 2;
-    const UNITS = FLOORS * UNITS_PER_FLOOR;
-    const floorOfUnit = (unit) => Math.ceil(unit / UNITS_PER_FLOOR);
-    // Private suites share the first-floor lift. Exiting straight into the lobby
-    // would skip the hallway required by the first-visit travel rules.
-    const hallwayForHome = inst => inst > UNITS ? 1 : floorOfUnit(inst || 1);
-    const unitLabel = (unit) => `${floorOfUnit(unit)}${'ABCD'[(unit - 1) % UNITS_PER_FLOOR]}`;
-    const unitsOnFloor = (floor) => Array.from({ length: UNITS_PER_FLOOR }, (_, i) => (floor - 1) * UNITS_PER_FLOOR + i + 1);
-    function instanceOk(zone, inst) {
-      if (zone === 'hallway') return Number.isInteger(inst) && inst >= 1 && inst <= FLOORS;
-      if (zone === 'apartment') return Number.isInteger(inst) && ((inst >= 1 && inst <= UNITS) || (inst>=101 && inst<=110));
-      return inst === 0;
-    }
-    const STATUS_KINDS = ['idle', 'study', 'review', 'journal', 'library', 'desk', 'lounge', 'depo_defend', 'depo_take'];
-    // Every scripted character in the world, by id: a scene may put words in their mouths.
-    const NPC_IDS = [...new Set(Object.values(ZONES).flatMap((zone) => (zone.npcs || []).map((npc) => npc.id)))];
-    const CLOSE_CODES = { idle: 4001, replaced: 4002, full: 4003, abuse: 4008 };
-    const LIMITS = {
-      messageBytes: 2048,
-      pathSteps: 64,
-      messagesPerSecond: 20,
-      burst: 40,
-      tilesPerSecond: 5,
-      labelChars: 40,
-      deskLabelChars: 24,
-      nameChars: 40,
-      roomCapacity: 10,
-      chatChars: 200,
-      chatPerWindow: 5,
-      chatWindowMs: 10_000,
-      sceneLines: 6,
-      sceneChars: 900,
-      scenePerWindow: 12,
-      sceneWindowMs: 10_000,
-      sceneDelayMs: 30_000,
-      idleMs: 120_000,
-    };
-    const ERROR_CODES = ['bad_message', 'bad_zone', 'bad_move', 'desk_taken', 'bad_desk', 'full', 'rate', 'not_joined', 'chat_rate', 'scene_rate', 'locked', 'not_home'];
-
-    const isInt = (value) => Number.isInteger(value);
-
-    function sanitizeName(value) {
-      return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.nameChars) || 'Attorney';
-    }
-
-    function clampLabel(value) {
-      const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-      return text.length > LIMITS.labelChars ? `${text.slice(0, LIMITS.labelChars - 1)}…` : text;
-    }
-
-    // One line of chat: no control characters or markup, bounded length.
-    function sanitizeChat(raw) {
-      return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITS.chatChars);
-    }
-
-    // The name an attorney gives their desk when claiming it: one short line.
-    function sanitizeDeskLabel(raw) {
-      return String(raw ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.deskLabelChars);
-    }
-
-    // Desk seats on the Associates' Floor, keyed by desk id.
-    function assignedDesk(unit){return unit>0&&unit<=UNITS?(unit%2?'A':'B')+floorOfUnit(unit):null;}
-    function deskSeats() {
-      const table=ZONES.associates.props.find(p=>p.type==='readingtable');
-      return {...Object.fromEntries(Array.from({length:10},(_,i)=>['S'+(i+1),{x:table.x,y:table.y-1,deskX:table.x,deskY:table.y}])),...Object.fromEntries(ZONES.associates.props
-        .filter((prop) => prop.type === 'opendesk')
-        .map((prop) => [prop.deskId, { x: prop.seat.x, y: prop.seat.y, deskX: prop.x, deskY: prop.y }]))};
-    }
-
-    function tileInZone(zone, x, y) {
-      const def = ZONES[zone];
-      return !!def && isInt(x) && isInt(y) && x >= 0 && y >= 0 && x < def.w && y < def.h && !tileBlocked(def.tile(x, y))
-        && !(def.walls && (x === 0 || y === 0));
-    }
-
-    function validateClientMessage(raw) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, code: 'bad_message' };
-      if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
-      const seq = isInt(raw.seq) ? raw.seq : 0;
-      switch (raw.t) {
-        case 'debate': {
-          const { op, step, choice } = raw;
-          if (op === 'join' || op === 'leave') return { ok: true, msg: { t: 'debate', op, seq } };
-          if (!isInt(step) || step < 0 || step > lastStep ||
-              !(op === 'next' || (op === 'vote' && isInt(choice) && choice >= 0 && choice < mandates.length))) {
-            return { ok: false, code: 'bad_message' };
-          }
-          return { ok: true, msg: { t: 'debate', op, seq, step, choice } };
-        }
-        case 'practice': {
-          if(!['host','join','watch','resume','move','substitute','leave','end'].includes(raw.op))return {ok:false,code:'bad_message'};
-          const token=key=>typeof raw[key]==='string'&&raw[key].length<=100?raw[key]:'';
-          return {ok:true,msg:{t:'practice',seq,op:raw.op,version:raw.version,rev:raw.rev,judge:token('judge'),move:token('move'),session:token('session')}};
-        }
-        case 'join':
-        case 'zone': {
-          if (!SHARED_ZONES.includes(raw.zone)) return { ok: false, code: 'bad_zone' };
-          const inst = raw.inst === undefined ? 0 : raw.inst;
-          if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
-          if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
-          const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
-          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
-        }
-        case 'move': {
-          const path = raw.path;
-          if (!Array.isArray(path) || !path.length || path.length > LIMITS.pathSteps) return { ok: false, code: 'bad_move' };
-          const steps = [];
-          for (const step of path) {
-            if (!Array.isArray(step) || step.length !== 2 || !isInt(step[0]) || !isInt(step[1])) return { ok: false, code: 'bad_move' };
-            const prev = steps.at(-1);
-            if (prev && Math.abs(prev[0] - step[0]) + Math.abs(prev[1] - step[1]) !== 1) return { ok: false, code: 'bad_move' };
-            steps.push([step[0], step[1]]);
-          }
-          return { ok: true, msg: { t: 'move', seq, path: steps } };
-        }
-        case 'chair':
-          return isInt(raw.x)&&isInt(raw.y)
-            ? {ok:true,msg:{t:'chair',seq,x:raw.x,y:raw.y}} : {ok:false,code:'bad_message'};
-        case 'student': {
-          const bench=ZONES.law_school.props.find(p=>p.type==='tier'&&p.x===raw.x&&p.y===raw.y);
-          return bench?{ok:true,msg:{t:'student',seq,x:bench.x,y:bench.y}}:{ok:false,code:'bad_message'};
-        }
-        case 'sit': {
-          if (typeof raw.desk !== 'string' || !deskSeats()[raw.desk]) return { ok: false, code: 'bad_desk' };
-          return { ok: true, msg: { t: 'sit', seq, desk: raw.desk, label: sanitizeDeskLabel(raw.label) } };
-        }
-        case 'dining': {
-          if (!DINING_SEATS.some((table) => table.id === raw.table) || !['sit','order','eat','leave'].includes(raw.action)) return { ok: false, code: 'bad_message' };
-          if (raw.meal !== undefined && !CAFE_MENU.some(item => item.id === raw.meal)) return { ok: false, code: 'bad_message' };
-          return { ok: true, msg: { t: 'dining', seq, table: raw.table, action: raw.action, meal: raw.meal } };
-        }
-        case 'chat': {
-          const text = sanitizeChat(raw.text);
-          if (!text) return { ok: false, code: 'bad_message' };
-          return { ok: true, msg: { t: 'chat', seq, text } };
-        }
-        case 'scene': {
-          if (!Array.isArray(raw.lines) || !raw.lines.length || raw.lines.length > LIMITS.sceneLines) return { ok: false, code: 'bad_message' };
-          const lines = [];
-          let chars = 0;
-          for (const line of raw.lines) {
-            if (!line || typeof line !== 'object') return { ok: false, code: 'bad_message' };
-            const text = sanitizeChat(line.text);
-            if (!text) return { ok: false, code: 'bad_message' };
-            const npc = line.npc == null ? null : line.npc;
-            if (npc !== null && !NPC_IDS.includes(npc)) return { ok: false, code: 'bad_message' };
-            chars += text.length;
-            if (chars > LIMITS.sceneChars) return { ok: false, code: 'bad_message' };
-            lines.push({ npc, text, delayMs: isInt(line.delayMs) ? Math.max(0, Math.min(LIMITS.sceneDelayMs, line.delayMs)) : 0 });
-          }
-          return { ok: true, msg: { t: 'scene', seq, lines } };
-        }
-        case 'ring': {
-          if (!instanceOk('apartment', raw.unit) || raw.unit>UNITS) return { ok: false, code: 'bad_zone' };
-          return { ok: true, msg: { t: 'ring', seq, unit: raw.unit } };
-        }
-        case 'admit': {
-          if (typeof raw.pid !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(raw.pid)) return { ok: false, code: 'bad_message' };
-          return { ok: true, msg: { t: 'admit', seq, pid: raw.pid, ok: raw.ok !== false } };
-        }
-        case 'stand':
-        case 'resync':
-        case 'ping':
-          return { ok: true, msg: { t: raw.t, seq } };
-        case 'status': {
-          if (!STATUS_KINDS.includes(raw.kind)) return { ok: false, code: 'bad_message' };
-          const msg = { t: 'status', seq, kind: raw.kind };
-          if (typeof raw.pack === 'string' && PRACTICE_PACKS.some((pack) => pack.id === raw.pack)) msg.pack = raw.pack;
-          if (typeof raw.taskId === 'string' && [...WRITING_TASKS, CAPSTONE].some((task) => task.id === raw.taskId)) msg.taskId = raw.taskId;
-          return { ok: true, msg };
-        }
-        case 'look': {
-          const equipped = Array.isArray(raw.equipped) ? raw.equipped.filter((id) => COSMETICS.some((item) => item.id === id)).slice(0, COSMETICS.length) : [];
-          return { ok: true, msg: { t: 'look', seq, appearance: normalizeAppearance(raw.appearance || {}), equipped } };
-        }
-        default:
-          return { ok: false, code: 'bad_message' };
-      }
-    }
-
-    // Human-readable status tag composed from a whitelisted kind plus numbers the
-    // service trusts (the account's streak and review count), never free text.
-    function composeStatusLabel(kind, detail = {}, progress = {}) {
-      const streak = isInt(progress.streak) ? progress.streak : 0;
-      const reviewed = isInt(progress.documentsReviewed) ? progress.documentsReviewed : 0;
-      switch (kind) {
-        case 'review': return clampLabel(`Document review · cycle ${reviewed + 1}`);
-        case 'study': {
-          const pack = PRACTICE_PACKS.find((item) => item.id === detail.pack);
-          const name = pack ? pack.label : 'ethics';
-          return clampLabel(`Studying ${name} · streak x${streak}`);
-        }
-        case 'journal': {
-          const task = [...WRITING_TASKS, CAPSTONE].find((item) => item.id === detail.taskId);
-          return clampLabel(task ? `Writing: ${task.title}` : 'In the journal');
-        }
-        case 'library': return 'At the Rule Library';
-        case 'desk': return 'At my desk';
-        case 'lounge': return 'At Shannon’s bar';
-        case 'depo_defend': return 'Defending a deposition';
-        case 'depo_take': return 'Taking a deposition';
-        default: {
-          const zone = ZONES[detail.zone];
-          return clampLabel(zone ? `Exploring ${zone.name.replace(/^Hardsell & Firestone — /, '')}` : 'Exploring the firm');
-        }
-      }
-    }
-
-    // Client-side: what to tell the room, from what the interface is showing.
-    // Pure so it can be unit-tested; main.js builds the context object.
-    function deriveStatus(ctx = {}) {
-      if (ctx.reviewing) return { kind: 'review' };
-      if (ctx.deposition === 'defend' || ctx.deposition === 'take') return { kind: `depo_${ctx.deposition}` };
-      if (ctx.mailOpen && ctx.scenarioOpen) return { kind: 'study', pack: ctx.pack };
-      if (ctx.journalOpen) return ctx.taskId ? { kind: 'journal', taskId: ctx.taskId } : { kind: 'journal' };
-      if (ctx.rulesOpen) return { kind: 'library' };
-      if (ctx.seated) return { kind: 'desk' };
-      if (ctx.activity === 'sitting' && ctx.zone === 'sidebar') return { kind: 'lounge' };
-      return { kind: 'idle' };
-    }
-
-    function sameStatus(a, b) {
-      return !!a && !!b && a.kind === b.kind && (a.pack ?? null) === (b.pack ?? null) && (a.taskId ?? null) === (b.taskId ?? null);
-    }
-
-    // Activity pose other players should render for a status kind.
-    function activityForStatus(kind, seated) {
-      if (kind === 'review') return 'reviewing';
-      if (seated || kind === 'desk' || kind === 'lounge') return 'sitting';
-      return null;
-    }
-    Object.assign(exports, { PROTOCOL_VERSION, SHARED_ZONES, FLOORS, UNITS_PER_FLOOR, UNITS, floorOfUnit, hallwayForHome, unitLabel, unitsOnFloor, instanceOk, STATUS_KINDS, NPC_IDS, CLOSE_CODES, LIMITS, ERROR_CODES, sanitizeName, clampLabel, sanitizeChat, sanitizeDeskLabel, assignedDesk, deskSeats, validateClientMessage, composeStatusLabel, deriveStatus, sameStatus, activityForStatus });
-  },
-  "js/data/agent-debate.js": (exports, require) => {
-    // An original, fictional Mars problem. Only turn numbers and ballots go over
-    // the socket. A room member cannot supply dialogue or change the speakers.
-    const opening = [
-      ['scj-101', 'The grower told her AI agent, “Get the water back on today.” The supplier wants her to drop a claim for a lost crop. The offer expires in four minutes.'],
-      ['scj-103', 'Stevens, read me the verb again. Get the water back on. Where did the grower say, “Give up my claim for the lost crop”?'],
-      ['scj-108', 'She didn’t. But suppose the agent can send a counteroffer in ten seconds. The lawyer is in a tunnel. Do we let the next crop die too?'],
-      ['scj-107', 'Stephen, whose crop? The manager has a radio. The families sharing that water line don’t. Did the agent even see their names?'],
-      ['scj-104', 'And once the deal is sent, how does a family say no? I’d want a way to stop the agent before it speaks for anyone.'],
-      ['scj-108', 'Then try this. The grower approves one sentence in advance. Restore water today, reserve every claim. Can the machine send that?'],
-    ];
-
-    const mandates = [
-      { label: 'Draft only', detail: 'A human sends every message.' },
-      { label: 'Send exact terms', detail: 'Send the approved sentence once.' },
-      { label: 'Negotiate', detail: 'Trade up to 500 gold for water. No waivers.' },
-    ];
-
-    const replies = [
-      [
-        ['scj-108', 'The draft sits in the outbox. Two minutes left. Scalia, if a second lawyer can sign on the surface, why didn’t we page her?'],
-        ['scj-103', 'Page her. You’ve identified the real omission. Nobody gave a person who could act the job of answering the alarm.'],
-      ],
-      [
-        ['scj-103', 'Send those words, once, to the water company. Now the company replies, “Agreed, subject to our usual release.” What happens?'],
-        ['scj-101', 'Stop there. The grower approved a sentence. She never approved the release tucked behind that word “usual.”'],
-      ],
-      [
-        ['scj-108', 'Good. The agent offers 300 gold. Back comes a price of 400, plus a lien on next season’s crop. Still below the cap, yes?'],
-        ['scj-104', 'Below the cap, and suddenly the grower’s future is collateral. I’d stop at the first new term and put that choice to the grower.'],
-      ],
-      [
-        ['scj-101', 'We’re split. Can we agree on one smaller power? Let the agent request more time, with no concession attached.'],
-        ['scj-103', 'Only if that request is authorized too. A polite request can still tell the other side how badly you need the water.'],
-      ],
-    ];
-    const closing = [
-      ['scj-107', 'Keep the instructions and the exact message together. If a family challenges the deal tomorrow, I want them to see who made the choice.'],
-      ['scj-101', 'One minute left. Name the person who can stop the agent, the fact that triggers a call, and who answers if the first lawyer is still in that tunnel.'],
-    ];
-
-    const voteStep = opening.length;
-    const lastStep = voteStep + replies[0].length + closing.length;
-    function debateLine(step, branch) {
-      if (step === voteStep) return null;
-      const [justiceId, text] = step < voteStep ? opening[step] :
-        [...replies[branch], ...closing][step - voteStep - 1];
-      return { justiceId, text };
-    }
-
-    // No vote is assumed for an absent player. A tie has its own exchange.
-    function countVotes(votes) {
-      const counts = mandates.map((_, i) => votes.filter(v => v === i).length);
-      const high = Math.max(...counts);
-      if (!high) return null;
-      const first = counts.indexOf(high);
-      return { counts, branch: first === counts.lastIndexOf(high) ? first : mandates.length };
-    }
-    Object.assign(exports, { mandates, voteStep, lastStep, debateLine, countVotes });
-  },
   "js/ui/npc-lessons.js": (exports, require) => {
     const { NPC_LESSONS, localLesson, localRuleNumber } = require("js/data/npc-lessons.js");
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
     const { US_BENCH } = require("js/data/court.js");
-    const { narrate } = require("js/audio/voice.js");
+    const { narrate, endNarration } = require("js/audio/voice.js");
     const { apiFetch } = require("js/online/client.js");
 
     const shelves = RULE_LIBRARY.filter(s => s.code && ETHICS_ATLAS.places.some(p => p.code===s.code));
@@ -25528,7 +26584,7 @@
       link(sources,'Ethics Check · '+place.name,creator+place.path);
     }
 
-    function openNpcLessons(body,role,pack,online) {
+    function openNpcLessons(body,role,pack,online,startQuiz=false) {
       const teaching=role==='professor', lessons=NPC_LESSONS[role];
       body.scrollTop=0;
       const panel = add(body,'section',null,'npc-panel');
@@ -25553,30 +26609,46 @@
           ['funds','The client and a repair shop dispute part of a settlement. What should you do first?',['Keep all of it as your fee','Identify and separate the disputed portion'],1,'Which amount is actually disputed?'],
           ['confidence','One fact changes. You write a wholly fictional courier log with no client information. What changed?',['The exercise no longer exposes the original log','The real file can now be uploaded too'],0,'What information actually leaves the office?'],
         ];
-        let index=0;
-        const start=()=>{index=0;selected??=shelves.find(s=>s.code==='nv')||shelves[0];statePicker.value=selected.code;question();};
+        let index=0,score=0;
+        const start=()=>{index=score=0;selected??=shelves.find(s=>s.code==='nv')||shelves[0];statePicker.value=selected.code;question();};
         function question(){
           quiz.replaceChildren();
           const [key,text,answers,correct,hint]=problems[index];
           const lesson=lessons[key], shelf=selected;
-          add(quiz,'small',(index===3?'Follow-up · One fact changes':'Question '+(index+1)+' of 3')+' · '+shelf.title+' · Ungraded · Independent review pending');
+          add(quiz,'small','Professor Jev · '+(index===3?'One fact changes':'Question '+(index+1)+' of 3')+' · '+shelf.title+' · Ungraded · Independent review pending');
           add(quiz,'strong',text);
           const actions=add(quiz,'div',null,'npc-actions');
-          narrate(text);
+          const audio=add(quiz,'small');
+          audio.setAttribute('role','status');
+          function speak(line) {
+            audio.textContent=narrate(line) ? '' : 'Voice unavailable. Check Character voices and mute in Settings.';
+          }
+          const spoken=text+' A. '+answers[0]+'. B. '+answers[1]+'.';
+          speak(spoken);
           for(const [n,answer] of answers.entries()){
-            add(actions,'button',answer).onclick=()=>{
+            add(actions,'button',(n?'B · ':'A · ')+answer).onclick=()=>{
               actions.replaceChildren();
+              if(n===correct)score++;
+              add(actions,'strong','Your answer · '+answer);
               const reason=(n===correct?'Good call. ':'Try this approach. ')+(index===3?'A fictional log avoids exposing the client. Permission for the real file is a separate issue.':lesson.answer);
-              add(quiz,'p',reason);showRule(quiz,shelf,lesson);narrate(reason);
-              add(quiz,'button','Replay explanation').onclick=()=>narrate(reason);
-              add(quiz,'button',['Next question','Next question','Change one fact','Play again'][index],'primary').onclick=()=>{index=(index+1)%problems.length;question();};
+              add(quiz,'p',reason);speak(reason);
+              if(index===3)add(quiz,'strong','Practice complete · '+score+' of 4 correct including the follow-up');
+              const nav=add(quiz,'div',null,'npc-actions');
+              add(nav,'button','Replay explanation').onclick=()=>speak(reason);
+              add(nav,'button',['Next question','Next question','Change one fact','Play again'][index],'primary').onclick=()=>{
+                if(index===3)start();else{index++;question();}
+                quiz.scrollIntoView({block:'nearest'});
+              };
+              showRule(quiz,shelf,lesson);
             };
           }
-          add(actions,'button','Hint').onclick=e=>{e.currentTarget.textContent=hint;narrate(hint);};
-          add(actions,'button','Replay').onclick=()=>narrate(text);
+          add(actions,'button','Hint').onclick=e=>{e.currentTarget.textContent=hint;speak(hint);};
+          add(actions,'button','Replay question').onclick=()=>speak(spoken);
+          add(actions,'button','Stop voice').onclick=endNarration;
         }
-        add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;
-        statePicker.addEventListener('change',()=>{quiz.replaceChildren();add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;});
+        const offer=()=>{endNarration();quiz.replaceChildren();add(quiz,'button','Quiz me · 3 questions + a follow-up','primary').onclick=start;};
+        if(startQuiz)start();else offer();
+        statePicker.addEventListener('change',offer);
       }
       const form=add(panel,'form');
       form.autocomplete='off';
@@ -25648,14 +26720,14 @@
           status.textContent='Jev is finding a lesson…';
           try {
             const reply=await apiFetch('api/ask-npc',{method:'POST',body:{role,question},timeoutMs:12000});
-            if(request!==revision || !panel.isConnected)return;
+            if(request!==revision || !panel.isConnected || panel.closest('#panel.hidden'))return;
             if(reply.ok && reply.data?.ok) {
               match=reply.data.topic;
               mode='Matched by Jev';
             } else mode=reply.status===429?'Jev limit reached · Local search':'Jev unavailable · Local search';
           } catch { mode='Jev unavailable · Local search'; }
         }
-        if(request!==revision || !panel.isConnected)return;
+        if(request!==revision || !panel.isConnected || panel.closest('#panel.hidden'))return;
         submit.disabled=false;
         topic=match===undefined ? localLesson(role,question) : match;
         if(!topic || !Object.hasOwn(lessons,topic)) mode=(match===null?'Jev could not match that question.':mode+' · No clear match.')+' Try one topic below.';
@@ -25721,7 +26793,7 @@
           'Use the Court’s argument audio archive. Choose the term and find the case by name or docket number. For courtroom practice, listen for a question that changes the advocate’s next sentence.',
           'oral_arguments/argument_audio.aspx',/listen|audio|recording|replay|hear a case/i),
         recess: court('Mars recess','When can I meet a justice on Mars?',
-          'At recess, six robots mingle on the floor and three visit chambers through the right door. Choose Meet the justices to find one. The Mars court sits for one hour at 9 AM, 11 AM, 1 PM and 3 PM.',
+          'At recess, four robots mingle on the floor, three visit chambers through the right door and two explore the dome. Choose Meet the justices to find one. The Mars court sits for one hour at 9 AM, 11 AM, 1 PM and 3 PM.',
           null,/recess|chambers|mars|dome|meet|schedule|hours/i),
       },
     };
@@ -33136,7 +34208,7 @@
   },
   "js/ui/collectibles.js": (exports, require) => {
     const { state } = require("js/state.js");
-    const { COLLECTIBLES, collectible, goalsFor, ownsCollectible } = require("js/data/collectibles.js");
+    const { COLLECTIBLES, collectible, goalsFor, ownsCollectible, tailorItem } = require("js/data/collectibles.js");
     const { appearanceLook } = require("js/data/appearance.js");
     const { outfitWith } = require("js/apprenticeship.js");
     const { Actor } = require("js/entities/actor.js");
@@ -33190,7 +34262,7 @@
         const row=document.createElement('div');
         const title=document.createElement('strong');
         const goals=goalsFor(state,item);
-        title.textContent=(ready(goals)?(item.look&&item.slot!=='board'?'Ready at Hem’s · ':'Ready at the Depot · '):'Wishlist · ')+item.label;
+        title.textContent=(ready(goals)?(tailorItem(item)?'Ready at Hem’s · ':'Ready at the Depot · '):'Wishlist · ')+item.label;
         row.append(title);renderGoals(row,goals);
         (more || strip).append(row);
       });
@@ -33277,21 +34349,20 @@
           const wish=button(actions,saved?'★ Saved':'☆ Add to wishlist',()=>run({type:'wishlist',id:item.id,saved:!saved}));
           wish.setAttribute('aria-pressed',String(saved));
           wish.setAttribute('aria-label',(saved?'Remove from wishlist · ':'Add to wishlist · ')+item.label);
-          if(item.look&&item.slot!=='board')button(actions,'Find Hem',()=>{ui.close();ui.guideTo('tailor');});
+          if(tailorItem(item))button(actions,'Find Hem',()=>{ui.close();ui.guideTo('tailor');});
           else if(item.price) {
             const buy=button(actions,'Buy · '+number(item.price),()=>run({type:item.look?'apprenticeship_buy_cosmetic':'buy_upgrade',id:item.id}),'primary');
             buy.disabled=!ready(goals);
             buy.setAttribute('aria-label','Buy '+item.label+' for '+number(item.price)+' gold');
           }
-        } else if(item.look&&item.slot!=='board'){
+        } else if(tailorItem(item)){
           button(actions,'Wardrobe at Hem’s',()=>{ui.close();ui.guideTo('tailor');});
         } else if(item.look) {
           button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
         } else if(item.id==='butler') {
           if (state.butlerName) add(text,'strong',state.butlerName);
           button(actions,state.butlerName?'Rename butler':'Name butler',ui.openButlerName);
-        } else if(item.id==='pet-suit') petButtons(ui,actions,run);
-        else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
+        } else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
       }
       body.scrollTop=scroll;
       if(focus) {
@@ -33455,16 +34526,12 @@
   },
   "js/ui/dome.js": (exports, require) => {
     const { state, hasUpgrade } = require("js/state.js");
-    const { openCollectibles, petButtons } = require("js/ui/collectibles.js");
-    const { cuts, fabrics, colors, neckwear } = require("js/data/neckwear.js");
-    const { mountAppearanceEditor } = require("js/ui/appearance.js");
-    const { outfitWith, cosmeticLock } = require("js/apprenticeship.js");
-    const { COSMETICS } = require("js/data/apprenticeship.js");
-    const { appearanceLook } = require("js/data/appearance.js");
-    const { Actor } = require("js/entities/actor.js");
+    const { openCollectibles } = require("js/ui/collectibles.js");
+    const { openWardrobe } = require("js/ui/wardrobe.js");
     const { caseRules } = require("js/data/collections.js");
     const { ALL_MAIL_SCENARIOS } = require("js/data/mail.js");
     const { practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
+    const { FIRM_FLOORS, firmFloor } = require("js/data/firm.js");
     const { FLOORS_WIDGET } = require("js/world/east.js");
     const { marketPrices } = require("js/world/prices.js");
     const { CAMPUS } = require("js/data/campus.js");
@@ -33478,7 +34545,7 @@
     const { now } = require("js/clock.js");
 
     function domeActivities(api){
-      const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
+      const {act,go,online,sound,notify,openPanel,close,stand}=api;
       const session=new Map(), sessionNotes=new Map();
       let dispose=null,sessionRun=null;
       function cleanup(){dispose?.();dispose=null;}
@@ -33592,95 +34659,6 @@
         if(open)session.set(s.id,{s,entry});
         else session.delete(s.id);
       }
-      function outfits(shop=false,hats=false){
-        if(state.guestVisit||!(state.zone==='tailor'||(!shop&&state.zone==='apartment')))return notify('Use your own wardrobe or visit Hem.');
-        const box=page(shop?'Hem’s · Tailor':'Wardrobe',shop?state.gold+' GOLD':'OWNED & EARNED',
-          shop?(hats==='ties'?'Tie shop':hats?'Hat rack':'Accessories and formalwear'):'Dress for the day',
-          shop?'Try anything on for free. Confirm a price to keep a piece, then choose Wear now.':'Free changes. Visit Hem to buy new clothing.');
-        if(state.zone==='tailor'){
-          const tabs=add(box,'nav',null,'npc-actions');
-          for(const [label,mode] of [['Shop',false],['Tie shop','ties'],['Hats',true],['Wardrobe',null]])button(tabs,label,()=>outfits(mode!==null,mode));
-        }
-        const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-        const pieces=COSMETICS.filter(item=>!shop?owned.includes(item.id):!item.hidden&&item.price&&item.slot!=='board'&&item.look.cut==null&&(!hats||item.slot==='head'));
-        if(!shop && state.pet && hasUpgrade('pet-suit')) {
-          const controls=card(box,'Pet attorney outfit · '+state.pet.name);
-          petButtons(ui,add(controls,'div',null,'collect-actions'),async action=>{
-            await act(action);refresh();outfits();
-          });
-        }
-        const rack=add(box,'div',null,'dome-grid');
-        function portrait(row,base,equipped){
-          const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
-          const ctx=canvas.getContext('2d');ctx.translate(66,177);
-          const actor=new Actor(0,0,appearanceLook(base,equipped));
-          actor.riding=!!(actor.look.broom || actor.look.sunsetBoard);
-          const scale=Math.min(actor.riding ? 1.71 : 1.9, 172 / actor.height, actor.flying ? 1.46 : 1.9);
-          ctx.scale(scale,scale);
-          actor.draw(ctx,0,0,0,true);
-        }
-        if(!shop){
-          if(state.legacySuit)button(box,'Restore pre-update look',async()=>{await act({type:'legacy_suit'});refresh();outfits();});
-          const detail=add(box,'details');
-          add(detail,'summary','Appearance · Face and facial hair');
-          detail.ontoggle=()=>{
-            if(!detail.open||detail.querySelector('canvas'))return;
-            mountAppearanceEditor(add(detail,'div'),{prefix:'wardrobe',mode:'wardrobe',read:()=>state,equipped:()=>state.apprenticeship.equipped,
-              onChange:async(key,value)=>{await act({type:'set_appearance',key,value});refresh();}});
-          };
-          if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
-          state.outfits.forEach((suit,index)=>{
-            const row=card(rack,'Suit '+(index+1)+' · '+suit.outfit);
-            portrait(row,{...state,...suit},[]);
-            button(row,'Wear suit',async()=>{await act({type:'wear_suit',index});refresh();outfits();});
-          });
-        }
-        if(shop && hats==='ties'){
-          const nav=add(box,'nav',null,'npc-actions');
-          box.insertBefore(nav,rack);
-          const design=[cuts,fabrics,colors].map((list,i)=>{
-            const label=add(nav,'label',['Shape ','Pattern ','Color '][i]);
-            const select=add(label,'select');
-            for(const [n,value] of list.entries())select.append(new Option(value,String(n)));
-            select.onchange=display;
-            return select;
-          });
-          function display(){
-            rack.replaceChildren();
-            const [cut,pattern,color]=design.map(s=>Number(s.value));
-            piece(neckwear[40*cut+10*pattern+color]);
-          }
-          display();return;
-        }
-        for(const item of pieces)piece(item);
-        function piece(item){
-          const bought=state.apprenticeship.cosmetics.includes(item.id),on=state.apprenticeship.equipped.includes(item.id);
-          const row=card(rack,item.label);
-          portrait(row,state,outfitWith(worn,item));
-          if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
-          if(shop)add(row,'p',item.note);
-          if(hats && bought)add(row,'strong',on?'Wearing':'Owned');
-          const lock=!bought&&cosmeticLock(state,item);
-          if(lock)add(row,'small',lock);
-          const b=button(row,bought?(on?'Put away':'Wear now'):'Buy · '+item.price+' gold',async()=>{
-            if(!bought && b.dataset.confirm!=='yes'){
-              b.textContent='Confirm · '+item.price+' gold';b.dataset.confirm='yes';
-              const cancel=button(row,'Cancel',()=>{b.dataset.confirm='';b.textContent='Buy · '+item.price+' gold';cancel.remove();});
-              return;
-            }
-            await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on,wear:false});
-            refresh();
-            if(!bought){
-              sound('coin');
-              if(!box.isConnected)return;
-              box.querySelector('small').textContent=state.gold+' GOLD';
-              row.remove();piece(item);return;
-            }
-            outfits(shop,hats);
-          });
-          b.disabled=!!lock||(!bought&&state.gold<item.price);
-        }
-      }
       function guide(box){
         const list=add(box,'details');add(list,'summary','Field guide · '+Object.keys(state.fishing.best).length+' of 3');
         for(const [id,[name,oddity]] of Object.entries(FISH)){
@@ -33702,6 +34680,24 @@
           const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
           b.dataset.lift=id;
           if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
+        }
+      }
+      function firmElevator(){
+        const current=firmFloor(state.zone);
+        if(!current)return;
+        const box=page('Hardsell & Firestone','Elevator   /   Floor '+current.number,'Choose a floor');
+        box.classList.add('firm-lift');
+        for(const floor of FIRM_FLOORS.slice().reverse()){
+          const b=button(box,null,()=>go(floor.id,floor.landing,true));
+          b.dataset.lift=floor.id;
+          add(b,'span',floor.number,'lift-number');
+          const label=add(b,'span',floor.name);
+          add(label,'span',floor.detail,'lift-detail');
+          if(floor===current){
+            b.disabled=true;
+            b.setAttribute('aria-current','location');
+            add(b,'small','Here');
+          }
         }
       }
       function redacre(){
@@ -33739,10 +34735,199 @@
           card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
       }
       const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>outfits(true,'ties'),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>openWardrobe(ui,'ties'),wardrobe:()=>openWardrobe(ui),accessories:()=>openWardrobe(ui,'shop'),hat_rack:()=>openWardrobe(ui,'hats'),fish:()=>fish(),widget_lift:lift,firm_lift:firmElevator,market,registry:()=>registryDesk(ui)};
       return {cleanup,remember,actions,guide,founder:lq.founder};
     }
     Object.assign(exports, { domeActivities });
+  },
+  "js/ui/wardrobe.js": (exports, require) => {
+    const { state, hasUpgrade } = require("js/state.js");
+    const { cuts, fabrics, colors, inks, neckwear, tieDesign } = require("js/data/neckwear.js");
+    const { CLOTHING, appearanceLook } = require("js/data/appearance.js");
+    const { COSMETICS } = require("js/data/apprenticeship.js");
+    const { collectible } = require("js/data/collectibles.js");
+    const { outfitWith, cosmeticLock } = require("js/apprenticeship.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { silk } = require("js/entities/regalia.js");
+    const { drawPet } = require("js/entities/robots.js");
+    const { petButtons } = require("js/ui/collectibles.js");
+    const { mountAppearanceEditor } = require("js/ui/appearance.js");
+
+    function wardrobePieces(player,section){
+      if(player.guestVisit)return [];
+      if(section==='wardrobe'&&['apartment','tailor'].includes(player.zone))
+        return COSMETICS.filter(item=>player.apprenticeship.cosmetics.includes(item.id));
+      if(player.zone!=='tailor')return [];
+      if(section==='ties')return neckwear;
+      return COSMETICS.filter(item=>!item.hidden&&item.price&&item.slot!=='board'&&item.look.cut==null&&
+        (section==='hats'?item.slot==='head':section==='shop'&&item.slot!=='head'));
+    }
+
+    function portrait(row,base,equipped){
+      const canvas=document.createElement('canvas');
+      canvas.width=264;canvas.height=374;canvas.setAttribute('aria-hidden','true');
+      row.append(canvas);
+      const ctx=canvas.getContext('2d');ctx.scale(2,2);ctx.translate(66,177);
+      const actor=new Actor(0,0,appearanceLook(base,equipped));
+      actor.riding=!!(actor.look.broom || actor.look.sunsetBoard);
+      const scale=Math.min(actor.riding ? 1.71 : 1.9, 172 / actor.height, actor.flying ? 1.46 : 1.9);
+      ctx.scale(scale,scale);
+      actor.draw(ctx,0,0,0,true);
+    }
+
+    // Reuse the on-character silk renderer, enlarged so players can see the weave.
+    function tieDesigner(ui,box,show){
+      const worn=neckwear.find(item=>state.apprenticeship.equipped.includes(item.id));
+      const design=worn?[worn.look.cut,worn.look.fabric,inks.indexOf(worn.look.tie)]:[0,0,0];
+      const controls=ui.add(box,'div',null,'tie-controls');
+      const groups=[cuts,fabrics,colors].map((names,field)=>{
+        const group=ui.add(controls,'fieldset');
+        ui.add(group,'legend',['Cut','Weave','Color'][field]);
+        const options=ui.add(group,'div');
+        return names.map((name,index)=>{
+          const b=ui.add(options,'button',name);
+          b.type='button';
+          b.onclick=()=>{design[field]=index;render();};
+          if(field===0){
+            const canvas=ui.add(b,'canvas');
+            canvas.width=112;canvas.height=112;
+            canvas.setAttribute('aria-hidden','true');
+            b.prepend(canvas);
+          }else if(field===2){
+            b.title=name;b.setAttribute('aria-label',name);
+            b.style.setProperty('--ink',inks[index]);
+          }else b.dataset.weave=index;
+          return b;
+        });
+      });
+      function render(){
+        const item=tieDesign(...design);
+        groups.forEach((options,field)=>options.forEach((b,index)=>{
+          b.setAttribute('aria-pressed',String(index===design[field]));
+          if(field!==0)return;
+          const ctx=b.querySelector('canvas').getContext('2d');
+          ctx.clearRect(0,0,112,112);ctx.save();
+          ctx.translate(56,56);
+          const zoom=index===2?9:6;
+          ctx.scale(zoom,zoom);ctx.translate(0,index===2?56.5:50);
+          silk(ctx,{...item.look,cut:index});ctx.restore();
+        }));
+        controls.style.setProperty('--ink',item.look.tie);
+        show(item);
+      }
+      render();
+    }
+
+    function openWardrobe(ui,section='wardrobe'){
+      const {act,refresh,add,card,button,page}=ui;
+      const shop=section!=='wardrobe';
+      if(state.guestVisit||!(state.zone==='tailor'||((!shop||section==='mirror')&&state.zone==='apartment')))return ui.notify('Use your own wardrobe or visit Hem.');
+      if(section==='mirror'){
+        const mirror=ui.openPanel('Dressing mirror');
+        const draft={...state};
+        const editor=mountAppearanceEditor(mirror,{prefix:'mirror',mode:'wardrobe',read:()=>draft,equipped:()=>state.apprenticeship.equipped,
+          onChange:async(key,value)=>{
+            draft[key]=value;
+            try{await act({type:'set_appearance',key,value});refresh();}
+            catch{draft[key]=state[key];editor.draw(performance.now());}
+          }});
+        ui.onDispose(editor.destroy);
+        return;
+      }
+      const headings={ties:'Tie shop',hats:'Hat rack',shop:'Accessories and formalwear',wardrobe:'Dress for the day'};
+      const box=page(shop?'Hem’s · Tailor':'Wardrobe',shop?state.gold+' GOLD':'OWNED & EARNED',headings[section],
+        section==='ties'?'Choose a cut, weave and color. Try on any design for free.':
+          shop?'Confirm a price to keep a piece, then choose Wear now.':'Wear anything here for free. Hem sells new clothes at the Tailor.');
+      const tabs=add(box,'nav',null,'npc-actions tailor-tabs');
+      if(state.zone==='tailor'){
+        for(const [label,id] of [['Shop','shop'],['Tie shop','ties'],['Hats','hats'],['Wardrobe','wardrobe']]){
+          const tab=button(tabs,label,()=>openWardrobe(ui,id));
+          tab.setAttribute('aria-pressed',String(id===section));
+        }
+      }
+      if(!shop)button(tabs,'Mirror',()=>openWardrobe(ui,'mirror'));
+      const pieces=wardrobePieces(state,section);
+      const rack=add(box,'div',null,'dome-grid outfit-rack');
+      const active=()=>box.isConnected&&!box.closest('.hidden');
+      function redraw(){
+        if(!active())return;
+        const top=box.closest('#panel-body').scrollTop;
+        openWardrobe(ui,section);
+        document.getElementById('panel-body').scrollTop=top;
+      }
+      if(section==='ties'){
+        rack.classList.add('tie-counter');
+        rack.setAttribute('aria-live','polite');
+        const counter=add(box,'div',null,'tie-designer');
+        tieDesigner(ui,counter,item=>{rack.replaceChildren();piece(item);});
+        counter.append(rack);
+        return;
+      }
+      if(!shop){
+        const layers=state.apprenticeship.equipped.filter(id=>!COSMETICS.some(item=>item.id===id&&(item.look.formal||item.look.tie)));
+        const suitCard=(suit,index)=>{
+          const row=card(rack,(index===-1?'Original suit':'Suit '+(index+1))+' · '+suit.outfit);
+          portrait(row,{...state,...suit},layers);
+          const wearing=CLOTHING.every(k=>state[k]===suit[k])&&layers.length===state.apprenticeship.equipped.length;
+          const wear=button(row,wearing?'Wearing':'Wear suit',async()=>{
+            await act(index===-1?{type:'legacy_suit'}:{type:'wear_suit',index});refresh();redraw();
+          });
+          wear.disabled=wearing;
+        };
+        if(state.legacySuit)suitCard(state.legacySuit,-1);
+        state.outfits.forEach(suitCard);
+      }
+      if((section==='shop'&&!hasUpgrade('pet-suit'))||(!shop&&state.pet&&hasUpgrade('pet-suit'))){
+        piece(collectible('pet-suit'));
+      }
+      for(const item of pieces)piece(item);
+      if(!rack.children.length)card(box,'Your wardrobe is empty','Your first fitting will appear here.');
+      function piece(item){
+        const pet=item.id==='pet-suit',worn=state.apprenticeship.equipped;
+        const bought=pet?hasUpgrade(item.id):state.apprenticeship.cosmetics.includes(item.id),on=worn.includes(item.id);
+        const row=card(rack,item.label);
+        row.dataset.item=item.id;
+        if(pet){
+          const canvas=add(row,'canvas');canvas.width=264;canvas.height=374;
+          const ctx=canvas.getContext('2d');ctx.translate(132,250);ctx.scale(6,6);
+          drawPet(ctx,0,0,0,{kind:state.pet?.kind||'dog',attire:bought?state.petAttire:'suit'});
+          if(bought){
+            petButtons(ui,add(row,'div',null,'collect-actions'),async action=>{await act(action);refresh();redraw();});
+            return;
+          }
+        }else portrait(row,state,outfitWith(worn,item));
+        if(shop||item.slot==='board')add(row,'p',item.note);
+        if(bought)add(row,'strong',on?'Wearing':'Owned');
+        const lock=!bought&&(pet?(!state.pet&&'Adopt a pet first.'):cosmeticLock(state,item));
+        if(lock)add(row,'small',lock);
+        else if(!bought&&state.gold<item.price)add(row,'small','Need '+(item.price-state.gold)+' more gold');
+        const price=item.price+' gold';
+        const b=button(row,bought?(on?'Put away':'Wear now'):'Buy · '+price,async()=>{
+          if(!bought && b.dataset.confirm!=='yes'){
+            b.textContent='Confirm · '+price;b.dataset.confirm='yes';
+            const cancel=button(row,'Cancel',()=>{b.dataset.confirm='';b.textContent='Buy · '+price;cancel.remove();});
+            return;
+          }
+          const action=bought?{type:'apprenticeship_equip',id:item.id,worn:!on}:
+            {type:pet?'buy_upgrade':'apprenticeship_buy_cosmetic',id:item.id,wear:false};
+          box.inert=true;
+          try{
+            const {result}=await act(action);
+            if(pet)ui.reportPurchase({name:item.label},result);
+            if(result.audit)return;
+            refresh();
+            if(!bought)ui.sound('coin');
+            if(!active())return;
+            if(section!=='ties')return redraw();
+            box.querySelector('small').textContent=state.gold+' GOLD';
+            rack.replaceChildren();piece(item);box.inert=false;
+            rack.querySelector('button').focus({preventScroll:true});
+          }finally{box.inert=false;}
+        },on?'':'primary');
+        b.disabled=!!lock||(!bought&&state.gold<item.price);
+      }
+    }
+    Object.assign(exports, { wardrobePieces, openWardrobe });
   },
   "js/ui/appearance.js": (exports, require) => {
     const { PAL } = require("js/engine/palette.js");
@@ -34277,13 +35462,13 @@
       { id: 'houseplants', name: 'Houseplants', cost: 500,
         desc: 'Maybe this will cheer Liz up. Adds greenery and slightly improves her mood.' },
       { id: 'espresso', name: 'Espresso Machine', cost: 1000,
-        desc: 'Pull a shot in the main office to restore 5 Ethics (90-second cooldown) and sober up instantly.' },
+        desc: 'Pull a shot in the firm lobby to restore 5 Ethics (90-second cooldown) and sober up instantly.' },
       { id: 'paralegal', name: 'Paralegal Upgrade — Riley Readsalot', cost: 2000,
         desc: 'Riley halves Ethics damage from wrong answers. With the treatise shelf, Riley can research a relevant-rule hint for 100 gold.' },
       { id: 'work_phone', name: 'Work Phone', cost: 2000,
         desc: 'Open the full BarMail inbox anywhere: ethics practice, writing assignments, and partner replies. Jim can now find you at the bar.' },
       { id: 'snack_fridge', name: 'Office Snack Fridge', cost: 2000,
-        desc: 'A stocked fridge in the main office. Grab a snack to restore 8 Ethics (two-minute cooldown). Liz will have opinions about the yoghurt.' },
+        desc: 'A stocked fridge in the firm lobby. Grab a snack to restore 8 Ethics (two-minute cooldown). Liz will have opinions about the yoghurt.' },
     ];
 
     const APARTMENT_UPGRADES = [
@@ -34334,9 +35519,11 @@
     const { prefs, setPref } = require("js/prefs.js");
     const { state } = require("js/state.js");
     const { CAMPUS } = require("js/data/campus.js");
+    const { regulatoryRoom } = require("js/ui/regulatory.js");
     const { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, MEETINGS, MEETING_INDEX } = require("js/data/legalquants.js");
 
-    function legalQuants({page,add,button,link,card,go,close,refreshStations}) {
+    function legalQuants(ui) {
+      const {page,add,button,link,card,go,close,refreshStations}=ui;
       function lift(){
         const box=page('LQ HQ','LegalQuants  /  '+(LQ_PREVIEW?'Preview':'Members'),'Choose a floor',
           LQ_PREVIEW?'All floors are open during the preview.':'The upper floors are reserved for LegalQuants members.');
@@ -34468,11 +35655,669 @@
         for(const [i,line] of DISCUSSION)card(box,['Counsel','Developer','Volunteer'][i],line);
         link(box,'Read the public record ↗',DISCUSSION_RECORD);
       }
-      const actions={meeting,lq_join:join,lq_plugins:plugins,lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
+      const actions={...regulatoryRoom(ui),meeting,lq_join:join,lq_plugins:plugins,lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
       for(const [action,programInfo] of Object.entries(LQ_PROGRAMS))actions[action]=()=>program(programInfo);
       return {actions,founder};
     }
     Object.assign(exports, { legalQuants });
+  },
+  "js/ui/regulatory.js": (exports, require) => {
+    const { MARKETS, MARKET_GROUPS, US_MARKETS, TOPICS, SEARCH_LIMIT, regulatoryDay, remainingSearches } = require("js/data/regulatory.js");
+    const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
+    const { drawAtlas, marketAt, arcs } = require("js/world/regulatory-map.js");
+    const { apiFetch } = require("js/online/client.js");
+
+    const tracker='https://www.techieray.com/GlobalAIRegulationTracker';
+    const profiles='https://www.techieray.com/ai-regulation';
+    const guide='https://www.techieray.com/ai-contract-guide';
+    const materials=[
+      ['AI contracting guide','Check who can use customer data for model training.',guide],
+      ['Jurisdiction profiles','Compare the status summaries for two places.',profiles],
+      ['API and MCP','Explore the tracker’s research tools.','https://www.techieray.com/integrations'],
+    ];
+
+    // LawScape study prompts. No cached tracker records or inferred legal status.
+    const readings={
+      AU:['Privacy guidance · OAIC','A colleague wants to paste a draft into a new AI service. What would you check about the provider’s use of the draft?',
+        'https://www.oaic.gov.au/privacy/privacy-guidance-for-organisations-and-government-agencies/guidance-on-privacy-and-the-use-of-commercially-available-ai-products'],
+      CA:['Automated decisions · Government of Canada','An agency uses software to rank applications for human review. Which details decide whether the directive covers that use?',
+        'https://www.canada.ca/en/government/system/digital-government/digital-government-innovations/responsible-use-ai/automated-decision-making/guide-scope-directive-automated-decision-making.html'],
+      EU:['Artificial Intelligence Act · EUR-Lex','Check the current text, identify the relevant actor and find when the provision applies.',
+        'https://eur-lex.europa.eu/eli/reg/2024/1689'],
+      GB:['AI and data protection · ICO','A customer asks why software flagged an application. What would a useful explanation include?',
+        'https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/artificial-intelligence/'],
+      SG:['AI governance framework · PDPC','A team wants to automate fraud screening. Which decisions should a person review?',
+        'https://www.pdpc.gov.sg/help-and-resources/2020/01/model-ai-governance-framework'],
+      US:['AI Risk Management Framework · NIST','Choose a use of AI in the firm. What evidence would you collect to measure one risk before rollout?',
+        'https://www.nist.gov/itl/ai-risk-management-framework'],
+    };
+
+    const localKey='lawscape.regulatory.v1';
+    let fallback=null;
+    function localAllowance(now,consume=false){
+      let previous=fallback;
+      try{previous=JSON.parse(localStorage.getItem(localKey))??fallback;}catch{/* Storage may be disabled. */}
+      const day=regulatoryDay(now);
+      const left=remainingSearches(previous,now);
+      if(!consume)return {ok:true,day,left};
+      if(left<=0)return {ok:false,day,left:0,code:'daily_limit'};
+      fallback={day,count:SEARCH_LIMIT-left+1};
+      try{localStorage.setItem(localKey,JSON.stringify(fallback));}catch{/* Keep this session's count. */}
+      return {ok:true,day,left:left-1};
+    }
+
+    function jurisdictionNames(){
+      const names=new Intl.DisplayNames(['en'],{type:'region'});
+      const regions=MARKETS.map(code=>[code,names.of(code)||code]);
+      const states=US_MARKETS.map(code=>[code,'US · '+(ETHICS_ATLAS.places.find(p=>p.code===code.slice(3).toLowerCase())?.name||code)]);
+      return [...regions,...Object.entries(MARKET_GROUPS),...states].sort((a,b)=>a[1].localeCompare(b[1],'en'));
+    }
+
+    function regulatoryRoom({page,add,button,card,link,online,onDispose}){
+      function exhibit(index){
+        const [name,copy,url]=materials[index];
+        const box=page('Ray’s Regulatory Room','LQ HQ  /  techieray',name,copy);
+        link(box,'Open '+name+' ↗',url);
+        button(box,'Global Regulatory Map',screen,'primary');
+      }
+      function screen(){
+        const box=page('Ray’s Regulatory Room','LQ HQ   /   FLOOR 04','Global Regulatory Map');
+        box.classList.add('ray-room');
+        const firm=online();
+        const grid=add(box,'div',null,'ray-grid');
+        const center=add(grid,'div');
+        const display=add(center,'div',null,'ray-display');
+        const stage=add(display,'div',null,'ray-stage');
+        const canvas=add(stage,'canvas');
+        canvas.setAttribute('aria-label','World map. Select a jurisdiction on the map or use the list below.');
+        canvas.setAttribute('role','img');
+        const network=traffic(stage);
+        const tip=add(stage,'span',null,'ray-tip');
+        tip.hidden=true;
+        const ticker=add(display,'div',null,'ray-ticker');
+        const tag=add(ticker,'strong','Simulated');
+        tag.title='Fictional activity for the game. These counts do not come from TechieRay.';
+        const strip=add(add(ticker,'div'),'div',null,'ray-strip');
+        for(const [market,subject,count] of signals){
+          const item=add(strip,'span');
+          add(item,'b',market);
+          item.append(' '+subject+' ');
+          add(item,'em',count);
+        }
+        const twin=strip.cloneNode(true);
+        twin.setAttribute('aria-hidden','true');
+        strip.parentNode.append(twin);
+        const motion=add(ticker,'button');
+        motion.type='button';
+        const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+        function setMotion(paused){
+          display.classList.toggle('paused',paused);
+          if(paused)network.pauseAnimations();else network.unpauseAnimations();
+          motion.textContent=paused?'▶':'Ⅱ';
+          motion.title=paused?'Play simulated ticker and map motion':'Pause simulated ticker and map motion';
+          motion.setAttribute('aria-label',motion.title);
+        }
+        motion.onclick=()=>setMotion(!display.classList.contains('paused'));
+        const respectMotion=()=>setMotion(reduced.matches);
+        reduced.addEventListener('change',respectMotion);
+        respectMotion();
+
+        const legend=add(center,'div',null,'ray-legend');
+        const selected=add(legend,'strong');
+        add(legend,'span','Gold dots mark study guides');
+        const form=add(center,'form');
+        form.autocomplete='off';
+        const country=add(add(form,'label','Jurisdiction'),'select');
+        const names=new Map(jurisdictionNames());
+        for(const [code,name] of names)add(country,'option',name).value=code;
+        const topic=add(add(form,'label','Focus'),'select');
+        for(const [id,[name]] of Object.entries(TOPICS))add(topic,'option',name).value=id;
+        const submit=add(form,'button','Search','primary');submit.type='submit';submit.disabled=true;
+
+        let key,clear;
+        const portal='https://www.techieray.com/subscription/portal';
+        if(firm){
+          const account=add(center,'div',null,'ray-auth');
+          const label=add(account,'label','Your TechieRay API key');
+          link(account,'Get or manage a key ↗',portal);
+          const row=add(account,'div');
+          key=add(row,'input');
+          key.type='password';key.id='ray-personal-key';key.maxLength=512;key.spellcheck=false;
+          key.placeholder='Paste your personal key';key.autocomplete='off';key.autocapitalize='off';
+          label.htmlFor=key.id;
+          clear=add(row,'button','Clear');
+          clear.type='button';clear.disabled=true;
+          clear.onclick=()=>{forget();results.replaceChildren();update();key.focus();};
+          key.oninput=()=>{results.replaceChildren();update();};
+          key.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!submit.disabled)run(true);}};
+          const hint=add(account,'p','Requires a plan with API access. LawScape forwards the key to TechieRay for each search and clears it when you close this map.');
+          hint.id='ray-key-note';key.setAttribute('aria-describedby',hint.id);
+          key.disabled=true;
+        }
+        const counter=add(center,'p','Checking today’s searches…','ray-status');
+        counter.setAttribute('role','status');
+        const retry=button(center,'Check searches again',()=>run(false));
+        retry.hidden=true;
+        const results=add(center,'div',null,'ray-hits');
+        results.setAttribute('aria-live','polite');
+
+        const side=add(grid,'aside');
+        const head=add(side,'div',null,'ray-brand');
+        add(head,'small','techieray');
+        link(head,'Global AI Regulation Tracker ↗',tracker);
+        add(head,'p','Free accounts get three daily AI questions on TechieRay’s site.');
+        link(head,'Sign in or create an account ↗',portal);
+        for(const [title,copy,url] of materials){
+          const row=add(side,'div');
+          link(row,title+' ↗',url);
+          add(row,'p',copy);
+        }
+        const more=add(side,'div',null,'ray-more');
+        link(more,'Plans ↗','https://www.techieray.com/pricing');
+        link(more,'Terms ↗','https://www.techieray.com/CommercialTermsOfService');
+
+        let busy=false,timer,disposed=false,remaining=null,enabled=true;
+        function select(code){
+          if(!names.has(code))return;
+          country.value=code;
+          selected.textContent=names.get(code);
+          drawAtlas(canvas,code);
+          results.replaceChildren();
+        }
+        function at(e){
+          const r=canvas.getBoundingClientRect();
+          return marketAt(canvas,(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height);
+        }
+        country.onchange=()=>select(country.value);
+        topic.onchange=()=>results.replaceChildren();
+        canvas.onclick=e=>{if(!busy)select(at(e));};
+        canvas.onpointermove=e=>{
+          if(e.pointerType==='touch')return;
+          const name=names.get(at(e));
+          tip.hidden=!name;
+          if(!name)return;
+          tip.textContent=name;
+          const bounds=canvas.getBoundingClientRect();
+          tip.style.left=Math.max(0,Math.min(bounds.width-tip.offsetWidth,e.clientX-bounds.left+12))+'px';
+          tip.style.top=Math.max(0,e.clientY-bounds.top-36)+'px';
+        };
+        canvas.onpointerleave=()=>{tip.hidden=true;};
+        select('AU');
+
+        function showResults(data,query){
+          results.replaceChildren();
+          add(results,'h4',names.get(query.country)+' · '+TOPICS[query.topic][0]);
+          if(firm){
+            link(results,'Global AI Regulation Tracker · techieray ↗',tracker);
+            if(!data.results.length)add(results,'p','No matching records. Try a broader topic or browse the tracker.');
+            for(const item of data.results)link(results,item.title+' ↗',item.url);
+          }else{
+            const study=card(results,'LawScape study guide',TOPICS[query.topic][1]);
+            const reading=readings[query.country];
+            if(reading){
+              link(study,reading[0]+' ↗',reading[2]);
+              add(study,'p',reading[1]);
+            }
+            link(study,'Open the techieray profile for '+names.get(query.country)+' ↗',tracker+'?jurisdiction='+encodeURIComponent(query.country));
+            if(query.country.startsWith('US-')){
+              const entry=ETHICS_ATLAS.places.find(p=>p.code===query.country.slice(3).toLowerCase());
+              if(entry?.publisher)link(study,'Check local professional conduct rules ↗',entry.publisher);
+            }
+          }
+          results.scrollIntoView({block:'nearest'});
+        }
+        function forget(){
+          if(key){key.value='';clear.disabled=true;submit.disabled=true;}
+        }
+        function update(message){
+          if(key){
+            key.disabled=busy||!enabled||remaining===0;
+            clear.disabled=busy||!key.value;
+          }
+          submit.disabled=busy||!enabled||!remaining||!!(key&&!key.value.trim());
+          const balance=remaining==null?'':remaining+' of '+SEARCH_LIMIT+' searches left · Resets at midnight UTC';
+          const mode=remaining===0?'Daily limit reached':firm?'Personal search':'Local study guide';
+          counter.textContent=[message||mode,balance].filter(Boolean).join(' · ');
+        }
+        async function run(search){
+          if(busy||disposed)return;
+          busy=true;
+          submit.disabled=country.disabled=topic.disabled=true;
+          if(key)clear.disabled=key.disabled=true;
+          retry.hidden=true;
+          clearTimeout(timer);
+          const query={country:country.value,topic:topic.value};
+          if(search){counter.textContent='Searching '+selected.textContent+'…';results.replaceChildren();}
+          let message;
+          try{
+            const reply=firm?await apiFetch('api/regulatory',search?
+              {method:'POST',body:{...query,apiKey:key.value.trim()},timeoutMs:16000}:{timeoutMs:5000}):null;
+            if(disposed||!box.isConnected)return;
+            const data=firm?reply.data:localAllowance(Date.now(),search);
+            if(reply?.expired){forget();message='Sign in to the firm again.';enabled=false;return;}
+            if(!data)throw new Error();
+            if(typeof data.live==='boolean')enabled=data.live;
+            if(Number.isInteger(data.left))remaining=data.left;
+            if(data.code==='disabled')enabled=false;
+            if(!enabled)message='Online searches are off. Open the tracker directly.';
+            else if(!data.ok){
+              if(['invalid_key','unverified','key_required'].includes(data.code))forget();
+              message=errors[data.code]||'Couldn’t complete the search. Try again.';
+              retry.hidden=!['expired','busy'].includes(data.code)&&!!search;
+            }else if(search){
+              if(firm&&!Array.isArray(data.results))throw new Error();
+              showResults(data,query);
+            }
+            if(remaining===0){
+              forget();
+              const untilReset=Math.min(86400000,Math.max(30000,(data.day+1)*86400000-Date.now()+500));
+              if(data.inFlight)message='Waiting for other searches to finish.';
+              timer=setTimeout(()=>run(false),data.inFlight||data.code==='busy'?5000:untilReset);
+            }
+          }catch{
+            message='Couldn’t check the search balance. Reconnect or open the tracker directly.';
+            remaining=null;
+            retry.hidden=false;
+          }finally{
+            busy=false;country.disabled=topic.disabled=false;
+            if(!disposed)update(message);
+          }
+        }
+        form.onsubmit=e=>{e.preventDefault();if(!submit.disabled)run(true);};
+        const clearOnExit=()=>{forget();results.replaceChildren();};
+        window.addEventListener('pagehide',clearOnExit);
+        onDispose(()=>{
+          disposed=true;clearOnExit();clearTimeout(timer);
+          reduced.removeEventListener('change',respectMotion);
+          window.removeEventListener('pagehide',clearOnExit);
+          network.pauseAnimations();
+          strip.parentNode.replaceChildren();
+        });
+        run(false);
+      }
+      return {regulatory_map:screen,ray_guide:()=>exhibit(0),ray_profiles:()=>exhibit(1)};
+    }
+
+    const errors={
+      key_required:'Enter your personal TechieRay key.',
+      invalid_key:'TechieRay could not accept this key. Check your account and try again.',
+      unverified:'TechieRay did not confirm API access. Check your plan or try a broader search.',
+      provider_limit:'TechieRay’s usage limit was reached. Check your plan.',
+      unavailable:'TechieRay is unavailable. Try again later.',
+      expired:'The search timed out. Check the remaining balance.',
+      visit_room:'Return to Ray’s Regulatory Room to search.',
+      busy:'Other searches are still running.',
+      daily_limit:'Daily limit reached',
+    };
+
+    // Illustrative activity only. Never mix actual records or player queries
+    // into the shared display. Keep the simulated label fixed beside the feed.
+    const signals=[
+      ['US','AI reviews','18'],['EU','Drafts','06'],['SG','Filings','11'],
+      ['AU','Notices','09'],['CA','Audits','04'],['UK','Briefs','12'],
+    ];
+
+    function traffic(parent){
+      const ns='http://www.w3.org/2000/svg';
+      const svg=document.createElementNS(ns,'svg');
+      svg.setAttribute('aria-hidden','true');
+      svg.setAttribute('viewBox','0 0 1440 600');
+      for(const [i,path] of arcs.entries()){
+        const dot=document.createElementNS(ns,'circle');
+        dot.setAttribute('r','5');
+        const motion=document.createElementNS(ns,'animateMotion');
+        motion.setAttribute('path',path);
+        motion.setAttribute('dur',(4+i*1.5)+'s');
+        motion.setAttribute('begin','-'+(i*1.8)+'s');
+        motion.setAttribute('repeatCount','indefinite');
+        dot.append(motion);svg.append(dot);
+      }
+      parent.append(svg);
+      return svg;
+    }
+    Object.assign(exports, { localAllowance, regulatoryRoom });
+  },
+  "js/data/regulatory.js": (exports, require) => {
+    // Only public menu choices cross the research boundary. Jurisdiction identifiers
+    // follow https://www.techieray.com/GlobalAIRegulationTracker/countrycodes.
+    const MARKETS = (
+      'AD AE AF AG AI AL AM AO AR AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ '+
+      'CA CD CF CG CH CI CK CL CM CN CO CR CU CV CW CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET EU '+
+      'FI FJ FK FM FO FR GA GB GD GE GF GH GI GL GM GN GP GQ GR GT GW GY HK HN HR HT HU ID IE IL IM IN IQ IR IS IT '+
+      'JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MO MQ MR MS MT MU MW MX MY MZ '+
+      'NA NC NE NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SX SY SZ '+
+      'TC TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WS XK YE YT ZA ZM ZW'
+    ).split(' ');
+
+    const MARKET_GROUPS = {
+      CIS:'Commonwealth of Independent States', AFU:'African Union', BRICS:'BRICS', COE:'Council of Europe',
+      EARFAI:'Eastern Africa AI Forum', LAC:'Latin America and Caribbean AI Council',
+      CLAD:'Latin American Center for Development Administration', OECD:'OECD', SARFAI:'Southern Africa AI Forum', ASEAN:'ASEAN',
+    };
+    const US_MARKETS = ('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO '+
+      'MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY').split(' ').map(id=>'US-'+id);
+
+    const TOPICS = {
+      overview: ['All topics', 'Which body published the most recent item? Check whether it is a proposal, a law or guidance before relying on it.'],
+      privacy: ['Privacy', 'Trace a personal detail from collection to deletion. Which organisation decides how it may be used?'],
+      copyright: ['Copyright', 'Compare permission to read a work with permission to train on it. Where would you check each permission?'],
+      transparency: ['Transparency', 'Who would need to know an AI system was involved? Find the event that would trigger a notice.'],
+      safety: ['Safety', 'A model passes an internal safety test but fails in production. Look for an incident reporting rule and its scope.'],
+      employment: ['Employment', 'Find the rule or guidance most relevant to hiring. Would it cover a tool that only recommends a shortlist?'],
+      deepfake: ['Deepfakes', 'Check how the publisher defines synthetic media. Would the definition reach an edited recording?'],
+      biometric: ['Biometrics', 'Would the same rule apply to matching a face to a badge and searching a crowd? Check the definitions.'],
+      governance: ['Governance', 'Which decisions would require human review? Identify who is responsible for keeping the record.'],
+    };
+    const SEARCH_LIMIT = 3;
+    const validMarkets = new Set([...MARKETS,...US_MARKETS,...Object.keys(MARKET_GROUPS)]);
+    function regulatoryRequest(input) {
+      if (!input || Object.keys(input).length!==2 || !validMarkets.has(input.country)
+          || typeof input.topic!=='string' || !Object.hasOwn(TOPICS,input.topic)) return null;
+      return {country:input.country,topic:input.topic};
+    }
+
+    function regulatoryDay(now) {
+      return Math.floor(now/86400000);
+    }
+    function remainingSearches(record,now) {
+      if (record?.day!==regulatoryDay(now)) return SEARCH_LIMIT;
+      return Math.max(0, SEARCH_LIMIT-record.count);
+    }
+    Object.assign(exports, { MARKETS, MARKET_GROUPS, US_MARKETS, TOPICS, SEARCH_LIMIT, regulatoryRequest, regulatoryDay, remainingSearches });
+  },
+  "js/world/regulatory-map.js": (exports, require) => {
+    // Natural Earth coastlines shared by the physical wall and the research panel.
+    const { WORLD_OUTLINES } = require("js/data/world-outlines.js");
+
+    const pins = {
+      US:[-98,39], CA:[-107,56], GB:[-2,54], EU:[12,48], AU:[134,-25], SG:[104,1],
+    };
+    const project=([lon,lat])=>[4*(lon+180),4*(86-lat)];
+    const offsets={CA:[-66,-29],US:[-72,25],GB:[-72,-36],EU:[50,-28],SG:[-66,26],AU:[52,36]};
+    const links=[['CA','GB',99],['US','EU',103],['EU','SG',135],['SG','AU',84],['US','AU',-266]];
+    const arcs=links.map(([start,end,height])=>{
+      const [x,y]=project(pins[start]),[tx,ty]=project(pins[end]);
+      return 'M'+x+' '+y+' Q'+((x+tx)/2)+' '+((y+ty)/2-height)+' '+tx+' '+ty;
+    });
+    let land, atlas;
+    function paths(){
+      return land??=Object.entries(WORLD_OUTLINES).map(([code,outline])=>[code,new Path2D(outline)]);
+    }
+
+    function marketAt(canvas,x,y){
+      const ctx=canvas.getContext('2d');
+      for(const [code,position] of Object.entries(pins)){
+        const [cx,cy]=project(position);
+        const [dx,dy]=offsets[code];
+        if(Math.hypot(x-cx,y-cy)<18 || (Math.abs(x-cx-dx)<=23 && Math.abs(y-cy-dy)<=16))return code;
+      }
+      return paths().find(([,path])=>ctx.isPointInPath(path,x,y,'evenodd'))?.[0] || null;
+    }
+
+    function circle(ctx,x,y,r,color){
+      ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fillStyle=color;ctx.fill();
+    }
+    function ground(ctx,w,h){
+      const sea=ctx.createRadialGradient(720,270,10,720,270,800);
+      sea.addColorStop(0,'#103a4a');sea.addColorStop(.65,'#0a2036');sea.addColorStop(1,'#070f21');
+      ctx.fillStyle=sea;ctx.fillRect(0,0,w,h);
+      // The same registration marks align both displays.
+      ctx.strokeStyle='#64cddf27';ctx.lineWidth=1;ctx.beginPath();
+      for(let x=0;x<w;x+=120){ctx.moveTo(x,0);ctx.lineTo(x,h);}
+      for(let y=104;y<h;y+=120){ctx.moveTo(0,y);ctx.lineTo(w,y);}
+      ctx.stroke();
+      ctx.fillStyle='#87e0fa45';
+      for(let x=0;x<w;x+=30)for(let y=14;y<h;y+=30)ctx.fillRect(x,y,1.5,1.5);
+      ctx.strokeStyle='#6bf0e888';ctx.setLineDash([3,12]);ctx.beginPath();
+      ctx.moveTo(0,344);ctx.lineTo(w,344);ctx.stroke();ctx.setLineDash([]);
+      ctx.fillStyle='#a9f9f480';
+      for(let x=0;x<w;x+=12){
+        const tick=x%120===0?12:4;
+        ctx.fillRect(x,0,2,tick);ctx.fillRect(x,h-tick,2,tick);
+      }
+      // A faint hexagonal mesh only appears on the land.
+      const tile=document.createElement('canvas');tile.width=24;tile.height=14;
+      const t=tile.getContext('2d');t.strokeStyle='#bcfff926';
+      t.stroke(new Path2D('M0 7H4L8 0H16L20 7H24M4 7L8 14H16L20 7'));
+      const mesh=ctx.createPattern(tile,'repeat');
+      const green=ctx.createLinearGradient(0,0,200,h);
+      green.addColorStop(0,'#286084');green.addColorStop(.45,'#30a1a4');
+      green.addColorStop(.8,'#57c5b3');green.addColorStop(1,'#5273a2');
+      ctx.lineWidth=1.65;
+      for(const [,path] of paths()){
+        ctx.fillStyle=green;ctx.fill(path,'evenodd');
+        ctx.fillStyle=mesh;ctx.fill(path,'evenodd');
+        ctx.strokeStyle='#071d30';ctx.stroke(path);
+      }
+    }
+    let base;
+    function drawAtlas(canvas,country){
+      const width=canvas.width=1440,height=canvas.height=600;
+      const ctx=canvas.getContext('2d');
+      if(!base){
+        base=document.createElement('canvas');base.width=width;base.height=height;
+        ground(base.getContext('2d'),width,height);
+      }
+      ctx.drawImage(base,0,0);
+      const region=paths().find(([code])=>code===country)?.[1];
+      if(region){
+        ctx.save();ctx.fillStyle='#ffbf67';ctx.strokeStyle='#ffeda8';ctx.lineWidth=2;
+        ctx.shadowColor='#ffa053';ctx.shadowBlur=18;
+        ctx.fill(region,'evenodd');ctx.stroke(region);ctx.restore();
+      }
+      ctx.save();
+      ctx.strokeStyle='#acfff1bf';ctx.lineWidth=2;ctx.setLineDash([5,6]);
+      ctx.shadowColor='#43f7e2';ctx.shadowBlur=6;
+      for(const d of arcs)ctx.stroke(new Path2D(d));
+      ctx.restore();
+      for(const [code,position] of Object.entries(pins)){
+        const [x,y]=project(position), chosen=country===code;
+        const color=chosen?'#fffde2':'#ffcc80';
+        const [dx,dy]=offsets[code],lx=x+dx,ly=y+dy;
+        ctx.strokeStyle='#ffdf99';ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(lx,ly);ctx.stroke();
+        ctx.fillStyle='#07172dec';ctx.fillRect(lx-23,ly-16,46,32);
+        ctx.fillStyle=color;ctx.font='bold 23px monospace';ctx.textAlign='center';ctx.fillText(code,lx,ly+8);
+        circle(ctx,x,y,chosen?24:19,'#ffd99c44');circle(ctx,x,y,chosen?16:12,'#071933');
+        circle(ctx,x,y,chosen?10:7,color);
+        if(chosen){
+          ctx.strokeStyle=color;ctx.lineWidth=3;
+          ctx.beginPath();ctx.arc(x,y,23,0,Math.PI*2);ctx.stroke();
+        }
+      }
+    }
+
+    // Never rebuild all the geographic paths in the game render loop.
+    function wallAtlas(){
+      if(!atlas){
+        atlas=document.createElement('canvas');
+        drawAtlas(atlas);
+        atlas.pins=pins;
+      }
+      return atlas;
+    }
+    Object.assign(exports, { pins, arcs, marketAt, drawAtlas, wallAtlas });
+  },
+  "js/data/world-outlines.js": (exports, require) => {
+    // Public domain Natural Earth 1:110m administrative boundaries, rounded to 0.25°.
+    // https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_admin_0_countries.geojson
+    // Map units are 4 × (longitude + 180, 86 − latitude). The polar margin is omitted.
+    const WORLD_OUTLINES = {
+      "FJ": "M1440,408 1440,410 1437,411 1435,412 1434,411 1436,410 1438,410ZM1433,414 1433,413 1435,415 1434,417 1432,417 1430,417 1429,415 1431,414ZM1,408 0,410 0,408Z",
+      "TZ": "M856,348 871,356 871,359 877,363 875,368 875,370 878,371 878,372 877,375 877,376 877,378 878,380 880,384 881,385 878,388 874,389 871,389 870,390 867,390 866,391 861,390 858,390 857,385 856,383 855,382 851,381 849,380 846,379 845,378 843,377 841,372 838,370 838,368 838,366 837,362 839,362 840,360 842,358 843,357 843,356 842,355 842,354 843,353 843,351 842,349 843,348 847,348Z",
+      "EH": "M685,233 685,234 685,240 672,240 672,251 669,251 668,253 668,259 653,259 652,260 652,258 661,258 661,257 663,255 664,249 670,245 672,240 673,240 674,236 678,236 679,237 681,237 682,236 685,236Z",
+      "CA": "M229,148 228,148 220,144 218,142 210,141 208,137 209,135 203,133 203,130 198,127 198,125 200,123 200,120 193,118 189,113 187,110 183,109 180,107 178,105 174,106 170,108 167,106 164,104 160,103 156,103 156,80 156,65 164,66 170,68 174,68 177,67 182,65 188,66 194,64 201,63 204,65 207,64 207,62 210,62 217,66 222,63 223,66 228,66 229,65 234,65 240,66 250,68 255,69 259,68 264,70 259,72 266,73 277,73 280,72 284,74 289,72 285,71 287,69 292,69 295,69 299,70 303,72 307,72 314,73 320,73 326,73 326,70 329,70 336,71 335,75 338,72 341,72 343,68 339,65 334,64 334,59 339,56 344,57 348,59 354,63 350,65 358,66 358,70 363,67 368,70 367,73 371,75 375,72 378,69 378,64 384,65 390,65 395,67 395,69 392,71 395,74 394,76 387,78 381,79 377,78 376,80 372,83 371,85 366,88 360,88 357,90 357,92 352,93 347,96 343,100 341,104 341,108 347,109 349,113 351,116 356,115 364,117 368,118 371,120 376,121 380,123 387,123 391,123 390,127 391,131 394,135 400,139 403,138 406,134 404,127 401,125 407,123 412,121 414,118 414,115 411,112 406,109 411,105 409,101 408,95 410,94 417,95 421,95 425,94 428,96 433,98 435,99 442,100 442,103 443,108 447,109 449,111 455,109 459,105 462,103 465,106 470,111 474,116 473,119 478,121 482,123 488,124 491,125 492,129 495,129 497,131 497,135 494,137 491,138 485,140 480,143 473,144 465,143 459,143 454,143 451,146 446,148 440,153 436,157 439,156 445,151 454,147 460,147 463,149 460,152 461,156 462,159 467,161 474,160 478,156 478,159 481,160 476,163 467,165 463,167 459,170 456,170 455,166 462,163 456,163 451,163 449,161 449,156 447,155 444,155 443,154 440,157 439,160 437,162 436,163 434,163 434,164 427,164 421,164 419,165 415,168 414,168 413,169 409,169 405,169 403,170 404,171 404,172 404,173 399,175 395,175 390,177 389,177 388,177 387,176 388,176 388,174 390,172 391,170 391,166 390,163 386,161 386,160 384,160 384,159 383,158 382,158 381,157 380,156 377,155 374,154 370,152 366,151 363,152 362,152 357,151 353,151 350,150 345,150 343,149 341,149 341,146 339,146 339,148 331,148 317,148 304,148 292,148 280,148 268,148 256,148 252,148 240,148ZM384,94 387,92 392,92 392,93 388,95 385,95ZM401,53 396,51 397,49 399,49 408,49 415,52 415,53 411,53 406,52 402,53ZM399,96 400,94 402,95 403,95 401,97 400,97ZM346,44 343,46 338,45 333,44 335,42 341,41 344,43ZM345,34 343,34 335,34 334,33 342,33 345,33ZM333,29 338,30 337,32 331,33 328,32 326,30 325,29 331,29ZM367,46 361,46 350,45 349,42 348,40 344,39 336,38 332,37 333,35 341,36 346,37 354,37 357,38 356,40 361,41 363,42 369,42 374,42 381,41 389,41 395,41 400,43 401,44 398,45 392,46 387,46 376,46ZM275,31 281,32 279,33 272,34 266,33 269,32ZM276,29 281,30 276,30 270,30 274,29ZM498,139 495,141 493,145 495,143 498,144 497,146 500,147 502,146 506,147 505,150 508,149 508,151 509,154 508,157 506,158 503,157 504,153 503,153 498,156 496,156 499,154 495,153 491,154 483,154 482,152 485,151 483,150 486,147 491,141 493,139 497,137 498,138ZM384,84 389,85 393,86 394,88 397,88 400,89 396,90 390,89 388,88 384,90 378,92 377,89 371,90 375,88 375,85 376,81 379,81 380,83 382,83ZM405,55 409,53 418,55 423,57 424,59 431,58 435,60 445,62 448,64 452,67 445,69 454,72 461,73 466,76 473,77 471,79 464,84 459,82 453,78 448,79 447,81 452,84 457,85 459,86 461,90 460,93 455,92 445,89 451,92 455,95 455,96 444,95 436,92 431,90 432,89 426,87 421,85 421,86 409,87 406,86 408,83 416,83 424,82 423,81 424,79 429,75 428,73 427,72 421,70 413,68 415,67 411,65 407,65 404,63 402,65 395,65 380,64 372,63 365,62 362,61 366,59 360,59 359,55 362,51 366,50 377,49 374,51 377,54 381,51 391,49 398,53 397,56ZM342,47 350,48 358,49 352,52 347,53 343,56 338,56 336,52 336,50 338,49ZM229,40 235,37 244,34 250,34 255,33 255,36 252,38 248,38 240,40 234,40ZM189,128 193,128 192,132 195,135 194,135 191,133 190,132 188,130 187,129 187,127ZM298,27 306,27 317,29 320,31 321,32 315,32 308,31 299,30 303,29 298,28ZM226,150 224,151 217,149 216,147 213,146 212,145 208,144 206,142 207,141 211,142 213,142 217,143 218,144 220,146 224,148ZM234,46 240,47 250,47 254,48 258,50 253,51 243,54 238,57 238,58 228,60 226,59 216,57 218,55 221,52 224,49 220,47ZM289,41 292,40 296,40 297,42 295,44 281,45 271,46 265,46 265,45 273,43 255,44 249,43 255,39 258,38 270,39 277,42 284,42 278,38 282,37 286,37 287,39ZM294,52 298,53 301,57 302,60 309,62 316,64 316,66 309,66 312,68 310,69 303,68 296,67 292,68 284,69 274,69 267,70 265,68 259,67 256,67 251,64 253,64 259,63 265,63 270,63 263,62 254,62 248,62 246,60 256,59 249,59 242,58 246,55 249,53 259,51 263,52 261,53 270,52 276,54 280,52 284,53 287,57 289,56 286,52 290,51ZM318,53 314,51 319,49 323,49 330,49 332,50 328,52 334,54 333,57 327,59 323,59 320,57 310,54 310,53ZM294,50 299,49 302,50 298,53 292,50ZM326,37 329,39 329,41 327,44 321,44 316,44 317,41 310,42 310,39 314,39 320,37 326,38ZM336,22 339,20 343,20 341,19 350,19 355,21 362,22 369,23 372,25 377,27 371,28 364,31 357,31 348,31 344,29 344,28 347,26 340,27 336,25 333,23ZM354,16 360,16 364,16 372,15 378,13 383,14 387,15 390,13 396,12 403,11 415,11 417,12 429,11 437,11 446,12 457,12 465,12 473,13 472,15 463,16 453,17 449,18 458,18 449,20 442,22 435,25 427,25 424,26 412,27 418,27 415,28 418,30 415,31 408,32 407,34 401,35 402,36 408,36 408,37 398,39 387,38 376,39 370,38 362,38 362,36 369,35 367,32 369,32 380,34 375,31 368,31 371,29 378,28 380,27 374,25 372,23 383,23 386,24 393,22 384,22 370,22 363,21 359,19 355,18ZM419,74 417,75 412,76 411,74 413,71 416,71 420,72 420,74ZM335,66 337,68 335,69 330,68 326,68 321,66 324,65 327,63 331,65 334,65ZM462,145 463,144 469,145 473,147 473,148 471,148 466,146ZM464,156 465,158 468,158 472,158 470,160 469,160 463,158 462,157Z",
+      "US": "M229,148 240,148 252,148 256,148 268,148 280,148 292,148 304,148 317,148 331,148 339,148 339,146 341,146 341,149 343,149 345,150 350,150 353,151 357,151 362,152 363,152 366,151 370,152 374,154 377,155 380,156 381,157 382,158 383,158 384,159 384,160 386,160 386,161 390,163 391,166 391,170 390,172 388,174 388,176 387,176 388,177 389,177 390,177 395,175 399,175 404,173 404,172 404,171 403,170 405,169 409,169 413,169 414,168 415,168 419,165 421,164 427,164 434,164 434,163 436,163 437,162 439,160 440,157 443,154 444,155 447,155 449,156 449,161 451,163 452,165 448,167 444,168 440,169 437,172 437,173 437,175 438,177 440,177 439,175 440,176 440,177 437,178 436,178 433,179 431,179 428,179 425,180 431,180 432,180 427,181 424,181 423,182 424,182 423,185 420,188 420,187 419,187 418,186 419,188 420,189 420,190 418,192 416,195 417,192 415,191 415,187 414,189 415,192 412,191 415,192 415,196 416,196 417,198 417,202 415,205 410,206 408,208 406,209 404,210 403,211 399,214 397,216 395,218 394,221 395,224 396,227 398,230 398,232 400,236 400,239 399,241 398,243 397,244 395,243 395,241 393,241 391,237 389,234 389,232 389,230 388,228 385,224 384,224 380,225 379,225 377,223 374,222 370,223 366,222 363,223 362,223 362,224 362,226 363,227 362,227 361,227 359,228 356,227 353,225 350,226 347,225 345,225 341,226 338,229 334,231 331,233 331,234 330,237 331,239 331,241 330,241 327,240 324,239 323,237 322,234 320,232 318,229 316,226 313,225 310,225 308,228 304,227 302,226 301,224 300,221 297,220 295,218 294,217 287,217 287,219 284,219 276,219 267,216 261,214 261,213 256,214 251,214 251,212 248,210 246,209 246,208 244,208 242,207 239,206 238,206 237,203 233,199 230,194 230,193 228,192 225,188 225,185 222,183 223,179 223,176 222,173 223,169 224,166 224,162 224,157 222,153 221,151 222,150 228,152 230,156 231,155 230,151ZM98,264 99,264 100,265 101,266 99,267 98,268 97,268 96,268 96,267 96,265 97,264 96,263 97,263ZM96,261 94,262 94,261 93,261 93,260 94,260 95,260ZM93,259 93,260 91,260 91,259ZM88,257 89,259 87,259 87,258ZM83,255 83,256 82,256 81,256 81,255 82,255ZM54,102 57,103 58,104 55,105 53,104 50,103ZM107,112 110,112 111,114 108,116 104,117 102,116 101,114 105,113ZM156,65 156,80 156,103 160,103 164,104 167,106 170,108 174,106 178,105 180,107 183,109 187,110 189,113 193,118 200,120 200,123 198,125 196,123 192,122 191,119 186,115 184,112 180,111 173,111 169,110 161,106 157,105 150,104 144,104 136,102 132,100 127,101 128,104 126,104 121,105 118,107 113,107 113,105 114,101 119,100 118,99 112,101 110,104 104,107 107,109 103,111 99,113 95,114 94,116 88,118 86,120 82,122 79,121 75,123 71,124 68,125 61,126 60,126 65,124 69,123 73,120 78,120 80,118 85,116 86,115 89,114 90,111 92,108 87,110 86,109 84,110 81,108 80,110 79,108 75,109 72,109 72,107 73,105 70,104 65,105 61,103 59,102 59,100 56,98 57,96 60,93 62,91 65,91 68,92 71,90 74,90 77,89 76,87 74,86 77,85 74,85 70,86 69,87 66,86 60,86 54,85 53,84 48,81 53,80 62,78 65,78 65,80 73,80 70,77 65,76 62,74 58,72 53,71 55,68 62,68 67,67 68,65 72,63 76,62 84,60 88,61 94,59 100,59 103,61 104,60 111,61 111,62 117,62 121,62 130,63 137,64 140,64 146,63 152,65ZM33,89 36,90 38,89 41,90 45,91 42,92 39,91 37,90 34,91 33,90Z",
+      "KZ": "M1069,147 1066,150 1063,150 1063,154 1061,156 1053,155 1050,162 1048,163 1040,164 1043,171 1041,172 1041,175 1039,174 1037,173 1031,172 1024,172 1023,172 1017,171 1015,172 1014,174 1007,173 1005,173 1004,175 1002,176 996,178 995,181 993,181 992,179 987,179 986,176 984,176 984,172 980,169 973,169 968,170 964,166 961,165 955,162 954,162 944,164 944,179 942,179 939,176 936,175 932,176 930,177 930,176 931,174 930,173 925,171 924,168 921,167 921,166 925,166 925,163 929,162 932,163 933,159 932,157 928,157 925,156 920,158 916,158 914,158 915,156 912,153 909,153 906,150 908,147 907,147 910,142 914,145 915,142 923,137 929,137 938,140 943,142 947,140 953,140 959,142 960,141 965,141 966,139 960,136 964,134 963,133 967,132 964,129 966,128 981,127 983,126 993,124 996,122 1003,123 1005,127 1009,126 1014,128 1014,130 1018,130 1028,126 1026,127 1031,130 1040,141 1042,138 1048,141 1054,140 1056,140 1058,143 1060,144 1062,145 1067,145Z",
+      "UZ": "M944,179 944,164 954,162 955,162 961,165 964,166 968,170 973,169 980,169 984,172 984,176 986,176 987,179 992,179 993,181 995,181 996,178 1002,176 1004,175 1005,175 1002,178 1005,179 1007,178 1012,181 1007,183 1004,183 1002,183 1002,182 1003,180 997,181 996,184 994,186 991,186 990,187 993,188 994,191 991,195 988,195 986,195 986,192 981,190 977,188 974,187 969,184 968,180 966,179 962,179 960,178 960,175 955,173 951,175 948,177 948,179Z",
+      "PG": "M1284,354 1291,357 1298,359 1301,361 1303,364 1304,366 1311,368 1312,370 1308,371 1309,374 1312,376 1315,380 1317,380 1317,382 1320,383 1319,383 1323,385 1323,386 1320,387 1319,386 1316,385 1312,385 1309,382 1306,380 1304,376 1299,375 1296,376 1293,377 1294,380 1291,381 1288,381 1284,380 1284,367ZM1331,359 1332,360 1333,362 1331,363 1331,361 1330,359 1328,358 1326,356 1323,355 1324,354 1326,355 1327,356 1329,357ZM1325,367 1323,368 1321,369 1319,369 1316,368 1313,367 1314,366 1317,366 1319,366 1320,364 1321,364 1321,366 1323,366 1324,364 1327,363 1326,361 1329,361 1329,363 1328,366 1326,366ZM1339,365 1340,366 1342,369 1344,370 1344,371 1342,372 1341,370 1339,368 1338,365 1339,364Z",
+      "ID": "M1284,354 1284,367 1284,380 1281,377 1277,376 1276,378 1270,378 1272,374 1275,373 1274,369 1272,366 1264,362 1261,362 1255,358 1253,360 1252,360 1251,359 1251,357 1248,355 1252,354 1255,354 1255,353 1249,353 1247,350 1244,350 1242,348 1247,347 1250,345 1256,347 1257,349 1258,355 1262,357 1265,353 1270,351 1273,351 1277,352 1280,354ZM1220,380 1220,382 1218,385 1214,385 1214,384 1216,381ZM1257,372 1256,369 1257,367 1258,366 1259,367 1259,369ZM1192,327 1189,331 1192,335 1192,337 1196,340 1191,341 1190,344 1190,347 1186,350 1186,354 1185,360 1184,359 1179,360 1178,358 1175,358 1173,356 1168,358 1167,356 1164,356 1161,356 1160,350 1158,349 1156,346 1156,342 1156,339 1159,336 1159,339 1162,341 1165,340 1167,340 1170,338 1171,338 1175,339 1178,338 1181,333 1182,331 1183,327 1188,327ZM1237,355 1242,356 1243,359 1240,358 1237,357 1234,358 1232,358 1233,355ZM1227,359 1225,358 1224,357 1228,357 1229,358ZM1232,335 1232,337 1234,338 1235,339 1235,343 1232,343 1232,345 1234,347 1232,348 1231,345 1230,340 1230,337ZM1212,340 1216,340 1220,337 1221,338 1218,342 1215,343 1211,342 1204,342 1201,343 1200,346 1204,350 1206,348 1213,346 1213,348 1211,348 1210,350 1206,352 1210,357 1209,358 1213,363 1213,365 1211,367 1209,365 1211,362 1207,363 1206,362 1206,361 1204,358 1204,355 1201,356 1202,360 1202,366 1199,367 1197,366 1199,362 1198,358 1196,358 1195,355 1197,353 1197,349 1199,343 1200,342 1204,339 1207,340ZM1201,385 1196,382 1200,381 1202,383 1203,384 1203,385ZM1205,378 1208,378 1212,376 1211,379 1205,380 1200,379 1200,378 1203,377ZM1193,377 1196,377 1197,379 1192,380 1189,380 1187,380 1188,378 1191,378 1192,376ZM1154,370 1154,371 1162,372 1163,370 1170,372 1172,374 1178,375 1183,377 1178,379 1174,377 1170,378 1166,377 1162,376 1158,375 1155,375 1153,375 1146,373 1145,372 1141,371 1144,368 1149,368 1152,369ZM1137,348 1138,351 1140,353 1142,354 1144,356 1143,361 1143,367 1139,367 1135,364 1130,361 1129,358 1126,355 1124,352 1121,347 1117,343 1116,340 1114,337 1111,334 1109,331 1106,329 1102,324 1101,322 1104,322 1110,323 1113,327 1117,330 1119,331 1123,336 1127,336 1130,338 1132,342 1135,344 1134,347 1136,348Z",
+      "AR": "M445,555 447,556 449,559 454,562 460,563 458,565 454,565 452,564 450,563 445,563ZM489,465 489,468 487,472 487,476 487,477 486,480 486,482 491,485 491,488 493,490 493,492 489,497 483,499 475,500 471,499 471,502 471,505 471,507 469,508 465,509 461,507 460,508 460,512 463,513 465,512 466,514 462,515 459,518 459,522 458,524 454,524 451,526 450,529 454,532 457,533 456,537 451,539 449,543 445,545 443,547 445,551 447,553 446,553 442,553 432,552 431,550 431,547 428,547 427,546 426,541 429,540 431,537 430,535 432,532 434,526 433,524 435,523 435,522 433,521 434,519 432,518 431,513 433,512 432,507 433,503 434,500 437,498 436,494 436,491 439,488 438,485 441,481 441,477 440,476 438,469 440,465 440,461 441,458 444,454 447,452 446,450 446,449 446,442 451,440 452,436 452,435 455,431 460,432 462,435 464,432 469,432 469,433 477,440 480,440 485,443 489,445 489,446 486,452 490,454 494,454 497,454 501,450 501,447 503,446 505,448 505,452 502,454 499,456 495,459Z",
+      "CL": "M445,555 445,563 450,563 452,564 451,565 447,566 445,566 443,566 440,565 436,564 431,562 427,560 421,555 425,556 430,559 436,560 438,558 439,556 443,554ZM442,414 444,417 444,420 446,422 445,425 447,430 449,435 452,435 452,436 451,440 446,442 446,449 446,450 447,452 444,454 441,458 440,461 440,465 438,469 440,476 441,477 441,481 438,485 439,488 436,491 436,494 437,498 434,500 433,503 432,507 433,512 431,513 432,518 434,519 433,521 435,522 435,523 433,524 434,526 432,532 430,535 431,537 429,540 426,541 427,546 428,547 431,547 431,550 432,552 442,553 446,553 442,553 440,554 437,556 436,559 434,559 430,558 425,555 420,553 419,551 420,548 418,546 418,539 419,535 423,532 417,531 421,527 423,520 427,522 429,514 426,512 425,517 423,517 424,511 425,504 427,501 426,497 426,493 427,492 430,486 433,480 434,474 433,468 435,464 434,459 436,455 437,447 438,439 440,430 439,423 439,417 441,416Z",
+      "CD": "M837,362 838,366 838,368 838,370 841,372 843,377 841,377 836,378 835,378 834,381 835,382 834,387 833,391 835,392 837,393 838,393 839,397 836,397 834,395 833,393 830,393 829,390 826,392 823,391 822,389 819,389 817,389 817,388 816,388 814,387 811,388 810,388 809,388 809,384 808,382 807,380 808,377 807,376 807,373 802,373 802,372 800,372 798,373 797,375 796,376 794,375 793,376 790,376 788,374 787,373 786,370 785,368 774,367 772,368 771,368 769,368 769,367 770,367 770,365 771,364 772,363 773,364 774,362 777,362 777,363 778,364 781,361 783,359 784,358 784,355 786,351 787,349 790,347 791,346 791,344 791,343 791,341 792,337 792,335 794,332 794,330 794,327 796,325 798,324 801,325 804,327 807,327 810,328 811,325 813,326 818,324 819,324 821,324 821,323 823,323 826,323 828,323 829,323 832,326 834,327 835,326 837,326 839,326 840,327 843,330 843,335 845,335 843,337 842,338 840,340 840,342 839,345 838,346 838,349 837,350 837,353 836,353 836,355 837,357Z",
+      "SO": "M886,351 884,347 884,333 887,328 889,327 891,327 895,324 900,324 911,312 914,309 916,306 916,304 916,300 916,298 917,298 919,298 921,297 923,296 924,296 925,297 924,299 924,301 923,303 922,307 920,312 918,317 914,323 911,327 906,333 902,336 896,340 893,343 888,348 887,350Z",
+      "KE": "M877,363 871,359 871,356 856,348 856,344 857,342 859,339 860,336 858,332 858,330 856,327 858,325 861,322 863,323 863,325 865,326 867,326 872,330 874,330 875,330 876,330 878,330 879,329 883,327 885,328 887,328 884,333 884,347 886,351 884,352 883,354 881,354 880,357 879,359 878,361Z",
+      "SD": "M818,311 815,309 814,308 814,307 814,305 814,304 812,301 811,299 812,298 810,297 810,295 809,293 808,294 808,292 809,291 809,289 810,288 809,287 810,284 812,281 816,282 815,266 815,264 820,264 820,256 836,256 852,256 867,256 869,260 868,261 868,265 870,270 871,271 874,272 872,274 869,275 867,276 867,279 865,285 866,286 865,290 863,294 861,296 859,299 859,300 857,301 856,306 856,309 856,306 855,306 855,304 855,303 853,301 852,298 853,295 851,295 851,296 848,296 849,297 850,300 847,302 845,305 843,305 840,303 838,304 838,305 836,306 832,306 831,306 828,305 827,306 826,306 824,303 823,302 820,303 819,305 818,308 817,309 816,310Z",
+      "TD": "M815,266 816,282 812,281 810,284 809,287 810,288 809,289 809,291 808,292 808,294 809,293 810,295 810,297 812,298 811,299 809,300 807,302 804,306 800,308 796,308 795,308 796,309 794,311 792,312 787,314 786,313 785,313 784,314 781,314 782,313 780,310 780,309 778,308 776,306 777,304 779,304 780,304 782,304 780,300 780,298 780,295 778,293 778,291 776,291 776,288 774,287 776,281 781,277 781,272 783,264 784,262 782,261 782,260 780,259 779,253 783,250 799,258Z",
+      "HT": "M433,265 434,267 433,269 432,270 433,271 433,272 431,271 429,271 426,271 424,272 422,271 423,269 426,270 429,270 431,269 429,268 429,266 426,265 427,264 430,265Z",
+      "DO": "M433,272 433,271 432,270 433,269 434,267 433,265 434,264 437,264 439,266 440,265 441,267 443,267 443,268 445,268 447,270 445,271 443,270 442,270 440,270 439,271 438,271 437,270 436,271 434,274 433,273Z",
+      "RU": "M1435,60 1440,58 1440,61 1436,61ZM916,158 915,161 911,161 907,166 910,169 910,172 914,177 912,178 911,179 909,179 907,177 906,177 903,176 902,174 898,173 896,174 895,173 890,171 884,170 880,170 875,167 870,165 867,163 870,162 873,159 871,157 877,156 876,155 873,156 873,154 875,153 879,152 880,151 879,149 880,147 880,146 874,144 872,144 870,142 867,143 861,142 862,141 860,139 857,139 857,138 858,137 855,135 851,135 850,135 849,136 847,136 846,133 845,132 846,131 849,131 851,131 850,130 847,129 847,128 846,127 843,125 844,124 843,122 840,121 837,121 837,120 833,119 831,117 831,115 829,114 831,113 830,109 833,107 832,106 836,104 832,102 841,97 845,95 846,93 840,90 842,87 838,84 841,81 836,76 840,73 834,71 834,68 838,67 844,66 849,64 855,67 866,68 881,72 884,74 885,77 880,79 874,80 856,77 853,77 859,80 860,82 860,86 865,88 868,89 869,87 866,85 869,83 878,86 882,85 879,82 888,78 892,78 896,80 898,77 895,75 897,72 894,70 905,71 907,73 902,74 902,76 905,77 912,76 913,74 921,72 935,69 938,69 934,71 939,72 942,70 949,70 955,68 960,71 964,68 960,66 962,65 974,66 980,67 994,72 997,70 993,67 988,66 989,64 987,61 987,60 994,56 997,53 1000,52 1010,53 1011,55 1007,58 1010,60 1011,62 1010,68 1015,70 1013,73 1005,79 1010,79 1011,78 1016,77 1017,75 1020,73 1018,71 1020,68 1015,68 1014,65 1018,61 1012,58 1020,56 1019,53 1021,53 1023,55 1021,59 1025,59 1024,57 1030,55 1039,55 1046,57 1042,54 1042,49 1049,49 1059,49 1067,48 1064,46 1069,44 1073,43 1081,41 1092,41 1093,40 1103,39 1107,40 1116,38 1123,38 1124,37 1128,35 1137,33 1144,35 1139,35 1148,36 1149,38 1153,37 1164,37 1173,39 1177,41 1176,43 1171,44 1161,46 1158,47 1163,48 1168,49 1172,48 1174,51 1176,50 1182,49 1195,50 1196,52 1213,52 1213,49 1222,50 1228,50 1234,52 1236,54 1234,56 1239,59 1245,61 1249,57 1255,58 1262,57 1270,59 1273,57 1279,58 1277,54 1282,53 1318,55 1321,58 1332,61 1348,60 1356,61 1359,62 1359,65 1364,66 1369,65 1376,65 1384,66 1391,66 1398,69 1403,68 1400,65 1402,64 1415,65 1423,64 1434,66 1440,68 1440,84 1435,86 1430,86 1433,88 1436,91 1437,92 1438,94 1437,95 1429,94 1418,97 1415,97 1409,100 1403,103 1401,104 1396,102 1385,105 1383,103 1380,105 1374,105 1373,107 1368,111 1368,113 1373,114 1372,119 1369,120 1367,123 1368,125 1361,127 1360,131 1354,132 1353,136 1347,140 1346,137 1344,131 1342,122 1344,117 1347,115 1347,113 1353,112 1361,107 1367,103 1375,99 1378,94 1373,94 1371,97 1360,102 1357,97 1347,98 1337,105 1340,107 1331,108 1325,109 1325,106 1319,105 1314,107 1302,107 1289,108 1276,116 1261,125 1267,126 1269,128 1273,129 1275,127 1280,127 1285,132 1286,135 1282,139 1282,144 1280,150 1274,156 1273,159 1267,163 1262,168 1259,170 1254,173 1252,173 1249,171 1244,174 1243,175 1243,174 1243,172 1245,172 1245,168 1244,164 1248,163 1252,163 1255,160 1256,155 1258,154 1260,150 1253,151 1250,153 1244,153 1242,149 1238,146 1231,145 1229,141 1228,139 1226,137 1224,133 1220,131 1214,130 1209,130 1204,131 1201,133 1203,134 1203,136 1201,137 1197,142 1197,143 1192,146 1187,144 1182,145 1180,143 1177,143 1172,146 1166,146 1163,147 1158,147 1154,147 1151,145 1148,143 1144,142 1138,143 1135,144 1129,142 1128,139 1124,138 1120,137 1115,136 1111,140 1113,142 1109,145 1103,144 1099,144 1097,142 1092,142 1089,141 1083,143 1075,146 1071,147 1069,147 1067,145 1062,145 1060,144 1058,143 1056,140 1054,140 1048,141 1042,138 1040,141 1031,130 1026,127 1028,126 1018,130 1014,130 1014,128 1009,126 1005,127 1003,123 996,122 993,124 983,126 981,127 966,128 964,129 967,132 963,133 964,134 960,136 966,139 965,141 960,141 959,142 953,140 947,140 943,142 938,140 929,137 923,137 915,142 914,145 910,142 907,147 908,147 906,150 909,153 912,153 915,156 914,158ZM1095,20 1104,19 1112,21 1121,25 1120,28 1111,29 1100,28 1093,26 1090,23 1085,23ZM1131,27 1141,29 1140,31 1118,32 1125,27 1128,27ZM1275,39 1286,40 1300,42 1297,45 1282,45 1276,46 1268,43 1270,40ZM1313,43 1323,44 1318,45 1312,45 1304,43 1305,42ZM1279,51 1283,49 1288,49 1294,50 1294,51 1288,51 1280,51ZM899,22 907,21 913,21 914,22 916,21 920,20 926,21 925,22 919,22 916,23 915,23 910,24 906,23 908,22ZM811,127 804,127 799,126 800,125 805,123 809,124 811,125 811,126ZM934,49 944,45 943,44 951,42 965,39 978,38 985,37 993,36 995,38 993,39 979,41 966,43 954,47 948,51 942,55 942,58 950,61 948,61 935,61 934,59 926,58 926,56 930,55 930,53 938,49ZM1292,129 1293,133 1293,137 1295,141 1299,148 1293,147 1290,153 1294,157 1294,159 1291,157 1288,160 1288,157 1288,153 1288,149 1289,146 1289,140 1286,136 1287,131 1290,129 1289,127 1291,127ZM20,75 20,78 23,79 22,76 33,76 40,80 36,82 30,82 30,86 28,87 24,87 21,85 16,84 15,83 11,82 7,82 4,81 5,80 0,81 2,82 0,84 0,68 10,71ZM5,60 0,61 0,58 1,58 4,58 10,59 9,59ZM854,160 855,159 858,160 859,160 859,161 860,161 862,162 866,162 865,164 861,164 856,167 853,166 854,164 850,163 851,162 854,161Z",
+      "BS": "M404,237 406,237 409,237 409,238 404,238ZM409,236 412,238 411,240 411,238ZM407,243 408,243 410,247 410,249 409,249 408,247 406,246Z",
+      "FK": "M475,551 480,549 483,550 486,548 489,550 488,552 482,553 481,551 477,553Z",
+      "NO": "M781,25 782,24 788,24 793,25 806,28 796,30 794,33 790,33 788,37 784,37 775,34 779,33 773,32 765,29 762,25 773,24 775,25ZM844,66 838,67 834,68 836,65 831,63 825,65 823,68 819,69 815,68 809,69 805,67 803,68 800,68 800,70 792,70 791,72 787,72 784,75 780,79 774,85 776,86 774,88 770,88 768,91 768,97 771,99 769,104 766,106 764,109 761,106 754,111 748,112 743,110 741,105 740,96 744,94 754,90 762,86 769,80 779,73 786,70 797,65 806,63 812,63 818,60 825,60 833,59 845,62 840,63ZM830,24 824,26 812,26 800,26 800,25 794,25 789,23 802,22 808,23 812,21 822,22ZM819,33 810,34 803,33 806,32 803,31 812,30 813,32Z",
+      "GL": "M533,13 546,11 560,11 566,10 580,9 612,10 637,13 629,15 614,15 592,15 594,16 609,15 621,17 628,16 632,17 627,19 638,18 657,16 669,17 671,19 655,22 653,23 640,23 649,23 644,26 641,29 641,33 646,36 640,36 633,37 641,40 642,43 637,43 643,47 634,47 638,49 637,50 631,51 626,51 631,53 631,55 623,54 621,55 626,56 631,58 633,61 626,62 623,61 618,58 619,61 615,63 625,63 631,63 620,67 609,70 597,71 593,72 589,73 583,77 575,80 572,80 566,81 561,82 557,85 557,87 555,90 549,93 550,96 549,100 546,104 541,104 535,101 527,101 523,98 520,94 513,89 511,87 511,83 505,80 507,77 504,75 508,71 514,69 516,67 517,64 512,66 510,66 506,67 501,66 501,63 503,61 506,61 514,62 508,59 504,58 500,58 497,57 501,54 499,52 496,49 491,45 486,44 486,42 475,40 466,39 456,39 446,40 441,38 434,36 445,35 453,34 436,33 427,32 427,30 443,28 457,26 459,25 448,24 451,22 465,19 471,19 469,17 479,16 491,15 503,15 508,16 518,14 528,16 534,16 542,17 532,15Z",
+      "TL": "M1220,380 1220,379 1224,378 1227,378 1228,377 1229,378 1228,379 1224,380 1220,382Z",
+      "ZA": "M785,458 787,456 789,457 790,459 791,459 794,460 796,460 800,458 800,443 801,444 803,447 803,450 804,451 806,451 808,449 810,448 811,446 813,445 815,446 817,447 820,447 823,446 823,445 824,443 826,442 827,441 828,438 832,435 838,432 839,432 841,433 843,433 845,433 847,439 848,441 847,446 847,447 845,447 844,447 844,448 843,450 843,451 845,453 847,453 848,451 851,451 850,454 850,457 849,459 846,461 845,462 844,464 842,466 840,469 836,473 833,475 830,477 826,478 824,479 823,480 821,479 819,480 814,479 812,480 810,479 806,481 803,482 800,483 798,483 797,482 795,482 794,480 794,481 793,479 793,477 792,474 793,474 793,471 790,467 788,464ZM836,460 834,459 832,459 830,461 828,464 831,467 832,466 833,465 835,464 836,463 837,461Z",
+      "LS": "M836,460 837,461 836,463 835,464 833,465 832,466 831,467 828,464 830,461 832,459 834,459Z",
+      "MX": "M251,214 256,214 261,213 261,214 267,216 276,219 284,219 287,219 287,217 294,217 295,218 297,220 300,221 301,224 302,226 304,227 308,228 310,225 313,225 316,226 318,229 320,232 322,234 323,237 324,239 327,240 330,241 331,241 330,244 329,247 329,252 329,254 329,256 330,258 331,261 334,264 335,267 336,269 341,270 342,271 346,270 349,270 352,269 354,268 357,267 358,265 358,261 359,260 362,259 366,258 369,258 372,258 373,259 373,261 370,263 370,265 370,266 370,268 369,271 368,270 367,270 366,270 365,272 364,272 363,272 363,273 360,273 356,273 356,275 354,275 356,276 357,277 358,278 358,280 353,280 351,283 352,284 351,285 351,286 347,282 344,280 341,279 339,279 336,281 334,281 331,280 328,280 324,278 321,277 317,275 313,273 312,272 310,272 306,271 304,269 300,267 298,264 297,262 298,262 298,261 299,260 299,258 298,257 297,255 296,253 292,249 288,246 286,243 283,242 282,241 283,238 281,237 278,235 277,233 275,232 273,230 271,228 271,227 269,224 267,221 267,219 265,218 263,218 261,217 260,218 261,220 261,223 263,225 266,228 266,229 267,229 267,230 268,230 269,233 270,234 271,235 274,237 275,241 276,243 277,245 277,247 279,247 281,249 282,251 281,253 280,253 279,250 276,248 273,246 271,245 271,242 271,240 269,239 266,237 265,236 262,235 260,233 262,233 263,232 263,230 260,227 258,226 256,223 255,221 253,217Z",
+      "UY": "M489,465 492,464 496,468 498,467 502,470 505,472 507,475 505,477 507,479 505,482 500,484 497,483 495,483 491,482 489,482 486,480 487,477 487,476 487,472 489,468Z",
+      "BR": "M507,479 505,477 507,475 505,472 502,470 498,467 496,468 492,464 489,465 495,459 499,456 502,454 505,452 505,448 503,446 501,447 502,445 503,442 503,440 501,439 500,440 498,440 498,438 498,435 497,433 494,432 492,433 488,432 489,427 487,425 489,424 488,422 489,420 490,417 489,414 487,413 486,412 487,409 479,409 478,404 479,404 479,403 478,401 478,399 476,398 473,398 471,397 469,396 467,395 463,394 458,390 459,388 458,386 459,383 453,384 451,385 448,387 447,388 445,388 442,388 440,388 438,388 438,382 435,384 431,384 430,382 427,382 428,380 426,378 424,374 425,373 425,372 428,371 427,368 428,367 428,365 433,362 436,362 437,361 440,361 442,350 442,348 442,346 440,345 440,342 442,341 443,342 443,340 441,340 441,337 449,337 450,336 451,337 452,339 455,341 458,341 459,340 462,339 463,338 464,336 467,335 466,334 463,334 462,331 463,329 461,328 461,327 464,328 468,329 469,328 472,327 476,326 478,324 477,323 479,323 480,324 480,326 481,326 482,328 481,330 480,333 481,335 481,337 484,339 486,339 486,338 488,338 489,337 491,336 493,337 494,336 496,337 496,336 496,335 496,334 498,334 500,334 502,335 504,336 505,334 506,335 506,336 508,336 510,334 511,331 513,327 515,327 516,329 518,336 520,337 520,340 517,343 518,344 526,345 526,349 529,346 534,348 540,350 542,353 542,355 546,354 554,356 560,355 566,359 571,363 574,364 578,365 579,366 580,371 581,373 579,380 577,383 572,388 569,393 566,396 565,396 564,399 564,407 563,413 563,415 562,417 561,422 557,428 556,432 553,433 552,436 548,436 541,437 539,439 534,440 529,444 526,448 525,450 526,453 525,457 524,459 522,461 517,468 514,471 511,473 509,477Z",
+      "BO": "M442,388 445,388 447,388 448,387 451,385 453,384 459,383 458,386 459,388 458,390 463,394 467,395 469,396 471,397 473,398 476,398 478,399 478,401 479,403 479,404 478,404 479,409 487,409 486,412 487,413 489,414 490,417 489,420 488,422 489,424 487,425 487,423 484,421 480,421 473,423 471,426 471,428 469,433 469,432 464,432 462,435 460,432 455,431 452,435 449,435 447,430 445,425 446,422 444,420 444,417 442,414 444,410 442,407 443,405 443,404 444,402 444,398 444,396 445,394Z",
+      "PE": "M440,361 437,361 436,362 433,362 428,365 428,367 427,368 428,371 425,372 425,373 424,374 426,378 428,380 427,382 430,382 431,384 435,384 438,382 438,388 440,388 442,388 445,394 444,396 444,398 444,402 443,404 443,405 442,407 444,410 442,414 441,416 439,417 434,415 434,413 426,409 419,405 416,403 414,399 415,398 412,393 408,386 404,378 402,376 401,373 398,370 395,369 396,367 394,363 396,360 399,358 399,359 398,360 398,362 400,361 402,362 403,364 405,362 406,359 409,356 413,354 418,350 419,348 419,345 420,344 422,346 424,348 425,349 428,353 431,354 433,353 434,353 437,353 440,355 437,359 438,359Z",
+      "CO": "M452,339 451,337 450,336 449,337 441,337 441,340 443,340 443,342 442,341 440,342 440,345 442,346 442,348 442,350 440,361 438,359 437,359 440,355 437,353 434,353 433,353 431,354 428,353 425,349 424,348 422,346 420,344 419,345 417,344 415,342 414,343 410,342 409,341 405,338 404,337 406,337 405,335 406,333 408,333 410,331 411,329 410,328 411,325 410,322 411,321 410,317 408,315 409,313 410,313 411,312 410,310 411,309 413,309 416,307 417,306 417,305 418,302 420,300 423,300 423,299 426,299 429,297 431,296 433,294 434,294 435,296 435,297 432,298 431,300 430,301 428,302 428,305 427,307 429,308 429,309 430,310 431,312 430,313 430,314 431,315 432,316 437,316 440,316 442,320 444,319 447,319 449,319 451,320 450,322 449,323 449,326 450,329 451,330 451,331 449,333 450,334 451,335Z",
+      "PA": "M411,309 410,310 411,312 410,313 409,313 408,315 407,314 406,312 407,311 406,310 406,309 404,308 402,308 401,310 399,311 398,311 398,312 400,314 399,314 398,315 396,315 396,313 395,313 394,313 393,312 391,311 390,311 389,311 389,312 388,311 388,310 389,309 389,308 388,308 388,306 390,306 391,307 391,308 393,308 394,309 396,309 398,308 400,307 402,306 404,306 406,306 408,307 409,308Z",
+      "CR": "M390,306 388,306 388,308 389,308 389,309 388,310 388,311 386,310 385,309 386,309 385,308 384,307 383,306 381,306 381,304 380,304 380,305 380,306 379,305 377,304 377,303 377,302 377,301 376,300 377,300 378,299 380,300 381,300 383,300 383,301 384,301 385,300 386,302 388,304Z",
+      "NI": "M385,300 384,301 383,301 383,300 381,300 380,300 378,299 377,300 376,298 374,297 373,295 371,294 369,292 370,292 371,292 372,292 372,291 373,291 373,289 374,289 375,289 376,288 377,289 377,288 378,288 379,287 379,286 380,286 380,285 381,285 382,286 383,285 384,285 385,284 386,284 387,284 387,285 387,287 386,288 386,290 386,291 386,293 386,294 385,295 385,296 385,297 385,299Z",
+      "HN": "M387,284 386,284 385,284 384,285 383,285 382,286 381,285 380,285 380,286 379,286 379,287 378,288 377,288 377,289 376,288 375,289 374,289 373,289 373,291 372,291 372,292 371,292 370,291 369,290 369,289 369,288 368,288 366,289 366,288 365,287 364,287 363,286 363,285 363,284 365,283 367,281 368,281 370,280 370,281 371,281 372,281 374,281 376,280 377,280 378,280 379,280 380,280 382,281 383,281 384,281 385,282 386,283Z",
+      "SV": "M363,286 364,287 365,287 366,288 366,289 368,288 369,288 369,289 369,290 368,291 366,291 365,291 363,290 361,290 360,289 360,288 361,287 362,287Z",
+      "GT": "M351,286 351,285 352,284 351,283 353,280 358,280 358,278 357,277 356,276 354,275 356,275 356,273 360,273 363,273 363,276 363,280 364,280 366,281 367,281 365,283 363,284 363,285 363,286 362,287 361,287 360,288 360,289 358,288 355,288 353,287Z",
+      "BZ": "M363,273 363,272 364,272 365,272 366,270 367,270 367,271 368,271 368,272 367,273 367,274 367,275 367,276 367,278 366,279 365,279 364,280 363,280 363,276Z",
+      "VE": "M477,323 478,324 476,326 472,327 469,328 468,329 464,328 461,327 461,328 463,329 462,331 463,334 466,334 467,335 464,336 463,338 462,339 459,340 458,341 455,341 452,339 451,335 450,334 449,333 451,331 451,330 450,329 449,326 449,323 450,322 451,320 449,319 447,319 444,319 442,320 440,316 437,316 432,316 431,315 430,314 430,313 431,312 430,310 429,309 429,308 427,307 428,305 428,302 430,301 431,300 432,298 435,297 435,298 432,298 434,300 433,302 432,305 433,308 435,307 436,305 435,303 434,300 439,298 439,297 440,295 442,298 444,298 447,300 447,302 451,302 455,301 457,303 460,304 463,302 463,301 468,301 472,301 469,302 470,304 474,305 477,306 477,310 479,310 481,311 478,313 477,314 479,316 478,317 475,317 475,319 474,320Z",
+      "GY": "M494,336 493,337 491,336 489,337 488,338 486,338 486,339 484,339 481,337 481,335 480,333 481,330 482,328 481,326 480,326 480,324 479,323 477,323 474,320 475,319 475,317 478,317 479,316 477,314 478,313 481,311 484,312 486,315 486,317 488,317 490,319 491,320 491,324 488,325 489,326 488,328 490,331 491,331 491,333Z",
+      "SR": "M502,335 500,334 498,334 496,334 496,335 496,336 496,337 494,336 491,333 491,331 490,331 488,328 489,326 488,325 491,324 491,320 496,321 497,320 500,320 504,321 502,324 502,327 504,330 503,331 503,333Z",
+      "FR": "M513,327 511,331 510,334 508,336 506,336 506,335 505,334 504,336 502,335 503,333 503,331 504,330 502,327 502,324 504,321 506,321 508,322 513,326ZM745,146 747,147 752,148 750,151 750,154 749,154 747,154 747,155 744,157 744,159 746,158 747,160 747,161 748,163 747,164 748,167 750,167 750,169 746,171 738,170 732,172 732,174 727,175 723,173 721,174 714,172 712,170 714,168 715,160 711,156 708,154 702,152 702,149 707,148 714,149 712,145 716,147 725,143 727,140 730,139 731,141 732,141 734,142 737,144 739,144 743,146 744,146ZM755,173 758,172 758,175 757,178 755,178 754,175Z",
+      "EC": "M419,345 419,348 418,350 413,354 409,356 406,359 405,362 403,364 402,362 400,361 398,362 398,360 399,359 399,358 401,355 400,353 399,355 396,353 397,352 396,348 398,348 398,345 400,343 400,341 402,340 405,338 409,341 410,342 414,343 415,342 417,344Z",
+      "PR": "M455,270 457,270 458,271 457,272 454,272 451,272 451,271 452,270Z",
+      "JM": "M410,270 412,270 415,271 415,272 412,273 411,273 409,273 407,271 407,270 409,270Z",
+      "CU": "M391,251 394,252 398,252 401,253 403,254 407,254 408,255 411,257 414,259 415,259 418,260 417,261 420,261 423,263 423,264 420,264 417,265 415,264 409,265 412,262 410,261 407,261 406,260 405,258 403,258 399,257 398,256 393,255 391,254 393,253 389,253 386,255 384,255 384,256 382,257 380,256 382,255 383,254 385,253 387,252 390,252Z",
+      "ZW": "M845,433 843,433 841,433 839,432 838,432 835,431 832,430 831,427 831,426 829,426 825,421 823,419 823,418 821,415 826,415 827,416 828,416 830,413 834,410 835,410 836,408 838,407 841,406 841,408 845,407 847,408 847,409 849,410 851,411 851,416 851,419 850,422 851,423 851,425 850,426 849,428Z",
+      "BW": "M838,432 832,435 828,438 827,441 826,442 824,443 823,445 823,446 820,447 817,447 815,446 813,445 811,446 810,448 808,449 806,451 804,451 803,450 803,447 801,444 800,443 800,431 804,431 804,417 807,417 813,415 814,417 817,416 818,416 820,415 821,415 823,418 823,419 825,421 829,426 831,426 831,427 832,430 835,431Z",
+      "NA": "M800,443 800,458 796,460 794,460 791,459 790,459 789,457 787,456 785,458 782,455 781,452 780,448 779,446 778,439 778,435 777,432 775,431 773,427 771,423 770,420 767,416 767,413 769,412 771,412 774,412 776,414 777,413 793,413 796,415 806,416 813,414 816,413 819,413 820,414 820,415 818,416 817,416 814,417 813,415 807,417 804,417 804,431 800,431Z",
+      "SN": "M653,290 651,287 649,285 651,284 653,282 654,279 656,278 658,279 659,278 662,278 664,279 666,280 669,283 671,286 672,288 672,290 674,291 674,293 674,294 673,294 671,294 671,295 670,295 667,294 665,294 658,293 657,294 655,294 653,294 653,291 656,291 657,291 658,291 659,290 661,291 663,291 665,290 664,289 662,289 661,289 660,288 658,289 658,290Z",
+      "ML": "M674,294 674,293 674,291 672,290 672,288 671,286 673,285 673,282 675,282 677,283 680,283 681,283 682,282 698,282 699,279 698,279 696,261 694,244 700,244 714,253 727,262 728,263 731,265 733,265 733,268 737,267 737,277 735,279 735,282 731,282 726,283 724,284 721,284 719,284 718,284 716,284 712,286 711,287 708,289 708,290 706,291 704,290 703,291 702,294 699,297 699,298 698,300 698,303 697,303 696,304 695,302 694,302 693,302 693,303 690,303 688,303 687,302 687,301 686,300 686,301 686,299 686,298 685,297 684,296 683,295 682,295 680,296 679,297 678,296 677,295 676,295 675,296 674,296Z",
+      "MR": "M652,260 653,259 668,259 668,253 669,251 672,251 672,240 685,240 685,234 700,244 694,244 696,261 698,279 699,279 698,282 682,282 681,283 680,283 677,283 675,282 673,282 673,285 671,286 669,283 666,280 664,279 662,278 659,278 658,279 656,278 654,279 654,277 655,275 655,272 655,268 654,266 655,264 654,262Z",
+      "BJ": "M731,319 727,319 726,317 727,307 726,307 726,305 724,303 723,302 724,300 725,300 726,298 728,297 729,296 730,295 731,295 734,297 734,299 735,301 734,303 735,304 733,306 732,307 731,310 731,313Z",
+      "NE": "M779,253 780,259 782,260 782,261 784,262 783,264 781,272 781,277 776,281 774,287 776,288 776,291 778,291 778,293 777,293 777,294 776,294 773,290 772,290 769,292 766,291 764,290 763,291 760,291 758,293 756,293 751,291 749,292 747,292 746,290 742,289 737,289 736,290 736,292 735,294 734,297 731,295 730,295 729,296 729,293 724,293 724,291 722,288 721,286 721,284 724,284 726,283 731,282 735,282 735,279 737,277 737,267 743,266 754,258 768,250 774,252 777,254Z",
+      "NG": "M731,319 731,313 731,310 732,307 733,306 735,304 734,303 735,301 734,299 734,297 735,294 736,292 736,290 737,289 742,289 746,290 747,292 749,292 751,291 756,293 758,293 760,291 763,291 764,290 766,291 769,292 772,290 773,290 776,294 777,294 778,296 778,298 774,301 773,303 773,305 772,306 771,309 769,311 768,313 767,314 767,316 764,317 762,316 760,316 758,318 757,318 755,322 754,325 750,326 748,326 747,327 744,327 741,324 740,322 737,319 734,319Z",
+      "CM": "M778,293 780,295 780,298 780,300 782,304 780,304 779,304 777,304 776,306 778,308 780,309 780,310 782,313 781,314 779,318 778,319 778,322 778,324 778,325 780,327 780,329 782,331 783,332 784,334 784,335 784,337 781,336 777,335 772,335 769,335 767,335 765,335 759,335 759,332 758,329 756,328 755,327 754,326 754,325 755,322 757,318 758,318 760,316 762,316 764,317 767,316 767,314 768,313 769,311 771,309 772,306 773,305 773,303 774,301 778,298 778,296 777,294 777,293Z",
+      "TG": "M724,300 723,302 724,303 726,305 726,307 727,307 726,317 727,319 724,320 723,319 722,316 722,314 723,311 722,309 721,306 721,303 720,301 720,300Z",
+      "GH": "M720,300 720,301 721,303 721,306 722,309 723,311 722,314 722,316 723,319 724,320 718,323 716,324 712,325 709,324 709,322 707,319 708,314 710,311 709,305 708,302 708,300 715,300 717,300 718,300Z",
+      "CI": "M688,303 690,303 693,303 693,302 694,302 695,302 696,304 697,303 698,303 700,303 701,305 703,306 704,305 706,304 709,305 710,311 708,314 707,319 709,322 709,324 707,324 704,323 701,323 697,324 694,325 690,327 689,327 689,323 690,323 690,321 688,319 687,319 686,318 686,316 686,314 686,313 687,313 687,312 687,311 687,310 689,310 688,306 687,305 687,303Z",
+      "GN": "M665,294 667,294 670,295 671,295 671,294 673,294 674,294 674,296 675,296 676,295 677,295 678,296 679,297 680,296 682,295 683,295 684,296 685,297 686,298 686,299 686,301 686,300 687,301 687,302 688,303 687,303 687,305 688,306 689,310 687,310 687,311 687,312 687,313 686,313 685,313 684,315 683,315 682,314 683,312 681,310 680,310 679,310 678,311 678,309 677,308 678,307 677,305 676,304 672,304 671,305 670,305 670,306 669,307 667,308 665,306 664,304 663,304 662,303 661,301 661,300 659,300 661,298 662,298 664,297 665,297 665,295Z",
+      "GW": "M653,294 655,294 657,294 658,293 665,294 665,295 665,297 664,297 662,298 661,298 659,300 657,298 656,298 655,297 655,296 654,295Z",
+      "LR": "M686,313 686,314 686,316 686,318 687,319 688,319 690,321 690,323 689,323 689,327 688,327 684,325 680,322 677,319 674,317 675,316 675,314 677,312 679,310 680,310 681,310 683,312 682,314 683,315 684,315 685,313Z",
+      "SL": "M667,308 669,307 670,306 670,305 671,305 672,304 676,304 677,305 678,307 677,308 678,309 678,311 679,310 677,312 675,314 675,316 674,317 673,317 670,315 668,313 668,311Z",
+      "BF": "M698,303 698,300 699,298 699,297 702,294 703,291 704,290 706,291 708,290 708,289 711,287 712,286 716,284 718,284 719,284 721,284 721,286 722,288 724,291 724,293 729,293 729,296 728,297 726,298 725,300 724,300 720,300 718,300 717,300 715,300 708,300 708,302 709,305 706,304 704,305 703,306 701,305 700,303Z",
+      "CF": "M829,323 828,323 826,323 823,323 821,323 821,324 819,324 818,324 813,326 811,325 810,328 807,327 804,327 801,325 798,324 796,325 794,327 794,330 791,330 789,329 786,331 784,335 784,334 783,332 782,331 780,329 780,327 778,325 778,324 778,322 778,319 779,318 781,314 784,314 785,313 786,313 787,314 792,312 794,311 796,309 795,308 796,308 800,308 804,306 807,302 809,300 811,299 812,301 814,304 814,305 814,307 814,308 815,309 818,311 820,313 820,314 823,316 825,318 826,320 829,322Z",
+      "CG": "M794,330 794,332 792,335 792,337 791,341 791,343 791,344 791,346 790,347 787,349 786,351 784,355 784,358 783,359 781,361 778,364 777,363 777,362 774,362 773,364 772,363 770,362 769,362 768,364 764,360 767,358 766,355 767,354 770,354 770,352 772,354 776,354 777,352 778,349 777,346 775,344 777,339 776,338 773,339 772,337 772,335 777,335 781,336 784,337 784,335 786,331 789,329 791,330Z",
+      "GA": "M765,335 767,335 769,335 772,335 772,337 773,339 776,338 777,339 775,344 777,346 778,349 777,352 776,354 772,354 770,352 770,354 767,354 766,355 767,358 764,360 760,356 758,353 755,348 755,347 756,346 757,343 758,340 759,340 765,340Z",
+      "GQ": "M759,335 765,335 765,340 759,340 758,340 757,339Z",
+      "ZM": "M843,377 845,378 846,379 849,380 851,381 853,383 854,386 853,387 852,390 853,394 852,395 851,399 853,400 841,403 841,406 838,407 836,408 835,410 834,410 830,413 828,416 827,416 826,415 821,415 820,415 820,414 819,413 816,413 813,414 810,412 808,408 808,396 816,396 816,394 816,393 816,391 816,389 816,388 817,388 817,389 819,389 822,389 823,391 826,392 829,390 830,393 833,393 834,395 836,397 839,397 838,393 837,393 835,392 833,391 834,387 835,382 834,381 835,378 836,378 841,377Z",
+      "MW": "M851,381 855,382 856,383 857,385 858,390 857,393 858,398 860,398 861,400 863,402 863,408 861,408 860,411 858,409 857,406 858,404 858,402 856,401 855,402 853,400 851,399 852,395 853,394 852,390 853,387 854,386 853,383Z",
+      "MZ": "M858,390 861,390 866,391 867,390 870,390 871,389 874,389 878,388 881,385 882,387 882,391 882,395 882,401 883,403 882,406 880,408 878,411 874,412 870,414 865,419 864,419 861,422 859,423 859,426 861,429 861,431 862,433 862,432 862,436 861,438 862,439 862,440 860,442 857,443 852,445 850,447 851,449 852,449 851,451 848,451 848,449 847,447 847,446 848,441 847,439 845,433 849,428 850,426 851,425 851,423 850,422 851,419 851,416 851,411 849,410 847,409 847,408 845,407 841,408 841,406 841,403 853,400 855,402 856,401 858,402 858,404 857,406 858,409 860,411 861,408 863,408 863,402 861,400 860,398 858,398 857,393Z",
+      "SZ": "M848,451 847,453 845,453 843,451 843,450 844,448 844,447 845,447 847,447 848,449Z",
+      "AO": "M772,363 771,364 770,365 770,367 769,367 768,364 769,362 770,362ZM769,368 771,368 772,368 774,367 785,368 786,370 787,373 788,374 790,376 793,376 794,375 796,376 797,375 798,373 800,372 802,372 802,373 807,373 807,376 808,377 807,380 808,382 809,384 809,388 810,388 811,388 814,387 816,388 816,389 816,391 816,393 816,394 816,396 808,396 808,408 810,412 813,414 806,416 796,415 793,413 777,413 776,414 774,412 771,412 769,412 767,413 767,411 767,407 768,404 769,402 770,398 771,397 773,394 775,392 775,389 775,387 774,385 772,383 772,381 772,380 773,378 772,374 771,372 769,369Z",
+      "BI": "M842,354 842,355 843,356 843,357 842,358 840,360 839,362 837,362 837,357 836,355 839,356 840,353Z",
+      "IL": "M863,213 862,214 861,214 860,217 861,217 860,218 860,219 862,218 862,220 860,226 859,225 857,219 858,218 859,216 860,213 860,212 861,212 862,212 862,211 863,211Z",
+      "LB": "M863,211 862,211 862,212 861,212 862,208 864,206 864,205 866,206 866,207 864,209Z",
+      "MG": "M918,394 919,396 920,398 921,403 922,405 922,407 921,408 919,406 919,407 919,410 919,412 918,412 918,416 916,420 914,426 912,434 910,439 908,444 905,445 902,446 899,445 896,444 895,442 895,438 893,435 893,432 894,429 896,429 896,427 897,424 898,422 897,420 896,417 896,414 897,411 898,409 900,409 902,408 903,407 905,407 908,405 911,402 912,400 911,399 913,399 915,396 915,394 917,392Z",
+      "PS": "M862,218 860,219 860,218 861,217 860,217 861,214 862,214 862,217Z",
+      "GM": "M653,290 658,290 658,289 660,288 661,289 662,289 664,289 665,290 663,291 661,291 659,290 658,291 657,291 656,291 653,291Z",
+      "TN": "M758,223 756,216 754,214 754,213 750,211 750,208 753,205 754,202 753,198 754,196 758,195 761,195 761,197 764,196 762,198 762,200 764,201 763,205 761,207 761,209 763,209 764,211 766,211 766,215 764,216 763,217 760,218 760,220 760,222Z",
+      "DZ": "M685,234 685,233 685,229 692,226 696,225 699,224 701,222 705,220 705,217 708,217 710,216 715,215 716,213 714,213 713,208 713,206 711,203 715,201 719,200 722,199 726,198 733,197 739,197 741,197 745,196 749,196 751,196 754,196 753,198 754,202 753,205 750,208 750,211 754,213 754,214 756,216 758,223 759,226 759,228 759,231 759,233 759,235 759,238 757,240 760,243 760,244 761,246 763,246 766,248 768,250 754,258 743,266 737,267 733,268 733,265 731,265 728,263 727,262 714,253 700,244Z",
+      "JO": "M862,214 863,213 867,215 875,210 877,215 876,216 868,218 872,222 871,223 870,224 867,225 866,226 864,227 860,227 860,226 862,220 862,218 862,217Z",
+      "AE": "M926,247 927,247 927,248 930,247 934,247 936,248 939,245 942,242 944,240 945,241 946,244 944,244 943,247 944,247 942,248 942,250 941,252 941,253 940,254 928,252 926,248Z",
+      "QA": "M923,245 923,242 924,240 925,240 926,241 926,243 926,245 924,246Z",
+      "KW": "M912,224 913,226 912,227 914,230 911,230 910,228 906,228 909,224Z",
+      "IQ": "M877,215 875,210 884,206 886,201 885,199 887,198 889,195 891,194 896,195 897,196 899,195 902,200 904,201 905,204 903,205 902,208 904,212 909,214 911,217 911,220 912,220 912,222 914,224 912,224 909,224 906,228 899,227 888,219 882,216Z",
+      "OM": "M941,253 941,252 942,250 942,248 944,247 943,247 944,244 946,244 947,247 950,248 953,249 955,250 957,252 958,253 959,254 959,255 958,257 957,258 955,260 954,262 952,262 951,263 951,265 951,268 949,268 946,270 946,272 945,272 943,272 941,273 941,275 939,276 937,276 934,277 932,277 931,275 928,268 940,264 943,256ZM945,241 944,240 945,238 946,239 946,240Z",
+      "VU": "M1389,408 1391,410 1390,410 1389,409ZM1387,407 1387,406 1387,403 1388,404 1389,407 1388,406Z",
+      "KH": "M1130,295 1129,290 1132,287 1137,286 1141,287 1144,288 1146,286 1150,287 1150,290 1150,295 1143,298 1145,300 1141,300 1137,302 1134,301 1132,299Z",
+      "TH": "M1141,287 1137,286 1132,287 1129,290 1130,295 1127,293 1123,293 1124,290 1120,290 1120,295 1118,301 1117,304 1117,307 1119,307 1121,311 1122,314 1124,317 1126,317 1129,319 1127,321 1125,321 1124,319 1121,317 1120,318 1119,317 1118,315 1116,312 1114,310 1113,313 1113,311 1113,308 1114,304 1116,300 1118,296 1117,293 1117,291 1116,289 1114,286 1113,284 1114,283 1116,279 1114,277 1111,274 1110,270 1111,269 1113,265 1116,265 1118,263 1120,262 1122,264 1122,266 1125,266 1124,270 1124,274 1128,272 1130,272 1132,272 1133,271 1136,271 1139,274 1139,278 1142,282 1142,285Z",
+      "LA": "M1150,287 1146,286 1144,288 1141,287 1142,285 1142,282 1139,278 1139,274 1136,271 1133,271 1132,272 1130,272 1128,272 1124,274 1124,270 1125,266 1122,266 1122,264 1120,262 1121,261 1125,258 1125,259 1127,259 1127,255 1129,254 1131,257 1133,261 1138,261 1139,264 1137,266 1136,267 1140,269 1144,274 1146,278 1149,280 1150,283Z",
+      "MM": "M1120,262 1118,263 1116,265 1113,265 1111,269 1110,270 1111,274 1114,277 1116,279 1114,283 1113,284 1114,286 1116,289 1117,291 1117,293 1118,296 1116,300 1114,304 1114,301 1115,298 1114,296 1114,292 1112,289 1111,285 1110,280 1109,276 1106,278 1101,281 1099,281 1097,280 1098,275 1097,271 1094,267 1095,265 1092,265 1089,261 1089,258 1091,259 1091,256 1093,255 1092,253 1093,252 1093,248 1096,249 1098,245 1098,243 1101,240 1100,238 1106,235 1109,236 1108,233 1110,232 1109,231 1112,231 1113,233 1115,234 1115,237 1115,240 1111,244 1110,248 1115,248 1116,251 1118,252 1117,256 1120,257 1122,258 1125,257 1125,258 1121,261Z",
+      "VN": "M1137,302 1141,300 1145,300 1143,298 1150,295 1150,290 1150,287 1150,283 1149,280 1146,278 1144,274 1140,269 1136,267 1137,266 1139,264 1138,261 1133,261 1131,257 1129,254 1131,253 1134,253 1138,253 1141,251 1143,252 1147,253 1146,255 1148,257 1152,258 1147,261 1144,265 1143,268 1146,272 1149,277 1153,280 1156,283 1157,290 1157,297 1153,300 1149,303 1146,306 1141,310 1139,307 1140,304Z",
+      "KP": "M1243,174 1243,175 1242,175 1240,176 1239,178 1239,180 1237,181 1236,182 1235,183 1232,184 1230,185 1230,187 1231,188 1233,190 1233,191 1231,191 1228,191 1227,193 1225,193 1223,192 1222,193 1221,193 1220,192 1219,192 1220,190 1221,189 1222,186 1221,186 1219,185 1217,184 1220,182 1225,180 1227,177 1229,178 1233,178 1232,176 1238,174 1240,172Z",
+      "KR": "M1225,193 1227,193 1228,191 1231,191 1233,191 1233,190 1237,194 1238,197 1238,201 1236,204 1233,204 1230,206 1226,206 1225,204 1226,201 1224,197 1227,196Z",
+      "MN": "M1071,147 1075,146 1083,143 1089,141 1092,142 1097,142 1099,144 1103,144 1109,145 1113,142 1111,140 1115,136 1120,137 1124,138 1128,139 1129,142 1135,144 1138,143 1144,142 1148,143 1151,145 1154,147 1158,147 1163,147 1166,146 1172,146 1177,143 1180,143 1182,145 1187,144 1185,147 1182,151 1183,153 1185,153 1189,153 1192,152 1195,153 1199,156 1199,157 1195,157 1190,157 1187,158 1184,161 1178,163 1174,165 1170,164 1167,164 1165,166 1167,168 1167,169 1165,170 1162,173 1157,174 1151,174 1145,175 1140,178 1138,176 1133,176 1127,174 1123,173 1118,174 1110,173 1105,173 1103,171 1101,167 1099,167 1094,164 1089,164 1084,163 1082,161 1084,156 1081,153 1075,152 1072,150Z",
+      "IN": "M1109,231 1110,232 1108,233 1109,236 1106,235 1100,238 1101,240 1098,243 1098,245 1096,249 1093,248 1093,252 1092,253 1093,255 1091,256 1089,249 1087,250 1087,252 1085,250 1086,248 1088,247 1090,244 1087,243 1083,243 1080,243 1079,240 1077,240 1074,238 1073,241 1076,243 1073,245 1072,246 1075,247 1074,249 1076,252 1076,256 1076,257 1073,257 1068,258 1068,261 1066,263 1060,266 1056,271 1053,273 1049,276 1049,278 1047,279 1043,280 1041,280 1040,283 1041,289 1041,292 1039,296 1039,303 1037,303 1036,306 1037,307 1033,308 1032,311 1030,312 1026,308 1025,303 1023,299 1022,297 1019,293 1018,288 1018,286 1014,280 1012,272 1011,267 1011,262 1011,259 1005,261 1002,260 997,256 999,254 997,253 993,249 995,247 1004,247 1003,243 1001,241 1001,238 998,236 1002,232 1007,232 1011,228 1014,224 1018,220 1018,217 1021,215 1018,213 1016,210 1015,207 1017,205 1023,206 1027,205 1031,202 1036,207 1035,210 1037,212 1037,214 1034,214 1035,218 1039,220 1044,223 1042,225 1040,229 1044,230 1048,232 1053,235 1059,235 1061,237 1064,237 1069,238 1072,238 1073,237 1072,234 1072,232 1075,232 1075,235 1075,236 1079,237 1081,236 1085,237 1088,237 1088,234 1087,233 1090,232 1094,229 1098,227 1102,228 1104,226 1106,229 1105,230Z",
+      "BD": "M1091,256 1091,259 1089,258 1089,261 1088,259 1088,257 1087,255 1086,253 1082,253 1082,254 1081,257 1079,256 1079,257 1078,256 1076,256 1076,252 1074,249 1075,247 1072,246 1073,245 1076,243 1073,241 1074,238 1077,240 1079,240 1080,243 1083,243 1087,243 1090,244 1088,247 1086,248 1085,250 1087,252 1087,250 1089,249Z",
+      "BT": "M1087,233 1088,234 1088,237 1085,237 1081,236 1079,237 1075,236 1075,235 1078,232 1080,231 1083,232 1085,232Z",
+      "NP": "M1072,232 1072,234 1073,237 1072,238 1069,238 1064,237 1061,237 1059,235 1053,235 1048,232 1044,230 1040,229 1042,225 1044,223 1046,222 1049,224 1053,226 1056,227 1057,229 1060,229 1063,231 1068,232Z",
+      "PK": "M1031,202 1027,205 1023,206 1017,205 1015,207 1016,210 1018,213 1021,215 1018,217 1018,220 1014,224 1011,228 1007,232 1002,232 998,236 1001,238 1001,241 1003,243 1004,247 995,247 993,249 990,248 989,245 985,242 978,243 972,243 966,244 967,239 973,237 973,235 971,234 971,231 967,229 965,227 963,225 970,227 974,226 977,227 977,226 980,226 985,224 986,221 988,219 991,219 991,218 994,217 996,218 997,216 997,214 999,212 1001,211 1000,208 1004,208 1005,207 1004,205 1006,203 1006,201 1005,200 1007,198 1012,197 1016,197 1018,196 1021,195 1024,197 1025,200Z",
+      "AF": "M986,195 988,195 991,195 993,196 995,195 997,195 998,194 1000,194 1001,193 1002,191 1003,190 1005,191 1005,192 1006,192 1006,196 1007,197 1009,196 1011,196 1013,194 1016,194 1020,194 1021,195 1018,196 1016,197 1012,197 1007,198 1005,200 1006,201 1006,203 1004,205 1005,207 1004,208 1000,208 1001,211 999,212 997,214 997,216 996,218 994,217 991,218 991,219 988,219 986,221 985,224 980,226 977,226 977,227 974,226 970,227 963,225 967,221 967,218 964,218 963,215 962,212 964,210 962,209 963,206 965,201 969,203 972,202 973,201 976,200 978,199 979,196 982,195 983,193 985,194Z",
+      "TJ": "M991,195 994,191 993,188 990,187 991,186 994,186 996,184 997,181 1003,180 1002,182 1002,183 1004,183 1003,184 998,184 998,186 1002,186 1007,187 1015,186 1016,190 1017,190 1019,190 1019,192 1020,194 1016,194 1013,194 1011,196 1009,196 1007,197 1006,196 1006,192 1005,192 1005,191 1003,190 1002,191 1001,193 1000,194 998,194 997,195 995,195 993,196Z",
+      "KG": "M1004,175 1005,173 1007,173 1014,174 1015,172 1017,171 1023,172 1024,172 1031,172 1037,173 1039,174 1041,175 1040,176 1034,178 1033,179 1028,180 1026,182 1022,182 1019,183 1015,184 1016,185 1015,186 1007,187 1002,186 998,186 998,184 1003,184 1004,183 1007,183 1012,181 1007,178 1005,179 1002,178 1005,175Z",
+      "TM": "M930,177 932,176 936,175 939,176 942,179 944,179 948,179 948,177 951,175 955,173 960,175 960,178 962,179 966,179 968,180 969,184 974,187 977,188 981,190 986,192 986,195 985,194 983,193 982,195 979,196 978,199 976,200 973,201 972,202 969,203 965,201 964,198 962,198 957,194 954,194 949,192 946,192 945,192 942,192 939,194 936,195 935,192 936,188 932,187 933,184 931,184 932,180 935,181 939,180 936,178 935,176 932,177 931,179Z",
+      "IR": "M914,224 912,222 912,220 911,220 911,217 909,214 904,212 902,208 903,205 905,204 904,201 902,200 899,195 897,192 898,191 896,186 899,185 900,187 902,189 905,189 906,189 911,186 912,186 913,187 912,189 915,191 916,191 917,194 921,195 923,197 929,197 935,196 936,195 939,194 942,192 945,192 946,192 949,192 954,194 957,194 962,198 964,198 965,201 963,206 962,209 964,210 962,212 963,215 964,218 967,218 967,221 963,225 965,227 967,229 971,231 971,234 973,235 973,237 967,239 966,244 958,242 954,242 950,241 948,236 946,235 943,236 939,238 934,237 930,234 926,233 923,229 920,223 918,224 916,223Z",
+      "SY": "M863,213 863,211 864,209 866,207 866,206 864,205 864,202 865,201 866,200 867,199 867,197 868,198 873,196 875,197 878,197 883,196 885,196 889,195 887,198 885,199 886,201 884,206 875,210 867,215Z",
+      "AM": "M906,189 905,189 903,187 903,186 901,186 900,185 899,185 898,184 895,183 895,181 894,180 900,179 901,180 902,181 901,182 904,183 902,184 904,185 906,186Z",
+      "SE": "M764,109 766,106 769,104 771,99 768,97 768,91 770,88 774,88 776,86 774,85 780,79 784,75 787,72 791,72 792,70 800,70 800,68 803,68 808,70 814,72 814,78 816,80 809,81 805,84 805,86 799,90 791,93 788,99 791,101 795,104 791,108 787,109 786,116 784,120 779,119 776,122 772,123 771,119 767,114Z",
+      "BY": "M833,119 837,120 837,121 840,121 843,122 844,124 843,125 846,127 847,128 847,129 850,130 851,131 849,131 846,131 845,132 846,133 847,136 844,136 842,137 842,139 841,138 837,139 836,138 834,138 833,138 830,138 825,137 821,136 818,136 816,138 814,138 814,136 813,134 815,133 815,132 814,130 814,128 818,128 822,127 823,125 826,123 826,122 828,121Z",
+      "UA": "M847,136 849,136 850,135 851,135 855,135 858,137 857,138 857,139 860,139 862,141 861,142 867,143 870,142 872,144 874,144 880,146 880,147 879,149 880,151 879,152 875,153 873,154 873,156 870,156 867,157 863,157 860,159 860,161 859,161 859,160 858,160 855,159 854,160 853,160 847,159 847,157 843,158 842,160 838,163 837,162 835,163 833,162 834,162 835,160 836,159 835,158 836,158 837,158 839,159 840,158 839,158 840,157 838,156 838,155 836,154 836,153 835,152 833,151 830,150 827,151 826,151 825,151 824,152 821,152 819,153 818,152 815,152 813,152 811,152 811,151 808,150 809,149 810,148 811,148 810,146 814,143 816,142 816,141 814,138 816,138 818,136 821,136 825,137 830,138 833,138 834,138 836,138 837,139 841,138 842,139 842,137 844,136Z",
+      "PL": "M814,128 814,130 815,132 815,133 813,134 814,136 814,138 816,141 816,142 814,143 810,146 811,148 810,148 806,146 804,147 802,146 799,147 797,146 796,146 795,146 794,144 791,144 790,143 787,142 787,143 785,142 785,141 782,141 780,140 778,137 779,136 778,134 776,132 777,131 776,129 779,128 785,126 790,125 794,125 795,126 799,126 804,127 811,127 813,127Z",
+      "AT": "M788,152 788,153 785,153 786,154 785,157 784,157 781,157 779,158 775,158 770,157 769,156 765,156 764,157 762,156 760,156 758,156 759,155 758,154 760,154 762,155 762,154 766,154 769,153 770,153 772,154 772,153 772,151 773,150 774,148 777,150 780,148 781,148 784,149 786,149 788,150Z",
+      "HU": "M808,150 811,151 811,152 808,153 807,156 804,159 801,159 798,159 795,160 794,161 791,160 788,158 786,158 785,157 786,154 785,153 788,153 788,152 790,153 791,153 795,152 797,152 799,151 801,151 802,150 803,150 807,151Z",
+      "MD": "M826,151 827,151 830,150 833,151 835,152 836,153 836,154 838,155 838,156 840,157 839,158 840,158 839,159 837,158 836,158 835,158 836,159 835,160 834,162 833,162 832,160 833,159 833,157 830,154 829,153 828,152Z",
+      "RO": "M833,162 835,163 837,162 838,163 839,164 837,165 835,164 834,169 832,169 829,167 824,168 822,169 816,169 813,168 812,169 811,167 810,166 811,166 810,165 809,166 806,165 806,163 803,162 803,161 801,159 804,159 807,156 808,153 811,152 813,152 815,152 818,152 819,153 821,152 824,152 825,151 826,151 828,152 829,153 830,154 833,157 833,159 832,160Z",
+      "LT": "M826,122 826,123 823,125 822,127 818,128 814,128 813,127 811,127 811,126 811,125 809,124 805,123 804,120 809,119 816,119 819,119 820,119 822,120Z",
+      "LV": "M829,114 831,115 831,117 833,119 828,121 826,122 822,120 820,119 819,119 816,119 809,119 804,120 804,117 806,114 810,113 813,116 816,116 817,113 821,112 822,113 826,114Z",
+      "EE": "M832,106 833,107 830,109 831,113 829,114 826,114 822,113 821,112 817,113 818,110 816,111 814,110 813,107 818,106 823,106 828,106Z",
+      "DE": "M776,129 777,131 776,132 778,134 779,136 778,137 780,140 778,140 777,140 776,140 773,141 772,142 769,143 770,144 770,146 772,147 774,148 773,150 772,151 772,153 772,154 770,153 769,153 766,154 762,154 762,155 760,154 758,154 754,153 753,154 750,154 750,151 752,148 747,147 745,146 745,144 744,143 745,141 744,137 746,137 747,135 748,131 748,130 748,129 752,129 752,130 755,128 754,126 754,124 757,125 760,124 760,126 764,127 764,128 768,127 770,126 775,128Z",
+      "BG": "M811,167 812,169 813,168 816,169 822,169 824,168 829,167 832,169 834,169 832,171 831,174 832,176 829,175 824,177 824,179 821,179 818,178 815,179 812,179 812,176 810,175 810,174 810,172 812,171 810,169 810,168Z",
+      "GR": "M825,203 825,204 819,204 814,203 815,201 817,203 820,202 823,203ZM812,179 815,179 818,178 821,179 824,179 824,177 826,178 825,180 824,181 822,181 820,180 815,181 818,184 816,184 813,184 811,182 811,183 811,185 813,187 812,188 814,190 816,191 816,193 812,192 814,194 811,195 813,198 810,198 807,197 805,193 804,191 803,189 801,187 801,186 802,184 803,182 804,182 804,181 807,180 808,179 810,179 811,179Z",
+      "TR": "M899,195 897,196 896,195 891,194 889,195 885,196 883,196 878,197 875,197 873,196 868,198 867,197 867,199 866,200 865,201 863,199 865,197 862,198 859,197 856,199 850,200 847,197 842,197 842,199 839,199 835,197 831,197 828,193 825,191 827,188 825,186 829,182 835,182 837,179 845,180 849,177 854,176 861,176 868,179 873,180 878,180 881,180 886,178 890,178 894,180 895,181 895,183 898,184 899,185 896,186 898,191 897,192ZM824,177 829,175 832,176 832,178 836,179 835,180 830,180 829,181 825,183 824,182 824,181 825,180 826,178Z",
+      "AL": "M804,181 804,182 803,182 802,184 801,186 800,185 800,184 798,183 797,181 798,178 798,177 797,176 797,175 799,173 799,174 800,174 801,175 802,175 802,177 802,178 802,180Z",
+      "HR": "M786,158 788,158 791,160 794,161 795,160 796,162 798,163 796,165 794,164 791,164 788,163 786,163 785,164 784,163 783,165 785,167 786,168 788,169 789,170 791,172 794,173 794,174 790,173 788,171 784,170 781,167 782,167 780,165 780,164 777,163 776,165 775,163 775,162 778,162 778,161 780,162 781,162 781,161 783,161 783,159Z",
+      "CH": "M758,154 759,155 758,156 760,156 762,156 761,158 760,159 757,158 756,160 754,160 753,159 751,161 749,161 747,160 746,158 744,159 744,157 747,155 747,154 749,154 750,154 753,154 754,153Z",
+      "LU": "M744,143 745,144 745,146 744,146 743,146 743,144Z",
+      "BE": "M745,141 744,143 743,144 743,146 739,144 737,144 734,142 732,141 731,141 730,139 733,139 736,139 740,138 742,140Z",
+      "NL": "M748,130 748,131 747,135 746,137 744,137 745,141 742,140 740,138 736,139 733,139 735,138 739,132 744,130Z",
+      "PT": "M684,176 685,175 687,175 688,177 690,177 691,176 693,176 694,178 693,180 693,183 692,183 692,185 690,185 692,188 691,191 692,192 691,193 690,194 690,196 689,197 686,196 684,197 685,193 685,191 683,191 682,189 682,186 684,185 684,183 685,181 685,179 684,178Z",
+      "ES": "M690,196 690,194 691,193 692,192 691,191 692,188 690,185 692,185 692,183 693,183 693,180 694,178 693,176 691,176 690,177 688,177 687,175 685,175 684,176 684,174 682,172 688,169 693,170 698,170 703,170 706,170 712,170 714,172 721,174 723,173 727,175 732,174 732,176 728,179 723,180 723,181 720,184 719,187 720,189 718,191 717,193 714,194 711,197 706,197 703,197 700,199 698,200 697,200 695,199 694,196Z",
+      "IE": "M695,129 696,131 693,135 686,137 680,137 683,133 681,128 687,125 690,123 691,126 690,128 692,128Z",
+      "NC": "M1383,428 1386,431 1388,433 1387,434 1385,433 1382,431 1379,429 1377,426 1376,424 1378,424 1380,426 1382,427Z",
+      "SB": "M1368,386 1370,387 1367,387 1365,385ZM1367,382 1366,383 1363,380 1362,377 1364,377 1365,380ZM1363,383 1362,384 1359,383 1359,381 1361,382 1363,382ZM1359,376 1360,377 1360,378 1357,376 1354,375 1353,374 1353,373 1355,374ZM1349,372 1350,373 1349,374 1348,373 1346,371 1346,370Z",
+      "NZ": "M1428,504 1426,506 1424,509 1421,511 1420,510 1419,509 1421,506 1420,504 1415,502 1415,501 1418,499 1419,496 1419,494 1417,491 1417,490 1415,488 1412,485 1411,482 1412,482 1414,484 1417,485 1418,489 1421,493 1421,490 1423,491 1424,494 1427,496 1430,496 1432,494 1434,495 1433,498 1432,501 1429,501 1428,502ZM1399,518 1402,516 1405,514 1406,511 1408,510 1408,508 1411,506 1412,508 1413,509 1416,508 1417,509 1417,511 1416,513 1413,516 1411,517 1412,519 1409,519 1406,521 1405,524 1402,528 1399,529 1397,531 1394,530 1391,529 1387,529 1386,527 1388,524 1393,520 1396,520Z",
+      "AU": "M1311,507 1313,508 1313,512 1312,514 1312,517 1310,516 1307,519 1307,518 1304,518 1302,515 1301,512 1299,509 1299,507 1302,507 1305,509 1308,508ZM1225,473 1220,475 1217,476 1216,478 1215,480 1211,480 1209,480 1205,479 1202,480 1200,480 1197,482 1196,482 1194,483 1192,484 1189,484 1187,484 1182,482 1180,481 1180,478 1182,478 1183,477 1183,476 1183,473 1183,470 1181,466 1180,464 1180,462 1179,459 1178,458 1177,456 1176,453 1174,450 1173,448 1175,450 1174,446 1176,448 1177,449 1177,447 1175,444 1175,443 1174,442 1174,439 1175,438 1175,436 1175,434 1177,431 1177,434 1179,431 1182,430 1184,428 1187,427 1189,426 1190,427 1193,425 1195,425 1196,424 1197,424 1199,424 1203,423 1206,421 1207,419 1209,417 1209,415 1209,413 1212,410 1214,413 1215,412 1214,410 1215,408 1217,409 1218,406 1220,404 1221,403 1223,402 1223,401 1225,401 1225,400 1226,400 1228,399 1231,401 1233,403 1236,404 1238,404 1238,402 1240,398 1241,397 1241,396 1242,394 1245,393 1247,393 1250,392 1250,390 1247,389 1249,389 1252,390 1254,391 1258,392 1259,392 1261,393 1264,392 1265,392 1266,391 1268,393 1267,396 1265,397 1264,397 1264,399 1263,401 1262,403 1262,404 1265,406 1268,407 1270,409 1273,411 1274,411 1276,412 1277,413 1281,415 1284,413 1284,411 1285,410 1286,407 1287,404 1286,402 1287,401 1286,399 1287,396 1287,395 1287,394 1288,392 1288,389 1289,388 1290,387 1291,389 1291,391 1292,392 1293,393 1294,395 1294,398 1294,399 1296,402 1298,401 1300,402 1301,404 1301,406 1302,409 1303,411 1304,412 1305,415 1304,417 1306,420 1310,422 1313,424 1315,426 1315,427 1317,429 1319,433 1320,432 1322,434 1323,434 1324,438 1326,440 1328,442 1331,445 1333,448 1333,451 1332,453 1334,456 1334,460 1333,462 1332,465 1332,468 1332,471 1330,474 1327,476 1325,479 1324,481 1323,485 1321,487 1320,490 1320,492 1320,494 1318,495 1313,495 1310,497 1308,498 1305,500 1302,498 1300,498 1300,496 1298,496 1294,499 1291,498 1289,498 1286,497 1283,496 1280,494 1279,491 1278,489 1276,487 1272,486 1274,485 1273,482 1271,484 1267,485 1269,483 1270,481 1272,479 1271,476 1268,479 1265,480 1264,484 1261,482 1261,480 1258,477 1256,475 1257,474 1252,472 1249,472 1245,470 1238,470 1233,472 1228,473Z",
+      "LK": "M1047,314 1047,318 1045,319 1041,320 1039,317 1039,311 1041,305 1043,307 1045,310Z",
+      "CN": "M1158,271 1155,270 1155,267 1156,265 1161,264 1163,264 1164,265 1162,267 1161,269ZM1041,175 1041,172 1043,171 1040,164 1048,163 1050,162 1053,155 1061,156 1063,154 1063,150 1066,150 1069,147 1071,147 1072,150 1075,152 1081,153 1084,156 1082,161 1084,163 1089,164 1094,164 1099,167 1101,167 1103,171 1105,173 1110,173 1118,174 1123,173 1127,174 1133,176 1138,176 1140,178 1145,175 1151,174 1157,174 1162,173 1165,170 1167,169 1167,168 1165,166 1167,164 1170,164 1174,165 1178,163 1184,161 1187,158 1190,157 1195,157 1199,157 1199,156 1195,153 1192,152 1189,153 1185,153 1183,153 1182,151 1185,147 1187,144 1192,146 1197,143 1197,142 1201,137 1203,136 1203,134 1201,133 1204,131 1209,130 1214,130 1220,131 1224,133 1226,137 1228,139 1229,141 1231,145 1238,146 1242,149 1244,153 1250,153 1253,151 1260,150 1258,154 1256,155 1255,160 1252,163 1248,163 1244,164 1245,168 1245,172 1243,172 1243,174 1240,172 1238,174 1232,176 1233,178 1229,178 1227,177 1225,180 1220,182 1217,184 1211,185 1209,187 1204,188 1206,187 1206,185 1209,182 1207,180 1203,182 1199,184 1196,187 1192,187 1190,189 1192,192 1196,192 1196,194 1199,195 1203,193 1207,194 1209,194 1210,196 1204,197 1203,200 1199,202 1197,204 1201,207 1202,210 1205,214 1208,217 1208,220 1205,221 1206,223 1208,225 1208,228 1207,231 1205,231 1202,236 1198,241 1195,246 1189,250 1184,253 1179,253 1177,255 1175,254 1173,256 1167,258 1163,258 1162,263 1160,263 1159,260 1159,258 1154,257 1152,258 1148,257 1146,255 1147,253 1143,252 1141,251 1138,253 1134,253 1131,253 1129,254 1127,255 1127,259 1125,259 1125,258 1125,257 1122,258 1120,257 1117,256 1118,252 1116,251 1115,248 1110,248 1111,244 1115,240 1115,237 1115,234 1113,233 1112,231 1109,231 1105,230 1106,229 1104,226 1102,228 1098,227 1094,229 1090,232 1087,233 1085,232 1083,232 1080,231 1078,232 1075,235 1075,232 1072,232 1068,232 1063,231 1060,229 1057,229 1056,227 1053,226 1049,224 1046,222 1044,223 1039,220 1035,218 1034,214 1037,214 1037,212 1035,210 1036,207 1031,202 1025,200 1024,197 1021,195 1020,194 1019,192 1019,190 1017,190 1016,190 1015,186 1016,185 1015,184 1019,183 1022,182 1026,182 1028,180 1033,179 1034,178 1040,176Z",
+      "TW": "M1207,246 1205,253 1203,256 1201,253 1200,250 1203,246 1206,243 1208,244Z",
+      "IT": "M762,156 764,157 765,156 769,156 770,157 775,158 775,160 776,162 773,161 769,162 770,164 769,166 770,168 774,170 776,173 781,176 784,176 785,177 784,178 787,179 790,180 794,183 793,185 791,183 787,182 786,185 789,186 788,188 787,189 784,192 783,192 783,191 784,189 784,188 783,186 782,184 780,183 779,182 776,181 775,179 772,179 768,177 765,175 762,172 761,168 759,168 756,167 754,167 751,169 750,169 750,167 748,167 747,164 748,163 747,161 747,160 749,161 751,161 753,159 754,160 756,160 757,158 760,159 761,158ZM779,191 782,191 781,194 781,195 780,198 777,196 775,196 770,194 770,191 775,192ZM755,180 757,179 759,182 759,187 757,187 755,188 754,187 754,182 753,180Z",
+      "DK": "M760,124 757,125 754,124 752,122 752,118 753,117 754,116 758,115 759,114 762,113 762,115 761,116 761,118 764,118 763,120 761,119 759,122ZM769,120 771,122 768,125 764,123 764,121Z",
+      "GB": "M695,129 692,128 690,128 691,126 690,123 693,123 697,126ZM708,130 708,128 706,126 705,126 701,125 700,124 701,122 700,121 698,123 697,119 695,117 697,113 700,109 703,110 708,109 704,114 708,113 712,113 711,117 708,120 712,120 712,121 716,126 718,126 721,131 722,132 727,133 726,136 724,137 726,139 722,141 717,141 710,142 708,141 706,143 702,143 699,144 697,143 703,139 706,138 700,138 699,136 703,135 701,133 702,130Z",
+      "IS": "M662,78 661,81 666,83 660,87 649,89 645,90 640,89 629,88 633,86 624,84 631,84 631,82 623,82 625,79 631,78 638,81 644,79 649,80 655,78Z",
+      "AZ": "M906,177 907,177 909,179 911,179 912,178 914,177 916,179 918,182 920,182 922,183 918,183 918,186 917,188 915,189 916,191 915,191 912,189 913,187 912,186 911,186 906,189 906,186 904,185 902,184 904,183 901,182 902,181 901,180 900,179 901,178 904,180 906,180 907,179 905,177ZM905,189 902,189 900,187 899,185 900,185 901,186 903,186 903,187Z",
+      "GE": "M880,170 884,170 890,171 895,173 896,174 898,173 902,174 903,176 906,177 905,177 907,179 906,180 904,180 901,178 900,179 894,180 890,178 886,178 887,176 886,173 884,172 881,171Z",
+      "PH": "M1203,293 1201,290 1205,290 1206,292 1205,295ZM1210,304 1211,303 1212,300 1214,300 1213,303 1216,299 1216,303 1214,304 1213,307 1212,308 1210,305ZM1226,310 1226,313 1226,315 1225,319 1223,315 1221,317 1223,320 1222,322 1217,319 1216,316 1217,315 1214,313 1213,314 1211,314 1208,316 1208,315 1209,312 1212,311 1214,309 1215,311 1218,310 1219,308 1222,308 1222,305 1225,307 1225,309ZM1194,307 1189,311 1191,308 1194,305 1196,302 1198,299 1199,302 1196,304ZM1209,271 1209,273 1210,276 1209,279 1207,280 1206,284 1207,287 1209,287 1211,287 1216,289 1215,291 1217,292 1216,294 1213,292 1212,290 1211,291 1208,289 1205,289 1203,289 1203,287 1204,286 1203,285 1202,286 1200,284 1200,282 1200,279 1201,280 1202,274 1203,270 1205,270 1208,271 1209,270ZM1208,298 1208,296 1210,298 1212,298 1212,299 1211,301 1208,302 1208,300ZM1222,295 1223,300 1220,299 1220,300 1221,303 1219,303 1219,301 1218,300 1217,298 1220,298 1220,297 1217,294 1221,294Z",
+      "MY": "M1120,318 1121,317 1124,319 1125,321 1127,321 1129,319 1132,322 1134,325 1134,327 1133,329 1134,330 1134,333 1135,334 1137,337 1137,339 1134,339 1130,336 1126,333 1125,331 1123,328 1122,325 1121,323 1121,320ZM1192,327 1188,327 1183,327 1182,331 1181,333 1178,338 1175,339 1171,338 1170,338 1167,340 1165,340 1162,341 1159,339 1159,336 1162,337 1165,337 1165,333 1167,332 1172,332 1175,328 1177,326 1179,328 1179,327 1181,327 1182,324 1182,322 1185,319 1187,316 1189,316 1191,318 1191,320 1193,321 1197,322 1196,324 1194,324 1194,326Z",
+      "BN": "M1182,322 1182,324 1181,327 1179,327 1179,328 1177,326 1178,324Z",
+      "SI": "M775,158 779,158 781,157 784,157 785,157 786,158 783,159 783,161 781,161 781,162 780,162 778,161 778,162 775,162 776,162 775,160Z",
+      "FI": "M834,68 834,71 840,73 836,76 841,81 838,84 842,87 840,90 846,93 845,95 841,97 832,102 825,102 818,104 811,105 809,102 805,101 806,97 804,94 806,91 810,89 819,84 822,84 821,82 816,80 814,78 814,72 808,70 803,68 805,67 809,69 815,68 819,69 823,68 825,65 831,63 836,65Z",
+      "SK": "M810,148 809,149 808,150 807,151 803,150 802,150 801,151 799,151 797,152 795,152 791,153 790,153 788,152 788,150 788,149 790,149 792,148 793,147 794,147 794,146 795,146 796,146 797,146 799,147 802,146 804,147 806,146Z",
+      "CZ": "M780,140 782,141 785,141 785,142 787,143 787,142 790,143 791,144 794,144 795,146 794,146 794,147 793,147 792,148 790,149 788,149 788,150 786,149 784,149 781,148 780,148 777,150 774,148 772,147 770,146 770,144 769,143 772,142 773,141 776,140 777,140 778,140Z",
+      "ER": "M866,286 865,285 867,279 867,276 869,275 872,274 874,272 876,277 877,280 879,282 885,286 887,288 889,291 890,292 892,293 891,294 889,294 888,293 886,290 885,289 884,288 880,286 877,286 876,285 874,286 872,284 870,287Z",
+      "JP": "M1288,187 1284,191 1284,195 1282,199 1283,201 1281,203 1276,205 1269,206 1263,210 1260,209 1260,206 1253,206 1249,208 1244,208 1248,211 1245,218 1243,220 1241,218 1242,215 1239,214 1238,211 1241,210 1244,207 1248,205 1250,202 1258,201 1263,202 1267,195 1270,197 1275,193 1278,191 1280,186 1280,182 1281,179 1285,178 1288,184ZM1298,168 1301,166 1302,171 1296,172 1293,176 1286,173 1284,178 1280,178 1279,174 1281,171 1286,170 1287,165 1288,162 1293,166 1296,167ZM1249,210 1252,208 1254,208 1256,207 1259,207 1259,209 1257,211 1255,210 1253,211 1252,213 1249,212Z",
+      "PY": "M487,425 489,427 488,432 492,433 494,432 497,433 498,435 498,438 498,440 500,440 501,439 503,440 503,442 502,445 501,447 501,450 497,454 494,454 490,454 486,452 489,446 489,445 485,443 480,440 477,440 469,433 471,428 471,426 473,423 480,421 484,421 487,423Z",
+      "YE": "M928,268 931,275 932,277 930,278 929,280 929,282 925,283 918,285 915,288 913,288 912,288 909,290 907,290 904,291 903,291 902,292 901,292 900,293 898,293 897,294 894,293 893,291 893,289 892,288 892,285 890,283 891,283 891,281 891,280 891,279 893,277 892,276 894,274 895,275 896,274 901,274 902,275 905,275 907,275 908,276 910,276 913,271 916,270Z",
+      "SA": "M860,227 864,227 866,226 867,225 870,224 871,223 872,222 868,218 876,216 877,215 882,216 888,219 899,227 906,228 910,228 911,230 914,230 915,233 917,234 918,236 921,237 921,239 920,240 921,242 922,243 923,244 923,245 924,246 926,245 926,247 926,248 928,252 940,254 941,253 943,256 940,264 928,268 916,270 913,271 910,276 908,276 907,275 905,275 902,275 901,274 896,274 895,275 894,274 892,276 893,277 891,279 891,277 889,276 889,274 887,273 885,269 884,266 881,263 879,263 877,259 876,256 876,254 874,249 872,248 870,247 869,245 869,244 868,242 867,241 865,238 863,234 861,232 859,232 859,230 859,228Z",
+      "CY": "M851,203 852,204 853,203 854,203 854,204 855,204 856,204 852,206 850,205 849,204Z",
+      "MA": "M711,203 713,206 713,208 714,213 716,213 715,215 710,216 708,217 705,217 705,220 701,222 699,224 696,225 692,226 685,229 685,233 685,236 682,236 681,237 679,237 678,236 674,236 673,240 672,240 670,245 664,249 663,255 661,257 661,258 652,258 652,256 654,255 655,253 655,252 656,249 658,247 660,246 661,244 661,241 662,239 665,238 667,233 668,233 670,232 673,231 676,229 678,228 682,224 681,219 682,216 683,214 685,211 689,209 692,208 695,203 696,201 699,201 702,203 705,202 710,203Z",
+      "EG": "M867,256 852,256 836,256 820,256 820,241 820,227 819,224 820,221 819,220 821,218 826,218 830,219 834,220 836,221 839,219 840,218 844,218 847,218 848,220 849,219 852,220 855,220 857,219 859,225 860,226 859,228 858,231 857,233 856,233 854,232 853,230 850,225 849,225 851,229 853,233 856,239 858,242 859,244 863,248 862,249 862,252 867,255Z",
+      "LY": "M820,256 820,264 815,264 815,266 799,258 783,250 779,253 777,254 774,252 768,250 766,248 763,246 761,246 760,244 760,243 757,240 759,238 759,235 759,233 759,231 759,228 759,226 758,223 760,222 760,220 760,218 763,217 764,216 766,215 766,211 771,213 772,212 776,213 781,215 783,218 786,219 792,221 796,223 798,222 800,220 799,217 801,215 803,213 806,213 812,213 813,215 814,215 816,216 820,216 821,218 819,220 820,221 819,224 820,227 820,241Z",
+      "ET": "M911,312 900,324 895,324 891,327 889,327 887,328 885,328 883,327 879,329 878,330 876,330 875,330 874,330 872,330 867,326 865,326 863,325 863,323 861,322 859,318 857,317 856,315 854,313 852,313 853,311 855,310 856,309 856,306 857,301 859,300 859,299 861,296 863,294 865,290 866,286 870,287 872,284 874,286 876,285 877,286 880,286 884,288 885,289 886,290 888,293 889,294 888,296 887,297 887,299 887,300 889,300 890,300 891,300 890,302 892,304 893,306 895,307 908,312Z",
+      "DJ": "M889,294 891,294 892,293 893,294 893,296 891,297 893,298 891,300 890,300 889,300 887,300 887,299 887,297 888,296Z",
+      "UG": "M856,348 847,348 843,348 842,349 839,350 838,349 838,346 839,345 840,342 840,340 842,338 843,337 845,335 843,335 843,330 845,329 848,330 851,329 854,329 856,327 858,330 858,332 860,336 859,339 857,342 856,344Z",
+      "RW": "M842,349 843,351 843,353 842,354 840,353 839,356 836,355 836,353 837,353 837,350 838,349 839,350Z",
+      "BA": "M794,173 791,172 789,170 788,169 786,168 785,167 783,165 784,163 785,164 786,163 788,163 791,164 794,164 796,165 797,165 796,166 798,168 798,170 797,170 796,170 795,171Z",
+      "MK": "M810,175 812,176 812,179 811,179 810,179 808,179 807,180 804,181 802,180 802,178 802,177 803,177 803,176 805,175 806,175 808,175Z",
+      "RS": "M795,160 798,159 801,159 803,161 803,162 806,163 806,165 809,166 810,165 811,166 810,166 811,167 810,168 810,169 812,171 810,172 810,174 810,175 808,175 806,175 807,174 807,173 806,173 805,172 804,171 803,171 802,172 801,173 801,172 800,172 799,171 798,171 797,170 798,170 798,168 796,166 797,165 796,165 798,163 796,162Z",
+      "ME": "M800,174 799,174 799,173 797,175 797,176 796,175 794,174 794,173 795,171 796,170 797,170 798,171 799,171 800,172 801,172 801,173Z",
+      "XK": "M802,177 802,175 801,175 800,174 801,173 802,172 803,171 804,171 805,172 806,173 807,173 807,174 806,175 805,175 803,176 803,177Z",
+      "TT": "M473,301 476,300 476,301 476,304 473,304 472,304 473,303Z",
+      "SS": "M843,330 840,327 839,326 837,326 835,326 834,327 832,326 829,323 829,322 826,320 825,318 823,316 820,314 820,313 818,311 816,310 817,309 818,308 819,305 820,303 823,302 824,303 826,306 827,306 828,305 831,306 832,306 836,306 838,305 838,304 840,303 843,305 845,305 847,302 850,300 849,297 848,296 851,296 851,295 853,295 852,298 853,301 855,303 855,304 855,306 856,306 856,309 855,310 853,311 852,313 854,313 856,315 857,317 859,318 861,322 858,325 856,327 854,329 851,329 848,330 845,329Z"
+    };
+    Object.assign(exports, { WORLD_OUTLINES });
   },
   "js/ui/clinic.js": (exports, require) => {
     const { showDialogue } = require("js/ui/dialogue.js");
@@ -34647,7 +36492,11 @@
 
     const $ = (id) => document.getElementById(id);
 
+    let dispose;
     function resetPanel(){
+      const close=dispose;
+      dispose=null;
+      close?.();
       const panel=$('dialogue');
       panel.querySelector('.table-actions')?.remove();
       dismissSpeech('dialogue');
@@ -34655,8 +36504,9 @@
       delete panel.dataset.table;
       delete panel.dataset.feedback;
     }
-    function showDialogue({ name, text, choices = [] }) {
+    function showDialogue({ name, text, choices = [], onClose }) {
       resetPanel();
+      dispose=onClose;
       delete $('dialogue').dataset.feedback;
       delete $('dialogue').dataset.justice;
       $('dialogue-name').textContent = name;
@@ -37648,7 +39498,7 @@
       if (!handler) throw new Error(`Unknown action: ${type}`);
       if (!ctx || !Number.isFinite(ctx.now)) throw new Error('Action context requires a clock.');
       const context = { rng: Math.random, ...ctx };
-      if(ctx.world?.guest&&['wear_suit','legacy_suit','apprenticeship_equip'].includes(type))
+      if(ctx.world?.guest&&['wear_suit','legacy_suit','apprenticeship_equip','dress_pet'].includes(type))
         throw Error('Use your own wardrobe.');
       if(type.startsWith('deposition_')&&type!=='deposition_start'){
         const s=player.deposition;
@@ -37678,7 +39528,7 @@
   },
   "js/encounters.js": (exports, require) => {
     const { ZONES } = require("js/world/zones.js");
-    const { MARS_JUSTICES, DISTRICT_VISITORS } = require("js/data/mars-court.js");
+    const { MARS_JUSTICES, DISTRICT_VISITORS, visitorStops, justiceZone } = require("js/data/mars-court.js");
 
     const { DEPOSITION_FILE_IDS, depositionRoles } = require("js/deposition.js");
 
@@ -37689,8 +39539,8 @@
       builder2:'Head technician',juris_barber:'Barber',secretary:'Secretary',paralegal:'Paralegal',jim:'Managing partner',
       linda:'Partner',sidebar_host:'Bartender',dc_tech:'Facilities technician',
       tailor:'Tailor',claus:'Ethics professor',pix:'Camera operator',iris:'Correspondent',
-      district_clerk:'District Clerk',district_reporter:'Court reporter',derek_balam:'Bailiff',grill_waiter:'Server',
-      benson_defend:'Rover Driver',mara_calder:'Mining supervisor',depo_reporter:'Court reporter',
+      district_clerk:'District clerk · Robot',district_reporter:'Court reporter',derek_balam:'Bailiff',grill_waiter:'Server',
+      benson_defend:'QuickShip rover driver · Robot',mara_calder:'Data Center supervisor · Robot',depo_reporter:'Court reporter',
       defender_clerk:'Law clerk',prosecutor_clerk:'Law clerk',butler:'Personal butler',pet:'Companion'};
     const registry=new Map();
     function register(def,room){
@@ -37700,7 +39550,7 @@
       if(!registry.get(id).rooms.includes(room))registry.get(id).rooms.push(room);
     }
     for(const [key,room] of Object.entries(ZONES))for(const def of room.npcs||[])register(def,key);
-    for(const justice of MARS_JUSTICES)for(const key of ['courtroom','supreme_chambers','great_hall','steakhouse','law_library'])register(justice,key);
+    for(const justice of MARS_JUSTICES)for(const key of ['courtroom','supreme_chambers',...visitorStops])register(justice,key);
     const tableParties=new Map();
     for(const id of DEPOSITION_FILE_IDS)for(const mode of ['defend','take']){
       const {witness,counsel}=depositionRoles({id,mode});
@@ -37720,6 +39570,27 @@
       registry.get(id).rooms.push('district_court');
     for(const id of ['linda','pix'])registry.get(id).rooms.push('courtroom');
     const residents=[...registry.values()];
+    // Discovered portraits come first. An unknown slot exposes only the artwork
+    // for its silhouette, including to screen readers and keyboard navigation.
+    function characterEntries(player,minute){
+      const known=[],unknown=[];
+      for(const person of residents){
+        const {id,role}=person;
+        // Visiting someone else's apartment must not substitute their companion.
+        const look=id==='pet'?{pet:{kind:'cat',...player.pet,attire:player.petAttire}}:
+          typeof person.look==='function'?person.look():person.look;
+        const event=player.met?.[id];
+        if(!event||!person.rooms.includes(event.place)){
+          unknown.push({look});
+          continue;
+        }
+        const name=id==='butler'?player.butlerName:id==='pet'?player.pet?.name:person.name;
+        const current=justiceZone(id,minute);
+        known.push({look,name:name||person.name,role,place:event.place,first:event.first,current});
+      }
+      known.sort((a,b)=>b.first-a.first);
+      return {known,unknown};
+    }
     function encounter(player,{id},{now}){
       const person=registry.get(id);
       if(!person?.rooms.includes(player.zone)||player.guestVisit)throw Error('Meet this resident in person.');
@@ -37728,7 +39599,7 @@
       player.met[id]={first,place:player.zone};
       return {id};
     }
-    Object.assign(exports, { meetTable, residents, encounter });
+    Object.assign(exports, { meetTable, residents, characterEntries, encounter });
   },
   "js/writs.js": (exports, require) => {
     // Easter eggs, not credentials. The first digest travels with the action,
@@ -37900,10 +39771,10 @@
     // and randomness in `ctx.rng`, so the same code can run inside a server.
 
     const { freshState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, MISSED_LIMIT } = require("js/state.js");
-    const { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } = require("js/data/appearance.js");
+    const { normalizeAppearance, ownsSuit, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } = require("js/data/appearance.js");
     const { ALL_MAIL_SCENARIOS, practiceInbox } = require("js/data/mail.js");
     const { STREAK_HEAL } = require("js/data/ethics.js");
-    const { collectible, goalsFor, tidyWishlist, ownsCollectible } = require("js/data/collectibles.js");
+    const { collectible, goalsFor, tidyWishlist, ownsCollectible, tailorItem } = require("js/data/collectibles.js");
     const { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } = require("js/data/upgrades.js");
     const { MUSIC_DEVICES, SOUND_PROFILES, hasDevice, validSelection } = require("js/data/soundtrack.js");
     const { painting, paintingSlots, nextPaintingSlot } = require("js/data/paintings.js");
@@ -38050,6 +39921,7 @@
     function dressPet(player, attire) {
       activeRun(player);
       if (!player.pet || !player.upgrades.includes('pet-suit')) throw new Error('Adopt a pet and buy its outfit first.');
+      if (player.guestVisit || !['apartment','tailor'].includes(player.zone)) throw new Error('Dress your pet at home or at the Tailor.');
       if (!['off','suit','wig'].includes(attire)) throw new Error('Choose a pet outfit.');
       player.petAttire = attire;
       return {attire};
@@ -38062,12 +39934,14 @@
       if (playerHasUpgrade(player, u.id)) throw new Error(`You already own ${u.name}.`);
       if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
       if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
-      if (id === 'associates_speakers' && player.zone !== 'office') throw new Error('Visit Office Upgrades in the main office.');
+      if (id === 'associates_speakers' && player.zone !== 'office') throw new Error('Visit Office Upgrades in the firm lobby.');
       if (id === 'headphones' && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for headphones.');
       if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
       const item = collectible(id);
       if (item) {
-        if (player.zone !== 'depot') throw new Error('Visit the Shipping Depot for collectibles.');
+        if (tailorItem(item)) {
+          if (player.zone !== 'tailor') throw new Error('Visit the Tailor to buy clothing.');
+        } else if (player.zone !== 'depot') throw new Error('Visit the Shipping Depot for collectibles.');
         const missing = goalsFor(player, item).find(goal => goal.value < goal.target);
         if (missing) throw new Error(missing.label+' · '+missing.value+'/'+missing.target);
       }
@@ -38134,7 +40008,7 @@
 
     function docReviewStart(player, ctx) {
       activeRun(player);
-      if (!['office', 'associates'].includes(player.zone)) throw new Error('The active files are in the main office.');
+      if (!['office', 'associates'].includes(player.zone)) throw new Error('The active files are in the firm lobby.');
       if (docReviewActive(player)) return { startedAt: player.docReviewStartedAt, resumed: true };
       player.docReviewStartedAt = ctx.now;
       player.lastDocReviewAt = 0;
@@ -38185,7 +40059,7 @@
     // slowdown, so an impaired attorney can sober up before facing a partner.
     function drinkEspresso(player, ctx) {
       activeRun(player);
-      if (player.zone !== 'office') throw new Error('The espresso machine is in the main office.');
+      if (player.zone !== 'office') throw new Error('The espresso machine is in the firm lobby.');
       if (!playerHasUpgrade(player, 'espresso')) throw new Error('There is no espresso machine yet. Buy it from the Office Upgrades catalog.');
       const since = player.lastEspressoAt ? ctx.now - player.lastEspressoAt : Infinity;
       if (since < ESPRESSO_COOLDOWN_MS) throw new Error(`The machine is still heating up (${Math.ceil((ESPRESSO_COOLDOWN_MS - since) / 1000)}s).`);
@@ -38201,7 +40075,7 @@
     // The office snack fridge: a free bite on a cooldown, office only.
     function eatSnack(player, ctx) {
       activeRun(player);
-      if (player.zone !== 'office') throw new Error('The snack fridge is in the main office.');
+      if (player.zone !== 'office') throw new Error('The snack fridge is in the firm lobby.');
       if (!playerHasUpgrade(player, 'snack_fridge')) throw new Error('There is no snack fridge yet. Buy it from the Office Upgrades catalog.');
       const since = player.lastSnackAt ? ctx.now - player.lastSnackAt : Infinity;
       if (since < SNACK_COOLDOWN_MS) throw new Error(`You just ate. The fridge restocks in ${Math.ceil((SNACK_COOLDOWN_MS - since) / 1000)}s.`);
@@ -38532,7 +40406,7 @@
       if (!draft || CLOTHING.some(key => draft[key] !== valid[key])) throw new Error('Choose an outfit from the tailor’s catalog.');
       if (CLOTHING.every(key => player[key] === valid[key])) return { cost: 0 };
       if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
-      const cost = player.outfits.some(o=>CLOTHING.every(k=>o[k]===valid[k])) ? 0 : TAILOR_PRICE;
+      const cost = ownsSuit(player, valid) ? 0 : TAILOR_PRICE;
       if (player.gold < cost) throw new Error(`You need ${cost-player.gold} more gold.`);
       if (cost) player.outfits.push(Object.fromEntries(CLOTHING.map(k=>[k,valid[k]])));
       player.gold -= cost;
@@ -38570,6 +40444,8 @@
       player.name = String(name ?? '').trim().slice(0, 80) || 'Alex Barrister';
       player.gender = GENDERS.includes(gender) ? gender : 'nonbinary';
       Object.assign(player, normalizeAppearance(appearance || {}));
+      // Keep the opening suit available after the first paid fitting.
+      player.legacySuit = Object.fromEntries(CLOTHING.map(key=>[key,player[key]]));
       return { runId: player.runId, name: player.name };
     }
 
@@ -39166,7 +41042,7 @@
     const { painting } = require("js/data/paintings.js");
 
     function newRoom() {
-      return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], soldPaintings: new Set(), seq: 0, connected: false };
+      return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], moot: null, soldPaintings: new Set(), seq: 0, connected: false };
     }
 
     function record(p) {
@@ -39201,6 +41077,7 @@
     function applyRoomMessage(room, msg, receivedAt = performance.now()) {
       if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
       if (msg.t === 'snapshot') {
+        room.moot = msg.moot ?? null;
         room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
         room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
         room.flags=flagList(msg.flags);
@@ -39227,6 +41104,9 @@
       const mine = room.me && String(msg.pid) === room.me.pid;
       const player = room.players[String(msg.pid)];
       switch (msg.t) {
+        case 'moot':
+          room.moot = msg.moot ?? null;
+          return [{ type: 'moot' }];
         case 'hearing':
           room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
           return [{type:'hearing'}];
@@ -39401,9 +41281,12 @@
   "js/classroom.js": (exports, require) => {
     // The professor responds to key ideas, never scores free text or stores answers.
     const LESSON=[
+      ['The carrier asks for your entire client file to trace the mugs. What would you check before sharing it?',/authori[sz]|permission|consent|confiden|disclos|privac|access|redact|scope|need|minimi/i,'Good. Identify the minimum information the carrier actually needs.','Who could read the file? Think about permission and access.'],
       ['What did Widget promise to do with the mugs?',/ship|carrier|earth|send/i,'Good. Find the verb that changes in the second agreement.','Read the first clause again. Where must Widget hand over the mugs?'],
       ['Which verb changes the promise when the buyer wants them at the Mars dock?',/deliver|arrive|destination|mars|dock/i,'Yes. Delivery to the dock changes the destination term.','Look at “ship” and “deliver”. Which one requires arrival?'],
+      ['Widget and its buyer both ask you to sue the other. What issue would you raise?',/conflict|adverse|loyal|consent|oppos|interest|both sides/i,'Right. Compare each client’s objective before accepting work.','Could winning for one client harm the other?'],
       ['What evidence would you want if the carrier says the mugs never left Earth?',/receipt|log|manifest|record|tracking|scan|lading|proof|witness/i,'Compare that evidence with the carrier’s own records.','What document or timestamp might show a handoff?'],
+      ['The client asks for a status report. What can you tell them before you know who lost the mugs?',/update|deadline|next|step|know|fact|status|uncertain|explain/i,'Yes. Distinguish what you know from what is still under investigation.','What is the next step or deadline?'],
       ['The mugs disappeared in transit. What fact would you ask about next?',/when|where|ship|deliver|risk|carrier|term|breach|insur|loss|custody|who/i,'Now trace that fact back to the actual agreement.','Try asking when custody changed or where delivery was due.']
     ];
     function coldCall(name,index){
@@ -39666,7 +41549,8 @@
     const { taskById, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, requestIssueUrl, partnerReply } = require("js/apprenticeship.js");
     const { Actor } = require("js/entities/actor.js");
     const { appearanceLook } = require("js/data/appearance.js");
-    const { residents } = require("js/encounters.js");
+    const { characterEntries } = require("js/encounters.js");
+    const { viewMinute } = require("js/day.js");
     const { CAMPUS } = require("js/data/campus.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
     const { PRACTICE_PACKS, practicePack } = require("js/data/practice-packs.js");
@@ -39887,20 +41771,27 @@
       }
 
       function renderCharacters() {
-        const known=residents.filter(p=>state.met?.[p.id]);
-        body.innerHTML=section('Field journal',known.length+' of '+residents.length+' characters met','Talk to a resident to reveal their name. Routes lead to the last place you met.')+
-          '<div class="encounters">'+residents.map(person=>{
-            const last=state.met?.[person.id];
-            if(!last)return '<article class="unknown" aria-label="Unmet character"><i aria-hidden="true"></i></article>';
-            const name=person.id==='butler'?state.butlerName:person.id==='pet'?state.pet?.name:person.name;
-            return '<article><canvas width="160" height="200" aria-hidden="true"></canvas><strong>'+e(name||person.role)+'</strong><span>'+e(person.role)+'</span><small>'+e(CAMPUS[last.place][1])+'</small>'+button('Show entrance','guide',last.place)+'</article>';
+        const {known,unknown}=characterEntries(state,viewMinute());
+        const portraits=known.concat(unknown);
+        const canvasTag='<canvas width="160" height="200" aria-hidden="true"></canvas>';
+        body.innerHTML=section('Field journal',known.length+' of '+portraits.length+' characters met','Talk to a resident to reveal their name. New faces appear first.')+
+          '<progress class="encounter-progress" aria-label="Characters met" value="'+known.length+'" max="'+portraits.length+'"></progress>'+
+          '<div class="encounters">'+portraits.map(person=>{
+            if(!person.place)return '<article class="unknown" aria-label="Unmet character">'+canvasTag+'</article>';
+            const destination=person.current||person.place;
+            return '<article>'+canvasTag+'<strong>'+e(person.name)+'</strong><span>'+e(person.role)+'</span><small>Last met · '+e(CAMPUS[person.place][1])+'</small>'+
+              button(person.current&&person.current!==person.place?'Now at '+CAMPUS[destination][1]:'Show entrance','guide',destination)+'</article>';
           }).join('')+'</div>';
         body.querySelectorAll('.encounters canvas').forEach((canvas,i)=>{
-          const person=known[i];
-          const look=typeof person.look==='function'?person.look():person.look;
+          const person=portraits[i];
           const ctx=canvas.getContext('2d');
           ctx.scale(2,2);
-          new Actor(0,0,look).draw(ctx,40,94,0,true);
+          new Actor(0,0,person.look).draw(ctx,40,94,0,true);
+          if(!person.place){
+            ctx.globalCompositeOperation='source-in';
+            ctx.fillStyle='#676968';
+            ctx.fillRect(0,0,80,100);
+          }
         });
       }
 
@@ -39959,7 +41850,10 @@
           return;
         }
       }
-      return { open, close, isOpen, tick, embedWriting, releaseWriting, handleDelivered };
+      function refreshCharacters(){
+        if(isOpen()&&view==='characters')renderCharacters();
+      }
+      return { open, close, isOpen, tick, embedWriting, releaseWriting, handleDelivered, refreshCharacters };
     }
     Object.assign(exports, { escapeHtml, createApprenticeshipUI });
   },
@@ -40043,6 +41937,7 @@
     Object.assign(exports, { paintFacade, facadeAt });
   },
   "js/engine/interiors.js": (exports, require) => {
+    const { firmFloor } = require("js/data/firm.js");
     const { CAMPUS } = require("js/data/campus.js");
     const { windowLight } = require("js/engine/weather.js");
     const { dusk, viewMinute, DAWN } = require("js/day.js");
@@ -40053,7 +41948,7 @@
     // the 1040 × 650 layout guides. Static furnishings in the artwork retain
     // their normal collision and interaction definitions in the zone data.
     const plans = {
-      tailor: [520, 239, 1.2124, 'barbermirror benchv plant'],
+      tailor: [520, 239, 1.2124, 'barbermirror benchv plant wardrobe'],
       depot: [478, 253, 1.3018, ''],
       office: [491, 219, 0.8983, 'caseboard cabinet filingstation'],
       associates: [457, 203, 0.7902, 'plant noticeboard wallclock readingtable coffeemachine'],
@@ -40064,8 +41959,8 @@
       lq_hq: [477, 235, 0.8954, 'plant'],
       datacenter: [472, 189, 0.7474, ''],
       widget: [470, 219, 0.7836, ''],
-      corner_office: [482, 249, 1.1795, 'barcart'],
-      linda_office: [500, 251, 1.239, 'bookshelf plant'],
+      corner_office: [482, 249, 1.1795, ''],
+      linda_office: [500, 251, 1.239, 'plant'],
       conference_room: [485, 237, 1.1014, 'plant'],
       great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
       courtroom: [493, 196, 0.5589, 'drape marblecolumn'],
@@ -40126,6 +42021,20 @@
         // Swap the shelving and launch pad window around the floor's centre.
         ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
       }else ctx.drawImage(image,x,y,w,h);
+      if(room===INTERIORS.office){
+        // Embroidered reception seal, centred on the lobby rug.
+        ctx.save();ctx.translate(x+.523*w,y+.579*h);ctx.scale(1,.49);
+        ctx.fillStyle='#491917d6';ctx.strokeStyle='#dfae6a';
+        for(const radius of [68,64,57]){
+          ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);
+          if(radius===68)ctx.fill();
+          ctx.lineWidth=radius===64?2.5:1;ctx.stroke();
+        }
+        ctx.textAlign='center';ctx.fillStyle='#f6d39a';
+        ctx.font='bold 38px Georgia';ctx.fillText('H&F',0,9);
+        ctx.font='bold 11px Georgia';ctx.fillText('•   MARS   •',0,31);
+        ctx.restore();
+      }
       if(room===INTERIORS.district_court){
         // Extend the next unoccupied wood bay over the old painted standard.
         // Below the baseboard follow the floorboards in the opposite direction.
@@ -40250,7 +42159,7 @@
         : INTERIORS[id]?[INTERIORS[id].file]
         : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
       if(id==='apartment')files.push('sunrise','tudorbed');
-      if(id==='hallway')files.push('room-lobby');
+      if(id==='hallway'||firmFloor(id))files.push('room-lobby');
       if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
       if(id==='defenders_lobby'||id==='supreme_chambers')files.push('chesterfield');
       return [...new Set(files.filter(Boolean))];
@@ -40260,7 +42169,7 @@
     }
     async function prepareRoom(id){
       const files=roomFiles(id);
-      const required=id==='street'?files.filter(f=>!streetDetails.includes(f))
+      const required=firmFloor(id)?files:id==='street'?files.filter(f=>!streetDetails.includes(f))
         :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
       prepareTextures(files,undefined,true);
       let deadline;
@@ -43811,6 +45720,7 @@
   },
   "js/ui/justice-chat.js": (exports, require) => {
     const { JUSTICE_QUESTIONS } = require("js/data/justice-questions.js");
+    const { practiceReply } = require("js/data/justice-practice.js");
     const { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } = require("js/data/justice-sources.js");
     const { askJustice } = require("js/online/client.js");
     const { showSpeech, dismissSpeech } = require("js/ui/speech.js");
@@ -43943,7 +45853,6 @@
       reading.append(opinion,element('span','',guide.short+' · '+citations[0].pin));
       scroll.before(reading);
       if(!live)$('summary').textContent='Case facts and excerpts';
-      scroll.open=!live;
       showSpeech('justice',actor,guide.title,def.greeting);
       $('.jc-bench').onclick = onPreside || onBench;
       $('.jc-bench').hidden = !onBench && !onPreside;
@@ -43961,25 +45870,43 @@
         input.readOnly = busy || !live || !available;
         send.hidden = busy;
         send.disabled = busy || !available || !live || !input.value.trim();
-        $('.jc-choices').hidden = $('.jc-compose').hidden = !live;
+        $('.jc-compose').hidden = !live;
         reading.hidden=live;
-        root.setAttribute('aria-label',live?'Ask a Justice':'Read the opinion');
+        root.setAttribute('aria-label',live?'Ask a Justice':'Guided conversation');
         cancel.hidden = !busy;
         for (const button of buttons) {
           const group = button.dataset.group;
           const change = group !== 'turns' && activeGroup === group;
           button.disabled = busy || !available;
-          button.textContent = change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
+          button.textContent = !live ? ['Ask about the case','Try a hypothetical','Follow up'][buttons.indexOf(button)]
+            : change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
             : group === 'turns' ? 'Case question' : 'Hypothetical';
         }
-        notice.textContent = !shared ? 'Live Q&A requires an online firm'
-          : !available ? 'Court is assembling. New questions resume at recess.'
-          : !live ? failures.disabled
-          : 'Answered questions appear in firm chat. Leave out client details.';
+        notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
+          : live ? 'Warning: do not put information from active cases on Earth.'
+          : 'Guided practice · Choose a question. Custom questions require a live firm.';
       }
 
       for (const button of buttons) button.onclick = () => {
         if (pending || !available) return;
+        if (!live) {
+          stopAnswer();
+          const reply = practiceReply(id,buttons.indexOf(button));
+          previous = reply;
+          opinion.href=reply.source.url;
+          reading.querySelector('span').textContent=reply.source.short+' · '+reply.source.pin;
+          $('.jc-start').hidden = true;
+          while (log.childElementCount >= 20) { log.firstChild.remove(); log.firstChild.remove(); }
+          const row = element('article','jc-mine');
+          row.append(element('small','','You'),element('p','',reply.question));
+          log.append(row);
+          addReply(reply);
+          scroll.open = false;
+          thinking.textContent = reply.question;
+          showSpeech('justice',actor,speaker,reply.text);
+          controls();
+          return;
+        }
         activeGroup = button.dataset.group;
         const options = groups[activeGroup];
         const current = options.indexOf(input.value);
@@ -44008,7 +45935,8 @@
         const who = element('small', '', speaker);
         const analogy = result.mode === 'analogy';
         if (analogy) who.append(element('span', 'jc-mode', ' · Hypothetical'));
-        const provider = result.stub ? 'Test' : result.model === 'claude-opus-5-5' ? 'AI · Opus 5.5' : 'AI';
+        const provider = result.practice ? 'Guided practice' : result.stub ? 'Test' :
+          result.model === 'claude-fable-5-2' ? 'AI · Fable 5.2' : result.model === 'claude-opus-5-5' ? 'AI · Opus 5.5' : 'AI';
         who.append(element('span', 'jc-mode', ' · ' + provider));
         const text = element('p', '', result.text);
         row.append(who);
@@ -44349,60 +46277,40 @@
     };
     Object.assign(exports, { JUSTICE_QUESTIONS });
   },
-  "js/audio/justice.js": (exports, require) => {
-    const { readSpeech, hush, voicesAvailable } = require("js/audio/voice.js");
-    const { gameVoicesAllowed, stopJusticeGreeting } = require("js/audio/music.js");
-    const { prefs } = require("js/prefs.js");
+  "js/data/justice-practice.js": (exports, require) => {
+    const { JUSTICE_SOURCES, justiceCitation } = require("js/data/justice-sources.js");
 
-    // Stock, synthetic character voices. These delivery differences are fictional.
-    // The device's speech engine may use a network service. Only play by request.
-    const delivery = {
-      // Rate, pitch and position among the available voices for that part.
-      'scj-101': [.94, .94, 0], 'scj-103': [1.02, .89, 1], 'scj-104': [.93, 1.02, 3],
-      'scj-107': [.97, 1.03, 0], 'scj-108': [1, .99, 2],
+    // Authored prompts for the game's robots. Only a library passage can be a
+    // quotation. Keep the case, the new classroom hypothetical and the follow-up
+    // separate, including when two robots discuss different writings in one case.
+    const exercises = {
+      'scj-101':['jury','maximum','Suppose a disputed motive doubles the maximum sentence.','Who found the motive? Show me where that finding appears in the record.','Now keep the maximum unchanged. Which part of your argument depended on raising it?'],
+      'scj-103':['testing','confrontation','Suppose a computer calls a recorded accusation reliable.','Tell me who had a chance to test the accusation and how.','What changes if counsel questioned the speaker under oath before trial?'],
+      'scj-104':['history','marriage','Suppose a licensing office relies entirely on old marriage records.','What does past practice tell us, and what question about the couple remains?','If the office issues a license but the next state refuses recognition, what relief would you seek?'],
+      'scj-106':['factors','threshold','Suppose a labor board relies on a single prediction of layoffs.','Take one factor at a time. What harm might occur before a hearing?','Change the timing. What if the employer has already scheduled demolition of the meeting hall?'],
+      'scj-107':['justification','generalizations','Suppose an academy uses group averages to screen every applicant.','What did the academy decide about this particular applicant?','When did the academy first document its reason, before or after the challenge?'],
+      'scj-108':['advisory','ranges','Suppose software supplies the sentencing range.','Walk me through what the judge can do with that recommendation.','What changes if the judge skips the recommendation entirely?'],
+      'scj-109':['industry','reserved','Suppose the driver works for a bakery and spends every shift on the road.','Start with the driver’s work. What does the company label tell us about the route?','Give me the narrowest answer you need. Which issues could we leave for another day?'],
+      'scj-110':['reply','reply','Suppose a plan participant receives a new pleading from the defense.','Look at the procedural option in this separate writing. What would a reply help clarify?','What should counsel check in the full opinion before treating a suggestion as a requirement?'],
+      'scj-111':['defenses','allegations','Suppose employees cannot see the plan’s vendor contract.','Separate the allegations from the exemption. Who has access to the invoices?','If employees later obtain the invoices, what point can they now address directly?'],
+      'scj-112':['harm','schedule','Suppose a transfer leaves pay intact but costs every weekend off.','Compare an ordinary week before and after the transfer. Where is the disadvantage?','Keep the schedule unchanged. What else in the work itself could counsel compare?'],
+      'scj-113':['agreements','result','Suppose two sets of game terms name different decision makers.','Which text did the parties agree to, and when?','If the upgrade expressly replaces the earlier terms, which conflict remains?'],
+      'scj-114':['harm','damages','Suppose an employee keeps the same salary after a discriminatory transfer.','Distinguish the injury described in this concurrence from the amount of a recovery.','How would you prove the amount if the only change was the shift assignment?'],
+      'scj-115':['scope','editorial','Suppose a newspaper uses a program to choose its lead story.','Who chose the ranking criteria? Trace one decision back to an editor.','What if the program only sorts by upload time? How broad a challenge would you bring?'],
+      'scj-116':['judge','reserved','Suppose later contest rules send disputes to court and earlier terms name an arbitrator.','Which agreement governs the contest? Start with who gets to answer that question.','If both agreements name the same forum, which question disappears?'],
     };
-    function justiceVoice(id) {
-      const female = ['scj-107','scj-111','scj-112','scj-115','scj-116'].includes(id);
-      const [rate, pitch, castSlot] = delivery[id] || [.97, female ? 1.03 : .96];
-      return { key: 'court-' + id, gender: female ? 'female' : 'male', rate, pitch, castSlot };
-    }
 
-    function voiceHint() {
-      if (!voicesAvailable()) return 'Speech is unavailable in this browser.';
-      if (prefs.muted) return 'Press M to unmute the game.';
-      if (!prefs.voices) return 'Enable Character voices in Settings.';
-      if (!gameVoicesAllowed(true)) return 'Finish the recording first.';
-      return '';
+    function practiceReply(id, index) {
+      const guide = JUSTICE_SOURCES[id];
+      const [first,second,scenario,question,follow] = exercises[id];
+      return {
+        practice:true,mode:index ? 'analogy' : 'record',
+        question:['Which part of '+guide.short+' should I read?',scenario,scenario+' What should I consider next?'][index],
+        text:[guide.facts+' Open Read exchange. Which words in the excerpt bear on those facts?',question,follow][index],
+        source:justiceCitation(id,index===2 ? second : first),
+      };
     }
-
-    // Each panel owns one reader. Moving on or closing a panel cannot leave a
-    // queued line, advance a different scene, or silence a later conversation.
-    function justiceReader() {
-      let active = null;
-      function stop() {
-        if (!active) return;
-        active = null;
-        hush();
-      }
-      function play(id, text, done) {
-        stop();
-        if (voiceHint()) return false;
-        stopJusticeGreeting();
-        const token = active = {};
-        const accepted = readSpeech(text.replace(/\bv\. /g, 'versus '), justiceVoice(id), {
-          explicitPlayback: true,
-          onDone(status) {
-            if (token !== active) return;
-            active = null;
-            done(status);
-          },
-        });
-        if (!accepted) active = null;
-        return accepted;
-      }
-      return { play, stop, get playing() { return !!active; } };
-    }
-    Object.assign(exports, { justiceVoice, voiceHint, justiceReader });
+    Object.assign(exports, { practiceReply });
   },
   "js/ui/agent-debate.js": (exports, require) => {
     const { mandates, debateLine, lastStep, voteStep, countVotes } = require("js/data/agent-debate.js");
@@ -44762,8 +46670,18 @@
       const firmLabel=options.session?.()?'Join the argument in progress':'Yes, start the argument';
       dialog.innerHTML=`
         <section class="arg-offer">
-          <div class="arg-rubric">Great Hall &nbsp; / &nbsp; Information Desk</div>
-          <h1 id="argument-heading" tabindex="-1" autofocus>${title}</h1>
+          <div id="argument-heading" class="arg-rubric" tabindex="-1" autofocus>Great Hall &nbsp; / &nbsp; Information Desk</div>
+          ${options.onRehearse?`<section class="arg-moot">
+            <h2>Simulated oral argument</h2>
+            ${options.onLiveMoot?`<p data-live-info></p>
+              <button type="button" class="arg-primary" data-live-moot></button>`:''}
+            <p>Private practice · Ask Supreme Court · 27 cases</p>
+            <div class="arg-choices">
+              <button type="button" data-rehearse>Take the lectern</button>
+              <button type="button" data-briefs>From the briefs</button>
+            </div>
+          </section>`:''}
+          <h1>${title}</h1>
           <p class="arg-meta">${companion}</p>
           <div class="arg-cast"></div>
           <div class="arg-invite">
@@ -44811,6 +46729,27 @@
       if(saved) get('[data-restart]').onclick=()=>start(0);
       get('[data-close]').onclick=()=>close();
       if(options.onVega)get('[data-vega]').onclick=()=>close(options.onVega);
+      function refreshLive() {
+        if (!options.onLiveMoot || started) return;
+        const moot = options.moot?.();
+        const busy = !!options.session?.();
+        const button = get('[data-live-moot]');
+        button.disabled = busy;
+        button.textContent = moot ? 'Watch live' : online ? 'Host live argument' : 'Argue in court';
+        get('[data-live-info]').textContent = busy ? 'The recorded hearing is using the courtroom.'
+          : moot ? moot.name + ' is arguing No. ' + moot.docket + '. Join the gallery to hear Court clips and synthetic voices and read counsel’s answers.'
+          : 'Stand at the lectern, hear the robot Justices and type your answers.' + (online ? ' Other players can join the gallery.' : '');
+        get('[data-start]').disabled = !!moot;
+        get('[data-start]').textContent = moot ? 'Recording available after the live argument' : online ? (busy ? 'Join the argument in progress' : startLabel) : startLabel;
+      }
+      if(options.onLiveMoot && !direct) {
+        get('[data-live-moot]').onclick = () => close(options.onLiveMoot);
+        refreshLive();
+      }
+      if(options.onRehearse) {
+        get('[data-rehearse]').onclick=()=>{dispose=options.onRehearse('practice')};
+        get('[data-briefs]').onclick=()=>{dispose=options.onRehearse('briefs')};
+      }
       if(onPractice) get('[data-practice]').onclick=()=>close(onPractice);
       get('[data-visit]').onclick=()=>close(onVisit);
       const request=get('[data-request]');
@@ -44821,7 +46760,7 @@
       dialog.showModal();
       dialog.scrollTop=0;
       if(direct)start(0);
-      return () => close(null,true);
+      return Object.assign(() => close(null,true), {refreshLive});
     }
 
     function mountPlayer(dialog, options, asset, muted, at, bookmark, leave) {
@@ -49106,6 +51045,8 @@
     const { conferenceLine } = require("js/data/legalquants.js");
     const { growLights } = require("js/world/planting.js");
     const { drawLQStairs, drawLQLanding } = require("js/world/lq-lobby.js");
+    const { wallAtlas } = require("js/world/regulatory-map.js");
+    const { roomWoofer } = require("js/audio/music.js");
     const { PROPS, shadow } = require("js/world/props.js");
     const { drawRamp, drawTunnel } = require("js/world/tunnels.js");
     const { seatFacingAt } = require("js/world/zones.js");
@@ -49328,7 +51269,9 @@
           const {rect,anchor,focus}=this.trialFrame;
           const side=rect.left>w*.45, freeW=side?rect.left:w,freeH=side?h:rect.top;
           const {x,y,w:width,h:height}=interior.bounds;
-          const fit=Math.min(freeW/(width*.9),freeH/(height*.92));
+          // Keep both doors, the witness box and the last row of the gallery
+          // inside the unobscured viewport, including at high user zoom.
+          const fit=Math.min(freeW/width,freeH/height);
           this.viewScale=focus?Math.min(1.7,fit*2.4):fit;
           this.cam.x=freeW/(2*this.viewScale)-(focus?anchor.x:x+width/2);
           this.cam.y=freeH/(2*this.viewScale)-(focus?anchor.y-52:y+height/2);
@@ -49459,6 +51402,7 @@
 
         // ---- depth-sorted drawables ----
         const drawables = [];
+        this.tagBoxes = [];
 
         if (zone.walls && !furnished) {
           const wallColor = WALL_COLORS[zone.walls] || PAL.stone;
@@ -49546,7 +51490,13 @@
               ctx.transform(shape.width,0,shape.lean,shape.height,0,0);
               ctx.translate(-anchorX,-anchorY);
             }
-            d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t);
+            const plate = d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t,
+              d.prop.type==='regulatory_wall' ? wallAtlas() : d.prop.type==='hifi_tower' ? roomWoofer() : undefined);
+            if (d.prop.type === 'opendesk' && plate) {
+              const k = this.viewScale;
+              this.tagBoxes.push({ desk: d.prop, center: (plate.center + this.cam.x) * k, width: plate.width * k,
+                top: (plate.top + this.cam.y) * k, base: (plate.base + this.cam.y) * k });
+            }
             if (d.prop.type === 'opendesk' && d.prop.occupant) {
               const seated = a => a.x === d.prop.seat.x && a.y === d.prop.seat.y && ['sitting','reviewing'].includes(a.activity);
               const worker = seated(player) ? player : remotes.find(r => seated(r.actor))?.actor;
@@ -49612,7 +51562,8 @@
         // Name tags last, so another attorney's name is never hidden behind furniture.
         // A visitor's nameplate would cover the witness and reporter during testimony.
         if (zone.id !== 'conference_room' || (!this.tablePanel && !npcs.length)) {
-          this.tagBoxes = [];
+          // Reserve each desk plate before stacking other players’ names above it.
+          this.tagBoxes.sort((a, b) => b.base - a.base);
           if(this.ownTag && (this.ownTag.flair?.length || this.offsets?.has(player))) {
             this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
           }
@@ -49820,19 +51771,25 @@
         const k = 1 / this.viewScale;
         const screenX = (at.x + this.cam.x * this.aspect) * this.viewScale;
         if (screenX < 0 || screenX > this.canvas.clientWidth) return;
+        // A seated associate's username already appears on the desk. Keep their
+        // status and flair just above their head without repeating the name.
+        const atDesk = zone?.id === 'associates' && this.tagBoxes.some(({desk}) =>
+          desk?.occupant && desk.occupant === remote.name && desk.seat.x === actor.x && desk.seat.y === actor.y);
+        const status = this.offsets?.has(actor) ? '' : String(remote.label || '');
+        const flair=remote.record?.flair||remote.flair||[];
+        if (atDesk && (!status || status === 'At my desk') && !flair.length) return;
         ctx.save();
-        const lift = Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
+        const lift = atDesk ? 66 : Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
         const top = at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0);
         ctx.translate(at.x, top);
         ctx.scale(k, k);
         const s = { x: 0, y: 92 };
-        const name = String(remote.name || 'Attorney');
-        const label = this.offsets?.has(actor) ? '' : String(remote.label || '');
+        const name = atDesk ? status || 'At my desk' : String(remote.name || 'Attorney');
+        const label = atDesk ? '' : status;
         ctx.font = 'bold 11px Verdana, sans-serif';
         const nameWidth = ctx.measureText(name).width;
         ctx.font = '10px Verdana, sans-serif';
         const labelWidth = label ? ctx.measureText(label).width : 0;
-        const flair=remote.record?.flair||remote.flair||[];
         const rows=[];
         for(const text of flair){
           const size=ctx.measureText(text).width+10;
@@ -50270,6 +52227,7 @@
     const { LQ_STORIES, MEETINGS } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawJudgeChair } = require("js/entities/robots.js");
+    const { silk } = require("js/entities/regalia.js");
     const { drawRobotJustice, drawAssemblyJudge } = require("js/entities/justices.js");
     const { chairRow } = require("js/data/mars-court.js");
     const { texture } = require("js/engine/habitat.js");
@@ -50278,8 +52236,11 @@
     const { drawDartboard } = require("js/ui/darts.js");
     const { fir, cropBed, cropHit, drawFoliage, beachPalm, parasol, rock } = require("js/world/planting.js");
     const { goldPlaque } = require("js/world/signs.js");
+    const { drawLiftBay } = require("js/world/lift-bay.js");
+    const { drawDeskPlate } = require("js/world/desk-plate.js");
     const { projectionGuest } = require("js/world/holograms.js");
     const { FOUNDER, drawLobbyKiosk } = require("js/world/lq-lobby.js");
+    const { drawTower, drawMapWall, drawConsoleScreen } = require("js/world/regulatory-room.js");
     const { BUILDINGS } = require("js/world/buildings.js");
     // Screen offset of a point (u, v) tiles away from the anchor tile center.
     function p(ox, oy, u, v) {
@@ -50699,39 +52660,47 @@
 
     // Reuse the lobby's brass double doors and walnut frame in the same
     // sloping plane, preserving the residents' plates and functioning bell.
+    const tudorFrame={dx:-16,dy:8,w:64,h:119};
     function tudorDoorHit(renderer,prop,mx,my){
-      const pt=renderer.worldToScreen(prop.x,.5);
-      const dx=(mx-pt.x)/renderer.viewScale;
-      const dy=(my-pt.y)/renderer.viewScale-dx*.5;
-      return Math.abs(dx)<32 && dy<=7 && dy>=-119;
+      const pt=renderer.worldToScreen(prop.x,prop.y);
+      const {dx,dy,w,h}=prop.bay||tudorFrame;
+      const u=(mx-pt.x)/renderer.viewScale-dx;
+      const v=(my-pt.y)/renderer.viewScale-dy-u*.5;
+      return Math.abs(u)<w/2 && v<=7 && v>=-h;
     }
     function tudorDoor(ctx,x,y,prop){
       const atlas=texture('room-lobby'),lift=prop.type==='elevator';
-      face(ctx,x,y,0,.5,0,()=>{
-        if(atlas){
-          ctx.save();
-          ctx.beginPath();ctx.rect(-26,-87,52,88);ctx.clip();
-          ctx.transform(.62,-.285,0,.62,-26,-87);
-          ctx.drawImage(atlas,907,381,84,181,0,0,84,181);
-          ctx.restore();
-        }else{
-          ctx.fillStyle='#412415';ctx.fillRect(-26,-87,52,87);
-          for(const u of [-19,1]){ctx.fillStyle='#d5a252';ctx.fillRect(u,-78,18,77);}
-        }
-        if(lift){
-          ctx.fillStyle='#27170e';ctx.beginPath();ctx.arc(0,-87,10,Math.PI,2*Math.PI);ctx.fill();
-          ctx.strokeStyle='#e7b863';ctx.lineWidth=1;ctx.stroke();
-          stroke(ctx,[[0,-87],[5,-94]],'#ffeaa3',1);
-          goldPlaque(ctx,0,-108,36,12,'LIFT',7);
-        }else{
-          const [unit,...rest]=String(prop.plate||'').split('|');
-          const lines=(rest.join(' ')||'Vacant').match(/.{1,14}(?:\s|$)|.{1,14}/g);
-          const h=10+lines.length*7;
-          goldPlaque(ctx,0,-91-h/2,61,h,[unit||'—',...lines.map(s=>s.trim())],6.2);
-        }
-        ctx.fillStyle='#d7a657';ctx.fillRect(27,-49,5,10);
-        ellipse(ctx,29.5,-44,1.7,1.7,prop.mine||lift?'#93edc1':'#36241d');
-      });
+      const {dx,dy}=prop.bay||tudorFrame;
+      ctx.save();
+      ctx.transform(1,.5,0,1,x+dx,y+dy);
+      if(prop.bay){
+        drawLiftBay(ctx,prop);
+        ctx.scale(1.1,1.1);
+      }
+      if(atlas){
+        ctx.save();
+        ctx.beginPath();ctx.rect(-26,-87,52,88);ctx.clip();
+        ctx.transform(.62,-.285,0,.62,-26,-87);
+        ctx.drawImage(atlas,907,381,84,181,0,0,84,181);
+        ctx.restore();
+      }else{
+        ctx.fillStyle='#412415';ctx.fillRect(-26,-87,52,87);
+        for(const u of [-19,1]){ctx.fillStyle='#d5a252';ctx.fillRect(u,-78,18,77);}
+      }
+      if(lift){
+        ctx.fillStyle='#27170e';ctx.beginPath();ctx.arc(0,-87,10,Math.PI,2*Math.PI);ctx.fill();
+        ctx.strokeStyle='#e7b863';ctx.lineWidth=1;ctx.stroke();
+        stroke(ctx,[[0,-87],[5,-94]],'#ffeaa3',1);
+        goldPlaque(ctx,0,-108,36,12,'LIFT',7);
+      }else{
+        const [unit,...rest]=String(prop.plate||'').split('|');
+        const lines=(rest.join(' ')||'Vacant').match(/.{1,14}(?:\s|$)|.{1,14}/g);
+        const h=10+lines.length*7;
+        goldPlaque(ctx,0,-91-h/2,61,h,[unit||'—',...lines.map(s=>s.trim())],6.2);
+      }
+      ctx.fillStyle='#d7a657';ctx.fillRect(27,-49,5,10);
+      ellipse(ctx,29.5,-44,1.7,1.7,prop.mine||lift?'#93edc1':'#36241d');
+      ctx.restore();
     }
 
     function leatherSofa(ctx,x,y,mirror) {
@@ -51144,6 +53113,7 @@
           // `prop.board === 'depo'` shows the deposition board instead of billable hours.
           const depo=prop.board==='depo';
           face(ctx,ox,oy,-.38,WALL_V,0,()=>{
+            if(depo)ctx.scale(.82,1); // End at the elevator jamb.
             frame(ctx,2,-74,54,40,2.4,'#8a6a3e');
             bands(ctx,2,-74,54,40,'#24443a',-.06);
             ctx.fillStyle='#ffffff0d';for(const [x,y] of [[8,-66],[34,-48],[44,-62]])ctx.fillRect(x,y,9,1);
@@ -51158,7 +53128,7 @@
             roundRect(ctx,4,-35.4,50,1.6,.5,'#6b5233');roundRect(ctx,12,-36.6,5,1.2,.4,'#ece6d6');
             for(const x of [10,48]){ctx.fillStyle=PAL.brass;ctx.fillRect(x,-77.5,1,3.5);}
           });
-          table(ctx,ox,oy,2,.55,'#5a412f',24);
+          table(ctx,ox,oy,depo?1.65:2,.55,'#5a412f',24);
           papers(ctx,ox,oy,.6,-.3,29);
         },
       },
@@ -51558,8 +53528,29 @@
           glow(ctx,c.x,c.y-40,30,'90,220,140',.08);
         },
       },
-      // ---- Law Office ----------------------------------------------------------
-      // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
+      // ---- Tailor --------------------------------------------------------------
+      tierack: {
+        w:1,h:1,solid:true,hitTest:cabinetHit(-29,29,-81,10),
+        draw(ctx,x,y){
+          box(ctx,x,y,-.28,-.63,.56,1.26,6,'#4f2212');
+          box(ctx,x,y,-.26,-.61,.52,1.22,1.3,'#d49e5b',6);
+          box(ctx,x,y,-.17,-.58,.34,1.16,61,'#431a13',7);
+          faceU(ctx,x,y,.18,.58,7,()=>{
+            roundRect(ctx,1,-60,35,59,1,'#1c1521');
+            for(const dy of [-56,-22])stroke(ctx,[[1,dy],[36,dy]],'#ecbe73',1.4);
+            for(const [i,tie] of ['#ce4054','#4995da','#e3a932','#47a484'].entries()){
+              ctx.save();ctx.translate(5+i*9,-56);ctx.scale(1.55,1.8);ctx.translate(0,58);
+              silk(ctx,{cut:i%2,fabric:i,tie});ctx.restore();
+            }
+            for(const [i,tie] of ['#af72c4','#ee6f61'].entries()){
+              ctx.save();ctx.translate(10+i*17,-15);ctx.scale(1.5,1.5);ctx.translate(0,56);
+              silk(ctx,{cut:2,fabric:i+1,tie});ctx.restore();
+            }
+          });
+          box(ctx,x,y,-.23,-.63,.46,1.26,2,'#be843f',68);
+          box(ctx,x,y,-.26,-.66,.52,1.32,3,'#85421b',70);
+        },
+      },
       hatstand: {
         w:1,h:1,solid:true,hitTest:cabinetHit(-30,30,-97,10),
         draw(ctx,x,y) {
@@ -51584,6 +53575,8 @@
           ctx.restore();
         },
       },
+      // ---- Law Office ----------------------------------------------------------
+      // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
       filecabinet: {
         w:1,h:1,solid:true,hitTest:cabinetHit(-18,18,-66,12),
         draw(ctx,ox,oy,prop) {
@@ -51602,6 +53595,29 @@
             ctx.fillStyle='#d9b656';ctx.beginPath();ctx.arc(16,-51.5,1.1,0,Math.PI*2);ctx.fill();
           });
           papers(ctx,ox,oy,-.2,-.18,62);
+        },
+      },
+      firmdirectory: {
+        w:1,h:1,solid:true,hitTest:cabinetHit(-40,40,-100,12),
+        draw(ctx,x,y){
+          box(ctx,x,y,-.37,-.22,.74,.44,4,'#744626');
+          box(ctx,x,y,-.31,-.16,.62,.32,2,'#dfae62',4);
+          box(ctx,x,y,-.07,-.06,.14,.12,32,'#be8e44',5);
+          ctx.save();ctx.translate(x,y-57);
+          const brass=ctx.createLinearGradient(-40,-32,36,36);
+          for(const [offset,color] of [[0,'#996038'],[.25,'#ffde91'],[.63,'#b87d43'],[1,'#f8d296']])brass.addColorStop(offset,color);
+          roundRect(ctx,-41,-33,82,65,5,'#381e13');
+          roundRect(ctx,-40,-32,80,62,4,brass);
+          roundRect(ctx,-37,-29,74,56,2,'#172025');
+          ctx.fillStyle=brass;ctx.fillRect(-34,-13,68,1);
+          ctx.font='bold 10px Georgia';ctx.textAlign='center';ctx.fillStyle='#ffdfa2';
+          ctx.fillText('H & F',0,-17);
+          ctx.font='bold 8px Arial';ctx.textAlign='left';
+          for(const [i,label] of ['Hardsell','Firestone','Conference','Lobby'].entries()){
+            ctx.fillStyle=i===3?'#a2ecd6':'#ffedcb';
+            ctx.fillText(4-i,-31,-3+i*9);ctx.fillText(label,-16,-3+i*9);
+          }
+          ctx.restore();
         },
       },
       // Free-standing brass sign. `text` is the single line on the board.
@@ -52029,15 +54045,10 @@
         },
       },
       paralegaldesk: { w: 2, h: 1, solid: true, draw(ctx,ox,oy) { workstation(ctx,ox,oy); } },
-      // Associates' Floor open desk: a plain workstation with a brass nameplate
-      // once a player has claimed it (prop.occupant is set by main.js).
+      // Associates' Floor: return the plate bounds to keep online tags clear.
       opendesk: { w: 2, h: 1, solid: true, draw(ctx,ox,oy,prop) {
         workstation(ctx,ox,oy,prop);
-        // Brass plate on the aisle side: the desk's own name over who is working there.
-        face(ctx,ox,oy,.5,.39,31,()=>{
-          const name=String(prop.deskLabel||`DESK ${prop.deskId||''}`).toUpperCase().slice(0,16);
-          goldPlaque(ctx,19,-4.5,40,12,[name,String(prop.occupant||'open').slice(0,18)],3.7);
-        });
+        return drawDeskPlate(ctx,ox,oy,prop);
       } },
       conftable: {
         w:3,h:2,solid:true,
@@ -52870,7 +54881,7 @@
             screen.addColorStop(0,'#fffef3');screen.addColorStop(1,'#c3d2d8');
             ctx.fillStyle='#141f2a';ctx.fillRect(-6,-194,413,197);
             ctx.fillStyle=screen;ctx.fillRect(0,-187,401,184);
-            ctx.fillStyle='#214456';ctx.font='bold 11px Verdana';ctx.fillText('UNIVERSITY OF MARS    /    SALES    •    01',21,-163);
+            ctx.fillStyle='#214456';ctx.font='bold 11px Verdana';ctx.fillText('UNIVERSITY OF MARS    /    ETHICS & SALES    •    01',21,-163);
             ctx.font='bold 31px Georgia';ctx.fillText('The missing mugs',20,-124);
             ctx.font='16px Verdana';ctx.fillText('Earth    →    Mars     /     120 pieces',22,-94);
             ctx.fillStyle='#975135';ctx.fillRect(21,-81,355,2);
@@ -52942,6 +54953,44 @@
           }
         });
       }),
+      hifi_tower:furniture(1,1,drawTower),
+      regulatory_console:{
+        w:1,h:3,solid:true,
+        hitTest(renderer,prop,mx,my){
+          // Undo the screen's slope about the center of this three-tile console.
+          const origin=renderer.worldToScreen(prop.x,prop.y+1);
+          const u=(mx-origin.x)/renderer.viewScale, v=(my-origin.y)/renderer.viewScale+u*.5;
+          return v < -44 ? v >= -106 && Math.abs(u+8)<=49 : v>=-44 && v<=12 && Math.abs(u)<=57;
+        },
+        draw(ctx,x,y,prop,t){
+          box(ctx,x,y,-.35,-.31,.7,2.62,4,'#0d1a25');
+          box(ctx,x,y,-.32,-.25,.64,2.5,2,'#64f3f2',4);
+          box(ctx,x,y,-.3,-.23,.6,2.46,24,'#254257',6);
+          faceU(ctx,x,y,.31,2.2,6,()=>{
+            for(let i=0;i<25;i++){
+              ctx.fillStyle=i%2?'#163142':'#10212f';
+              ctx.fillRect(1+i*3,-22,1.7,21);
+            }
+          });
+          box(ctx,x,y,-.44,-.43,.88,2.86,1.6,'#edb76d',30);
+          box(ctx,x,y,-.5,-.49,1,2.98,4,'#162e43',31.6);
+          surface(ctx,x,y,-.04,.42,36,()=>{
+            ctx.fillStyle='#04101c';ctx.fillRect(0,0,13,40);
+            ctx.fillStyle='#9cfff0';
+            for(let i=0;i<4;i++)for(let k=0;k<12;k++)ctx.fillRect(1+i*3,1+k*3.2,1.6,2);
+            ctx.fillStyle='#729fb4';ctx.fillRect(3,-10,7,6);
+          });
+          box(ctx,x,y,-.35,.8,.16,.4,8,'#635446',36);
+          faceU(ctx,x,y,-.25,2.44,42,()=>drawConsoleScreen(ctx,prop.interact,t));
+        },
+      },
+      regulatory_wall:{
+        w:13,h:1,solid:false,noShadow:true,backdrop:true,
+        hitTest:wallDisplayHit(0,.51,384,18,216,false),
+        draw(ctx,x,y,prop,t,atlas){
+          face(ctx,x,y,0,.51,18,()=>drawMapWall(ctx,t,atlas));
+        },
+      },
       meeting_wall:{
         w:1,h:10,solid:false,noShadow:true,backdrop:true,
         draw(ctx,x,y,prop,t){
@@ -53374,6 +55423,157 @@
     }
     Object.assign(exports, { selection, onScreen, drawScreen, showScreen });
   },
+  "js/world/lift-bay.js": (exports, require) => {
+    // Recess the Tudor doors into their own walnut wall bay. The jambs meet
+    // the adjacent window frame and the threshold meets the polished floor.
+    // Coordinates here run horizontally across the sloping wall, with y=0
+    // at the sill. All four rooms use the same door, indicator and call bell.
+    function drawLiftBay(ctx,{bay:{w,h,mat:depth},level}) {
+      const r=w/2;
+      const strip=(left,top,width,height,fill)=>{
+        ctx.fillStyle=fill;
+        ctx.fillRect(left,top,width,height);
+      };
+      const metallic=(from,to,colors)=>{
+        const g=ctx.createLinearGradient(from,0,to,0);
+        colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));
+        return g;
+      };
+      const walnut=metallic(-r,r,['#140905','#49200f','#230e08','#411c0e','#180a06']);
+      const gold=metallic(-r,r,['#5e2c0d','#d58d41','#ffe59b','#aa5e24','#724020']);
+      // A brass-edged carpet spans the full footprint of the old furniture,
+      // including the planter on 2 that stood further out from the wall.
+      ctx.save();
+      ctx.transform(1,0,-1,1,0,0);
+      const edge=r+1;
+      const pile=ctx.createLinearGradient(0,0,0,depth);
+      pile.addColorStop(0,'#230d0a');pile.addColorStop(.4,'#6b2a20');pile.addColorStop(1,'#411811');
+      strip(-edge,-1,edge*2,depth+1,pile);
+      for(let i=1;i<depth;i+=2)strip(-edge,i,edge*2,.45,'#f5b05226');
+      for(const inset of [1.5,4]){
+        ctx.strokeStyle=gold;ctx.lineWidth=inset===4?.6:1.3;
+        ctx.strokeRect(inset-edge,inset,edge*2-2*inset,depth-2*inset);
+      }
+      ctx.restore();
+
+      strip(-r,-h,w,h,walnut);
+      // Rolled trim and full-height fluted pilasters, with no glazing behind the doors.
+      for(const left of [-r,r-7]){
+        strip(left,-h,7,h,metallic(left,left+7,['#210c07','#955126','#401708','#6d3517','#1f0e09']));
+        strip(left+1.4,-h+5,.5,h-10,'#ffc168');
+        strip(left+4.3,-h+9,.6,h-18,'#9e5524');
+        for(const top of [-h+4,-h+9,-9,-4])strip(left,top,7,1.5,gold);
+      }
+      for(const top of [-h,-h+4,-3]){
+        strip(-r,top,w,3,'#311207');
+        strip(-r,top,w,1,gold);
+      }
+      const top=-h+8, height=h-137;
+      strip(-r+10,top,w-20,height,'#1e0d09');
+      ctx.strokeStyle=gold;ctx.lineWidth=1;
+      ctx.strokeRect(-r+10,top,w-20,height);
+      ctx.strokeRect(-r+12,top+2,w-24,height-4);
+      const y=top+height/2;
+      ctx.fillStyle=gold;ctx.font='bold '+Math.min(18,height-8)+'px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(level,0,y);
+      for(const side of [-1,1]){
+        strip(side*17-4,y,8,.8,gold);
+        strip(side*17-1,y-1,2,3,gold);
+      }
+      strip(-30,-99,60,99,'#140907');
+      strip(-30,-99,60,1.5,gold);
+      strip(-30,-2,60,2,gold);
+    }
+    Object.assign(exports, { drawLiftBay });
+  },
+  "js/world/desk-plate.js": (exports, require) => {
+    // The desks are 96 world pixels apart. Keep the brass and enamel plaque
+    // facing the viewer, with enough room for two full-size lines of lettering.
+    const WIDTH = 92;
+    const TITLE = 'bold 10px Arial, sans-serif';
+    const NAME = 'bold 12px Verdana, sans-serif';
+    const layouts = new WeakMap();
+    const segmenter = typeof Intl.Segmenter === 'function' && new Intl.Segmenter();
+    function letters(text) {
+      return segmenter ? Array.from(segmenter.segment(text), part => part.segment) : Array.from(text);
+    }
+
+    function layout(ctx, prop) {
+      const id = prop.deskId || '';
+      const detail = prop.occupant ? prop.deskLabel : prop.deskOwner ? 'Away' : '';
+      const title = detail ? `${id} · ${detail}` : `Desk ${id}`;
+      const name = prop.occupant || prop.deskOwner || (prop.assignment ? 'Unassigned' : 'Open');
+      const cached = layouts.get(prop);
+      if (cached?.title === title && cached.name === name) return cached;
+
+      ctx.font = TITLE;
+      const heading = letters(title);
+      const wide = text => ctx.measureText(text).width > WIDTH - 22;
+      if (wide(title)) {
+        while (heading.length && wide(heading.join('') + '…')) heading.pop();
+        heading.push('…');
+      }
+      ctx.font = NAME;
+      const fits = text => ctx.measureText(text).width <= WIDTH - 10;
+      const lines = [name];
+      if (!fits(name)) {
+        const first = letters(name), rest = [];
+        while (first.length && !fits(first.join(''))) rest.unshift(first.pop());
+        // Prefer the natural word break when the entire surname will fit.
+        const space = first.lastIndexOf(' ');
+        if (space > 0 && fits(first.slice(space + 1).concat(rest).join(''))) {
+          rest.unshift(...first.splice(space));
+        }
+        lines[0] = first.join('').trimEnd();
+        // Preserve trailing digits that distinguish otherwise identical usernames.
+        if (!fits(rest.join('').trimStart())) {
+          while (rest.length && !fits('…' + rest.join(''))) rest.shift();
+          rest.unshift('…');
+        }
+        lines.push(rest.join('').trimStart());
+      }
+      const result = { title, name, heading: heading.join(''), lines };
+      layouts.set(prop, result);
+      return result;
+    }
+
+    function drawDeskPlate(ctx, ox, oy, prop) {
+      ctx.save();
+      const { heading, lines } = layout(ctx, prop);
+      // Wrap upwards so even the longest plate stays clear of the entrance.
+      const center = ox + 8, height = 20 + 14 * lines.length, top = oy + 30 - height;
+      ctx.translate(center, top);
+      const brass = ctx.createLinearGradient(-WIDTH / 2, 0, WIDTH / 2, height);
+      ['#be8237', '#ffeda8', '#efbf6b', '#ffe59b', '#b07330'].forEach((c, i) => brass.addColorStop(i/4, c));
+      ctx.beginPath();
+      ctx.roundRect(-WIDTH / 2, 0, WIDTH, height, 4);
+      ctx.fillStyle = brass;
+      ctx.fill();
+      ctx.strokeStyle = '#362015';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#402511';
+      for (const x of [-39, 39]) {
+        ctx.beginPath();
+        ctx.arc(x, 7, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = TITLE;
+      ctx.fillText(heading, 0, 7.5);
+      ctx.fillStyle = prop.occupant ? '#103d36' : '#2b2422';
+      ctx.beginPath();
+      ctx.roundRect(-WIDTH / 2 + 2, 14, WIDTH - 4, height - 16, 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff5dd';
+      ctx.font = NAME;
+      lines.forEach((line, i) => ctx.fillText(line, 0, 23.5 + i * 14));
+      ctx.restore();
+      return { center, width: WIDTH, top, base: top + height };
+    }
+    Object.assign(exports, { drawDeskPlate });
+  },
   "js/world/holograms.js": (exports, require) => {
     const { Actor } = require("js/entities/actor.js");
     const { conferenceLine } = require("js/data/legalquants.js");
@@ -53411,6 +55611,172 @@
       ctx.restore();
     }
     Object.assign(exports, { projectionGuest });
+  },
+  "js/world/regulatory-room.js": (exports, require) => {
+    // The atlas is rasterised once in the browser. Keep all motion on top of
+    // that surface so neither the room nor its server needs to traverse paths.
+    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const tau = 2*Math.PI;
+
+    function gradient(ctx,x,y,w,h,...colors) {
+      const fill = ctx.createLinearGradient(x,y,x+w,y+h);
+      colors.forEach((color,i)=>fill.addColorStop(i/(colors.length-1),color));
+      return fill;
+    }
+    function disc(ctx,x,y,r,color){
+      ctx.fillStyle=color;
+      ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fill();
+    }
+    function halo(ctx,x,y,r,color){
+      const light=ctx.createRadialGradient(x,y,0,x,y,r);
+      light.addColorStop(0,color);light.addColorStop(1,'#2ddfff00');
+      ctx.fillStyle=light;ctx.fillRect(x-r,y-r,2*r,2*r);
+    }
+    function panel(ctx,x,y,w,h,r,color){
+      ctx.fillStyle=color;
+      ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+    }
+
+    // A pair of three-way floorstanders. The shallow angle exposes the drivers
+    // while leaving a sliver of the walnut enclosure and its brass binding.
+    function driver(ctx,y,r,copper,beat=0){
+      ctx.save();ctx.translate(0,y);ctx.scale(1,.86);
+      const metal=gradient(ctx,0,-r,0,2*r,'#fff6d1','#84613b','#2b2525','#bd9363');
+      disc(ctx,0,0,r,metal);
+      disc(ctx,0,0,r-.9,'#030814');
+      disc(ctx,0,0,r-2.4,gradient(ctx,0,-r,0,r*2,'#8394ac','#0e1421','#343c4a'));
+      disc(ctx,0,0,r-3.7,'#050811');
+      // The fixed outer surround frames a moving cone and center cap.
+      ctx.translate(-.8*beat,beat*.65);
+      const cone=copper ? ['#8f3712','#f79a44','#ffdc9d'] : ['#121928','#415774','#748a9d'];
+      disc(ctx,0,0,r-4.2+beat*.5,gradient(ctx,-r,-r,r*2,r*2,...cone));
+      disc(ctx,0,0,r*.34,'#050711');
+      disc(ctx,0,0,r*.27,gradient(ctx,0,-r*.26,0,r*.5,'#a2b0ba','#181d29','#0b1220'));
+      for(const i of [-1,1])for(const j of [-1,1])disc(ctx,i*(r-1.6)*.707,j*(r-1.6)*.707,.52,'#dbceb9');
+      ctx.restore();
+    }
+
+    function drawTower(ctx,x,y,prop,t,pulse=0){
+      const beat=reduced?.matches ? 0 : pulse;
+      ctx.save();ctx.translate(x,y);
+      ctx.save();ctx.scale(1,.43);
+      halo(ctx,0,4,62,'rgba(45,238,255,'+(.57+.26*beat)+')');
+      ctx.restore();
+      ctx.scale(.94,.94);
+      // Extrude the side and top from the broad front baffle.
+      ctx.save();ctx.transform(1,-.72,0,1,11,14);
+      ctx.fillStyle=gradient(ctx,0,0,20,0,'#3c211c','#ae5b30','#66301e','#291a1e');
+      ctx.fillRect(0,-118,20,114);
+      ctx.fillStyle='#1c0b0c52';
+      for(let i=2;i<20;i+=2.7)ctx.fillRect(i,-117,.9,111);
+      ctx.fillStyle='#131929';ctx.fillRect(0,-7,21,7);
+      ctx.fillStyle='#58e7ee';ctx.fillRect(0,-6,21,1.2);
+      ctx.restore();
+      ctx.save();ctx.transform(1,.28,-1,.72,31,-118.4);
+      ctx.fillStyle=gradient(ctx,-38,0,38,19,'#2b2026','#845335','#d29656');
+      ctx.fillRect(-38,0,38,20);
+      ctx.fillStyle='#1a2030';ctx.fillRect(-37,15,36,5);
+      ctx.restore();
+      ctx.transform(1,.28,0,1,-8,8.68);
+      panel(ctx,-19,-118,38,116,3,gradient(ctx,-19,0,38,0,'#dfa760','#482118','#91502a','#e8af70'));
+      panel(ctx,-17.5,-117,35,113,3,gradient(ctx,0,-117,0,113,'#303845','#070d18','#132232'));
+      // Silk tweeter, spun copper midrange and graphite bass cone.
+      disc(ctx,0,-105,8,'#b19869');disc(ctx,0,-105,7.2,'#060e1c');
+      disc(ctx,0,-105,4.9,'#373945');disc(ctx,0,-105,3.2,'#080d16');
+      disc(ctx,0,-105,2.35,'#ffd68e');disc(ctx,-.65,-105.8,1,'#fffbe1');
+      driver(ctx,-82,14,true);
+      driver(ctx,-53,16.5,false,beat);
+      panel(ctx,-11,-32,22,4,2,'#405065');
+      panel(ctx,-11,-32,22,3.3,2,'#00050b');
+      ctx.fillStyle='#ffd790';ctx.font='bold 6px Arial';ctx.textAlign='center';
+      ctx.fillText('HiFi',0,-15);
+      panel(ctx,-20,-7,40,7,1.5,'#09111f');
+      ctx.fillStyle='#74fffa';ctx.fillRect(-20,-6,40,1.2+beat*.6);
+      ctx.restore();
+    }
+
+    function drawConsoleScreen(ctx,{action,label},t){
+      const guide=action==='ray_guide';
+      const accent=guide?'#85fff1':'#ffd17d';
+      panel(ctx,-2,-55,96,56,3,'#060b14');
+      panel(ctx,0,-54,92,53,2,accent);
+      panel(ctx,1,-53,90,51,2,gradient(ctx,0,-54,80,55,'#153d53','#061728','#0f263f'));
+      const phase=reduced?.matches ? 0 : t;
+      halo(ctx,21,-35,27,guide?'#24ffd849':'#ffbb5e45');
+      ctx.strokeStyle=accent;ctx.lineWidth=1.1;
+      if(guide){
+        ctx.strokeRect(13,-46,16,22);
+        ctx.fillStyle=accent;
+        for(let i=0;i<3;i++)ctx.fillRect(16,-42+i*3.5,i===2?6:10,1);
+        disc(ctx,27,-27,4.3,'#ffbd60');
+      }else{
+        for(const width of [12,5+3*Math.sin(phase)]){
+          ctx.beginPath();ctx.ellipse(21,-35,width,12,0,0,tau);ctx.stroke();
+        }
+        ctx.beginPath();ctx.ellipse(21,-35,12,5,0,0,tau);ctx.stroke();
+      }
+      for(let i=0;i<5;i++){
+        ctx.fillStyle=i===0?accent:'#519bb0';
+        ctx.fillRect(42,-45+i*5,29+9*Math.sin(i*1.5+phase*.5),i===0?2:1.35);
+      }
+      ctx.font='bold 12px Arial';ctx.fillStyle='#fff9dc';ctx.textAlign='center';
+      ctx.fillText(label,46,-7,82);
+    }
+
+    const ticker=['US   AI reviews   18','EU   Drafts   06','SG   Filings   11',
+      'AU   Notices   09','CA   Audits   04','UK   Briefs   12'];
+    function drawTicker(ctx,t){
+      ctx.fillStyle='#060f21';ctx.fillRect(2,188,380,26);
+      ctx.fillStyle='#408a98';ctx.fillRect(2,188,380,.8);
+      // Only the invented counts scroll. The status flag is always in view.
+      panel(ctx,6,192,91,19,3,'#ffbf63');
+      ctx.font='bold 11px Arial';ctx.fillStyle='#1e1920';
+      disc(ctx,15,201.5,2.9,'#84401d');ctx.fillText('SIMULATED',23,205);
+      ctx.save();ctx.beginPath();ctx.rect(102,190,276,21);ctx.clip();
+      ctx.font='bold 11px monospace';
+      const stride=141, dx=t*19;
+      for(let i=0;i<3;i++){
+        const entry=(Math.floor(dx/stride)+i)%ticker.length;
+        const x=105+i*stride-dx%stride;
+        ctx.fillStyle=entry%2?'#92ffdc':'#d8f8ff';
+        ctx.fillText(ticker[entry],x,205,125);
+        disc(ctx,x+132,201.5,1.8,'#f5c56d');
+      }
+      ctx.fillStyle=gradient(ctx,102,0,10,0,'#060f21','#060f2100');
+      ctx.fillRect(102,190,10,21);
+      ctx.fillStyle=gradient(ctx,366,0,12,0,'#060f2100','#060f21');
+      ctx.fillRect(366,190,12,21);
+      ctx.restore();
+    }
+
+    function drawMapWall(ctx,t,atlas){
+      ctx.translate(0,-216);
+      panel(ctx,-6,-6,396,228,4,gradient(ctx,0,0,375,210,'#86979b','#142b44','#ffaa58','#09212d','#618d9a'));
+      panel(ctx,-4,-4,392,224,3,'#030913');
+      panel(ctx,0,0,384,216,2,gradient(ctx,0,0,384,0,'#99ffef','#3498ce','#a4fff0'));
+      ctx.fillStyle=gradient(ctx,0,0,384,0,'#12374d','#071326','#10445a');ctx.fillRect(1,1,382,214);
+      ctx.textAlign='left';
+      ctx.fillStyle='#95ffe5';
+      for(let i=0;i<3;i++)ctx.fillRect(9+i*4,17-3*i,2,5+3*i);
+      ctx.fillStyle='#edfcff';ctx.font='bold 16px Arial';ctx.fillText('Global Regulatory Map',28,22);
+      ctx.fillStyle='#ffdc9a';ctx.font='bold 13px monospace';ctx.fillText('techieray',300,21);
+      if(atlas){
+        ctx.drawImage(atlas,2,30,380,158);
+        let index=0;
+        for(const [lon,lat] of Object.values(atlas.pins||{})){
+          const x=2+380*(lon+180)/360,y=30+158*(86-lat)/150;
+          const phase=reduced?.matches ? .5 : (t*.45+index++*.27)%1;
+          halo(ctx,x,y,10,'#ffbe545c');
+          ctx.strokeStyle='rgba(255,221,151,'+(1-phase)+')';ctx.lineWidth=1.1;
+          ctx.beginPath();ctx.arc(x,y,3+phase*8,0,tau);ctx.stroke();
+        }
+      }
+      drawTicker(ctx,reduced?.matches ? 0 : t);
+      // Throw a soft wash of screen light down the marble at the wall's foot.
+      ctx.fillStyle=gradient(ctx,0,221,0,20,'#61faff69','#35e6ff00');
+      ctx.fillRect(1,221,382,20);
+    }
+    Object.assign(exports, { drawTower, drawConsoleScreen, drawMapWall });
   },
   "js/world/buildings.js": (exports, require) => {
     // The Judicial Dome's buildings. Each one is drawn in code on two planes — the
@@ -55087,6 +57453,835 @@
     }
     Object.assign(exports, { STREET_ASPECT, frameDome, drawMarsSurface, marsDome, drawDomeBase, drawDomeGlass });
   },
+  "js/ui/rehearsal.js": (exports, require) => {
+    const { US_BENCH } = require("js/data/court.js");
+    const { paintAvatar } = require("js/ui/bench.js");
+
+    // Reuse the game's portrait art. No player, session or answer data crosses the
+    // frame boundary. The simulator also works directly from a file:// checkout.
+    function portraits() {
+      const canvas = document.createElement('canvas');
+      return Object.fromEntries(US_BENCH.map(({ justiceId, look }) => {
+        paintAvatar(canvas, look, true, 5);
+        return [justiceId, canvas.toDataURL()];
+      }));
+    }
+
+    function openRehearsal({ mode, muted, fromDesk, onClose }) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'argument arg-rehearsal';
+      dialog.setAttribute('aria-labelledby', 'rehearsal-heading');
+      dialog.innerHTML = `
+        <header>
+          <div><small class="arg-rubric">Supreme Court of Mars</small>
+          <h1 id="rehearsal-heading">Simulated oral argument</h1></div>
+          <span>Private practice</span>
+          <button type="button" data-back-desk>← ${fromDesk ? 'Back to desk' : 'Return to court'}</button>
+        </header>
+        <iframe title="Ask Supreme Court 0.3.1 oral argument simulator" referrerpolicy="no-referrer"></iframe>`;
+      const frame = dialog.querySelector('iframe');
+      const back = dialog.querySelector('button');
+      const url = new URL('assets/mars/rehearsal/index.html', document.baseURI);
+      url.searchParams.set('mode', mode);
+      if (muted) url.searchParams.set('muted', '1');
+      frame.src = url.href;
+      // Chromium assigns opaque origins to local files. Check the sender window
+      // in both directions, including there. Only public artwork is sent.
+      const target = url.protocol === 'file:' ? '*' : url.origin;
+      let ready = false;
+      const art = portraits();
+      function close(returnToPlay = false) {
+        if (!dialog.isConnected) return;
+        window.removeEventListener('message', receive);
+        dialog.close();
+        dialog.remove();
+        onClose(returnToPlay);
+      }
+      function receive(event) {
+        if (event.source !== frame.contentWindow || (target !== '*' && event.origin !== target)) return;
+        if (event.data === 'rehearsal:ready') {
+          ready = true;
+          frame.contentWindow.postMessage({ type: 'rehearsal:portraits', art }, target);
+        }
+        if (event.data === 'rehearsal:exit') close(true);
+        if (event.data === 'rehearsal:loading') ready = false;
+      }
+      function askToLeave(event) {
+        event.preventDefault();
+        if (ready) frame.contentWindow.postMessage('rehearsal:leave', target);
+        else close(true);
+      }
+      back.onclick = askToLeave;
+      dialog.oncancel = askToLeave;
+      dialog.onkeydown = event => event.stopPropagation();
+      window.addEventListener('message', receive);
+      document.body.append(dialog);
+      dialog.showModal();
+      return close;
+    }
+    Object.assign(exports, { openRehearsal });
+  },
+  "js/ui/live-moot.js": (exports, require) => {
+    const { mootCases, mootPacket, mootQuestions, mootAdvocate, runMoot } = require("js/data/live-moot.js");
+    const { MOOT_CHARS, MOOT_INPUTS } = require("js/data/moot-limits.js");
+    const { mootStage } = require("js/world/moot-stage.js");
+    const { mootAudio } = require("js/audio/moot.js");
+
+    const markup = `
+      <header class="moot-head">
+        <div><div class="arg-rubric" data-moot-kicker>Supreme Court of Mars · Ask Supreme Court 0.3.1</div>
+          <h1 id="moot-title" tabindex="-1" autofocus>Take the lectern</h1></div>
+        <button data-moot-exit>Cancel</button>
+      </header>
+      <div class="moot-alert" data-moot-end hidden>
+        <span>End the argument for everyone and clear the transcript?</span>
+        <button data-moot-stay>Keep arguing</button>
+        <button class="arg-primary" data-moot-confirm>End argument</button>
+      </div>
+      <div class="moot-alert" data-moot-error role="alert" hidden></div>
+      <section class="moot-setup">
+        <label>Case<select data-moot-case></select></label>
+        <p data-moot-issue></p>
+        <label>Format<select data-moot-format disabled>
+          <option value="branch">Answer a transcript question, then take follow-ups</option>
+          <option value="short">Short drill · Three questions from the briefs</option>
+          <option value="round">Individual round · One turn per Justice</option>
+          <option value="full">Full argument · Opening, questions and rebuttal</option>
+        </select></label>
+        <label>First question<select data-moot-turn></select></label>
+        <label>Counsel<select data-moot-role></select></label>
+        <label hidden>Reserve for rebuttal<select data-moot-reserve></select></label>
+        <p class="moot-disclosure" data-moot-note></p>
+        <small>Questions with a Court audio clip play the original recording. The robot Justices read other questions in synthetic voices. Your browser may use an online speech service.</small>
+        <button class="arg-primary" data-moot-start disabled>Loading case…</button>
+      </section>
+      <section class="moot-floor" hidden>
+        <div class="moot-scene">
+          <canvas aria-label="Counsel at the lectern before the robot bench"></canvas>
+          <div class="moot-tools">
+            <div role="group" aria-label="Camera">
+              <button data-view-choice="lectern" aria-pressed="true">Lectern</button>
+              <button data-view-choice="bench" aria-pressed="false">Bench</button>
+              <button data-view-choice="gallery" aria-pressed="false">Gallery</button>
+            </div>
+            <span data-moot-audience></span>
+          </div>
+          <div class="moot-caption">
+            <div aria-live="polite" aria-atomic="true">
+              <div class="arg-rubric" data-moot-speaker></div>
+              <p data-moot-question></p>
+            </div>
+            <div class="moot-tools">
+              <a data-moot-source target="_blank" rel="noopener noreferrer"></a>
+              <div>
+                <button data-moot-replay>Replay</button>
+                <button data-moot-voices>Voices on</button>
+              </div>
+            </div>
+            <small data-moot-sound role="status"></small>
+          </div>
+        </div>
+        <div class="moot-notes">
+          <header>
+            <div class="arg-rubric" data-moot-phase></div>
+            <h2 data-moot-counsel></h2>
+            <p data-moot-advocate></p>
+            <details><summary>Case question</summary><p data-moot-context></p></details>
+          </header>
+          <div class="moot-transcript" role="log" aria-label="Submitted exchanges" tabindex="0" data-moot-history></div>
+          <div class="moot-compose" hidden>
+            <label for="moot-answer">Your answer</label>
+            <span data-moot-count></span>
+            <textarea id="moot-answer" data-moot-draft rows="4" maxlength="${MOOT_CHARS}" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="May it please the Court…"></textarea>
+            <div class="moot-tools">
+              <button class="arg-primary" data-moot-submit>Submit answer</button>
+              <button data-moot-pass>Pass</button>
+              <button data-moot-yield>Yield time</button>
+            </div>
+            <small data-moot-help></small>
+          </div>
+          <p class="moot-status" data-moot-status></p>
+        </div>
+      </section>`;
+
+    function clock(seconds) {
+      const t = Math.ceil(seconds);
+      return Math.floor(t/60) + ':' + String(t%60).padStart(2,'0');
+    }
+
+    // The server distributes accepted moves, never peer-authored HTML, audio
+    // or instructions to the bench. Solo uses the identical reducer and stage.
+    function openLiveMoot({me, watch, send, look, onJoin, onClose}) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'argument live-moot';
+      dialog.setAttribute('aria-labelledby','moot-title');
+      dialog.innerHTML = markup;
+      const find = selector => dialog.querySelector(selector);
+      const get = key => find('[data-moot-' + key + ']');
+      const write = (key, text) => { get(key).textContent = text; };
+      const setup = find('.moot-setup'), floor = find('.moot-floor');
+      const cases = get('case'), format = get('format'), role = get('role');
+      const turn = get('turn'), reserve = get('reserve'), start = get('start');
+      const draft = get('draft'), history = get('history'), canvas = find('canvas');
+      const audio = mootAudio(dialog);
+      const online = !!send;
+      let papers, session, hearing, stage, pending, frame, lastDraw, selected, calendar;
+      let view = 'lectern', loading = 0, acknowledgement;
+
+      function close(notice, departed = false) {
+        if (!dialog.open) return;
+        if (session && online && !departed) send({op:watch?'leave':'end', id:session.id});
+        clearTimeout(acknowledgement);
+        cancelAnimationFrame(frame);
+        stage?.stop();
+        audio.close();
+        dialog.close();
+        dialog.remove();
+        onClose(!!session, notice);
+      }
+      function requestExit() {
+        if (!session || watch || (!online && !hearing?.step)) return close();
+        if (!get('end').hidden) return stay();
+        get('end').hidden = false;
+        dialog.scrollTop = 0;
+        get('stay').focus();
+      }
+      function stay() {
+        get('end').hidden = true;
+        (hearing?.step ? draft : get('exit')).focus();
+      }
+      if (!online) find('[data-moot-end] span').textContent = 'End practice and clear this transcript?';
+      get('exit').onclick = requestExit;
+      get('stay').onclick = stay;
+      get('confirm').onclick = () => close();
+      dialog.oncancel = event => { event.preventDefault(); requestExit(); };
+      dialog.onkeydown = event => event.stopPropagation();
+      document.body.append(dialog);
+      dialog.showModal();
+
+      function error(message) {
+        clearTimeout(acknowledgement);
+        pending = null;
+        write('error', message || '');
+        get('error').hidden = !message;
+        if (message) {
+          dialog.scrollTop = 0;
+          if (!session && watch) return close(message);
+          if (!session && papers) {
+            cases.disabled = format.disabled = turn.disabled = reserve.disabled = start.disabled = false;
+            updateChoice();
+          }
+          controls();
+        }
+      }
+      function sendAction(data) {
+        error('');
+        pending = data.op;
+        if (!send(data)) return error('The courtroom is offline. Reconnect and try again.');
+        // A stale revision cannot be accepted twice if the acknowledgement
+        // was delayed. Keep the draft until the server advances the turn.
+        acknowledgement = setTimeout(() => {
+          if (pending === 'submit') error('Waiting for the firm. Your draft is still here. Try submitting again.');
+          else close('No response from the courtroom. Try joining again.');
+        }, 15000);
+      }
+
+      function updateChoice() {
+        const {packet,record} = papers;
+        const recorded = format.value === 'branch';
+        const question = recorded && record.turns[Number(turn.value)-1];
+        role.disabled = recorded;
+        if (recorded) role.value = String(mootAdvocate(packet, question));
+        const counsel = packet.advocates[role.value === 'all' ? 0 : Number(role.value)];
+        const canReserve = format.value === 'full' && counsel.side === 'petitioner' && !counsel.amicus;
+        reserve.parentElement.hidden = !canReserve;
+        const limit = counsel.minutes <= 20 ? 3 : 5;
+        if (reserve.options.length !== limit + 1) {
+          reserve.replaceChildren(...Array.from({length:limit+1}, (_,i) => new Option(i+' min',i)));
+          reserve.value = '3';
+        }
+        selected = {docket:packet.docket, format:format.value,
+          advocate:role.value === 'all' ? 'all' : Number(role.value),
+          reserve:canReserve ? Number(reserve.value) : 0,
+          ...(recorded ? {turn:question.n} : {})};
+      }
+      async function choose() {
+        const version = ++loading;
+        try {
+          start.disabled = true;
+          papers = selected = null;
+          error('');
+          const item = calendar.find(c => c.docket === cases.value);
+          format.options[0].disabled = item.scheduled;
+          if (item.scheduled && format.value === 'branch') format.value = 'short';
+          const recorded = format.value === 'branch';
+          role.disabled = turn.disabled = reserve.disabled = true;
+          turn.parentElement.hidden = !recorded;
+          const loaded = await mootPacket(item.docket, recorded);
+          if (!dialog.open || version !== loading) return;
+          papers = loaded;
+          const {packet,record} = papers;
+          write('issue',packet.question);
+          role.replaceChildren(...packet.advocates.map((a,i) => new Option(a.name + ' · ' + a.role, i)));
+          if (format.value === 'full') role.add(new Option('All advocates in order', 'all'));
+          if (recorded) {
+            const questions = mootQuestions(record);
+            turn.replaceChildren(...questions.map(q => new Option(
+              (q.clip ? 'Court audio · ' : '') + q.n + ' · ' + q.speaker + ' · ' + q.text.slice(0,95), q.n)));
+            if (packet.docket === '25-246') turn.value = '460';
+            turn.disabled = false;
+          }
+          reserve.disabled = false;
+          updateChoice();
+          start.disabled = false;
+          start.textContent = online ? 'Start live argument' : 'Step up to the lectern';
+        } catch (e) { if (version === loading) error(e.message); }
+      }
+      cases.onchange = format.onchange = choose;
+      turn.onchange = role.onchange = reserve.onchange = updateChoice;
+      start.onclick = () => {
+        if (pending || !selected) return;
+        cases.disabled = format.disabled = role.disabled = turn.disabled = reserve.disabled = start.disabled = true;
+        if (online) sendAction({op:'start', ...selected});
+        else receive({...selected, id:'solo', ...me, rev:0, watchers:[], inputs:[]});
+      };
+      async function prepare() {
+        if (watch) {
+          setup.hidden = true;
+          find('h1').textContent = 'Joining the gallery…';
+          sendAction({op:'watch',id:watch.id});
+          return;
+        }
+        write('note', online
+          ? 'Anyone in your firm can join and read all submitted answers until the argument ends. Drafts stay on this device. Use public case facts only.'
+          : 'Practice on your own. The transcript clears when you leave the courtroom.');
+        try {
+          calendar = await mootCases();
+          if (!dialog.open) return;
+          cases.replaceChildren(...calendar.map(c => new Option(c.docket + ' · ' + c.title, c.docket)));
+          cases.value = '25-246';
+          format.disabled = false;
+          await choose();
+        } catch (e) { error(e.message); }
+      }
+
+      function draw(now) {
+        if (!document.hidden && (!lastDraw || now-lastDraw >= 50)) {
+          lastDraw = now;
+          stage.render(now, {
+            counsel:{pid:session.pid, name:session.name, look:look(session.pid)},
+            watchers:session.watchers.map(w => ({...w, look:look(w.pid)})),
+            me:me.pid, view, jid:hearing.step?.jid, panel:hearing.ids,
+            walkIn:!watch && !session.rev, speaking:audio.speaking,
+          });
+        }
+        frame = requestAnimationFrame(draw);
+      }
+      const views = dialog.querySelectorAll('[data-view-choice]');
+      for (const button of views) button.onclick = () => {
+        view = button.dataset.viewChoice;
+        for (const other of views) other.setAttribute('aria-pressed',String(other === button));
+      };
+
+      function speaker(step) {
+        if (!step.jid) return 'Counsel’s time';
+        const member = papers.packet.panel.find(p => p.jid === step.jid);
+        const name = (step.jid === 'scj-109' ? 'Chief Justice ' : 'Justice ') + member.surname;
+        return step.recorded ? name : 'Robot ' + name;
+      }
+      function transcript(entries) {
+        // Append just the new rows and let a reader stay scrolled back.
+        const pinned = history.scrollHeight - history.scrollTop - history.clientHeight < 30;
+        if (!entries.length) {
+          history.textContent = watch ? 'Counsel is considering the question. Submitted answers will appear here.' : 'Your exchanges with the bench will appear here.';
+          return;
+        }
+        if (!history.childElementCount) history.replaceChildren();
+        for (const row of entries.slice(history.childElementCount)) {
+          const text = document.createElement('article');
+          const label = document.createElement('b');
+          const reply = document.createElement('p');
+          label.textContent = speaker(row) + (row.recorded ? ' · Transcript' : row.jid ? ' · Simulation' : '');
+          reply.textContent = (watch ? session.name : 'You') + ' as ' + row.advocate + ' · ' + (row.passed ? 'Passed' : row.answer);
+          text.append(label, row.question, reply);
+          history.append(text);
+        }
+        if (pinned || !watch) history.scrollTop = history.scrollHeight;
+      }
+      function controls() {
+        if (watch) return;
+        const busy = !!pending;
+        draft.readOnly = busy;
+        get('submit').disabled = busy || !draft.value.trim();
+        get('pass').disabled = busy || !!draft.value.trim();
+        get('yield').disabled = busy;
+        write('count',draft.value.length + ' / ' + MOOT_CHARS);
+      }
+      function advance({pass = false, yieldTime = false} = {}) {
+        if (watch || pending || !hearing?.step) return;
+        const answer = draft.value.trim().replace(/\s+/g,' ');
+        if (!answer && !pass && !yieldTime) return;
+        const input = {answer, pass:!answer, yieldTime};
+        if (online) {
+          sendAction({op:'submit', id:session.id, rev:session.rev, ...input});
+          controls();
+        } else receive({...session, rev:session.rev+1, inputs:[...session.inputs,input]});
+      }
+      get('pass').onclick = () => advance({pass:true});
+      get('yield').onclick = () => advance({yieldTime:true});
+      get('submit').onclick = () => advance();
+      draft.oninput = controls;
+      draft.onkeydown = event => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {
+          event.preventDefault();
+          advance();
+        }
+      };
+
+      function showTurn() {
+        const {step,history:entries,clock:time} = hearing;
+        const question = step?.recorded ? papers.record.turns[step.turn - 1] : null;
+        const current = step || entries.at(-1);
+        const caption = question ? question.clip ? 'Court audio' : 'Transcript · Synthetic reading'
+          : step?.jid ? 'Simulation · Synthetic voice' : 'Simulation';
+        write('speaker',step ? speaker(step) + ' · ' + caption : 'Simulation complete');
+        write('question',step?.question || 'The case is submitted. Review the exchanges before leaving court.');
+        const source = get('source');
+        source.hidden = !step?.source;
+        if (step?.source) {
+          source.href = step.source;
+          source.textContent = question ? 'Transcript · p. ' + question.page + ', line ' + question.line + ' ↗'
+            : 'Case materials ↗';
+          source.title = step.sourceTitle;
+        }
+        let phase = step ? (step.follow ? 'Follow-up' : question ? 'Transcript question' : window.Hearing.phases[step.phase]) : 'Complete';
+        if (step && hearing.format === 'full') phase += step.phase === 'round' ? ' · +' + clock(time.extra) : ' · Est. ' + clock(time.remaining) + ' left';
+        write('phase', phase + ' · ' + (step ? 'Turn ' + (entries.length+1) : entries.length + ' exchanges'));
+        write('advocate', 'Playing ' + current.advocate + ' · ' + current.role);
+        if (!watch) {
+          find('.moot-compose').hidden = !step;
+          get('yield').hidden = step?.phase !== 'open';
+        }
+        get('status').hidden = !!step && !watch;
+        write('status', !step ? (watch ? 'The argument has ended. You can leave the gallery.' : 'End the session when everyone has finished reading.')
+          : 'Watching live · Only counsel can answer. Your audio controls affect just your device.');
+        draft.value = '';
+        controls();
+        transcript(entries);
+        audio.question(hearing,question?.clip);
+        if (!watch && step && get('end').hidden && !matchMedia('(pointer:coarse)').matches) draft.focus({preventScroll:true});
+      }
+
+      async function receive(next) {
+        if (!dialog.open) return;
+        if (session && (session.id !== next?.id || !next?.inputs)) return close('The live argument has ended.',true);
+        if (!session && !next?.inputs) {
+          if (watch && watch.id !== next?.id) return close('That argument has ended.',true);
+          if (!watch && next) return close('The lectern is in use. Choose Watch live to join the gallery.',true);
+          return;
+        }
+        if (session && next.rev < session.rev) return;
+        const first = !session, changed = first || next.rev !== session.rev;
+        session = next;
+        if (first) {
+          clearTimeout(acknowledgement);
+          onJoin(next.watchers.find(w => w.pid === me.pid)?.seat);
+          write('exit',watch ? 'Leave gallery' : online ? 'End live argument' : 'Leave court');
+        }
+        write('audience', online ? next.watchers.length + ' watching' : 'Solo practice');
+        get('audience').title = next.watchers.map(w => w.name).join(', ');
+        if (!changed && hearing) return;
+        try {
+          const loaded = papers || await mootPacket(next.docket, next.format === 'branch');
+          if (!dialog.open || session !== next) return;
+          papers = loaded;
+          hearing = runMoot(papers,next);
+          if (next.rev >= MOOT_INPUTS) hearing.step = null;
+          error('');
+          if (!stage) {
+            setup.hidden = true;
+            dialog.classList.add('moot-playing');
+            floor.hidden = false;
+            if (watch) find('.moot-compose').remove();
+            find('h1').textContent = papers.packet.title;
+            write('kicker','Supreme Court of Mars · ' + next.docket + (online ? ' · Live' : ' · Practice'));
+            write('counsel', (watch ? next.name : 'You') + ' at the lectern');
+            write('context',papers.packet.question);
+            find('details').open = !next.rev && matchMedia('(min-width:861px)').matches;
+            if (!watch) write('help', (online ? 'The gallery sees submitted answers only.' : 'Only you can see this transcript.') + ' Ctrl / ⌘ + Enter to submit.');
+            dialog.scrollTop = 0;
+            stage = mootStage(canvas);
+            frame = requestAnimationFrame(draw);
+          }
+          if (next.rev === 1) find('details').open = false;
+          showTurn();
+        } catch (e) { close(e.message); }
+      }
+      queueMicrotask(prepare);
+      return {close, receive, error};
+    }
+    Object.assign(exports, { openLiveMoot });
+  },
+  "js/data/live-moot.js": (exports, require) => {
+    const { MOOT_CHARS, MOOT_INPUTS } = require("js/data/moot-limits.js");
+
+    // The pinned Ask Supreme Court 0.3.1 runner ships as classic scripts so the
+    // game can also open over file://. Each data series writes a single window
+    // property. Serialize loads per property and keep only its latest request.
+    const latest = new Map();
+
+    function load(file, key) {
+      const previous = latest.get(key);
+      if (previous?.file === file) return previous.promise;
+      const start = () => new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        const fail = () => {
+          script.remove();
+          reject(new Error('Could not open the oral argument materials. Try again.'));
+        };
+        script.src = 'assets/mars/rehearsal/' + file;
+        script.onerror = fail;
+        script.onload = () => {
+          const value = window[key];
+          if (!value) return fail();
+          if (key === 'BRIEF_PACKET' || key === 'RECORDING') delete window[key];
+          script.remove();
+          resolve(value);
+        };
+        document.head.append(script);
+      });
+      const promise = Promise.resolve(previous?.promise).then(start, start);
+      latest.set(key, { file, promise });
+      promise.catch(() => {
+        if (latest.get(key)?.promise === promise) latest.delete(key);
+      });
+      return promise;
+    }
+
+    async function mootCases() {
+      return load('cases.js', 'CASES');
+    }
+
+    async function mootPacket(docket, recorded = false) {
+      const item = (await mootCases()).find(entry => entry.docket === docket);
+      if (!item) throw new Error('Choose a case from the oral argument calendar.');
+      if (recorded && item.scheduled) throw new Error('This scheduled case has no recording. Use the briefs.');
+      const [packet, record] = await Promise.all([
+        load('briefs/' + docket + '.js', 'BRIEF_PACKET'),
+        recorded ? load('recordings/' + docket + '.js', 'RECORDING') : null,
+        load('exchange.js', 'Exchange').then(() => load('hearing.js', 'Hearing')),
+      ]);
+      if (packet.docket !== docket || packet.date !== item.date || packet.cutoff >= item.date ||
+          packet.evidenceThrough > packet.cutoff || packet.filings.some(f => f.date > packet.evidenceThrough) ||
+          !packet.dockets.every(d => packet.excluded.includes(d)) ||
+          packet.panel.some(p => packet.nonparticipation.includes(p.surname))) {
+        throw new Error('Could not verify the case, date and participating bench.');
+      }
+      if (record && (record.docket !== docket || record.date !== item.date)) {
+        throw new Error('Recording and docket do not match.');
+      }
+      return { packet, record };
+    }
+
+    function mootQuestions(record) {
+      return record?.turns.filter(turn => turn.question && turn.jid && turn.advocate) || [];
+    }
+
+    function mootAdvocate(packet, question) {
+      const normalize = name => name?.replace(/^Gen\. /, '');
+      return packet.advocates.findIndex(a => normalize(a.name) === normalize(question?.advocate));
+    }
+
+    function mootSpeech({ step }) {
+      if (!step?.jid) return '';
+      if (!step.follow) return step.question;
+      // Exchange's only interpolated prompt echoes a citation from counsel.
+      // Keep it in the captions, out of the device's potentially remote reader.
+      return step.question.replace(/^Which words in .+ (supply your rule|control)\?$/s,
+        'Which words in that provision $1?');
+    }
+
+    // Reconstruct the same session on counsel's and observers' devices. Only
+    // submitted answers affect the clock. No peer supplies prompts or timings.
+    function runMoot({ packet, record }, { docket, format, advocate, reserve = 3, turn = 0, inputs = [] }) {
+      if (!packet || packet.docket !== docket || !['short', 'round', 'full', 'branch'].includes(format) ||
+          !Number.isInteger(reserve) || reserve < 0 || reserve > 5 ||
+          !Array.isArray(inputs) || inputs.length > MOOT_INPUTS) throw new Error('Invalid oral argument settings.');
+      let recorded = null;
+      if (format === 'branch') {
+        if (record?.docket !== docket || record.date !== packet.date || !Number.isInteger(turn)) {
+          throw new Error('Choose a recorded question from this case.');
+        }
+        recorded = mootQuestions(record).find(t => t.n === turn);
+        const index = mootAdvocate(packet, recorded);
+        if (index < 0 || (advocate !== undefined && advocate !== index)) {
+          throw new Error('The question and counsel do not match.');
+        }
+        advocate = index;
+      } else if (turn !== 0 && turn !== null) {
+        throw new Error('A briefs session cannot start from a recorded question.');
+      }
+      if (!(Number.isInteger(advocate) || (format === 'full' && advocate === 'all'))) {
+        throw new Error('Choose counsel from this case.');
+      }
+      const state = window.Hearing.begin(packet, { format, advocate, reserve, recorded });
+      for (const input of inputs) {
+        if (!state.step) break;
+        const { answer, pass = false, yieldTime = false } = input || {};
+        if (typeof answer !== 'string' || answer.length > MOOT_CHARS || typeof pass !== 'boolean' ||
+            typeof yieldTime !== 'boolean' || pass === Boolean(answer.trim())) {
+          throw new Error('Invalid submission to the lectern.');
+        }
+        window.Hearing.submit(state, packet, answer, { pass, yieldTime: yieldTime && state.step.phase === 'open' });
+      }
+      return state;
+    }
+    Object.assign(exports, { mootCases, mootPacket, mootQuestions, mootAdvocate, mootSpeech, runMoot });
+  },
+  "js/world/moot-stage.js": (exports, require) => {
+    const { WorldRenderer } = require("js/engine/renderer.js");
+    const { prepareTextures } = require("js/engine/habitat.js");
+    const { Actor } = require("js/entities/actor.js");
+    const { GALLERY_SEATS } = require("js/data/gallery.js");
+    const { chairRow } = require("js/data/mars-court.js");
+    const { followRoute } = require("js/world/argument-gallery.js");
+    const { ZONES } = require("js/world/zones.js");
+
+    const approach = [[12, 9], [12, 5.62]];
+    const mint = '#88ffda', gold = '#ffda87';
+
+    function label(ctx, point, text, { below, justice, speaking, edgeY = point.y, maxWidth = Infinity } = {}) {
+      const { clientWidth: w, clientHeight: h } = ctx.canvas;
+      const height = w < 520 ? 17 : 22;
+      const width = Math.min(w - 8, maxWidth, Math.ceil(ctx.measureText(text).width) + (speaking ? 38 : 18));
+      // Run the questioner's tag up the slope of the bench so it can't cover
+      // the faces to the left, even when the right wall forces a long tag back.
+      const color = justice ? mint : gold;
+      const x = Math.max(4, Math.min(w - width - 4, point.x - (justice ? 12 : width / 2)));
+      const rise = justice ? Math.max(0, point.x - 12 - x) * .6 : 0;
+      const y = Math.max(4, Math.min(h - height - 4, below ? edgeY + 7 : edgeY - 7 - height - rise));
+      const edge = below ? y : y + height;
+      ctx.save();
+      ctx.fillStyle = '#091d29';
+      ctx.strokeStyle = ctx.shadowColor = color;
+      ctx.shadowBlur = justice ? 6 : 0;
+      ctx.beginPath();
+      ctx.moveTo(point.x, edge);
+      ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      const base = point.y + (below ? 6 : -6);
+      ctx.moveTo(point.x - 4, base);
+      ctx.lineTo(point.x + 4, base);
+      ctx.lineTo(point.x, point.y);
+      ctx.fill();
+      const middle = y + height / 2;
+      if (speaking) [4, 9, 13, 7, 4].forEach((size, i) => ctx.fillRect(x + 9 + 3*i, middle - size/2, 2, size));
+      ctx.fillText(text, x + 9 + (speaking ? 20 : 0), middle, width - (speaking ? 38 : 18));
+      ctx.restore();
+    }
+
+    function firstName(name, limit = 12) {
+      const chars = Array.from(name.trim().split(/\s+/)[0]);
+      return chars.length <= limit ? chars.join('') : chars.slice(0, limit - 1).join('') + '…';
+    }
+
+    // At the wide angle a single name can span several people. Label each
+    // occupied pew in seating order and point out the viewer's own seat.
+    function galleryNames(view, guests, me) {
+      for (const row of [17, 19]) {
+        const group = guests.filter(g => g.actor.y === row).sort((a,b) => a.actor.x - b.actor.x);
+        if (!group.length) continue;
+        const below = row === 19;
+        const end = below ? group.at(-1) : group[0];
+        const own = group.find(g => g.pid === me) || end;
+        const p = view.worldToScreen(own.actor.x, row);
+        p.y += (below ? 6 : 14 - own.actor.height) * view.viewScale;
+        const edgeY = view.worldToScreen(end.actor.x, row).y + (below ? 6 : 14 - end.actor.height) * view.viewScale;
+        // Reserve the middle aisle for counsel's tag on narrow phones.
+        const maxWidth = view.canvas.clientWidth * (below ? .9 : group.length >= 4 ? .54 : .45);
+        let limit = 12, line;
+        do {
+          line = group.map(g => g.pid === me ? 'You' : firstName(g.name, limit)).join(' · ');
+        } while (view.ctx.measureText(line).width + 18 > maxWidth * 1.25 && --limit >= 3);
+        label(view.ctx, p, line, { below, edgeY, maxWidth });
+      }
+    }
+
+    // A private copy of the stage keeps recess, session seating and movement in
+    // the player's normal world independent from the rehearsal.
+    function mootStage(canvas) {
+      const frame = {}, view = new WorldRenderer(canvas, frame);
+      const { ctx } = view;
+      const court = ZONES.courtroom;
+      const room = { ...court, props: court.props.map(prop =>
+        prop.type === 'scotusbench' ? { ...prop } : prop.type === 'lectern' ? { ...prop, hearing: true } : prop) };
+      const bench = room.props.find(prop => prop.type === 'scotusbench');
+      const members = bench.seats.map(({ look }, i) => {
+        const actor = new Actor(bench.x + i, bench.y + chairRow(i), look);
+        actor.activity = 'sitting';
+        return { actor, place: 'seat' };
+      });
+      bench.getCourt = () => ({ phase: 'session', members });
+      const staff = room.npcs.map(def => ({ def, actor: new Actor(def.x, def.y,
+        typeof def.look === 'function' ? def.look() : def.look) }));
+      const advocate = new Actor(...approach[1]);
+      let started, previous, arrived = false, stopped = false;
+      prepareTextures(['room-courtroom', 'pillar', 'walnutdesk']).then(() => { previous = undefined; });
+
+      function render(now, { counsel, watchers = [], me, jid, panel, view: mode = 'lectern', speaking, walkIn }) {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (stopped || !w || !h || !counsel) return;
+        started ??= walkIn ? now : -Infinity;
+        if (view.reducedMotion?.matches) started = -Infinity;
+        const elapsed = (now - started) / 1000;
+        if (!arrived) arrived = followRoute(advocate, approach, elapsed, 3.4);
+        // Once everyone is in position, repaint only on session or viewport changes.
+        const key = arrived && JSON.stringify([w, h, window.devicePixelRatio, mode, counsel, watchers, me, panel, jid, speaking]);
+        if (key && previous === key) return;
+        previous = key;
+        advocate.look = counsel.look || {};
+        advocate.activity = 'arguing';
+
+        bench.seats.forEach(({ justiceId }, i) => {
+          members[i].place = !panel || panel.includes(justiceId) ? 'seat' : 'empty';
+        });
+        const seat = bench.seats.findIndex((j, i) => j.justiceId === jid && members[i].place === 'seat');
+        const guests = [];
+        for (const person of watchers) {
+          const place = GALLERY_SEATS[person.seat];
+          if (!place) continue;
+          const actor = new Actor(place.x, place.y, person.look || {});
+          actor.activity = 'sitting';
+          guests.push({ actor, name: person.name || 'Guest', pid: person.pid });
+        }
+        const remaining = advocate.y - approach[1][1];
+        const small = w < 520;
+        // Keep space above the highest chair and below the speaker's feet for
+        // fixed-size, readable labels regardless of the world scale.
+        const safe = Math.max(.5, 1 - (small ? 56 : 70) / h);
+        Object.assign(frame, mode === 'gallery' ? { x: 50, y: 254, width: 1060, height: Math.max(553, 436/safe) }
+          : mode === 'bench' ? { x: 354, y: 143, width: 364, height: Math.max(268, 215/safe) }
+          : { x: 295 - 16 * remaining, y: 164 + 8 * remaining, width: 490, height: Math.max(326, (254 + 16*remaining)/safe) });
+        view.render(room, advocate, staff, null, arrived ? 0 : elapsed, guests);
+
+        ctx.save();
+        ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+        ctx.font = 'bold ' + (small ? 10 : 13) + 'px Arial';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        if (mode !== 'bench') {
+          const p = view.worldToScreen(advocate.x, advocate.y);
+          p.y += 8 * view.viewScale;
+          const name = me === counsel.pid ? 'You' : small ? firstName(counsel.name) : counsel.name;
+          label(ctx, p, name + ' · Counsel', { below: true });
+        }
+        if (seat >= 0) {
+          const p = view.worldToScreen(bench.x + seat, bench.y + chairRow(seat));
+          p.y -= 105 * view.viewScale;
+          label(ctx, p, small ? bench.seats[seat].surname : bench.seats[seat].name, { justice: true, speaking });
+        }
+        if (mode === 'gallery') galleryNames(view, guests, me);
+        ctx.restore();
+        canvas.dataset.lectern = arrived ? counsel.pid : '';
+        canvas.dataset.speaker = seat < 0 ? '' : jid;
+        canvas.dataset.view = mode;
+      }
+
+      return { render, stop() { stopped = true; } };
+    }
+    Object.assign(exports, { mootStage });
+  },
+  "js/audio/moot.js": (exports, require) => {
+    const { justiceReader, voiceHint } = require("js/audio/justice.js");
+    const { applyAudioPrefs } = require("js/audio/music.js");
+    const { primeSpeech } = require("js/audio/voice.js");
+    const { prefs, setPref } = require("js/prefs.js");
+    const { mootSpeech } = require("js/data/live-moot.js");
+
+    // Each screen controls its own playback. Only the current public question
+    // reaches an audio player. A gallery member's arrival never restarts a line.
+    function mootAudio(dialog) {
+      const reader = justiceReader();
+      const toggle = dialog.querySelector('[data-moot-voices]');
+      const replay = dialog.querySelector('[data-moot-replay]');
+      const message = dialog.querySelector('[data-moot-sound]');
+      let track, line, token;
+      let enabled = prefs.voices && !prefs.muted;
+      function controls() {
+        toggle.setAttribute('aria-pressed', String(enabled));
+        toggle.textContent = enabled ? 'Voices on' : prefs.muted && !prefs.voices ? 'Unmute & enable voices'
+          : prefs.muted ? 'Unmute game' : !prefs.voices ? 'Enable game voices' : 'Voices off';
+        replay.hidden = !line || !enabled;
+        replay.textContent = token ? 'Stop' : 'Replay';
+      }
+      function stop() {
+        token = null;
+        if (track) {
+          track.onended = track.onerror = null;
+          track.pause();
+          track = null;
+        }
+        reader.stop();
+        message.textContent = '';
+        controls();
+      }
+      function play() {
+        stop();
+        if (!enabled || !line || document.hidden) return;
+        const current = token = {};
+        const finish = status => {
+          if (token !== current) return;
+          stop();
+          if (status === 'error') message.textContent = 'Audio unavailable. Try Replay or follow the captions.';
+        };
+        controls();
+        if (line.file) {
+          track = new Audio('assets/mars/rehearsal/recordings/' + line.file);
+          track.onended = () => finish('ended');
+          track.onerror = () => finish('error');
+          track.play().catch(() => finish('error'));
+        } else if (!reader.play(line.jid, line.text, finish)) {
+          finish('error');
+          message.textContent = voiceHint() || message.textContent;
+        }
+      }
+      toggle.onclick = () => {
+        enabled = !enabled;
+        if (!enabled) return stop();
+        if (prefs.muted) setPref('muted', false);
+        if (!prefs.voices) setPref('voices', true);
+        applyAudioPrefs();
+        primeSpeech();
+        play();
+      };
+      replay.onclick = () => token ? stop() : play();
+      function visibility() {
+        if (document.hidden) stop();
+      }
+      document.addEventListener('visibilitychange', visibility);
+      controls();
+      return {
+        question(state, clip) {
+          const text = mootSpeech(state);
+          line = text ? {jid:state.step.jid, text, file:clip?.file} : null;
+          play();
+        },
+        get speaking() { return !!token; },
+        close() {
+          stop();
+          document.removeEventListener('visibilitychange', visibility);
+        },
+      };
+    }
+    Object.assign(exports, { mootAudio });
+  },
   "js/ui/argument-requests.js": (exports, require) => {
     const { ARGUMENT_DOCKET, arguedOn, argumentRequest, findArguments } = require("js/data/argument-requests.js");
 
@@ -55614,6 +58809,7 @@
   },
   "js/ui/route.js": (exports, require) => {
     const { connectedRooms } = require("js/world/zones.js");
+    const { firmFloor } = require("js/data/firm.js");
     const { CAMPUS } = require("js/data/campus.js");
 
     // Projected thresholds in the 1360 × 768 survey plate, in percent.
@@ -55646,6 +58842,7 @@
       let door=room.portals.find(p=>p.to===next);
       let prop;
       if(here.startsWith('lq_')&&next.startsWith('lq_'))door=room.portals.find(p=>p.lift);
+      else if(firmFloor(here)&&firmFloor(next))prop=room.props.find(p=>p.interact?.action==='firm_lift');
       else if(here.startsWith('widget')&&next.startsWith('widget')){
         prop=room.props.find(p=>p.interact?.action==='widget_lift');
       }else if(!door&&['hallway','lobby'].includes(here)){
@@ -55653,10 +58850,80 @@
       }
       const target=prop||door;
       if(!target)return null;
-      const lift=door?.lift||['widget_lift','elevator'].includes(prop?.interact?.action);
+      const lift=door?.lift||['widget_lift','firm_lift','elevator'].includes(prop?.interact?.action);
       return {next,target,prop,lift,label:(lift?'Lift → ':'Walk to ')+CAMPUS[next][1]};
     }
     Object.assign(exports, { itinerary, mapPoint, entrance });
+  },
+  "js/ui/travel-map.js": (exports, require) => {
+    const { CAMPUS } = require("js/data/campus.js");
+    const { itinerary, mapPoint } = require("js/ui/route.js");
+
+    // Percentage positions for callouts on the full survey plate. The leader
+    // lines terminate at each building's street door, shared by all its floors.
+    const mapStops=[
+      ['office','Firm',10,19],
+      ['tailor','Tailor',13,54],
+      ['lobby','Tudor',27,72],
+      ['great_hall','Supreme Court',35,15],
+      ['law_library','Library',42,80],
+      ['lq_lobby','LQ HQ',62,27],
+      ['district_court','District Court',55,89],
+      ['widget','Widget',69,39],
+      ['law_school','Law School',84,52],
+      ['registry','State Bar',87,87],
+    ];
+    const entranceOf=id=>itinerary('street',id)[1]||'street';
+    function buildingRooms(id){
+      const entrance=entranceOf(id);
+      return Object.keys(CAMPUS).filter(room=>entranceOf(room)===entrance);
+    }
+
+    function mountTravelMap(survey,from,choose){
+      const atlas=survey.querySelector('.atlas');
+      const rooms=survey.querySelector('.map-rooms');
+      const [origin,pin]=atlas.querySelectorAll('i');
+      function point(mark,id){
+        const [x,y]=mapPoint(id);
+        mark.style.left=x+'%';mark.style.top=y+'%';
+      }
+      function stopButton(parent,id,label){
+        const b=document.createElement('button');
+        b.type='button';b.textContent=label;
+        b.setAttribute('aria-label',CAMPUS[id][1]);
+        b.onclick=()=>choose(id);
+        parent.append(b);return b;
+      }
+      point(origin,from);
+      const lines=atlas.querySelector('svg');
+      const stops=mapStops.map(([id,label,left,top])=>{
+        const [x,y]=mapPoint(id);
+        const line=document.createElementNS(lines.namespaceURI,'path');
+        line.setAttribute('d','M'+left+' '+top+' L'+x+' '+y);
+        const b=stopButton(atlas,id,label);
+        b.style.left=left+'%';b.style.top=top+'%';b.dataset.mapStop=id;
+        line.classList.toggle('map-extra',!['office','great_hall','lq_lobby','district_court','registry'].includes(id));
+        if(line.classList.contains('map-extra'))b.classList.add('map-extra');
+        lines.append(line);
+        return {id,line,b};
+      });
+
+      return id=>{
+        point(pin,id);pin.hidden=from===id;
+        const entrance=entranceOf(id);
+        for(const stop of stops){
+          stop.b.setAttribute('aria-pressed',String(stop.id===entrance));
+          stop.line.classList.toggle('selected',stop.id===entrance);
+        }
+        rooms.replaceChildren();
+        for(const key of buildingRooms(id)){
+          if(key===id)continue;
+          stopButton(rooms,key,CAMPUS[key][1].replace(/^LQ /,'').replace(/^Judge’s Chambers · .+$/,'Chambers'));
+        }
+        rooms.hidden=!rooms.childElementCount;
+      };
+    }
+    Object.assign(exports, { mapStops, buildingRooms, mountTravelMap });
   },
   "js/ui/tutorial.js": (exports, require) => {
     // The tutorial follows the local attorney's actual room. It never advances a
@@ -56117,7 +59384,8 @@
         lastTravel=!!state.teleport;
         const travel=$('btn-travel');
         travel.classList.toggle('instant',lastTravel);
-        travel.firstElementChild.textContent=lastTravel?'✦':'↗';
+        travel.firstElementChild.innerHTML=lastTravel?
+          '<svg viewBox="0 0 36 26" width="36" height="26" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="17" cy="18" rx="15" ry="5"/><path d="M4 18a13 13 0 1 1 26 0M10 17Q13 8 17 5Q21 8 24 17M6 12Q15 16 27 12" opacity=".7"/><path d="M28 1l1.7 5L35 8l-5.3 1.8L28 15l-1.7-5.2L21 8l5.3-2z" stroke="none" fill="#ffda8d"/><circle cx="17" cy="18" r="2" fill="#ffda8d" stroke="none"/></svg>':'↗';
         travel.lastElementChild.textContent=lastTravel?'Instant teleport':'Travel';
         travel.setAttribute('aria-label',lastTravel?'Instant teleport · Open dome map':'Open travel menu');
       }
@@ -56227,6 +59495,74 @@
     }
     Object.assign(exports, { updateHUD, setZoneName, toast, hoverLabel, drawMinimap });
   },
+  "js/ui/data-tour.js": (exports, require) => {
+    const { findPath } = require("js/engine/pathfind.js");
+    const { DC_TOUR } = require("js/data/datacenter.js");
+    const { readSpeech, endNarration } = require("js/audio/voice.js");
+    const { showDialogue, dialogueOpen } = require("js/ui/dialogue.js");
+
+    const MARA_VOICE={key:'mara_calder',gender:'female',castSlot:3,robot:true,rate:.96,pitch:.93,pauseMs:160};
+
+    // A second conversation can interrupt the return walk. Resume it after
+    // the visitor has finished talking, including a detour to the manifest.
+    function updateGuide({def,actor},dt,player,zone,isWalkable){
+      if(!actor.walking && (actor.x!==def.x||actor.y!==def.y) && !player.walking && !dialogueOpen()){
+        const path=findPath(isWalkable,zone.w,zone.h,actor.tileX,actor.tileY,def.x,def.y);
+        actor.setPath(path?.length?path:[{x:def.x,y:def.y}],()=>{actor.facing=def.facing;});
+      }
+      actor.update(dt);
+    }
+
+    // The guide is local to this visitor. walkTo sends the visitor's ordinary
+    // path to the firm, without broadcasting narration to the other attorneys.
+    function tourDataCenter({npc,zone,player,walkTo,isWalkable,toast}) {
+      const {actor,def}=npc;
+      const route=(who,x,y)=>findPath(isWalkable,zone.w,zone.h,who.tileX,who.tileY,x,y);
+      function caption(i,text,choices,onClose){
+        showDialogue({name:def.name,text,choices,onClose});
+        const controls=document.getElementById('dialogue-choices');
+        const stop=document.createElement('strong');
+        stop.className='tour-stop';
+        stop.textContent=(i+1)+' / '+DC_TOUR.length+'   ·   '+DC_TOUR[i].title;
+        controls.prepend(stop);
+        controls.querySelector('button').focus({preventScroll:true});
+      }
+      function explain(i,replay=false){
+        const {text}=DC_TOUR[i],last=i===DC_TOUR.length-1;
+        actor.stop();
+        actor.facing=player.x-player.y>actor.x-actor.y?1:-1;
+        player.facing=-actor.facing;
+        const next=last?{label:'Finish tour'}:{label:'Next stop',fn:()=>visit(i+1)};
+        caption(i,text,[next,{label:'Hear Mara again',fn:()=>explain(i,true)},...(last?[]:[{label:'End tour'}])],endNarration);
+        if(!readSpeech(text,MARA_VOICE,{explicitPlayback:true,narration:true}) && replay)
+          toast('Check Character voices and Mute in Settings, or read Mara’s captions.');
+      }
+      function visit(i){
+        const {guide,guest}=DC_TOUR[i];
+        const lead=route(actor,...guide),follow=route(player,...guest);
+        if(!lead||!follow){toast('The aisle is blocked. Ask Mara to restart the tour.');return;}
+        if(!lead.length&&!follow.length)return explain(i);
+        // Changing rooms, clicking elsewhere and Escape all dismiss this same
+        // dialogue. Clear both arrival callbacks so a canceled stop cannot reopen.
+        let moving=true;
+        function arrive(){
+          if(!moving||actor.walking||player.walking)return;
+          moving=false;
+          explain(i);
+        }
+        caption(i,'Follow me to the '+DC_TOUR[i].title.toLowerCase()+'.',[{label:'End tour'}],()=>{
+          if(!moving)return;
+          moving=false;
+          if(follow.length)walkTo([{x:player.tileX,y:player.tileY}]);
+          actor.stop();
+        });
+        actor.setPath(lead,arrive);
+        if(follow.length)walkTo(follow,arrive);
+      }
+      visit(0);
+    }
+    Object.assign(exports, { MARA_VOICE, updateGuide, tourDataCenter });
+  },
   "js/study-list.js": (exports, require) => {
     // The study list: every BarMail question a character has answered wrongly and
     // not yet answered correctly, rendered as Markdown for export. Pure: no DOM.
@@ -56269,7 +59605,7 @@
     Object.assign(exports, { missedScenarios, buildStudyList });
   },
   "js/ui/tailor.js": (exports, require) => {
-    const { CLOTHING, TAILOR_PRICE, normalizeAppearance } = require("js/data/appearance.js");
+    const { CLOTHING, TAILOR_PRICE, normalizeAppearance, ownsSuit } = require("js/data/appearance.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
     const { mountAppearanceEditor } = require("js/ui/appearance.js");
 
@@ -56285,7 +59621,7 @@
       const buy = body.querySelector('#tailor-confirm'), cancel = body.querySelector('#tailor-close');
       function update(message) {
         const changed = CLOTHING.some(key => draft[key] !== state[key]);
-        const owned = state.outfits.some(o=>CLOTHING.every(k=>o[k]===draft[k]));
+        const owned = ownsSuit(state,draft);
         const due = (owned ? 0 : TAILOR_PRICE) - state.gold;
         buy.textContent = owned ? 'Wear owned suit · Free' : 'Fit suit · '+TAILOR_PRICE+' gold';
         buy.disabled = pending || !changed || due > 0;
@@ -58093,6 +61429,9 @@
           m.delay=0;
           return;
         }
+        // A new off-hours walk can start while the court is still in recess.
+        // Re-enter through the aisle instead of crossing solid furniture.
+        if (m.place === 'chambers') Object.assign(actor, m.chair);
         if (reducedMotion || m.place === 'floor') {
           if (reducedMotion) Object.assign(actor, m.home);
           actor.speed = WALK;
@@ -58124,9 +61463,11 @@
         minute=currentMinute;
         const scheduled = courtPeriod(minute);
         if (scheduled !== period || chambersGroup(minute)!==group) {
+          const speaker = talking && court.held;
           period = scheduled;
           group=chambersGroup(minute);
           change(period);
+          if (speaker && court.canTalk(speaker)) court.hold(speaker,speaker.actor.speechLeft);
         }
         if (court.held && !player.walking && !talking) court.held = null;
         const occupied = (x,y) => (x === player.tileX && y === player.tileY)

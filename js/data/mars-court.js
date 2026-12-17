@@ -28,14 +28,19 @@ export const MARS_JUSTICES = US_BENCH.map((justice, seat) => {
 export const COURT_LABELS = { recess: 'Recess', returning: 'All rise', session: 'In session' };
 export const COURT_HOURS = 'The Mars court sits from 9 to 10 AM, 11 AM to noon, 1 to 2 PM and 3 to 4 PM.';
 
+const districtWalks = [
+  [[8,8],[8,9],[10,9]], [[12,4],[11,4],[11,6]], [[7,5],[5,5],[5,4],[9,4]],
+  [[11,9],[11,8],[13,8]], [[14,7],[13,7],[13,5]],
+];
 export const DISTRICT_VISITORS = [
   ['scj-107','Ruth Bader Ginsburg','Ginsburg',10,8,'Counsel, where in the record do you see unequal treatment?'],
   ['scj-103','Antonin Scalia','Scalia',12,6,'Counsel, which words do you think decide the case?'],
   ['scj-104','Anthony Kennedy','Kennedy',9,5,'Counsel, what freedom does your client stand to lose?'],
   ['scj-108','Stephen Breyer','Breyer',13,9,'Who would carry out your rule, counsel? Walk me through it.'],
   ['scj-101','John Paul Stevens','Stevens',14,5,'Counsel, what is the narrowest question we need to decide?'],
-].map(([justiceId,fullName,surname,x,y,greeting])=>({
+].map(([justiceId,fullName,surname,x,y,greeting],i)=>({
   justiceId,fullName,surname,x,y,greeting,id:justiceId,name:'Justice '+surname,
+  wander:true,speed:1.22,route:[[x,y],...districtWalks[i]],
   icon:'dot',talk:'chambers_justice',look:{robotJustice:surname},facing:x>=12?-1:1,
 }));
 
@@ -44,21 +49,30 @@ export const JUSTICE_AVATARS = new Map([...US_BENCH, ...DISTRICT_VISITORS].map(j
 
 // Rotate three visitors at each recess. Both rooms and the firm use the same clock.
 const recessGroups = [[0,4,8],[1,5,6],[2,3,7]];
-const loungeSpots = [[4,7],[8,3],[13,7]];
+const loungeWalks = [
+  [[4,7],[4,4],[5,4],[5,9],[3,9]],
+  [[8,3],[6,3],[6,4],[10,4],[10,3]],
+  [[13,7],[12,9],[11,9],[12,4],[13,4]],
+];
 export function chambersGroup(minute) {
   if(courtPeriod(minute)!=='recess')return -1;
-  return [600,720,840,960].filter(end=>minute>=end).length%3;
+  // The final recess lasts until dawn. Keep changing places after adjournment.
+  if(minute>=960)return (4+Math.floor((minute-960)/60))%recessTrips.length;
+  return [600,720,840].filter(end=>minute>=end).length;
 }
 export function chamberVisitors(minute) {
-  return (recessGroups[chambersGroup(minute)]||[]).map((seat,index)=>{
-    const [x,y]=loungeSpots[index];
-    return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1};
+  return (recessGroups[chambersGroup(minute)%3]||[]).map((seat,index)=>{
+    const route=loungeWalks[index], [x,y]=route[0];
+    return {...MARS_JUSTICES[seat],talk:'chambers_justice',x,y,facing:index===2?-1:1,route,wander:true,speed:1.32};
   });
 }
 const recessTrips=[
   ['great_hall',[1,6],[[[3,5],[3,7],[3,9]],[[5,5],[5,7],[5,9]]]],
   ['law_library',[0,7],[[[4,5],[4,7],[4,9]],[[5,5],[5,7],[5,9]]]],
   ['steakhouse',[5,8],[[[4,4],[4,6],[4,7]],[[7,4],[7,6],[7,7]]]],
+  ['law_school',[2,3],[[[4,3],[4,7],[4,9]],[[12,3],[12,7],[12,9]]]],
+  ['street',[4,8],[[[63,6],[58,6],[53,6]],[[65,6],[70,6],[75,6]]]],
+  ['registry',[0,6],[[[3,3],[3,6],[4,6]],[[7,3],[7,6],[8,6]]]],
 ];
 export const visitorStops=recessTrips.map(([key])=>key);
 export function visitingRobots(zone,minute){
@@ -76,7 +90,7 @@ export function justiceZone(id,minute) {
   const group=chambersGroup(minute);
   if(seat<0 || group<0)return null;
   if(recessTrips[group][1].includes(seat))return recessTrips[group][0];
-  return recessGroups[group].includes(seat)?'supreme_chambers':'courtroom';
+  return recessGroups[group%3].includes(seat)?'supreme_chambers':'courtroom';
 }
 
 // Use the same local sol as the HUD. A ten-minute call gives the judges

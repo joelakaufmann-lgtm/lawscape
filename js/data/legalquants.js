@@ -1,7 +1,7 @@
 // The lobby stays public. Keep membership separate from a firm invitation,
 // apartment assignment or saved visit. A future members-only release needs a
 // verified membership from the identity service for both account and room.
-export const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference'];
+export const LQ_FLOORS = ['lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory'];
 export const LQ_PREVIEW = true;
 export function upperFloor(id) { return LQ_FLOORS.indexOf(id)>0; }
 export function allowsLQEntry(from,to,{preview=LQ_PREVIEW,member=false,resume=false,teleport=false}={}) {

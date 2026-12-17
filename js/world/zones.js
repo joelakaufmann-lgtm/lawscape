@@ -1,6 +1,7 @@
+import { firmLift, firmFloor } from '../data/firm.js';
 // Zone definitions: floor tiles, props, portals, NPCs, and interaction nodes.
 // The world is an office suite, apartment, the Supreme Court of Mars, Shannon’s lounge and
-// the street that joins the buildings. Office portals lead to the partners'
+// the street that joins the buildings. The firm elevator serves the partners’
 // offices and conference room; every building door opens onto the street.
 //
 // Tile chars: 'w' wood  'r' rug  'm'/'M' marble  'p' pavement  'a' asphalt
@@ -26,10 +27,10 @@ import { depositionRoles } from '../deposition.js';
 import { AVENUE_WIDTH, BEACH_START, beachTile, STREET_BEDS } from './landscape.js';
 import { plantShape } from './planting.js';
 import { LQ_FLOORS } from '../data/legalquants.js';
-import { LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, LQ_LANDING } from './lq-lobby.js';
+import { LQ_LOBBY, LQ_LAB, LQ_CONFERENCE, LQ_REGULATORY, LQ_LANDING } from './lq-lobby.js';
 import { SHANNONS_PLAQUE } from '../data/sidebar.js';
 
-// The online firm has no computer in the main office: attorneys work from
+// The online firm has no computer in the lobby: attorneys work from
 // the Associates' Floor.
 const onlineFirm = () => persistenceMode() === 'server';
 
@@ -71,6 +72,8 @@ export const ZONES = {
     tile(){return 'w';},
     props:[
       {type:'benchv',x:1,y:4,facing:'e'}, {type:'plant',x:7,y:6},
+      {type:'tierack',x:1,y:3,interact:{label:'Tie shop · Ties and bow ties',action:'ties',standAt:{x:2,y:3}}},
+      {type:'wardrobe',x:1,y:8,expanded:()=>true,interact:{label:'Wardrobe · Your clothes',action:'wardrobe',standAt:{x:2,y:8}}},
       {type:'hatstand',x:7,y:3,interact:{label:'Hat rack · Try on hats',action:'hat_rack',standAt:{x:6,y:4}}},
       {type:'barbermirror',x:3,y:1,interact:{label:'Try on a suit · 100 gold',action:'tailoring',standAt:{x:4,y:3}}},
     ],
@@ -104,7 +107,7 @@ export const ZONES = {
   // ------------------------------------------------------------------ OFFICE
   office: {
     id: 'office',
-    name: 'Hardsell & Firestone — Main Office',
+    name: '1 · Law Office Lobby',
     w: 14, h: 12,
     walls: 'wood',
     spawn: { x: 6, y: 10 },
@@ -113,6 +116,9 @@ export const ZONES = {
       return 'w';
     },
     props: [
+      firmLift('office'),
+      {type:'firmdirectory',x:10,y:4,interact:{label:'Floor directory · Walk to elevator',
+        action:'firm_lift',standAt:firmFloor('office').landing}},
       { type: 'desk', x: 6, y: 1, visible: () => !onlineFirm(),
         tier: () => (hasUpgrade('subscription') ? 1 : 0),
         monitors: () => (hasUpgrade('monitor') ? 2 : 1),
@@ -132,18 +138,15 @@ export const ZONES = {
       // Liz sits at the screen side of her desk. The chair is broken until the
       // "Chair for Liz Loza" upgrade replaces it.
       { type: 'officechair', x: 1, y: 9, broken: () => !hasUpgrade('liz_chair') },
-      { type: 'coffeemachine', x: 12, y: 1, owned: () => true, visible: () => hasUpgrade('espresso'),
-        interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso', standAt: { x: 12, y: 2 } } },
+      { type: 'coffeemachine', x: 9, y: 1, owned: () => true, visible: () => hasUpgrade('espresso'),
+        interact: { label: 'Espresso Machine — +5 Ethics, sobers you up', action: 'espresso', standAt: { x: 9, y: 2 } } },
       { type: 'plant', x: 1, y: 6, visible: () => hasUpgrade('houseplants') },
       { type: 'plant', x: 4, y: 1, visible: () => hasUpgrade('houseplants') },
       { type: 'fridge', x: 1, y: 5, stocked: () => true, visible: () => hasUpgrade('snack_fridge'),
         interact: { label: 'Snack Fridge — grab a snack (+8 Ethics)', action: 'snack' } },
     ],
     portals: [
-      { x: 13, y: 2, label: 'Jim Hardsell’s Corner Office', to: 'corner_office' },
-      { x: 13, y: 5, label: 'Linda Firestone’s Office', to: 'linda_office' },
-      { x: 13, y: 7, label: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
-      { x: 13, y: 9, label: 'Conference Room', to: 'conference_room' },
+      { x: 13, y: 7, label: 'Side entrance · Associates’ Floor', station: 'Associates’ Floor', to: 'associates', dest: { x: 16, y: 6 } },
       { x: 6, y: 11, label: 'Leave the Office — to the street', to: 'street', dest: { x: 4, y: 6 } },
     ],
     npcs: [
@@ -160,7 +163,7 @@ export const ZONES = {
   // ---------------------------------------------------------- CORNER OFFICE
   corner_office: {
     id: 'corner_office',
-    name: 'Jim Hardsell’s Corner Office',
+    name: '4 · Jim Hardsell’s Office',
     w: 10, h: 8,
     walls: 'navy',
     spawn: { x: 5, y: 6 },
@@ -169,23 +172,21 @@ export const ZONES = {
       return 'w';
     },
     props: [
+      firmLift('corner_office'),
       { type: 'wallwindow', x: 1, y: 0 },
       { type: 'wallwindow', x: 3, y: 0 },
       { type: 'wallwindow', x: 5, y: 0 },
-      { type: 'wallwindow', x: 7, y: 0 },
       { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
       ...[ [4,2],[3,5],[6,5] ].map(([x,y])=>({type:y===2?'officechair':'clientchair',x,y,
         facing:y===2?'s':'n',interact:{label:'Sit down',action:'glare'}})),
       { type: 'safe', x: 1, y: 5, empty: () => state.moneybagsStolen,
         interact: { label: 'Mr. Hardsell’s Safe — Client Gold', action: 'moneybags_safe' } },
-      { type: 'barcart', x: 8, y: 1,
+      { type: 'barcart', x: 6, y: 1,
         interact: { label: 'Bar Cart — Decanter and Glass', action: 'whiskey' } },
       { type: 'filecabinet', x: 1, y: 3,
         interact: { label: 'File Cabinet — Restricted Matter', action: 'conflict_files' } },
     ],
-    portals: [
-      { x: 5, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 2 } },
-    ],
+    portals: [],
     npcs: [
       { id: 'jim', name: 'Jim Hardsell, Managing Partner', x: 4, y: 2, seated: true,
         look: { suit: '#2b2b33', gender: 'male', skin: 4, hair: 3, hairStyle: 0, eye: 0 },
@@ -196,7 +197,7 @@ export const ZONES = {
   // ----------------------------------------------------------- LINDA OFFICE
   linda_office: {
     id: 'linda_office',
-    name: 'Linda Firestone’s Office',
+    name: '3 · Linda Firestone’s Office',
     w: 9, h: 8,
     walls: 'burgundy',
     spawn: { x: 4, y: 6 },
@@ -205,22 +206,20 @@ export const ZONES = {
       return 'w';
     },
     props: [
+      firmLift('linda_office'),
       { type: 'wallwindow', x: 1, y: 0 },
       { type: 'wallwindow', x: 3, y: 0 },
       { type: 'wallwindow', x: 5, y: 0 },
       { type: 'executivedesk', x: 3, y: 3, nameplate: true, screen: 'n' },
       { type: 'officechair', x: 4, y: 2 },
       ...[3,5].map(x=>({type:'clientchair',x,y:5,facing:'n',interact:{label:'Sit across from Linda',action:'sit',standAt:{x,y:6}}})),
-      { type: 'bookshelf', x: 7, y: 1, full: true, label: 'CASE REPORTS' },
       { type: 'plant', x: 1, y: 5 },
       { type: 'zengarden', x: 1, y: 3,
         interact: { label: 'Zen Garden — Rake the Sand', action: 'zen_garden' } },
       { type: 'treadmill', x: 7, y: 4,
         interact: { label: 'Walking Treadmill — Linda’s', action: 'treadmill' } },
     ],
-    portals: [
-      { x: 4, y: 7, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 5 } },
-    ],
+    portals: [],
     npcs: [
       { id: 'linda', name: 'Linda Firestone, Partner', x: 4, y: 2, seated: true,
         look: { suit: '#6e2436', gender: 'female', skin: 1, hair: 2, hairStyle: 1, eye: 1 },
@@ -233,7 +232,7 @@ export const ZONES = {
   // --------------------------------------------------------- CONFERENCE ROOM
   conference_room: {
     id: 'conference_room',
-    name: 'Conference Room',
+    name: '2 · Conference Room',
     w: 11, h: 9,
     walls: 'green',
     spawn: { x: 5, y: 7 },
@@ -242,6 +241,7 @@ export const ZONES = {
       return 'w';
     },
     props: [
+      firmLift('conference_room'),
       { type:'filecabinet', x:1, y:5, study:true,
         interact:{label:'Review file · Objections',action:'review_objections',standAt:{x:2,y:5}} },
       { type:'exhibits',x:2,y:1,session:()=>state.deposition,
@@ -258,12 +258,9 @@ export const ZONES = {
       { type: 'clientchair', x: 6, y: 6, facing: 'n' },
       { type: 'plant', x: 1, y: 2 },
       { type: 'plant', x: 1, y: 7 },
-      { type: 'plant', x: 10, y: 2 },
       { type: 'plant', x: 10, y: 7 },
     ],
-    portals: [
-      { x: 5, y: 8, label: 'Return to the Main Office', to: 'office', dest: { x: 12, y: 9 } },
-    ],
+    portals: [],
     // The witness and opposing counsel sit on the far side of the table. Who
     // they are depends on the live deposition (defend or take), so name and
     // look are resolved when the room is built.
@@ -493,7 +490,7 @@ export const ZONES = {
       { type: 'plant', x: 16, y: 11 },
     ],
     portals: [
-      { x: 17, y: 6, label: 'Main Office', to: 'office', dest: { x: 12, y: 7 } },
+      { x: 17, y: 6, label: 'Firm lobby · Floor 1', station: 'Firm lobby', to: 'office', dest: { x: 12, y: 7 } },
       { x: 9, y: 12, label: 'Leave the Associates’ Floor — to the street', to: 'street', dest: { x: 4, y: 6 } },
     ],
     npcs: [],
@@ -618,7 +615,7 @@ export const ZONES = {
       ...[[3, 19], [6, 19], [14, 19], [17, 18], [25, 19], [29, 18], [36, 19], [39, 18], [43, 12], [43, 18], [44, 11], [47, 11], [54, 11], [55, 13], [55, 17], [54, 19]].map(([x, y]) => ({ type: 'tree', x, y })),
     ],
     portals: [
-      { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office', to: 'office', dest: { x: 6, y: 11 } },
+      { x: 4, y: 5, label: 'Hardsell & Firestone — Law Office Lobby', to: 'office', dest: { x: 6, y: 11 } },
       { x: 9, y: 5, label: 'Enter Tailor', to: 'tailor', dest: { x:4,y:7 } },
       { x: 12, y: 5, label: 'The Tudor — Apartments', to: 'lobby', dest: { x: 4, y: 5 } },
       { x: 21, y: 1, label: 'Supreme Court of Mars — up the steps', to: 'great_hall', dest: { x: 4, y: 17 } },
@@ -655,6 +652,7 @@ export const ZONES = {
   lq_lobby: LQ_LOBBY,
   lq_lab: LQ_LAB,
   lq_conference: LQ_CONFERENCE,
+  lq_regulatory: LQ_REGULATORY,
   lq_hq: {
     id: 'lq_hq', name: 'LQ HQ — Observatory',
     w: 14, h: 11, walls: 'graphite', spawn: { x: 6, y: 9 },
@@ -879,6 +877,7 @@ export function seatFacingAt(zone, x, y) {
 export function connectedRooms(from,to) {
   return from===to || ZONES[from]?.portals.some(p=>p.to===to)
     || ['hallway','lobby'].includes(from)&&['lobby','hallway','apartment'].includes(to)
+    || !!firmFloor(from)&&!!firmFloor(to)
     || LQ_FLOORS.includes(from)&&LQ_FLOORS.includes(to)
     || /^widget($|_)/.test(from)&&/^widget($|_)/.test(to);
 }

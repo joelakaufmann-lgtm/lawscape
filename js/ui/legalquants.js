@@ -1,9 +1,11 @@
 import { prefs, setPref } from '../prefs.js';
 import { state } from '../state.js';
 import { CAMPUS } from '../data/campus.js';
+import { regulatoryRoom } from './regulatory.js';
 import { LQ_FLOORS, LQ_PREVIEW, LQ_PROGRAMS, LQ_AI, LQ_STORIES, JANE_STREET, FOUNDERS, COMMITTEE_DATE, DISCUSSION_RECORD, DISCUSSION, MEETINGS, MEETING_INDEX } from '../data/legalquants.js';
 
-export function legalQuants({page,add,button,link,card,go,close,refreshStations}) {
+export function legalQuants(ui) {
+  const {page,add,button,link,card,go,close,refreshStations}=ui;
   function lift(){
     const box=page('LQ HQ','LegalQuants  /  '+(LQ_PREVIEW?'Preview':'Members'),'Choose a floor',
       LQ_PREVIEW?'All floors are open during the preview.':'The upper floors are reserved for LegalQuants members.');
@@ -135,7 +137,7 @@ export function legalQuants({page,add,button,link,card,go,close,refreshStations}
     for(const [i,line] of DISCUSSION)card(box,['Counsel','Developer','Volunteer'][i],line);
     link(box,'Read the public record ↗',DISCUSSION_RECORD);
   }
-  const actions={meeting,lq_join:join,lq_plugins:plugins,lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
+  const actions={...regulatoryRoom(ui),meeting,lq_join:join,lq_plugins:plugins,lq_lift:lift,lq_review:review,lq_playbook:playbook,lq_routing:routing,earth_news:newsroom};
   for(const [action,programInfo] of Object.entries(LQ_PROGRAMS))actions[action]=()=>program(programInfo);
   return {actions,founder};
 }

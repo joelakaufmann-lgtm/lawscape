@@ -12,7 +12,8 @@ import { gameVoicesAllowed, lowerScore } from './music.js';
 let reading = null;
 // Only authored event captions reach this path. Never speak chat or input.
 export function narrate(text,key='professor',volume=1,explicitPlayback=false){
-  const persona={key,gender:key==='professor'?'male':null,robot:key==='cafe'||key==='pix',volume};
+  const persona=key==='professor' ? {key,gender:'male',castSlot:2,rate:.94,pitch:1.04,pauseMs:155,volume}
+    : {key,robot:key==='cafe'||key==='pix',volume};
   return readSpeech(text,persona,{explicitPlayback,narration:true});
 }
 export function endNarration(){if(reading?.narration)hush();}
@@ -135,7 +136,7 @@ export function readSpeech(text, persona = {}, { explicitPlayback = false, narra
   const words = spokenForm(text);
   if (!words || !allowed()) return false;
   if (reading) hush();
-  const parts = phrases(words);
+  const parts = persona.pauseMs ? sentences(words).flatMap(s=>phrases(s)) : phrases(words);
   const job = { narration, finish };
   reading = job;
   lowerScore(true);
@@ -171,7 +172,10 @@ export function readSpeech(text, persona = {}, { explicitPlayback = false, narra
         if (reading !== job || job.line !== line) return;
         clearTimeout(timer);
         spoken++;
-        next();
+        if (parts.length && persona.pauseMs && /[.!?…]["')\]]*$/.test(phrase)) {
+          job.line = null;
+          timer = setTimeout(next,persona.pauseMs);
+        } else next();
       };
       timer = setTimeout(() => line.onerror({error:'timeout'}), Math.max(8000, phrase.length * 130));
       globalThis.speechSynthesis.speak(line);

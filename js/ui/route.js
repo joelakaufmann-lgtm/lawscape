@@ -1,4 +1,5 @@
 import { connectedRooms } from '../world/zones.js';
+import { firmFloor } from '../data/firm.js';
 import { CAMPUS } from '../data/campus.js';
 
 // Projected thresholds in the 1360 × 768 survey plate, in percent.
@@ -31,6 +32,7 @@ export function entrance(room,destination,ownFloor=true,suite=false,guest=false)
   let door=room.portals.find(p=>p.to===next);
   let prop;
   if(here.startsWith('lq_')&&next.startsWith('lq_'))door=room.portals.find(p=>p.lift);
+  else if(firmFloor(here)&&firmFloor(next))prop=room.props.find(p=>p.interact?.action==='firm_lift');
   else if(here.startsWith('widget')&&next.startsWith('widget')){
     prop=room.props.find(p=>p.interact?.action==='widget_lift');
   }else if(!door&&['hallway','lobby'].includes(here)){
@@ -38,6 +40,6 @@ export function entrance(room,destination,ownFloor=true,suite=false,guest=false)
   }
   const target=prop||door;
   if(!target)return null;
-  const lift=door?.lift||['widget_lift','elevator'].includes(prop?.interact?.action);
+  const lift=door?.lift||['widget_lift','firm_lift','elevator'].includes(prop?.interact?.action);
   return {next,target,prop,lift,label:(lift?'Lift → ':'Walk to ')+CAMPUS[next][1]};
 }

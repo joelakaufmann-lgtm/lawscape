@@ -7,7 +7,7 @@ export const ALL_MAIL_SCENARIOS = [...SCENARIOS, ...CANADA_SCENARIOS];
 
 // BarMail runs on the office computer, the Work Phone anywhere, or an open desk
 // on the Associates' Floor once the player has claimed one. In the online firm
-// the main office has no computer: the inbox opens at a claimed desk, and the
+// the firm lobby has no computer: the inbox opens at a claimed desk, and the
 // Work Phone shows it read-only.
 export function canAccessBarMail(player, seatedAtDesk = false, online = false) {
   const atDesk = player.zone === 'associates' && seatedAtDesk;

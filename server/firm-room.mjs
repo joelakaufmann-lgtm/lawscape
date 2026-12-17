@@ -16,6 +16,7 @@ import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle } from
 import { DEFAULT_PRESENCE } from './account-logic.mjs';
 import { installPaintings, soldPaintings, claimPainting } from './paintings.mjs';
 import { canVisitJustice, installJusticeQuota, reserveJusticeQuota } from './justice-quota.mjs';
+import { juryFile, publishDiscussion } from './mock-court.mjs';
 
 const SWEEP_MS = 60_000;
 const PING = '{"v":1,"t":"ping"}';
@@ -51,6 +52,10 @@ export class FirmRoom extends DurableObject {
       installJusticeQuota(sql);
       sql.exec('CREATE TABLE IF NOT EXISTS practices (id INTEGER PRIMARY KEY, cases_json TEXT NOT NULL)');
       this.practices=JSON.parse(sql.exec('SELECT cases_json FROM practices WHERE id=1').toArray()[0]?.cases_json||'{}');
+      // Keep only the active shared argument across socket hibernation.
+      // The input history is too large for a socket attachment.
+      sql.exec('CREATE TABLE IF NOT EXISTS live_moot (id INTEGER PRIMARY KEY, state TEXT NOT NULL)');
+      this.moot = JSON.parse(sql.exec('SELECT state FROM live_moot WHERE id=1').toArray()[0]?.state || 'null');
       sql.exec('CREATE TABLE IF NOT EXISTS world (id INTEGER PRIMARY KEY,epoch INTEGER,firstDay INTEGER,age INTEGER)');
       sql.exec('CREATE TABLE IF NOT EXISTS units (unit INTEGER PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, home TEXT, at INTEGER NOT NULL)');
       sql.exec('CREATE TABLE IF NOT EXISTS board (run_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL, cases INTEGER NOT NULL, ended INTEGER NOT NULL, at INTEGER NOT NULL)');
@@ -177,6 +182,7 @@ export class FirmRoom extends DurableObject {
   rebuild() {
     const room = createRoom({ units: this.loadUnits() });
     room.practices=this.practices;
+    room.moot = this.moot;
     const sockets = new Map();
     for (const ws of this.ctx.getWebSockets()) {
       const att = readAttachment(ws);
@@ -201,6 +207,11 @@ export class FirmRoom extends DurableObject {
   }
 
   apply(fx, room, sockets) {
+    if (room.mootDirty) {
+      this.moot = room.moot;
+      if (this.moot) this.ctx.storage.sql.exec('INSERT OR REPLACE INTO live_moot VALUES(1,?)', JSON.stringify(this.moot));
+      else this.ctx.storage.sql.exec('DELETE FROM live_moot WHERE id=1');
+    }
     if(room.practiceDirty)this.ctx.storage.sql.exec('INSERT OR REPLACE INTO practices VALUES(1,?)',JSON.stringify(room.practices));
     for (const { cid, msg } of fx.unicast) {
       const ws = sockets.get(cid);
@@ -245,8 +256,28 @@ export class FirmRoom extends DurableObject {
     const [owner, token] = await Promise.all([accountKey(email), accountKey(requestId)]);
     const conn = this.ctx.getWebSockets('email:' + email).map(readAttachment).find(a => a?.conn && !a.closed)?.conn;
     const now = Date.now();
-    if (conn?.zone!==savedZone || !canVisitJustice(conn, this.session(), now, justiceId)) return { ok: false, code: 'closed' };
+    if ((this.moot && savedZone === 'courtroom') || conn?.zone!==savedZone || !canVisitJustice(conn, this.session(), now, justiceId)) return { ok: false, code: 'closed' };
     return this.ctx.storage.transactionSync(() => reserveJusticeQuota(this.ctx.storage.sql, owner, token, now, this.env));
+  }
+
+  async reserveJury(email, requestId, session) {
+    const [owner,token] = await Promise.all([accountKey(email),accountKey(requestId)]);
+    const conn = this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn && !a.closed)?.conn;
+    const now = Date.now();
+    const file = session && juryFile(this,conn,session,now);
+    if (!conn?.joined || conn.zone !== 'district_court' || conn.ended || conn.hearing || (session && !file))
+      return {ok:false,code:'closed'};
+    const slot = this.ctx.storage.transactionSync(() => reserveJusticeQuota(this.ctx.storage.sql,owner,token,now,this.env));
+    return file && slot.ok ? {...slot,state:file.state} : slot;
+  }
+
+  publishJury(email,session,jury) {
+    const {room,sockets} = this.rebuild();
+    const owner = this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn && !a.closed);
+    const fx = {unicast:[],broadcast:[],close:[]};
+    if (!publishDiscussion(room,fx,room.conns.get(owner?.cid),session,jury,Date.now())) return false;
+    this.apply(fx,room,sockets);
+    return true;
   }
 
   async finishJustice(email, requestId) {
@@ -261,7 +292,7 @@ export class FirmRoom extends DurableObject {
     const owner=this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn&&!a.closed);
     const sender=room.conns.get(owner?.cid);
     const now=Date.now();
-    if(!canVisitJustice(sender,this.session(),now,exchange.justiceId))return 'closed';
+    if((room.moot && sender?.zone === 'courtroom') || !canVisitJustice(sender,this.session(),now,exchange.justiceId))return 'closed';
     const recent=sender.justiceIds||[];
     if(recent.includes(exchange.requestId))return 'duplicate';
     sender.justiceIds=[...recent.slice(-31),exchange.requestId];

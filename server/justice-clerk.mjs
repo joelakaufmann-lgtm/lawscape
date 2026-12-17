@@ -1,5 +1,6 @@
 // Both research surfaces share one read-only CourtListener MCP transport.
 // Only the Worker selects the endpoint, tool, result fields and filters.
+import { readMcpResult } from './mcp-response.mjs';
 import { publicCaseTerms } from '../js/data/clerk-terms.js';
 
 const endpoint = 'https://mcp.courtlistener.com/';
@@ -17,34 +18,14 @@ async function opinionSearch(env,query,scotus,detail) {
     'Content-Type':'application/json',
   };
   async function rpc(id,method,params){
-    const response=await fetch(endpoint,{method:'POST',headers,redirect:'error',signal,
+    // Workers support manual redirects. Reject the 3xx below without forwarding credentials.
+    const response=await fetch(endpoint,{method:'POST',headers,redirect:'manual',signal,
       body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
     if(!response.ok)throw new Error('Clerk unavailable');
     if(!id)return;
     const session=response.headers.get('mcp-session-id');
     if(session)headers['mcp-session-id']=session;
-    const stream=response.headers.get('content-type')?.includes('text/event-stream');
-    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let message, data='', size=0;
-    try{
-      while(!message){
-        const {done,value=''}=await reader.read();
-        size+=value.length;
-        if(size>100000)throw new Error('Clerk response too large');
-        data+=value;
-        if(stream){
-          const lines=data.split(/\r?\n/);
-          data=done?'':lines.pop();
-          for(const line of lines)if(line.startsWith('data:') && line.slice(5).trim()){
-            const item=JSON.parse(line.slice(5));
-            if(item.id===id)message=item;
-          }
-        }else if(done)message=JSON.parse(data);
-        if(done)break;
-      }
-    }finally{await reader.cancel();}
-    if(message?.id!==id || !message.result || message.result.isError)throw new Error('Clerk unavailable');
-    return message.result;
+    return readMcpResult(response,id);
   }
   const init=await rpc(1,'initialize',{protocolVersion:version,capabilities:{},clientInfo:{name:'LawScape',version:'1'}});
   headers['MCP-Protocol-Version']=init.protocolVersion;

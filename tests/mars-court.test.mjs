@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BENCH_GREETINGS, US_BENCH } from '../js/data/court.js';
+import { practiceReply } from '../js/data/justice-practice.js';
+import { officialOpinion, spokenJusticeReply } from '../js/data/justice-sources.js';
 import { courtPeriod, justiceZone, visitingRobots, visitorStops, chamberVisitors, DISTRICT_VISITORS } from '../js/data/mars-court.js';
 import { MINUTE_MS } from '../js/day.js';
 import { frameInterior } from '../js/engine/habitat.js';
@@ -180,14 +182,28 @@ test('reduced motion keeps each recess conversation available and skips the walk
 });
 
 test('the recess rotation visits all nine justices without duplicates', () => {
-  const visitors = new Set();
-  for (const minute of [360,600,720,840,960]) {
+  const visitors = new Set(), out = new Set(), zones = new Set();
+  for (const minute of [360,600,720,840,960,1020]) {
     const court = courtAt(minute);
     const lounge = chamberVisitors(minute);
     const visitorsOut=visitorStops.flatMap(zone=>visitingRobots(zone,minute));
     assert.equal(visitorsOut.length,2);
-    for(const bot of visitorsOut)for(const [x,y] of bot.route)assert.ok(walkable(justiceZone(bot.justiceId,minute),x,y));
+    for(const bot of visitorsOut) {
+      out.add(bot.justiceId);
+      zones.add(justiceZone(bot.justiceId,minute));
+    }
     assert.equal(lounge.length, 3);
+    const floor = court.members.filter(m=>court.canTalk(m)).map(m=>m.def);
+    assert.equal(new Set([...visitorsOut,...lounge,...floor].map(j=>j.justiceId)).size,9);
+    for(const bot of [...lounge,...visitorsOut]){
+      const zone=justiceZone(bot.justiceId,minute), {w,h}=ZONES[zone];
+      assert.ok(bot.wander && bot.route.length>1);
+      for(const [i,[x,y]] of bot.route.entries()){
+        const [tx,ty]=bot.route[(i+1)%bot.route.length];
+        assert.ok(walkable(zone,x,y));
+        assert.ok(findPath((a,b)=>walkable(zone,a,b),w,h,x,y,tx,ty)?.length,bot.name+' · '+zone);
+      }
+    }
     for (const j of lounge) {
       assert.ok(walkable('supreme_chambers', j.x, j.y));
       assert.equal(justiceZone(j.justiceId,minute), 'supreme_chambers');
@@ -200,7 +216,34 @@ test('the recess rotation visits all nine justices without duplicates', () => {
     }
   }
   assert.equal(visitors.size,9);
+  assert.equal(out.size,9);
+  assert.deepEqual(zones,new Set(visitorStops));
   for (const minute of [530,540,650,779,900]) assert.deepEqual(chamberVisitors(minute), []);
+});
+
+test('the last recess releases a departing speaker but keeps a conversation on the floor',()=>{
+  for(const stays of [true,false]){
+    const boundary=stays?1080:1020;
+    const court=courtAt(boundary-1);
+    const speaker=court.members.find(m=>court.canTalk(m) && (justiceZone(m.def.justiceId,boundary)==='courtroom')===stays);
+    assert.ok(speaker);
+    court.hold(speaker);
+    tick(court,3,boundary,true);
+    assert.equal(court.phase,'recess');
+    assert.equal(court.canTalk(speaker),stays);
+    assert.equal(court.held,stays?speaker:null);
+  }
+});
+
+test('all 14 robots have three guided conversations tied to individual opinion pages',()=>{
+  for(const {justiceId} of [...US_BENCH,...DISTRICT_VISITORS]){
+    const replies=[0,1,2].map(index=>practiceReply(justiceId,index));
+    assert.equal(new Set(replies.map(r=>r.question)).size,3);
+    for(const reply of replies){
+      assert.ok(reply.practice && reply.text && reply.source?.quote && officialOpinion(reply.source.url),justiceId);
+      assert.ok(spokenJusticeReply(reply).includes(reply.source.quote));
+    }
+  }
 });
 
 test('all five District guests are present all day and reachable from the entrance', () => {

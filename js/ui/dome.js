@@ -1,14 +1,10 @@
 import { state, hasUpgrade } from '../state.js';
-import { openCollectibles, petButtons } from './collectibles.js';
-import { cuts, fabrics, colors, neckwear } from '../data/neckwear.js';
-import { mountAppearanceEditor } from './appearance.js';
-import { outfitWith, cosmeticLock } from '../apprenticeship.js';
-import { COSMETICS } from '../data/apprenticeship.js';
-import { appearanceLook } from '../data/appearance.js';
-import { Actor } from '../entities/actor.js';
+import { openCollectibles } from './collectibles.js';
+import { openWardrobe } from './wardrobe.js';
 import { caseRules } from '../data/collections.js';
 import { ALL_MAIL_SCENARIOS } from '../data/mail.js';
 import { practicePack, packIdForSourceType } from '../data/practice-packs.js';
+import { FIRM_FLOORS, firmFloor } from '../data/firm.js';
 import { FLOORS_WIDGET } from '../world/east.js';
 import { marketPrices } from '../world/prices.js';
 import { CAMPUS } from '../data/campus.js';
@@ -22,7 +18,7 @@ import { openNotebook } from './notes.js';
 import { now } from '../clock.js';
 
 export function domeActivities(api){
-  const {act,go,online,refresh,notify,sound,openPanel,close,stand}=api;
+  const {act,go,online,sound,notify,openPanel,close,stand}=api;
   const session=new Map(), sessionNotes=new Map();
   let dispose=null,sessionRun=null;
   function cleanup(){dispose?.();dispose=null;}
@@ -136,95 +132,6 @@ export function domeActivities(api){
     if(open)session.set(s.id,{s,entry});
     else session.delete(s.id);
   }
-  function outfits(shop=false,hats=false){
-    if(state.guestVisit||!(state.zone==='tailor'||(!shop&&state.zone==='apartment')))return notify('Use your own wardrobe or visit Hem.');
-    const box=page(shop?'Hem’s · Tailor':'Wardrobe',shop?state.gold+' GOLD':'OWNED & EARNED',
-      shop?(hats==='ties'?'Tie shop':hats?'Hat rack':'Accessories and formalwear'):'Dress for the day',
-      shop?'Try anything on for free. Confirm a price to keep a piece, then choose Wear now.':'Free changes. Visit Hem to buy new clothing.');
-    if(state.zone==='tailor'){
-      const tabs=add(box,'nav',null,'npc-actions');
-      for(const [label,mode] of [['Shop',false],['Tie shop','ties'],['Hats',true],['Wardrobe',null]])button(tabs,label,()=>outfits(mode!==null,mode));
-    }
-    const owned=state.apprenticeship.cosmetics, worn=state.apprenticeship.equipped;
-    const pieces=COSMETICS.filter(item=>!shop?owned.includes(item.id):!item.hidden&&item.price&&item.slot!=='board'&&item.look.cut==null&&(!hats||item.slot==='head'));
-    if(!shop && state.pet && hasUpgrade('pet-suit')) {
-      const controls=card(box,'Pet attorney outfit · '+state.pet.name);
-      petButtons(ui,add(controls,'div',null,'collect-actions'),async action=>{
-        await act(action);refresh();outfits();
-      });
-    }
-    const rack=add(box,'div',null,'dome-grid');
-    function portrait(row,base,equipped){
-      const canvas=add(row,'canvas');canvas.width=132;canvas.height=187;
-      const ctx=canvas.getContext('2d');ctx.translate(66,177);
-      const actor=new Actor(0,0,appearanceLook(base,equipped));
-      actor.riding=!!(actor.look.broom || actor.look.sunsetBoard);
-      const scale=Math.min(actor.riding ? 1.71 : 1.9, 172 / actor.height, actor.flying ? 1.46 : 1.9);
-      ctx.scale(scale,scale);
-      actor.draw(ctx,0,0,0,true);
-    }
-    if(!shop){
-      if(state.legacySuit)button(box,'Restore pre-update look',async()=>{await act({type:'legacy_suit'});refresh();outfits();});
-      const detail=add(box,'details');
-      add(detail,'summary','Appearance · Face and facial hair');
-      detail.ontoggle=()=>{
-        if(!detail.open||detail.querySelector('canvas'))return;
-        mountAppearanceEditor(add(detail,'div'),{prefix:'wardrobe',mode:'wardrobe',read:()=>state,equipped:()=>state.apprenticeship.equipped,
-          onChange:async(key,value)=>{await act({type:'set_appearance',key,value});refresh();}});
-      };
-      if(!pieces.length&&!state.outfits.length)card(box,'Your wardrobe is empty','The Tailor keeps a receipt for every new suit.');
-      state.outfits.forEach((suit,index)=>{
-        const row=card(rack,'Suit '+(index+1)+' · '+suit.outfit);
-        portrait(row,{...state,...suit},[]);
-        button(row,'Wear suit',async()=>{await act({type:'wear_suit',index});refresh();outfits();});
-      });
-    }
-    if(shop && hats==='ties'){
-      const nav=add(box,'nav',null,'npc-actions');
-      box.insertBefore(nav,rack);
-      const design=[cuts,fabrics,colors].map((list,i)=>{
-        const label=add(nav,'label',['Shape ','Pattern ','Color '][i]);
-        const select=add(label,'select');
-        for(const [n,value] of list.entries())select.append(new Option(value,String(n)));
-        select.onchange=display;
-        return select;
-      });
-      function display(){
-        rack.replaceChildren();
-        const [cut,pattern,color]=design.map(s=>Number(s.value));
-        piece(neckwear[40*cut+10*pattern+color]);
-      }
-      display();return;
-    }
-    for(const item of pieces)piece(item);
-    function piece(item){
-      const bought=state.apprenticeship.cosmetics.includes(item.id),on=state.apprenticeship.equipped.includes(item.id);
-      const row=card(rack,item.label);
-      portrait(row,state,outfitWith(worn,item));
-      if (item.slot === 'board') add(row,'p',item.look.broom ? item.note : 'Select this deck to ride it outdoors.');
-      if(shop)add(row,'p',item.note);
-      if(hats && bought)add(row,'strong',on?'Wearing':'Owned');
-      const lock=!bought&&cosmeticLock(state,item);
-      if(lock)add(row,'small',lock);
-      const b=button(row,bought?(on?'Put away':'Wear now'):'Buy · '+item.price+' gold',async()=>{
-        if(!bought && b.dataset.confirm!=='yes'){
-          b.textContent='Confirm · '+item.price+' gold';b.dataset.confirm='yes';
-          const cancel=button(row,'Cancel',()=>{b.dataset.confirm='';b.textContent='Buy · '+item.price+' gold';cancel.remove();});
-          return;
-        }
-        await act({type:bought?'apprenticeship_equip':'apprenticeship_buy_cosmetic',id:item.id,worn:!on,wear:false});
-        refresh();
-        if(!bought){
-          sound('coin');
-          if(!box.isConnected)return;
-          box.querySelector('small').textContent=state.gold+' GOLD';
-          row.remove();piece(item);return;
-        }
-        outfits(shop,hats);
-      });
-      b.disabled=!!lock||(!bought&&state.gold<item.price);
-    }
-  }
   function guide(box){
     const list=add(box,'details');add(list,'summary','Field guide · '+Object.keys(state.fishing.best).length+' of 3');
     for(const [id,[name,oddity]] of Object.entries(FISH)){
@@ -246,6 +153,24 @@ export function domeActivities(api){
       const b=button(box,id==='widget'?desc:name+' · '+desc,()=>go(id,null,true));
       b.dataset.lift=id;
       if(state.zone===id){b.textContent+=' · Here';b.disabled=true;}
+    }
+  }
+  function firmElevator(){
+    const current=firmFloor(state.zone);
+    if(!current)return;
+    const box=page('Hardsell & Firestone','Elevator   /   Floor '+current.number,'Choose a floor');
+    box.classList.add('firm-lift');
+    for(const floor of FIRM_FLOORS.slice().reverse()){
+      const b=button(box,null,()=>go(floor.id,floor.landing,true));
+      b.dataset.lift=floor.id;
+      add(b,'span',floor.number,'lift-number');
+      const label=add(b,'span',floor.name);
+      add(label,'span',floor.detail,'lift-detail');
+      if(floor===current){
+        b.disabled=true;
+        b.setAttribute('aria-current','location');
+        add(b,'small','Here');
+      }
     }
   }
   function redacre(){
@@ -283,6 +208,6 @@ export function domeActivities(api){
       card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
   }
   const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-    production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>outfits(true,'ties'),wardrobe:()=>outfits(),accessories:()=>outfits(true),hat_rack:()=>outfits(true,true),fish:()=>fish(),widget_lift:lift,market,registry:()=>registryDesk(ui)};
+    production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>openWardrobe(ui,'ties'),wardrobe:()=>openWardrobe(ui),accessories:()=>openWardrobe(ui,'shop'),hat_rack:()=>openWardrobe(ui,'hats'),fish:()=>fish(),widget_lift:lift,firm_lift:firmElevator,market,registry:()=>registryDesk(ui)};
   return {cleanup,remember,actions,guide,founder:lq.founder};
 }

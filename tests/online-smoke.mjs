@@ -8,6 +8,7 @@ import process from 'node:process';
 import { ZONES } from '../js/world/zones.js';
 import { CUSTODY_POS } from '../js/world/east.js';
 import { DISTRICT_VISITORS } from '../js/data/mars-court.js';
+import { COURT_VERSION } from '../js/data/mock-court.js';
 import { voteStep } from '../js/data/agent-debate.js';
 import { JUSTICE_SOURCES, justiceCitation } from '../js/data/justice-sources.js';
 import { assignedDesk,deskSeats,LIMITS, CLOSE_CODES } from '../js/online/protocol.js';
@@ -107,6 +108,34 @@ await check('case searches stay private to the caller and require reviewed terms
   if(!health.courtListener)for(const clerk of ['nora','mateo']){
     expect((await ask({...sample,clerk})).status===503,'unconfigured searches');
   }
+});
+
+await check('regulatory map checks presence and origin before using the account allowance', async () => {
+  const who=email('ray');
+  let id=0;
+  const act=async action=>(await post('/api/account/act',who,{clientId:'ray-'+RUN,seq:++id,action})).json();
+  const read=()=>api('/api/regulatory',who);
+  const ask=(body,origin=BASE)=>api('/api/regulatory',who,{
+    method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body),
+  });
+  expect((await act({type:'create_character',name:'Map Tester'})).ok,'create map visitor');
+  expect((await read()).status===409,'must visit the room');
+  for(const zone of ['hallway','lobby','street','lq_lobby','lq_regulatory']){
+    expect((await act({type:'set_zone',zone})).ok,'visit '+zone);
+  }
+  const sample={country:'AU',topic:'overview'};
+  expect((await ask(sample,'https://example.invalid')).status===400,'wrong origin');
+  expect((await ask({...sample,question:'unapproved text'})).status===400,'extra fields rejected');
+  const status=await (await read()).json();
+  expect(status.ok&&status.left===3&&status.inFlight===0,'read and validation leave all three searches');
+  // This smoke test never supplies a credential. Paid responses, rejections
+  // and retries use a mocked MCP transport in regulatory.test.mjs.
+  const missing=await ask(sample);
+  expect(missing.status===(status.live?400:503),'missing personal key or disabled integration');
+  const refusal=await missing.json();
+  expect(!refusal.ok&&refusal.code===(status.live?'key_required':'disabled'),'no shared-key or anonymous fallback');
+  const after=await (await read()).json();
+  expect(after.ok&&after.left===3&&after.inFlight===0,'no reserved slots after refusal');
 });
 
 await check('me reports the dev identity', async () => {
@@ -439,6 +468,51 @@ await check('ask-justice requires identity, same origin, an active player and a 
     expect(!saved.includes(payload.question) && !saved.includes(body.text) && !saved.includes(chief.text),'transcript excluded from save');
     for(const socket of [visitor,observer,away])expect(!socket.inbox.some(is('justice')),'no extra exchange');
   } finally { visitor.close(); observer.close(); away.close(); }
+});
+
+await check('jury moderator checks the closed record and shares the panel with the gallery', async()=>{
+  const origin=new URL(BASE).origin;
+  if (!['localhost','127.0.0.1','[::1]'].includes(new URL(BASE).hostname) ||
+      !(await (await fetch(BASE+'/health')).json()).justicesStub) return;
+  const host=email(71), observer=email(72), zone='district_court';
+  const judge='scj-107', moves=['direct','seen','limit','defendant','receipt','gap'];
+  const ask=(who,session,id)=>api('/api/jury',who,{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({session,focus:'still',requestId:'panel-'+RUN+'-'+id,...(session?{}:{judge,moves})})});
+  for(const who of [host,observer]){
+    let seq=0;
+    for(const action of [{type:'create_character',name:'Jury Scout'},...['hallway','lobby','street',zone].map(zone=>({type:'set_zone',zone}))])
+      expect((await (await post('/api/account/act',who,{clientId,seq:++seq,action})).json()).ok,'entered court');
+  }
+  const lead=await connect(host), gallery=await connect(observer);
+  try {
+    for(const s of [lead,gallery]){
+      await s.next(is('snapshot'));
+      s.send({t:'join',zone,...ZONES[zone].spawn});
+    }
+    const practice=(s,op,args={})=>s.send({t:'practice',version:COURT_VERSION,op,...args});
+    practice(lead,'host',{judge});
+    const {session}=await lead.next(is('practice'));
+    expect(session,'hosted');
+    practice(gallery,'watch');
+    await gallery.next(is('practice'));
+    await lead.next(is('practice'));
+    expect((await ask(host,session,1)).status===409,'no premature jury');
+    for(const [rev,move] of moves.entries()){
+      practice(lead,[2,3,5].includes(rev)?'substitute':'move',{move,rev,session});
+      const msg=await lead.next(is('practice'));
+      expect(msg.state?.rev===rev+1,'advance '+move+' '+msg.error);
+    }
+    expect((await ask(observer,session,2)).status===409,'read-only gallery');
+    const response=await ask(host,session,3);
+    expect(response.ok && (await response.json()).jury.stub,'local moderator');
+    const shared=await gallery.next(msg=>msg.t==='practice'&&!!msg.state?.jury);
+    expect(shared.state.jury.focus==='still','panel shared');
+    expect((await ask(host,session,4)).status===409,'already convened');
+    practice(lead,'end',{session});
+    await lead.next(msg=>msg.t==='practice'&&msg.closed);
+    expect((await ask(host,null,5)).ok,'private trial replay');
+  } finally {lead.close();gallery.close();}
 });
 
 await check('jail visitors can walk outside the locked cell but cannot enter it',async()=>{

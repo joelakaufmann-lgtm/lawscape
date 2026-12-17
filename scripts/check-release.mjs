@@ -58,7 +58,7 @@ async function checkLink(link, from, base) {
   assert.ok(target.startsWith(base + path.sep), `Link leaves package: ${from}: ${link}`);
   assert.ok((await stat(target)).isFile(), `Missing linked file: ${from}: ${link}`);
 }
-for (const file of ['index.html', 'game.html']) {
+for (const file of ['index.html', 'game.html', 'assets/mars/rehearsal/index.html']) {
   for (const match of (await read(file)).matchAll(/(?:src|href)="([^"]+)"/g)) await checkLink(match[1], file, dist);
 }
 assert.ok(html.includes('href="game.html"'), 'Landing page must link to the game');

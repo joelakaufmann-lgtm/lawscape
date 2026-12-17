@@ -4,7 +4,11 @@ import { speakDialogue, dismissSpeech } from './speech.js';
 
 const $ = (id) => document.getElementById(id);
 
+let dispose;
 function resetPanel(){
+  const close=dispose;
+  dispose=null;
+  close?.();
   const panel=$('dialogue');
   panel.querySelector('.table-actions')?.remove();
   dismissSpeech('dialogue');
@@ -12,8 +16,9 @@ function resetPanel(){
   delete panel.dataset.table;
   delete panel.dataset.feedback;
 }
-export function showDialogue({ name, text, choices = [] }) {
+export function showDialogue({ name, text, choices = [], onClose }) {
   resetPanel();
+  dispose=onClose;
   delete $('dialogue').dataset.feedback;
   delete $('dialogue').dataset.justice;
   $('dialogue-name').textContent = name;

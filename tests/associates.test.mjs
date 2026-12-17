@@ -27,7 +27,7 @@ test('the Associates’ Floor has ten uniquely named assigned desks, each with a
   }
 });
 
-test('the floor connects to the main office in both directions with walkable destinations', () => {
+test('the floor connects to the firm lobby in both directions with walkable destinations', () => {
   const toOffice = zone.portals.find((p) => p.to === 'office');
   const fromOffice = ZONES.office.portals.find((p) => p.to === 'associates');
   assert.ok(toOffice && fromOffice);
@@ -48,7 +48,7 @@ test('BarMail opens at a claimed open desk but nowhere else on the floor without
   assert.equal(canAccessBarMail({ ...player, upgrades: ['work_phone'] }), true);
 });
 
-test('online, the main office has no computer: work needs a claimed desk and the phone is read-only', () => {
+test('online, the firm lobby has no computer: work needs a claimed desk and the phone is read-only', () => {
   const player = { ...freshState(), zone: 'office' };
   assert.equal(canAccessBarMail(player, false, false), true, 'solo keeps the office computer');
   assert.equal(canAccessBarMail(player, false, true), false);

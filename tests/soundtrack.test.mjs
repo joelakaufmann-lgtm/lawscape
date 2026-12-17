@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { CAMPUS } from '../js/data/campus.js';
 import { AMBIENCE, MUSIC_DEVICES, PLAYABLE_TRACKS, SOUND_PROFILES, TRACKS } from '../js/data/soundtrack.js';
 import { resolveScene } from '../js/audio/scene.js';
+import { MERIDIAN, meridianPulse } from '../js/audio/meridian.js';
+import { BOBBY } from '../js/audio/bobby.js';
 import { gameVoicesAllowed, setMusicZone, setRecordingActive } from '../js/audio/music.js';
 import { normalizePrefs, prefs } from '../js/prefs.js';
 import { freshState, normalizeSave, setHomeView, homeSpeakerTrack, state } from '../js/state.js';
@@ -16,6 +18,95 @@ import { freshDoc, applyAccountAction, homeOf, loadDoc } from '../server/account
 const buy = (p, id) => applyAction(p, {type:'buy_upgrade', id}, {now:1});
 const choose = (p, device, track) => applyAction(p, {type:'select_music', device, track}, {now:2});
 const headphones = { upgrades:['headphones'], listening:{headphones:'street'} };
+
+test('the woofer pulse follows the kick and settles during fills and breaks',()=>{
+  assert.equal(meridianPulse(-.1),0);
+  assert.equal(meridianPulse(0),1);
+  assert.ok(meridianPulse(1)<.2);
+  assert.equal(meridianPulse(2),1);
+  for(const step of [62,128,139,158,254])assert.equal(meridianPulse(step),0);
+  assert.equal(meridianPulse(256),1);
+});
+
+test('only Ray’s room automatically plays Signal Meridian, and the normal device controls take priority', () => {
+  const room='lq_regulatory';
+  assert.deepEqual(Object.keys(CAMPUS).filter(zone=>resolveScene(zone).music==='meridian'),[room]);
+  assert.equal(resolveScene(room,headphones).music,'street');
+  const player={...freshState(),zone:room,upgrades:['headphones']};
+  choose(player,'headphones','meridian');
+  assert.equal(resolveScene('lq_lobby',normalizeSave(player)).music,'meridian');
+  assert.equal(resolveScene('courtroom',{...player,phase:'recess'}).music,null);
+  choose(player,'headphones','off');
+  assert.equal(resolveScene('lq_lobby',player).music,'associates');
+  assert.equal(resolveScene(room,player).music,'meridian');
+});
+
+test('Bobby’s Packet Run belongs to Shipping Depot and follows the player’s listening choices', () => {
+  assert.deepEqual(Object.keys(CAMPUS).filter(zone=>resolveScene(zone).music==='bobby'),['depot']);
+  assert.equal(resolveScene('depot',headphones).music,'street');
+  const player={...freshState(),zone:'depot',upgrades:['headphones']};
+  choose(player,'headphones','bobby');
+  assert.equal(resolveScene('office',normalizeSave(player)).music,'bobby');
+  assert.equal(resolveScene('district_court',player).music,null);
+  choose(player,'headphones','off');
+  assert.equal(resolveScene('office',player).music,'office');
+  assert.equal(resolveScene('depot',player).music,'bobby');
+});
+
+function captureLoop(theme) {
+  const events=[], buffers=[];
+  const output={}, echo={};
+  const ctx={
+    sampleRate:44100,
+    createBuffer(channels,frames){
+      assert.equal(channels,1);
+      const data=new Float32Array(frames);
+      buffers.push(data);
+      return {getChannelData:()=>data};
+    },
+    createGain(){return {gain:{},connect(dest){assert.ok(dest===output||dest===echo);}};},
+    createBufferSource(){
+      return {playbackRate:{},connect(level){this.level=level;},start(at){
+        events.push({at,buffer:this.buffer.getChannelData(0),rate:this.playbackRate.value,volume:this.level.gain.value});
+      }};
+    },
+  };
+  const play=theme.sequencer(ctx,output,echo);
+  const eighth=30/theme.bpm;
+  for(let i=0;i<256;i++)play(i,i*eighth);
+  for(const data of buffers){
+    assert.ok(data.every(sample=>Number.isFinite(sample)&&Math.abs(sample)<1));
+    assert.ok(data.some(sample=>Math.abs(sample)>.01));
+  }
+  const voices=buffers.length;
+  const loop=events.splice(0);
+  theme.sequencer(ctx,output,echo)(256,0);
+  assert.equal(buffers.length,voices);
+  assert.deepEqual(events,loop.filter(event=>event.at<eighth));
+  return {events:loop,eighth};
+}
+
+test('Bobby alternates a swung beat with a steady kick and a four-bar rest over 80 seconds', () => {
+  const {events,eighth}=captureLoop(BOBBY);
+  assert.equal(256*eighth,80);
+  const kick=events[0].buffer;
+  const kicks=events.filter(event=>event.buffer===kick).map(event=>event.at);
+  const bar=8*eighth;
+  assert.deepEqual(kicks.filter(at=>at<bar),[0,3.565*eighth,4*eighth]);
+  assert.deepEqual(kicks.filter(at=>at>=8*bar&&at<9*bar),[20,20.625,21.25,21.875]);
+  assert.ok(!kicks.some(at=>at>=16*bar&&at<20*bar));
+  assert.ok(kicks.includes(20*bar));
+});
+
+test('the 32-bar techno arrangement loops on tempo, with a four-bar break and a reusable kit', () => {
+  const {events,eighth}=captureLoop(MERIDIAN);
+  assert.equal(MERIDIAN.bpm,132);
+  const kick=events[0].buffer;
+  const kicks=events.filter(event=>event.buffer===kick);
+  assert.ok(kicks.every(event=>Math.abs(event.at/(2*eighth)-Math.round(event.at/(2*eighth)))<1e-6));
+  assert.ok(!kicks.some(event=>event.at>=16*8*eighth&&event.at<20*8*eighth));
+  assert.ok(kicks.some(event=>event.at===20*8*eighth));
+});
 
 test('every destination has an explicit score policy and planned chambers cues stay silent', () => {
   assert.deepEqual(Object.keys(SOUND_PROFILES).sort(), Object.keys(CAMPUS).sort());

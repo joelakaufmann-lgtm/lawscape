@@ -108,7 +108,7 @@ export function applyAction(player, action, ctx) {
   if (!handler) throw new Error(`Unknown action: ${type}`);
   if (!ctx || !Number.isFinite(ctx.now)) throw new Error('Action context requires a clock.');
   const context = { rng: Math.random, ...ctx };
-  if(ctx.world?.guest&&['wear_suit','legacy_suit','apprenticeship_equip'].includes(type))
+  if(ctx.world?.guest&&['wear_suit','legacy_suit','apprenticeship_equip','dress_pet'].includes(type))
     throw Error('Use your own wardrobe.');
   if(type.startsWith('deposition_')&&type!=='deposition_start'){
     const s=player.deposition;

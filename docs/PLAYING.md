@@ -109,9 +109,10 @@ guidance, and export your responses from a committed email. They are not graded.
 Click or tap a floor tile to walk. Select a highlighted person or object to walk
 over and interact. WASD and arrow keys also move. Press `E` beside a door or object to use it. The public entrances
 line **The Judicial Dome**. Hover over a building to see its name. Select the building to walk to its door. **Travel**
-(or T) shows all 38 destinations. Visit a room through its entrance to
+(or T) shows all 39 destinations. Visit a room through its entrance to
 unlock its shortcut. Reach the upper floors of LQ HQ by elevator from the lobby.
-Search the dome map, select a destination and choose **Show entrance**.
+Select a landmark on the dome map to see its rooms and floors. You can also
+search the cards below by place, activity or resident. Choose **Show entrance**.
 Follow the gold marker or tap the instruction to walk to the next door.
 Choose the highlighted stop at a lift. The marker advances with you. Use
 **Cancel route** to clear it. Previewing a place leaves its shortcut locked.
@@ -122,12 +123,21 @@ the Associates’ Floor in the online firm, even on your first commute.
 Open **Travel** for the beach, garden, pond, Redacre and your hoverboard.
 Close a panel with its close button or Escape.
 
-On the Associates’ Floor, select the large screen on the left wall or choose
-**High scores** to see the full billable-hours board.
+Enter **Hardsell & Firestone** from the street on floor 1. Choose the brass
+elevator on the right, the floor directory or the **Elevator** button.
 
-Explore your office, Jim's corner office, Linda's office, the conference room,
-the Associates' Floor, the Supreme Court of Mars, Shannon’s, The Judicial Dome and its park,
-and The Tudor, where your apartment is (lobby, lift, a hallway on each floor).
+| Floor | Stop |
+| --- | --- |
+| 4 | Jim Hardsell’s Office |
+| 3 | Linda Firestone’s Office |
+| 2 | Conference Room |
+| 1 | Lobby, filing cabinet, upgrades and street exit |
+
+Use the lobby’s **Associates’ Floor** side door for the shared desks. The
+larger brass plates show usernames and mark assigned desks when the owner
+is away. Select the large screen on the left wall or **High scores** to see
+the billable-hours board. Choose **Firm lobby** to return to floor 1.
+
 Scroll, pinch or press `+` and `-` to zoom. Press `0` to reset the zoom or `M` to mute.
 Outside, choose **Dome overview** for the whole district and **Return to street**
 to restore your walking zoom. Smaller steps near the overview help you keep
@@ -152,8 +162,8 @@ Recordings and depositions take priority over music.
 
 At recess, each of the nine Mars justices has a short, fictional greeting
 in a synthetic voice. Only the player who starts the conversation hears it.
-Select **▶ Robot voice** in the bubble to hear it again. After asking any
-Justice a question online, select **Listen** to hear the latest reply.
+Select **▶ Robot voice** in the bubble to hear it again. In a guided or live
+conversation, select **Listen** to hear the latest reply and its cited passage.
 Only your browser plays it. Your question and firm chat stay in text.
 The voices are synthetic and vary by device. Your browser may process
 speech online. **Settings → Character voices** also controls the debate and
@@ -178,15 +188,17 @@ the bailiff, where everyone sits. Choose **Ask about the Supreme Court** for
 the U.S. Court’s procedures, opinions, argument audio or Mars recess hours.
 
 During **recess**, four robots stay on the courtroom floor. Look for a pair
-chatting in the Great Hall, Law Library or Mothership Cafe. Three others visit
+chatting in the Great Hall, Law Library, Mothership Cafe, Law School,
+on the street or at the State Bar. Three others visit
 **Judge’s Chambers**, through the door to the right of the bench. The group
-changes at each recess. Tap a robot, press **E** beside one, or choose **Meet
+changes at each recess and hourly after 4 PM. Tap a robot, press **E** beside one, or choose **Meet
 the justices**. The directory shows where to meet each robot. Visit chambers or
 follow the entrance marker for a public stop. The robots return before a session.
 
-In solo play, choose **Read the opinion** to open the source at the cited page.
-**Case facts and excerpts** gives you the background and selected passages.
-Live Q&A requires an online firm.
+In solo play, choose **Ask about the case**, **Try a hypothetical** or
+**Follow up**. These guided exchanges are available with all 14 robots.
+Choose **Read exchange** for the excerpt or **Read the opinion** to open
+the cited page. Custom questions require a configured online firm.
 
 In the online firm, choose **Ask a question** or tap a visitor in chambers.
 Write your own question or choose **Case question**, **Hypothetical** or
@@ -201,9 +213,8 @@ and a page link for each passage. The robot’s explanation can be wrong. If its
 sources only cover part of the question, look for the **Law clerk** section
 with suggestions for further research.
 
-Answering a question uses the firm’s Anthropic allowance. Anthropic receives
-the current question and, for follow-ups, the previous one. The law clerk may
-send general search terms to CourtListener. Leave out personal or client details.
+**Warning: do not put information from active cases on Earth.**
+
 Answered questions appear in temporary chat across the firm. Unsent drafts
 stay on your device. Closing the conversation clears its follow-up context.
 
@@ -219,6 +230,66 @@ as of December 2026. Use the arrow keys or tap a portrait to see each justice’
 name, title and date of joining the Court. During recess, select **Talk to**
 to walk over to that same robot. When the court sits, you can still read
 the profiles and see a sample greeting.
+
+### Simulated oral argument
+
+At the **Great Hall → Information Desk** or the **Courtroom → Lectern**,
+choose **Host live argument** online or **Argue in court** in solo play.
+Pick a case and a question, or argue from the briefs. Select **Start live
+argument** to walk up to the lectern. Type your answer and select **Submit
+answer** or press Ctrl + Enter (⌘ + Enter on Mac). Try “The record is
+complete.” in the opening *Jouppi* exercise and listen for the follow-up.
+You can pass with an empty answer. In a full argument, **Yield time**
+moves to individual questions. The clock estimates speaking time from the
+words exchanged, so you have time to type.
+
+In the online firm, other players can select **Watch live** in the Great
+Hall or courtroom. Switch between **Lectern**, **Bench** and **Gallery**.
+Everyone in the gallery sees the current question and the full history of
+submitted answers, including people who join later. Only the player at the
+lectern can answer. Drafts stay on that device. Use public case facts only.
+Leaving the gallery keeps the session open for the others. When counsel
+ends the session, disconnects or goes 20 minutes without a submission, the
+firm clears the transcript.
+
+**Court audio** plays an original question clip. **Transcript** with a
+synthetic reading uses the original words. **Simulation** marks new practice
+questions. The robots use your browser’s synthetic voices, which may rely on
+an online service. **Voices** and **Replay** control your own sound. Read
+the captions if speech is unavailable.
+
+#### Private practice
+
+For a private drill with a review, choose **Take the lectern**. You start
+in **Jouppi v. Alaska**, answering
+Chief Justice Roberts as counsel for the United States. Listen to the question
+or read it, then type your answer and select **Submit answer**.
+
+- **Continue in practice** asks an original follow-up based on your words.
+  Try “The record is complete.” Then select **Revise previous answer** and
+  try “We need more evidence.” Compare the questions you get.
+- **Reveal the record** shows what actually followed. Open **Replay** to search
+  the transcript, jump to an advocate or try a different question.
+- **From the briefs** at the desk or lectern starts a fresh exercise without
+  showing the recorded argument. Use **Change case**, choose an advocate
+  and a bench, then select **Begin rehearsal**. For a complete hearing, pick
+  **Full argument** and **All advocates in order**. You can reserve rebuttal
+  time, pass or yield to individual questions.
+
+**End & review** shows your answers, opposing points and links to sources.
+Check the feedback, especially citations and qualifications. Ask Supreme
+Court 0.3.1 uses local wording rules. The exercise is ungraded. It leaves your
+gold, Ethics and game clock alone. In these private drills, typed responses
+stay on your device even in the online firm. Use **Save review** for a JSON
+copy before leaving.
+
+The December 2026 collection includes 27 briefs exercises, 21 searchable
+transcripts and nine offline question clips from Jouppi. Select **Stream
+Court audio** for a full recording online. Caption timing is approximate.
+Optional dictation may send speech to your browser provider. Use public
+case facts only.
+
+### Attend a recorded argument
 
 At the **Information Desk** in the Great Hall, select **Yes, start the argument**
 to walk into the courtroom with three robot advocates. You take a seat behind
@@ -249,7 +320,7 @@ The live multiplayer court follows its own schedule.
 
 ### Practice a deposition
 
-Visit the **Review file** cabinet for objection types, examples and clues for the
+Ride the firm elevator to **2 · Conference Room**. Visit the **Review file** cabinet for objection types, examples and clues for the
 selected rules. The reference is also available during setup and breaks.
 At the **conference table**, choose a file, a side and the federal or
 California exercise. Select **Begin** to bring in the witness, opposing
@@ -305,9 +376,16 @@ server hall; every rack and plaque explains what it is, W.A.T.T., the robot
 facilities technician, will talk, and the **Operations Console** streams the
 code that runs LawScape with a link to each file on GitHub.
 
-Meet **Mara Calder** near the entrance or select **Mara · Mining crew**.
-She’s the human supervisor of the robot miners terraforming Mars. Ask about
-Spade and Rill, then check the shift log to see what’s coming by rover.
+Meet **Mara Calder**, the robot supervisor, near the entrance or select
+**Mara · Guided tour**. Choose **Give me a guided tour** and follow her
+through seven stops, from the network racks to the operations console.
+Choose **Next stop** when you’re ready to move, **Hear Mara again** to
+replay a stop, or **End tour** to explore on your own. Escape also ends the
+tour. Her synthetic voice depends on your device and **Settings → Character
+voices**. Her captions remain available with audio off.
+
+Mara also coordinates the mining robots. Ask about Spade and Rill, check the
+shift log or open the **QuickShip manifest** to deliver parts.
 
 ### Visit the Law Library
 
@@ -334,7 +412,26 @@ marble Founders’ Lobby and select either statue to inspect its plaque.
 Choose [Take LQ Assess](https://www.legalquants.com/assess) below Jamie Tso.
 **Join Us** below Raymond Sun describes the [Residency](https://residency.legalquants.com/)
 and [Foundations](https://foundations.legalquants.com/).
-The central **Elevator** serves three upper floors, open during preview.
+The central **Elevator** serves four upper floors, open during preview.
+
+Ride to **Ray’s Regulatory Room** on floor 4. The towers play **Signal Meridian**,
+an original techno loop at 132 BPM. Take off your headphones to hear it.
+Select **Global Regulatory Map**. The scrolling figures are simulated.
+Pause the ticker to stop the moving dots too. Select a place on the map or
+use the jurisdiction list, then choose a topic.
+
+- **Online**, enter your own [TechieRay API key](https://www.techieray.com/subscription/portal)
+  and select **Search**. LawScape passes your key to TechieRay with each lookup.
+  **Clear** or close the map to forget it. Each LawScape account can complete
+  three searches per UTC day. Your plan’s own call limits also apply.
+- **Free TechieRay accounts** can ask three AI questions a day directly on
+  [the tracker](https://www.techieray.com/GlobalAIRegulationTracker).
+  [API keys require an eligible plan](https://www.techieray.com/pricing).
+- **Solo** offers three local study searches per UTC day in this browser.
+  Gold dots mark study guides. The contracting and jurisdiction links on
+  the side are available in either mode without using a search.
+
+Use the elevator to explore the other floors.
 
 - Try the [LQAI](https://www.legalquants.com/lqai) simulations in **LQ Laboratory**.
   Trace a table cell to its clause, run a playbook or test a matter’s local-only setting.
@@ -361,17 +458,20 @@ Try `find lq in London` to find a signal.
 
 Visit **Tailor** between the law office and The Tudor. Try on a suit
 and choose its colors for free. A confirmed fitting costs **100 gold** for the
-first fitting of each combination. Wear purchased looks again free from your
-wardrobe at home, including Redacre, or at Hem’s. Wardrobe holds owned
-and earned items and a saved look from earlier versions. Use **Tailor → Shop**
-for accessories and formalwear. Try the **Hat rack** or **Tie shop**. Classic
-and slim ties cost 35 gold and bow ties cost 45. Mix ten colors with four
-patterns. Preview a piece, confirm the purchase and choose **Wear now**.
+first fitting of each combination. Change for free at your own home, including
+Redacre, or at Hem’s. **Wardrobe** shows only pieces you own, including your
+starting suit and earned items. Choose **Mirror** for grooming.
+Use **Tailor → Shop** for accessories, formalwear and pet outfits. Try the
+**Hat rack** or the **Tie shop** beside the velvet bench. Classic and slim ties
+cost 35 gold and bow ties cost 45. Mix ten colors with four patterns.
+Check your design in the preview, confirm the purchase and choose **Wear now**.
 Only one piece of neckwear fits at a time.
 
-**Journal → Characters met** starts with unnamed silhouettes. Talk to people
-to reveal their names, jobs and the last place you met. Choose **Show entrance**
-to get back there. The journal stays private. It saves no conversation text.
+**Journal → Characters met** starts with unnamed gray silhouettes. Talk to
+people to reveal their names, jobs and the last place you met. New faces
+appear first. Choose **Show entrance** to get back there. When a judicial
+robot has moved during recess, choose its current stop instead. Your journal
+stays private and saves no conversation text.
 
 Head east past The Tudor, the Supreme Court of Mars and Shannon’s. At
 **Mothership Cafe**, pick one of two chairs at a table. Copper will take your order. With character voices on, listen for a welcome,
@@ -392,8 +492,10 @@ away to free your seat.
 
 Between the barber and LQ HQ, visit the **Shipping Depot**, owned by
 **QuickShip Logistics, LLC**. Select **Bobby · Rover Driver** to ask
-Bobby “Big Rig” Benson about deliveries to pods without tunnels. His
-Sandoval deposition is in the firm’s conference room. Open **Dispatch** to
+the humanoid robot Bobby “Big Rig” Benson about deliveries to pods without
+tunnels. Listen to *Bobby’s Packet Run*, his lo-fi techno loop, with music
+on and in-game headphones off. His Sandoval deposition is on floor 2 of the
+firm. Open **Dispatch** to
 take a digger tooth to Mara Calder at the Data Center, then return to QuickShip
 to file the delivery receipt.
 
@@ -418,8 +520,8 @@ replies from this attorney count, including those in Mixed practice.
   York** answers. The California Convertible Hoverboard costs **1,500** after
   **10 California** answers. Only correct answers count. The sunset board
   is ready to ride without buying the standard board.
-- Bring home the Objection! Neon Sign for **350**, dress your adopted cat or
-  dog for **500**, or display each fish species you’ve caught in the **750**
+- Bring home the Objection! Neon Sign for **350**, buy your adopted cat or
+  dog a **500** gold suit at Hem’s, or display each fish species you’ve caught in the **750**
   gold Martian Aquarium. The Personal Robot Butler serves coffee for a
   one-time purchase of **3,000**. Name it at checkout or rename it for free in
   **Collectibles** or at home. Guests see your choice in either home. After **100 correct answers** across all
@@ -448,10 +550,20 @@ Continue east past LQ HQ to the **District Court of Mars**. Enter through the re
 box is on your left and the witness box on your right. Use **Select judge**
 at the empty bench or **Ask to preside** in chambers. In *Mars v. Moneybags*,
 question Hem and the defendant, respond to objections and compare two
-exhibits. Mina Reyes calls the matter and Copperfield keeps notes. Follow the
+exhibits. District Clerk Tim Tungsten calls the matter and Copperfield keeps notes. Follow the
 witness to the stand, choose **Focus speaker** or return to a view of the whole
 courtroom. **Skip walk** affects only your view. Close and reopen the bench
 to resume. Private practice ends when you adjourn or reload.
+
+After cross-examination, choose a finding and scroll to **Simulated jury**.
+Choose the first issue for Chief Justice Roberts to put to four jurors.
+**Call scripted jury** is free. **Ask the Chief** uses one live question
+when the firm has enabled it. Listen to the Chief, compare how each juror
+weighs the evidence and select **See finding**. In a shared trial, the host
+calls the jury. Counsel and gallery can read the same discussion at their own
+pace. Open **What if?** to see how a clear photo, a prior acknowledgment
+or both would change the jurors’ reasoning. This exercise stays on your
+device and leaves the shared record intact. The appeal in *Vega* stays with the bench.
 
 At the Great Hall desk or through Derek Balam, choose **Vega v. Movemo**.
 Interview P.I.X., respond to Linda Firestone’s objections and seal the record
@@ -467,10 +579,16 @@ captions and voice volume. **Hear line** uses your device’s available voices.
 Leaving the hearing releases a seat. A disconnected advocate has 30 seconds
 to return. Only confirmed moves are shared with participants.
 
+When a shared District Court trial is underway, you can see the attorneys,
+witnesses and four jurors as soon as you enter. Choose **Watch live** for
+a gallery seat and captions, or **Join trial** to take an open counsel seat.
+**Walk around** returns you to the floor while keeping your place. Choose
+**Resume trial** to sit back down. Leaving the room releases your place.
+
 Take the bronze side door by the District Court jury box to
 **Judge’s Chambers**. The Ruth Bader Ginsburg, Antonin Scalia, Anthony Kennedy,
 Stephen Breyer and John Paul Stevens robots are here between hearings. Select one
-to read an opinion in solo play. Online, choose one of six starter questions
+for a guided exchange in solo play. Online, choose one of six starter questions
 or type your own, then ask a follow-up. The firm can see the exchange.
 Use **Production Schedule** on the left to browse
 116 U.S. Supreme Court justices in production order. Search by name, case
@@ -517,12 +635,14 @@ on 5. The market is a simulation.
 
 ### East of Widget
 
-Sit at a **Law School** bench to join Professor Jev’s class. Answer in chat
+Select **Ethics quiz** in the Law School to hear Professor Jev ask a question.
+You can also sit at a bench to join his class on ethics and the missing mugs. Answer in chat
 or type **Pass**. Online, the professor rotates among seated students.
 Choose **Ask about ethics** for office hours, then pick a state to see
 the matching library entry and its [Ethics Check source](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
 Choose **Quiz me** for three ungraded ethics decisions and a follow-up that
 changes one fact. Pick a jurisdiction, request a hint or replay an explanation.
+The final practice score counts all four decisions.
 Each answer includes a reason and source. These exercises await independent
 review and leave BarMail progress alone. Character voices and mute control the
 spoken prompts. Your typed questions stay out of the audio.
@@ -730,10 +850,8 @@ sends a one-time code to your invited email; nothing else is collected.
   the first session. If your sign-in expires, the game asks you to sign in
   again; nothing is lost.
 - **Ask a Justice.** Everyone connected to the firm sees each answered exchange.
-  All submitted questions use the firm’s Anthropic allowance, including the
-  suggested ones. Leave out personal information and client details.
-- AI grading, live hearings and other AI agents are not part of this pilot.
-  Chat is not moderated or saved.
+  **Warning: do not put information from active cases on Earth.**
+- Practice hearings are ungraded. Chat is not moderated or saved.
 
 Use **BarMail → Email HR · Report a bug** to prepare a report. Review and submit
 it yourself on GitHub; the game sends nothing automatically. Avoid client facts

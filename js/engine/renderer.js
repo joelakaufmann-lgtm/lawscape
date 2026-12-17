@@ -12,6 +12,8 @@ import { prefs } from '../prefs.js';
 import { conferenceLine } from '../data/legalquants.js';
 import { growLights } from '../world/planting.js';
 import { drawLQStairs, drawLQLanding } from '../world/lq-lobby.js';
+import { wallAtlas } from '../world/regulatory-map.js';
+import { roomWoofer } from '../audio/music.js';
 import { PROPS, shadow } from '../world/props.js';
 import { drawRamp, drawTunnel } from '../world/tunnels.js';
 import { seatFacingAt } from '../world/zones.js';
@@ -234,7 +236,9 @@ export class WorldRenderer {
       const {rect,anchor,focus}=this.trialFrame;
       const side=rect.left>w*.45, freeW=side?rect.left:w,freeH=side?h:rect.top;
       const {x,y,w:width,h:height}=interior.bounds;
-      const fit=Math.min(freeW/(width*.9),freeH/(height*.92));
+      // Keep both doors, the witness box and the last row of the gallery
+      // inside the unobscured viewport, including at high user zoom.
+      const fit=Math.min(freeW/width,freeH/height);
       this.viewScale=focus?Math.min(1.7,fit*2.4):fit;
       this.cam.x=freeW/(2*this.viewScale)-(focus?anchor.x:x+width/2);
       this.cam.y=freeH/(2*this.viewScale)-(focus?anchor.y-52:y+height/2);
@@ -365,6 +369,7 @@ export class WorldRenderer {
 
     // ---- depth-sorted drawables ----
     const drawables = [];
+    this.tagBoxes = [];
 
     if (zone.walls && !furnished) {
       const wallColor = WALL_COLORS[zone.walls] || PAL.stone;
@@ -452,7 +457,13 @@ export class WorldRenderer {
           ctx.transform(shape.width,0,shape.lean,shape.height,0,0);
           ctx.translate(-anchorX,-anchorY);
         }
-        d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t);
+        const plate = d.def.draw(ctx, s.x, s.y, d.prop, d.prop.type==='committee'?archiveTime:t,
+          d.prop.type==='regulatory_wall' ? wallAtlas() : d.prop.type==='hifi_tower' ? roomWoofer() : undefined);
+        if (d.prop.type === 'opendesk' && plate) {
+          const k = this.viewScale;
+          this.tagBoxes.push({ desk: d.prop, center: (plate.center + this.cam.x) * k, width: plate.width * k,
+            top: (plate.top + this.cam.y) * k, base: (plate.base + this.cam.y) * k });
+        }
         if (d.prop.type === 'opendesk' && d.prop.occupant) {
           const seated = a => a.x === d.prop.seat.x && a.y === d.prop.seat.y && ['sitting','reviewing'].includes(a.activity);
           const worker = seated(player) ? player : remotes.find(r => seated(r.actor))?.actor;
@@ -518,7 +529,8 @@ export class WorldRenderer {
     // Name tags last, so another attorney's name is never hidden behind furniture.
     // A visitor's nameplate would cover the witness and reporter during testimony.
     if (zone.id !== 'conference_room' || (!this.tablePanel && !npcs.length)) {
-      this.tagBoxes = [];
+      // Reserve each desk plate before stacking other players’ names above it.
+      this.tagBoxes.sort((a, b) => b.base - a.base);
       if(this.ownTag && (this.ownTag.flair?.length || this.offsets?.has(player))) {
         this.drawNameTag(this.ownTag,this.spritePoint(player),player,zone);
       }
@@ -726,19 +738,25 @@ export class WorldRenderer {
     const k = 1 / this.viewScale;
     const screenX = (at.x + this.cam.x * this.aspect) * this.viewScale;
     if (screenX < 0 || screenX > this.canvas.clientWidth) return;
+    // A seated associate's username already appears on the desk. Keep their
+    // status and flair just above their head without repeating the name.
+    const atDesk = zone?.id === 'associates' && this.tagBoxes.some(({desk}) =>
+      desk?.occupant && desk.occupant === remote.name && desk.seat.x === actor.x && desk.seat.y === actor.y);
+    const status = this.offsets?.has(actor) ? '' : String(remote.label || '');
+    const flair=remote.record?.flair||remote.flair||[];
+    if (atDesk && (!status || status === 'At my desk') && !flair.length) return;
     ctx.save();
-    const lift = Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
+    const lift = atDesk ? 66 : Math.max(actor?.riding ? 103 : 92, (actor?.height || 0) + 4);
     const top = at.y - lift + (zone?.mansion ? poolDepth(zone,actor)*49 : 0);
     ctx.translate(at.x, top);
     ctx.scale(k, k);
     const s = { x: 0, y: 92 };
-    const name = String(remote.name || 'Attorney');
-    const label = this.offsets?.has(actor) ? '' : String(remote.label || '');
+    const name = atDesk ? status || 'At my desk' : String(remote.name || 'Attorney');
+    const label = atDesk ? '' : status;
     ctx.font = 'bold 11px Verdana, sans-serif';
     const nameWidth = ctx.measureText(name).width;
     ctx.font = '10px Verdana, sans-serif';
     const labelWidth = label ? ctx.measureText(label).width : 0;
-    const flair=remote.record?.flair||remote.flair||[];
     const rows=[];
     for(const text of flair){
       const size=ctx.measureText(text).width+10;

@@ -158,11 +158,17 @@ test('online purchase retries charge once and remove only the purchased wish', (
 test('home deliveries respect their prerequisites and expose only display details to visitors', () => {
   const p = player({correctDone:99,gold:8000});
   assert.throws(()=>buy(p,'degree'),/Correct answers/);
+  assert.throws(()=>buy(p,'pet-suit'),/Tailor/);
+  p.zone='tailor';
   assert.throws(()=>buy(p,'pet-suit'),/Adopt/);
   assert.throws(()=>act(p,{type:'dress_pet',attire:'wig'}),/outfit/);
+  p.zone='depot';
   act(p,{type:'adopt_pet',kind:'cat',name:'Justice'});
   p.correctDone++;
-  for (const id of ['pet-suit','degree','neon','aquarium','butler']) buy(p,id);
+  for (const id of ['degree','neon','aquarium','butler']) buy(p,id);
+  assert.throws(()=>buy(p,'pet-suit'),/Tailor/);
+  p.zone='tailor';
+  buy(p,'pet-suit');
   assert.equal(p.petAttire,'suit');
   act(p,{type:'dress_pet',attire:'wig'});
   p.fishing.best = {glass:37,jaw:50};
@@ -170,6 +176,10 @@ test('home deliveries respect their prerequisites and expose only display detail
   assert.deepEqual(home.pet,{kind:'cat',name:'Justice',attire:'wig'});
   assert.equal(home.diploma,'Taylor Park');
   assert.deepEqual(home.fish,['glass','jaw']);
+  p.zone='depot';
+  assert.throws(()=>act(p,{type:'dress_pet',attire:'off'}),/Tailor/);
+  p.zone='apartment';
+  assert.throws(()=>act(p,{type:'dress_pet',attire:'off'},{world:{guest:true}}),/own wardrobe/);
   act(p,{type:'dress_pet',attire:'off'});
   assert.equal(homeOf(p).pet.attire,undefined);
   p.zone = 'apartment';

@@ -214,3 +214,111 @@
   .arg-transport {gap:3px}
   .arg-caption p {font-size:17px}
 }
+
+/* Private oral argument. The gallery offer stays underneath, with its own
+   playback state, so returning to the clerk never starts a hearing. */
+.arg-moot {margin:16px 0 22px;padding:16px;background:#1b3843;border-block:1px solid #48616a}
+.arg-moot h2 {color:var(--paper)}
+.arg-moot p {color:#c5dadf;font-size:14px;margin-top:4px}
+.arg-moot .arg-choices {margin-top:6px}
+.arg-moot button {border-color:#85c2b7;color:var(--mint)}
+.argument.arg-rehearsal[open] {
+  width:min(1220px,97vw);height:95dvh;display:grid;grid-template-rows:auto minmax(0,1fr);
+  background:#10212c;overflow:hidden;
+}
+.arg-rehearsal header {display:flex;align-items:center;gap:20px;padding:10px 3.4%;border-bottom:2px solid #c49b61}
+.arg-rehearsal h1 {font-size:24px;margin-top:2px}
+.arg-rehearsal header span {margin-left:auto;color:var(--mint);font-size:14px}
+.arg-rehearsal iframe {display:block;border:0;width:100%;height:100%;background:#f7f2e6}
+@media(max-width:680px) {
+  .argument.arg-rehearsal[open] {width:100vw;height:100dvh;max-height:100dvh;border-radius:0;border:0}
+  .arg-rehearsal header {gap:6px;justify-content:space-between;padding:9px 4%}
+  .arg-rehearsal header span {display:none}
+  .arg-rehearsal h1 {font-size:18px}
+  .arg-rehearsal .arg-rubric {font-size:9px}
+  .arg-rehearsal button {font-size:12px;padding:10px;white-space:normal}
+  .arg-moot .arg-choices button {padding:9px 10px;font-size:13px;white-space:normal}
+}
+
+/* The shared lectern pairs a courtroom camera and captions with counsel's notes. */
+.arg-moot button[data-live-moot] {margin:10px auto 8px;min-width:45%}
+.argument button:disabled {cursor:default;opacity:.56}
+.live-moot {width:min(680px,96vw);text-align:left}
+.moot-head,.moot-alert,.moot-tools,.moot-tools>div {display:flex;align-items:center;gap:8px}
+.moot-head,.moot-tools {justify-content:space-between}
+.moot-head {padding:16px 22px;border-bottom:2px solid #b58b58;background:#112734}
+.moot-head h1 {margin-top:4px;font-size:clamp(23px,2.3vw,33px)}
+.moot-alert {padding:10px 20px;background:#65392f;flex-wrap:wrap}
+.moot-alert span {margin-right:auto}
+.moot-setup {padding:20px 24px;display:grid;gap:13px}
+.moot-setup label {font-size:14px;color:var(--mint);min-width:0;font-weight:600}
+.moot-setup select {display:block;width:100%;font-weight:400;padding:11px;margin-top:4px;color:var(--paper);text-overflow:ellipsis}
+.moot-setup select:disabled {opacity:.85;cursor:default}
+.moot-setup p {font:19px/1.4 var(--title)}
+.moot-setup .moot-disclosure {padding:12px 16px;border-left:3px solid var(--gold);background:#1d3744;color:#ffe8c6;font:15px/1.45 Arial,sans-serif}
+.moot-setup small {color:#c4d2d9}
+.moot-setup button {font-size:16px;padding:14px}
+.live-moot.moot-playing {width:min(1280px,97vw)}
+.moot-floor {display:grid;grid-template-columns:minmax(0,1.92fr) minmax(350px,1fr)}
+.moot-scene canvas {width:100%;aspect-ratio:1.75;display:block;max-height:54dvh;min-height:245px;background:#182635}
+.moot-scene>.moot-tools {padding:9px 18px;background:#1b3542;color:var(--mint);font-size:14px}
+.moot-tools {flex-wrap:wrap}
+.moot-tools button {padding:8px 12px;font-size:13px}
+.moot-tools button[data-view-choice] {border:1px solid transparent}
+.moot-tools button[data-view-choice][aria-pressed=true] {border-color:#83cbba;background:#0c242f}
+.moot-caption {padding:16px 22px;user-select:text}
+.moot-caption p {margin-block:6px 14px;font:clamp(19px,1.6vw,23px)/1.36 var(--title);max-height:min(24vh,12em);overflow:auto;overscroll-behavior:contain}
+.moot-caption button {color:var(--mint)}
+.moot-caption a {font-size:14px;color:var(--mint);text-underline-offset:3px}
+.moot-caption small {color:#ffe0ad}
+.moot-notes {display:flex;flex-direction:column;min-width:0;background:#f6f1e6;color:#192e3a;overflow-wrap:anywhere}
+.moot-notes>header {padding:18px 20px 13px;border-bottom:1px solid #c4bcaa}
+.moot-notes .arg-rubric,.moot-compose label,.moot-notes summary {color:#236155}
+.moot-notes h2 {margin:5px 0;font-size:24px}
+.moot-notes header p,.moot-notes details {font-size:14px}
+.moot-notes details {margin-top:8px}
+.moot-notes summary {cursor:pointer;font-weight:bold}
+.moot-transcript {min-height:100px;flex:1 1 0;overflow:auto;overscroll-behavior:contain;padding:14px 20px;user-select:text;color:#495961;font-size:15px;line-height:1.5}
+.moot-transcript article {margin-bottom:18px}
+.moot-transcript b {display:block;color:#15604f;font-size:13px;margin-bottom:3px}
+.moot-transcript p {margin-top:8px;padding:10px 12px;color:#172831;background:#e8dfcd;border-left:3px solid #b88c53}
+.moot-compose,.moot-status {padding:16px 18px;background:#ebe5d7;border-top:1px solid #c4bcaa}
+.moot-compose label {font-size:15px;font-weight:bold}
+.moot-compose span {float:right;font:12px/22px var(--numbers);color:#556061}
+.moot-compose textarea {display:block;resize:vertical;min-height:76px;max-height:30dvh;margin:6px 0 10px;width:100%;background:#fffcf6;color:#182f3d;border:1px solid #688b85;border-radius:5px;font:16px/1.4 Arial,sans-serif;padding:10px 12px;user-select:text}
+.moot-compose textarea:focus {outline:2px solid #247861;outline-offset:1px}
+.moot-compose button {background:#f6f1e6;padding-block:10px}
+.moot-compose button:hover {background:white}
+.moot-compose button.arg-primary {background:#15604f;color:white;flex:1}
+.moot-compose button.arg-primary:hover {background:#1a7460}
+.moot-compose small {display:block;margin-top:10px;font-size:13px;color:#45535a}
+.moot-status {font-size:14px}
+@media(max-width:860px) {
+  .live-moot.moot-playing {width:100vw;max-height:100dvh;border-radius:0}
+  .moot-floor {display:block}
+  .moot-head {padding:10px 14px}
+  .moot-head .arg-rubric {font-size:10px}
+  .moot-head h1 {font-size:21px}
+  .moot-head button {font-size:13px;padding:9px}
+  .moot-scene canvas {min-height:0;max-height:none}
+  .moot-caption,.moot-compose,.moot-notes>header,.moot-status,.moot-transcript {padding:12px 15px}
+  .moot-tools button {padding:9px 10px}
+  .moot-scene>.moot-tools {padding:6px 10px;font-size:13px}
+  .moot-scene>.moot-tools>div {gap:1px}
+  .moot-notes h2 {font-size:20px}
+  .moot-notes>header {padding-block:8px}
+  .moot-notes details {margin-top:4px}
+  .moot-notes h2 {margin-block:1px}
+  .moot-compose textarea {height:78px}
+  .moot-compose {order:1}
+  .moot-transcript {order:2;flex:auto;min-height:0;max-height:38dvh}
+  .moot-setup {padding:15px;gap:10px}
+  .moot-setup select {font-size:16px}
+  .moot-setup p {font-size:17px}
+}
+@media(max-width:480px) {
+  .moot-scene canvas {aspect-ratio:1.94}
+  .moot-head .arg-rubric {letter-spacing:.065em}
+  .moot-caption p {font-size:18px;line-height:1.3;margin-bottom:10px}
+  .moot-caption .arg-rubric {font-size:11px;letter-spacing:.07em}
+}

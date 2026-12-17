@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>LawScape · Simulated oral argument</title>
+  <link rel="stylesheet" href="rehearsal.css">
+</head>
+<body>
+  <main class="wrap">
+    <header id="case" class="row">
+      <div class="tight">
+        <div class="kicker" id="docket"></div>
+        <h1 id="title">Oral argument</h1>
+      </div>
+      <div class="actions">
+        <button id="cases">Change case</button>
+        <div id="resources"></div>
+      </div>
+    </header>
+    <nav aria-label="Simulation mode">
+      <button data-mode="practice">Take the lectern</button>
+      <button data-mode="briefs">From the briefs</button>
+      <button data-mode="replay">Replay</button>
+    </nav>
+    <div id="status" role="status" class="notice"></div>
+    <div id="stage"><p>Loading the argument…</p></div>
+    <footer class="mini">
+      <div class="row"><span>LawScape · Ask Supreme Court 0.3.1 · October Term 2026</span>
+        <button class="link" id="about">Sources &amp; limits</button></div>
+    </footer>
+  </main>
+  <dialog id="modal" aria-labelledby="heading">
+    <div class="bar row"><h3 id="heading"></h3><button id="close">Close ×</button></div>
+    <div id="details" class="stack"></div>
+  </dialog>
+  <script src="cases.js"></script>
+  <script src="exchange.js"></script>
+  <script src="hearing.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>

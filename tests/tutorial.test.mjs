@@ -47,9 +47,13 @@ test('the arrows use real exits and the Tudor lift, followed by normal routes to
   assert.match(tutorialStep(ZONES.street,false).hint, /Travel/);
   for (const [goal, via] of [['judges_chambers','district_court'], ['conference_room','office']]) {
     for (const next of [via, goal]) {
-      const {target} = entrance(ZONES[player.zone], goal);
-      assert.equal(target.to, next);
-      move(target.to);
+      const route = entrance(ZONES[player.zone], goal);
+      assert.equal(route.next,next);
+      if(next==='conference_room'){
+        assert.equal(route.lift,true);
+        assert.equal(route.target.interact.action,'firm_lift');
+      }else assert.equal(route.target.to,next);
+      move(route.next);
     }
     move('street');
   }

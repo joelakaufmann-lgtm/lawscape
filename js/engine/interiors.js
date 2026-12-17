@@ -1,3 +1,4 @@
+import { firmFloor } from '../data/firm.js';
 import { CAMPUS } from '../data/campus.js';
 import { windowLight } from './weather.js';
 import { dusk, viewMinute, DAWN } from '../day.js';
@@ -8,7 +9,7 @@ import { HALL, drawShelfSigns } from '../world/reading-hall.js';
 // the 1040 × 650 layout guides. Static furnishings in the artwork retain
 // their normal collision and interaction definitions in the zone data.
 const plans = {
-  tailor: [520, 239, 1.2124, 'barbermirror benchv plant'],
+  tailor: [520, 239, 1.2124, 'barbermirror benchv plant wardrobe'],
   depot: [478, 253, 1.3018, ''],
   office: [491, 219, 0.8983, 'caseboard cabinet filingstation'],
   associates: [457, 203, 0.7902, 'plant noticeboard wallclock readingtable coffeemachine'],
@@ -19,8 +20,8 @@ const plans = {
   lq_hq: [477, 235, 0.8954, 'plant'],
   datacenter: [472, 189, 0.7474, ''],
   widget: [470, 219, 0.7836, ''],
-  corner_office: [482, 249, 1.1795, 'barcart'],
-  linda_office: [500, 251, 1.239, 'bookshelf plant'],
+  corner_office: [482, 249, 1.1795, ''],
+  linda_office: [500, 251, 1.239, 'plant'],
   conference_room: [485, 237, 1.1014, 'plant'],
   great_hall: [648, 235, 0.8026, 'sconce bronzedoors'],
   courtroom: [493, 196, 0.5589, 'drape marblecolumn'],
@@ -81,6 +82,20 @@ export function paintInterior(ctx,image,room) {
     // Swap the shelving and launch pad window around the floor's centre.
     ctx.save();ctx.translate(2*x+w,0);ctx.scale(-1,1);ctx.drawImage(image,x,y,w,h);ctx.restore();
   }else ctx.drawImage(image,x,y,w,h);
+  if(room===INTERIORS.office){
+    // Embroidered reception seal, centred on the lobby rug.
+    ctx.save();ctx.translate(x+.523*w,y+.579*h);ctx.scale(1,.49);
+    ctx.fillStyle='#491917d6';ctx.strokeStyle='#dfae6a';
+    for(const radius of [68,64,57]){
+      ctx.beginPath();ctx.arc(0,0,radius,0,2*Math.PI);
+      if(radius===68)ctx.fill();
+      ctx.lineWidth=radius===64?2.5:1;ctx.stroke();
+    }
+    ctx.textAlign='center';ctx.fillStyle='#f6d39a';
+    ctx.font='bold 38px Georgia';ctx.fillText('H&F',0,9);
+    ctx.font='bold 11px Georgia';ctx.fillText('•   MARS   •',0,31);
+    ctx.restore();
+  }
   if(room===INTERIORS.district_court){
     // Extend the next unoccupied wood bay over the old painted standard.
     // Below the baseboard follow the floorboards in the opposite direction.
@@ -205,7 +220,7 @@ function roomFiles(id){
     : INTERIORS[id]?[INTERIORS[id].file]
     : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
   if(id==='apartment')files.push('sunrise','tudorbed');
-  if(id==='hallway')files.push('room-lobby');
+  if(id==='hallway'||firmFloor(id))files.push('room-lobby');
   if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
   if(id==='defenders_lobby'||id==='supreme_chambers')files.push('chesterfield');
   return [...new Set(files.filter(Boolean))];
@@ -215,7 +230,7 @@ export function warmRoom(id){
 }
 export async function prepareRoom(id){
   const files=roomFiles(id);
-  const required=id==='street'?files.filter(f=>!streetDetails.includes(f))
+  const required=firmFloor(id)?files:id==='street'?files.filter(f=>!streetDetails.includes(f))
     :INTERIORS[id]?[INTERIORS[id].file,...(id==='apartment'?['sunrise']:[])]:files;
   prepareTextures(files,undefined,true);
   let deadline;

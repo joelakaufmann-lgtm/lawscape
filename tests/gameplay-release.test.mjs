@@ -22,7 +22,7 @@ const send=(r,cid,t,body,time=now)=>onMessage(r,cid,{v:1,seq:1,t,...body},time);
 
 test('Travel routes follow actual connections and preserve first visits',()=>{
   const all=Object.keys(CAMPUS);
-  assert.equal(all.length,38);
+  assert.equal(all.length,39);
   for(const id of all){
     const trip=itinerary('apartment',id);
     assert.equal(trip.at(-1),id);

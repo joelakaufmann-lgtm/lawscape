@@ -1,4 +1,5 @@
 import { JUSTICE_QUESTIONS } from '../data/justice-questions.js';
+import { practiceReply } from '../data/justice-practice.js';
 import { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } from '../data/justice-sources.js';
 import { askJustice } from '../online/client.js';
 import { showSpeech, dismissSpeech } from './speech.js';
@@ -131,7 +132,6 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   reading.append(opinion,element('span','',guide.short+' · '+citations[0].pin));
   scroll.before(reading);
   if(!live)$('summary').textContent='Case facts and excerpts';
-  scroll.open=!live;
   showSpeech('justice',actor,guide.title,def.greeting);
   $('.jc-bench').onclick = onPreside || onBench;
   $('.jc-bench').hidden = !onBench && !onPreside;
@@ -149,25 +149,43 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
     input.readOnly = busy || !live || !available;
     send.hidden = busy;
     send.disabled = busy || !available || !live || !input.value.trim();
-    $('.jc-choices').hidden = $('.jc-compose').hidden = !live;
+    $('.jc-compose').hidden = !live;
     reading.hidden=live;
-    root.setAttribute('aria-label',live?'Ask a Justice':'Read the opinion');
+    root.setAttribute('aria-label',live?'Ask a Justice':'Guided conversation');
     cancel.hidden = !busy;
     for (const button of buttons) {
       const group = button.dataset.group;
       const change = group !== 'turns' && activeGroup === group;
       button.disabled = busy || !available;
-      button.textContent = change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
+      button.textContent = !live ? ['Ask about the case','Try a hypothetical','Follow up'][buttons.indexOf(button)]
+        : change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
         : group === 'turns' ? 'Case question' : 'Hypothetical';
     }
-    notice.textContent = !shared ? 'Live Q&A requires an online firm'
-      : !available ? 'Court is assembling. New questions resume at recess.'
-      : !live ? failures.disabled
-      : 'Answered questions appear in firm chat. Leave out client details.';
+    notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
+      : live ? 'Warning: do not put information from active cases on Earth.'
+      : 'Guided practice · Choose a question. Custom questions require a live firm.';
   }
 
   for (const button of buttons) button.onclick = () => {
     if (pending || !available) return;
+    if (!live) {
+      stopAnswer();
+      const reply = practiceReply(id,buttons.indexOf(button));
+      previous = reply;
+      opinion.href=reply.source.url;
+      reading.querySelector('span').textContent=reply.source.short+' · '+reply.source.pin;
+      $('.jc-start').hidden = true;
+      while (log.childElementCount >= 20) { log.firstChild.remove(); log.firstChild.remove(); }
+      const row = element('article','jc-mine');
+      row.append(element('small','','You'),element('p','',reply.question));
+      log.append(row);
+      addReply(reply);
+      scroll.open = false;
+      thinking.textContent = reply.question;
+      showSpeech('justice',actor,speaker,reply.text);
+      controls();
+      return;
+    }
     activeGroup = button.dataset.group;
     const options = groups[activeGroup];
     const current = options.indexOf(input.value);
@@ -196,7 +214,8 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
     const who = element('small', '', speaker);
     const analogy = result.mode === 'analogy';
     if (analogy) who.append(element('span', 'jc-mode', ' · Hypothetical'));
-    const provider = result.stub ? 'Test' : result.model === 'claude-opus-5-5' ? 'AI · Opus 5.5' : 'AI';
+    const provider = result.practice ? 'Guided practice' : result.stub ? 'Test' :
+      result.model === 'claude-fable-5-2' ? 'AI · Fable 5.2' : result.model === 'claude-opus-5-5' ? 'AI · Opus 5.5' : 'AI';
     who.append(element('span', 'jc-mode', ' · ' + provider));
     const text = element('p', '', result.text);
     row.append(who);

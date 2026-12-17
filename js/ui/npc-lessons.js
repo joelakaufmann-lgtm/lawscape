@@ -2,7 +2,7 @@ import { NPC_LESSONS, localLesson, localRuleNumber } from '../data/npc-lessons.j
 import { RULE_LIBRARY } from '../data/rules.js';
 import { ETHICS_ATLAS } from '../data/ethics-atlas.js';
 import { US_BENCH } from '../data/court.js';
-import { narrate } from '../audio/voice.js';
+import { narrate, endNarration } from '../audio/voice.js';
 import { apiFetch } from '../online/client.js';
 
 const shelves = RULE_LIBRARY.filter(s => s.code && ETHICS_ATLAS.places.some(p => p.code===s.code));
@@ -40,7 +40,7 @@ function showRule(box,shelf,lesson) {
   link(sources,'Ethics Check · '+place.name,creator+place.path);
 }
 
-export function openNpcLessons(body,role,pack,online) {
+export function openNpcLessons(body,role,pack,online,startQuiz=false) {
   const teaching=role==='professor', lessons=NPC_LESSONS[role];
   body.scrollTop=0;
   const panel = add(body,'section',null,'npc-panel');
@@ -65,30 +65,46 @@ export function openNpcLessons(body,role,pack,online) {
       ['funds','The client and a repair shop dispute part of a settlement. What should you do first?',['Keep all of it as your fee','Identify and separate the disputed portion'],1,'Which amount is actually disputed?'],
       ['confidence','One fact changes. You write a wholly fictional courier log with no client information. What changed?',['The exercise no longer exposes the original log','The real file can now be uploaded too'],0,'What information actually leaves the office?'],
     ];
-    let index=0;
-    const start=()=>{index=0;selected??=shelves.find(s=>s.code==='nv')||shelves[0];statePicker.value=selected.code;question();};
+    let index=0,score=0;
+    const start=()=>{index=score=0;selected??=shelves.find(s=>s.code==='nv')||shelves[0];statePicker.value=selected.code;question();};
     function question(){
       quiz.replaceChildren();
       const [key,text,answers,correct,hint]=problems[index];
       const lesson=lessons[key], shelf=selected;
-      add(quiz,'small',(index===3?'Follow-up · One fact changes':'Question '+(index+1)+' of 3')+' · '+shelf.title+' · Ungraded · Independent review pending');
+      add(quiz,'small','Professor Jev · '+(index===3?'One fact changes':'Question '+(index+1)+' of 3')+' · '+shelf.title+' · Ungraded · Independent review pending');
       add(quiz,'strong',text);
       const actions=add(quiz,'div',null,'npc-actions');
-      narrate(text);
+      const audio=add(quiz,'small');
+      audio.setAttribute('role','status');
+      function speak(line) {
+        audio.textContent=narrate(line) ? '' : 'Voice unavailable. Check Character voices and mute in Settings.';
+      }
+      const spoken=text+' A. '+answers[0]+'. B. '+answers[1]+'.';
+      speak(spoken);
       for(const [n,answer] of answers.entries()){
-        add(actions,'button',answer).onclick=()=>{
+        add(actions,'button',(n?'B · ':'A · ')+answer).onclick=()=>{
           actions.replaceChildren();
+          if(n===correct)score++;
+          add(actions,'strong','Your answer · '+answer);
           const reason=(n===correct?'Good call. ':'Try this approach. ')+(index===3?'A fictional log avoids exposing the client. Permission for the real file is a separate issue.':lesson.answer);
-          add(quiz,'p',reason);showRule(quiz,shelf,lesson);narrate(reason);
-          add(quiz,'button','Replay explanation').onclick=()=>narrate(reason);
-          add(quiz,'button',['Next question','Next question','Change one fact','Play again'][index],'primary').onclick=()=>{index=(index+1)%problems.length;question();};
+          add(quiz,'p',reason);speak(reason);
+          if(index===3)add(quiz,'strong','Practice complete · '+score+' of 4 correct including the follow-up');
+          const nav=add(quiz,'div',null,'npc-actions');
+          add(nav,'button','Replay explanation').onclick=()=>speak(reason);
+          add(nav,'button',['Next question','Next question','Change one fact','Play again'][index],'primary').onclick=()=>{
+            if(index===3)start();else{index++;question();}
+            quiz.scrollIntoView({block:'nearest'});
+          };
+          showRule(quiz,shelf,lesson);
         };
       }
-      add(actions,'button','Hint').onclick=e=>{e.currentTarget.textContent=hint;narrate(hint);};
-      add(actions,'button','Replay').onclick=()=>narrate(text);
+      add(actions,'button','Hint').onclick=e=>{e.currentTarget.textContent=hint;speak(hint);};
+      add(actions,'button','Replay question').onclick=()=>speak(spoken);
+      add(actions,'button','Stop voice').onclick=endNarration;
     }
-    add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;
-    statePicker.addEventListener('change',()=>{quiz.replaceChildren();add(quiz,'button','Quiz me · 3 questions','primary').onclick=start;});
+    const offer=()=>{endNarration();quiz.replaceChildren();add(quiz,'button','Quiz me · 3 questions + a follow-up','primary').onclick=start;};
+    if(startQuiz)start();else offer();
+    statePicker.addEventListener('change',offer);
   }
   const form=add(panel,'form');
   form.autocomplete='off';
@@ -160,14 +176,14 @@ export function openNpcLessons(body,role,pack,online) {
       status.textContent='Jev is finding a lesson…';
       try {
         const reply=await apiFetch('api/ask-npc',{method:'POST',body:{role,question},timeoutMs:12000});
-        if(request!==revision || !panel.isConnected)return;
+        if(request!==revision || !panel.isConnected || panel.closest('#panel.hidden'))return;
         if(reply.ok && reply.data?.ok) {
           match=reply.data.topic;
           mode='Matched by Jev';
         } else mode=reply.status===429?'Jev limit reached · Local search':'Jev unavailable · Local search';
       } catch { mode='Jev unavailable · Local search'; }
     }
-    if(request!==revision || !panel.isConnected)return;
+    if(request!==revision || !panel.isConnected || panel.closest('#panel.hidden'))return;
     submit.disabled=false;
     topic=match===undefined ? localLesson(role,question) : match;
     if(!topic || !Object.hasOwn(lessons,topic)) mode=(match===null?'Jev could not match that question.':mode+' · No clear match.')+' Try one topic below.';

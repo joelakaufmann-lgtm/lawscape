@@ -27,6 +27,7 @@ export const COLLECTIBLES = [
 ];
 
 export function collectible(id) { return COLLECTIBLES.find(item => item.id === id); }
+export function tailorItem(item) { return item.id==='pet-suit'||!!item.look&&item.slot!=='board'; }
 
 export function ownsCollectible(player, item) {
   return (item.look ? player.apprenticeship.cosmetics : player.upgrades).includes(item.id);

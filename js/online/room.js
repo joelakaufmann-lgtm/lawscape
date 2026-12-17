@@ -8,7 +8,7 @@ import { FLAG_CODES, FOUNDING_FLAGS } from '../data/court-flags.js';
 import { painting } from '../data/paintings.js';
 
 export function newRoom() {
-  return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], soldPaintings: new Set(), seq: 0, connected: false };
+  return { me: null, meLabel: '', players: {}, desks: {}, units: {}, dining: [], moot: null, soldPaintings: new Set(), seq: 0, connected: false };
 }
 
 function record(p) {
@@ -43,6 +43,7 @@ function flagList(raw){
 export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
   if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
   if (msg.t === 'snapshot') {
+    room.moot = msg.moot ?? null;
     room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
     room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
     room.flags=flagList(msg.flags);
@@ -69,6 +70,9 @@ export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
   const mine = room.me && String(msg.pid) === room.me.pid;
   const player = room.players[String(msg.pid)];
   switch (msg.t) {
+    case 'moot':
+      room.moot = msg.moot ?? null;
+      return [{ type: 'moot' }];
     case 'hearing':
       room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
       return [{type:'hearing'}];

@@ -147,7 +147,7 @@ test('the office espresso machine heals on a cooldown and sobers an impaired att
   const p = office();
   assert.throws(() => run(p, { type: 'espresso' }, 1000), /espresso machine/);
   p.upgrades.push('espresso'); p.ethics = 50;
-  p.zone = 'sidebar'; assert.throws(() => run(p, { type: 'espresso' }, 1000), /main office/); p.zone = 'office';
+  p.zone = 'sidebar'; assert.throws(() => run(p, { type: 'espresso' }, 1000), /firm lobby/); p.zone = 'office';
   assert.deepEqual(run(p, { type: 'espresso' }, 1000).result, { healed: 5, sobered: false }); assert.equal(p.ethics, 55);
   assert.throws(() => run(p, { type: 'espresso' }, 31_000), /heating up/);
   assert.equal(run(p, { type: 'espresso' }, 91_000).result.healed, 5);
@@ -378,7 +378,7 @@ test('rest, coffee and meals respect cooldowns, upgrades, zones and full Ethics'
 test('document review pays once per elapsed minute from the server clock and keeps its cadence', () => {
   const p = office();
   assert.throws(() => run(p, { type: 'doc_review_cycle' }), /not active/);
-  assert.throws(() => run({ ...p, zone: 'sidebar' }, { type: 'doc_review_start' }), /main office/);
+  assert.throws(() => run({ ...p, zone: 'sidebar' }, { type: 'doc_review_start' }), /firm lobby/);
   run(p, { type: 'doc_review_start' }, 10_000);
   assert.equal(run(p, { type: 'doc_review_start' }, 20_000).result.resumed, true);
   assert.equal(run(p, { type: 'doc_review_cycle' }, 10_000 + DOC_REVIEW_CYCLE_MS - 1).result.cycles, 0);
@@ -454,7 +454,7 @@ test('the office snack fridge heals 8 on a two-minute cooldown', () => {
   const p = office(); p.ethics = 50;
   assert.throws(() => run(p, { type: 'snack' }, 1000), /snack fridge yet/);
   p.upgrades.push('snack_fridge');
-  p.zone = 'apartment'; assert.throws(() => run(p, { type: 'snack' }, 1000), /main office/); p.zone = 'office';
+  p.zone = 'apartment'; assert.throws(() => run(p, { type: 'snack' }, 1000), /firm lobby/); p.zone = 'office';
   assert.deepEqual(run(p, { type: 'snack' }, 1000).result, { healed: 8 }); assert.equal(p.ethics, 58);
   assert.throws(() => run(p, { type: 'snack' }, 61_000), /restocks in 60s/);
   assert.equal(run(p, { type: 'snack' }, 121_000).result.healed, 8);

@@ -1,4 +1,4 @@
-import { CLOTHING, TAILOR_PRICE, normalizeAppearance } from '../data/appearance.js';
+import { CLOTHING, TAILOR_PRICE, normalizeAppearance, ownsSuit } from '../data/appearance.js';
 import { COSMETICS } from '../data/apprenticeship.js';
 import { mountAppearanceEditor } from './appearance.js';
 
@@ -14,7 +14,7 @@ export function mountTailor(body, state, purchase, close) {
   const buy = body.querySelector('#tailor-confirm'), cancel = body.querySelector('#tailor-close');
   function update(message) {
     const changed = CLOTHING.some(key => draft[key] !== state[key]);
-    const owned = state.outfits.some(o=>CLOTHING.every(k=>o[k]===draft[k]));
+    const owned = ownsSuit(state,draft);
     const due = (owned ? 0 : TAILOR_PRICE) - state.gold;
     buy.textContent = owned ? 'Wear owned suit · Free' : 'Fit suit · '+TAILOR_PRICE+' gold';
     buy.disabled = pending || !changed || due > 0;

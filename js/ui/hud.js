@@ -14,7 +14,8 @@ export function updateHUD() {
     lastTravel=!!state.teleport;
     const travel=$('btn-travel');
     travel.classList.toggle('instant',lastTravel);
-    travel.firstElementChild.textContent=lastTravel?'✦':'↗';
+    travel.firstElementChild.innerHTML=lastTravel?
+      '<svg viewBox="0 0 36 26" width="36" height="26" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="17" cy="18" rx="15" ry="5"/><path d="M4 18a13 13 0 1 1 26 0M10 17Q13 8 17 5Q21 8 24 17M6 12Q15 16 27 12" opacity=".7"/><path d="M28 1l1.7 5L35 8l-5.3 1.8L28 15l-1.7-5.2L21 8l5.3-2z" stroke="none" fill="#ffda8d"/><circle cx="17" cy="18" r="2" fill="#ffda8d" stroke="none"/></svg>':'↗';
     travel.lastElementChild.textContent=lastTravel?'Instant teleport':'Travel';
     travel.setAttribute('aria-label',lastTravel?'Instant teleport · Open dome map':'Open travel menu');
   }

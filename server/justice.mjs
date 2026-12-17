@@ -1,6 +1,6 @@
 import { JUSTICE_SOURCES } from '../js/data/justice-sources.js';
 import { researchOpinions } from './justice-clerk.mjs';
-import { justicesEnabled, justiceStub, justiceRequest, parseJusticeResponse, validateJusticeRequest } from './justice-logic.mjs';
+import { CHIEF_MODEL, justicesEnabled, justiceStub, justiceRequest, parseJusticeResponse, validateJusticeRequest } from './justice-logic.mjs';
 
 const failure = (status, code) => ({ status, body: { ok: false, code } });
 
@@ -30,7 +30,7 @@ export async function handleJustice(env, email, body, account, room, provider) {
     const {research,...reply}=answer;
     // Confirm the provider's actual model only to the asker. A local
     // rehearsal or a configured model name alone cannot earn this label.
-    if (!stub && raw.model === 'claude-opus-5-5') reply.model = raw.model;
+    if (!stub && [CHIEF_MODEL, 'claude-opus-5-5'].includes(raw.model)) reply.model = raw.model;
     if(research && !stub)reply.leads=await researchOpinions(env, research);
     return { status: 200, body: { ok: true, requestId, justiceId, ...reply, remaining: slot.remaining, stub } };
   } catch (error) {

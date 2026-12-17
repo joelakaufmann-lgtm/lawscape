@@ -20,7 +20,7 @@ import { DC_FOOTER } from '../js/data/datacenter.js';
 test('the local world includes all public and interior destinations', () => {
   assert.deepEqual(
     Object.keys(ZONES).sort(),
-    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'datacenter', 'lobby', 'hallway', 'apartment', 'barbershop', 'steakhouse', 'district_court', 'lq_lobby', 'lq_hq', 'lq_lab', 'lq_conference', 'law_library','widget','depot','tailor','law_school','jail','defenders_lobby','defender','attorneys_lobby','prosecutor','newsroom','registry','widget_sales','widget_exec','widget_legal','widget_board','judges_chambers','supreme_chambers'].sort(),
+    ['office', 'corner_office', 'linda_office', 'conference_room', 'great_hall', 'courtroom', 'sidebar', 'associates', 'street', 'datacenter', 'lobby', 'hallway', 'apartment', 'barbershop', 'steakhouse', 'district_court', 'lq_lobby', 'lq_hq', 'lq_lab', 'lq_conference', 'lq_regulatory', 'law_library','widget','depot','tailor','law_school','jail','defenders_lobby','defender','attorneys_lobby','prosecutor','newsroom','registry','widget_sales','widget_exec','widget_legal','widget_board','judges_chambers','supreme_chambers'].sort(),
   );
 });
 
@@ -89,7 +89,7 @@ test('furniture faces the right way and sits against the walls', () => {
   assert.equal(jim.npcs[0].seated, true);
 
   const linda = ZONES.linda_office;
-  assert.equal(linda.props.find((prop) => prop.type === 'bookshelf').y, 1, 'bookshelf against the back wall');
+  assert.ok(!linda.props.some(prop=>prop.type==='bookshelf'), 'the elevator replaces the freestanding bookcase');
   assert.equal(linda.props.find((prop) => prop.type === 'executivedesk').screen, 'n');
   assert.ok(linda.props.some((prop) => prop.type === 'officechair')); assert.equal(linda.npcs[0].seated, true);
 
@@ -118,11 +118,11 @@ test('every zone prop has a drawable definition', () => {
   }
 });
 
-test('the main office connects the requested workspaces and filing cabinet', () => {
+test('the firm lobby keeps its street exit, side entrance and filing cabinet', () => {
   const office = ZONES.office;
   assert.deepEqual(
     office.portals.filter((portal) => portal.to).map((portal) => portal.to),
-    ['corner_office', 'linda_office', 'associates', 'conference_room', 'street'],
+    ['associates', 'street'],
   );
   const filingStation = office.props.find(
     (prop) => prop.type === 'filingstation' && prop.interact?.action === 'doc_review',
@@ -420,7 +420,7 @@ test('the District Court matches the entrance seating plan and offers judge sele
   assert.ok(byTitle('Prosecution').x < byTitle('Defense').x);
   assert.ok(byTitle('Defense').x < byTitle('Witness box').x);
   assert.equal(room.props.some(p=>p.type==='flag'),false);
-  assert.ok(byTitle('Mina Reyes · District Clerk').x < byTitle('Court reporter').x);
+  assert.ok(byTitle('Tim Tungsten · District Clerk').x < byTitle('Court reporter').x);
   const benches = room.props.filter(prop => prop.interact?.action === 'district_gallery');
   const rows = [...new Set(benches.map(prop => prop.y))].sort((a, b) => a - b);
   assert.deepEqual(rows.map(row => benches.filter(prop => prop.y === row).sort((a, b) => a.x - b.x).map(prop => prop.section)), [

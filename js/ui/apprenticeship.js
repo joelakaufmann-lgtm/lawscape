@@ -5,7 +5,8 @@ import { DOCUMENT_PACKS, WRITING_TASKS, CAPSTONE, FIRM_PACKS, TRAINING_JURISDICT
 import { taskById, pendingAttempt, taskAttempts, returnedTasks, capstoneReady, requestIssueUrl, partnerReply } from '../apprenticeship.js';
 import { Actor } from '../entities/actor.js';
 import { appearanceLook } from '../data/appearance.js';
-import { residents } from '../encounters.js';
+import { characterEntries } from '../encounters.js';
+import { viewMinute } from '../day.js';
 import { CAMPUS } from '../data/campus.js';
 import { GLOBAL_CURRICULUM } from '../data/jurisdictions.js';
 import { PRACTICE_PACKS, practicePack } from '../data/practice-packs.js';
@@ -226,20 +227,27 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
   }
 
   function renderCharacters() {
-    const known=residents.filter(p=>state.met?.[p.id]);
-    body.innerHTML=section('Field journal',known.length+' of '+residents.length+' characters met','Talk to a resident to reveal their name. Routes lead to the last place you met.')+
-      '<div class="encounters">'+residents.map(person=>{
-        const last=state.met?.[person.id];
-        if(!last)return '<article class="unknown" aria-label="Unmet character"><i aria-hidden="true"></i></article>';
-        const name=person.id==='butler'?state.butlerName:person.id==='pet'?state.pet?.name:person.name;
-        return '<article><canvas width="160" height="200" aria-hidden="true"></canvas><strong>'+e(name||person.role)+'</strong><span>'+e(person.role)+'</span><small>'+e(CAMPUS[last.place][1])+'</small>'+button('Show entrance','guide',last.place)+'</article>';
+    const {known,unknown}=characterEntries(state,viewMinute());
+    const portraits=known.concat(unknown);
+    const canvasTag='<canvas width="160" height="200" aria-hidden="true"></canvas>';
+    body.innerHTML=section('Field journal',known.length+' of '+portraits.length+' characters met','Talk to a resident to reveal their name. New faces appear first.')+
+      '<progress class="encounter-progress" aria-label="Characters met" value="'+known.length+'" max="'+portraits.length+'"></progress>'+
+      '<div class="encounters">'+portraits.map(person=>{
+        if(!person.place)return '<article class="unknown" aria-label="Unmet character">'+canvasTag+'</article>';
+        const destination=person.current||person.place;
+        return '<article>'+canvasTag+'<strong>'+e(person.name)+'</strong><span>'+e(person.role)+'</span><small>Last met · '+e(CAMPUS[person.place][1])+'</small>'+
+          button(person.current&&person.current!==person.place?'Now at '+CAMPUS[destination][1]:'Show entrance','guide',destination)+'</article>';
       }).join('')+'</div>';
     body.querySelectorAll('.encounters canvas').forEach((canvas,i)=>{
-      const person=known[i];
-      const look=typeof person.look==='function'?person.look():person.look;
+      const person=portraits[i];
       const ctx=canvas.getContext('2d');
       ctx.scale(2,2);
-      new Actor(0,0,look).draw(ctx,40,94,0,true);
+      new Actor(0,0,person.look).draw(ctx,40,94,0,true);
+      if(!person.place){
+        ctx.globalCompositeOperation='source-in';
+        ctx.fillStyle='#676968';
+        ctx.fillRect(0,0,80,100);
+      }
     });
   }
 
@@ -298,5 +306,8 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
       return;
     }
   }
-  return { open, close, isOpen, tick, embedWriting, releaseWriting, handleDelivered };
+  function refreshCharacters(){
+    if(isOpen()&&view==='characters')renderCharacters();
+  }
+  return { open, close, isOpen, tick, embedWriting, releaseWriting, handleDelivered, refreshCharacters };
 }

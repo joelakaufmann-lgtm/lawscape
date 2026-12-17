@@ -22,6 +22,7 @@ if (/"COURTLISTENER_(?:MCP|API)_TOKEN"/.test(config)) failures.push('Store the C
 if (/"JUSTICES_(?:API_KEY|STUB)"/.test(config)) failures.push('Keep the Justices key in Worker secrets and the local stub in .dev.vars.');
 if (/"ANTHROPIC_API_KEY"|sk-ant-/.test(config)) failures.push('wrangler.jsonc must not carry the Anthropic key: store it with `npx wrangler secret put ANTHROPIC_API_KEY`.');
 if (/"(?:TYPESAFE_API_KEY|REGISTRY_ADMIN_EMAIL)"/.test(config)) failures.push('Configure the Jev key and registry reviewer as Worker secrets.');
+if (/"TECHIERAY_API_KEY"/.test(config)) failures.push('TechieRay requires a personal key on each search. Remove the shared key.');
 const workerFirst = config.match(/"run_worker_first"\s*:\s*\[([^\]]*)\]/)?.[1] || '';
 for (const route of ['/api/*', '/ws', '/health']) {
   if (!workerFirst.includes(`"${route}"`)) failures.push(`wrangler.jsonc must list "${route}" in assets.run_worker_first so the Worker answers it before static assets.`);

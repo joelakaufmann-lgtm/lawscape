@@ -132,10 +132,11 @@ test('only seated attorneys answer, the turn rotates and a disconnect passes it 
   send('c','student',{x:2,y:6});
   const a=room.conns.get('a'),b=room.conns.get('b');
   assert.equal(room.conns.get('c').student,undefined);
-  send('b','chat',{text:'Ship by carrier'});
-  send('c','chat',{text:'Ship by carrier'});
+  send('b','chat',{text:'Check permission'});
+  send('c','chat',{text:'Check permission'});
   assert.equal(a.student.index,0);
-  send('a','chat',{text:'Ship by carrier'});
+  const next=send('a','chat',{text:'Check permission'});
+  assert.ok(next.unicast.some(({msg})=>msg.lesson===1&&msg.text.includes('promise')));
   assert.equal(b.student.index,1);
   assert.equal(a.student.until,0);
   onLeave(room,'b','left',epoch+40);
@@ -219,10 +220,10 @@ test('instant feedback and review identify missed, unnecessary and wrong objecti
   assert.ok(groups.flatMap(g=>g.items).every(i=>i.heading&&i.expected&&i.why));
 });
 
-test('all 38 locations, station approach squares and physical exits remain reachable',()=>{
+test('all 39 locations, station approach squares and physical exits remain reachable',()=>{
   const destinations=new Set(['apartment']);
   for(const from of destinations)for(const id in ZONES)if(connectedRooms(from,id))destinations.add(id);
-  assert.equal(destinations.size,38);
+  assert.equal(destinations.size,39);
   assert.deepEqual([...destinations].sort(),Object.keys(ZONES).sort());
   const key=(x,y)=>x+','+y;
   for(const [id,zone] of Object.entries(ZONES)){

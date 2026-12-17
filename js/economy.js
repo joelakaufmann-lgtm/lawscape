@@ -8,10 +8,10 @@ import { infraction } from './dome-life.js';
 // and randomness in `ctx.rng`, so the same code can run inside a server.
 
 import { freshState, playerHasUpgrade, playerMaxEthics, healPlayer, damagePlayer, MISSED_LIMIT } from './state.js';
-import { normalizeAppearance, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } from './data/appearance.js';
+import { normalizeAppearance, ownsSuit, CLOTHING, TAILOR_PRICE, HAIRCUT_PRICE, HAIR_STYLES, HAIR_COLORS } from './data/appearance.js';
 import { ALL_MAIL_SCENARIOS, practiceInbox } from './data/mail.js';
 import { STREAK_HEAL } from './data/ethics.js';
-import { collectible, goalsFor, tidyWishlist, ownsCollectible } from './data/collectibles.js';
+import { collectible, goalsFor, tidyWishlist, ownsCollectible, tailorItem } from './data/collectibles.js';
 import { bonuses, findUpgrade, APARTMENT_UPGRADES, TAILOR_FURNITURE } from './data/upgrades.js';
 import { MUSIC_DEVICES, SOUND_PROFILES, hasDevice, validSelection } from './data/soundtrack.js';
 import { painting, paintingSlots, nextPaintingSlot } from './data/paintings.js';
@@ -166,6 +166,7 @@ export function setWish(player, {id, saved}) {
 export function dressPet(player, attire) {
   activeRun(player);
   if (!player.pet || !player.upgrades.includes('pet-suit')) throw new Error('Adopt a pet and buy its outfit first.');
+  if (player.guestVisit || !['apartment','tailor'].includes(player.zone)) throw new Error('Dress your pet at home or at the Tailor.');
   if (!['off','suit','wig'].includes(attire)) throw new Error('Choose a pet outfit.');
   player.petAttire = attire;
   return {attire};
@@ -178,12 +179,14 @@ export function buyUpgrade(player, id, ctx = {}) {
   if (playerHasUpgrade(player, u.id)) throw new Error(`You already own ${u.name}.`);
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
   if (player.gold < u.cost) throw new Error(`You need ${u.cost} gold for ${u.name}.`);
-  if (id === 'associates_speakers' && player.zone !== 'office') throw new Error('Visit Office Upgrades in the main office.');
+  if (id === 'associates_speakers' && player.zone !== 'office') throw new Error('Visit Office Upgrades in the firm lobby.');
   if (id === 'headphones' && player.zone !== 'depot') throw new Error('Visit the Shipping Depot for headphones.');
   if (TAILOR_FURNITURE.includes(u) && player.zone !== 'tailor') throw new Error('Visit the Tailor for the suit rail.');
   const item = collectible(id);
   if (item) {
-    if (player.zone !== 'depot') throw new Error('Visit the Shipping Depot for collectibles.');
+    if (tailorItem(item)) {
+      if (player.zone !== 'tailor') throw new Error('Visit the Tailor to buy clothing.');
+    } else if (player.zone !== 'depot') throw new Error('Visit the Shipping Depot for collectibles.');
     const missing = goalsFor(player, item).find(goal => goal.value < goal.target);
     if (missing) throw new Error(missing.label+' · '+missing.value+'/'+missing.target);
   }
@@ -250,7 +253,7 @@ export function docReviewActive(player) { return player.docReviewStartedAt > 0; 
 
 export function docReviewStart(player, ctx) {
   activeRun(player);
-  if (!['office', 'associates'].includes(player.zone)) throw new Error('The active files are in the main office.');
+  if (!['office', 'associates'].includes(player.zone)) throw new Error('The active files are in the firm lobby.');
   if (docReviewActive(player)) return { startedAt: player.docReviewStartedAt, resumed: true };
   player.docReviewStartedAt = ctx.now;
   player.lastDocReviewAt = 0;
@@ -301,7 +304,7 @@ export function rest(player, ctx) {
 // slowdown, so an impaired attorney can sober up before facing a partner.
 export function drinkEspresso(player, ctx) {
   activeRun(player);
-  if (player.zone !== 'office') throw new Error('The espresso machine is in the main office.');
+  if (player.zone !== 'office') throw new Error('The espresso machine is in the firm lobby.');
   if (!playerHasUpgrade(player, 'espresso')) throw new Error('There is no espresso machine yet. Buy it from the Office Upgrades catalog.');
   const since = player.lastEspressoAt ? ctx.now - player.lastEspressoAt : Infinity;
   if (since < ESPRESSO_COOLDOWN_MS) throw new Error(`The machine is still heating up (${Math.ceil((ESPRESSO_COOLDOWN_MS - since) / 1000)}s).`);
@@ -317,7 +320,7 @@ export function drinkEspresso(player, ctx) {
 // The office snack fridge: a free bite on a cooldown, office only.
 export function eatSnack(player, ctx) {
   activeRun(player);
-  if (player.zone !== 'office') throw new Error('The snack fridge is in the main office.');
+  if (player.zone !== 'office') throw new Error('The snack fridge is in the firm lobby.');
   if (!playerHasUpgrade(player, 'snack_fridge')) throw new Error('There is no snack fridge yet. Buy it from the Office Upgrades catalog.');
   const since = player.lastSnackAt ? ctx.now - player.lastSnackAt : Infinity;
   if (since < SNACK_COOLDOWN_MS) throw new Error(`You just ate. The fridge restocks in ${Math.ceil((SNACK_COOLDOWN_MS - since) / 1000)}s.`);
@@ -648,7 +651,7 @@ export function buyOutfit(player, draft) {
   if (!draft || CLOTHING.some(key => draft[key] !== valid[key])) throw new Error('Choose an outfit from the tailor’s catalog.');
   if (CLOTHING.every(key => player[key] === valid[key])) return { cost: 0 };
   if (pendingAttempt(player)) throw new Error(PURCHASE_WAIT);
-  const cost = player.outfits.some(o=>CLOTHING.every(k=>o[k]===valid[k])) ? 0 : TAILOR_PRICE;
+  const cost = ownsSuit(player, valid) ? 0 : TAILOR_PRICE;
   if (player.gold < cost) throw new Error(`You need ${cost-player.gold} more gold.`);
   if (cost) player.outfits.push(Object.fromEntries(CLOTHING.map(k=>[k,valid[k]])));
   player.gold -= cost;
@@ -686,6 +689,8 @@ export function createCharacter(player, { name, gender, appearance } = {}, ctx) 
   player.name = String(name ?? '').trim().slice(0, 80) || 'Alex Barrister';
   player.gender = GENDERS.includes(gender) ? gender : 'nonbinary';
   Object.assign(player, normalizeAppearance(appearance || {}));
+  // Keep the opening suit available after the first paid fitting.
+  player.legacySuit = Object.fromEntries(CLOTHING.map(key=>[key,player[key]]));
   return { runId: player.runId, name: player.name };
 }
 

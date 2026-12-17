@@ -44,7 +44,7 @@
 @media(max-width:620px),(max-height:550px){
  #panel-inner:has(.justice-chat){max-height:53dvh}
  #panel-body:has(.justice-chat){padding:7px 9px}
- .jc-bar strong{font-size:16px}
+ .jc-bar strong{font-size:16px;flex:1 1 100%}
  .jc-bar,.jc-choices,.jc-compose{gap:5px}
  .jc-bar,.jc-choices{flex-wrap:wrap}
  .justice-chat button{padding:5px 7px;font-size:12px}
@@ -107,3 +107,12 @@
   .ad-ballot,.agent-debate footer{clear:both}
   .ad-ballot{grid-template-columns:repeat(3,1fr)}
 }
+
+.mock-jury{display:grid;gap:5px;margin-block:8px;padding:10px 12px;border-radius:8px;background:#102937;color:#f5efe4;border:1px solid #56747b;overflow-wrap:anywhere}
+.mock-jury>strong{font:600 17px var(--serif);color:#ffd29e}
+.mock-jury nav{display:flex;gap:6px;flex-wrap:wrap;margin-block:5px}
+.mock-jury p{color:#eff7f5;margin-block:6px}
+.mock-jury small{color:#b5dfda}
+.mock-jury select{max-width:100%;padding:5px 8px;background:#f4eee3;color:#152e3e;border-radius:5px;font-size:16px}
+.mock-jury nav button{white-space:normal;min-height:34px}
+.mock-jury nav button:last-child{background:#99e4ce;color:#102937}

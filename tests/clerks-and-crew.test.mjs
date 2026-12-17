@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { ZONES } from '../js/world/zones.js';
 import { walkable } from '../server/movement.mjs';
 import { DEPOSITIONS } from '../js/data/deposition.js';
+import { characterEntries } from '../js/encounters.js';
+import { districtSteps } from '../js/data/district-trial.js';
 import { CLERK_LIBRARY, clerkNotes } from '../js/data/clerk-cases.js';
 import { publicCaseTerms, suggestCaseTerms } from '../js/data/clerk-terms.js';
 import { officialOpinion } from '../js/data/justice-sources.js';
@@ -14,6 +16,7 @@ test('one Rover Driver appears beside the freight and on both sides of the Sando
   assert.equal(depot.owner,'QuickShip Logistics, LLC');
   const bobby=depot.npcs.find(n=>n.talk==='rover_driver');
   assert.equal(bobby.name,'Bobby “Big Rig” Benson · Rover Driver');
+  assert.equal(bobby.look.robotCrew,'bobby');
   assert.match(bobby.line,/tunnel/);
   assert.ok(walkable('depot',bobby.x,bobby.y));
   assert.ok(depot.props.some(p=>p.interact?.action==='shop_apartment'));
@@ -26,8 +29,28 @@ test('one Rover Driver appears beside the freight and on both sides of the Sando
   const lead=datacenter.npcs.find(n=>n.talk==='mining_crew');
   assert.ok(walkable('datacenter',lead.x,lead.y));
   assert.ok(lead.look.hardHat);
-  assert.match(lead.line,/human.*robot miners.*terraforming Mars/);
+  assert.equal(lead.look.robotCrew,'mara');
+  assert.equal(lead.role,'Data Center Supervisor');
+  assert.match(lead.line,/Data Center/);
   assert.ok(lead.topics.some(([,line])=>line.includes('Bobby')));
+});
+
+test('the staff keep existing journal slots, including Tim at the district counter',()=>{
+  const court=ZONES.district_court;
+  const clerk=court.npcs.find(n=>n.id==='district_clerk');
+  assert.equal(clerk.name,'Tim Tungsten · District Clerk');
+  assert.equal(clerk.look.robotCrew,'tim');
+  assert.equal(clerk.name,court.props.find(p=>p.type==='clerkcounter').title);
+  assert.match(districtSteps('scj-103').call[3],/Tim Tungsten/);
+  const {known}=characterEntries({met:{
+    district_clerk:{place:'district_court',first:3},
+    mara_calder:{place:'datacenter',first:2},
+    benson_defend:{place:'conference_room',first:1},
+  }},360);
+  assert.deepEqual(known.map(p=>[p.name,p.look.robotCrew]),[
+    ['Tim Tungsten','tim'],['Mara Calder','mara'],['Bobby “Big Rig” Benson','bobby'],
+  ]);
+  assert.ok(known.every(p=>p.role.includes('Robot')));
 });
 
 test('both law clerks have distinct robots and public research can bypass the privileged meeting',()=>{
@@ -107,7 +130,7 @@ test('both clerks share the read-only MCP tool and return only bounded opinion d
   for(const c of calls){
     assert.equal(c.url,'https://mcp.courtlistener.com/');
     assert.equal(c.auth,'Token fixture-token');
-    assert.equal(c.redirect,'error');
+    assert.equal(c.redirect,'manual');
     assert(!JSON.stringify(c.msg).includes('fixture-token'));
   }
 });
@@ -122,7 +145,7 @@ test('MCP no matches, invalid results, oversized responses and provider failures
   });
   reply=Response.json({id:2,result:{content:[{type:'text',text:'{"results":[]}'}]}});
   assert.deepEqual(await searchCaseLaw(env,input),[]);
-  for(reply of [new Response(null,{status:401}),new Response(null,{status:429}),
+  for(reply of [Response.redirect('https://example.org/'),new Response(null,{status:401}),new Response(null,{status:429}),
     Response.json({id:2,result:{isError:true}}),Response.json({id:2,result:{structuredContent:{results:[{}]}}}),
     Response.json({id:2,result:{structuredContent:{results:[],large:'a'.repeat(100001)}}})])
     assert.equal(await searchCaseLaw(env,input),null);

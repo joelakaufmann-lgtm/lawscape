@@ -1,5 +1,16 @@
 # LawScape changelog
 
+## 0.35.0 — December 16, 2026 · The firm goes upstairs
+
+- Stand at the lectern and type answers to the robot bench in **Ask Supreme Court 0.3.1**. Host a live argument, watch from the multiplayer gallery or practice privately across 27 cases.
+- Enter the Hardsell & Firestone lobby and ride the brass elevator to the conference room, Linda or Jim. The side entrance leads to larger desk nameplates on the Associates’ Floor.
+- Ask Mara Calder, the robot Data Center supervisor, to lead a seven-stop narrated walk. Visit robot rover driver Bobby “Big Rig” Benson at QuickShip to hear *Bobby’s Packet Run*, his original lo-fi techno loop.
+- Watch *Mars v. Moneybags* from the courtroom floor, join the gallery or argue from a counsel table. Call a four-person jury with Chief Justice Roberts and test how new evidence would affect its finding.
+- Meet the robots on six walks around the dome and in both chambers. Try guided questions with all 14 robots and hear the nine sitting robots speak at distinct paces. The Chief uses Fable 5.2 for live conversations and jury questions.
+- Take Professor Jev’s spoken ethics quiz, meet robot District Clerk Tim Tungsten and use **Journal → Characters met** to see who you have met.
+- Choose a building and floor from the dome map. Visit Hem’s tie shop and change into owned clothing at home or at the tailor.
+- Ride the LQ HQ elevator to **Ray’s Regulatory Room**. Hear *Signal Meridian* on a pair of HiFi towers, pause the simulated ticker and explore the Global Regulatory Map. Each online player can run three searches a day with a personal TechieRay key.
+
 ## 0.34.0 — December 15, 2026 · Four minutes to save a crop
 
 - Follow tutorial arrows out of The Tudor and choose a route to the garden, a deposition or the AI debate. Replay the guide under **Help → Show arrows**.

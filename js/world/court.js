@@ -111,6 +111,9 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
       m.delay=0;
       return;
     }
+    // A new off-hours walk can start while the court is still in recess.
+    // Re-enter through the aisle instead of crossing solid furniture.
+    if (m.place === 'chambers') Object.assign(actor, m.chair);
     if (reducedMotion || m.place === 'floor') {
       if (reducedMotion) Object.assign(actor, m.home);
       actor.speed = WALK;
@@ -142,9 +145,11 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     minute=currentMinute;
     const scheduled = courtPeriod(minute);
     if (scheduled !== period || chambersGroup(minute)!==group) {
+      const speaker = talking && court.held;
       period = scheduled;
       group=chambersGroup(minute);
       change(period);
+      if (speaker && court.canTalk(speaker)) court.hold(speaker,speaker.actor.speechLeft);
     }
     if (court.held && !player.walking && !talking) court.held = null;
     const occupied = (x,y) => (x === player.tileX && y === player.tileY)

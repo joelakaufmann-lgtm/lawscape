@@ -278,7 +278,7 @@ export function normalizeSave(data) {
   next.incidents = Array.isArray(data.incidents) ? data.incidents.filter(e=>e && Number.isInteger(e.day) && Number.isFinite(e.loss)).slice(-100) : [];
   const suit = raw => Object.fromEntries(CLOTHING.map(key=>[key,normalizeAppearance(raw)[key]]));
   next.outfits = Array.isArray(data.outfits) ? data.outfits.filter(o=>o && CLOTHING.every(k=>o[k]===normalizeAppearance(o)[k])).map(suit) : [];
-  next.legacySuit = data.legacySuit ? suit(data.legacySuit) : (data.schemaVersion || 0)<9 ? suit(data) : null;
+  next.legacySuit = data.legacySuit ? suit(data.legacySuit) : !next.outfits.length ? suit(data) : null;
   const fishing = data.fishing || {};
   next.fishing = {rod:fishing.rod===true, serial:Number.isSafeInteger(fishing.serial) ? fishing.serial:0,
     cast:fishing.cast && Number.isInteger(fishing.cast.id) ? fishing.cast:null,
@@ -348,9 +348,11 @@ export function normalizeSave(data) {
   next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
   next.butlerName = next.upgrades.includes('butler') ? cleanButlerName(data.butlerName) : '';
   next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
-  next.riding = hasBoard(next) && data.riding === true;
   // Credit practice done before the Depot opened. Never spend gold on migration.
   grantUnlocks(next);
+  const owned=new Set(next.apprenticeship.cosmetics);
+  next.apprenticeship.equipped=next.apprenticeship.equipped.filter(id=>owned.has(id));
+  next.riding = hasBoard(next) && data.riding === true;
   tidyWishlist(next);
   next.practicePack = practicePack(next.practicePack === 'canada-test' ? 'canada' : next.practicePack).id;
   next.mpreIntro = data.mpreIntro === true && next.practicePack === 'mixed';

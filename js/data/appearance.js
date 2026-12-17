@@ -4,6 +4,9 @@ import { COSMETICS } from './apprenticeship.js';
 export const HAIRCUT_PRICE = 100;
 export const TAILOR_PRICE = 100;
 export const CLOTHING = ['outfit', 'suitColor', 'shirtColor', 'tieColor'];
+export function ownsSuit(player, draft) {
+  return [player.legacySuit, ...player.outfits].some(suit=>suit&&CLOTHING.every(k=>suit[k]===draft[k]));
+}
 
 // The first six hair IDs and the first six color indices match legacy saves.
 export const HAIR_STYLES = ['Side part', 'Long waves', 'Low ponytail', 'Neat bun', 'Natural curls', 'Bald',

@@ -1,5 +1,5 @@
 import { state } from '../state.js';
-import { COLLECTIBLES, collectible, goalsFor, ownsCollectible } from '../data/collectibles.js';
+import { COLLECTIBLES, collectible, goalsFor, ownsCollectible, tailorItem } from '../data/collectibles.js';
 import { appearanceLook } from '../data/appearance.js';
 import { outfitWith } from '../apprenticeship.js';
 import { Actor } from '../entities/actor.js';
@@ -53,7 +53,7 @@ export function renderWishes(parent, pack = null, unlocked = []) {
     const row=document.createElement('div');
     const title=document.createElement('strong');
     const goals=goalsFor(state,item);
-    title.textContent=(ready(goals)?(item.look&&item.slot!=='board'?'Ready at Hem’s · ':'Ready at the Depot · '):'Wishlist · ')+item.label;
+    title.textContent=(ready(goals)?(tailorItem(item)?'Ready at Hem’s · ':'Ready at the Depot · '):'Wishlist · ')+item.label;
     row.append(title);renderGoals(row,goals);
     (more || strip).append(row);
   });
@@ -140,21 +140,20 @@ export function openCollectibles(ui, tab='All', focus=null, scroll=0) {
       const wish=button(actions,saved?'★ Saved':'☆ Add to wishlist',()=>run({type:'wishlist',id:item.id,saved:!saved}));
       wish.setAttribute('aria-pressed',String(saved));
       wish.setAttribute('aria-label',(saved?'Remove from wishlist · ':'Add to wishlist · ')+item.label);
-      if(item.look&&item.slot!=='board')button(actions,'Find Hem',()=>{ui.close();ui.guideTo('tailor');});
+      if(tailorItem(item))button(actions,'Find Hem',()=>{ui.close();ui.guideTo('tailor');});
       else if(item.price) {
         const buy=button(actions,'Buy · '+number(item.price),()=>run({type:item.look?'apprenticeship_buy_cosmetic':'buy_upgrade',id:item.id}),'primary');
         buy.disabled=!ready(goals);
         buy.setAttribute('aria-label','Buy '+item.label+' for '+number(item.price)+' gold');
       }
-    } else if(item.look&&item.slot!=='board'){
+    } else if(tailorItem(item)){
       button(actions,'Wardrobe at Hem’s',()=>{ui.close();ui.guideTo('tailor');});
     } else if(item.look) {
       button(actions,worn?'Put away':item.slot==='board'?'Select board':'Wear',()=>run({type:'apprenticeship_equip',id:item.id,worn:!worn}),'primary');
     } else if(item.id==='butler') {
       if (state.butlerName) add(text,'strong',state.butlerName);
       button(actions,state.butlerName?'Rename butler':'Name butler',ui.openButlerName);
-    } else if(item.id==='pet-suit') petButtons(ui,actions,run);
-    else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
+    } else add(actions,'strong',item.id==='mansion'?'Built at Redacre':'Delivered to The Tudor');
   }
   body.scrollTop=scroll;
   if(focus) {

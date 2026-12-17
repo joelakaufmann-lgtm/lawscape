@@ -106,7 +106,7 @@ test('the Worker accepts just the selected seat, a bounded question and a replay
 test('each model request receives only that Justice’s materials and the current question', () => {
   for (const { justiceId } of robots) {
     const params = justiceRequest(env, { ...input, justiceId });
-    assert.equal(params.model, env.JUSTICES_MODEL);
+    assert.equal(params.model, justiceId === 'scj-109' ? 'claude-fable-5-2' : env.JUSTICES_MODEL);
     assert(!JSON.stringify(params).includes(env.JUSTICES_API_KEY));
     assert.deepEqual(params.messages, [{ role: 'user', content: JSON.stringify({ question: input.question }) }]);
     assert(!params.system.includes(input.question));
@@ -174,7 +174,7 @@ test('the account accepts roaming stops while the firm still requires the right 
   });
   const world = { epoch: 1000, age: 0, firstDay: 1 };
   for (const [i, zone] of visitorStops.entries()) {
-    const minute = [480, 610, 730][i];
+    const minute = [480, 610, 730, 850, 970, 1030][i];
     const [visitor] = visitingRobots(zone, minute);
     const conn = { joined: true, zone: await savedZone({ zone, runStatus: 'active' }) };
     assert.equal(conn.zone, zone);

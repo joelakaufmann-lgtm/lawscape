@@ -53,7 +53,7 @@ export const NPC_LESSONS = {
       'Use the Court’s argument audio archive. Choose the term and find the case by name or docket number. For courtroom practice, listen for a question that changes the advocate’s next sentence.',
       'oral_arguments/argument_audio.aspx',/listen|audio|recording|replay|hear a case/i),
     recess: court('Mars recess','When can I meet a justice on Mars?',
-      'At recess, six robots mingle on the floor and three visit chambers through the right door. Choose Meet the justices to find one. The Mars court sits for one hour at 9 AM, 11 AM, 1 PM and 3 PM.',
+      'At recess, four robots mingle on the floor, three visit chambers through the right door and two explore the dome. Choose Meet the justices to find one. The Mars court sits for one hour at 9 AM, 11 AM, 1 PM and 3 PM.',
       null,/recess|chambers|mars|dome|meet|schedule|hours/i),
   },
 };

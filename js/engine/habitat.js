@@ -114,7 +114,7 @@ export function elevation(ctx,zone) {
   for (const side of [-1,1]) {
     const length = ((side===1 ? zone.w : zone.h)-1)*32;
     ctx.save(); ctx.transform(side,.5,0,1,0,16);
-    if(zone.id==='lq_conference' && side<0){
+    if((zone.id==='lq_conference' && side<0) || (zone.id==='lq_regulatory' && side>0)){
       ctx.fillStyle='#091f1e';ctx.fillRect(0,-H,length,H);
     }else if(zone.id==='law_school'){
       const plaster=ctx.createLinearGradient(0,-H,0,0);
@@ -167,7 +167,7 @@ export function flooring(ctx,zone) {
   const sw=sheet.width/2, sh=sheet.height/2;
   const w=(zone.w-1)*32,h=(zone.h-1)*32;
   ctx.save();ctx.transform(1,.5,-1,.5,0,16);
-  const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='sidebar';
+  const dark=zone.id==='lq_hq'||zone.id==='lq_lab'||zone.id==='lq_regulatory'||zone.id==='sidebar';
   for(let y=1;y<zone.h;y++){
     for(let x=1;x<zone.w;x++){
       const ch=zone.tile(x,y);
@@ -217,11 +217,11 @@ export function frameInterior(renderer, zone, w, h, room) {
   // On short landscape phones the seven controls share a single row.
   const compact = chambers && w>=480 && w<=730 && h<=500;
   const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
-  const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+  const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
   const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
   const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
   // Fit the entrance and all five District visitors together on narrow phones.
-  const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference' ? 596 : 0;
+  const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference'||zone.id==='lq_regulatory' ? 596 : 0;
   const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
     : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
   // On a phone, leave room for the full right wall and the attorney at

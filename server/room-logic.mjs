@@ -27,11 +27,12 @@ const VIOLATIONS_BEFORE_CLOSE = 3;
 
 // `units` is the apartment register: unit number -> { pid, name, at, home }.
 // The adapter loads it from storage and saves it again when `fx.units` is set.
-import { practiceMessage, leavePractice, sweepPractices } from './mock-court.mjs';
+import { practiceMessage, leavePractice, sweepPractices, sendCourtFloor } from './mock-court.mjs';
 import { debateMessage, leaveDebate } from './debate.mjs';
+import { leaveMoot, mootError, mootMessage, mootView, sweepMoot } from './live-moot.mjs';
 
 export function createRoom({ seq = 0, units = {} } = {}) {
-  return { seq, conns: new Map(), units };
+  return { seq, conns: new Map(), units, moot: null };
 }
 
 function effects() { return { unicast: [], broadcast: [], close: [], units: false }; }
@@ -82,6 +83,8 @@ function error(fx, cid, code, detail) { unicast(fx, cid, { t: 'error', code, det
 function progressOf(conn) { return { streak: conn.streak, documentsReviewed: conn.documentsReviewed }; }
 
 function labelFor(conn) {
+  if (conn.mootRole === 'counsel') return 'Arguing at the lectern';
+  if (conn.mootRole === 'watch') return 'Watching oral argument';
   if (conn.hearing) return 'Attending oral argument';
   const status = conn.status || { kind: 'idle' };
   if (conn.mansion && status.kind==='idle') return 'At Redacre Mansion';
@@ -165,6 +168,19 @@ function finishHearing(room,fx,now) {
   if(ended)broadcast(room,fx,{t:'hearing',hearing:null});
 }
 
+function positionMoot(room, fx, conn, now, role, seat) {
+  const seated = role === 'watch';
+  const { x, y } = seated ? GALLERY_SEATS[seat] : role ? { x: 12, y: 6 } : ZONES.courtroom.spawn;
+  if (role) conn.mootRole = role;
+  else delete conn.mootRole;
+  if (conn.zone !== 'courtroom') return;
+  place(conn, 'courtroom', x, y, now);
+  conn.activity = seated ? 'sitting' : null;
+  conn.status = { kind: 'idle' };
+  broadcast(room, fx, { t: 'chair', pid: conn.pid, zone: conn.zone, x, y, seated });
+  refreshLabel(room, fx, conn);
+}
+
 export function snapshotFor(room, cid, now = Date.now()) {
   const me = room.conns.get(cid);
   return {
@@ -173,6 +189,7 @@ export function snapshotFor(room, cid, now = Date.now()) {
     units: unitNames(room.units),
     players: [...room.conns.values()].filter((conn) => conn.joined).map((conn) => playerView(conn, now)),
     desks: desksOf(room), dining: diningVisits(room), hearing:hearingOf(room,now),
+    moot: mootView(room.moot, me),
   };
 }
 
@@ -192,6 +209,7 @@ export function createConnection({ cid, pid, name, look = null, streak = 0, docu
 // sends it a snapshot.
 export function onConnect(room, info, now) {
   const fx = effects();
+  sweepMoot(room, fx, now, positionMoot);
   const replaced = [...room.conns.values()].filter((conn) => conn.pid === info.pid);
   for (const old of replaced) {
     const left = onLeave(room, old.cid, 'replaced', now);
@@ -241,12 +259,17 @@ function releaseDesk(room, fx, conn) {
 export function onLeave(room, cid, reason = 'left', now = Date.now()) {
   const fx = effects();
   const conn = room.conns.get(cid);
-  if (!conn) return fx;
+  if (!conn) {
+    // A closing hibernated socket may already be missing from getWebSockets().
+    sweepMoot(room, fx, now, positionMoot);
+    return fx;
+  }
   leaveDinner(room, fx, conn);
   releaseDesk(room, fx, conn);
   leaveClass(room,fx,conn,now);
   leavePractice(room,fx,conn,now,true);
   leaveDebate(room, fx, conn);
+  leaveMoot(room, fx, conn, now, positionMoot);
   room.conns.delete(cid);
   showGuestsOut(room, fx, conn, now);
   if (conn.joined) broadcast(room, fx, { t: 'left', pid: conn.pid, reason });
@@ -275,9 +298,11 @@ export function onMessage(room, cid, raw, now) {
   if (!conn) return fx;
   conn.lastAt = now;
   finishHearing(room,fx,now);
+  sweepMoot(room, fx, now, positionMoot);
 
   if (typeof raw !== 'string' && !(raw && typeof raw === 'object')) { error(fx, cid, 'bad_message', 'text frames only'); return fx; }
-  if (typeof raw === 'string' && byteLength(raw) > LIMITS.messageBytes) { error(fx, cid, 'bad_message', 'message too large'); return fx; }
+  const bytes = typeof raw === 'string' ? byteLength(raw) : 0;
+  if (bytes > LIMITS.mootBytes) { error(fx, cid, 'bad_message', 'message too large'); return fx; }
 
   if (!takeToken(conn, now)) {
     conn.violations = conn.violations.filter((at) => now - at < VIOLATION_WINDOW_MS);
@@ -295,7 +320,9 @@ export function onMessage(room, cid, raw, now) {
   if (typeof raw === 'string') {
     try { parsed = JSON.parse(raw); } catch { error(fx, cid, 'bad_message', 'invalid JSON'); return fx; }
   }
+  if (bytes > LIMITS.messageBytes && parsed?.t !== 'moot') { error(fx, cid, 'bad_message', 'message too large'); return fx; }
   const checked = validateClientMessage(parsed);
+  if (!checked.ok && parsed?.t === 'moot') return mootError(fx, conn, 'Check your case settings or enter a response of up to ' + LIMITS.mootChars + ' characters.');
   if (!checked.ok) { error(fx, cid, checked.code, `rejected ${typeof parsed?.t === 'string' ? parsed.t : 'message'}`); return fx; }
   const msg = checked.msg;
   if (msg.t === 'zone' || msg.t === 'join') {
@@ -307,9 +334,18 @@ export function onMessage(room, cid, raw, now) {
     }
   }
 
+  if (conn.mootRole && ['move','sit','chair','stand','status'].includes(msg.t)) return fx;
   switch (msg.t) {
+    case 'moot':
+      if (msg.op === 'start' && room.practices?.courtroom) sweepPractices(room, fx, now);
+      return mootMessage(room, fx, conn, msg, now, positionMoot);
     case 'debate': return debateMessage(room, fx, conn, msg);
-    case 'practice': return practiceMessage(room,fx,conn,msg,now);
+    case 'practice':
+      if (room.moot && conn.zone === 'courtroom') {
+        unicast(fx, cid, { t: 'practice', zone: conn.zone, error: 'A live oral argument is in progress. Watch from the gallery.' });
+        return fx;
+      }
+      return practiceMessage(room,fx,conn,msg,now);
     case 'ping': unicast(fx, cid, { t: 'pong' }); return fx;
     case 'resync': fx.unicast.push({ cid, msg: snapshotFor(room, cid, now) }); return fx;
     case 'join': return conn.joined ? changeZone(room, fx, conn, msg, now) : join(room, fx, conn, msg, now);
@@ -382,6 +418,7 @@ function join(room, fx, conn, msg, now) {
   conn.label = labelFor(conn);
   broadcast(room, fx, { t: 'joined', p: playerView(conn, now) }, conn.cid);
   if(conn.zone==='courtroom') updateHearing(room,fx,conn,now);
+  sendCourtFloor(room,fx,conn);
   return fx;
 }
 
@@ -393,19 +430,24 @@ function changeZone(room, fx, conn, msg, now) {
     error(fx,conn.cid,'locked','Visit this location through the entrance first.');return fx;
   }
   if (!mayEnter(room, conn, msg)) { error(fx, conn.cid, 'locked', 'that apartment is not yours'); return fx; }
+  if (conn.mootRole && conn.zone === msg.zone) return fx;
+  leaveMoot(room, fx, conn, now, positionMoot);
   releaseDesk(room, fx, conn);
   leaveDinner(room, fx, conn);
   leaveClass(room,fx,conn,now);
   if(conn.zone!==msg.zone||msg.hearing)leavePractice(room,fx,conn,now);
   if (conn.zone !== msg.zone) leaveDebate(room, fx, conn);
   const wasHome = isHome(conn);
-  const start=msg.hearing && conn.zone==='great_hall' && msg.zone==='courtroom';
+  const requested = msg.hearing && conn.zone === 'great_hall' && msg.zone === 'courtroom';
+  if (requested && room.moot) mootError(fx, conn, 'A live oral argument is in progress. Watch from the gallery.');
+  const start = requested && !room.moot;
   place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
   sendTables(room,fx,conn);
   if (wasHome && !isHome(conn)) showGuestsOut(room, fx, conn, now);
   if (!(conn.zone === 'apartment' && conn.inst === conn.guestOf)) conn.guestOf = 0;
   broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y, ...(conn.mansion ? {mansion:true} : {}) });
   if(conn.hearing || conn.zone==='courtroom')updateHearing(room,fx,conn,now,start);
+  sendCourtFloor(room,fx,conn);
   refreshLabel(room, fx, conn);
   return fx;
 }
@@ -614,6 +656,7 @@ export function onProgress(room, pid, { name, streak, documentsReviewed, home,vi
     if(run){
       conn.ended=run.ended;
       if(conn.ended&&conn.joined&&(conn.zone!=='jail'||conn.x!==CUSTODY_POS.x||conn.y!==CUSTODY_POS.y)){
+        leaveMoot(room, fx, conn, Date.now(), positionMoot);
         leaveDebate(room, fx, conn);
         releaseDesk(room,fx,conn);leaveClass(room,fx,conn,Date.now());
         leaveDinner(room,fx,conn);showGuestsOut(room,fx,conn,Date.now());
@@ -644,6 +687,7 @@ export function sweepIdle(room, now, lastSeen = (conn) => conn.lastAt) {
   const fx = effects();
   sweepPractices(room,fx,now);
   finishHearing(room,fx,now);
+  sweepMoot(room, fx, now, positionMoot);
   const called=students(room).find(c=>c.student.until&&c.student.until<=now);
   if(called)rotate(room,fx,called,called.student.index+1,now,'Time. Next question.');
   for (const conn of [...room.conns.values()]) {
@@ -660,8 +704,8 @@ function students(room){
 function classroom(room,fx,msg){
   for(const other of room.conns.values())if(other.zone==='law_school')unicast(fx,other.cid,msg);
 }
-function professor(room,fx,text){
-  classroom(room,fx,{t:'chat',pid:'npc:claus',name:'Professor Jev',text});
+function professor(room,fx,text,lesson){
+  classroom(room,fx,{t:'chat',pid:'npc:claus',name:'Professor Jev',text,lesson});
 }
 function rotate(room,fx,prev,index,now,reply=''){
   if(prev?.student){
@@ -671,7 +715,7 @@ function rotate(room,fx,prev,index,now,reply=''){
   const next=students(room)[0];
   if(!next)return;
   Object.assign(next.student,{index,until:now+CLASS_TURN_MS});
-  professor(room,fx,[reply,coldCall(next.name,index)].filter(Boolean).join(' '));
+  professor(room,fx,[reply,coldCall(next.name,index)].filter(Boolean).join(' '),index);
 }
 function takeSeat(room,fx,c,{x,y},now){
   if(c.zone!=='law_school'||c.student||!near(expectedPosition(c,now),{x,y:y+1},2)){
@@ -685,7 +729,7 @@ function takeSeat(room,fx,c,{x,y},now){
   if(!seated.length)rotate(room,fx,null,0,now,'The missing mugs. Widget promised to ship by carrier from Earth.');
   else{
     const next=seated[0];
-    unicast(fx,c.cid,{t:'chat',pid:'npc:claus',name:'Professor Jev',text:coldCall(next.name,next.student.index)});
+    unicast(fx,c.cid,{t:'chat',pid:'npc:claus',name:'Professor Jev',text:coldCall(next.name,next.student.index),lesson:next.student.index});
   }
   return fx;
 }

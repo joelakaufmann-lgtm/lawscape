@@ -10,7 +10,7 @@ export const judges={
 // Each turn supplies a speaker, line, optional audition, prompt, choices and stage.
 export function districtSteps(bench) {
  return {
-  call:[bench,'I’ll preside. '+judges[bench],'','Mina Reyes calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
+  call:[bench,'I’ll preside. '+judges[bench],'','Tim Tungsten calls the matter. You direct the examination by choosing the next question.',[['direct','Call Hem to the stand']],'Presiding robot'],
   direct:['preet_bharara','Hem, let’s start at your shop window.','','Choose the prosecution’s first question.',[['seen','What did you see near the inspection gate?'],['leading','You saw Mr. Moneybags smuggle those spores, correct?']],'DA · Direct'],
   leading:['john_adams','Objection. That supplies the identity and the contents.','','Pause for the judge’s ruling.',[['ruling','Request a ruling']],'Defense · Objection'],
   ruling:[bench,'Sustained. Ask what the witness saw.','', 'The question is excluded. Try a neutral question.',[['seen','What did the person do with the parcel?']],'Ruling'],

@@ -6,6 +6,8 @@
 import { prefs } from '../prefs.js';
 import { BENCH_GREETINGS, US_BENCH } from '../data/court.js';
 import { resolveScene } from './scene.js';
+import { MERIDIAN, meridianPulse } from './meridian.js';
+import { BOBBY } from './bobby.js';
 
 let ctx = null;
 let musicBus = null, ambienceBus = null, sfxBus = null;
@@ -23,6 +25,8 @@ const midi = (note) => 440 * Math.pow(2, (note - 69) / 12);
 // Chords are MIDI note lists; `lead` holds one melody note (or 0 for a rest)
 // per eighth note, eight to the bar, looping over the whole progression.
 const THEMES = {
+  meridian: MERIDIAN,
+  bobby: BOBBY,
   // Warm and unhurried: the firm's main floor.
   office: {
     bpm: 84, swing: 0, pad: 'triangle', leadWave: 'triangle', drums: 'soft',
@@ -91,6 +95,11 @@ function levels() {
 export function setRecordingActive(value) { recording=value; levels(); }
 export function gameVoicesAllowed(explicitPlayback=false) { return !recording && (explicitPlayback || !scene.quiet) && !prefs.muted && prefs.voices; }
 export function audioScene() { return scene; }
+export function roomWoofer(){
+  if(!ctx || ctx.state!=='running' || current?.theme!==MERIDIAN || scene.source!=='room' ||
+     prefs.muted || paused || recording || !prefs.music)return 0;
+  return meridianPulse(current.step+(ctx.currentTime-current.nextAt)*MERIDIAN.bpm/30);
+}
 
 function greetingsAllowed() {
   return scene.justiceGreetings && !recording && !prefs.muted && prefs.voices && !globalThis.document?.hidden;
@@ -308,15 +317,17 @@ function startTrack(id) {
 }
 
 function synthTrack(id) {
-  const gain = fadeIn(musicBus, 1.6);
+  const theme = THEMES[id];
+  const gain = fadeIn(musicBus, theme.sequencer ? .24 : 1.6);
   // Keep the existing echo inside the track so a previous room cannot
   // leak into a hearing or reappear when leaving a silent room.
   const echo = ctx.createGain(); echo.gain.value = 0.28;
-  const delay = ctx.createDelay(1); delay.delayTime.value = 0.29;
+  const delay = ctx.createDelay(1); delay.delayTime.value = theme.echoSeconds ?? 0.29;
   const feedback = ctx.createGain(); feedback.gain.value = 0.34;
   const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2200;
   echo.connect(delay); delay.connect(tone); tone.connect(feedback); feedback.connect(delay); tone.connect(gain);
-  return { id, theme: THEMES[id], step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
+  const sequencer = theme.sequencer?.(ctx, gain, echo);
+  return { id, theme, sequencer, step: 0, nextAt: ctx.currentTime + 0.12, gain, echo, feedback };
 }
 
 function syncSources(previous) {
@@ -330,7 +341,8 @@ function syncSources(previous) {
     if (current) {
       const {gain, feedback, stop, direct} = current;
       const disconnect = stop || (() => { feedback.disconnect(); gain.disconnect(); });
-      if (crossingCourt || !scene.music || direct) disconnect();
+      // Cut sequenced rhythms and all scheduled hits at the door.
+      if (crossingCourt || !scene.music || direct || current.sequencer) disconnect();
       else {
         gain.gain.cancelScheduledValues(ctx.currentTime);
         gain.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
@@ -365,7 +377,8 @@ function schedule() {
   if (current.nextAt < ctx.currentTime - 0.3) current.nextAt = ctx.currentTime + 0.05;
   const eighth = 30 / current.theme.bpm;
   while (current.nextAt < ctx.currentTime + 0.25) {
-    playStep(current, current.step, current.nextAt);
+    if (current.sequencer) current.sequencer(current.step, current.nextAt);
+    else playStep(current, current.step, current.nextAt);
     current.step += 1;
     current.nextAt += eighth;
   }

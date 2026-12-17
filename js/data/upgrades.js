@@ -23,13 +23,13 @@ export const OFFICE_UPGRADES = [
   { id: 'houseplants', name: 'Houseplants', cost: 500,
     desc: 'Maybe this will cheer Liz up. Adds greenery and slightly improves her mood.' },
   { id: 'espresso', name: 'Espresso Machine', cost: 1000,
-    desc: 'Pull a shot in the main office to restore 5 Ethics (90-second cooldown) and sober up instantly.' },
+    desc: 'Pull a shot in the firm lobby to restore 5 Ethics (90-second cooldown) and sober up instantly.' },
   { id: 'paralegal', name: 'Paralegal Upgrade — Riley Readsalot', cost: 2000,
     desc: 'Riley halves Ethics damage from wrong answers. With the treatise shelf, Riley can research a relevant-rule hint for 100 gold.' },
   { id: 'work_phone', name: 'Work Phone', cost: 2000,
     desc: 'Open the full BarMail inbox anywhere: ethics practice, writing assignments, and partner replies. Jim can now find you at the bar.' },
   { id: 'snack_fridge', name: 'Office Snack Fridge', cost: 2000,
-    desc: 'A stocked fridge in the main office. Grab a snack to restore 8 Ethics (two-minute cooldown). Liz will have opinions about the yoghurt.' },
+    desc: 'A stocked fridge in the firm lobby. Grab a snack to restore 8 Ethics (two-minute cooldown). Liz will have opinions about the yoghurt.' },
 ];
 
 export const APARTMENT_UPGRADES = [

@@ -9,6 +9,7 @@ import { neon, diploma, aquarium, mansionModel } from './luxury.js';
 import { LQ_STORIES, MEETINGS } from '../data/legalquants.js';
 import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawJudgeChair } from '../entities/robots.js';
+import { silk } from '../entities/regalia.js';
 import { drawRobotJustice, drawAssemblyJudge } from '../entities/justices.js';
 import { chairRow } from '../data/mars-court.js';
 import { texture } from '../engine/habitat.js';
@@ -17,8 +18,11 @@ import { drawHoursWall } from './hours-wall.js';
 import { drawDartboard } from '../ui/darts.js';
 import { fir, cropBed, cropHit, drawFoliage, beachPalm, parasol, rock } from './planting.js';
 import { goldPlaque } from './signs.js';
+import { drawLiftBay } from './lift-bay.js';
+import { drawDeskPlate } from './desk-plate.js';
 import { projectionGuest } from './holograms.js';
 import { FOUNDER, drawLobbyKiosk } from './lq-lobby.js';
+import { drawTower, drawMapWall, drawConsoleScreen } from './regulatory-room.js';
 import { BUILDINGS } from './buildings.js';
 // Screen offset of a point (u, v) tiles away from the anchor tile center.
 function p(ox, oy, u, v) {
@@ -438,39 +442,47 @@ function plinth(ctx,x,y,r,mint=false) {
 
 // Reuse the lobby's brass double doors and walnut frame in the same
 // sloping plane, preserving the residents' plates and functioning bell.
+const tudorFrame={dx:-16,dy:8,w:64,h:119};
 function tudorDoorHit(renderer,prop,mx,my){
-  const pt=renderer.worldToScreen(prop.x,.5);
-  const dx=(mx-pt.x)/renderer.viewScale;
-  const dy=(my-pt.y)/renderer.viewScale-dx*.5;
-  return Math.abs(dx)<32 && dy<=7 && dy>=-119;
+  const pt=renderer.worldToScreen(prop.x,prop.y);
+  const {dx,dy,w,h}=prop.bay||tudorFrame;
+  const u=(mx-pt.x)/renderer.viewScale-dx;
+  const v=(my-pt.y)/renderer.viewScale-dy-u*.5;
+  return Math.abs(u)<w/2 && v<=7 && v>=-h;
 }
 function tudorDoor(ctx,x,y,prop){
   const atlas=texture('room-lobby'),lift=prop.type==='elevator';
-  face(ctx,x,y,0,.5,0,()=>{
-    if(atlas){
-      ctx.save();
-      ctx.beginPath();ctx.rect(-26,-87,52,88);ctx.clip();
-      ctx.transform(.62,-.285,0,.62,-26,-87);
-      ctx.drawImage(atlas,907,381,84,181,0,0,84,181);
-      ctx.restore();
-    }else{
-      ctx.fillStyle='#412415';ctx.fillRect(-26,-87,52,87);
-      for(const u of [-19,1]){ctx.fillStyle='#d5a252';ctx.fillRect(u,-78,18,77);}
-    }
-    if(lift){
-      ctx.fillStyle='#27170e';ctx.beginPath();ctx.arc(0,-87,10,Math.PI,2*Math.PI);ctx.fill();
-      ctx.strokeStyle='#e7b863';ctx.lineWidth=1;ctx.stroke();
-      stroke(ctx,[[0,-87],[5,-94]],'#ffeaa3',1);
-      goldPlaque(ctx,0,-108,36,12,'LIFT',7);
-    }else{
-      const [unit,...rest]=String(prop.plate||'').split('|');
-      const lines=(rest.join(' ')||'Vacant').match(/.{1,14}(?:\s|$)|.{1,14}/g);
-      const h=10+lines.length*7;
-      goldPlaque(ctx,0,-91-h/2,61,h,[unit||'—',...lines.map(s=>s.trim())],6.2);
-    }
-    ctx.fillStyle='#d7a657';ctx.fillRect(27,-49,5,10);
-    ellipse(ctx,29.5,-44,1.7,1.7,prop.mine||lift?'#93edc1':'#36241d');
-  });
+  const {dx,dy}=prop.bay||tudorFrame;
+  ctx.save();
+  ctx.transform(1,.5,0,1,x+dx,y+dy);
+  if(prop.bay){
+    drawLiftBay(ctx,prop);
+    ctx.scale(1.1,1.1);
+  }
+  if(atlas){
+    ctx.save();
+    ctx.beginPath();ctx.rect(-26,-87,52,88);ctx.clip();
+    ctx.transform(.62,-.285,0,.62,-26,-87);
+    ctx.drawImage(atlas,907,381,84,181,0,0,84,181);
+    ctx.restore();
+  }else{
+    ctx.fillStyle='#412415';ctx.fillRect(-26,-87,52,87);
+    for(const u of [-19,1]){ctx.fillStyle='#d5a252';ctx.fillRect(u,-78,18,77);}
+  }
+  if(lift){
+    ctx.fillStyle='#27170e';ctx.beginPath();ctx.arc(0,-87,10,Math.PI,2*Math.PI);ctx.fill();
+    ctx.strokeStyle='#e7b863';ctx.lineWidth=1;ctx.stroke();
+    stroke(ctx,[[0,-87],[5,-94]],'#ffeaa3',1);
+    goldPlaque(ctx,0,-108,36,12,'LIFT',7);
+  }else{
+    const [unit,...rest]=String(prop.plate||'').split('|');
+    const lines=(rest.join(' ')||'Vacant').match(/.{1,14}(?:\s|$)|.{1,14}/g);
+    const h=10+lines.length*7;
+    goldPlaque(ctx,0,-91-h/2,61,h,[unit||'—',...lines.map(s=>s.trim())],6.2);
+  }
+  ctx.fillStyle='#d7a657';ctx.fillRect(27,-49,5,10);
+  ellipse(ctx,29.5,-44,1.7,1.7,prop.mine||lift?'#93edc1':'#36241d');
+  ctx.restore();
 }
 
 function leatherSofa(ctx,x,y,mirror) {
@@ -883,6 +895,7 @@ export const PROPS = {
       // `prop.board === 'depo'` shows the deposition board instead of billable hours.
       const depo=prop.board==='depo';
       face(ctx,ox,oy,-.38,WALL_V,0,()=>{
+        if(depo)ctx.scale(.82,1); // End at the elevator jamb.
         frame(ctx,2,-74,54,40,2.4,'#8a6a3e');
         bands(ctx,2,-74,54,40,'#24443a',-.06);
         ctx.fillStyle='#ffffff0d';for(const [x,y] of [[8,-66],[34,-48],[44,-62]])ctx.fillRect(x,y,9,1);
@@ -897,7 +910,7 @@ export const PROPS = {
         roundRect(ctx,4,-35.4,50,1.6,.5,'#6b5233');roundRect(ctx,12,-36.6,5,1.2,.4,'#ece6d6');
         for(const x of [10,48]){ctx.fillStyle=PAL.brass;ctx.fillRect(x,-77.5,1,3.5);}
       });
-      table(ctx,ox,oy,2,.55,'#5a412f',24);
+      table(ctx,ox,oy,depo?1.65:2,.55,'#5a412f',24);
       papers(ctx,ox,oy,.6,-.3,29);
     },
   },
@@ -1297,8 +1310,29 @@ export const PROPS = {
       glow(ctx,c.x,c.y-40,30,'90,220,140',.08);
     },
   },
-  // ---- Law Office ----------------------------------------------------------
-  // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
+  // ---- Tailor --------------------------------------------------------------
+  tierack: {
+    w:1,h:1,solid:true,hitTest:cabinetHit(-29,29,-81,10),
+    draw(ctx,x,y){
+      box(ctx,x,y,-.28,-.63,.56,1.26,6,'#4f2212');
+      box(ctx,x,y,-.26,-.61,.52,1.22,1.3,'#d49e5b',6);
+      box(ctx,x,y,-.17,-.58,.34,1.16,61,'#431a13',7);
+      faceU(ctx,x,y,.18,.58,7,()=>{
+        roundRect(ctx,1,-60,35,59,1,'#1c1521');
+        for(const dy of [-56,-22])stroke(ctx,[[1,dy],[36,dy]],'#ecbe73',1.4);
+        for(const [i,tie] of ['#ce4054','#4995da','#e3a932','#47a484'].entries()){
+          ctx.save();ctx.translate(5+i*9,-56);ctx.scale(1.55,1.8);ctx.translate(0,58);
+          silk(ctx,{cut:i%2,fabric:i,tie});ctx.restore();
+        }
+        for(const [i,tie] of ['#af72c4','#ee6f61'].entries()){
+          ctx.save();ctx.translate(10+i*17,-15);ctx.scale(1.5,1.5);ctx.translate(0,56);
+          silk(ctx,{cut:2,fabric:i+1,tie});ctx.restore();
+        }
+      });
+      box(ctx,x,y,-.23,-.63,.46,1.26,2,'#be843f',68);
+      box(ctx,x,y,-.26,-.66,.52,1.32,3,'#85421b',70);
+    },
+  },
   hatstand: {
     w:1,h:1,solid:true,hitTest:cabinetHit(-30,30,-97,10),
     draw(ctx,x,y) {
@@ -1323,6 +1357,8 @@ export const PROPS = {
       ctx.restore();
     },
   },
+  // ---- Law Office ----------------------------------------------------------
+  // Jim's restricted-matter cabinet: steel, four drawers, a red flag on the top one.
   filecabinet: {
     w:1,h:1,solid:true,hitTest:cabinetHit(-18,18,-66,12),
     draw(ctx,ox,oy,prop) {
@@ -1341,6 +1377,29 @@ export const PROPS = {
         ctx.fillStyle='#d9b656';ctx.beginPath();ctx.arc(16,-51.5,1.1,0,Math.PI*2);ctx.fill();
       });
       papers(ctx,ox,oy,-.2,-.18,62);
+    },
+  },
+  firmdirectory: {
+    w:1,h:1,solid:true,hitTest:cabinetHit(-40,40,-100,12),
+    draw(ctx,x,y){
+      box(ctx,x,y,-.37,-.22,.74,.44,4,'#744626');
+      box(ctx,x,y,-.31,-.16,.62,.32,2,'#dfae62',4);
+      box(ctx,x,y,-.07,-.06,.14,.12,32,'#be8e44',5);
+      ctx.save();ctx.translate(x,y-57);
+      const brass=ctx.createLinearGradient(-40,-32,36,36);
+      for(const [offset,color] of [[0,'#996038'],[.25,'#ffde91'],[.63,'#b87d43'],[1,'#f8d296']])brass.addColorStop(offset,color);
+      roundRect(ctx,-41,-33,82,65,5,'#381e13');
+      roundRect(ctx,-40,-32,80,62,4,brass);
+      roundRect(ctx,-37,-29,74,56,2,'#172025');
+      ctx.fillStyle=brass;ctx.fillRect(-34,-13,68,1);
+      ctx.font='bold 10px Georgia';ctx.textAlign='center';ctx.fillStyle='#ffdfa2';
+      ctx.fillText('H & F',0,-17);
+      ctx.font='bold 8px Arial';ctx.textAlign='left';
+      for(const [i,label] of ['Hardsell','Firestone','Conference','Lobby'].entries()){
+        ctx.fillStyle=i===3?'#a2ecd6':'#ffedcb';
+        ctx.fillText(4-i,-31,-3+i*9);ctx.fillText(label,-16,-3+i*9);
+      }
+      ctx.restore();
     },
   },
   // Free-standing brass sign. `text` is the single line on the board.
@@ -1768,15 +1827,10 @@ export const PROPS = {
     },
   },
   paralegaldesk: { w: 2, h: 1, solid: true, draw(ctx,ox,oy) { workstation(ctx,ox,oy); } },
-  // Associates' Floor open desk: a plain workstation with a brass nameplate
-  // once a player has claimed it (prop.occupant is set by main.js).
+  // Associates' Floor: return the plate bounds to keep online tags clear.
   opendesk: { w: 2, h: 1, solid: true, draw(ctx,ox,oy,prop) {
     workstation(ctx,ox,oy,prop);
-    // Brass plate on the aisle side: the desk's own name over who is working there.
-    face(ctx,ox,oy,.5,.39,31,()=>{
-      const name=String(prop.deskLabel||`DESK ${prop.deskId||''}`).toUpperCase().slice(0,16);
-      goldPlaque(ctx,19,-4.5,40,12,[name,String(prop.occupant||'open').slice(0,18)],3.7);
-    });
+    return drawDeskPlate(ctx,ox,oy,prop);
   } },
   conftable: {
     w:3,h:2,solid:true,
@@ -2609,7 +2663,7 @@ Object.assign(PROPS,{
         screen.addColorStop(0,'#fffef3');screen.addColorStop(1,'#c3d2d8');
         ctx.fillStyle='#141f2a';ctx.fillRect(-6,-194,413,197);
         ctx.fillStyle=screen;ctx.fillRect(0,-187,401,184);
-        ctx.fillStyle='#214456';ctx.font='bold 11px Verdana';ctx.fillText('UNIVERSITY OF MARS    /    SALES    •    01',21,-163);
+        ctx.fillStyle='#214456';ctx.font='bold 11px Verdana';ctx.fillText('UNIVERSITY OF MARS    /    ETHICS & SALES    •    01',21,-163);
         ctx.font='bold 31px Georgia';ctx.fillText('The missing mugs',20,-124);
         ctx.font='16px Verdana';ctx.fillText('Earth    →    Mars     /     120 pieces',22,-94);
         ctx.fillStyle='#975135';ctx.fillRect(21,-81,355,2);
@@ -2681,6 +2735,44 @@ Object.assign(PROPS,{
       }
     });
   }),
+  hifi_tower:furniture(1,1,drawTower),
+  regulatory_console:{
+    w:1,h:3,solid:true,
+    hitTest(renderer,prop,mx,my){
+      // Undo the screen's slope about the center of this three-tile console.
+      const origin=renderer.worldToScreen(prop.x,prop.y+1);
+      const u=(mx-origin.x)/renderer.viewScale, v=(my-origin.y)/renderer.viewScale+u*.5;
+      return v < -44 ? v >= -106 && Math.abs(u+8)<=49 : v>=-44 && v<=12 && Math.abs(u)<=57;
+    },
+    draw(ctx,x,y,prop,t){
+      box(ctx,x,y,-.35,-.31,.7,2.62,4,'#0d1a25');
+      box(ctx,x,y,-.32,-.25,.64,2.5,2,'#64f3f2',4);
+      box(ctx,x,y,-.3,-.23,.6,2.46,24,'#254257',6);
+      faceU(ctx,x,y,.31,2.2,6,()=>{
+        for(let i=0;i<25;i++){
+          ctx.fillStyle=i%2?'#163142':'#10212f';
+          ctx.fillRect(1+i*3,-22,1.7,21);
+        }
+      });
+      box(ctx,x,y,-.44,-.43,.88,2.86,1.6,'#edb76d',30);
+      box(ctx,x,y,-.5,-.49,1,2.98,4,'#162e43',31.6);
+      surface(ctx,x,y,-.04,.42,36,()=>{
+        ctx.fillStyle='#04101c';ctx.fillRect(0,0,13,40);
+        ctx.fillStyle='#9cfff0';
+        for(let i=0;i<4;i++)for(let k=0;k<12;k++)ctx.fillRect(1+i*3,1+k*3.2,1.6,2);
+        ctx.fillStyle='#729fb4';ctx.fillRect(3,-10,7,6);
+      });
+      box(ctx,x,y,-.35,.8,.16,.4,8,'#635446',36);
+      faceU(ctx,x,y,-.25,2.44,42,()=>drawConsoleScreen(ctx,prop.interact,t));
+    },
+  },
+  regulatory_wall:{
+    w:13,h:1,solid:false,noShadow:true,backdrop:true,
+    hitTest:wallDisplayHit(0,.51,384,18,216,false),
+    draw(ctx,x,y,prop,t,atlas){
+      face(ctx,x,y,0,.51,18,()=>drawMapWall(ctx,t,atlas));
+    },
+  },
   meeting_wall:{
     w:1,h:10,solid:false,noShadow:true,backdrop:true,
     draw(ctx,x,y,prop,t){

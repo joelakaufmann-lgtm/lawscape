@@ -18,3 +18,6 @@ JUSTICES_STUB=1
 # Optional authenticated firm features. Store production values as Worker secrets.
 # TYPESAFE_API_KEY=
 # REGISTRY_ADMIN_EMAIL=
+
+# Ray’s Regulatory Room uses each player's own TechieRay key. Disable searches with
+# TECHIERAY_ENABLED=0

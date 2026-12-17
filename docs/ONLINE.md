@@ -2,9 +2,9 @@
 
 LawScape's online mode is one Cloudflare Worker (`server/worker.mjs`) that serves the
 static build from `./dist`, the account API under `/api/*`, and the shared-floor
-presence socket at `/ws`. It runs on the Workers **Free** plan: two SQLite-backed
-Durable Object classes (`Account`, one per player e-mail; `FirmRoom`, one shared room
-named `main`) and no D1, KV or queues.
+presence socket at `/ws`. It runs on the Workers **Free** plan. The SQLite-backed Durable Objects store
+one `Account` per player e-mail and a shared `FirmRoom` named `main`.
+The legacy `Holmes` binding remains in place. There are no D1 databases, KV stores or queues.
 
 Identity is Cloudflare Access with the **One-time PIN** login method: players type their
 e-mail, receive a code, and Access issues a JWT that the Worker verifies itself. Only
@@ -56,6 +56,44 @@ the two Access paths so the title screen can detect the server before login; `/a
 answers the same for local tooling);
 `/api/login` just redirects to `/game?online=1` after Access has done its job; `/api/logout`
 redirects to `/cdn-cgi/access/logout`.
+
+## Ray’s Regulatory Room
+
+Players can open the [Global AI Regulation Tracker](https://www.techieray.com/GlobalAIRegulationTracker)
+and [sign in or create an account](https://www.techieray.com/subscription/portal)
+directly. TechieRay lists three daily AI questions on its website for free
+accounts. [API keys come with eligible plans](https://www.techieray.com/pricing).
+Each in-game online search requires the player's key. There is no shared key,
+automatic subscription, public widget or anonymous fallback. Set
+`TECHIERAY_ENABLED=0` to turn off in-game requests.
+
+The authenticated `GET /api/regulatory` checks the current room and returns
+the remaining allowance. A same-origin JSON POST carries the key, one jurisdiction
+and a preset topic. The Worker forwards the key as a bearer token to the
+[techieray MCP server](https://www.techieray.com/integrations) at
+`https://mcp.techieray.com/mcp` and calls `search_regulations` once. It sends
+no LawScape account or player identity. The browser clears the masked field
+when the panel closes. The application does not persist the key, log the
+request body or forward provider errors. Keep request bodies and authorization
+headers out of external telemetry.
+
+The account object receives a random reservation ID. It reserves one of three
+lookups per UTC day, remembers the balance across character changes and
+releases failed requests. Abandoned reservations expire after 30 seconds.
+The provider may meter requests independently. A successful lookup returns
+up to five linked titles to the requesting player. Nothing goes to firm chat.
+
+A free response can contain real titles. The Worker requires affirmative
+plan or paid-result fields and refuses to show anonymous responses. This
+checks access for the submitted key. It cannot establish that the provider's
+subscriber email matches the player's firm login. An empty result without a
+plan indicator is treated as unverified. Recheck with a personal test plan
+if the provider changes the response format. See [TechieRay’s terms](https://www.techieray.com/CommercialTermsOfService)
+for plan-specific usage.
+
+The background map uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/)
+boundaries. Its moving paths and ticker are a game simulation independent
+of the provider. The offline study guides remain local.
 
 ## Local development
 
@@ -175,6 +213,23 @@ An advocate can stand in for an empty seat using scripted counsel. Disconnects
 reserve counsel seats for 30 seconds. Cases expire after 20 minutes without a
 move or when the last advocate leaves. Refresh clients on version mismatch.
 The recorded gallery and private practice remain separate.
+
+## Live simulated oral argument
+
+One attorney can host an Ask Supreme Court argument in the Supreme Court
+courtroom. It shares the room with the recorded hearing and Vega, so only
+one of those sessions can run there at a time. Up to nine other players can
+choose **Watch live**. Each receives a gallery seat. All firm members can
+see the case and participant list. Only the host and seated watchers receive
+the submitted answers. Drafts stay in counsel’s browser.
+
+The firm checks session ID, socket, location, role and turn number. It
+accepts up to 240 turns of 1,200 characters each. A single `live_moot`
+row holds the active argument through Worker hibernation. The room deletes
+it when counsel leaves, disconnects or goes 20 minutes without submitting.
+Submitted answers stay out of account saves and chat. Each browser uses the
+same versioned case materials to reconstruct the hearing. Audio playback,
+captions and camera controls run on each device.
 
 ## Optional Jev name suggestions
 
@@ -309,9 +364,20 @@ only the introduced exhibit IDs and the public table state.
 The fourteen robots share **one Anthropic API key**. Every submission sends
 question text, including the six editable starters for each Justice. The
 Worker requires `share: "firm"` and rejects legacy suggestion indices.
-Without the key, players can read selected excerpts and open the opinions.
-The default `JUSTICES_MODEL` is `claude-opus-5-5`. The Worker requests low
-effort and leaves adaptive thinking enabled.
+Without the key, players can use guided conversations, read the opinions
+and convene the scripted jury. Chief Justice Roberts uses `claude-fable-5-2`
+for live answers and the jury discussion. The other robots use
+`JUSTICES_MODEL`, which defaults to `claude-opus-5-5`.
+
+After *Mars v. Moneybags*, **Ask the Chief** calls `POST /api/jury`.
+The Worker checks the account, court presence and question allowance. In
+private practice it replays the player’s move IDs. For shared hearings the
+room checks the host and uses the closed record. The model receives the
+fictional exhibits, trial judge’s prompt, focus and scripted juror replies.
+It orders and questions the four jurors and asks counsel one closing
+question. No player text, chat or identity enters that request. The game
+determines the jurors’ responses and findings. Only participants receive
+the shared discussion. Testing new evidence is local to each viewer.
 
 The [AI debate](PLAYING.md#three-players-at-the-ai-debate) runs from a
 shared script without a provider call or quota charge. The first player to
@@ -354,12 +420,13 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
   questions share a daily allowance of 10 per player and 100 per firm, reset
   at midnight UTC. One request per player and three firm-wide can run at once.
   Cancellation or provider failure after dispatch still consumes a request.
-  Each request allows one 20-second model call. Opus 5.5 has a budget of
-  1,800 output tokens for thinking and the structured reply together.
+  Each request allows one 20-second model call. The default models have a budget of
+  1,800 output tokens for a Justice reply or 2,300 for the jury moderator.
 - The same-origin `POST /api/ask-justice` requires Access, an active character
   and a connected player. The saved location and socket must agree. At recess,
   four robots stay on the floor, three visit `supreme_chambers` and two rotate
-  through `great_hall`, `law_library` and `steakhouse`.
+  through `great_hall`, `law_library`, `steakhouse`, `law_school`, `street`
+  and `registry`. The rotation continues hourly after the final sitting.
   Ginsburg, Scalia, Kennedy, Breyer and Stevens stay in the District Court’s
   `judges_chambers` all day.
   The server checks the Justice’s location again before publication.

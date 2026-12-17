@@ -8,6 +8,8 @@ export const TRACKS = {
   partner:    { title: 'Corner Office', style: 'Slow analog chords' },
   apartment:  { title: 'Goodnight, Tudor', style: 'Music-box lullaby' },
   courtroom:  { title: 'All Rise', style: 'Chamber organ' },
+  meridian:   { title: 'Signal Meridian', style: 'Techno · 132 BPM' },
+  bobby:      { title: 'Bobby’s Packet Run', style: 'Lo-fi techno · 96 BPM' },
   assembly:   { title: 'Built to Order', style: 'Light techno', planned: true },
 };
 
@@ -50,6 +52,7 @@ export const SOUND_PROFILES = {
   lq_hq:            { music: 'associates' },
   lq_lab:           { music: 'associates' },
   lq_conference:    { music: 'partner' },
+  lq_regulatory:    { music: 'meridian' },
   datacenter:       { ambience: ['fans'], effects: 'storm' },
 
   law_school:       { music: 'office' },
@@ -84,7 +87,7 @@ export const SOUND_PROFILES = {
   apartment:        { music: 'apartment', device: 'apartment_speakers' },
   sidebar:          { music: 'sidebar', device: 'jukebox' },
   steakhouse:       { music: 'sidebar' },
-  depot:            { music: 'associates' },
+  depot:            { music: 'bobby' },
   tailor:           { music: 'apartment' },
   barbershop:       { music: 'apartment' },
 };

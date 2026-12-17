@@ -27,7 +27,7 @@ function attorney(){
   return p;
 }
 
-test('LQ street door, elevator, launch-era saves and repeat visits respect all four floors',()=>{
+test('LQ street door, elevator, launch-era saves and repeat visits respect all five floors',()=>{
   const p=attorney(), visit=zone=>act(p,{type:'set_zone',zone});
   for(const id of ['hallway','lobby','street'])visit(id);
   const entry=ZONES.street.portals.find(d=>d.x===59);

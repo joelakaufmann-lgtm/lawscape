@@ -28,6 +28,13 @@ const additions={
     options:[['rejoin','A sent command can fail in transit. The cab must begin to respond.','rebut','You answered the other side’s proposed threshold.'],['repeat','The collision proves everything.','rebut','Address what the log can establish.']]},
 };
 const trialTurn={call:'da',direct:'da',leading:'da',ruling:'da',seen:'defense',story:'defense',limit:'defense',defendant:'da',attack:'da',receipt:'defense',signature:'defense'};
+// The ordinary room only needs to know who is standing and who is in the box.
+// The transcript and testimony are for players who join the hearing.
+export function districtFloor({at,rev,judge,step}){
+  const witness=['direct','leading','ruling','seen','story','limit'].includes(step)?'tailor':
+    ['defendant','attack','receipt'].includes(step)?'moneybags':null;
+  return {zone:'district_court',at,rev,judge,turn:trialTurn[step]||null,witness};
+}
 export function mockTurn(s){
   if(s.zone==='district_court'){
     const [who,line,,prompt,choices,stage]=districtSteps(s.judge)[s.step];

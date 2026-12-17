@@ -4,6 +4,7 @@
 // client.
 
 import { reserve } from './reservations.mjs';
+import { mapAllowance } from './techieray.mjs';
 import { reserveName, reserveLesson } from './jev.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { visitorStops } from '../js/data/mars-court.js';
@@ -14,7 +15,7 @@ import { loadDoc, applyAccountAction, settleOnRead, presenceOf, meOf, boardRowOf
 
 const LEDGER_ROWS_PER_CLIENT = 200;
 // FirmRoom checks the live socket and the selected Justice's current schedule.
-const JUSTICE_ZONES = new Set(['courtroom', 'supreme_chambers', 'judges_chambers', ...visitorStops]);
+const JUSTICE_ZONES = new Set(['courtroom', 'district_court', 'supreme_chambers', 'judges_chambers', ...visitorStops]);
 
 function progressOf(doc) {
   const presence = presenceOf(doc);
@@ -44,6 +45,8 @@ export class Account extends DurableObject {
   }
 
   reserveClerkSearch() { return reserve(this.ctx.storage.kv, Date.now(), 'clerkSearches', 20); }
+
+  mapAllowance(action,id) { return mapAllowance(this.ctx.storage.kv, Date.now(), action,id); }
 
   reserveNpcQuestion() { return reserveLesson(this.ctx.storage.kv, Date.now()); }
 

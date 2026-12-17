@@ -6,11 +6,13 @@
 
 import { jevName, jevLesson, lessonRequest } from './jev.mjs';
 import { identify } from './access.mjs';
+import { mapRequest } from './techieray.mjs';
 import { FirmRoom } from './firm-room.mjs';
 import { Account } from './account.mjs';
 import { Holmes } from './holmes.mjs';
 import { clerkRequest, courtListenerEnabled, searchCaseLaw } from './justice-clerk.mjs';
 import { handleFirmJustice } from './justice.mjs';
+import { handleJury } from './jury.mjs';
 import { generateJustice } from './justice-provider.mjs';
 import { justicesEnabled, justiceStub } from './justice-logic.mjs';
 
@@ -81,6 +83,15 @@ async function handleApi(request, env, ctx, url, identity) {
     return relay(response);
   }
 
+  if (route === 'GET /api/regulatory' || route === 'POST /api/regulatory') {
+    const search = request.method === 'POST';
+    if (search && (request.headers.get('Origin') !== url.origin ||
+        request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json')) return badRequest();
+    if(search && url.protocol!=='https:' && !identity.dev)return badRequest();
+    const result = await mapRequest(accountFor(env,email), env, search ? await readJsonBody(request) : undefined);
+    return json(result.body, result.status);
+  }
+
   if (route === 'POST /api/ask-clerk') {
     if(request.headers.get('Origin')!==url.origin ||
        request.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json')return badRequest();
@@ -121,11 +132,12 @@ async function handleApi(request, env, ctx, url, identity) {
 
   if (route === 'GET /api/board') return relay(await firmRoom(env).fetch(internal('/internal/board', email)));
 
-  if (route === 'POST /api/ask-justice') {
+  if (route === 'POST /api/ask-justice' || route === 'POST /api/jury') {
     if (request.headers.get('Origin') !== url.origin ||
         request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json') return badRequest();
     const body = await readJsonBody(request);
-    const result = await handleFirmJustice(env, email, body, accountFor(env, email), firmRoom(env), generateJustice);
+    const handler = route === 'POST /api/jury' ? handleJury : handleFirmJustice;
+    const result = await handler(env, email, body, accountFor(env, email), firmRoom(env), generateJustice);
     return json(result.body, result.status);
   }
 

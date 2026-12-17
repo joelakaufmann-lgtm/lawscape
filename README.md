@@ -10,33 +10,48 @@ and improve your office while protecting your Ethics.
 ## Astra on Mars
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 38 destinations. Choose **Launch to Mars** to play. Version 0.34.0
+game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.35.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Try **District Court → Select judge** to question Hem and Mr. Moneybags.
+After cross-examination, call four simulated jurors and choose which exhibit
+Chief Justice Roberts should discuss first.
 Visit the **Great Hall** to interview P.I.X. and argue *Vega v. Movemo, LLC*.
 Play both sides in private, host a case in the online firm or watch from the gallery.
 Use **Travel → Show entrance** to find the next door or lift.
 Ask Professor Jev about ethics, visit Nora in the defense office or call
 Mateo from DA reception to look up public cases. At the Shipping Depot,
-meet Bobby the rover driver, then ask Mara in the Data Center about the
-robot miners terraforming Mars.
+meet Bobby the robot rover driver and hear his lo-fi techno track. Ask Mara
+Calder for a voiced walking tour of the Data Center or check on her mining crew.
+
+At Hardsell & Firestone, enter the lobby from the street. The brass elevator
+on the right serves the conference room on 2, Linda on 3 and Jim on 4.
+Take the side door for the Associates’ Floor and look for your brass nameplate.
 
 Open **Shipping Depot → Collectibles** to try on gear and save goals to
 a private wishlist. Track your progress as you answer BarMail. Ten correct
 Nevada answers earn a cowboy hat, and ten correct Texas answers earn the boots.
 In the online firm, select a name under **Who’s in** to see their outfit.
 
+At the **Great Hall Information Desk** or the **courtroom lectern**, try
+[Simulated oral argument](docs/PLAYING.md#simulated-oral-argument) with
+**Ask Supreme Court 0.3.1**. Choose **Host live argument** online to stand
+at the lectern and type answers. Other players can select **Watch live**
+to sit in the gallery, hear the robot bench and read submitted answers.
+Choose **Argue in court** for the solo version. **Take the lectern** and
+**From the briefs** still open private practice, even in the online firm.
+
 At the **Great Hall Information Desk**, choose **Request an oral argument**.
 Search the [2026 Term docket](planning/mars/oral-arguments-2026.md) or suggest a
 different case. Copy the request or review it on GitHub before posting.
 
 At recess, four robots stay on the **Supreme Court of Mars** floor. Two visit
-the Great Hall, Law Library or Mothership Cafe. Three visit
+the Great Hall, Law Library, Mothership Cafe, Law School, street or State Bar. Three visit
 **Judge’s Chambers** through the door to the right of the bench. **Meet the
 justices** shows where to find them. Each of the nine robots greets you in
 its own synthetic voice. Select **▶ Robot voice** to replay the greeting.
 Select **Listen** to hear an answer in your browser’s synthetic voice.
+See [Robot speech](docs/COURT-VOICES.md) for how the nine robots’ pacing varies.
 
 Follow the tutorial arrows out of The Tudor and choose **AI debate** to meet
 Ginsburg, Scalia, Kennedy, Breyer and Stevens in **District Court of Mars →
@@ -48,7 +63,8 @@ with the firm. **Help → Show arrows** brings back the tutorial.
 In the online firm, type a question or try **AI scenario → Send**, then
 **Change the facts**. The selected robot responds in the first person and
 can quote its Justice’s opinions. Follow the page links to check each excerpt.
-The conversation is a simulation. In solo play, select **Read the opinion**.
+The conversation is a simulation. Solo play offers three guided exchanges
+per robot with links to the cited opinion pages.
 
 Collect 20 paintings at the **Shipping Depot** for 200 gold each. Hang up to
 three in your apartment at **The Tudor** and swap them for free. In the online
@@ -68,7 +84,11 @@ Visit the public **Law Library** for searchable rule collections, comparison exe
 [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
 At **LQ HQ**, read the founders’ biographies or use the lobby computers to
 explore LQ Assess, the Residency and Foundations. The elevator serves the
-Observatory, LQ Laboratory and Conference Room. Select the green **LQ Archive**
+Observatory, LQ Laboratory, Conference Room and Ray’s Regulatory Room.
+On floor 4, listen to *Signal Meridian* and explore the Global Regulatory Map.
+The ticker is simulated. [Online research](docs/ONLINE.md#rays-regulatory-room)
+uses each player’s own TechieRay API key. The solo map has local study guides.
+Select the green **LQ Archive**
 screen on the conference room’s left wall to open the weekly meeting records.
 Ask LQ-AI answers common questions locally. The live globe opens
 only when selected. See the [curriculum roadmap](ROADMAP.md).
@@ -94,7 +114,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.34.0** includes lighting, zoom, an
+Version **0.35.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -115,7 +135,7 @@ twelve U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look fi
 | **Sign-in** | None | Emailed one-time code (Cloudflare Access) | Your choice |
 | **Progress** | Saved in your browser | Saved on the server, per account | Depends on how you run it |
 | **Other players** | No | Yes: shared rooms, room chat, named desks, apartments you can visit | Yes, if you run the Worker |
-| **Ask the Justices** | Read opinion excerpts | Live questions, follow-ups and firm chat | [Enable live questions](docs/ONLINE.md#ask-the-justices) |
+| **Ask the Justices** | Guided conversations and excerpts | Live questions, follow-ups and firm chat | [Enable live questions](docs/ONLINE.md#ask-the-justices) |
 
 ### 1. Play solo, no account
 
@@ -132,14 +152,12 @@ An invite-only **online firm** runs on Cloudflare at
 Invited players sign in with a one-time code emailed by Cloudflare Access, keep
 their attorney on the server, and see each other walk the firm, the street and
 Shannon’s, chat with whoever is in the same room, use their assigned desks,
-and work on the shared Associates' Floor. The online firm has no computer in
-the main office: BarMail runs at those desks. Each attorney has an apartment in
+and work on the shared Associates’ Floor. Online, BarMail runs at those desks. Each attorney has an apartment in
 The Tudor (ten units, two to a floor) and can ring a neighbour's bell to visit.
 Every rule (gold, Ethics, purchases, arcade credits) runs on the server, so the
 browser only sends what you did, never what it is worth.
-Each answered Justice question appears in temporary firm chat. Anthropic
-receives the question and one prior question from this conversation. When
-enabled, CourtListener receives search keywords for justice referrals.
+Each answered Justice question appears in temporary firm chat.
+**Warning: do not put information from active cases on Earth.**
 Nora in the defense office and Mateo at DA reception answer from 11 local
 cases. Their [private CourtListener search](docs/ONLINE.md#optional-courtlistener-searches)
 sends only reviewed public terms and the court selection. Leave out client details.
@@ -147,9 +165,8 @@ Ordinary chat stays in the room.
 
 To join, ask the maintainer to add your email to the allow list, then open the
 link above and choose **Play online · invite only**. Your solo save is untouched.
-Live courtroom hearings and AI grading are still future work. The bench answers
-questions only; it never grades or pays. Chat is not stored or moderated; the
-firm is a small invited group. See [Playing online](docs/PLAYING.md#playing-online).
+Shared hearings and jury discussions are ungraded. The firm is a small invited
+group. Chat is not stored or moderated. See [Playing online](docs/PLAYING.md#playing-online).
 
 ### 3. Run your own version
 
