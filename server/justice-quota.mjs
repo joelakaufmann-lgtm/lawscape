@@ -1,12 +1,17 @@
 // FirmRoom runs this inside one synchronous SQLite transaction. The only
 // stored data is a hashed player/request pair and the two expiry boundaries.
 import { firmSol } from '../js/day.js';
-import { justiceZone } from '../js/data/mars-court.js';
+import { justiceZone, MARS_JUSTICES, courtRotation } from '../js/data/mars-court.js';
 
 const DAY = 86400000;
 export function canVisitJustice(conn, world, now, justiceId) {
   if(!conn?.joined || conn.ended || conn.hearing || !world?.epoch)return false;
-  const zone=justiceZone(justiceId,firmSol(world,now).minute);
+  const clock=firmSol(world,now);
+  if (conn.zone==='courtroom' && conn.recessAt>=clock.dawn && conn.recessAt<=now && MARS_JUSTICES.some(j=>j.justiceId===justiceId)) {
+    const start=firmSol(world,conn.recessAt).minute;
+    if (courtRotation(start)===courtRotation(clock.minute)) return true;
+  }
+  const zone=justiceZone(justiceId,clock.minute);
   return !!zone && conn.zone===zone;
 }
 

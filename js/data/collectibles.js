@@ -22,8 +22,8 @@ export const COLLECTIBLES = [
     note:'Choose a name for your butler. Greets visitors and serves you coffee at either home.' },
   { id:'degree', label:'Golden Law Degree', price:1000, unlock:{correct:100},
     note:'Your name on a framed University of Mars School of Law diploma.' },
-  { id:'mansion', label:'Redacre Luxury Mansion', price:25000, requires:'redacre',
-    note:'A second home with a rooftop pool, private library and terrace for entertaining. Enter at Redacre.' },
+  { id:'mansion', label:'Beach Front Villas', price:25000, requires:'redacre',
+    note:'Build a seaside suite with a private reading desk and a separate pool room with sun loungers. Enter at Redacre.' },
 ];
 
 export function collectible(id) { return COLLECTIBLES.find(item => item.id === id); }

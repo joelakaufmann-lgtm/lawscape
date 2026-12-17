@@ -344,7 +344,7 @@ export function openLiveMoot({me, watch, send, look, onJoin, onClose}) {
     draft.value = '';
     controls();
     transcript(entries);
-    audio.question(hearing,question?.clip);
+    audio.question(hearing,question?.clip,papers.packet.panel.find(p => p.jid === step?.jid));
     if (!watch && step && get('end').hidden && !matchMedia('(pointer:coarse)').matches) draft.focus({preventScroll:true});
   }
 

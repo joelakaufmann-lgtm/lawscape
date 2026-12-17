@@ -1,11 +1,12 @@
 import { REGISTRY_EDITIONS } from '../data/registry-editions.js';
 import { caseRules } from '../data/collections.js';
+import { FIRST_VISITS, AREA_FLAGS, visitorAreas } from '../data/court-flags.js';
 import { apiFetch } from '../online/client.js';
 
-const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. The courtrooms display a flag for each represented jurisdiction without listing applicants. Your name tag stays private until you opt in.';
+const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. Your jurisdiction appears on your name tag only if you opt in.';
 const date=ms=>new Date(ms).toLocaleDateString();
 
-export async function registryDesk({page,card,add,button,link,online,onDispose}){
+export async function registryDesk({page,card,add,button,link,online,onDispose},openLedger=false){
   let current=true,screen=0;
   function view(title,copy){
     const box=page('State Bar of Mars','A.D.A.  /  LICENSING DESK',title,copy);
@@ -13,17 +14,42 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
     onDispose(()=>{current=false;screen++;box.replaceChildren();});
     return box;
   }
-  const welcome=view('Attorney registry','Licensed to practice? Verify your jurisdiction with the State Bar of Mars. Verification is optional. Keep personal details out of room chat.');
-  function instructions(){
-    const email='Jkaufmann@bayith.net';
-    const box=view('Verify your license by email','Email the developer at '+email+' with your jurisdiction and a link to your attorney listing on its official licensing website. The developer will verify your licensure and identity before marking that jurisdiction as verified.');
-    const a=add(box,'a','Open email');a.href='mailto:'+email+'?subject=State%20Bar%20of%20Mars%20verification';
-    button(box,'Copy address',async()=>{await navigator.clipboard.writeText(email);add(box,'p','Address copied.');});
-    add(box,'p','Review your message before sending. The game’s deletion schedule does not cover the developer’s mailbox. Please omit documents, credentials and client information.');
-    if(online())button(box,'My jurisdictions and reviews',overview);
+  function ledger(){
+    const box=view('Visitor ledger','The flags welcome everyone. The ledger shows the states represented by our multiplayer visitors.');
+    const sheet=add(box,'section',null,'visitor-sheet');
+    add(sheet,'h4',FIRST_VISITS.players+' players · '+FIRST_VISITS.areas.length+' jurisdictions');
+    add(sheet,'p','One player reported two states. The ledger records visits to LawScape, regardless of licensing status.');
+    const list=add(sheet,'ul');
+    for(const area of FIRST_VISITS.areas){
+      const item=add(list,'li');
+      const flag=add(item,'img');flag.alt='';flag.src='assets/mars/flags/'+AREA_FLAGS.get(area)[0]+'.png';
+      add(item,'span',area);
+      add(item,'small','United States');
+    }
+    button(box,'Attorney registry',()=>registryDesk({page,card,add,button,link,online,onDispose}));
+    if(online())button(box,'Signed visits',signedVisits);
   }
+  async function signedVisits(){
+    const box=view('Signed visits','Jurisdictions shared by approved attorneys during a visit to this room. Each appears once. These signatures are separate from the four players in the visitor ledger.');
+    const sheet=add(box,'section',null,'visitor-sheet');
+    add(sheet,'h4','Signed at the Bar');
+    const status=add(sheet,'p','Checking signatures…');
+    status.setAttribute('role','status');
+    button(box,'Manage my entry',overview,'primary');
+    button(box,'Visitor ledger',ledger);
+    try{
+      const areas=visitorAreas((await call('ledger')).areas);
+      if(!areas.length){status.textContent='No visiting attorneys have signed yet.';return;}
+      status.remove();
+      const list=add(sheet,'ul');
+      for(const area of areas)add(list,'li',area);
+    }catch{if(box.isConnected)status.textContent='Signatures are unavailable. Try again later.';}
+  }
+  if(openLedger)return ledger();
+  const welcome=view('Attorney registry','Licensed to practice? Verify your jurisdiction with the State Bar of Mars. Verification is optional. Keep personal details out of room chat.');
+  button(welcome,'Visitor ledger',ledger);
+  if(online())button(welcome,'Signed visits',signedVisits);
   if(online())button(welcome,'Verify a license',application,'primary');
-  button(welcome,'Email verification instructions',instructions);
   if(!online())add(welcome,'p','Sign in to the online firm to submit a private application or check your status.');
   if(online())button(welcome,'My jurisdictions and reviews',overview);
   async function call(op,fields={}){
@@ -52,7 +78,7 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
       for(const j of areas)add(area,'option',j);
       const reference=input(box,'Public register link or registration number',300);
       add(box,'p','The reviewer checks your eligibility on the official register and verifies your identity through an independent contact. A submission alone grants no privileges.');
-      const consent=check(box,'I consent to private review of this information and to the jurisdiction flag appearing in both courts upon approval.');
+      const consent=check(box,'I consent to private review of this information.');
       button(box,'Submit for review',async()=>{
         await call('submit_license',{name:name.value.trim(),area:area.value,reference:reference.value.trim(),consent:consent.checked});
         await overview();
@@ -69,6 +95,18 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
     for(const r of data.licenses){
       const row=card(box,r.area+' · '+r.status,'Updated '+date(r.updated)+(r.expires?' · Expires '+date(r.expires):'')+(r.note?' · '+r.note:''));
       if(r.status==='approved')add(row,'p','Private approval ID · '+r.id);
+      if(r.status==='approved')button(row,r.signed?'Remove my ledger entry':'Sign the visitor ledger',async()=>{
+        if(r.signed){
+          await call('sign_ledger',{id:r.id,signed:false});
+          return overview();
+        }
+        const confirm=view('Sign for '+r.area+'?', 'The firm will see your jurisdiction under Signed visits. Someone who knows you may recognize your jurisdiction. Your name tag stays unchanged. You can remove your entry at any time.');
+        button(confirm,'Share jurisdiction only',async()=>{
+          await call('sign_ledger',{id:r.id,signed:true});
+          await signedVisits();
+        },'primary');
+        button(confirm,'Cancel',overview);
+      });
       if(r.status==='approved')button(row,r.visible?'Hide flair':'Show flair to the firm',async()=>{await call('display',{id:r.id,visible:!r.visible});await overview();});
       if(['pending','approved','clarify'].includes(r.status))button(row,'Withdraw '+r.area,async()=>{
         const confirm=view('Withdraw '+r.area+'?','This removes permission and any public label immediately.');
@@ -77,7 +115,7 @@ export async function registryDesk({page,card,add,button,link,online,onDispose})
       });
     }
     if(data.licenses.some(r=>r.status==='approved'))button(box,'Audit local questions',queue,'primary');
-    button(box,'Email instructions',instructions);
+    button(box,'Visitor ledger',ledger);
     button(box,'Refresh',overview);
   }
   function facts(box,item){

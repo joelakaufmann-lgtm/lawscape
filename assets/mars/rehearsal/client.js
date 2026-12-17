@@ -18,6 +18,8 @@ const item=CASES.find(c=>c.dockets.includes(key));
 const mode=params.get('mode') || (item?.scheduled?'briefs':'practice');
 let packet,record,session,recordedTurn,storedSeed='',currentVoice=null,readToken=0;
 let muted=params.get('muted')==='1';
+let automatic=!muted&&params.get('auto')!=='0';
+let readerTimer,waitingForVoices;
 const embedded=window.parent!==window;
 const target=location.protocol==='file:'?'*':location.origin;
 const tellGame=message=>{if(embedded)parent.postMessage(message,target)};
@@ -54,7 +56,11 @@ function stopPlayback(){
 }
 function setupAudio(el){
   el.muted=muted;
-  el.onvolumechange=()=>{muted=el.muted};
+  el.onvolumechange=()=>{
+    if(!el.isConnected)return;
+    muted=el.muted;
+    if(muted){automatic=false;if($('autoRead'))$('autoRead').checked=false}
+  };
   el.addEventListener('play',()=>{
     for(const other of document.querySelectorAll('audio'))if(other!==el)other.pause();
     stopMic();
@@ -89,7 +95,7 @@ function confirmLeave(leave,changingQuestion=false){
 }
 function go(docket,choice,turn){
   const dest=new URL(location.href);
-  dest.search=new URLSearchParams({case:docket,mode:choice,...turn?{turn}:{},...muted?{muted:'1'}:{}});
+  dest.search=new URLSearchParams({case:docket,mode:choice,...turn?{turn}:{},...muted?{muted:'1'}:{},...automatic?{}:{auto:'0'}});
   dest.hash='';
   confirmLeave(()=>{
     cleanup();
@@ -137,43 +143,94 @@ function bench(selected='',only=''){
 function initBench(){paintRobots();for(const b of document.querySelectorAll('[data-seat]')) b.onclick=()=>seatStudy(b.dataset.seat)}
 function sources(){
   modal('Sources & limits',`<p>LawScape uses the December 2026 snapshot from Ask Supreme Court 0.3.1. Replay pairs Court audio with transcript labels. Full audio streams from the Court only when you request it. Caption times are approximate. Short turns, room events and overlap can be difficult to align. Printed pinpoints open the underlying PDF.</p>
-  <p>Only checked question clips are played before a reveal. Other questions appear as text. Once you continue into practice, any new wording is an original exercise. A neutral reader uses relative delivery rates and clause pauses. It does not imitate judicial voices.</p>
+  <p>Checked Court clips and synthetic readings play one question at a time. Turn off automatic playback to read in silence. Only the current question plays before you reveal the record. Follow-ups are original exercises. The practice reader uses stock voices and timing from the selected packet.</p>
   <p>Follow-ups use local language patterns. Negations, qualifications and citations can be misunderstood. Review the exact answer, correct it and retry. There is no vote prediction or grade for matching a recorded answer.</p>
-  <p>Answers stay in this tab unless you export them. Optional browser dictation may send speech to your browser provider. Use public case facts only. The practice reader uses local speech voices where available.</p>
+  <p>Answers stay in this tab unless you export them. Optional browser dictation may send speech to your browser provider. Use public case facts only. The practice reader requires a local English voice. It skips your typed answers.</p>
   <p>Evidence cutoff ${esc(packet.cutoff)}. Omitted matters include ${esc(packet.excluded.join(', '))}. The current practice roster is a working assumption for scheduled cases. Check changes, law and participation independently.</p>
   <p>${link(packet.questionUrl,'Question presented')} · ${link(packet.dayCallUrl||packet.calendarUrl,'Schedule')} · ${link('https://www.supremecourt.gov/casehand/Guide%20for%20Counsel%202024.pdf#page=9','Court procedure')}</p>`);
 }
 function stopReader(){
   readToken++;
+  clearTimeout(readerTimer);
+  if(waitingForVoices)window.speechSynthesis?.removeEventListener?.('voiceschanged',waitingForVoices);
+  waitingForVoices=null;
   if(currentVoice)window.speechSynthesis.cancel();
   currentVoice=null;
   if($('speak'))$('speak').textContent='Read aloud';
 }
 function speak(step,seat,speed){
-  stopReader();stopMic();media()?.pause();
+  stopReader();stopMic();stopPlayback();
+  if(document.hidden)return;
   if(muted){
     modal('Enable the practice reader?',`<p>Sound is muted. Enable audio for this practice session only?</p>${button('enableReader','Enable audio','primary')}`);
     on('enableReader',()=>{$('modal').close();muted=false;speak(step,seat,speed)});
     return;
   }
   const speech=window.speechSynthesis;
-  const voices=speech?.getVoices().filter(v=>v.localService&&/^en[-_]/i.test(v.lang))||[];
-  if(!voices.length){notice('No local English voice is available. Use the written question or enable an English voice on this device.');return}
-  const settings=Hearing.delivery(step,seat,speed),token=readToken;
-  let started=0;
-  function read(i){
+  const token=readToken;
+  const localVoices=()=>speech?.getVoices().filter(v=>v.localService&&/^en(?:[-_]|$)/i.test(v.lang))||[];
+  const unavailable=()=>{
     if(token!==readToken)return;
-    if(i===settings.pieces.length){
-      spoken=(performance.now()-started)/1000;currentVoice=null;$('speak').textContent='Read again';return;
+    stopReader();
+    notice('No local English voice is available. Use the written question or enable an English voice on this device.');
+  };
+  if(!speech||!window.SpeechSynthesisUtterance)return unavailable();
+  const profile=LawScapeSpeech.benchVoice(step.jid,seat,speed);
+  // Keep a citation typed by counsel in the caption only.
+  const text=step.follow?step.question.replace(/^Which words in .+ (supply your rule|control)\?$/s,
+    'Which words in that provision $1?'):step.question;
+  const parts=LawScapeSpeech.speechPlan(text,profile);
+  let voice,started=0;
+  function read(i){
+    if(token!==readToken||document.hidden)return;
+    if(i===parts.length){
+      if(started)spoken=(performance.now()-started)/1000;
+      currentVoice=null;$('speak').textContent='Read again';return;
     }
-    const u=new SpeechSynthesisUtterance(settings.pieces[i]);
-    currentVoice=u;u.rate=settings.rate;u.voice=voices.find(v=>v.lang==='en-US')||voices[0];
+    const part=parts[i],u=new SpeechSynthesisUtterance(part.text);
+    currentVoice=u;u.rate=part.rate;u.pitch=profile.pitch;u.lang=voice.lang;u.voice=voice;
     u.onstart=()=>{if(!started)started=performance.now()};
-    u.onend=()=>i+1===settings.pieces.length?read(i+1):setTimeout(()=>read(i+1),settings.gap*1000);
-    u.onerror=()=>{if(token===readToken){notice('Could not start the local reader. The text remains available.');stopReader();$('speak').textContent='Read aloud'}};
-    speech.speak(u);
+    u.onend=()=>{
+      if(token!==readToken||u!==currentVoice)return;
+      clearTimeout(readerTimer);
+      u.onend=u.onerror=null;
+      if(part.pause)readerTimer=setTimeout(()=>read(i+1),part.pause);
+      else read(i+1);
+    };
+    u.onerror=()=>{
+      if(token!==readToken||u!==currentVoice)return;
+      stopReader();notice('Could not play this line. Choose Read aloud to try again.');
+    };
+    readerTimer=setTimeout(u.onerror,Math.max(9000,part.text.length*140/part.rate));
+    try{speech.speak(u)}catch{u.onerror?.()}
   }
-  $('speak').textContent='Stop reader';read(0);
+  function start(){
+    if(token!==readToken)return;
+    voice=LawScapeSpeech.chooseVoice(localVoices(),profile);
+    if(!voice)return;
+    speech.removeEventListener?.('voiceschanged',start);
+    waitingForVoices=null;clearTimeout(readerTimer);notice('');read(0);
+  }
+  $('speak').textContent='Stop reader';
+  // Chrome may report an empty voice list as the frame first opens.
+  waitingForVoices=start;
+  speech.addEventListener?.('voiceschanged',start);
+  readerTimer=setTimeout(unavailable,1600);
+  start();
+}
+function autoControl(){
+  return `<label><input type="checkbox" id="autoRead" ${automatic?'checked':''}> Play each new question</label>`;
+}
+function connectReader(play,enabled=true){
+  on('speak',()=>currentVoice||waitingForVoices?stopReader():play());
+  on('autoRead',()=>{
+    automatic=$('autoRead').checked;
+    if(!automatic){stopReader();stopPlayback();return}
+    muted=false;
+    if(media())media().muted=false;
+    if(enabled)play();
+  },'change');
+  if(enabled&&automatic&&!muted&&!document.hidden)play();
 }
 function stopMic(){
   if(activeMic){const mic=activeMic;activeMic=null;mic.abort()}
@@ -317,7 +374,7 @@ function practice(){
     panel(`${head('Question finder')}
     ${favorites.length?selector('verified','Hear a recorded question',[['','Select a justice'],...favorites.map(x=>[x.n,x.speaker.replace(/^(CHIEF )?JUSTICE /,'')+' · p. '+x.page])],t.n):''}
     ${filterBox(qs)}<div class="row">${button('prev','← Back')}<small id="which"></small>${button('next','Next →')}</div>`)+
-    panel(`${head('At the lectern')}<p class="mini">Submit your answer before seeing what followed. Try a different answer or move into an original practice exchange.</p><p class="mini">${favorites.length?favorites.length+' checked audio clips. ':''}Other questions use transcript text so the next speaker stays hidden.</p>`)
+    panel(`${head('At the lectern')}<p class="mini">Submit your answer before seeing what followed. Try a different answer or move into an original practice exchange.</p><p class="mini">${favorites.length?favorites.length+' checked Court audio clips. ':''}A local synthetic voice reads the other questions. The next speaker stays hidden.</p>`)
   ));
   function ask(row,draft=''){
     cleanup();session=null;
@@ -337,12 +394,26 @@ function practice(){
     <div class="row">${head('Recorded question · p. '+t.page+':'+t.line)}<span class="meta">${esc(t.advocate||'Counsel')} · ${esc(t.amicus?'Amicus':t.side)}</span></div>
     ${portrait(t.jid)}<h2>${esc(speaker)}</h2><blockquote class="quote">${esc(t.text)}</blockquote>
     ${t.clip?`<audio controls preload="metadata" aria-label="Only this question" src="recordings/${esc(t.clip.file)}"></audio>`:''}
-    <div class="row"><span class="mini">Turn ${t.n} · ${esc(t.role)}</span></div>${turnNote(t)}</div>
+    <div class="row">${t.clip?'':button('speak','Read aloud')}${autoControl()}
+    <span class="mini">${t.clip?'Court audio':'Synthetic reading'} · Turn ${t.n} · ${esc(t.role)}</span></div>${turnNote(t)}</div>
     <div id="choice" class="stack">${composer()}</div>
     <details class="panel compact"><summary>Previous turns</summary>${preceding.map(x=>`<p class="mini"><b>${esc(x.speaker)}</b> ${esc(x.text)}</p>`).join('')||'Start of argument.'}</details>`;
     paintRobots();
-    if(media())setupAudio(media());
-    if(media())media().onerror=()=>notice('The question audio is unavailable. Use the printed text.');
+    const clip=media();
+    if(clip){
+      setupAudio(clip);
+      clip.onerror=()=>{if(clip.isConnected)notice('The question audio is unavailable. Use the printed text.')};
+      clip.onplaying=()=>notice('');
+    }
+    function play(){
+      if(document.hidden)return;
+      if(!clip)return speak({jid:row.jid,question:row.text},packet.panel.find(p=>p.jid===row.jid),speed);
+      clip.play().catch(error=>{
+        if(!clip.isConnected||error.name==='AbortError')return;
+        notice(error.name==='NotAllowedError'?'Choose Play on the recording to hear this question.':'The question audio is unavailable. Use the printed text.');
+      });
+    }
+    connectReader(play);
     connectWriter(answer=>{
       cleanup();
       $('choice').innerHTML=panel(`${head('Your answer')}<p class="note">${esc(answer)}</p>
@@ -350,7 +421,7 @@ function practice(){
       on('again',()=>ask(t,answer));
       on('continue',()=>branch(t,answer));
       on('compare',()=>{
-        media()?.pause();
+        stopReader();stopPlayback();
         const seq=record.turns.slice(t.n,t.n+5);
         const first=seq[0];if(!first){$('actual').textContent='End of the recorded argument.';return}
         $('actual').innerHTML=panel(`${head('Historical record · immediate sequence')}<div class="actions">
@@ -412,7 +483,7 @@ function branch(t,answer){
 
 const clocks=[['estimate','Estimate spoken time'],['voice','Time spoken responses'],['untimed','Untimed']];
 const speeds=[[1,'Natural'],[.85,'Slower · 85%'],[.7,'Slower · 70%']];
-let speed=1,automatic=false,interruptions=false,interrupted=null;
+let speed=1,interruptions=false,interrupted=null;
 function briefing(){
   session=null;
   const roles=packet.advocates.map((a,i)=>[i,a.name+' · '+a.role]);
@@ -431,9 +502,9 @@ function briefing(){
     <div id="layout" class="strip mini"></div>
     <details><summary>Speech &amp; pacing</summary><div class="stack">
     ${selector('speed','Local reader speed',speeds,speed)}
-    <label><input type="checkbox" id="auto"> Read each practice question aloud</label>
+    <label><input type="checkbox" id="auto" ${automatic?'checked':''}> Play each new question</label>
     <label><input type="checkbox" id="interrupt"> Offer one optional interruption during a long open answer</label>
-    <p class="mini">The reader uses a neutral device voice. Short answers go uninterrupted. You can resume a longer answer after the new question.</p></div></details>
+    <p class="mini">The reader uses local synthetic voices. Short answers go uninterrupted. You can resume a longer answer after the new question.</p></div></details>
     <div class="row">${button('begin','Begin rehearsal →','primary')}<span class="mini">One question at a time</span></div>`)+
     panel(`${head('Case file · '+packet.filings.length+' documents')}<p>${esc(packet.lowerCourt)} · ${esc(packet.decisionBelow)}</p>
     <div class="tight">${docs.map(f=>`<p class="mini">${link(f.url,f.title)} · ${esc(f.date)}</p>`).join('')||'<p class="mini">Check the grant and available briefs before arguing.</p>'}</div>${button('more','Browse all sources','link')}`),
@@ -465,7 +536,7 @@ function briefing(){
   for(const id of ['format','who','panel','reserve'])on(id,refresh,'change');
   refresh();on('more',documents);
   on('begin',()=>{
-    automatic=$('auto').checked;speed=+$('speed').value;interruptions=$('interrupt').checked;interrupted=null;
+    automatic=$('auto').checked;if(automatic)muted=false;speed=+$('speed').value;interruptions=$('interrupt').checked;interrupted=null;
     session=Hearing.begin(packet,{format:$('format').value,advocate:$('who').value,jid:$('panel').value,clock:$('timing').value,reserve:+$('reserve').value});
     askNext();
   });
@@ -490,7 +561,7 @@ function askNext(draft='',timing={}){
     <p class="mini compact-role">${esc(step.advocate)} · ${esc(step.role)}</p>
     ${step.chair?`<p class="mini">${esc(step.chair)}</p>`:''}
     ${portrait(step.jid)}<h2>${esc(lead)}</h2><p class="quote">${esc(step.question)}</p>
-    ${reader?`<div class="row"><div class="actions">${button('speak','Read aloud')}${button('repeat','Repeat')}</div><span class="mini">Neutral reader · ${Math.round(speed*100)}%</span></div>`:''}
+    ${reader?`<div class="row"><div class="actions">${button('speak','Read aloud')}${button('repeat','Repeat')}</div><span class="mini">Synthetic voice · ${Math.round(speed*100)}%</span></div>`:''}
     </section>
     <div id="interruption" hidden></div>`+
     composer(step.phase==='opening'?'Invite questions':step.phase==='rebuttal'?'Finish rebuttal':'Answer →')+
@@ -503,18 +574,16 @@ function askNext(draft='',timing={}){
     <div class="actions">${button('pause','Pause')}${button('end','End & review')}</div>`)+
     panel(`${head('Practice panel')}${bench(step.jid,session.ids.length===1?session.ids[0]:'')}
     ${selector('readSpeed','Reader pace',speeds,speed)}
-    <label><input type="checkbox" id="autoRead" ${automatic?'checked':''}> Read new questions aloud</label>
+    ${autoControl()}
     <p class="mini">Responses use wording cues. Confirm corrections in review. ${timed?'Typing and processing delays are excluded.':'No time is deducted.'}</p>`)
   ));
   initBench();
   function read(){
     if(!reader)return;
-    speak(step,seat,speed);
+    speak(interrupted?{jid:step.jid,question:interrupted.question}:step,seat,speed);
   }
   on('repeat',read);
-  on('speak',()=>{if(currentVoice){stopReader();$('speak').textContent='Read again'}else read()});
   on('readSpeed',()=>{speed=+$('readSpeed').value;spoken=0;update();if(reader)read()},'change');
-  on('autoRead',()=>{automatic=$('autoRead').checked;if(!automatic)stopReader()},'change');
   let paused=false;
   function micClock(){
     if(captureStart){stopMic();$('timeVoice').textContent='Resume timing'}
@@ -564,15 +633,16 @@ function askNext(draft='',timing={}){
     on('breakIn',()=>{
       stopReader();stopMic();
       interrupted={draft:$('answer').value,spoken,captureTime,priorSeconds:reading()+live(),question:'Before you go further, which part of that submission is essential to the judgment?'};
-      for(const k of ['end','retryLast','yield','repeat','speak','readSpeed'])if($(k))$(k).hidden=true;
+      for(const k of ['end','retryLast','yield','repeat','readSpeed'])if($(k))$(k).hidden=true;
       $('pass').textContent='Skip and resume';
       $('interruption').innerHTML=`<div class="strip stack">${head('Practice · interruption')}<p class="quote">${esc(interrupted.question)}</p><p class="mini">Your draft will return after this answer.</p></div>`;
       captureTime=0;$('answer').value='';$('answer').dispatchEvent(new Event('input'));$('answer').focus();
+      if(automatic&&!muted)read();
     });
   }
   on('pause',()=>{
     paused=!paused;stopMic();stopReader();
-    for(const id of ['answer','mic','pass','send','yield','timeVoice','speak','repeat','breakIn','readSpeed'])if($(id))$(id).disabled=paused;
+    for(const id of ['answer','mic','pass','send','yield','timeVoice','speak','repeat','breakIn','readSpeed','autoRead'])if($(id))$(id).disabled=paused;
     $('pause').textContent=paused?'Resume':'Pause';
     if(!paused)$('answer').dispatchEvent(new Event('input'));update();
   });
@@ -582,7 +652,7 @@ function askNext(draft='',timing={}){
   on('retryLast',()=>retry(session.history.length-1));
   on('answer',update,'input');update();
   if(voice)interval=setInterval(update,250);
-  if(automatic&&reader&&!timing.spoken)read();
+  connectReader(read,!timing.spoken);
 }
 function retry(index){
   const draft=Hearing.rewind(session,index);interrupted=null;

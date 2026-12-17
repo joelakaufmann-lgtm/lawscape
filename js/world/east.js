@@ -101,8 +101,9 @@ studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
   fixture('newswire',0,1,'earth_news','MBC · LegalQuants Newsroom and Insights',2,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
 studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
 const registry=EAST_ZONES.registry;
-registry.tile=(x,y)=>x===0||y===0?'x':'w';
-registry.props.push(fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5));
+registry.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=3&&y<=7?'r':'m';
+registry.props.push(fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5),
+  fixture('visitor_ledger',9,6,'visitor_ledger','Visitor ledger',8,7));
 registry.npcs.push({id:'clerk',name:'A.D.A. · State Bar of Mars',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
 
 for(const [i,id] of FLOORS_WIDGET.entries()){
@@ -136,7 +137,8 @@ for(const [i,name] of ['Mr. Moneybags · CEO','Goldie Sachs · CTO'].entries())
 
 const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
 chambers.npcs.push(...DISTRICT_VISITORS);
-chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
+chambers.props.push(fixture('justice_shelves',0,5,'justice_library','Supreme Court library',2,8),
+  fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
   fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
 for(const [i,x] of [2,6,10].entries()){
   chambers.props.push({type:'assembly',x,y:2,stage:i});

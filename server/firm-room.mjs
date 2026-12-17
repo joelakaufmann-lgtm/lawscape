@@ -10,7 +10,8 @@
 // of the ten units in The Tudor) and the firm's billable-hours board.
 
 import { DurableObject } from 'cloudflare:workers';
-import { installRegistry, expireCredentials, registryAction, publicFlair, courtStandards, nextExpiry } from './registry.mjs';
+import { installRegistry, expireCredentials, registryAction, publicFlair, visitorLedger, nextExpiry } from './registry.mjs';
+import { BAR_FLAGS } from '../js/data/court-flags.js';
 import { LIMITS } from '../js/online/protocol.js';
 import { createRoom, onConnect, onMessage, onLeave, onProgress, sweepIdle } from './room-logic.mjs';
 import { DEFAULT_PRESENCE } from './account-logic.mjs';
@@ -94,11 +95,18 @@ export class FirmRoom extends DurableObject {
     }
     if(body?.op==='submit_license'&&!await this.env.ACCOUNT.get(this.env.ACCOUNT.idFromName(email)).hasCharacter())
       return {ok:false,message:'Create a firm attorney before applying.'};
+    let atBar=false;
+    if(body?.op==='sign_ledger' && body.signed===true){
+      const accounts=this.env.ACCOUNT;
+      const zone=await accounts.get(accounts.idFromName(email)).atCourt();
+      const conn=this.ctx.getWebSockets('email:'+email).map(readAttachment).find(a=>a?.conn&&!a.closed)?.conn;
+      atBar=zone==='registry' && conn?.owner===owner && conn.joined && !conn.ended && conn.zone===zone;
+    }
     const sql=this.ctx.storage.sql;
     const now=Date.now();
     const result=this.ctx.storage.transactionSync(()=>{
       expireCredentials(sql,now);
-      return registryAction(sql,{email,owner,applicant,admin:!!manager&&manager===email,enabled:!!manager},body,now);
+      return registryAction(sql,{email,owner,applicant,atBar,admin:!!manager&&manager===email,enabled:!!manager},body,now);
     });
     this.refreshFlair(now);
     await this.ensureAlarm();
@@ -107,10 +115,11 @@ export class FirmRoom extends DurableObject {
 
   refreshFlair(now){
     const {room,sockets}=this.rebuild();
-    const flags=courtStandards(this.ctx.storage.sql,now);
-    if(this.lastStandards!==flags.join(',')){
-      this.lastStandards=flags.join(',');
-      const msg={v:1,t:'court_flags',flags,seq:++room.seq};
+    const areas=visitorLedger(this.ctx.storage.sql,now);
+    const key=JSON.stringify(areas);
+    if(this.lastVisitorAreas!==key){
+      this.lastVisitorAreas=key;
+      const msg={v:1,t:'visitor_ledger',seq:++room.seq,areas};
       for(const ws of sockets.values())this.send(ws,msg);
     }
     for(const conn of room.conns.values()){
@@ -217,7 +226,8 @@ export class FirmRoom extends DurableObject {
       const ws = sockets.get(cid);
       if (msg.t === 'snapshot') {
         msg.soldPaintings = soldPaintings(this.ctx.storage.sql);
-        msg.flags = courtStandards(this.ctx.storage.sql,Date.now());
+        msg.visitorAreas=visitorLedger(this.ctx.storage.sql,Date.now());
+        msg.flags = BAR_FLAGS; // Keep older clients on the same fixed display.
       }
       if (ws) this.send(ws, msg);
     }

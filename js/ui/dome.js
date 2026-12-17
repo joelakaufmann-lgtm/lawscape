@@ -72,7 +72,7 @@ export function domeActivities(api){
     button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
     button(box,'Session practice · '+session.size,()=>report(true));
     button(box,'Class notes · The missing mugs',()=>clinic.class());
-    button(box,'Press notes · Order 7',()=>clinic.headlines());
+    button(box,'Press notes · Career paths',()=>clinic.headlines());
   }
   function treatise(){
     const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
@@ -176,19 +176,19 @@ export function domeActivities(api){
   function redacre(){
     const owned=state.redacreDay!=null;
     const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
-    const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
+    const box=page(owned?'Beach Front Villas':'Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
     const deed=add(box,'article',null,'redacre-deed');
     add(deed,'small','State Bar district  ·  East shore');
-    add(deed,'h4','Redacre');
+    add(deed,'h4',owned?'Beach Front Villas at Redacre':'Redacre');
     add(deed,'p','The parcel between the State Bar of Mars and the beach.');
     add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
     if(owned){
       add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
       if (hasUpgrade('mansion')) {
-        button(box,'Enter Redacre Luxury Mansion',api.mansion,'primary');
-        add(box,'p','Walk into the pool to swim or open the private library. Online guests can ring your Tudor bell while you host at Redacre.');
-      } else add(box,'p','Order a mansion from Shipping Depot → Collectibles for 25,000 gold.');
-      add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
+        button(box,'Enter Beach Front Villas',api.mansion,'primary');
+        add(box,'p','Choose Pool room to swim, or read at the desk in your suite. Online guests can ring your Tudor bell.');
+      } else add(box,'p','Build your suite and pool room for 25,000 gold at Shipping Depot → Collectibles.');
+      add(box,'p','Your deed appears in your professional record. Select the Beach Front Villas sign to view it again.');
     }else{
       const short=REDACRE_PRICE-state.gold;
       add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
@@ -208,6 +208,6 @@ export function domeActivities(api){
       card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
   }
   const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-    production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>openWardrobe(ui,'ties'),wardrobe:()=>openWardrobe(ui),accessories:()=>openWardrobe(ui,'shop'),hat_rack:()=>openWardrobe(ui,'hats'),fish:()=>fish(),widget_lift:lift,firm_lift:firmElevator,market,registry:()=>registryDesk(ui)};
+    production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>openWardrobe(ui,'ties'),wardrobe:()=>openWardrobe(ui),accessories:()=>openWardrobe(ui,'shop'),hat_rack:()=>openWardrobe(ui,'hats'),fish:()=>fish(),widget_lift:lift,firm_lift:firmElevator,market,registry:()=>registryDesk(ui),visitor_ledger:()=>registryDesk(ui,true)};
   return {cleanup,remember,actions,guide,founder:lq.founder};
 }

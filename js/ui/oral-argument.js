@@ -1,3 +1,5 @@
+import { justiceReader } from '../audio/justice.js';
+
 // An invented rule and a closed record. The player can argue either side.
 // Each response gets specific feedback, with the answers kept off the ledger.
 const record = 'Tram Rule 8 permits a refund when “a cancellation by the operator prevents the passenger from reaching the booked destination that sol.” The last train to Crater End was cancelled. A free replacement rover stopped 2 km away. The passenger could not safely walk outside the dome. The transit board denied a refund.';
@@ -42,6 +44,12 @@ const rounds = [
 
 export function oralArgument(show) {
   const title = 'Vale v. Dome Transit · Practice argument';
+  const reader = justiceReader();
+  function bench(scene) {
+    show({...scene, onClose:reader.stop, choices:[...scene.choices,
+      {label:'Replay line',fn:()=>bench(scene)}]});
+    reader.play('mars-bench', scene.text);
+  }
   const brief = () => show({ name:title, text:record, choices:[
     { label:'Argue for the passenger', fn:()=>question(0,0,[]) },
     { label:'Defend the board', fn:()=>question(1,0,[]) },
@@ -53,14 +61,14 @@ export function oralArgument(show) {
     const choices = replies.map(([label,feedback,strong]) => ({label,fn:()=>{
       const answers = [...review,!!strong];
       const last = next === rounds[side].length;
-      show({name:strong?'Bench · Point taken':'Bench · A concern', text:feedback, choices:[
+      bench({name:strong?'Bench · Point taken':'Bench · A concern', text:feedback, choices:[
         {label:last?'Finish argument':'Next question', fn:()=>last ? debrief(side,answers) : question(side,next,answers)},
         ...(!strong?[{label:'Try that answer again',fn:()=>question(side,index,review)}]:[]),
       ]});
     }}));
     choices.push({label:'Read Rule 8 and the record',fn:()=>show({name:title,text:record,
       choices:[{label:'Back to the question',fn:()=>question(side,index,review)}]})});
-    show({name:'Supreme Court of Mars · '+next+' / 4',text,choices});
+    bench({name:'Supreme Court of Mars · '+next+' / 4',text,choices});
   }
   function debrief(side,answers) {
     const revisit = ['the opening','the hard fact','the other side’s argument','the requested order'].filter((_,i)=>!answers[i]);

@@ -16,8 +16,18 @@ for(const {code,name} of ETHICS_ATLAS.guides){
   entries.push([area,flags]);
 }
 export const AREA_FLAGS=new Map(entries);
-export const FOUNDING_FLAGS=['US','CA','GB'];
-export const FLAG_CODES=new Set([...FOUNDING_FLAGS,...entries.flatMap(([,flags])=>flags)]);
-export function flagsForAreas(areas){
-  return [...new Set([...FOUNDING_FLAGS,...areas.flatMap(area=>AREA_FLAGS.get(area)||[])])];
+// Ceremonial flags are permanent decorations. Membership and signatures
+// never add or remove a flag. Keep the original four for legacy clients.
+export const BAR_FLAGS=Object.freeze(['US','CA','GB','HK']);
+export const LIBRARY_FLAGS=Object.freeze([...BAR_FLAGS,'GB-ENG','GB-WLS']);
+export const WINDOW_FLAGS=Object.freeze(['US-NV','US-CA','US-NY','US-WA','US-OH','CA-BC','CA-ON']);
+
+// Aggregate supplied jurisdictions for the four confirmed multiplayer visitors.
+// No identities, dates, account keys, per-person mapping or licence assertions.
+export const FIRST_VISITS=Object.freeze({
+  players:4,
+  areas:Object.freeze(['California','Nevada','New York','Washington','Ohio']),
+});
+export function visitorAreas(areas) {
+  return [...new Set(Array.isArray(areas)?areas.filter(area=>AREA_FLAGS.has(area)):[])].sort();
 }

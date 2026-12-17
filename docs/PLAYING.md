@@ -11,8 +11,10 @@ the previews leaves your saved attorney alone.
 
 ## Start with one activity
 
-On **Lawscape - New Lawyer**, choose **Law Firm**. In-House, Government and
-Criminal Law are coming soon. Customize your look or press **Surprise me**.
+Choose **Firm**, **In-House**, **District Attorney** or **Public Defender**.
+Each path gives you a different office shortcut in **Travel** and a different
+press interview. All four share the firm apprenticeship and BarMail. Customize
+your look or press **Surprise me**.
 Type your name or choose **Let Jev pick your name**. You can edit the result.
 The firm server can use Jev. Offline play offers a local pick.
 New attorneys wake up in a cab heading to **The Tudor**. The music pauses
@@ -38,7 +40,9 @@ across packs. Finish the current tier to see unanswered earlier cases before
 starting a repeat study round.
 
 Press **Enter** or tap the chat bar to speak. Solo chat stays on your device.
-Online, everyone in the room can read your message. Press **Escape** to return to movement.
+Online, everyone in the room can read your message. Select **Save chat** to
+download the last 60 lines as a text file. Other players can save shared
+messages too. Press **Escape** to return to movement.
 
 ## A day in the dome
 
@@ -157,7 +161,7 @@ own headphones.
 The Great Hall and both courtrooms pause headphones and remind you to take
 them off. Use **Take off** on the reminder or remove them in Settings.
 Otherwise, your track resumes on exit.
-The Great Hall stays silent. Courtroom music and effects wait until court is in session.
+The Great Hall pauses background music. You can still listen to a bust. Courtroom music and effects wait until court is in session.
 Recordings and depositions take priority over music.
 
 At recess, each of the nine Mars justices has a short, fictional greeting
@@ -179,8 +183,14 @@ opening it is an immediate disbarment. Cars on the avenue drive themselves and
 stop at the crosswalk, which is the way across to the park.
 The **Supreme Court of Mars** stands at the crosswalk: climb the steps between the two
 seated statues into the Great Hall, where busts of the sixteen former Chief
-Justices line the walls, then pass the bronze doors into the courtroom. It is
-laid out like the real one. Select a plaque, bust or statue to read about
+Justices line the walls. Tap a bust or choose **Talk to the busts**. Try
+searching for *Lopez*, then choose **Talk to William H. Rehnquist**. Each guide
+has a case you can discuss offline. In a configured online firm you can
+ask your own questions. Open **Profile and exchange** for a short reading
+of the Justice’s work, its limits and the cited pages. The guides explain
+historical writings in the third person. They can make mistakes.
+
+Pass the bronze doors into the courtroom. Select a plaque to read about
 the nine-seat bench (A), the Clerk (B) and the Marshal (C), the
 lectern and counsel tables (D), the press (E), the justices' guests (F), the bar
 section (G), and past the brass rail the public gallery (H). Ask Derek Balam,
@@ -194,6 +204,11 @@ on the street or at the State Bar. Three others visit
 changes at each recess and hourly after 4 PM. Tap a robot, press **E** beside one, or choose **Meet
 the justices**. The directory shows where to meet each robot. Visit chambers or
 follow the entrance marker for a public stop. The robots return before a session.
+
+In either court’s chambers, tap the shelves on the left wall or choose
+**Justices Library**. Search all 116 biographies by Justice, school,
+appointing president or case. Filter by era or office and open a full
+Federal Judicial Center biography for more detail.
 
 In solo play, choose **Ask about the case**, **Try a hypothetical** or
 **Follow up**. These guided exchanges are available with all 14 robots.
@@ -216,13 +231,18 @@ with suggestions for further research.
 **Warning: do not put information from active cases on Earth.**
 
 Answered questions appear in temporary chat across the firm. Unsent drafts
-stay on your device. Closing the conversation clears its follow-up context.
+stay on your device. Before closing a Justice or bust conversation, choose
+**Save chat** to keep your completed exchanges with page links and any
+reading profiles. The file omits drafts. Closing clears the conversation.
 
 The Mars court sits for an hour at 9 AM, 11 AM, 1 PM and 3 PM each sol.
 At **All rise**, conversations end and the justices return to their assigned
-chairs. Check **Court docket** for the current status. In solo play, choose
-**Call court to order** or **Call a recess** to change it until the next
-scheduled change or until you leave the courtroom.
+chairs. Check **Court docket** for the current status. Choose **Call a recess**
+during a sitting or **Gather all nine** during a scheduled recess. All nine
+robots come onto your floor. **End recess** sends them back to the bench.
+Your choice lasts until the next schedule change or until you leave. It
+affects only your visit. Wait for a shared hearing or live argument to end
+before calling a recess.
 
 Choose **U.S. bench** to see the nine robot portraits arranged according to the
 [U.S. Supreme Court seating chart](https://www.supremecourt.gov/visiting/activities/pdf/SupremeCourt101_January2026.pdf#page=7)
@@ -264,6 +284,9 @@ For a private drill with a review, choose **Take the lectern**. You start
 in **Jouppi v. Alaska**, answering
 Chief Justice Roberts as counsel for the United States. Listen to the question
 or read it, then type your answer and select **Submit answer**.
+New questions play automatically with sound and Character voices on.
+Clear **Play each new question** to listen on demand. If your browser
+blocks playback, choose **Play** or **Read aloud**.
 
 - **Continue in practice** asks an original follow-up based on your words.
   Try “The record is complete.” Then select **Revise previous answer** and
@@ -394,7 +417,7 @@ select a station at the bottom of the screen. Your attorney walks over to it.
 Try the oak stacks for rules, the long table for the case study, the round
 catalogue for U.S. sources or the pearl reading room for world collections.
 
-- Open **My Notes** to explore your personal topic map. Each BarMail reply adds a question or updates its existing page. Scored notes stay with this attorney, including after a correct retry. Ungraded BarMail, State packs and Case study notes last for this session.
+- Look for the gold **My Notes** plaque between **My Library** and **Search Rules**. Open it to explore your personal topic map. Each BarMail reply adds a question or updates its existing page. Scored notes stay with this attorney, including after a correct retry. Ungraded BarMail, State packs and Case study notes last for this session.
 - Select a topic to see its questions. A line connects two topics that appear in the same question. Choose a linked topic to compare the cases they share. Each question keeps its own explanation, preferred reply and available sources. Orange dots mark topics with a question to review.
 - Use **Index** to search by topic, rule, wording or jurisdiction. Select the review count to filter for open questions. **Growth** lets you replay the map as new questions arrive. Results show your current progress. Older saves can recover only the questions they still record, so undated notes appear together at the start and some retry counts may be incomplete.
 - **Export Markdown** downloads the whole notebook, including any session notes. The game builds pages from its practice material. It leaves conversations, searches and private drafts out of the notebook.
@@ -402,8 +425,9 @@ catalogue for U.S. sources or the pearl reading room for world collections.
 - The **Treatises** shelf shows subscription access. **Search Rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. Rule search and personal reports are free. The 250-gold subscription unlocks the treatises, Desk research at both firm offices and eligibility for Riley’s 100-gold hints with the Paralegal upgrade.
 - **State packs** lets you practice all 60 new cases without changing your assignment. Start with the first five or jump to any subject. Open **Friday’s attachment** to compare the same delivery across four states. Try a reply, then select a second state to compare explanations and read both rules.
 - **Case study** puts the same problem in California and New York. Try both replies, check the explanations, then compare the authorities. Practice here leaves your gold, Ethics and BarMail progress alone.
-- **U.S. sources** covers 50 states, D.C. and five territories. Filter for **Playable states** or **Local shelves**. Each entry links to a publisher and an [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) example. Complete, partial and stub describe the files in that example.
-- **World** opens the England and Wales and Canadian shelves and lets you search 40 international research guides by legal system or profession. Guide and publication links need internet access. The Canadian national model code is distinct from provincial practice rules.
+- **U.S. sources** covers 50 states, D.C. and five territories. Filter for **Playable states** or **Local shelves**. Each entry links to a publisher and an [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) example. Search the 47 updated entries by publication or filter for opinion text, indexes only or unconfirmed material. Complete and partial describe file coverage only. Research leads may point to a directory or older edition.
+- **World** opens the England and Wales and Canadian shelves and lets you search 40 international research guides by legal system or profession. Filter by multiple professions or by decision lessons. Guide and publication links need internet access. The Canadian national model code is distinct from provincial practice rules.
+- **Source checks** gives you ten ungraded research problems. Resolve conflicting links, find a missing opinion or select the correct professional track. Compare your choice with the snapshot notes and [interactive ethics wiki](https://joelakaufmann-lgtm.github.io/ethics-check-skill-creator/). Your results last while the panel is open. Hong Kong publications are for live consultation only.
 
 ### Visit LegalQuants
 
@@ -479,7 +503,7 @@ an order confirmation and a line when the food arrives.
 The vegan kitchen serves a Martian harvest bowl, Red mesa tacos and a Sunrise
 citrus tart at no charge. Choose **Eat** to restore **30 Ethics**. **Green juice**
 costs **100 gold** and restores Ethics to your current maximum. Wait one game
-hour between meals or drinks. In solo play, close the menu to let time pass.
+hour between meals or drinks. Copper tells you when to come back if you return early. In solo play, close the menu to let time pass.
 
 The **barber shop** is the next public door after the Data Center. Sit in the
 chair by the mirror to try styles and colors. Confirming a new style, color or
@@ -526,8 +550,11 @@ replies from this attorney count, including those in Mixed practice.
   one-time purchase of **3,000**. Name it at checkout or rename it for free in
   **Collectibles** or at home. Guests see your choice in either home. After **100 correct answers** across all
   scored packs, frame your Golden Law Degree for **1,000**.
-- Own Redacre and spend **25,000 gold** to build a second home. Enter at the
-  lot on Juris Avenue for the private library, terrace and rooftop pool.
+- After buying Redacre, open **Shipping Depot → Collectibles** and buy
+  **Beach Front Villas** for **25,000 gold**. Enter at the lot on Juris Avenue.
+  The suite has a reading desk by the window. Choose **Pool room** to visit
+  the cabana and loungers. Use **Swim**, **Step out** and **Back to suite**
+  to return to the bedroom. Choose **Leave villa** to go outside.
   Your Tudor apartment stays yours. Guests can ring your Tudor bell to
   visit whichever home you’re in.
 
@@ -575,7 +602,8 @@ the transcript for coaching. Recorded arguments use a separate player.
 Both exercises are ungraded. Play both sides in private. Online, choose
 **Host**, **Join** or **Watch from gallery** in the same courtroom. An advocate
 can call on scripted counsel for an empty seat. The gallery can change its view,
-captions and voice volume. **Hear line** uses your device’s available voices.
+captions and voice volume. With voices on, each new line plays automatically.
+Use **Replay line** to hear it again.
 Leaving the hearing releases a seat. A disconnected advocate has 30 seconds
 to return. Only confirmed moves are shared with participants.
 
@@ -642,8 +670,7 @@ Just past the District Court of Mars, **Widget, Inc.** occupies a twisting glass
 planted balconies. Select the lobby sign or **Preview in-house counsel**. Dispatch
 needs a decision before the last van leaves for Mothership Cafe. Compare the signed
 order with each loading slip, then hold or release the van. Replay as often as you
-like. The preview leaves your firm, gold and Ethics unchanged. The full in-house
-counsel career is coming soon.
+like. The preview leaves your firm, gold and Ethics unchanged. Choose **In-House** to face a reporter asking about the board’s confidential legal advice.
 
 Take the gold elevator to Sales on 2 for the sales robots and the wall-mounted
 Martian Stock Exchange. Inspect the desks and contract on 3, meet CEO
@@ -703,26 +730,34 @@ The left wall at MBC cycles through four stories. Choose **LegalQuants stories**
 [Newsroom](https://www.legalquants.com/newsroom) and [Insights](https://www.legalquants.com/insights).
 These stories are separate from the mineral case.
 
-Take a criminal file to speak to the Supreme Court reporter about it.
-Meet a robot journalist in either court or at **MBC**. Read fictional
-Mars Order 7 and your instructions before confirming a quote. A serious
-disclosure or prejudicial statement costs up to **45 Ethics** once for that
-role. Walking away is safe. Review your private headline and practice other
-answers at the studio. Try the amended order and see whether you can still
-confirm the hearing time. Replays leave your Ethics and saved headline
-unchanged. No quote goes to chat.
+Meet a reporter in either court or at **MBC**, even without a case file.
+Your career determines the question. Decline to comment or walk away safely.
+Choose **Tell them privileged information** and confirm to lose up to **45 Ethics**.
+The first answer saves a private headline for that path. No quote goes to chat.
+
+Choose **Change career path** at the interview or under **My Library → Press notes**.
+Switching keeps earlier headlines and your jail interviews. Replays leave Ethics
+and headlines unchanged. District Attorneys and Public Defenders can also try
+the original and amended versions of fictional Mars Order 7 in practice.
 
 At the **State Bar of Mars**, open **Attorney registry → Verify a license** in
 the online firm. When the review desk is open, choose a jurisdiction, supply
 your name as listed and a reference to the official register, and consent to
 review. Keep documents, client information and credentials out of the game.
-Email instructions are also available. The developer verifies licensure
-and identity. Track or withdraw the request in **My jurisdictions and reviews**.
+The developer verifies licensure and identity. Track or withdraw the request in **My jurisdictions and reviews**.
 
-The U.S., Canadian and UK flags hang at the State Bar of Mars. Approved licenses
-add flags for the represented jurisdictions in the online firm. These flags
-carry no names. Choose separately whether to show your jurisdiction on your
-name tag. You can also review matching questions privately.
+Look for the green and gold desk by the window at the State Bar of Mars.
+The flags beside the shelves and windows welcome the whole community.
+The **Visitor ledger** records California, Nevada, New York, Washington
+and Ohio for four multiplayer visitors. One player reported two states.
+The ledger omits names, addresses, individual dates and licensing status.
+
+To add a separate entry under **Signed visits**, visit the State Bar in the online firm. Open
+**Attorney registry → My jurisdictions and reviews** and choose
+**Sign the visitor ledger** on an approved entry. **Share jurisdiction only**
+confirms your choice. Use **Remove my ledger entry** to take it back.
+You can separately show a jurisdiction on your name tag or review questions
+privately. Signing leaves the original four-player ledger and flags unchanged.
 
 ### Paths and fishing
 
@@ -740,8 +775,8 @@ a marked crosswalk to walk around Holmes Lake. Choose **Travel → Walk to garde
 follow the path east to the redwood, palm, maple and orange trees. Walk
 along the clear paths by the koi pond. Farther east, follow the cacti and
 rock formations to **Redacre**, just right of the State Bar. Select the
-sign to buy the parcel for **10,000 gold**. The sign changes to **OWNED**
-and opens your deed. Your **Record** shows the purchase price and sol.
+sign to buy the parcel for **10,000 gold**. The sign changes to **Beach Front Villas**
+and opens your deed. The garden remains until you order the building. Your **Record** shows the purchase price and sol.
 Each attorney can own the lot once per run, including in multiplayer.
 Use **Travel → Go to Beach** for a shortcut to the sand.
 
@@ -850,8 +885,8 @@ sends a one-time code to your invited email; nothing else is collected.
   Open BarMail and work from your desk. The Work Phone gives read-only access
   away from it.
 - **Chat.** Press `Enter` (or click the bar at the bottom left) to say a line
-  to everyone in the same room. Lines are up to 200 characters, are not
-  stored, and appear as a speech bubble over your attorney.
+  to everyone in the same room. Lines are up to 200 characters and
+  appear as a speech bubble over your attorney.
 - **Billable-hours board.** The screen on the Associates’ Floor and the board at
   Shannon’s show the firm’s top runs by billable time, counted by the server.
 - **Apartments.** The Tudor has ten numbered apartments, two to a floor.
@@ -868,7 +903,7 @@ sends a one-time code to your invited email; nothing else is collected.
   again; nothing is lost.
 - **Ask a Justice.** Everyone connected to the firm sees each answered exchange.
   **Warning: do not put information from active cases on Earth.**
-- Practice hearings are ungraded. Chat is not moderated or saved.
+- Practice hearings are ungraded. Chat is unmoderated. Players can download their chat logs.
 
 Use **BarMail → Email HR · Report a bug** to prepare a report. Review and submit
 it yourself on GitHub; the game sends nothing automatically. Avoid client facts

@@ -188,8 +188,8 @@ export function createPresenceClient({ onMessage = null, onState = null } = {}) 
 
   return {
     connect, close, send,
-    sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
-    sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
+    sendJoin: (zone, x, y, inst = 0, poolRoom = false) => send('join', { zone, x, y, inst, ...(poolRoom?{poolRoom:true}:{}) }),
+    sendZone: (zone, x, y, inst = 0, hearing = false, poolRoom = false) => send('zone', { zone, x, y, inst, ...(poolRoom?{poolRoom:true}:{}), ...(hearing?{hearing:true}:{}) }),
     sendChair:(x,y)=>send('chair',{x,y}),
     sendStudent:(x,y)=>send('student',{x,y}),
     sendChat: (text) => send('chat', { text }),

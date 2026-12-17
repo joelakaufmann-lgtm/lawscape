@@ -1,4 +1,5 @@
 // Solo, class and firm chat share a short in-memory log and a one-line input.
+import { downloadChat } from './chat-export.js';
 import { sanitizeChat } from '../online/protocol.js';
 import { officialOpinion } from '../data/justice-sources.js';
 
@@ -9,6 +10,7 @@ const lines = [];
 function render() {
   const log = $('chat-log');
   if (!log) return;
+  if ($('save-chat')) $('save-chat').disabled = !lines.length;
   log.replaceChildren(...lines.map((line) => {
     const row = document.createElement('p');
     if (line.system) { row.className = 'chat-system'; row.textContent = line.text; return row; }
@@ -90,6 +92,7 @@ export function focusChat() { $('chat-input')?.focus(); }
 // `send(text)` returns false when the line could not be sent (offline).
 export function mountChat(send) {
   const form = $('chat-form'), input = $('chat-input');
+  $('save-chat').onclick = () => downloadChat($('chat').getAttribute('aria-label'), lines);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const text = sanitizeChat(input.value);

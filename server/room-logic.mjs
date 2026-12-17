@@ -59,7 +59,7 @@ const unitNames = (units) => Object.fromEntries(Object.entries(units).map(([unit
 function tellUnits(room, fx, except = null) {
   for (const conn of room.conns.values()) if (conn.cid !== except) fx.unicast.push({ cid: conn.cid, msg: { v: V, t: 'units', units: unitNames(room.units) } });
 }
-const sameRoom = (a, b) => a.zone === b.zone && (a.inst || 0) === (b.inst || 0);
+const sameRoom = (a, b) => a.zone === b.zone && (a.inst || 0) === (b.inst || 0) && !!a.poolRoom===!!b.poolRoom;
 
 function merge(into, more) {
   into.unicast.push(...more.unicast);
@@ -87,14 +87,14 @@ function labelFor(conn) {
   if (conn.mootRole === 'watch') return 'Watching oral argument';
   if (conn.hearing) return 'Attending oral argument';
   const status = conn.status || { kind: 'idle' };
-  if (conn.mansion && status.kind==='idle') return 'At Redacre Mansion';
+  if (conn.mansion && status.kind==='idle') return conn.poolRoom?'At the pool':'At Beach Front Villas';
   return composeStatusLabel(status.kind, { pack: status.pack, taskId: status.taskId, zone: conn.zone }, progressOf(conn));
 }
 
 export function playerView(conn, now = Date.now()) {
   const arrived = conn.path.length === 0 || (() => { const e = expectedPosition(conn, now); return e.x === conn.x && e.y === conn.y; })();
   return {
-    ...(conn.mansion ? {mansion:true} : {}), riding:!!conn.riding,pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y, ...(conn.flair?.length?{flair:conn.flair}:{}),
+    ...(conn.mansion ? {mansion:true} : {}), ...(conn.poolRoom?{poolRoom:true}:{}), riding:!!conn.riding,pid: conn.pid, name: conn.name, zone: conn.zone, x: conn.x, y: conn.y, ...(conn.flair?.length?{flair:conn.flair}:{}),
     path: arrived ? [] : conn.path.map(([x, y]) => [x, y]),
     inst: conn.inst || 0, facing: conn.facing, activity: conn.activity, desk: conn.desk, label: conn.label, look: conn.look,
   };
@@ -336,6 +336,12 @@ export function onMessage(room, cid, raw, now) {
 
   if (conn.mootRole && ['move','sit','chair','stand','status'].includes(msg.t)) return fx;
   switch (msg.t) {
+    case 'recess':
+      // Personal override on this socket only. A visitor cannot interrupt a hearing.
+      if (!conn.joined || conn.ended || conn.zone!=='courtroom' || conn.hearing || room.moot) return fx;
+      if (msg.active) conn.recessAt=now;
+      else delete conn.recessAt;
+      return fx;
     case 'moot':
       if (msg.op === 'start' && room.practices?.courtroom) sweepPractices(room, fx, now);
       return mootMessage(room, fx, conn, msg, now, positionMoot);
@@ -368,10 +374,12 @@ export function onMessage(room, cid, raw, now) {
 
 function notJoined(fx, cid) { error(fx, cid, 'not_joined', 'send join first'); return fx; }
 
-function place(conn, zone, x, y, now, inst = 0) {
+function place(conn, zone, x, y, now, inst = 0, poolRoom = false) {
   if(conn.chair){delete conn.chair;conn.activity=null;}
   if(zone!=='conference_room')conn.table=null;
   conn.mansion = zone==='apartment' && (conn.guestOf===inst ? conn.hostMansion : conn.ownsActiveMansion);
+  conn.poolRoom = !!conn.mansion && poolRoom;
+  if(zone!=='courtroom')delete conn.recessAt;
   conn.zone = zone; conn.inst = inst; conn.x = x; conn.y = y;
   conn.path = []; conn.pathFrom = null; conn.pathAt = now;
 }
@@ -383,6 +391,7 @@ const hostOf = (room, unit) => [...room.conns.values()].find((conn) => conn.unit
 // in while the tenant is still at home.
 function mayEnter(room, conn, msg) {
   if (msg.zone !== 'apartment') return true;
+  if(msg.poolRoom && !(conn.guestOf===msg.inst ? conn.hostMansion : conn.ownsActiveMansion))return false;
   if (msg.inst>=101) return !conn.unit && conn.suite===msg.inst;
   if (conn.unit === msg.inst) return true;
   return conn.guestOf === msg.inst && !!hostOf(room, msg.inst);
@@ -412,7 +421,7 @@ function join(room, fx, conn, msg, now) {
     error(fx,conn.cid,'locked','Visit this location through the entrance first.');return fx;
   }
   if (!mayEnter(room, conn, msg)) { error(fx, conn.cid, 'locked', 'that apartment is not yours'); return fx; }
-  place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
+  place(conn, msg.zone, msg.x, msg.y, now, msg.inst, msg.poolRoom);
   conn.joined = true; sendTables(room,fx,conn);conn.facing = 1; conn.activity = null; conn.desk = null;
   conn.status = { kind: 'idle' };
   conn.label = labelFor(conn);
@@ -441,11 +450,11 @@ function changeZone(room, fx, conn, msg, now) {
   const requested = msg.hearing && conn.zone === 'great_hall' && msg.zone === 'courtroom';
   if (requested && room.moot) mootError(fx, conn, 'A live oral argument is in progress. Watch from the gallery.');
   const start = requested && !room.moot;
-  place(conn, msg.zone, msg.x, msg.y, now, msg.inst);
+  place(conn, msg.zone, msg.x, msg.y, now, msg.inst, msg.poolRoom);
   sendTables(room,fx,conn);
   if (wasHome && !isHome(conn)) showGuestsOut(room, fx, conn, now);
   if (!(conn.zone === 'apartment' && conn.inst === conn.guestOf)) conn.guestOf = 0;
-  broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y, ...(conn.mansion ? {mansion:true} : {}) });
+  broadcast(room, fx, { t: 'zone', pid: conn.pid, zone: conn.zone, inst: conn.inst, x: conn.x, y: conn.y, ...(conn.mansion ? {mansion:true} : {}), ...(conn.poolRoom?{poolRoom:true}:{}) });
   if(conn.hearing || conn.zone==='courtroom')updateHearing(room,fx,conn,now,start);
   sendCourtFloor(room,fx,conn);
   refreshLabel(room, fx, conn);

@@ -12,7 +12,7 @@ and improve your office while protecting your Ethics.
 Try [Four minutes for water](https://joelakaufmann-lgtm.github.io/lawscape/water.html) without a save. In the game, open **Judge’s Chambers → AI debate** to test a mandate before or after the vote.
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.36.0
+game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.37.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Try **District Court → Select judge** to question Hem and Mr. Moneybags.
@@ -47,7 +47,14 @@ At the **Great Hall Information Desk**, choose **Request an oral argument**.
 Search the [2026 Term docket](planning/mars/oral-arguments-2026.md) or suggest a
 different case. Copy the request or review it on GitHub before posting.
 
-At recess, four robots stay on the **Supreme Court of Mars** floor. Two visit
+In the Great Hall, select **Talk to the busts** to discuss a case with one
+of 16 historical guides. Guided conversations work offline. In a configured
+firm, Opus 5.5 supplies a reading profile with each sourced reply. Choose
+**Save chat** before closing to download your exchange with citations.
+The **Justices Library** in either chambers covers all 116 Justices.
+
+Choose **Call a recess** or **Gather all nine** for a personal visit with
+the entire bench. During a scheduled recess, four robots stay on the **Supreme Court of Mars** floor. Two visit
 the Great Hall, Law Library, Mothership Cafe, Law School, street or State Bar. Three visit
 **Judge’s Chambers** through the door to the right of the bench. **Meet the
 justices** shows where to find them. Each of the nine robots greets you in
@@ -103,7 +110,9 @@ Lit crop beds stand opposite the Court and Shannon’s. Find the only snow
 under the firs opposite the Law Office.
 Zoom out to see the spaceport and the neighboring domes. Beyond the District Court of Mars,
 visit **Widget, Inc.** and choose **Preview in-house counsel** to check a shipment
-for Mothership Cafe. The full in-house career is coming soon.
+for Mothership Cafe. Choose Firm, In-House, District Attorney or Public Defender
+for a career-specific office route and press interview. At MBC or either court,
+decline to comment or risk 45 Ethics by sharing privileged information.
 
 **Tailor** fits a complete outfit for 100 gold. Visit the **Shipping Depot**
 to furnish your apartment or adopt a pet, then stop at **Mothership Cafe** for
@@ -116,7 +125,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.36.0** includes lighting, zoom, an
+Version **0.37.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -168,7 +177,7 @@ Ordinary chat stays in the room.
 To join, ask the maintainer to add your email to the allow list, then open the
 link above and choose **Play online · invite only**. Your solo save is untouched.
 Shared hearings and jury discussions are ungraded. The firm is a small invited
-group. Chat is not stored or moderated. See [Playing online](docs/PLAYING.md#playing-online).
+group. Chat is unmoderated and players can save local copies. See [Playing online](docs/PLAYING.md#playing-online).
 
 ### 3. Run your own version
 

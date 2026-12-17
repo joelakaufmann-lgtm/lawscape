@@ -343,12 +343,12 @@ export class WorldRenderer {
       if (zone.walls) flooring(ctx,zone);
       this.drawRoomLight(zone, t);
       if (zone.mansion) {
-        terrace(ctx,this.reducedMotion?.matches ? 0 : t);
+        terrace(ctx,this.reducedMotion?.matches ? 0 : t,zone.wallHeight,zone);
         furnished = true;
       } else furnished = zone.walls && elevation(ctx,zone);
     }
 
-    if(zone.id==='registry')districtStandards(ctx,this.flags,t,this.presentation?.assets);
+    if(zone.id==='registry')districtStandards(ctx,this.presentation?.assets);
     // ---- hover highlight (under the target) ----
     if (hover && hover.tiles) {
       ctx.strokeStyle = PAL.brassLight;
@@ -556,6 +556,18 @@ export class WorldRenderer {
       if (zone.id==='lq_lobby' && portal.to==='lq_hq') {drawLQStairs(ctx);continue;}
       const s = gridToScreen(portal.x, portal.y);
       if(portal.lift)drawLQLanding(ctx,s.x,s.y);
+      if(zone.mansion){
+        // Name both thresholds on the floor, even with the toolbar hidden.
+        ctx.save();
+        ctx.transform(1,.5,-1,.5,s.x,s.y);
+        ctx.fillStyle=portal.villaRoom?'#075052':'#552b18';
+        ctx.fillRect(-16,-16,32,32);
+        ctx.strokeStyle='#eebb63';ctx.lineWidth=1.3;ctx.strokeRect(-15,-15,30,30);
+        ctx.fillStyle='#ffecae';ctx.textAlign='center';ctx.font='bold 9px Georgia';
+        ctx.fillText(portal.villaRoom?.toUpperCase()||'EXIT',0,4,26);
+        ctx.restore();
+        continue;
+      }
       const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
       diamondPath(ctx, s.x, s.y);
       ctx.fillStyle = `rgba(217,182,86,${pulse})`;

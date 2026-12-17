@@ -2,7 +2,9 @@
 // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
 // Links use PDF pagination. Pins use the printed slip or U.S. Reports page.
 // The keys are permanent skill IDs, independent of seating and player saves.
+import { CHIEF_SOURCES } from './chief-sources.js';
 export const JUSTICE_SOURCES = {
+  ...CHIEF_SOURCES,
   'scj-104': {
     id:'scj-104',surname:'Kennedy',title:'Justice Kennedy',source:'obergefell',
     short:'Obergefell',caption:'Obergefell v. Hodges',credit:'Opinion of the Court',
@@ -299,6 +301,7 @@ export function justiceCitation(justiceId, passageId) {
   if (!source || !Object.hasOwn(source.passages, passageId)) return null;
   const p = source.passages[passageId];
   return {
+    ...(source.historical ? {author:source.title} : {}),
     caption: source.caption, short: source.short, credit: source.credit,
     pin: p.pin, quote: p.quote, context: p.context || ',',
     url: source.url + '#page=' + p.page,
@@ -308,6 +311,7 @@ export function justiceCitation(justiceId, passageId) {
 // Only trusted source metadata speaks in the first person about past writing.
 // The simulation's new reasoning always follows the closing quotation mark.
 export function writingIntro(source) {
+  if (source.author) return source.author+' · '+source.caption+' · '+source.credit+'. The passage reads,';
   const separate=!source.credit.startsWith('Opinion of the Court');
   const writing=(separate?'my '+source.credit.toLowerCase()+' in ':'')+source.caption;
   // Some excerpts start mid-sentence. Supply the missing subject outside the quote.
@@ -323,5 +327,6 @@ export function spokenJusticeReply(reply) {
 }
 
 export function officialOpinion(link){
-  return typeof link==='string' && /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link);
+  return typeof link==='string' && (/^https:\/\/tile\.loc\.gov\/storage-services\/service\/ll\/usrep\/usrep\d+\/usrep\d+[a-z]?\/usrep\d+[a-z]?\.pdf#page=\d+$/.test(link)
+    || /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link));
 }

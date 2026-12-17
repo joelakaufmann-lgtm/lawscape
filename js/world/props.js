@@ -5,7 +5,9 @@
 //   prop   — the zone's prop entry ({type, x, y, ...extras})
 //   t      — time in seconds, for subtle animation (water, glows)
 
-import { neon, diploma, aquarium, mansionModel } from './luxury.js';
+import { neon, diploma, aquarium, villaCabana, poolLounger } from './luxury.js';
+import { drawVillas } from './villa-exterior.js';
+import { registryDesk, visitorLedger } from './civic-interiors.js';
 import { LQ_STORIES, MEETINGS } from '../data/legalquants.js';
 import { PAL, shade, litGradient } from '../engine/palette.js';
 import { drawJudgeChair } from '../entities/robots.js';
@@ -527,6 +529,29 @@ const benchChairs = Array.from({length: 9}, (_, seat) => {
   return { ...p(0, -daisHeight, seat, row), plate: p(0, -29, seat, front) };
 });
 
+// Rasterize each static sculpture once. Keep them separate so the existing
+// depth sort can still put a visitor behind one plinth and in front of another.
+const bustArt = new WeakMap();
+function bustImage(prop) {
+  if(!bustArt.has(prop)) {
+    const image=document.createElement('canvas');
+    image.width=44*3;image.height=88*3;
+    const ctx=image.getContext('2d');
+    ctx.scale(3,3);
+    PROPS.bust.carve(ctx,22,76,prop);
+    bustArt.set(prop,image);
+  }
+  return bustArt.get(prop);
+}
+export function warmBusts(hall) {
+  const pending=hall.props.filter(p=>p.type==='bust' && !bustArt.has(p));
+  function batch(){
+    for(let i=0;i<3 && pending.length;i++) bustImage(pending.pop());
+    if(pending.length) requestAnimationFrame(batch);
+  }
+  if(pending.length)requestAnimationFrame(batch);
+}
+
 export const PROPS = {
   founder:FOUNDER,
   // A curved walnut cabinet, a glowing horseshoe and paper title strips.
@@ -670,19 +695,19 @@ export const PROPS = {
     ctx.fillStyle='#fff5d2';ctx.beginPath();ctx.ellipse(x,y-53,14,3,0,0,Math.PI*2);ctx.fill();
     ctx.restore();
   }},
-  archive: { w:1,h:3,solid:true, draw(ctx,x,y,prop){
-    goldPlaque(ctx,x-30,y-90,78,19,prop.interact.label,10);
-    box(ctx,x,y,-.46,-.45,.84,2.9,78,'#532f20');
+  archive: { w:1,h:2,solid:true, draw(ctx,x,y,prop){
+    box(ctx,x,y,-.46,-.45,.84,1.9,78,'#532f20');
     for(let row=0;row<5;row++){
-      for(let i=0;i<23;i++){
+      for(let i=0;i<15;i++){
         const n=i*23+row*5;
         box(ctx,x,y,.31,-.36+i*.115,.1,.102,9+n%5,
           ['#bb6244','#213b34','#a78047','#57272b','#68503a','#2b333e','#937359'][n%7],5+row*14);
       }
-      box(ctx,x,y,.23,-.43,.21,2.86,2,'#bb8850',3+row*14);
+      box(ctx,x,y,.23,-.43,.21,1.86,2,'#bb8850',3+row*14);
     }
-    box(ctx,x,y,-.5,-.5,1,3,4,'#845137',78);
-    box(ctx,x,y,-.45,-.43,.9,2.86,1,'#e3b268',82);
+    box(ctx,x,y,-.5,-.5,1,2,4,'#845137',78);
+    box(ctx,x,y,-.45,-.43,.9,1.86,1,'#e3b268',82);
+    faceU(ctx,x,y,.48,.5,65,()=>goldPlaque(ctx,0,0,59,16,prop.interact.label,9));
   }},
   study: {w:4,h:9,solid:true, draw(ctx,x,y){
     table(ctx,x,y,2,5,'#66341f',35);
@@ -1122,7 +1147,13 @@ export const PROPS = {
   },
   cropbed:{w:2,h:1,solid:true,draw:cropBed,hitTest:cropHit},
   fir:{w:1,h:1,solid:true,draw:fir},
-  palm:{w:1,h:1,solid:true,draw:beachPalm},
+  palm:{w:1,h:1,solid:true,draw(ctx,x,y,prop){
+    if(!prop.potted)return beachPalm(ctx,x,y,prop);
+    box(ctx,x,y,-.32,-.32,.64,.64,13,'#96562a');
+    box(ctx,x,y,-.34,-.34,.68,.68,2,'#ffc781',13);
+    box(ctx,x,y,-.28,-.28,.56,.56,.5,'#492012',15);
+    beachPalm(ctx,x,y-15,prop);
+  }},
   parasol:{w:1,h:1,solid:true,draw:parasol},
   basalt:{w:1,h:1,solid:true,draw(ctx,x,y,prop){
     if(prop.variant===5 && cutout(ctx,x,y,3,53))return;
@@ -2079,9 +2110,32 @@ export const PROPS = {
   // marble tones. `prop.look` picks the sitter's hair: { wig } for an
   // 18th-century side-curled wig, { beard }, { moustache }, { bald } (beard
   // and bald combine). Without it, short hair.
+  // The archive0 elevation already paints three bookcases on the left wall.
+  justice_shelves: {
+    w:1,h:1,solid:false,noShadow:true,
+    draw(ctx,x,y){
+      ctx.save();
+      ctx.transform(1,-.5,0,1,x,y-96);
+      goldPlaque(ctx,0,0,138,24,'Justices Library',15);
+      ctx.restore();
+    },
+    hitTest(view,prop,mx,my){
+      const origin=view.worldToScreen(0,0);
+      const x=(origin.x-mx)/view.viewScale, y=(my-origin.y)/view.viewScale-x*.5;
+      return x>5 && x<prop.y*64-7 && y<11 && y>-180;
+    },
+  },
   bust: {
     w:1,h:1,solid:true,
     draw(ctx,ox,oy,prop) {
+      if (!prop || typeof document==='undefined')return PROPS.bust.carve(ctx,ox,oy,prop);
+      ctx.drawImage(bustImage(prop),ox-22,oy-76,44,88);
+    },
+    hitTest(view,prop,mx,my) {
+      const {x,y}=view.worldToScreen(prop.x,prop.y);
+      return Math.abs(mx-x)<=19*view.viewScale && my>=y-74*view.viewScale && my<=y+10*view.viewScale;
+    },
+    carve(ctx,ox,oy,prop) {
       const look=prop?.look||{}, M='#ece6d8', MID=shade(M,-.09), DK=shade(M,-.2), LT=shade(M,.06), HAIR=shade(M,-.14);
       // pedestal: base and cap mouldings around a fluted shaft
       box(ctx,ox,oy,-.3,-.3,.6,.6,3,'#cfc8b8');
@@ -2960,14 +3014,96 @@ Object.assign(PROPS,{
   barboard:pubFrame(322,9,82,77,false),
   entry:{w:3,h:1,solid:false,noShadow:true,draw:attorneysDoor},
   dome_lift:{w:3,h:1,solid:true,noShadow:true,draw:liftGate},
-  barcounter:furniture(3,1,(ctx,x,y)=>{
-    for(let i=0;i<9;i++){
-      const u=-.36+i*.31,v=.18-.033*(i-4)**2;
-      box(ctx,x,y,u,v,.34,.54,30,'#5a311e');
-      box(ctx,x,y,u,v,.34,.55,2,'#f4cd81',26);
-      box(ctx,x,y,u,v-.05,.34,.67,4,'#572416',30);
-      box(ctx,x,y,u,v-.05,.34,.67,1,'#8e452a',34);
+  barcounter:furniture(3,1,registryDesk),
+  visitor_ledger:{w:1,h:1,solid:true,draw:visitorLedger,
+    hitTest(renderer,prop,mx,my){
+      const pt=renderer.worldToScreen(prop.x,prop.y);
+      const u=(mx-pt.x)/renderer.viewScale,v=(my-pt.y)/renderer.viewScale;
+      return (Math.abs(u)<=46&&v>=-75&&v<=-15)||(Math.abs(u)<=25&&v>=-15&&v<=9)
+        ||(u>=32&&u<=54&&v>=-95&&v<=-56);
+    },
+  },
+  pooltable:furniture(1,1,(ctx,x,y)=>{
+    ellipse(ctx,x,y,12,6,'#542f13');
+    ellipse(ctx,x,y-2,11,5,'#eab863');
+    ellipse(ctx,x,y-3,9,4,'#a35e31');
+    stroke(ctx,[[x,y],[x,y-24]],'#cd9755',6);
+    stroke(ctx,[[x-2,y-3],[x-2,y-24]],'#ffeaa7',1.3);
+    const rim=ctx.createLinearGradient(x-18,0,x+18,0);
+    for(const [d,c] of [[0,'#502a14'],[.3,'#ffca6a'],[.6,'#733b1c'],[1,'#49270c']])rim.addColorStop(d,c);
+    ellipse(ctx,x,y-21,18,8,rim);ellipse(ctx,x,y-24,18,8,'#986340');ellipse(ctx,x,y-24,16.5,7.1,'#f0d298');
+    for(const side of [-1,1]){
+      const u=x+side*7;
+      ellipse(ctx,u,y-24,5,2,'#835523bc');
+      roundRect(ctx,u-4,y-37,8,13,2,'#b9fcffbd');
+      roundRect(ctx,u-3.5,y-34,7,10,2,side<0?'#ff7851':'#fcaf3d');
+      ellipse(ctx,u,y-34,3.5,1.8,'#fcd698');
+      stroke(ctx,[[u-2.5,y-35],[u-2.5,y-26]],'#fffce4b0',1);
+      stroke(ctx,[[u,y-33],[u+side*2,y-41],[u+side*6,y-43]],'#faf1cd',1.3);
+      ellipse(ctx,u-side*3,y-37,3,3,'#80b94d');
     }
+  }),
+  poolbed:furniture(2,1,poolLounger),
+  villaCabana:furniture(2,2,villaCabana),
+  villaReader:{
+    w:2,h:1,solid:true,
+    hitTest(renderer,prop,mx,my){
+      const at=renderer.worldToScreen(prop.x,prop.y);
+      const x=(mx-at.x)/renderer.viewScale,y=(my-at.y)/renderer.viewScale;
+      return (x>=-24&&x<=43&&y-x*.5>=-27&&y-x*.5<=12) ||
+        (x>=-11&&x<=46&&y>=-60&&y<=-10);
+    },
+    draw(ctx,x,y){
+      table(ctx,x,y,2,1,'#5f341e',26);
+      // Teal reading tablet with gilded frame, on an angled brass stand.
+      surface(ctx,x,y,-.2,-.29,30,()=>roundRect(ctx,0,0,42,20,3,'#17403e'));
+      box(ctx,x,y,.18,-.07,.4,.18,8,'#ce9b59',30);
+      face(ctx,x,y,-.17,.03,33,()=>{
+        ctx.transform(1,0,.24,1,0,0);
+        roundRect(ctx,-1,-26,36,26,2.3,'#e5ab59');
+        roundRect(ctx,0,-25,34,24,1.8,'#112938');
+        for(const u of [3,17]){
+          roundRect(ctx,u,-22,13.8,18,1.4,'#fff4cb');
+          for(let i=0;i<5;i++)roundRect(ctx,u+2,-17+i*2,10-i%3,.7,.3,'#3e676a');
+          roundRect(ctx,u+2,-20,7,1,.4,'#b47730');
+        }
+      });
+      face(ctx,x,y,-.32,.44,26,()=>goldPlaque(ctx,26,3,47,11,'Library',7));
+      const lamp=p(x,y,1.14,-.15);
+      glow(ctx,lamp.x,lamp.y-47,20,'255,187,74',.55);
+      ellipse(ctx,lamp.x,lamp.y-31,5,2,'#7d4c15');
+      stroke(ctx,[[lamp.x,lamp.y-31],[lamp.x,lamp.y-49]],'#d7a45a',1.8);
+      ellipse(ctx,lamp.x,lamp.y-46,7,3.2,'#fff4cd');
+      ellipse(ctx,lamp.x,lamp.y-48,7,4.6,'#0c6a54');
+      ellipse(ctx,lamp.x,lamp.y-50,5,1.8,'#4caa7f');
+    },
+  },
+  villaBar:furniture(2,1,(ctx,x,y)=>{
+    credenza(ctx,x,y,-.42,-.39,1.85,.73,31,'#57311c',3);
+    box(ctx,x,y,-.45,-.42,1.91,.79,2,'#cfa660',30);
+    box(ctx,x,y,-.45,-.42,1.91,.79,2,'#f0d9af',32);
+    const tray=p(x,y,.05,-.04);
+    ellipse(ctx,tray.x,tray.y-34,15,6,'#844f22');
+    ellipse(ctx,tray.x,tray.y-35,15,6,'#eeb365');
+    bottle(ctx,tray.x-10,tray.y-35,'#164f35',16);
+    bottle(ctx,tray.x-4,tray.y-38,'#258b8d',18);
+    bottle(ctx,tray.x+1,tray.y-34,'#8b4129',12);
+    for(const dx of [8,15]){
+      roundRect(ctx,tray.x+dx,tray.y-42,5,10,1,'#b1f3ffba');
+      roundRect(ctx,tray.x+dx,tray.y-39,5,6,1,'#f8a12d');
+      ellipse(ctx,tray.x+dx+2,tray.y-41,2.2,2.2,'#ffde5f');
+    }
+    const vase=p(x,y,1.13,-.18);
+    for(let i=0;i<6;i++){
+      const u=vase.x+12*Math.cos(3.7*i),v=vase.y-62+8*Math.sin(3.7*i);
+      stroke(ctx,[[vase.x,vase.y-43],[u,v]],'#496634',1.5);
+      leaf(ctx,vase.x,vase.y-46,14,-.42-i*.44,i%2?'#23705f':'#458058');
+      for(let j=0;j<5;j++)ball(ctx,u+Math.cos(j*1.257)*3,v+Math.sin(j*1.257)*3,2.6,i%2?'#f16045':'#fff1c2');
+      ball(ctx,u,v,1.5,'#ffa522');
+    }
+    ellipse(ctx,vase.x,vase.y-41,6,8,'#197981');
+    ellipse(ctx,vase.x-1.5,vase.y-43,2,4.5,'#86d6bf');
+    roundRect(ctx,vase.x-5,vase.y-49,10,2,1,'#dea557');
   }),
   seal:furniture(3,1,(ctx,x,y)=>{
     face(ctx,x,y,1,.5,95,()=>{
@@ -3084,23 +3220,22 @@ Object.assign(PROPS,{
     hitTest(renderer,prop,mx,my){
       const center=renderer.worldToScreen(prop.x,prop.y);
       const u=(mx-center.x)/renderer.viewScale,v=(my-center.y)/renderer.viewScale;
-      if(prop.built?.() && Math.abs(u)<76 && v>=-74 && v<=58)return true;
+      if(prop.built?.() || prop.owned?.()){
+        const roof=prop.built?.() ? -231+Math.abs(u)*.35 : -80;
+        return Math.abs(u)<=115 && v>=roof && v<=Math.max(80-Math.abs(u)*.39,u>=-62&&u<=71?67:0);
+      }
       return (Math.abs(u)<=38&&v>=-35&&v<=8)||Math.abs(u)/2+Math.abs(v-32)<=48;
     },
     draw(ctx,x,y,prop){
-      if(prop.built?.()){
-        ctx.save();ctx.translate(x,y+3);mansionModel(ctx);
-        goldPlaque(ctx,0,52,90,20,['Redacre'],12);ctx.restore();return;
-      }
-      const owned=prop.owned();
+      if(prop.built?.() || prop.owned?.())return drawVillas(ctx,x,y,!!prop.built?.());
       const corners=[[-.45,-.45],[2.45,-.45],[2.45,2.45],[-.45,2.45],[-.45,-.45]].map(([i,j])=>p(x,y,i,j));
-      ctx.save();ctx.fillStyle=owned?'#15746766':'#ce835854';ctx.beginPath();
+      ctx.save();ctx.fillStyle='#ce835854';ctx.beginPath();
       corners.forEach(({x,y})=>ctx.lineTo(x,y));ctx.fill();ctx.setLineDash([5,4]);
-      stroke(ctx,corners.map(pt=>[pt.x,pt.y]),owned?'#b1ffdb':'#ffdb97',2);ctx.restore();
+      stroke(ctx,corners.map(pt=>[pt.x,pt.y]),'#ffdb97',2);ctx.restore();
       for(const pt of corners){ctx.fillStyle='#fff1d3';ctx.fillRect(pt.x-2,pt.y-18,4,18);ctx.fillStyle='#ce6044';ctx.fillRect(pt.x-2,pt.y-16,4,7);}
       ctx.save();ctx.translate(x,y+32);
       ctx.fillStyle='#452c21';ctx.fillRect(-3,-55,6,55);ctx.fillRect(-37,-65,74,42);
-      goldPlaque(ctx,0,-44,72,40,['Redacre',owned?'OWNED':'FOR SALE'],12);ctx.restore();
+      goldPlaque(ctx,0,-44,72,40,['Redacre','FOR SALE'],12);ctx.restore();
     },
   },
   cactus:furniture(1,1,(ctx,x,y,prop)=>{

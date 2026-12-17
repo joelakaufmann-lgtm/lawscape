@@ -228,6 +228,11 @@ test('Redacre requires a deed, keeps the Tudor, and admits guests only by invita
   p.zone = 'street';
   act(p,entrance,{enforceTravel:true});
   assert.ok(normalizeSave(p).atMansion);
+  const switchRoom=villaRoom=>act(p,{type:'set_zone',zone:'apartment',villaRoom},{enforceTravel:true});
+  switchRoom('pool');
+  assert.ok(normalizeSave(p).poolRoom);
+  switchRoom('suite');
+  assert.ok(p.atMansion && !p.poolRoom);
   const room = createRoom();
   onConnect(room,{cid:'host',pid:'a',...presenceOf({character:p})},now);
   const home = {zone:'apartment',inst:1,x:4,y:7};
@@ -239,6 +244,14 @@ test('Redacre requires a deed, keeps the Tudor, and admits guests only by invita
   assert.equal(send(room,'host','admit',{pid:'b',ok:true}).unicast[0].msg.home.atMansion,true);
   send(room,'guest','zone',home);
   assert.equal(room.conns.get('guest').mansion,true);
+  send(room,'host','zone',{...home,poolRoom:true});
+  assert.equal(room.conns.get('host').poolRoom,true);
+  assert.equal(room.conns.get('guest').poolRoom,false);
+  const hears=()=>send(room,'host','chat',{text:'Hello'}).unicast.some(m=>m.cid==='guest'&&m.msg.t==='chat');
+  assert.equal(hears(),false);
+  send(room,'guest','zone',{...home,poolRoom:true});
+  assert.equal(hears(),true);
+  assert.equal(room.conns.get('guest').poolRoom,true);
   act(p,{type:'set_zone',zone:'street'});
   onProgress(room,'a',presenceOf({character:p}));
   send(room,'host','zone',{zone:'street',x:120,y:5});
@@ -246,5 +259,7 @@ test('Redacre requires a deed, keeps the Tudor, and admits guests only by invita
   act(p,{type:'set_zone',zone:'apartment'});
   assert.equal(p.atMansion,false);
   assert.equal(homeOf(p).atMansion,undefined);
+  assert.throws(()=>switchRoom('pool'),/Beach Front Villas/);
+  assert.equal(normalizeSave({...p,poolRoom:true}).poolRoom,false);
   assert.ok(p.upgrades.includes('mansion'));
 });

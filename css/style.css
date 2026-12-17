@@ -168,7 +168,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* Career choices share the creator's appearance palette. */
 .career-strip { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:16px 0 10px;padding:0;border:0;min-width:0 }
 .career-strip legend { color:#4b5545;font:600 12px/1.5 system-ui,sans-serif;padding:0;margin:0 0 6px }
-.career-strip label { padding:11px 13px;display:flex;gap:10px;align-items:center;min-height:62px;background:#efe7d9;color:#635d54;border:1px solid #cec3af;border-radius:7px;font:600 15px/1.3 system-ui,sans-serif }
+.career-strip label { padding:11px 13px;display:flex;gap:10px;align-items:center;min-height:62px;background:#efe7d9;color:#635d54;border:1px solid #cec3af;border-radius:7px;font:600 15px/1.3 system-ui,sans-serif;cursor:pointer }
 .career-strip label:has(:checked) { background:#deece4;color:#214e40;border-color:#326f59;box-shadow:inset 0 0 0 1px #326f59;cursor:pointer }
 .career-strip input { margin:0;accent-color:#326f59 }
 .career-strip small { display:block;font:12px/1.4 system-ui,sans-serif }

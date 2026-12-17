@@ -777,6 +777,17 @@
 }
 
 #game:has(#dialogue[data-justice]) #station-tools {visibility:hidden}
+#game:has(#station-tools:is([data-zone=courtroom],[data-zone=supreme_chambers],[data-zone=great_hall],[data-zone=judges_chambers])) #zoom-tools {
+  left:auto;right:8px;bottom:calc(var(--stations-height,44px) + 22px);top:auto;
+}
+#game:has(#station-tools:is([data-zone=courtroom],[data-zone=supreme_chambers],[data-zone=great_hall],[data-zone=judges_chambers])):not(:has(.justice-chat)) #chat {
+  bottom:calc(var(--stations-height,44px) + 22px);
+}
+@media(max-width:620px){
+  #game:has(#hud #station-tools:is([data-zone=courtroom],[data-zone=supreme_chambers],[data-zone=great_hall],[data-zone=judges_chambers])):not(:has(.justice-chat)) #chat {
+    bottom:calc(var(--stations-height,76px) + 58px);
+  }
+}
 @media(max-width:420px) {
   #hud #station-tools[data-zone=courtroom] {width:97vw;gap:3px}
   #hud #station-tools[data-zone=courtroom] button {padding:10px 5px;font-size:11px}
@@ -939,8 +950,7 @@
   #hud:has(#station-tools[data-zone=street]) #zoom-tools {top:91px}
 }
 
-/* Keep all five justices and both terminals clear of room chat. */
-#game:has(#station-tools[data-zone=judges_chambers]):not(:has(.justice-chat)) #chat {bottom:65px}
+/* Keep the five Justices, library and terminals reachable on small screens. */
 @media(max-width:1140px){
   #hud #station-tools[data-zone=judges_chambers] {gap:4px}
   #hud #station-tools[data-zone=judges_chambers] button {font-size:12px;padding:11px 6px}
@@ -952,7 +962,6 @@
   #hud #station-tools[data-zone=judges_chambers] {display:grid;grid-template-columns:repeat(10,minmax(0,1fr));width:min(96vw,460px);bottom:8px;gap:3px}
   #hud #station-tools[data-zone=judges_chambers] button {grid-column:span 5;min-height:39px;padding:5px 2px;font-size:clamp(11px,3vw,13px)}
   #hud #station-tools[data-zone=judges_chambers] [data-station^="scj-"] {grid-column:span 2}
-  #game:has(#station-tools[data-zone=judges_chambers]):not(:has(.justice-chat)) #chat {bottom:102px}
   #hud:has(#station-tools[data-zone=judges_chambers]) #zoom-tools {left:auto;right:8px;top:46px}
   #hud:has(#station-tools[data-zone=judges_chambers]) #firm-list {top:131px}
 }
@@ -961,7 +970,7 @@
   #hud #station-tools[data-zone=judges_chambers] button[data-station] {grid-column:auto;font-size:11px;padding:3px 1px}
   #hud:has(#station-tools[data-zone=judges_chambers]) #firm-list {left:8px;right:auto;top:161px;max-width:180px}
   #hud:has(#station-tools[data-zone=judges_chambers]) #firm-list>div {max-height:clamp(18px,50dvh - 143px,100px);padding-block:0}
-  #game:has(#station-tools[data-zone=judges_chambers]):not(:has(.justice-chat)) #chat {left:8px;bottom:54px;width:180px}
+  #game:has(#station-tools[data-zone=judges_chambers]):not(:has(.justice-chat)) #chat {left:8px;width:180px}
   #game:has(#station-tools[data-zone=judges_chambers]) #chat-log {max-height:clamp(19px,50dvh - 144px,72px)}
 }
 #name-source {font:11px var(--font);color:#466251}
@@ -1005,6 +1014,9 @@
   #email-inbox .mail-row small { font-size:11px }
 }
 
+#station-tools[data-zone=supreme_chambers] .archive-stamp {
+  position:static;transform:none;align-self:center;
+}
 #station-tools .archive-stamp {
   position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);
   border-radius:5px;padding:7px 12px;border:1px solid #7ee7ba85;background:#071b18eb;
@@ -1362,12 +1374,24 @@
 #dialogue-choices .tour-stop {width:100%;text-align:center;color:#9ee9de;font:600 13px/1.4 var(--font);letter-spacing:.04em;white-space:pre-wrap}
 #dialogue-choices .tour-stop + button {background:#ffda9d;color:#271507}
 
-/* Keep the lobby and conference elevator controls clear of zoom and chat. */
+/* Leave two rows below zoom and chat for rooms with several controls. */
 @media(max-width:580px){
   #hud #station-tools:is([data-zone=office],[data-zone=conference_room]){
     display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;width:96vw
   }
   #hud #station-tools:is([data-zone=office],[data-zone=conference_room]) button{min-height:40px;padding:5px}
-  #game:has(#station-tools:is([data-zone=office],[data-zone=conference_room])) #zoom-tools{left:auto;right:8px;bottom:103px}
-  #game:has(#station-tools:is([data-zone=office],[data-zone=conference_room])) #chat{bottom:145px}
+  #game:has(#station-tools:is([data-zone=office],[data-zone=conference_room],[data-zone=law_library],[data-zone=newsroom],[data-mansion=true])) #zoom-tools{left:auto;right:8px;bottom:103px}
+  #game:has(#station-tools:is([data-zone=office],[data-zone=conference_room],[data-zone=law_library],[data-zone=newsroom],[data-mansion=true])) #chat{bottom:145px}
+}
+
+/* The open book at the State Bar contains jurisdiction names only. */
+.visitor-sheet{margin:18px 0;padding:18px clamp(14px,4vw,28px);color:#472e21;border:4px double #b38c52;border-radius:4px;background:linear-gradient(100deg,#e5cda2,#fff3d9 8%,#f5e5c2 88%,#e8d4ad);box-shadow:0 0 0 3px #54281d}
+.dome-page .visitor-sheet h4{margin:0 0 10px;font:italic 24px Georgia,serif;color:#5b3222}
+.visitor-sheet ul{padding:0;margin:0;list-style:none}
+.visitor-sheet li{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 0;border-top:1px solid #88634363;font:600 18px/1.2 Georgia,serif}
+.visitor-sheet img{width:42px;max-height:29px;object-fit:contain;filter:drop-shadow(0 1px 1px #40200455)}
+.dome-page .visitor-sheet small{color:#65482c;margin-left:auto;font-size:10px;letter-spacing:.05em}
+@media(max-width:480px){
+  .visitor-sheet li{gap:5px 10px}
+  .dome-page .visitor-sheet small{flex-basis:100%;padding-left:52px}
 }

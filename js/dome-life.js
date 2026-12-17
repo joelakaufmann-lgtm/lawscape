@@ -1,6 +1,7 @@
 import { damagePlayer, healPlayer, playerMaxEthics } from './state.js';
 import { advanceDay, newDay, DAWN, SOL_MS, elapsedDay, firmSol, MINUTE_MS } from './day.js';
 import { CAFE_MENU, MEAL_HEAL, diningStage } from './steakhouse.js';
+import { CAREERS, isCareer } from './data/careers.js';
 import { bonuses } from './data/upgrades.js';
 import { hasBoard } from './data/collectibles.js';
 import { COSMETICS } from './data/apprenticeship.js';
@@ -58,7 +59,7 @@ function firmCheckpoint(p,a,ctx) {
   p.firmEpoch=w.epoch;
   p.clock={day:s.day,minute:s.minute,remainder:s.elapsed-(s.minute-DAWN)*MINUTE_MS,at:ctx.now};
   if(first){
-    p.atMansion=false;
+    p.atMansion=false;p.poolRoom=false;
     p.zone='apartment';p.pos={x:4,y:7};
     if(!p.visited.includes(p.zone))p.visited.push(p.zone);
     p.docReviewStartedAt=0;p.fishing.cast=null;
@@ -79,7 +80,7 @@ function checkpoint(p,a,ctx) {
   if(ms<SOL_MS&&!sleep)return {ms};
   p.clock=newDay(p.clock.day+1,ctx.now);
   if(!sleep)return {transition:true,healed:0};
-  p.atMansion=false;
+  p.atMansion=false;p.poolRoom=false;
   p.zone='apartment';p.pos={x:4,y:7};
   p.docReviewStartedAt=0;p.fishing.cast=null;
   return {transition:true,healed:recover(p,ctx.now)};
@@ -91,6 +92,9 @@ export function cafeWait(p,elapsed=elapsedDay(p.clock),day=p.clock.day) {
   const at=(day-1)*SOL_MS+elapsed;
   return p.cafeAt==null ? 0 : Math.max(0, Math.ceil(Math.round((p.cafeAt+60*MINUTE_MS-at)*1000)/(MINUTE_MS*1000)));
 }
+export function cafeReminder(wait) {
+  return wait > 0 ? 'Please come back later. I can serve you again in '+wait+' game minute'+(wait===1?'':'s')+'.' : '';
+}
 function eatAtCafe(p,a,ctx){
   requireZone(p,'steakhouse');
   const visit=ctx.online ? ctx.world?.dinner : a.visit;
@@ -99,7 +103,7 @@ function eatAtCafe(p,a,ctx){
     throw new Error('Wait for a fresh plate from Copper.');
   const {day,elapsed}=ctx.online ? firmSol(ctx.world,ctx.now) : {day:p.clock.day,elapsed:elapsedDay(p.clock)};
   const wait=cafeWait(p,elapsed,day);
-  if(wait)throw new Error('Come back in '+wait+' game minute'+(wait===1?'':'s')+'.');
+  if(wait)throw new Error(cafeReminder(wait));
   const cost=dish.cost||0;
   if(p.gold<cost)throw new Error('Green juice costs 100 gold.');
   const before=p.ethics;
@@ -227,14 +231,25 @@ export const DOME_ACTIONS = {
     interviews[key]=(interviews[key]||0)|(1<<a.question);
     return {key};
   },
+  choose_career(p,a) {
+    requireZone(p,'courtroom','district_court','newsroom','law_library');
+    if(!isCareer(a.career))throw new Error('Choose a listed career.');
+    p.career=a.career;
+    return {career:p.career};
+  },
   press_statement(p,a) {
     requireZone(p,'courtroom','district_court','newsroom');
-    const {role,statements}=p.mineral;
-    if(!role||a.role!==role||!pressOptions(role).includes(a.quote))throw new Error('Check your file and role.');
+    const {role,quote}=a, {statements}=p.mineral;
+    // Older clients used the active criminal file. Both interviews share one
+    // saved, immutable decision per path, including after a career change.
+    const interview=isCareer(role)&&role===p.career&&['privileged','decline'].includes(quote);
+    const file=role===p.mineral.role&&role&&pressOptions(role).includes(quote);
+    if(!interview&&!file)throw new Error('Check your file and role.');
     if(statements[role])return {repeat:true,loss:0,quote:statements[role]};
-    statements[role]=a.quote;
-    const loss=['decline','schedule'].includes(a.quote)?0:infraction(p,'Press · Order 7',PRESS_COST);
-    return {loss,quote:a.quote};
+    statements[role]=quote;
+    const loss=['decline','schedule'].includes(quote)?0:
+      infraction(p,interview?'Press · '+CAREERS[role].name+' · Privileged disclosure':'Press · Order 7',PRESS_COST);
+    return {loss,quote};
   },
 };
 

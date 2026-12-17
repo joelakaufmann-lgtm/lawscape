@@ -84,7 +84,7 @@
     <!-- Solo, class and room chat -->
     <div id="chat" class="hidden" aria-label="Room chat">
       <div id="chat-log" role="log" aria-live="polite" aria-label="Chat messages"></div>
-      <form id="chat-form" autocomplete="off"><input id="chat-input" type="text" maxlength="200" placeholder="Press Enter to chat with this room" aria-label="Chat message" enterkeyhint="send"><button type="submit" aria-label="Send chat message">Send</button></form>
+      <form id="chat-form" autocomplete="off"><input id="chat-input" type="text" maxlength="200" placeholder="Press Enter to chat with this room" aria-label="Chat message" enterkeyhint="send"><button type="submit" aria-label="Send chat message">Send</button><button type="button" id="save-chat" title="Download the current chat log (up to 60 messages) to this device" disabled>Save chat</button></form>
     </div>
 
     <div id="chat-rewards" role="status" aria-live="polite" aria-atomic="false"></div>
@@ -208,7 +208,7 @@
         </details>
         <button id="btn-reset" class="hidden small danger-link">Reset saved game</button>
         <p class="disclaimer">Fictional training game. Check current local authority before relying on any rule. No legal advice or attorney-client relationship.</p>
-        <p class="hr-note">Version <span id="game-version">0.36.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
+        <p class="hr-note">Version <span id="game-version">0.37.0</span> · Beta — spotted a bug? <a href="https://github.com/joelakaufmann-lgtm/lawscape/issues" target="_blank" rel="noopener">Email HR · Report a bug</a>. Review your report on GitHub before submitting.</p>
       </div>
     </div>
 
@@ -220,10 +220,10 @@
         <div id="creator-online-note" class="brand-eyebrow hidden">Online firm · Invite only · Answered justice questions are visible to the firm</div>
         <fieldset class="career-strip">
           <legend>Choose your career</legend>
-          <label><input type="radio" name="career" value="firm" checked><span>Law Firm</span></label>
-          <label><input type="radio" name="career" value="in-house" disabled><span>In-House <small>(coming soon)</small></span></label>
-          <label><input type="radio" name="career" value="government" disabled><span>Government <small>(coming soon)</small></span></label>
-          <label><input type="radio" name="career" value="criminal" disabled><span>Criminal Law <small>(coming soon)</small></span></label>
+          <label><input type="radio" name="career" value="firm" checked><span>Firm <small>Hardsell &amp; Firestone</small></span></label>
+          <label><input type="radio" name="career" value="in-house"><span>In-House <small>Widget, Inc.</small></span></label>
+          <label><input type="radio" name="career" value="prosecution"><span>District Attorney <small>Prosecution</small></span></label>
+          <label><input type="radio" name="career" value="defense"><span>Public Defender <small>Defense</small></span></label>
         </fieldset>
         <div class="creator-identity">
           <div><label for="c-name">Name<input id="c-name" type="text" maxlength="24" placeholder="Alex Barrister"></label>
@@ -234,8 +234,8 @@
           <div><span class="field-label">Not sure?</span><button id="btn-creator-random" type="button" class="small">Surprise me</button></div>
         </div>
         <div id="c-appearance"></div>
-        <p class="creator-stakes">Your fictional firm starts you with three Mixed MPRE cases, then rotates between packs. Ask Linda Firestone for one jurisdiction anytime. Zero Ethics ends your run and resets gold, upgrades and apprenticeship progress.</p>
-        <button id="btn-start" class="primary">Begin Your Firm Apprenticeship</button>
+        <p class="creator-stakes">Your career sets your office route and press interview. All paths share BarMail and the firm apprenticeship. Start with three Mixed MPRE cases or ask Linda for a jurisdiction. Zero Ethics ends your run and resets gold, upgrades and apprenticeship progress.</p>
+        <button id="btn-start" class="primary">Begin Your Career</button>
       </div>
     </div>
   </div>

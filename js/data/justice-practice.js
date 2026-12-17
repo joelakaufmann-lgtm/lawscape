@@ -3,6 +3,7 @@ import { JUSTICE_SOURCES, justiceCitation } from './justice-sources.js';
 // Authored prompts for the game's robots. Only a library passage can be a
 // quotation. Keep the case, the new classroom hypothetical and the follow-up
 // separate, including when two robots discuss different writings in one case.
+import { chiefPractice } from './chief-lessons.js';
 const exercises = {
   'scj-101':['jury','maximum','Suppose a disputed motive doubles the maximum sentence.','Who found the motive? Show me where that finding appears in the record.','Now keep the maximum unchanged. Which part of your argument depended on raising it?'],
   'scj-103':['testing','confrontation','Suppose a computer calls a recorded accusation reliable.','Tell me who had a chance to test the accusation and how.','What changes if counsel questioned the speaker under oath before trial?'],
@@ -22,6 +23,7 @@ const exercises = {
 
 export function practiceReply(id, index) {
   const guide = JUSTICE_SOURCES[id];
+  if (guide.historical) return {...chiefPractice(guide,index),source:justiceCitation(id,guide.source)};
   const [first,second,scenario,question,follow] = exercises[id];
   return {
     practice:true,mode:index ? 'analogy' : 'record',

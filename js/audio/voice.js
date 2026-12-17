@@ -9,6 +9,15 @@
 // so the lines that follow are allowed; `speechStatus()` reports what happened.
 
 import { gameVoicesAllowed, lowerScore } from './music.js';
+// Classic script shared with the standalone practice reader. Empty bindings
+// also let the game's file:// bundler include this dependency.
+import {} from '../../assets/mars/rehearsal/speech.js';
+const { hash, speechPlan } = globalThis.LawScapeSpeech;
+export const chooseVoice = globalThis.LawScapeSpeech.chooseVoice;
+export const rankVoice = globalThis.LawScapeSpeech.rankVoice;
+export const spokenForm = globalThis.LawScapeSpeech.spokenForm;
+export const sentences = globalThis.LawScapeSpeech.sentences;
+
 let reading = null;
 // Only authored event captions reach this path. Never speak chat or input.
 export function narrate(text,key='professor',volume=1,explicitPlayback=false){
@@ -34,52 +43,9 @@ function allVoices() {
   return voicesCache || list;
 }
 
-// Quality ranking by name: the platforms label their better voices.
-const PREMIUM = /premium|enhanced|natural|neural|siri|wavenet|studio|journey|\(hd\)/i;
-const GOOD = /google|microsoft|aria|jenny|guy|libby|sonia|ryan|samantha|daniel|karen|moira|tessa|ava|allison|susan|tom|oliver|serena|kate/i;
-const NOVELTY = /compact|espeak|eloquence|zarvox|bells|boing|bubbles|cellos|whisper|trinoids|albert|bad news|good news|bahh|jester|organ|superstar|wobble|junior|kathy|ralph|hysterical|deranged|rocko|shelley|grandma|grandpa|\bflo\b|sandy|reed|eddy|fred|novelty|pipe organ/i;
-export function rankVoice(voice) {
-  const name = String(voice?.name || ''), lang = String(voice?.lang || '');
-  let score = 0;
-  if (PREMIUM.test(name)) score += 4;
-  if (GOOD.test(name)) score += 2;
-  if (NOVELTY.test(name)) score -= 6;
-  if (/^en[-_](us|gb)/i.test(lang)) score += 1;
-  if (voice?.default) score += 0.3;
-  return score;
-}
-
-// Pick a voice for a persona: English, matching the hinted gender by name when
-// the platform says so, the best-ranked tier, then spread across that tier by a
-// stable hash so two witnesses do not share a voice when they need not.
-const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia|zoe|nicky|siri voice 1|siri voice 2/i;
-const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|\b(?:male|man)\b|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
-function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
-export function chooseVoice(voices, { key = 'default', gender = null, castSlot } = {}) {
-  const english = voices.filter((voice) => /^en[-_]/i.test(voice.lang || ''));
-  const pool = english.length ? english : voices;
-  if (!pool.length) return null;
-  const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
-    : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
-  const candidates = hinted.length ? hinted : pool;
-  // For a back-and-forth scene, distribute the speakers across the
-  // available natural voices, even if one voice outranks all the others.
-  if (Number.isInteger(castSlot) && hinted.length) {
-    const distinct = new Map();
-    for (const voice of hinted) {
-      if (!NOVELTY.test(voice.name)) distinct.set(voice.name, voice);
-    }
-    const cast = [...distinct.values()].sort((a, b) => rankVoice(b) - rankVoice(a) || a.name.localeCompare(b.name));
-    if (cast.length) return cast[castSlot % cast.length];
-  }
-  const best = Math.max(...candidates.map(rankVoice));
-  const tier = candidates.filter((voice) => rankVoice(voice) === best);
-  return tier[hash(key) % tier.length];
-}
-
 export function personaVoice(persona) {
   const key = persona?.key || 'default';
-  if (!personas.has(key)) personas.set(key, chooseVoice(allVoices(), persona || {}));
+  if (!personas.get(key)) personas.set(key, chooseVoice(allVoices(), persona || {}));
   return personas.get(key);
 }
 
@@ -92,51 +58,14 @@ export function deliveryFor(persona = {}) {
   return { rate: persona.rate ?? Math.min(1.02, Math.max(0.92, 0.97 + wobble)), pitch: persona.pitch ?? Math.min(1.08, Math.max(0.92, base + wobble)) };
 }
 
-// Text as it should be read aloud: citations in words, dashes as pauses.
-export function spokenForm(text) {
-  return String(text ?? '')
-    .replace(/Fed\. R\. Civ\. P\./g, 'Federal Rule of Civil Procedure')
-    .replace(/Cal\. Code Civ\. Proc\./g, 'California Code of Civil Procedure')
-    .replace(/§§\s*/g, 'sections ').replace(/§\s*/g, 'section ')
-    .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/—/g, ', ').replace(/\s+/g, ' ').trim();
-}
-// Keep titles, times, initials and decimals intact. "Ms. Goodman" and
-// "2 a.m. round" both occur in the conference-room questions.
-export function sentences(text) {
-  const parts = [];
-  for (const part of String(text ?? '').match(/\S[\s\S]*?(?:[.!?…]+["')\]]*(?=\s|$)|$)/g) || []) {
-    if (/\b(?:Mr|Mrs|Ms|Dr|Prof|Jr|Sr|vs?|[ap]\.m|[A-Z])\.$/i.test(parts.at(-1) || '')) parts[parts.length-1] += ' ' + part;
-    else parts.push(part);
-  }
-  return parts;
-}
-
-// Let the engine phrase short sentences together. Bound long readings so a
-// stalled voice can recover without waiting for an entire paragraph.
-function phrases(text, limit = 160) {
-  if (text.length <= limit) return [text];
-  const parts = [];
-  for (let sentence of sentences(text)) {
-    while (sentence.length > limit) {
-      const cut = sentence.lastIndexOf(' ', limit);
-      const end = cut > 0 ? cut : limit;
-      parts.push(sentence.slice(0, end));
-      sentence = sentence.slice(end).trimStart();
-    }
-    if (parts.length && parts.at(-1).length + 1 + sentence.length <= limit) parts[parts.length - 1] += ' ' + sentence;
-    else parts.push(sentence);
-  }
-  return parts;
-}
-
 // One active reading. If accepted, onDone fires once, even on browsers that
 // don't emit an end event after cancel(). A late event cannot revive a turn.
 export function readSpeech(text, persona = {}, { explicitPlayback = false, narration = false, onDone } = {}) {
   const allowed = () => voicesAvailable() && gameVoicesAllowed(explicitPlayback) && !globalThis.document?.hidden;
-  const words = spokenForm(text);
-  if (!words || !allowed()) return false;
+  if (!allowed()) return false;
+  const parts = speechPlan(text, persona);
+  if (!parts.length) return false;
   if (reading) hush();
-  const parts = persona.pauseMs ? sentences(words).flatMap(s=>phrases(s)) : phrases(words);
   const job = { narration, finish };
   reading = job;
   lowerScore(true);
@@ -155,12 +84,14 @@ export function readSpeech(text, persona = {}, { explicitPlayback = false, narra
     if (!parts.length) return finish('ended');
     if (!allowed()) return finish('canceled');
     try {
-      const phrase = parts.shift();
+      const {text:phrase, rate, pause} = parts.shift();
       const line = new globalThis.SpeechSynthesisUtterance(phrase);
       job.line = line;
       const voice = personaVoice(persona);
+      line.lang = voice?.lang || 'en-US';
       if (voice) line.voice = voice;
       Object.assign(line, deliveryFor(persona));
+      if (rate) line.rate = rate;
       line.volume = Math.max(0, Math.min(persona.volume ?? 1, 1));
       line.onerror = event => {
         if (reading !== job || job.line !== line) return;
@@ -172,9 +103,9 @@ export function readSpeech(text, persona = {}, { explicitPlayback = false, narra
         if (reading !== job || job.line !== line) return;
         clearTimeout(timer);
         spoken++;
-        if (parts.length && persona.pauseMs && /[.!?…]["')\]]*$/.test(phrase)) {
+        if (pause) {
           job.line = null;
-          timer = setTimeout(next,persona.pauseMs);
+          timer = setTimeout(next,pause);
         } else next();
       };
       timer = setTimeout(() => line.onerror({error:'timeout'}), Math.max(8000, phrase.length * 130));

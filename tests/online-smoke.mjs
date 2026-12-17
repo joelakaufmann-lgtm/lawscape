@@ -561,6 +561,26 @@ await check('Redacre requires funds and the DA’s clerk charges Ethics only onc
   expect(clerk.ok && clerk.state.ethics===0 && clerk.state.incidents.length===2,'pressing the clerk remains a separate choice');
 });
 
+await check('career press decisions persist after leaving MBC and only the first disclosure costs Ethics',async()=>{
+  const who=email('press');
+  let id=0;
+  const act=async action=>(await post('/api/account/act',who,{clientId:'press-'+RUN,seq:++id,action})).json();
+  const created=await act({type:'create_character',name:'Office Counsel',career:'in-house'});
+  expect(created.ok && created.state.career==='in-house','career saved');
+  for(const zone of ['hallway','lobby','street','newsroom'])expect((await act({type:'set_zone',zone})).ok,'visit '+zone);
+  const statement={type:'press_statement',role:'in-house',quote:'privileged'};
+  const first=await act(statement);
+  expect(first.ok && first.state.ethics===55 && first.result.loss===45,'disclosure cost');
+  expect((await act({type:'set_zone',zone:'street'})).ok,'leave the newsroom');
+  expect(!(await act(statement)).ok,'no press interview in the street');
+  expect((await act({type:'set_zone',zone:'newsroom'})).ok,'return to MBC');
+  const again=await act(statement);
+  expect(again.ok && again.state.ethics===55 && again.result.repeat,'no second penalty');
+  expect((await act({type:'choose_career',career:'defense'})).ok,'switch to defense');
+  const kept=await act({type:'press_statement',role:'defense',quote:'decline'});
+  expect(kept.ok && kept.state.ethics===55 && kept.state.mineral.statements['in-house']==='privileged','previous interview retained');
+});
+
 await check('Mothership serves two seats at one table and credits a plate only once',async()=>{
   const who=email(42);
   let seq=0;
@@ -594,24 +614,47 @@ await check('Mothership serves two seats at one table and credits a plate only o
 });
 
 // Opt in only in a disposable local firm with a synthetic reviewer.
-if(process.env.LAWSCAPE_TEST_REVIEWER)await check('private registry approval and withdrawal update both courts',async()=>{
+if(process.env.LAWSCAPE_TEST_REVIEWER)await check('private registry checks presence before an optional jurisdiction signature and removes it on withdrawal',async()=>{
   const who=email(44),manager=process.env.LAWSCAPE_TEST_REVIEWER;
   const registry=async (account,body)=>(await api('/api/registry',account,{method:'POST',
     headers:{Origin:BASE,'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
   expect((await (await post('/api/account/act',who,{clientId,seq:1,action:{type:'create_character',name:'Test Registrant'}})).json()).ok,'create attorney');
   const witness=await connect(email(45));
   const snap=await witness.next(is('snapshot'));
-  expect(snap.flags.includes('GB')&&!snap.flags.includes('US-NV'),'starting flags');
+  const stable=msg=>msg.flags?.join(',')==='US,CA,GB,HK';
+  expect(stable(snap),'starting flags');
   const applied=await registry(who,{op:'submit_license',area:'Nevada',name:'Test Registrant',reference:'https://example.test/registry/42',consent:true});
   expect(applied.ok&&applied.licenses[0].status==='pending','application awaits review');
   const id=applied.licenses[0].id;
   const decide={op:'decide',id,decision:'approved',contactVerified:true,eligible:true};
   expect(!(await registry(who,decide)).ok,'no self approval');
   expect((await registry(manager,decide)).ok,'independent reviewer approval');
-  const added=await witness.next(msg=>msg.t==='court_flags'&&msg.flags.includes('US-NV'));
-  expect(!JSON.stringify(added).includes('Registrant')&&!added.pid,'flags are anonymous');
+  witness.send({t:'resync'});
+  expect(stable(await witness.next(is('snapshot'))),'wall after approval');
+  const sign={op:'sign_ledger',id,signed:true};
+  expect(!(await registry(who,{...sign,atBar:true})).ok,'remote signature declined');
+  let n=1;
+  for(const zone of ['hallway','lobby','street','registry']){
+    const result=await post('/api/account/act',who,{clientId,seq:++n,action:{type:'set_zone',zone}});
+    expect((await result.json()).ok,'reach '+zone);
+  }
+  expect(!(await registry(who,sign)).ok,'a saved location alone is insufficient');
+  const visitor=await connect(who);
+  await visitor.next(is('snapshot'));
+  visitor.send({t:'join',zone:'registry',...ZONES.registry.spawn});
+  visitor.send({t:'resync'});
+  await visitor.next(is('snapshot'));
+  expect((await registry(who,sign)).ok,'confirmed Bar visit');
+  const displayed=await witness.next(msg=>msg.t==='visitor_ledger'&&msg.areas.includes('Nevada'));
+  expect(Object.keys(displayed).sort().join(',')==='areas,seq,t,v','public entry has no identifiers');
+  const entries=await registry(email(45),{op:'ledger'});
+  expect(entries.areas.includes('Nevada')&&Object.keys(entries).length===2,'ledger contains jurisdictions only');
   expect((await registry(who,{op:'withdraw',id})).ok,'withdrawal');
-  await witness.next(msg=>msg.t==='court_flags'&&msg.seq>added.seq&&!msg.flags.includes('US-NV'));
+  await witness.next(msg=>msg.t==='visitor_ledger'&&msg.seq>displayed.seq&&!msg.areas.includes('Nevada'));
+  visitor.close();
+  witness.send({t:'resync'});
+  expect(stable(await witness.next(is('snapshot'))),'wall after withdrawal');
+  expect(!witness.inbox.some(is('court_flags')),'no jurisdiction broadcast');
   witness.close();
 });
 

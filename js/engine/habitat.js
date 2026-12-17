@@ -17,8 +17,10 @@ function load(name,assets){
         try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
         // This plate is only visible near the dome overview. Downsample once
         // before first use so the compositor needn't mipmap the full street.
-        if(name==='district-wide' && globalThis.createImageBitmap){
-          try{entry.image=await createImageBitmap(image,{resizeWidth:2148,resizeHeight:1056,resizeQuality:'high'});}
+        if((name==='district-wide' || name==='pillar') && globalThis.createImageBitmap){
+          // Columns are drawn ten times at 46 × 136 in the Great Hall.
+          const [resizeWidth,resizeHeight]=name==='pillar'?[184,552]:[2148,1056];
+          try{entry.image=await createImageBitmap(image,{resizeWidth,resizeHeight,resizeQuality:'high'});}
           catch{/* The decoded image is a usable fallback on older browsers. */}
         }
         entry.ready=!!image.naturalWidth;
@@ -125,7 +127,7 @@ export function elevation(ctx,zone) {
     if (zone.id === 'apartment' && side === 1) {
       drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
     }
-    if(zone.id.startsWith('widget')||zone.id==='jail'){
+    if(zone.id.startsWith('widget')||zone.id==='jail'||(side>0&&zone.id==='registry')){
       ctx.save();ctx.translate(0,-H);
       windowLight(ctx,length,H,side<0);
       ctx.restore();
@@ -206,7 +208,7 @@ export function flooring(ctx,zone) {
 // At normal zoom, frame the architecture whenever there is enough room.
 // Otherwise follow the attorney, keeping the near aisle in view.
 export function frameInterior(renderer, zone, w, h, room) {
-  const height=CAMPUS[zone.id]?.[5];
+  const height=zone.wallHeight||CAMPUS[zone.id]?.[5];
   if (!height) return;
   const hall = zone.id==='law_library';
   const art = room?.bounds;
@@ -217,11 +219,12 @@ export function frameInterior(renderer, zone, w, h, room) {
   // On short landscape phones the seven controls share a single row.
   const compact = chambers && w>=480 && w<=730 && h<=500;
   const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
-  const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+  const bay = zone.mansion || zone.id==='registry';
+  const stations = chambers || bay || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
   const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
   const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
   // Fit the entrance and all five District visitors together on narrow phones.
-  const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference'||zone.id==='lq_regulatory' ? 596 : 0;
+  const floorWidth = chambers ? 408 : bay ? x1-x0 : zone.id==='lq_lab'||zone.id==='lq_conference'||zone.id==='lq_regulatory' ? 596 : 0;
   const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
     : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
   // On a phone, leave room for the full right wall and the attorney at

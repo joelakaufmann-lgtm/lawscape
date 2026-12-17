@@ -219,6 +219,7 @@ function roomFiles(id){
   const files=id==='street'?['ground','civic','market','orbital','east','port','widget',...streetDetails]
     : INTERIORS[id]?[INTERIORS[id].file]
     : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
+  if(id==='great_hall')files.push('pillar');
   if(id==='apartment')files.push('sunrise','tudorbed');
   if(id==='hallway'||firmFloor(id))files.push('room-lobby');
   if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');

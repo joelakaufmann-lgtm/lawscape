@@ -4,7 +4,8 @@ import { COURT_VERSION, mockPlaces, courtRoles, roleLabels, newPractice, mockTur
 import { trialStage } from './trial-stage.js';
 import { mountJury } from './jury.js';
 import { now } from '../clock.js';
-import { narrate, endNarration } from '../audio/voice.js';
+import { readSpeech, endNarration } from '../audio/voice.js';
+import { justiceVoice } from '../audio/justice.js';
 import { Actor } from '../entities/actor.js';
 
 function add(parent,tag,text,cls){
@@ -29,6 +30,16 @@ function gateImage(box){
   c.fillStyle='#e0ede7';c.font='12px monospace';c.fillText('GATE 04    •    RECONSTRUCTION',10,16);
 }
 const names={preet_bharara:'District Attorney',john_adams:'Defense Counsel',tailor:'Hem',moneybags:'Mr. Moneybags',pix:'P.I.X.',linda:'Linda Firestone',derek_balam:'Derek Balam',depo_reporter:'Reporter',bench:'Mars bench'};
+
+// Use only the scripted caption. Drafts, answers and jury discussions are
+// outside the automatic reader.
+function playLine(node,volume) {
+  if (!volume) return false;
+  const id = node.justiceId || (node.who.startsWith('scj-') ? node.who : null);
+  const persona = id ? justiceVoice(id) : {key:node.who, robot:node.who==='pix',
+    gender:['linda','depo_reporter'].includes(node.who)?'female':'male'};
+  return readSpeech(node.line, {...persona,volume},{explicitPlayback:true,narration:true});
+}
 
 export function createDistrictTrial(openPanel,close,api){
   const stage=trialStage(), local=new Map();
@@ -129,8 +140,10 @@ export function createDistrictTrial(openPanel,close,api){
     const district=s.zone==='district_court';
     const same=visible()&&panel.dataset.session===file.session&&+panel.dataset.rev===s.rev;
     const scroll=same?panel.parentElement.scrollTop:0;
-    endNarration();
-    const body=openPanel(mockPlaces[s.zone]);
+    // Joining the gallery or reconnecting can refresh the same turn.
+    // Preserve its voice instead of stopping and restarting the line.
+    const body=same?panel.parentElement:openPanel(mockPlaces[s.zone]);
+    if(same)panel.remove();
     file.cue=node;
     // Only participants who hear a character in an exchange make a journal entry.
     if(!spectator&&node.who!=='bench'&&node.who!=='depo_reporter')api.remember(node.who);
@@ -196,11 +209,12 @@ export function createDistrictTrial(openPanel,close,api){
       if(!spectator&&!file.roles[node.turn])button(choices,'Use scripted counsel for this turn',()=>send('substitute'));
     }
     const controls=add(main,'div',null,'practice-top');
-    if(['tailor','moneybags','pix','linda'].includes(node.who)){
-      const replay=button(controls,'Hear line',()=>{
-        const ok=volume>0&&narrate(node.line,node.who,volume,true);
+    {
+      const replay=button(controls,'Replay line',()=>{
+        const ok=playLine(node,volume);
         replay.textContent=ok?'Replay line':'Enable voices and volume';
       });
+      if(!same)playLine(node,volume);
       const level=add(controls,'input');
       level.type='range';level.min=0;level.max=1;level.step=.05;level.value=volume;
       level.setAttribute('aria-label','My playback volume');

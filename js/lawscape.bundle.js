@@ -63,8 +63,8 @@
     const { entrance, itinerary } = require("js/ui/route.js");
     const { mountTravelMap } = require("js/ui/travel-map.js");
     const { createTutorial } = require("js/ui/tutorial.js");
-    const { ZONES, MANSION, tileBlocked } = require("js/world/zones.js");
-    const { PROPS } = require("js/world/props.js");
+    const { ZONES, MANSION, VILLA_POOL, tileBlocked } = require("js/world/zones.js");
+    const { PROPS, warmBusts } = require("js/world/props.js");
     const { inspectCrop } = require("js/ui/crops.js");
     const { PAL } = require("js/engine/palette.js");
     const { gridToScreen } = require("js/engine/iso.js");
@@ -72,7 +72,8 @@
     const { findPath, adjacentTile } = require("js/engine/pathfind.js");
     const { Actor } = require("js/entities/actor.js");
     const { createTraffic, createArrival } = require("js/entities/vehicles.js");
-    const { cafeWait } = require("js/dome-life.js");
+    const { cafeWait, cafeReminder } = require("js/dome-life.js");
+    const { CAREERS } = require("js/data/careers.js");
     const { CAFE_MENU, DINING_SEATS, diningStage, diningAction, waiterAt } = require("js/steakhouse.js");
     const { updateHUD, setZoneName, toast, hoverLabel, drawMinimap } = require("js/ui/hud.js");
     const { tourDataCenter, updateGuide } = require("js/ui/data-tour.js");
@@ -97,7 +98,9 @@
     const { speechMs } = require("js/deposition-scene.js");
     const { depositionRoles, depositionFile } = require("js/deposition.js");
     const { buildDepositionLedger, ledgerSummary,ledgerRuns,reviewGroups } = require("js/deposition-ledger.js");
-    const { COURT_SEATING } = require("js/data/court.js");
+    const { openJusticeLibrary } = require("js/ui/justice-library.js");
+    const { CHIEF_SOURCES } = require("js/data/chief-sources.js");
+    const { COURT_SEATING, CHIEF_JUSTICES } = require("js/data/court.js");
     const { COURT_HOURS, COURT_LABELS, MARS_JUSTICES, DISTRICT_VISITORS, chambersGroup, chamberVisitors, visitingRobots, visitorStops, justiceZone } = require("js/data/mars-court.js");
     const { createCourt } = require("js/world/court.js");
     const { createDelivery, filterInbox } = require("js/ui/inbox.js");
@@ -206,7 +209,7 @@
     function onlineStandRequest() { online?.client.sendStand(); }
 
     function currentZone() {
-      return state.zone==='apartment' && inMansion() ? MANSION : ZONES[state.zone] || ZONES.office;
+      return state.zone==='apartment' && inMansion() ? (state.poolRoom ? VILLA_POOL : MANSION) : ZONES[state.zone] || ZONES.office;
     }
 
     function welcomeGuest() {
@@ -248,7 +251,7 @@
         if(delay)setTimeout(speak,delay);else speak();
       };
       if(prefix==='steakhouse'){
-        const line='Welcome to the Mothership Cafe. Take any open seat.';
+        const line=cafeMessage()||'Welcome to the Mothership Cafe. Take any open seat.';
         say('grill_waiter',line);narrate(line,'cafe');
       }
       if(prefix==='depot')say('benson_defend','Rover to Greenhouse Pod leaves in ten!');
@@ -273,6 +276,10 @@
       const table=state.deposition||spectator?.table;
       if(zone.id==='conference_room')zone.props.find(p=>p.type==='exhibits').session=()=>state.deposition||spectator?.table;
       if (!refreshVisitors) traffic = createTraffic(zone, now());
+      if(!refreshVisitors && zone.id==='street'){
+        const hall=()=>{if(zone?.id==='street'){warmRoom('great_hall');warmBusts(ZONES.great_hall);}};
+        if(window.requestIdleCallback)window.requestIdleCallback(hall,{timeout:1000});else setTimeout(hall,200);
+      }
       if(!refreshVisitors && zone.id!=='street'){
         const here=zone;
         const next=()=>{if(zone===here)for(const door of here.portals)warmRoom(door.to);};
@@ -359,24 +366,24 @@
     function updateNpcs(dt) {
       const t = now();
       if((zone.id==='supreme_chambers'||visitorStops.includes(zone.id)) && visitingGroup!==chambersGroup(viewMinute())){
-        if(justiceChat)$('panel-close').click();
+        if(justiceChat && !justiceChat.historical)$('panel-close').click();
         dismissSpeech('smalltalk');
         buildNpcs(true);
-        syncRoomAudio();
+        if(zone.id!=='great_hall')syncRoomAudio();
         refreshStations(true);
         if(zone.id==='supreme_chambers')toast(visitingGroup<0?'The justices have returned to court.':'Recess. The justices are in chambers.');
       }
       if (court && zone.id === 'courtroom') {
         const talking = !!justiceChat || (dialogueOpen() && !!$('dialogue').dataset.justice);
         if (!talking && bubbles.delete('bench')) hush();
-        const previous = court.phase, speaker = talking && court.held;
+        const previous = court.phase, gathered = court.gathered, speaker = talking && court.held;
         court.update(dt, viewMinute(), player, talking);
         if (speaker && !court.canTalk(speaker)) {
           if (justiceChat) $('panel-close').click();
           if ($('dialogue').dataset.justice) hideDialogue();
           if (court.phase === 'recess') toast(speaker.def.name+' stepped out. Check Meet the justices for the new location.');
         }
-        if (previous !== court.phase) courtChanged();
+        if (previous !== court.phase || gathered !== court.gathered) courtChanged();
         if (refreshBench) refreshBench();
         justiceChat?.refresh();
       }
@@ -449,7 +456,7 @@
     }
 
     function zoneTitle() {
-      if (zone.mansion) return visiting ? visiting.host+'’s Redacre Mansion' : 'Redacre Luxury Mansion';
+      if (zone.mansion) return visiting ? zone.name+' · Guest of '+visiting.host : zone.name;
       if (zone.id === 'hallway') return `The Tudor — Floor ${zoneInst}`;
       if (zone.id === 'apartment' && zoneInst>UNITS) return 'Your Apartment · Private suite';
       if (zone.id === 'apartment') return visiting ? `${visiting.host}’s Apartment · ${unitLabel(zoneInst)}` : `Your Apartment · ${unitLabel(zoneInst)}`;
@@ -469,7 +476,7 @@
       const timer=setTimeout(()=>$('game').classList.add('changing-room'),100);
       return ()=>{clearTimeout(timer);$('game').classList.remove('changing-room');};
     }
-    async function enterZone(id, pos = null, inst = 0, after, {mansion=false, hearing=false, teleport=false, enterMeeting=false} = {}) {
+    async function enterZone(id, pos = null, inst = 0, after, {mansion=false, villaRoom, hearing=false, teleport=false, enterMeeting=false} = {}) {
       if(entering)return;
       const intrusion=id==='prosecutor'&&state.zone!=='prosecutor';
       if(intrusion&&!enterMeeting){
@@ -492,7 +499,7 @@
       const trip=++visitNumber, reveal=coverTrip(), ready=prepareRoom(id);
       player.stop();
       try {
-        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion,teleport,enterMeeting},{persist:false});
+        const {result,ended}=await dispatch({type:'set_zone',zone:id,guest:!!visiting,mansion,villaRoom,teleport,enterMeeting},{persist:false});
         const show=await ready;
         if(trip!==visitNumber||!inGame)return;
         show();
@@ -530,10 +537,11 @@
       hover = null;
       hoverLabel(null);
       bubbles.clear();clearSpeech();greeting(intrusion);
-      if (visiting) welcomeGuest();
-      if (zone.mansion && !visiting) toast('Redacre · Walk into the pool to swim. Visitors can ring your Tudor bell.');
+      if (visiting && !villaRoom) welcomeGuest();
+      if (zone.poolRoom) toast('Walk into the water to swim. Step onto the deck to get out.');
+      else if (zone.mansion && !visiting && !villaRoom) toast('Beach Front Villas · Guests can ring your Tudor bell.');
       depo.cancel();
-      online?.client.sendZone(id, p.x, p.y, zoneInst, hearing);
+      online?.client.sendZone(id, p.x, p.y, zoneInst, hearing, zone.poolRoom);
       if (online && ['associates', 'sidebar', 'conference_room'].includes(id)) refreshFirmBoard();
       save();
       after?.();
@@ -543,6 +551,7 @@
     // Mouse targeting
     // ---------------------------------------------------------------------------
     function useDoor(door) {
+      if(zone.mansion && door.villaRoom)return enterZone('apartment',door.dest,zoneInst,null,{villaRoom:door.villaRoom});
       if (zone.mansion && visiting) return enterZone('hallway',null,hallwayForHome(zoneInst));
       if(door.lift)return runAction('lq_lift');
       if(!door.to)return openTravelMenu();
@@ -701,7 +710,7 @@
               tableId: prop.tableId,
               label: typeof prop.interact.label === 'function' ? prop.interact.label(prop) : prop.interact.label,
               walkOnto: !!prop.interact.standAt,
-              approach: prop.interact.standAt || { x: cx, y: cy },
+              approach: prop.interact.standAt || (prop.type==='bust' ? prop : { x: cx, y: cy }),
               run: () => runAction(prop.interact.action, prop),
             };
           }
@@ -899,7 +908,7 @@
         <label class="settings-row" for="set-zoom"><span>Zoom</span><input id="set-zoom" type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="5" value="${Math.round(renderer.zoom * 100)}"><output>${Math.round(renderer.zoom * 100)}%</output></label>
         <div class="row-item"><div class="grow"><h4>Mute everything</h4><p>Press M to silence music, voices and effects.</p></div><button id="set-mute" type="button">${prefs.muted ? 'Unmute' : 'Mute'}</button></div>
         <div id="headphone-settings" class="row-item"></div>
-        <div class="row-item"><div class="grow"><h4>Character voices</h4><p>Hear robot greetings, or choose Listen during a Justice reply or the AI debate. Synthetic voices vary by device. Your browser may process speech online.</p>
+        <div class="row-item"><div class="grow"><h4>Character voices</h4><p>Hear robot greetings and automatic oral argument lines, or choose Listen during a Justice reply or the AI debate. Synthetic voices vary by device. Your browser may process speech online.</p>
           <p>${voicesAvailable() ? 'Also hear the witness, opposing counsel and reporter during depositions.' : 'Deposition voices are unavailable in this browser.'} Speech bubbles stay visible with sound off.</p>
           <p id="set-voices-status" class="muted"></p><div class="sidebar-compose-actions"><button id="set-voices-test" type="button" class="small" ${voicesAvailable() ? '' : 'disabled'}>Test deposition voices</button></div></div><button id="set-voices" type="button">${prefs.voices ? 'Voices on' : 'Voices off'}</button></div>
         <p class="settings-note">Ambience controls room sounds like the Data Center fans. Volume and zoom stay in this browser. Your attorney keeps equipment and music choices.</p>`;
@@ -1018,7 +1027,7 @@
     // Both the station controls and clicks on the fixtures use the normal walker.
     // This also makes off-screen stations reachable with a keyboard or a phone.
     const stationNames = {
-      great_hall: {court_information:'Information Desk'},
+      great_hall: {court_information:'Information Desk',chief_gallery:'Talk to the busts'},
       tailor: {tailoring:'Try on a suit',ties:'Tie shop',hat_rack:'Hat rack',accessories:'Shop',wardrobe:'Wardrobe',suit_rail:'Suit rail'},
       office:{firm_lift:'Elevator',research:'Desk research',shop_office:'Office upgrades'},associates:{research:'Desk research',speakers:'Speakers'},
       apartment:{wardrobe:'Wardrobe',paintings:'Paintings',rest:'Sleep',speakers:'Speakers'},
@@ -1026,7 +1035,7 @@
       attorneys_lobby:{mateo_line:'Call Mateo · Case law'},
       defender:{tribute:'John Adams',case_file:'Client file',defense_clerk:'Nora · Case law'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Mateo · Case law'},
       courtroom:{bailiff:'Derek Balam',vega:'Vega v. Movemo',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',district_staff:'Tim Tungsten · Clerk',chambers:'Judge’s Chambers',press:'Talk to the press'},
-      newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry'},judges_chambers:{create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
+      newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry',visitor_ledger:'Visitor ledger'},judges_chambers:{justice_library:'Justices Library',create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
       widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
       widget_legal:{widget_lift:'Elevator'},
       widget_sales:{widget_lift:'Elevator',market:'Market quotes'},
@@ -1040,7 +1049,7 @@
       lq_lab:{lq_review:'Tabular review',lq_playbook:'Playbooks',lq_routing:'Model routing',lq_plugins:'Astra for Law'},
       lq_regulatory:{regulatory_map:'Global Regulatory Map',ray_guide:'AI contracts',ray_profiles:'Profiles'},
       lq_conference:{sit:'Take a seat',meeting:'LQ Archive'},
-      supreme_chambers:{sit:'Take a seat'},
+      supreme_chambers:{justice_library:'Justices Library',sit:'Take a seat'},
       corner_office:{firm_lift:'Elevator'},
       linda_office:{firm_lift:'Elevator',sit:'Take a seat'},
       barbershop:{sit:'Sit on the bench'},
@@ -1073,12 +1082,16 @@
       pin.screenX=x;pin.screenY=y;
       pin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
     }
+    // The station bar wraps as doors, visiting Justices and live events change.
+    new ResizeObserver(([entry]) => {
+      $('game').style.setProperty('--stations-height', Math.ceil(entry.contentRect.height)+'px');
+    }).observe($('station-tools'));
     function refreshStations(force=false) {
       const bar = $('station-tools');
-      if(!force && bar.dataset.zone===state.zone && bar.dataset.mansion===String(!!zone.mansion) && bar.dataset.visiting===String(visitingHome()))return;
+      if(!force && bar.dataset.zone===state.zone && bar.dataset.mansion===(zone.poolRoom?'pool':String(!!zone.mansion)) && bar.dataset.visiting===String(visitingHome()))return;
       bar.dataset.visiting=String(visitingHome());
-      bar.dataset.mansion=String(!!zone.mansion);
-      if(visitingHome()){bar.replaceChildren();$('avenue-doors').replaceChildren();doorPins=[];return;}
+      bar.dataset.mansion=zone.poolRoom?'pool':String(!!zone.mansion);
+      if(visitingHome()&&!zone.mansion){bar.replaceChildren();$('avenue-doors').replaceChildren();doorPins=[];return;}
       bar.dataset.zone = state.zone;
       bar.setAttribute('aria-label',zone.id==='street'?'Quick travel':'Walk to a station');
       bar.replaceChildren();
@@ -1129,7 +1142,7 @@
       }
       for(const door of zone.portals.filter(d=>d.station)){
         const b=document.createElement('button');
-        b.type='button'; b.dataset.station=door.lift?'lq_lift':door.to; b.title=door.label; b.textContent=door.station;
+        b.type='button'; b.dataset.station=door.villaRoom || (door.lift?'lq_lift':door.to); b.title=door.label; b.textContent=door.station;
         b.onclick=()=>{
           if(overlayOpen())return;
           hideDialogue();
@@ -1171,6 +1184,14 @@
         };
         bar.append(button);
       }
+      if (zone.id==='courtroom' && court && !online?.room.moot && !online?.room.hearing) {
+        const b=document.createElement('button');
+        b.type='button'; b.dataset.station='recess';
+        b.textContent=court.gathered?'End recess':court.phase==='recess'?'Gather all nine':'Call a recess';
+        b.title='For your visit only. The regular schedule resumes at the next change.';
+        b.onclick=()=>{if(!overlayOpen())toggleRecess();};
+        bar.append(b);
+      }
       if(zone.id==='courtroom' || (zone.id==='great_hall' && online?.room.moot)){
         const button=document.createElement('button');
         button.type='button';
@@ -1191,7 +1212,9 @@
         };
         bar.append(watch);
       }
-      const stations = zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',speakers:'Speakers',swim:'Swim',leave_mansion:'Leave Redacre'}
+      const stations = zone.poolRoom ? {swim:'Swim',dry_off:'Step out'}
+        : zone.mansion && visitingHome() ? {leave_mansion:'Leave villa'}
+        : zone.mansion ? {private_library:'Private library',wardrobe:'Wardrobe',rest:'Sleep',speakers:'Speakers',leave_mansion:'Leave villa'}
         : stationNames[state.zone] || {};
       for (const [action,label] of Object.entries(stations)) {
         const prop = zone.props.find(p=>p.interact?.action===action && (!p.visible||p.visible()));
@@ -1311,10 +1334,6 @@
       if(action==='mateo_line' && zone.id==='attorneys_lobby') return askLawClerk('mateo');
       if(action==='ethics_question' && zone.id==='law_school') return askGuide('professor');
       if(action==='ethics_quiz' && zone.id==='law_school') return askGuide('professor',true);
-      if(action==='press'&&zone.id==='courtroom'&&!state.mineral.role){
-        return showDialogue({name:zone.npcs.find(n=>n.talk==='press').name,
-          text:'“if you’re not a criminal lawyer, we don’t have anything to talk about”'});
-      }
       if(action==='manifest')return openManifest();
       if(action==='equipment'&&zone.id==='depot')return openShop('Rover bay · Equipment',APARTMENT_UPGRADES,true);
       if(action==='class'&&zone.id==='law_school'){
@@ -1331,7 +1350,8 @@
       if(action==='class_seat')return online?online.client.sendStudent(prop.x,prop.y):seatStudent(prop);
       if(Object.hasOwn(activities.actions,action))return activities.actions[action]();
       if (action==='private_library' && zone.mansion) return readingRoom('rules');
-      if (action==='swim' && zone.mansion) return approachTarget({walkOnto:true,approach:{x:7,y:4}});
+      if (action==='dry_off' && zone.poolRoom) return approachTarget({walkOnto:true,approach:{x:5,y:6}});
+      if (action==='swim' && zone.poolRoom) return approachTarget({walkOnto:true,approach:{x:7,y:4}});
       if (action==='leave_mansion' && zone.mansion) return useDoor(zone.portals[0]);
       if (action==='degree' && homeHas('degree')) return showDialogue({name:'University of Mars School of Law',text:'Juris Doctor · '+homeDiploma()+' · Awarded for 100 correct BarMail answers.'});
       if (action==='aquarium' && homeHas('aquarium')) return showDialogue({name:'Martian Aquarium',text:homeFish().map(id=>FISH[id][0]).join(' · ') || 'Catch your first fish at Tudor Pond to see its hologram here.'});
@@ -1441,9 +1461,12 @@
         case 'zen_garden': openZenGarden(); break;
         case 'review_objections': return depo.review();
         case 'deposition': openDeposition(); break;
+        case 'justice_library': openJusticeLibrary(openPanel('Justices Library')); break;
+        case 'chief_gallery': showChiefGallery(); break;
         case 'court_information': visitCourtDesk(prop); break;
         case 'court_plaque':
-          if (prop.type === 'lectern') openLectern(prop);
+          if (prop.type === 'bust') askBust(prop);
+          else if (prop.type === 'lectern') openLectern(prop);
           else openPlaque(prop);
           break;
         case 'read_plaque': openPlaque(prop); break;
@@ -1505,7 +1528,7 @@
         sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
         prisoner_interview:['One more espresso. One more filing. The clerk closes at five! Can we speak in private?','Start private interview'],
         registry:['Welcome to the State Bar of Mars. How can I help?','Open registry'],
-        press:['Do you have a statement for the record?','Review press questions'],
+        press:['Do you have a statement for the record?','Talk to the press · '+CAREERS[state.career].name],
         interview:['Are you here about the missing sample?','Open interview notes'],
       }[def.talk];
       if(def.talk==='tailoring')return showDialogue({name:def.name,
@@ -1513,7 +1536,7 @@
         choices:['tailoring','ties','hat_rack','accessories','wardrobe'].map(action=>({
           label:stationNames.tailor[action],fn:()=>runAction(action),
         })).concat({label:'Goodbye'})});
-      if(invitation&&!(def.talk==='press'&&zone.id==='courtroom'&&!state.mineral.role))
+      if(invitation)
         return showDialogue({name:def.name,text:invitation[0],choices:[{label:invitation[1],fn:()=>def.talk==='sidebar_host'?openBartender():runAction(def.talk)},{label:'Goodbye'}]});
       if (def.talk === 'mars_justice') return talkToJustice(court?.members[def.seat]);
       if (def.talk === 'chambers_justice') {
@@ -1549,7 +1572,7 @@
       if (def.talk === 'grill_waiter') {
         const visit = myDinner();
         if (visit) showDinnerMenu(visit);
-        else showDialogue({ name: DINING_SPEAKER, text: 'Welcome to Mothership Cafe. Take either open chair at a table. I’ll bring the menu.' });
+        else if(!cafeTurnAway())showDialogue({ name: DINING_SPEAKER, text: 'Welcome to Mothership Cafe. Take either open chair at a table. I’ll bring the menu.' });
         return;
       }
       if (def.talk === 'district_staff') {
@@ -1570,7 +1593,7 @@
       } else if (def.talk === 'bailiff') {
         showDialogue({
           name: def.name,
-          text: court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find four robots on the floor, three in chambers and two out visiting. Choose Meet the justices to find one.'
+          text: court.gathered ? 'All nine are here. Choose Meet the justices to start a conversation.' : court.phase === 'recess' ? 'Welcome, counsel. During recess you’ll find four robots on the floor, three in chambers and two out visiting. Choose Meet the justices to find one.'
             : 'Please keep the center aisle clear. You can talk to the justices at the next recess.',
           choices: [
             {label:'Simulated oral argument · Ask Supreme Court',fn:()=>openLectern()},
@@ -1805,6 +1828,17 @@
       count.setAttribute('role','status');
       count.className='map-count';
       body.append(survey,count,search);
+      const career=CAREERS[state.career];
+      const route=document.createElement('div');
+      route.className='travel-street';
+      for(const [id,label] of [[career.office,career.name+' · '+career.assignment],['newsroom','MBC · Press interview']]){
+        if(zone.id===id)continue;
+        const button=document.createElement('button');
+        button.type='button';button.textContent=label;
+        button.onclick=()=>body.querySelector('[data-travel="'+id+'"]').click();
+        route.append(button);
+      }
+      count.before(route);
       search.oninput=()=>{
         let visible=0;
         for(const group of body.querySelectorAll('.destinations')){
@@ -1857,7 +1891,7 @@
           if(player.activity==='sitting')stopWatchingTV();
           approachTarget({walkOnto:true,approach:{x:66,y:14}});
         });
-        for(const [action,label] of [['fish','Tudor Pond'],['redacre','Redacre']]){
+        for(const [action,label] of [['fish','Tudor Pond'],['redacre',state.redacreDay==null?'Redacre':'Beach Front Villas']]){
           const prop=zone.props.find(p=>p.interact?.action===action);
           shortcut(label,()=>{
             if(!prop)return runAction(action);
@@ -2422,12 +2456,25 @@
     }
 
     const DINING_SPEAKER = 'Copper, the Robot Waiter';
+    function cafeMessage() {
+      const {day,elapsed}=dayCycle.reading();
+      return cafeReminder(day?cafeWait(state,elapsed,day):cafeWait(state));
+    }
+    function cafeTurnAway() {
+      const text=cafeMessage();
+      if(!text)return false;
+      remember('grill_waiter');
+      narrate(text,'cafe');
+      showDialogue({name:DINING_SPEAKER,text});
+      return true;
+    }
     function myDinner() {
       return online ? online.room.dining.find((visit) => visit.pid === online.room.me?.pid) : localDinner;
     }
 
     function requestDinner(table, action, meal) {
       if (state.zone !== 'steakhouse') return;
+      if (action==='sit'&&!myDinner()&&cafeTurnAway()) return;
       if (online) {
         if (!online.client?.send('dining', { table, action, meal })) toast('Reconnect to the firm to use the dining room.');
         return;
@@ -2441,7 +2488,7 @@
     let cafePending=false, lastCafeCue='';
     function cafeVoice(visit,stage){
       const key=[visit.table,visit.greeting,visit.delivery,stage].join('-');
-      const caption={seated:'Make yourself comfortable. I’ll be right with you.',ordered:visit.table%2?'Yes, right away!':'Coming up!',served:'Here you go. Enjoy your meal!'}[stage];
+      const caption=cafeMessage()||{seated:'Make yourself comfortable. I’ll be right with you.',ordered:visit.table%2?'Yes, right away!':'Coming up!',served:'Here you go. Enjoy your meal!'}[stage];
       if(!caption||key===lastCafeCue)return;
       lastCafeCue=key;
       narrate(caption,'cafe');
@@ -2470,9 +2517,8 @@
         finished: 'Thank you for dining with us. Stay as long as you like.',
       };
       const choices = [];
-      const {day,elapsed}=dayCycle.reading();
-      const wait=cafeWait(state,elapsed,day);
-      if(wait && ['menu','served'].includes(stage))messages[stage]='Your next meal is available in '+wait+' game minute'+(wait===1?'':'s')+'. Take a walk and come back soon.';
+      const reminder=cafeMessage();
+      if(reminder)messages[stage]=reminder;
       else if(stage==='menu')for(const item of CAFE_MENU){
         if((item.cost||0)>state.gold)continue;
         choices.push({label:item.name+(item.cost?' · '+item.cost+' gold':' · Free'),fn:()=>requestDinner(visit.table,'order',item.id)});
@@ -2678,26 +2724,43 @@
       $('chat').inert = false;
     }
 
+    function showChiefGallery(initial) {
+      openJusticeLibrary(openPanel('Great Hall · Former Chief Justices'),id=>{
+        const prop=zone.props.find(p=>p.type==='bust' && p.justiceId===id);
+        if(!prop)return;
+        $('panel-close').click();
+        approachTarget({approach:prop,run:()=>askBust(prop)});
+      },initial);
+    }
+
+    function askBust(prop) {
+      if (zone.id!=='great_hall' || !zone.props.includes(prop)) return;
+      const guide=CHIEF_SOURCES[prop.justiceId];
+      const def={justiceId:guide.id, note:prop.text[0], greeting:guide.prompt, name:guide.title};
+      askJusticeAt({actor:prop,def,bust:true});
+    }
+
     function askJusticeAt(member) {
       const room = court;
       dismissSpeech('visitor-question');dismissSpeech('visitor-reply');
-      const canAsk = () => inGame && !attending && court === room && (room?room.canTalk(member):npcs.includes(member));
-      if (!canAsk()) return toast('Conversations resume at recess.');
+      const mootActive = () => room && online?.room.moot;
+      const canAsk = () => inGame && !attending && !mootActive() && court === room && (member.bust?zone.props.includes(member.actor):room?room.canTalk(member):npcs.includes(member));
+      if (!canAsk()) return toast(mootActive()?'Questions resume after the live argument.':'Conversations resume at recess.');
       if (bubbles.delete('bench')) hush();
-      remember(member.def.justiceId);
+      if (!member.bust) remember(member.def.justiceId);
       const body = openPanel('Ask the Justices');
       room?.hold(member);
       $('chat-input').blur();
       justiceChat = openJusticeChat(body, member.def, {
         live: !!(online?.client?.connected && serverFeatures?.justices),
         shared:!!online, actor:member.actor, player,
-        canAsk,
+        canAsk, mootActive,
         onPreside: zone.id==='judges_chambers' ? () => {
           if(!canAsk())return;
           const invite=()=>districtTrial.invite(member.def);
           enterZone('district_court',{x:10,y:3},0,invite);
         } : null,
-        onBench: room ? () => openBench(room.bench, member.def.seat) : null,
+        onBench: member.bust ? ()=>showChiefGallery(member.def.justiceId) : room ? () => openBench(room.bench, member.def.seat) : null,
         onClose: () => $('panel-close').click(),
       });
       // Chambers opens straight into chat. On the floor we already said hello.
@@ -2718,15 +2781,26 @@
       } else {
         toast('Recess. Approach a robot justice to talk.');
       }
+      refreshStations(true);
       updateQuickActions();
     }
 
+    function toggleRecess() {
+      if(!court || attending || liveMoot || online?.room.moot || online?.room.hearing) return;
+      const active=!court.gathered;
+      if(online && !online.client.send('recess',{active}))return toast('Reconnect to call a recess.');
+      hideDialogue();
+      if(active) court.gather();
+      else court.call('session');
+      courtChanged();
+    }
+
     function courtControls() {
-      if (online || !court || court.phase === 'returning') return [];
-      const inRecess = court.phase === 'recess';
-      return [{ label: inRecess ? 'Call court to order' : 'Call a recess', fn: () => {
-        if (!court || inRecess !== (court.phase === 'recess')) return;
-        court.call(inRecess ? 'session' : 'recess');
+      if (!court || online?.room.moot || online?.room.hearing) return [];
+      if (online || court.gathered || court.phase!=='recess') return [{label:court.gathered?'End recess':court.phase==='recess'?'Gather all nine':'Call a recess',fn:toggleRecess}];
+      return [{ label: 'Call court to order', fn: () => {
+        if (court?.phase!=='recess') return;
+        court.call('session');
         courtChanged();
       } }];
     }
@@ -3013,7 +3087,7 @@
       }
       if(state.redacreDay!=null){
         const deed=document.createElement('div');deed.className='row-item';
-        deed.textContent='Property · Redacre · Purchased on Sol '+state.redacreDay+' for '+REDACRE_PRICE.toLocaleString('en-US')+' gold';
+        deed.textContent='Property · Beach Front Villas at Redacre · Purchased on Sol '+state.redacreDay+' for '+REDACRE_PRICE.toLocaleString('en-US')+' gold';
         body.append(deed);
       }
       if(state.fishing.rod)activities.guide(body);
@@ -3130,8 +3204,8 @@
       watchReturnPos={...sofa.interact.standAt};
       player.activity = 'watching';
       showDialogue({
-        name: zone.mansion?'Redacre terrace':hasUpgrade('leather_couch')?'Leather Couch':'City View Apartment',
-        text: zone.mansion?'You watch the skyline from the rooftop terrace.':hasUpgrade('cityview')?'You settle onto the couch and watch the city lights flicker beyond the window.':'The leather creaks as you sink into the cushions.',
+        name: zone.mansion?'Beach Front Villas':hasUpgrade('leather_couch')?'Leather Couch':'City View Apartment',
+        text: zone.mansion?'Waves roll across the artificial sea. From up here, you can follow the gold reflection all the way to the far shore.':hasUpgrade('cityview')?'You settle onto the couch and watch the city lights flicker beyond the window.':'The leather creaks as you sink into the cushions.',
         choices: [{ label: 'Stand up', fn: stopWatchingTV }],
       });
     }
@@ -3531,7 +3605,7 @@
         runId: state.runId, online: firm, muted: prefs.muted,
         clockLabel:()=>$('dome-clock').textContent.split(' · ').slice(0,2).join(' · '),
         player, direct, pid:online?.room.me?.pid, session,
-        remote:pid=>online?.remotes.get(pid), flags:()=>online?.room.flags,
+        remote:pid=>online?.remotes.get(pid),
         onVisit: () => openPlaque(prop),
         onRequest: openArgumentRequests,
         onLiveMoot: visitLiveMoot, moot:()=>online?.room.moot,
@@ -3789,10 +3863,10 @@
         <div class="row-item"><div class="grow"><h4>A day in the dome</h4><p>A sol lasts 24 hours, 39 minutes and 35 seconds of play. Hearings run on real time. Stay up past 2 AM or watch the sunrise without losing gold, Ethics or your place. Use your bed to recover Ethics. Solo sleep skips to dawn. Online rest leaves the shared clock running. About once every seven sols, a dust storm sounds an alarm and turns on the lights.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Practice a deposition</h4><p>Choose a conference room file, a side and a rule set. Each correct call or clean question pays 100 gold, including repeat practice. Defense gives you 20 seconds per question. Choose <b>Pause timer</b> or press Esc to keep your remaining time. Taking testimony is untimed. Review missed objections in Record.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to explore the topics, rules and explanations behind your BarMail replies. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Visit the jail, then face the press at court. Check the order before you speak. A serious breach costs up to 45 Ethics. Visit the State Bar of Mars online to request verification.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Choose Firm, In-House, District Attorney or Public Defender. Travel shows your office route. At either court or MBC, face the press or switch paths. Sharing privileged information costs up to 45 Ethics once per path. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all 39 destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At Hardsell &amp; Firestone, take the lobby’s brass elevator to the Conference Room (2), Linda (3) or Jim (4). Use the side door for the Associates’ Floor. Ask Mara for a guided tour of the Data Center. At LQ HQ, use the lobby computers or ride the elevator to the Observatory, Laboratory, Conference Room or Ray’s Regulatory Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all ${Object.keys(CAMPUS).length} destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At Hardsell &amp; Firestone, take the lobby’s brass elevator to the Conference Room (2), Linda (3) or Jim (4). Use the side door for the Associates’ Floor. Ask Mara for a guided tour of the Data Center. At LQ HQ, use the lobby computers or ride the elevator to the Observatory, Laboratory, Conference Room or Ray’s Regulatory Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Home or Tailor → Wardrobe</b> for owned accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Apartment paintings</h4><p>Browse <b>Shipping Depot → Paintings</b>. Each framed work costs 200 gold. At home, open <b>Paintings</b> to display up to three and store the rest. Online, only one account can own each work. The collection stays with that account when a new attorney starts.</p></div></div>
@@ -4149,7 +4223,7 @@
       leaveOnline();
       creatorMode = 'solo';
       $('creator-online-note').classList.add('hidden');
-      $('btn-start').textContent = 'Begin Your Firm Apprenticeship';
+      $('btn-start').textContent = 'Begin Your Career';
       $('title-screen').classList.add('hidden');
       buildCreator();
       $('creator').classList.remove('hidden');
@@ -4187,7 +4261,7 @@
       const button = $('btn-start');
       if (creatorMode !== 'online') reset();
       button.disabled = true;
-      dispatch({ type: 'create_character', name: $('c-name').value, gender: pick.gender, appearance: normalizeAppearance(pick) })
+      dispatch({ type: 'create_character', name: $('c-name').value, career: document.querySelector('input[name="career"]:checked').value, gender: pick.gender, appearance: normalizeAppearance(pick) })
         .then(() => {
           creatorEditor?.destroy();
           $('creator').classList.add('hidden');
@@ -4348,7 +4422,7 @@
       $('creator').classList.add('hidden');
       $('title-screen').classList.add('hidden');
       showChat('room');
-      chatNotice('Room chat stays here. Justice Q&A reaches everyone in the firm. Nothing is saved.');
+      chatNotice('Room messages stay in this room. Justice Q&A reaches the whole firm. Players can save chat.');
       refreshMailBadge();
       setOnlineStatus('connecting', online.room);
       online.client.connect();
@@ -4367,7 +4441,7 @@
       hideOnlineStatus();
       creatorMode = 'solo';
       $('creator-online-note').classList.add('hidden');
-      $('btn-start').textContent = 'Begin Your Firm Apprenticeship';
+      $('btn-start').textContent = 'Begin Your Career';
     }
 
     function backToTitle() {
@@ -4508,6 +4582,7 @@
         }
       }
       if(msg.t==='hearing'||msg.t==='snapshot') {
+        if (inGame && zone?.id==='courtroom') refreshStations(true);
         if (liveMoot && online.room.hearing) liveMoot.close();
         closeArgument?.refreshLive?.();
         joinAssignedHearing();
@@ -4568,7 +4643,8 @@
             }
             else if(zone?.id==='apartment'||zone?.id==='hallway') {refreshHallway();setZoneName(zoneTitle());buildNpcs();syncRoomAudio();updateQuickActions();}
             const at=visitorChair?watchReturnPos:{x:player.tileX,y:player.tileY};
-            online.client.sendJoin(state.zone,at.x,at.y,zoneInst);
+            online.client.sendJoin(state.zone,at.x,at.y,zoneInst,zone.poolRoom);
+            if(court?.gathered)online.client.send('recess',{active:true});
             justiceChat?.resume?.();
             districtTrial.resume();
             if(visitorChair)online.client.sendChair(visitorChair.x,visitorChair.y);
@@ -4626,10 +4702,10 @@
           if(online.exchanges.has(key))break;
           online.exchanges.add(key);
           if(online.exchanges.size>100)online.exchanges.delete(online.exchanges.values().next().value);
-          const def=[...MARS_JUSTICES,...DISTRICT_VISITORS].find(j=>j.justiceId===entry.justiceId);
+          const def=[...MARS_JUSTICES,...DISTRICT_VISITORS,...CHIEF_JUSTICES].find(j=>j.justiceId===entry.justiceId);
           if(!def)break;
           chatLine({name:entry.name+' → '+def.name,text:entry.question,mine:effect.mine});
-          const speaker=def.name+' · Robot simulation · '+(entry.stub?'Test':'AI')+(entry.mode==='analogy'?' · Hypothetical':'');
+          const speaker=def.name+(CHIEF_SOURCES[entry.justiceId]?' · Statue guide · ':' · Robot simulation · ')+(entry.stub?'Test':'AI')+(entry.mode==='analogy'?' · Hypothetical':'');
           const reply=spokenJusticeReply(entry);
           chatLine({name:speaker,text:reply,source:entry.source,references:entry.references});
           if(!effect.mine && !attending && !justiceChat && !dialogueOpen()){
@@ -4705,7 +4781,7 @@
           }
           else if (effect.code === 'desk_taken') toast('Someone just took that desk.');
           else if (effect.code === 'rate') toast('Slow down a little.');
-          else if (effect.code === 'bad_move') online.client.sendJoin(state.zone, player.tileX, player.tileY, zoneInst);
+          else if (effect.code === 'bad_move') online.client.sendJoin(state.zone, player.tileX, player.tileY, zoneInst,zone.poolRoom);
           else if (effect.code === 'chat_rate') chatNotice('You are chatting too fast. Give it a few seconds.');
           else if (effect.code === 'locked' || (effect.code === 'bad_zone' && ['apartment', 'hallway'].includes(state.zone))) { toast('That door is locked.'); enterZone('lobby'); }
           break;
@@ -4760,7 +4836,7 @@
         remote.actor.riding=zone.id==='street'&&remote.record.riding&&!remote.actor.activity;
         remote.actor.speed=remote.actor.riding?rideSpeed(remote.actor.look.broom):PLAYER_BASE_SPEED;
         remote.actor.update(dt);
-        if (remote.record.zone !== state.zone || (remote.record.inst || 0) !== zoneInst) continue;
+        if (remote.record.zone !== state.zone || (remote.record.inst || 0) !== zoneInst || !!remote.record.poolRoom!==!!zone.poolRoom) continue;
         if (zone.id==='conference_room' && !state.deposition && spectator?.pid===remote.pid) {
           // The presenter sits in a solid chair. Keep their walkable network
           // position intact so they can return there when the session ends.
@@ -4789,7 +4865,7 @@
 
     function rosterSelf() {
       return {
-        name:state.name, zone:zone.id, mansion:zone.mansion, desk:claimedDesk,
+        name:state.name, zone:zone.id, mansion:zone.mansion,poolRoom:zone.poolRoom, desk:claimedDesk,
         look:{...normalizeAppearance(state),equipped:state.apprenticeship.equipped},
       };
     }
@@ -4859,7 +4935,6 @@
         const t = frameNow / 1000;
         const remotes = online ? tickOnline(dt) : [];
         traffic?.update(dt, (x, y) => (player.tileX === x && player.tileY === y) || remotes.some((remote) => remote.actor.tileX === x && remote.actor.tileY === y));
-        renderer.flags=online?.room.flags;
         renderer.speakerFrame=speakerFrame(justiceChat?$('panel-inner'):dialogueOpen()?$('dialogue'):null);
         renderer.tablePanel=$('dialogue').dataset.table ? $('dialogue').getBoundingClientRect() : null;
         renderer.bubbles = bubbles.size ? speechBubbles(remotes) : [];
@@ -6722,6 +6797,8 @@
     // Every former Chief Justice, in order. The Great Hall of the real building
     // keeps a marble bust of each along its side walls. `look` hints the likeness
     // (wig, beard, moustache, bald); the rest are plain heads.
+    // Permanent Ask Supreme Court identities in order of elevation to Chief.
+    const chiefIds = ['001','002','010','013','024','039','043','050','055','069','062','073','085','088','097','100'];
     const CHIEF_JUSTICES = [
       { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
       { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
@@ -6739,14 +6816,14 @@
       { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
       { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
       { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
-    ];
+    ].map((chief,i)=>({...chief,justiceId:'scj-'+chiefIds[i]}));
 
     // The courtroom sections, lettered as in the SCOTUSblog seating diagram, plus
     // the fixtures a visitor asks about.
     const COURT_SECTIONS = {
       A: { letter: 'A', title: 'The Justices’ Bench', text: [
         'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At recess, six robots walk the courtroom and three visit Judge’s Chambers to the right of the bench. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
+        'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. During scheduled recess, four robots walk the courtroom, three visit chambers and two explore the dome. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
       ] },
       B: { letter: 'B', title: 'Clerk of the Court', text: [
         'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',
@@ -7188,7 +7265,8 @@
     const { trialStage } = require("js/ui/trial-stage.js");
     const { mountJury } = require("js/ui/jury.js");
     const { now } = require("js/clock.js");
-    const { narrate, endNarration } = require("js/audio/voice.js");
+    const { readSpeech, endNarration } = require("js/audio/voice.js");
+    const { justiceVoice } = require("js/audio/justice.js");
     const { Actor } = require("js/entities/actor.js");
 
     function add(parent,tag,text,cls){
@@ -7213,6 +7291,16 @@
       c.fillStyle='#e0ede7';c.font='12px monospace';c.fillText('GATE 04    •    RECONSTRUCTION',10,16);
     }
     const names={preet_bharara:'District Attorney',john_adams:'Defense Counsel',tailor:'Hem',moneybags:'Mr. Moneybags',pix:'P.I.X.',linda:'Linda Firestone',derek_balam:'Derek Balam',depo_reporter:'Reporter',bench:'Mars bench'};
+
+    // Use only the scripted caption. Drafts, answers and jury discussions are
+    // outside the automatic reader.
+    function playLine(node,volume) {
+      if (!volume) return false;
+      const id = node.justiceId || (node.who.startsWith('scj-') ? node.who : null);
+      const persona = id ? justiceVoice(id) : {key:node.who, robot:node.who==='pix',
+        gender:['linda','depo_reporter'].includes(node.who)?'female':'male'};
+      return readSpeech(node.line, {...persona,volume},{explicitPlayback:true,narration:true});
+    }
 
     function createDistrictTrial(openPanel,close,api){
       const stage=trialStage(), local=new Map();
@@ -7313,8 +7401,10 @@
         const district=s.zone==='district_court';
         const same=visible()&&panel.dataset.session===file.session&&+panel.dataset.rev===s.rev;
         const scroll=same?panel.parentElement.scrollTop:0;
-        endNarration();
-        const body=openPanel(mockPlaces[s.zone]);
+        // Joining the gallery or reconnecting can refresh the same turn.
+        // Preserve its voice instead of stopping and restarting the line.
+        const body=same?panel.parentElement:openPanel(mockPlaces[s.zone]);
+        if(same)panel.remove();
         file.cue=node;
         // Only participants who hear a character in an exchange make a journal entry.
         if(!spectator&&node.who!=='bench'&&node.who!=='depo_reporter')api.remember(node.who);
@@ -7380,11 +7470,12 @@
           if(!spectator&&!file.roles[node.turn])button(choices,'Use scripted counsel for this turn',()=>send('substitute'));
         }
         const controls=add(main,'div',null,'practice-top');
-        if(['tailor','moneybags','pix','linda'].includes(node.who)){
-          const replay=button(controls,'Hear line',()=>{
-            const ok=volume>0&&narrate(node.line,node.who,volume,true);
+        {
+          const replay=button(controls,'Replay line',()=>{
+            const ok=playLine(node,volume);
             replay.textContent=ok?'Replay line':'Enable voices and volume';
           });
+          if(!same)playLine(node,volume);
           const level=add(controls,'input');
           level.type='range';level.min=0;level.max=1;level.step=.05;level.value=volume;
           level.setAttribute('aria-label','My playback volume');
@@ -7448,7 +7539,7 @@
     Object.assign(exports, { createDistrictTrial });
   },
   "js/data/mars-court.js": (exports, require) => {
-    const { US_BENCH, BENCH_GREETINGS } = require("js/data/court.js");
+    const { US_BENCH, BENCH_GREETINGS, CHIEF_JUSTICES } = require("js/data/court.js");
 
     // The route belongs to the seat, the artwork and greeting to the justice.
     // These are fictional lines for the robots in the Judicial Dome.
@@ -7535,6 +7626,7 @@
       });
     }
     function justiceZone(id,minute) {
+      if(CHIEF_JUSTICES.some(j=>j.justiceId===id))return 'great_hall';
       if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
       const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
       const group=chambersGroup(minute);
@@ -7553,11 +7645,18 @@
       return 'recess';
     }
 
+    // Unique per schedule interval within a sol, even after a suspended tab
+    // skips several sessions or a full cycle of the evening visitor groups.
+    function courtRotation(minute) {
+      if (minute < 530) return 0;
+      return Math.floor(minute/60)*2 + (courtPeriod(minute)==='returning' ? 1 : 0);
+    }
+
     // Tile row behind the three sloping faces, relative to the bench origin.
     function chairRow(seat) {
       return -.30 + Math.max(0, Math.abs(seat - 4) - 1.5) * .11;
     }
-    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, JUSTICE_AVATARS, chambersGroup, chamberVisitors, visitorStops, visitingRobots, justiceZone, courtPeriod, chairRow });
+    Object.assign(exports, { MARS_JUSTICES, COURT_LABELS, COURT_HOURS, DISTRICT_VISITORS, JUSTICE_AVATARS, chambersGroup, chamberVisitors, visitorStops, visitingRobots, justiceZone, courtPeriod, courtRotation, chairRow });
   },
   "js/data/district-trial.js": (exports, require) => {
     // Fictional, ungraded practice record shared with Voices of Mars.
@@ -7609,11 +7708,11 @@
         options:[['ready','For Movemo, ready for argument.','rule']]},
       rule:{turn:'rider',stage:'Opening · Uninterrupted',who:'derek_balam',line:'The first 15 seconds are yours. Choose your rule when ready.',prompt:'Lead with your theory of what it means to enter a stop.',
         options:[['motion','Rule 12 requires a physical response to the command.','open','You identified a physical threshold.'],['result','Rule 12 guarantees there will be no crash.','open','The rule speaks of entering a stop. Where is a guarantee in the text?']]},
-      finalR:{turn:'rider',stage:'Final questions · Seat 6',who:'bench',line:'What do you concede about the limits of this video?',prompt:'Answer the question, then state the relief you seek.',
+      finalR:{turn:'rider',stage:'Final questions · Seat 6',who:'scj-110',line:'What do you concede about the limits of this video?',prompt:'Answer the question, then state the relief you seek.',
         options:[['admit','We cannot see wheel speed. Vacate and remand for a finding on actual braking.','ruleM','A useful concession and a specific remedy.'],['no','Nothing is missing. Award damages now.','ruleM','Exhibit A has a blind spot. The tribunal still has fact finding to do.']]},
       ruleM:{turn:'movemo',stage:'Response · Uninterrupted',who:'linda',line:'Co-counsel, the first 15 seconds are yours. Give us a workable standard.',prompt:'Argue the narrowest reading that supports affirmance.',
         options:[['start','A verified start of the safety sequence suffices.','response','Explain how to verify entry.'],['risk','The rider accepted the risks of a robot taxi.','response','This introduces a fact outside the stipulated record.']]},
-      finalM:{turn:'movemo',stage:'Final questions · Seat 8',who:'bench',line:'What is the narrowest ground to affirm?',prompt:'State what Exhibit B does and does not prove.',
+      finalM:{turn:'movemo',stage:'Final questions · Seat 8',who:'scj-114',line:'What is the narrowest ground to affirm?',prompt:'State what Exhibit B does and does not prove.',
         options:[['affirm','Affirm if sending a verified command begins the sequence. The log alone cannot prove wheel speed.','reply','You linked the requested disposition to your reading of the rule.'],['deny','Affirm because a passenger can never recover.','reply','That categorical rule goes beyond the question presented.']]},
       reply:{turn:'rider',stage:'Rebuttal',who:'derek_balam',line:'Counsel for Vega, address the other side’s argument.',prompt:'Use your reserve to answer the command theory.',
         options:[['rejoin','A sent command can fail in transit. The cab must begin to respond.','rebut','You answered the other side’s proposed threshold.'],['repeat','The collision proves everything.','rebut','Address what the log can establish.']]},
@@ -7633,7 +7732,7 @@
       }
       const node=additions[s.step]||hearing[s.step];
       const redirects={seal:'appear',boundary:'finalR',hard:'finalM',finalM:s.reserve?'reply':'end'};
-      return {...node,who:node.who.startsWith('scj-')?'bench':node.who,
+      return {...node,...(node.who.startsWith('scj-')?{who:'bench',justiceId:node.who}:{}),
         options:node.options.map(([id,text,to,reason])=>[id,text,redirects[s.step]||to,reason])};
     }
     function newPractice(zone,judge,now){
@@ -10282,11 +10381,12 @@
           { type: 'sconce', x: 1, y: 0 },
           { type: 'sconce', x: 7, y: 0 },
           ...CHIEF_JUSTICES.map((chief, i) => ({
-            type: 'bust', x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short, look: chief.look,
+            type: 'bust', justiceId: chief.justiceId, x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short, look: chief.look,
             title: `${chief.name}, Chief Justice ${chief.years}`, text: [chief.note],
-            interact: { label: `Bust — ${chief.name} (${chief.years})`, action: 'court_plaque' },
+            interact: { label: `Talk to ${chief.name} (${chief.years})`, action: 'court_plaque' },
           })),
-          ...[3, 6, 9, 12, 15].flatMap((y) => [{ type: 'marblecolumn', x: 2, y }, { type: 'marblecolumn', x: 6, y }]),
+          // Stagger the near colonnade so no pillar shares a screen column with a bust.
+          ...[3, 6, 9, 12, 15].flatMap((y) => [{ type: 'marblecolumn', x: 2, y:y-y%2 }, { type: 'marblecolumn', x: 6, y }]),
           { type: 'plaque', x: 2, y: 17, short: 'THE BUILDING', title: COURT_PLAQUES.building.title, text: COURT_PLAQUES.building.text, panel: true,
             interact: { label: COURT_PLAQUES.building.title, action: 'court_plaque' } },
           { type: 'clerkcounter', x: 6, y: 17, title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
@@ -10360,6 +10460,7 @@
         tile(x,y){return inRect(x,y,3,3,14,10)?'r':'w';},
         light:{pool:'255,207,119',poolAlpha:.14,dark:.25},
         props:[
+          {type:'justice_shelves',x:0,y:7,interact:{label:'Supreme Court library',action:'justice_library',standAt:{x:2,y:9}}},
           {type:'plant',x:1,y:1},{type:'plant',x:15,y:2},{type:'plant',x:2,y:11},
           {type:'chesterfield_side',x:1,y:4},{type:'mahogany',x:3,y:5},
           {type:'chesterfield',x:6,y:1},{type:'chesterfield',x:11,y:1},
@@ -10550,7 +10651,7 @@
           { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
           ...EAST_GARDEN,
           {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
-            interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
+            interact:{label:p=>p.built()?'Beach Front Villas · Enter':p.owned()?'Beach Front Villas · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
           { type: 'bldg_tavern', x: 29, y: 4 },
           { type: 'tree', x: 35, y: 4 },
           { type: 'bldg_steakhouse', x: 36, y: 4 },
@@ -10564,7 +10665,7 @@
           { type: 'fountain', x: 24, y: 11 },
           ...STREET_BEDS,
           {type:'fir',x:2,y:12},{type:'fir',x:5,y:12},
-          {type:'palm',x:124,y:6},{type:'palm',x:123,y:18},
+          {type:'palm',x:125,y:6},{type:'palm',x:123,y:18},
           {type:'parasol',x:124,y:12},
           { type: 'lamppost', x: 20, y: 11 },
           { type: 'lamppost', x: 30, y: 13 },
@@ -10818,26 +10919,46 @@
     // destination at the Redacre gate. Admitted visitors see the host's layout.
     // Keep shared, permanently blocked Tudor tiles occupied in both layouts.
     const MANSION = {
-      id:'apartment', mansion:true, name:'Redacre Luxury Mansion', walls:'marble',
+      id:'apartment', mansion:true, name:'Beach Front Villas · Suite', walls:'marble',wallHeight:242,
       w:10, h:9, spawn:{x:4,y:7},
-      tile(x,y){return inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
+      tile(x,y){return !x||!y?'x':inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
       props:[
-        {type:'bigbed',x:1,y:1,interact:{label:'Rest at Redacre',action:'rest',standAt:{x:2,y:4}}},
-        {type:'bookshelf',x:3,y:1,label:'PRIVATE LIBRARY',interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
-        {type:'bookshelf',x:5,y:1,label:'MARS LAW',interact:{label:'Private library',action:'private_library',standAt:{x:5,y:2}}},
+        {type:'bigbed',x:1,y:1,interact:{label:'Rest in the suite',action:'rest',standAt:{x:2,y:4}}},
+        {type:'villaReader',x:3,y:1,interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
+        {type:'villaBar',x:5,y:1},
         {type:'plant',x:7,y:1},{type:'plant',x:8,y:1},
         {type:'wardrobe',x:9,y:1,expanded:()=>true,interact:{label:'Wardrobe',action:'wardrobe',standAt:{x:9,y:2}}},
         {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
-        {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
+        {type:'palm',x:1,y:7,potted:true},{type:'palm',x:9,y:4,potted:true},
         {type:'lamptable',x:3,y:5},
         stereo(8, 2, true),
       ],
       npcs:[{id:'butler', get name() { return homeButlerName(); },x:5,y:6,talk:'butler',icon:'dot',
         look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
-      portals:[{x:4,y:8,label:'Leave Redacre',to:'street',dest:{x:120,y:5}}],
+      portals:[
+        {x:4,y:8,label:'Leave Beach Front Villas',to:'street',dest:{x:120,y:5}},
+        {x:8,y:8,station:'Pool room',label:'Walk to the pool room',to:'apartment',villaRoom:'pool'},
+      ],
     };
 
-    for(const zone of [...Object.values(ZONES),MANSION]){
+    // The pool and suite share the private unit and invitation, but have
+    // independent furnishings, player positions and room chat.
+    const VILLA_POOL = {
+      id:'apartment',mansion:true,poolRoom:true,name:'Beach Front Villas · Pool room',
+      walls:'marble',wallHeight:242,w:10,h:9,spawn:{x:4,y:7},
+      tile(x,y){return !x||!y?'x':y>=6||x<4?'w':'m';},
+      props:[
+        {type:'villaCabana',x:1,y:1},
+        {type:'palm',x:1,y:4,potted:true},{type:'palm',x:1,y:7,potted:true},
+        {type:'poolbed',x:2,y:5},{type:'pooltable',x:2,y:6},{type:'poolbed',x:2,y:7},
+        {type:'poolbed',x:6,y:7},{type:'poolbed',x:8,y:7},{type:'pooltable',x:9,y:6},
+        {type:'plant',x:7,y:1},{type:'palm',x:8,y:1,potted:true},{type:'plant',x:9,y:1},
+      ],
+      npcs:[],
+      portals:[{x:4,y:8,station:'Back to suite',label:'Return to the suite',to:'apartment',villaRoom:'suite',dest:{x:8,y:7}}],
+    };
+
+    for(const zone of [...Object.values(ZONES),MANSION,VILLA_POOL]){
       for(const prop of zone.props){
         const shape=plantShape(prop,zone.id);
         if(shape)prop.growth=shape;
@@ -10868,7 +10989,7 @@
         || LQ_FLOORS.includes(from)&&LQ_FLOORS.includes(to)
         || /^widget($|_)/.test(from)&&/^widget($|_)/.test(to);
     }
-    Object.assign(exports, { tileBlocked, ZONES, MANSION, seatFacingAt, connectedRooms });
+    Object.assign(exports, { tileBlocked, ZONES, MANSION, VILLA_POOL, seatFacingAt, connectedRooms });
   },
   "js/data/firm.js": (exports, require) => {
     // Stable room IDs keep existing saves, meetings and desk assignments intact.
@@ -10903,6 +11024,8 @@
     // and the save is wiped.
 
     const { CAMPUS } = require("js/data/campus.js");
+    const { EAST_ZONES } = require("js/world/east.js");
+    const { isCareer } = require("js/data/careers.js");
     const { normalizeListening } = require("js/data/soundtrack.js");
     const { paintingSlots } = require("js/data/paintings.js");
     const { practicePack } = require("js/data/practice-packs.js");
@@ -10947,9 +11070,10 @@
         runStatus: 'active',
         visited: [], met:{}, guestVisit:false, shipment:0, firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
         clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
-        wishlist: [], petAttire: 'off', atMansion: false,
+        wishlist: [], petAttire: 'off', atMansion: false, poolRoom: false,
         outfits: [], legacySuit: null,
         fishing: { rod:false, best:{}, cast:null, serial:0 },
+        career: 'firm',
         mineral: { role:null, interviews:{}, statements:{} },
         apprenticeship: freshApprenticeship(),
         canada: freshCanadaProgress(),
@@ -11156,6 +11280,12 @@
         Array.isArray(data.missed)&&data.missed.some(m=>m?.reviewed)&&'law_library',
         data.mineral?.role==='defense'&&'defender',data.mineral?.role==='prosecution'&&'prosecutor'
       ];
+      // Return saves from the retired MBC side room to the newsroom entrance.
+      if(data.zone==='podcast_studio'){
+        next.zone='newsroom';
+        next.pos={...EAST_ZONES.newsroom.spawn};
+        visits.push(next.zone);
+      }
       next.guestVisit=data.guestVisit===true && data.zone==='apartment';
       next.shipment=[1,2,3].includes(data.shipment)?data.shipment:0;
       next.met={};
@@ -11183,6 +11313,7 @@
       const mineral = data.mineral || {};
       next.mineral = {role:['defense','prosecution'].includes(mineral.role)?mineral.role:null,
         interviews:{...mineral.interviews}, statements:{...mineral.statements}};
+      next.career = isCareer(data.career) ? data.career : next.mineral.role || 'firm';
       next.canada = normalizeCanadaProgress(data.canada);
       Object.assign(next, normalizeAppearance(next));
       delete next.sidebar; // the lounge's private notes are gone
@@ -11243,6 +11374,7 @@
         ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
         : null;
       next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
+      next.poolRoom = data.poolRoom === true && (next.atMansion || next.guestVisit);
       next.butlerName = next.upgrades.includes('butler') ? cleanButlerName(data.butlerName) : '';
       next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
       // Credit practice done before the Depot opened. Never spend gold on migration.
@@ -11327,7 +11459,7 @@
       attorneys_lobby: ['east','District Attorneys Office of Mars','Call Mateo · Case law','chambers0','chambers1',180],
       prosecutor: ['east','DA’s office','Charges & witnesses','chambers1','chambers0',188],
       newsroom: ['east','MBC','TV studio & Earth dispatches','district2','district2',241],
-      registry: ['east','State Bar of Mars','Credentials & question reviews','chambers1','chambers1',188],
+      registry: ['east','State Bar of Mars','Credentials & question reviews','chambers1','chambers3',188],
       widget_sales: ['tower','2 · Sales & MSE','Martian Stock Exchange','widgetoffice0','archive2',206],
       widget_legal: ['tower','3 · In-house legal','Shipping agreement','firm3','widgetoffice1',198],
       widget_exec: ['tower','4 · Executive offices','Leadership floor','widgetoffice1','widgetoffice0',215],
@@ -11340,8 +11472,8 @@
       associates:      ['firm', 'Associates’ Floor', 'Desks & billable hours', 'archive3', 'social2', 203],
       great_hall:      ['courts', 'Great Hall', 'Chief Justices', 'justice0', 'justice0', 240],
       courtroom:       ['courts', 'Supreme Court of Mars', 'Meet the nine justices', 'justice0', 'justice1', 275],
-      supreme_chambers:['courts','Judge’s Chambers · Supreme Court','Meet the justices at recess','chambers1','chambers0',210],
-      judges_chambers: ['courts','Judge’s Chambers · District Court','Five former Justices & judicial assembly','justice2','widgetoffice0',200],
+      supreme_chambers:['courts','Judge’s Chambers · Supreme Court','Justices library & recess','archive0','chambers0',210],
+      judges_chambers: ['courts','Judge’s Chambers · District Court','Justices library & judicial assembly','archive0','widgetoffice0',200],
       district_court:  ['courts', 'District Court of Mars', 'Trial courtroom', 'justice2', 'justice2', 240],
       lobby:           ['tudor', 'Tudor Lobby', 'Lift & residents', 'tudor0', 'tudor1', 162],
       hallway:         ['tudor', 'Your Floor', 'Apartment doors', 'tudor0', 'tudor1', 142],
@@ -11387,6 +11519,205 @@
       return via[id]||'Follow the '+CAMPUS[id][1]+' sign on the street.';
     }
     Object.assign(exports, { DISTRICTS, CAMPUS, travelImage, directions });
+  },
+  "js/world/east.js": (exports, require) => {
+    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
+
+    // Public thresholds, interiors and approach tiles share one source of truth.
+    const EAST_LOTS=[
+      [84,'law_school','Law School',7],
+      [91,'jail','Jail',5],
+      [97,'defenders_lobby','Public Defenders Office of Mars',5],
+      [103,'attorneys_lobby','District Attorneys Office of Mars',5],
+      [110,'newsroom','Mars Broadcasting Center',7],
+      [116,'registry','State Bar of Mars',5],
+    ];
+    const FLOORS_WIDGET=['widget','widget_sales','widget_legal','widget_exec','widget_board'];
+    const widgetLift=(floor)=>({type:'dome_lift',x:2,y:0,floor,interact:{label:'Widget elevator · Floor '+floor,action:'widget_lift',standAt:{x:3,y:2}}});
+    function room(id,name,w,h,material='w') {
+      return {id,name,w,h,walls:'wood',spawn:{x:Math.floor(w/2),y:h-2},tile(x,y){return x===0||y===0?'x':material;},props:[],npcs:[],portals:[]};
+    }
+    function fixture(type,x,y,action,label,sx=x,sy=y+1) {
+      return {type,x,y,interact:{label,action,standAt:{x:sx,y:sy}}};
+    }
+    function station(x,y,plate,style='office'){return {type:'worktop',x,y,plate,style};}
+    function correspondent(id,x,y) {
+      return {id,name:id==='iris'?'I.R.I.S. · MBC':'P.I.X. · MBC',x,y,talk:'press',icon:'dot',look:{media:true}};
+    }
+    const EAST_ZONES={};
+    const EAST_DOORS=[];
+    const EAST_GARDEN=[];
+    for(const [x,id,name,width] of EAST_LOTS){
+      const small=id.endsWith('_lobby')||id==='registry';
+      const z=room(id,id==='newsroom'?'MBC':name,small?11:17,small?9:13,small?'m':id==='jail'?'f':'w');
+      EAST_ZONES[id]=z;
+      EAST_DOORS.push({x,y:5,to:id,label:name,dest:{...z.spawn}});
+      z.portals.push({x:z.spawn.x,y:z.h-1,label:'Return to the Judicial Dome',to:'street',dest:{x,y:6}});
+      EAST_GARDEN.push({type:'bldg_'+id,x:x-Math.floor(width/2),y:4},{type:'lamppost',x:x+2,y:5});
+    }
+    for(const x of [80,88])EAST_GARDEN.push({type:'succulent',x,y:4});
+    for(const x of [78,87,94,101,112,117]){
+      EAST_GARDEN.push({type:x%3===0?'saguaro':'cactus',x,y:11,variant:x%3},{type:'basalt',x:x+2,y:11},{type:'succulent',x:x+2,y:13},
+        {type:'cactus',variant:x%2,x:x-1,y:16},{type:'basalt',x:x+1,y:x===117?19:17},{type:'gardenlight',x:x===117?116:x,y:15});
+    }
+    for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
+      EAST_GARDEN.push({type:'basalt',x,y});
+
+    for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
+      EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
+    EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
+    const school=EAST_ZONES.law_school;
+    school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Jev',8,3),
+      {type:'lectern',x:8,y:4});
+    for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Jev'),level:(y-6)/2});
+    school.npcs.push({id:'claus',name:'Professor Jev',x:7,y:3,talk:'class',icon:'dot',look:{professor:true}});
+
+    const jail=EAST_ZONES.jail;
+    const cell={type:'cell',x:12,y:1};
+    const CUSTODY_POS={x:cell.x+1,y:cell.y+1};
+    jail.props.push(cell);
+    jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
+      line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
+    jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
+      {type:'visitorchair',x:8,y:7,facing:'n'},{type:'visitorchair',x:8,y:5,facing:'s'},
+      fixture('visiting',3,6,'prisoner_interview','Lithy-Um · Client interview',4,7),
+      {type:'visitorchair',x:4,y:7,facing:'n'},{type:'visitorchair',x:4,y:5,facing:'s'},
+      {type:'wallclock',x:8,y:0});
+    jail.npcs.push({id:'courier17',name:'Lithy-Um',x:4,y:4,speed:6,wander:true,route:[[2,4],[6,4],[4,4]],icon:'dot',talk:'prisoner_interview',
+      look:{lithium:true}});
+
+    for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
+      const lobby=EAST_ZONES[id],defense=office==='defender';
+      lobby.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=2&&y<=7?'r':'w';
+      lobby.props.push({type:'entry',x:7,y:0,plate:defense?'Public Defender':'District Attorney'},
+        {type:'plant',x:1,y:1});
+      if(defense){
+        lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'mahogany',x:3,y:4},{type:'floorlamp',x:1,y:6});
+      }else{
+        lobby.props.push({...fixture('desk',2,4,'mateo_line','Call Mateo · Public case law',3,5),screen:'n'},{type:'officechair',x:3,y:3});
+        lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
+          look:{suit:'#374644',gender:'female',skin:3,hair:1,hairStyle:3,eye:2},
+          line:'Welcome to the District Attorney’s Office. For case law, I can put you through to Mateo right here. The door on the right leads to the prosecutor and the Lithy-Um file.'});
+      }
+      lobby.portals.push({x:8,y:1,to:office,station:defense?'Defense office':'DA’s office',
+        label:defense?'Right door · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
+      const z=room(office,defense?'John Adams · Public Defender':'Preet Bharara · District Attorney',11,9);
+      if(!defense)z.props.push(fixture('clipping',4,0,'tribute','Preet Bharara · Mars v. Moneybags',5,2));
+      z.props.push({...fixture('executivedesk',4,4,'case_file',title+' · The missing mineral sample',5,5),
+          defense,style:'files'},
+        {type:'bookshelf',x:2,y:1,label:'FILES',full:true},
+        {type:'floorlamp',x:8,y:1});
+      if(defense)z.props.push({type:'plant',x:8,y:5});
+      z.tile=(x,y)=>!x||!y?'x':x>=3&&x<=7&&y>=3&&y<=6?'r':'w';
+      z.npcs.push({id:defense?'john_adams':'preet_bharara',name:defense?'John Adams':'Preet Bharara',
+        x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense
+          ? {portrait:'adams',wig:true,faceShape:2,suit:'#25334c',shirt:'#faf1da',tie:'#f8e5bc',silhouette:'relaxed'}
+          : {portrait:'bharara',skin:3,hair:0,hairStyle:6,faceShape:1,suit:'#213758',shirt:'#f6fbff',tie:'#9a3241',silhouette:'relaxed'}},
+        {id:office+'_clerk',name:defense?'Nora · Robot law clerk':'Mateo · Robot law clerk',x:2,y:5,talk:defense?'defense_clerk':'da_clerk',icon:'dot',wander:true,speed:1.55,
+          look:{robotLawClerk:defense?'nora':'mateo'},
+          line:defense?'The interview notes are on the desk. I’m checking the courier’s timeline.':'I really shouldn’t tell you about this case.'});
+      z.portals.push({x:5,y:8,to:id,dest:{x:8,y:2},label:'Back to reception'});
+      EAST_ZONES[office]=z;
+    }
+    const studio=EAST_ZONES.newsroom;
+    studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
+      fixture('newswire',0,1,'earth_news','MBC · LegalQuants Newsroom and Insights',2,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
+    studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
+    const registry=EAST_ZONES.registry;
+    registry.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=3&&y<=7?'r':'m';
+    registry.props.push(fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5),
+      fixture('visitor_ledger',9,6,'visitor_ledger','Visitor ledger',8,7));
+    registry.npcs.push({id:'clerk',name:'A.D.A. · State Bar of Mars',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
+
+    for(const [i,id] of FLOORS_WIDGET.entries()){
+      if(i===0)continue;
+      const z=room(id,'Widget, Inc. · '+['','Sales & MSE','In-house legal','Executive offices','Boardroom'][i],17,13,i===1?'f':'m');
+      z.props.push(widgetLift(i+1),{type:'plant',x:15,y:2},{type:'plant',x:1,y:10});
+      z.portals.push({x:8,y:12,label:'Express lift · Lobby',to:'widget',dest:{x:3,y:3}});
+      EAST_ZONES[id]=z;
+    }
+    const sales=EAST_ZONES.widget_sales;
+    sales.props.push(fixture('market',6,0,'market','MSE · Simulated quotes',8,2));
+    for(const x of [2,5,10,13])for(const y of [6,9])sales.props.push(station(x,y,'','sales'));
+    EAST_ZONES.widget_legal.props.push(...['Transit','Claims'].map((name,i)=>({...fixture('worktop',4+7*i,3,'clause',name),style:'files'})),
+      fixture('boardtable',6,6,'clause','§ Delivery · Read the marked shipping clause',8,8));
+    for(const x of [4,11])for(const y of [3,8])EAST_ZONES.widget_exec.props.push(station(x,y,''));
+    EAST_ZONES.widget_board.props.push({type:'boardtable',x:6,y:6,ring:true},
+      ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===8?'n':'s'}))));
+
+    for(const [i,line] of [
+      'A full set of vacuum-safe mugs for the price of a single launch. Shall I put you down for 120?',
+      'Do we promise to ship on Earth or deliver on Mars? In-house legal has the markup upstairs.',
+      'My order has been in transit for three sols. The tracker just sent me a postcard from Phobos.'
+    ].entries()) sales.npcs.push({id:'sales'+i,name:['P.I.T.C.H.','P.A.C.K.','R.M.A.'][i]+' · Sales',x:[3,6,11][i],y:5,talk:'about',look:{robotTech:true},icon:'dot',line});
+    for(const [i,name] of ['Mr. Moneybags · CEO','Goldie Sachs · CTO'].entries())
+      EAST_ZONES.widget_exec.npcs.push({id:i?'larry':'moneybags',name,x:5,y:2+5*i,icon:'dot',talk:'about',
+        look:i?{suit:'#164957',shirt:'#fdf1d4',tie:'#d49a45',gender:'female',hairStyle:11,skin:5,hair:0,eye:0,
+          faceShape:2,silhouette:'slim',outfit:'skirt',earrings:'#ffd264',watch:'#e2b358'}:
+          {suit:'#613051',tie:'#f4b447',shirt:'#fff7e1',hairStyle:5,skin:1,hair:2},
+        line:i?'One scanner went offline at 16:40. I can recover its timestamps. I can’t tell you what was in the crate.':
+          'The DA wants our shipping records. Tell Goldie to preserve the original log, including that gap at 16:40.'});
+
+    const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
+    chambers.npcs.push(...DISTRICT_VISITORS);
+    chambers.props.push(fixture('justice_shelves',0,5,'justice_library','Supreme Court library',2,8),
+      fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
+      fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
+    for(const [i,x] of [2,6,10].entries()){
+      chambers.props.push({type:'assembly',x,y:2,stage:i});
+      chambers.npcs.push({id:'builder'+i,name:['Rivet · Chassis fitter','Torque · Arm technician','Head technician'][i],x,y:3,
+        look:{robotTech:true},icon:'dot',talk:'about',line:[
+          'I’m fitting the legs. The balance test comes before the walk to the bench.',
+          'A steady hand starts at the shoulder. Watch the arm lock into place.',
+          'The head goes on last. Then we test both optical sensors. Use the central terminal to propose a judge.'
+        ][i]});
+    }
+    chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
+    EAST_ZONES.judges_chambers=chambers;
+    Object.assign(exports, { EAST_LOTS, FLOORS_WIDGET, widgetLift, correspondent, EAST_ZONES, EAST_DOORS, EAST_GARDEN, CUSTODY_POS });
+  },
+  "js/data/careers.js": (exports, require) => {
+    // Four routes through the same city. A press story is fictional, private and
+    // independent of the mineral case a player has checked out at either office.
+    const CAREERS = {
+      firm: {
+        name: 'Firm', office: 'office', assignment: 'Meet Linda for your next assignment',
+        story: 'A settlement at Hardsell & Firestone',
+        question: '“The other side just walked out. What did your client say they’d accept?”',
+        secret: 'Your client gave you a settlement limit privately while asking for legal advice.',
+        headline: 'Firm reveals its client’s bottom line',
+        lesson: 'The other side now knows the client’s private limit. Keep settlement instructions out of the interview.',
+      },
+      'in-house': {
+        name: 'In-House', office: 'widget', assignment: 'Check the delivery slip at Widget',
+        story: 'The last van to Mothership',
+        question: '“We heard Widget asked about a delivery mistake. Can we print your advice to the board?”',
+        secret: 'Your memo gives Widget’s board confidential legal advice on the shipment.',
+        headline: 'Widget’s legal memo reaches MBC',
+        lesson: 'The board asked for legal advice. No one authorized sending the company’s memo to the newsroom.',
+      },
+      prosecution: {
+        name: 'District Attorney', office: 'attorneys_lobby', assignment: 'Call Mateo from DA reception',
+        story: 'A sealed letter in the mineral case',
+        question: '“We heard the defense sent your office a letter by mistake. What did their lawyer advise?”',
+        secret: 'The judge sealed the defense letter and ordered your office to keep its contents private.',
+        headline: 'DA reveals sealed defense advice',
+        lesson: 'Receiving a misdirected letter gave the prosecution no permission to publish it. The sealing order still applies.',
+      },
+      defense: {
+        name: 'Public Defender', office: 'defenders_lobby', assignment: 'Pick up Lithy-Um’s defense file',
+        story: 'The missing mineral sample',
+        question: '“Between us, what did Lithy-Um say about the broken seal?”',
+        secret: 'Lithy-Um asked you for advice during a private jail visit.',
+        headline: 'Private defense consultation goes public',
+        lesson: 'The reporter’s promise to be discreet did not authorize sharing a client’s private request for advice.',
+      },
+    };
+
+    function isCareer(value) {
+      return typeof value === 'string' && Object.hasOwn(CAREERS, value);
+    }
+    Object.assign(exports, { CAREERS, isCareer });
   },
   "js/data/paintings.js": (exports, require) => {
     // Stable upgrade IDs and local framed images shared by the Depot, apartment and firm.
@@ -22602,8 +22933,8 @@
         note:'Choose a name for your butler. Greets visitors and serves you coffee at either home.' },
       { id:'degree', label:'Golden Law Degree', price:1000, unlock:{correct:100},
         note:'Your name on a framed University of Mars School of Law diploma.' },
-      { id:'mansion', label:'Redacre Luxury Mansion', price:25000, requires:'redacre',
-        note:'A second home with a rooftop pool, private library and terrace for entertaining. Enter at Redacre.' },
+      { id:'mansion', label:'Beach Front Villas', price:25000, requires:'redacre',
+        note:'Build a seaside suite with a private reading desk and a separate pool room with sun loungers. Enter at Redacre.' },
     ];
 
     function collectible(id) { return COLLECTIBLES.find(item => item.id === id); }
@@ -23310,7 +23641,8 @@
     // also splits the painted wall into generous, non-overlapping touch targets.
     const SHELVES = [
       {action:'treatise',label:'Treatises',center:335,row:10},
-      {action:'reports',label:'My Library',center:459,row:7},
+      {action:'reports',label:'My Library',center:459,row:8},
+      {action:'notes',label:'My Notes',center:577,row:6},
       {action:'rules',label:'Search Rules',center:695,row:4},
     ];
 
@@ -23430,160 +23762,6 @@
       portals: [{ x: 12, y: 21, label: 'Leave District Court of Mars — The Judicial Dome', to: 'street', dest: { x: 68, y: 6 } },{x:3,y:1,label:'Judge’s Chambers',to:'judges_chambers',dest:{x:7,y:9}}],
     };
     Object.assign(exports, { GALLERY_ROWS, DISTRICT_COURT });
-  },
-  "js/world/east.js": (exports, require) => {
-    const { DISTRICT_VISITORS } = require("js/data/mars-court.js");
-
-    // Public thresholds, interiors and approach tiles share one source of truth.
-    const EAST_LOTS=[
-      [84,'law_school','Law School',7],
-      [91,'jail','Jail',5],
-      [97,'defenders_lobby','Public Defenders Office of Mars',5],
-      [103,'attorneys_lobby','District Attorneys Office of Mars',5],
-      [110,'newsroom','Mars Broadcasting Center',7],
-      [116,'registry','State Bar of Mars',5],
-    ];
-    const FLOORS_WIDGET=['widget','widget_sales','widget_legal','widget_exec','widget_board'];
-    const widgetLift=(floor)=>({type:'dome_lift',x:2,y:0,floor,interact:{label:'Widget elevator · Floor '+floor,action:'widget_lift',standAt:{x:3,y:2}}});
-    function room(id,name,w,h,material='w') {
-      return {id,name,w,h,walls:'wood',spawn:{x:Math.floor(w/2),y:h-2},tile(x,y){return x===0||y===0?'x':material;},props:[],npcs:[],portals:[]};
-    }
-    function fixture(type,x,y,action,label,sx=x,sy=y+1) {
-      return {type,x,y,interact:{label,action,standAt:{x:sx,y:sy}}};
-    }
-    function station(x,y,plate,style='office'){return {type:'worktop',x,y,plate,style};}
-    function correspondent(id,x,y) {
-      return {id,name:id==='iris'?'I.R.I.S. · MBC':'P.I.X. · MBC',x,y,talk:'press',icon:'dot',look:{media:true}};
-    }
-    const EAST_ZONES={};
-    const EAST_DOORS=[];
-    const EAST_GARDEN=[];
-    for(const [x,id,name,width] of EAST_LOTS){
-      const small=id.endsWith('_lobby')||id==='registry';
-      const z=room(id,id==='newsroom'?'MBC':name,small?11:17,small?9:13,small?'m':id==='jail'?'f':'w');
-      EAST_ZONES[id]=z;
-      EAST_DOORS.push({x,y:5,to:id,label:name,dest:{...z.spawn}});
-      z.portals.push({x:z.spawn.x,y:z.h-1,label:'Return to the Judicial Dome',to:'street',dest:{x,y:6}});
-      EAST_GARDEN.push({type:'bldg_'+id,x:x-Math.floor(width/2),y:4},{type:'lamppost',x:x+2,y:5});
-    }
-    for(const x of [80,88])EAST_GARDEN.push({type:'succulent',x,y:4});
-    for(const x of [78,87,94,101,112,117]){
-      EAST_GARDEN.push({type:x%3===0?'saguaro':'cactus',x,y:11,variant:x%3},{type:'basalt',x:x+2,y:11},{type:'succulent',x:x+2,y:13},
-        {type:'cactus',variant:x%2,x:x-1,y:16},{type:'basalt',x:x+1,y:x===117?19:17},{type:'gardenlight',x:x===117?116:x,y:15});
-    }
-    for(const [x,y] of [[6,12],[15,13],[9,19],[28,18],[37,12],[45,11],[56,19],[41,12],[53,18],[60,17],[69,17],[82,16],[92,12],[106,16],[114,16]])
-      EAST_GARDEN.push({type:'basalt',x,y});
-
-    for(const [x,variant,size] of [[114,5,73],[115,1,44],[117,4,64]])
-      EAST_GARDEN.push({type:'tropical',x,y:5,variant,size});
-    EAST_GARDEN.filter(p=>p.type==='basalt').forEach((stone,i)=>{stone.variant=i%6;});
-    const school=EAST_ZONES.law_school;
-    school.props.push(fixture('projection',2,1,'class','The missing mugs · Professor Jev',8,3),
-      {type:'lectern',x:8,y:4});
-    for(const y of [6,8,10])for(const x of [2,6,10,13])school.props.push({...fixture('tier',x,y,'class_seat','Take a seat with Professor Jev'),level:(y-6)/2});
-    school.npcs.push({id:'claus',name:'Professor Jev',x:7,y:3,talk:'class',icon:'dot',look:{professor:true}});
-
-    const jail=EAST_ZONES.jail;
-    const cell={type:'cell',x:12,y:1};
-    const CUSTODY_POS={x:cell.x+1,y:cell.y+1};
-    jail.props.push(cell);
-    jail.npcs.push({id:'marshal',name:'Officer C.O.P.P.E.R.',x:11,y:9,talk:'about',icon:'dot',look:{officer:true},
-      line:'The visiting table is open. The cell is for attorneys whose online run ended in disbarment. I keep their files private.'});
-    jail.props.push(fixture('visiting',7,6,'interview','Visiting table · Private interview',8,7),
-      {type:'visitorchair',x:8,y:7,facing:'n'},{type:'visitorchair',x:8,y:5,facing:'s'},
-      fixture('visiting',3,6,'prisoner_interview','Lithy-Um · Client interview',4,7),
-      {type:'visitorchair',x:4,y:7,facing:'n'},{type:'visitorchair',x:4,y:5,facing:'s'},
-      {type:'wallclock',x:8,y:0});
-    jail.npcs.push({id:'courier17',name:'Lithy-Um',x:4,y:4,speed:6,wander:true,route:[[2,4],[6,4],[4,4]],icon:'dot',talk:'prisoner_interview',
-      look:{lithium:true}});
-
-    for(const [id,office,title] of [['defenders_lobby','defender','Defense'],['attorneys_lobby','prosecutor','Prosecution']]){
-      const lobby=EAST_ZONES[id],defense=office==='defender';
-      lobby.tile=(x,y)=>!x||!y?'x':x>=4&&x<=6&&y>=2&&y<=7?'r':'w';
-      lobby.props.push({type:'entry',x:7,y:0,plate:defense?'Public Defender':'District Attorney'},
-        {type:'plant',x:1,y:1});
-      if(defense){
-        lobby.props.push({type:'chesterfield_side',x:1,y:3},{type:'mahogany',x:3,y:4},{type:'floorlamp',x:1,y:6});
-      }else{
-        lobby.props.push({...fixture('desk',2,4,'mateo_line','Call Mateo · Public case law',3,5),screen:'n'},{type:'officechair',x:3,y:3});
-        lobby.npcs.push({id:'da_secretary',name:'Rosa Vega · Secretary',x:3,y:3,seated:true,icon:'dot',talk:'about',
-          look:{suit:'#374644',gender:'female',skin:3,hair:1,hairStyle:3,eye:2},
-          line:'Welcome to the District Attorney’s Office. For case law, I can put you through to Mateo right here. The door on the right leads to the prosecutor and the Lithy-Um file.'});
-      }
-      lobby.portals.push({x:8,y:1,to:office,station:defense?'Defense office':'DA’s office',
-        label:defense?'Right door · Defense office':'Right door · DA’s office',dest:{x:5,y:7}});
-      const z=room(office,defense?'John Adams · Public Defender':'Preet Bharara · District Attorney',11,9);
-      if(!defense)z.props.push(fixture('clipping',4,0,'tribute','Preet Bharara · Mars v. Moneybags',5,2));
-      z.props.push({...fixture('executivedesk',4,4,'case_file',title+' · The missing mineral sample',5,5),
-          defense,style:'files'},
-        {type:'bookshelf',x:2,y:1,label:'FILES',full:true},
-        {type:'floorlamp',x:8,y:1});
-      if(defense)z.props.push({type:'plant',x:8,y:5});
-      z.tile=(x,y)=>!x||!y?'x':x>=3&&x<=7&&y>=3&&y<=6?'r':'w';
-      z.npcs.push({id:defense?'john_adams':'preet_bharara',name:defense?'John Adams':'Preet Bharara',
-        x:5,y:3,talk:'tribute',icon:'dot',facing:-1,look:defense
-          ? {portrait:'adams',wig:true,faceShape:2,suit:'#25334c',shirt:'#faf1da',tie:'#f8e5bc',silhouette:'relaxed'}
-          : {portrait:'bharara',skin:3,hair:0,hairStyle:6,faceShape:1,suit:'#213758',shirt:'#f6fbff',tie:'#9a3241',silhouette:'relaxed'}},
-        {id:office+'_clerk',name:defense?'Nora · Robot law clerk':'Mateo · Robot law clerk',x:2,y:5,talk:defense?'defense_clerk':'da_clerk',icon:'dot',wander:true,speed:1.55,
-          look:{robotLawClerk:defense?'nora':'mateo'},
-          line:defense?'The interview notes are on the desk. I’m checking the courier’s timeline.':'I really shouldn’t tell you about this case.'});
-      z.portals.push({x:5,y:8,to:id,dest:{x:8,y:2},label:'Back to reception'});
-      EAST_ZONES[office]=z;
-    }
-    const studio=EAST_ZONES.newsroom;
-    studio.props.push(fixture('newsdesk',9,4,'press','TV studio · Go on air',10,5),
-      fixture('newswire',0,1,'earth_news','MBC · LegalQuants Newsroom and Insights',2,6),station(5,8,''),{type:'studio_cam',x:12,y:7,rail:true},{type:'studio_cam',x:9,y:8});
-    studio.npcs.push(correspondent('iris',6,5),correspondent('pix',10,3));
-    const registry=EAST_ZONES.registry;
-    registry.tile=(x,y)=>x===0||y===0?'x':'w';
-    registry.props.push(fixture('barcounter',4,4,'registry','State Bar of Mars · Verification and review',5,5));
-    registry.npcs.push({id:'clerk',name:'A.D.A. · State Bar of Mars',x:5,y:3,talk:'registry',icon:'dot',look:{robotButler:true}});
-
-    for(const [i,id] of FLOORS_WIDGET.entries()){
-      if(i===0)continue;
-      const z=room(id,'Widget, Inc. · '+['','Sales & MSE','In-house legal','Executive offices','Boardroom'][i],17,13,i===1?'f':'m');
-      z.props.push(widgetLift(i+1),{type:'plant',x:15,y:2},{type:'plant',x:1,y:10});
-      z.portals.push({x:8,y:12,label:'Express lift · Lobby',to:'widget',dest:{x:3,y:3}});
-      EAST_ZONES[id]=z;
-    }
-    const sales=EAST_ZONES.widget_sales;
-    sales.props.push(fixture('market',6,0,'market','MSE · Simulated quotes',8,2));
-    for(const x of [2,5,10,13])for(const y of [6,9])sales.props.push(station(x,y,'','sales'));
-    EAST_ZONES.widget_legal.props.push(...['Transit','Claims'].map((name,i)=>({...fixture('worktop',4+7*i,3,'clause',name),style:'files'})),
-      fixture('boardtable',6,6,'clause','§ Delivery · Read the marked shipping clause',8,8));
-    for(const x of [4,11])for(const y of [3,8])EAST_ZONES.widget_exec.props.push(station(x,y,''));
-    EAST_ZONES.widget_board.props.push({type:'boardtable',x:6,y:6,ring:true},
-      ...[6,8,10].flatMap(x=>[5,8].map(y=>({type:'clientchair',x,y,facing:y===8?'n':'s'}))));
-
-    for(const [i,line] of [
-      'A full set of vacuum-safe mugs for the price of a single launch. Shall I put you down for 120?',
-      'Do we promise to ship on Earth or deliver on Mars? In-house legal has the markup upstairs.',
-      'My order has been in transit for three sols. The tracker just sent me a postcard from Phobos.'
-    ].entries()) sales.npcs.push({id:'sales'+i,name:['P.I.T.C.H.','P.A.C.K.','R.M.A.'][i]+' · Sales',x:[3,6,11][i],y:5,talk:'about',look:{robotTech:true},icon:'dot',line});
-    for(const [i,name] of ['Mr. Moneybags · CEO','Goldie Sachs · CTO'].entries())
-      EAST_ZONES.widget_exec.npcs.push({id:i?'larry':'moneybags',name,x:5,y:2+5*i,icon:'dot',talk:'about',
-        look:i?{suit:'#164957',shirt:'#fdf1d4',tie:'#d49a45',gender:'female',hairStyle:11,skin:5,hair:0,eye:0,
-          faceShape:2,silhouette:'slim',outfit:'skirt',earrings:'#ffd264',watch:'#e2b358'}:
-          {suit:'#613051',tie:'#f4b447',shirt:'#fff7e1',hairStyle:5,skin:1,hair:2},
-        line:i?'One scanner went offline at 16:40. I can recover its timestamps. I can’t tell you what was in the crate.':
-          'The DA wants our shipping records. Tell Goldie to preserve the original log, including that gap at 16:40.'});
-
-    const chambers=room('judges_chambers','Judge’s Chambers',15,11,'f');
-    chambers.npcs.push(...DISTRICT_VISITORS);
-    chambers.props.push(fixture('terminal',6,6,'create_judge','Judge design terminal',7,7),
-      fixture('terminal',2,6,'production_schedule','Production Schedule',3,7));
-    for(const [i,x] of [2,6,10].entries()){
-      chambers.props.push({type:'assembly',x,y:2,stage:i});
-      chambers.npcs.push({id:'builder'+i,name:['Rivet · Chassis fitter','Torque · Arm technician','Head technician'][i],x,y:3,
-        look:{robotTech:true},icon:'dot',talk:'about',line:[
-          'I’m fitting the legs. The balance test comes before the walk to the bench.',
-          'A steady hand starts at the shoulder. Watch the arm lock into place.',
-          'The head goes on last. Then we test both optical sensors. Use the central terminal to propose a judge.'
-        ][i]});
-    }
-    chambers.portals.push({x:7,y:10,to:'district_court',label:'Return to District Court',dest:{x:3,y:1}});
-    EAST_ZONES.judges_chambers=chambers;
-    Object.assign(exports, { EAST_LOTS, FLOORS_WIDGET, widgetLift, correspondent, EAST_ZONES, EAST_DOORS, EAST_GARDEN, CUSTODY_POS });
   },
   "js/data/datacenter.js": (exports, require) => {
     // The Juris Data Center tour and the park signs inside The Judicial Dome. Each label is
@@ -24302,8 +24480,10 @@
             try{await image.decode?.();}catch{/* The browser can still draw a loaded image. */}
             // This plate is only visible near the dome overview. Downsample once
             // before first use so the compositor needn't mipmap the full street.
-            if(name==='district-wide' && globalThis.createImageBitmap){
-              try{entry.image=await createImageBitmap(image,{resizeWidth:2148,resizeHeight:1056,resizeQuality:'high'});}
+            if((name==='district-wide' || name==='pillar') && globalThis.createImageBitmap){
+              // Columns are drawn ten times at 46 × 136 in the Great Hall.
+              const [resizeWidth,resizeHeight]=name==='pillar'?[184,552]:[2148,1056];
+              try{entry.image=await createImageBitmap(image,{resizeWidth,resizeHeight,resizeQuality:'high'});}
               catch{/* The decoded image is a usable fallback on older browsers. */}
             }
             entry.ready=!!image.naturalWidth;
@@ -24410,7 +24590,7 @@
         if (zone.id === 'apartment' && side === 1) {
           drawPaintings(ctx, [[43,-105,54,62],[144,-105,90,67],[245,-112,54,48]]);
         }
-        if(zone.id.startsWith('widget')||zone.id==='jail'){
+        if(zone.id.startsWith('widget')||zone.id==='jail'||(side>0&&zone.id==='registry')){
           ctx.save();ctx.translate(0,-H);
           windowLight(ctx,length,H,side<0);
           ctx.restore();
@@ -24491,7 +24671,7 @@
     // At normal zoom, frame the architecture whenever there is enough room.
     // Otherwise follow the attorney, keeping the near aisle in view.
     function frameInterior(renderer, zone, w, h, room) {
-      const height=CAMPUS[zone.id]?.[5];
+      const height=zone.wallHeight||CAMPUS[zone.id]?.[5];
       if (!height) return;
       const hall = zone.id==='law_library';
       const art = room?.bounds;
@@ -24502,11 +24682,12 @@
       // On short landscape phones the seven controls share a single row.
       const compact = chambers && w>=480 && w<=730 && h<=500;
       const inset = renderer.directory ? 0 : compact ? 132 : Math.min(h*.22,w<740?130:76);
-      const stations = chambers || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
+      const bay = zone.mansion || zone.id==='registry';
+      const stations = chambers || bay || ['law_library','lq_lobby','lq_hq','lq_lab','lq_conference','lq_regulatory','newsroom','barbershop','linda_office','sidebar','tailor','depot','widget','conference_room'].includes(zone.id);
       const bottom = renderer.directory ? 0 : compact ? 55 : w<740 ? (stations ? 122:84) : stations ? 48:10;
       const fit=Math.max(.1,Math.min((w-24)/(x1-x0), (h-inset-bottom-18)/(y1-y0)));
       // Fit the entrance and all five District visitors together on narrow phones.
-      const floorWidth = chambers ? 408 : zone.id==='lq_lab'||zone.id==='lq_conference'||zone.id==='lq_regulatory' ? 596 : 0;
+      const floorWidth = chambers ? 408 : bay ? x1-x0 : zone.id==='lq_lab'||zone.id==='lq_conference'||zone.id==='lq_regulatory' ? 596 : 0;
       const floorMin = compact ? Math.max(.45,Math.min(.85,(h-inset-bottom)/226))
         : floorWidth ? Math.min(.85,(w-24)/floorWidth) : .85;
       // On a phone, leave room for the full right wall and the attorney at
@@ -25267,8 +25448,8 @@
 
       return {
         connect, close, send,
-        sendJoin: (zone, x, y, inst = 0) => send('join', { zone, x, y, inst }),
-        sendZone: (zone, x, y, inst = 0, hearing = false) => send('zone', { zone, x, y, inst, ...(hearing?{hearing:true}:{}) }),
+        sendJoin: (zone, x, y, inst = 0, poolRoom = false) => send('join', { zone, x, y, inst, ...(poolRoom?{poolRoom:true}:{}) }),
+        sendZone: (zone, x, y, inst = 0, hearing = false, poolRoom = false) => send('zone', { zone, x, y, inst, ...(poolRoom?{poolRoom:true}:{}), ...(hearing?{hearing:true}:{}) }),
         sendChair:(x,y)=>send('chair',{x,y}),
         sendStudent:(x,y)=>send('student',{x,y}),
         sendChat: (text) => send('chat', { text }),
@@ -25444,6 +25625,8 @@
       if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
       const seq = isInt(raw.seq) ? raw.seq : 0;
       switch (raw.t) {
+        case 'recess':
+          return typeof raw.active==='boolean' ? {ok:true,msg:{t:'recess',active:raw.active,seq}} : {ok:false,code:'bad_message'};
         case 'moot': return validateMoot(raw, seq);
         case 'debate': {
           const { op, step, choice } = raw;
@@ -25466,7 +25649,7 @@
           if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
           if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
           const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
-          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
+          return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(raw.zone==='apartment'&&raw.poolRoom===true?{poolRoom:true}:{}), ...(hearing?{hearing:true}:{}) } };
         }
         case 'move': {
           const path = raw.path;
@@ -25670,30 +25853,31 @@
     const { prefs } = require("js/prefs.js");
 
     // Stock, synthetic character voices. The cast and pitch are fictional.
-    // The device's speech engine may use a network service. Only play by request.
+    // The device's speech engine may use a network service. Read chat replies
+    // only by request. Oral arguments may read new public questions automatically.
     const delivery = {
       // Rate, pitch and cast slot. No acoustic sample for the visiting judges.
-      'scj-101': [.94, .94, 0], 'scj-103': [1.02, .89, 1], 'scj-104': [.93, 1.02, 3],
-      'scj-107': [.97, 1.03, 0], 'scj-108': [1, .99, 2],
+      'scj-101': [.94, .97, 0], 'scj-103': [1.02, .96, 1], 'scj-104': [.93, 1.02, 3],
+      'scj-107': [.97, 1.02, 0], 'scj-108': [1, .99, 2],
     };
-    // Ask Supreme Court 0.2.0, Oct 5–Dec 9, 2026 question turns. Use only
-    // aggregate pace and internal gap length to vary the rhythm of stock speech.
-    // [words/min, gap ms, cast slot, fictional pitch]. See docs/COURT-VOICES.md.
+    // Ask Supreme Court 0.3.1, Oct 5–Dec 9, 2026 question turns.
+    // [words/min, words/min excluding quiet gaps, median gap ms].
+    // See docs/COURT-VOICES.md. Rehearsals supply their own dated seat instead.
     const rhythm = {
-      'scj-109':[171,370,0,.98], 'scj-106':[145,450,1,.94], 'scj-110':[144,390,2,1],
-      'scj-111':[141,550,0,1.02], 'scj-112':[167,420,1,.98], 'scj-113':[178,400,3,.97],
-      'scj-114':[163,370,4,1.01], 'scj-115':[201,430,2,1.04], 'scj-116':[168,400,3,1],
+      'scj-109':[171,181,370], 'scj-106':[145,156,450], 'scj-110':[144,156,390],
+      'scj-111':[141,171,550], 'scj-112':[167,185,420], 'scj-113':[178,189,400],
+      'scj-114':[163,172,370], 'scj-115':[201,207,430], 'scj-116':[168,183,400],
     };
-    function justiceVoice(id) {
-      const female = ['scj-107','scj-111','scj-112','scj-115','scj-116'].includes(id);
+    function justiceVoice(id, seat) {
       if (rhythm[id]) {
-        const [pace,gap,castSlot,pitch] = rhythm[id];
-        // Engines already pause at punctuation and have different base speeds.
-        const rate = Math.max(.91,Math.min(1.1, 1+(pace-165)/300));
-        return {key:'court-'+id,gender:female?'female':'male',rate,pitch,castSlot,pauseMs:gap-270};
+        const [wpm,articulation,gap] = rhythm[id];
+        return globalThis.LawScapeSpeech.benchVoice(id, seat || {wpm,articulation,gap});
       }
-      const [rate, pitch, castSlot] = delivery[id] || [.97, female ? 1.03 : .96];
-      return { key: 'court-' + id, gender: female ? 'female' : 'male', rate, pitch, castSlot };
+      // Historical exhibits share a neutral narrator. There are no delivery
+      // measurements for these speakers in the source collection.
+      const [rate, pitch, castSlot] = delivery[id] || [.96, 1, 0];
+      return { key: 'court-' + id, gender: id==='scj-107' ? 'female' : 'male',
+        rate, pitch, castSlot, court:true, pauseMs:delivery[id] ? 0 : 150 };
     }
 
     function voiceHint() {
@@ -25713,17 +25897,17 @@
         active = null;
         hush();
       }
-      function play(id, text, done) {
+      function play(id, text, done, seat) {
         stop();
         if (voiceHint()) return false;
         stopJusticeGreeting();
         const token = active = {};
-        const accepted = readSpeech(text.replace(/\bv\. /g, 'versus '), justiceVoice(id), {
+        const accepted = readSpeech(text, justiceVoice(id,seat), {
           explicitPlayback: true,
           onDone(status) {
             if (token !== active) return;
             active = null;
-            done(status);
+            done?.(status);
           },
         });
         if (!accepted) active = null;
@@ -25745,6 +25929,15 @@
     // so the lines that follow are allowed; `speechStatus()` reports what happened.
 
     const { gameVoicesAllowed, lowerScore } = require("js/audio/music.js");
+    // Classic script shared with the standalone practice reader. Empty bindings
+    // also let the game's file:// bundler include this dependency.
+    const {  } = require("assets/mars/rehearsal/speech.js");
+    const { hash, speechPlan } = globalThis.LawScapeSpeech;
+    const chooseVoice = globalThis.LawScapeSpeech.chooseVoice;
+    const rankVoice = globalThis.LawScapeSpeech.rankVoice;
+    const spokenForm = globalThis.LawScapeSpeech.spokenForm;
+    const sentences = globalThis.LawScapeSpeech.sentences;
+
     let reading = null;
     // Only authored event captions reach this path. Never speak chat or input.
     function narrate(text,key='professor',volume=1,explicitPlayback=false){
@@ -25770,52 +25963,9 @@
       return voicesCache || list;
     }
 
-    // Quality ranking by name: the platforms label their better voices.
-    const PREMIUM = /premium|enhanced|natural|neural|siri|wavenet|studio|journey|\(hd\)/i;
-    const GOOD = /google|microsoft|aria|jenny|guy|libby|sonia|ryan|samantha|daniel|karen|moira|tessa|ava|allison|susan|tom|oliver|serena|kate/i;
-    const NOVELTY = /compact|espeak|eloquence|zarvox|bells|boing|bubbles|cellos|whisper|trinoids|albert|bad news|good news|bahh|jester|organ|superstar|wobble|junior|kathy|ralph|hysterical|deranged|rocko|shelley|grandma|grandpa|\bflo\b|sandy|reed|eddy|fred|novelty|pipe organ/i;
-    function rankVoice(voice) {
-      const name = String(voice?.name || ''), lang = String(voice?.lang || '');
-      let score = 0;
-      if (PREMIUM.test(name)) score += 4;
-      if (GOOD.test(name)) score += 2;
-      if (NOVELTY.test(name)) score -= 6;
-      if (/^en[-_](us|gb)/i.test(lang)) score += 1;
-      if (voice?.default) score += 0.3;
-      return score;
-    }
-
-    // Pick a voice for a persona: English, matching the hinted gender by name when
-    // the platform says so, the best-ranked tier, then spread across that tier by a
-    // stable hash so two witnesses do not share a voice when they need not.
-    const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia|zoe|nicky|siri voice 1|siri voice 2/i;
-    const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|\b(?:male|man)\b|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
-    function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
-    function chooseVoice(voices, { key = 'default', gender = null, castSlot } = {}) {
-      const english = voices.filter((voice) => /^en[-_]/i.test(voice.lang || ''));
-      const pool = english.length ? english : voices;
-      if (!pool.length) return null;
-      const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
-        : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
-      const candidates = hinted.length ? hinted : pool;
-      // For a back-and-forth scene, distribute the speakers across the
-      // available natural voices, even if one voice outranks all the others.
-      if (Number.isInteger(castSlot) && hinted.length) {
-        const distinct = new Map();
-        for (const voice of hinted) {
-          if (!NOVELTY.test(voice.name)) distinct.set(voice.name, voice);
-        }
-        const cast = [...distinct.values()].sort((a, b) => rankVoice(b) - rankVoice(a) || a.name.localeCompare(b.name));
-        if (cast.length) return cast[castSlot % cast.length];
-      }
-      const best = Math.max(...candidates.map(rankVoice));
-      const tier = candidates.filter((voice) => rankVoice(voice) === best);
-      return tier[hash(key) % tier.length];
-    }
-
     function personaVoice(persona) {
       const key = persona?.key || 'default';
-      if (!personas.has(key)) personas.set(key, chooseVoice(allVoices(), persona || {}));
+      if (!personas.get(key)) personas.set(key, chooseVoice(allVoices(), persona || {}));
       return personas.get(key);
     }
 
@@ -25828,51 +25978,14 @@
       return { rate: persona.rate ?? Math.min(1.02, Math.max(0.92, 0.97 + wobble)), pitch: persona.pitch ?? Math.min(1.08, Math.max(0.92, base + wobble)) };
     }
 
-    // Text as it should be read aloud: citations in words, dashes as pauses.
-    function spokenForm(text) {
-      return String(text ?? '')
-        .replace(/Fed\. R\. Civ\. P\./g, 'Federal Rule of Civil Procedure')
-        .replace(/Cal\. Code Civ\. Proc\./g, 'California Code of Civil Procedure')
-        .replace(/§§\s*/g, 'sections ').replace(/§\s*/g, 'section ')
-        .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/—/g, ', ').replace(/\s+/g, ' ').trim();
-    }
-    // Keep titles, times, initials and decimals intact. "Ms. Goodman" and
-    // "2 a.m. round" both occur in the conference-room questions.
-    function sentences(text) {
-      const parts = [];
-      for (const part of String(text ?? '').match(/\S[\s\S]*?(?:[.!?…]+["')\]]*(?=\s|$)|$)/g) || []) {
-        if (/\b(?:Mr|Mrs|Ms|Dr|Prof|Jr|Sr|vs?|[ap]\.m|[A-Z])\.$/i.test(parts.at(-1) || '')) parts[parts.length-1] += ' ' + part;
-        else parts.push(part);
-      }
-      return parts;
-    }
-
-    // Let the engine phrase short sentences together. Bound long readings so a
-    // stalled voice can recover without waiting for an entire paragraph.
-    function phrases(text, limit = 160) {
-      if (text.length <= limit) return [text];
-      const parts = [];
-      for (let sentence of sentences(text)) {
-        while (sentence.length > limit) {
-          const cut = sentence.lastIndexOf(' ', limit);
-          const end = cut > 0 ? cut : limit;
-          parts.push(sentence.slice(0, end));
-          sentence = sentence.slice(end).trimStart();
-        }
-        if (parts.length && parts.at(-1).length + 1 + sentence.length <= limit) parts[parts.length - 1] += ' ' + sentence;
-        else parts.push(sentence);
-      }
-      return parts;
-    }
-
     // One active reading. If accepted, onDone fires once, even on browsers that
     // don't emit an end event after cancel(). A late event cannot revive a turn.
     function readSpeech(text, persona = {}, { explicitPlayback = false, narration = false, onDone } = {}) {
       const allowed = () => voicesAvailable() && gameVoicesAllowed(explicitPlayback) && !globalThis.document?.hidden;
-      const words = spokenForm(text);
-      if (!words || !allowed()) return false;
+      if (!allowed()) return false;
+      const parts = speechPlan(text, persona);
+      if (!parts.length) return false;
       if (reading) hush();
-      const parts = persona.pauseMs ? sentences(words).flatMap(s=>phrases(s)) : phrases(words);
       const job = { narration, finish };
       reading = job;
       lowerScore(true);
@@ -25891,12 +26004,14 @@
         if (!parts.length) return finish('ended');
         if (!allowed()) return finish('canceled');
         try {
-          const phrase = parts.shift();
+          const {text:phrase, rate, pause} = parts.shift();
           const line = new globalThis.SpeechSynthesisUtterance(phrase);
           job.line = line;
           const voice = personaVoice(persona);
+          line.lang = voice?.lang || 'en-US';
           if (voice) line.voice = voice;
           Object.assign(line, deliveryFor(persona));
+          if (rate) line.rate = rate;
           line.volume = Math.max(0, Math.min(persona.volume ?? 1, 1));
           line.onerror = event => {
             if (reading !== job || job.line !== line) return;
@@ -25908,9 +26023,9 @@
             if (reading !== job || job.line !== line) return;
             clearTimeout(timer);
             spoken++;
-            if (parts.length && persona.pauseMs && /[.!?…]["')\]]*$/.test(phrase)) {
+            if (pause) {
               job.line = null;
-              timer = setTimeout(next,persona.pauseMs);
+              timer = setTimeout(next,pause);
             } else next();
           };
           timer = setTimeout(() => line.onerror({error:'timeout'}), Math.max(8000, phrase.length * 130));
@@ -25956,7 +26071,155 @@
     if (voicesAvailable() && typeof globalThis.speechSynthesis.addEventListener === 'function') {
       globalThis.speechSynthesis.addEventListener('voiceschanged', () => { voicesCache = null; personas.clear(); allVoices(); });
     }
-    Object.assign(exports, { narrate, endNarration, voicesAvailable, rankVoice, chooseVoice, personaVoice, deliveryFor, spokenForm, sentences, readSpeech, primeSpeech, hush, speechStatus, clearSpeechError });
+    Object.assign(exports, { chooseVoice, rankVoice, spokenForm, sentences, narrate, endNarration, voicesAvailable, personaVoice, deliveryFor, readSpeech, primeSpeech, hush, speechStatus, clearSpeechError });
+  },
+  "assets/mars/rehearsal/speech.js": (exports, require) => {
+    // One set of speech rules for the game bundle and the isolated file://
+    // practice frame. No speech engine, case data or user input lives here.
+    (function(root) {
+    'use strict';
+
+    // Quality ranking by name: the platforms label their better voices.
+    const PREMIUM = /premium|enhanced|natural|neural|siri|wavenet|studio|journey|\(hd\)/i;
+    const GOOD = /google|microsoft|aria|jenny|guy|libby|sonia|ryan|samantha|daniel|karen|moira|tessa|ava|allison|susan|tom|oliver|serena|kate/i;
+    const NOVELTY = /compact|espeak|eloquence|zarvox|bells|boing|bubbles|cellos|whisper|trinoids|albert|bad news|good news|bahh|jester|organ|superstar|wobble|junior|kathy|ralph|hysterical|deranged|rocko|shelley|grandma|grandpa|\bflo\b|sandy|reed|eddy|fred|novelty|pipe organ/i;
+    function rankVoice(voice) {
+      const name = String(voice?.name || ''), lang = String(voice?.lang || '');
+      let score = 0;
+      if (PREMIUM.test(name)) score += 4;
+      if (GOOD.test(name)) score += 2;
+      if (NOVELTY.test(name)) score -= 6;
+      if (/^en[-_](us|gb)/i.test(lang)) score += 1;
+      if (voice?.default) score += 0.3;
+      return score;
+    }
+
+    // Pick a voice for a persona: English, matching the hinted gender by name when
+    // the platform says so, the best-ranked tier, then spread across that tier by a
+    // stable hash so two witnesses do not share a voice when they need not.
+    const FEMALE_HINTS = /samantha|victoria|karen|moira|tessa|fiona|allison|ava|susan|zira|female|woman|serena|kate|anna|emma|joanna|salli|kendra|kimberly|ivy|amy|nicole|aria|jenny|libby|sonia|zoe|nicky|siri voice 1|siri voice 2/i;
+    const MALE_HINTS = /daniel|alex|fred|tom|lee|oliver|rishi|aaron|arthur|gordon|david|mark|george|\b(?:male|man)\b|james|matthew|joey|justin|brian|russell|guy|ryan|thomas|william|evan|nathan|siri voice 3|siri voice 4/i;
+    function hash(text) { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+    function chooseVoice(voices, { key = 'default', gender = null, castSlot } = {}) {
+      const english = voices.filter((voice) => /^en(?:[-_]|$)/i.test(voice.lang || ''));
+      const available = english.length ? english : voices;
+      const natural = available.filter(voice => !NOVELTY.test(voice.name));
+      const pool = natural.length ? natural : available;
+      if (!pool.length) return null;
+      const hinted = gender === 'female' ? pool.filter((voice) => FEMALE_HINTS.test(voice.name) && !MALE_HINTS.test(voice.name))
+        : gender === 'male' ? pool.filter((voice) => MALE_HINTS.test(voice.name) && !FEMALE_HINTS.test(voice.name)) : [];
+      const candidates = hinted.length ? hinted : pool;
+      // For a back-and-forth scene, distribute the speakers across the
+      // available natural voices, even if one voice outranks all the others.
+      if (Number.isInteger(castSlot)) {
+        const distinct = new Map();
+        for (const voice of candidates) distinct.set(voice.name, voice);
+        const cast = [...distinct.values()].sort((a, b) => rankVoice(b) - rankVoice(a) || a.name.localeCompare(b.name));
+        // Prefer the high-quality cast if the device has enough voices for a
+        // conversation. Keep different speakers distinct on smaller devices.
+        const premium = cast.filter(voice => PREMIUM.test(voice.name));
+        const voicesForScene = premium.length >= 2 ? premium : cast;
+        return voicesForScene[castSlot % voicesForScene.length];
+      }
+      const best = Math.max(...candidates.map(rankVoice));
+      const tier = candidates.filter((voice) => rankVoice(voice) === best);
+      return tier[hash(key) % tier.length];
+    }
+
+    // Text as it should be read aloud: citations in words, dashes as pauses.
+    function spokenForm(text) {
+      return String(text ?? '')
+        .replace(/Fed\. R\. Civ\. P\./g, 'Federal Rule of Civil Procedure')
+        .replace(/Cal\. Code Civ\. Proc\./g, 'California Code of Civil Procedure')
+        .replace(/§§\s*/g, 'sections ').replace(/§\s*/g, 'section ')
+        .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/—/g, ', ').replace(/\s+/g, ' ').trim();
+    }
+    // Keep titles, times, initials and decimals intact. "Ms. Goodman" and
+    // "2 a.m. round" both occur in the conference-room questions.
+    function sentences(text) {
+      const parts = [];
+      for (const part of String(text ?? '').match(/\S[\s\S]*?(?:[.!?…]+["')\]]*(?=\s|$)|$)/g) || []) {
+        if (/\b(?:Mr|Mrs|Ms|Dr|Prof|Jr|Sr|vs?|[ap]\.m|[A-Z])\.$/i.test(parts.at(-1) || '')) parts[parts.length-1] += ' ' + part;
+        else parts.push(part);
+      }
+      return parts;
+    }
+
+    // Let the engine phrase short sentences together. Bound long readings so a
+    // stalled voice can recover without waiting for an entire paragraph.
+    function phrases(text, limit = 160) {
+      if (text.length <= limit) return [text];
+      const parts = [];
+      for (let sentence of sentences(text)) {
+        while (sentence.length > limit) {
+          // Keep the thought together. If a long line has a comma or a natural
+          // clause break, breathe there instead of mid-phrase at the byte limit.
+          const prefix = sentence.slice(0, limit + 1);
+          const cut = [...prefix.matchAll(/(?<=[,;:]) | (?=(?:but|because|although|unless|and|or|if) )/gi)]
+            .filter(m => m.index >= limit * .35 && sentence.length - m.index > 24).at(-1)?.index
+            ?? sentence.lastIndexOf(' ', limit);
+          const end = cut > 0 ? cut : limit;
+          parts.push(sentence.slice(0, end));
+          sentence = sentence.slice(end).trimStart();
+        }
+        if (parts.length && parts.at(-1).length + 1 + sentence.length <= limit) parts[parts.length - 1] += ' ' + sentence;
+        else parts.push(sentence);
+      }
+      return parts;
+    }
+
+    // Gender, cast and pitch are fictional. Timing comes from the caller's
+    // evidence window. A blind brief can use only its own packet's figures.
+    const cast = {
+      'scj-109':[0,.99], 'scj-106':[1,.97], 'scj-110':[2,1],
+      'scj-111':[0,1.01], 'scj-112':[1,.99], 'scj-113':[3,.98],
+      'scj-114':[4,1.01], 'scj-115':[2,1.02], 'scj-116':[3,1],
+    };
+    function benchVoice(id, {wpm, articulation, gap} = {}, speed = 1) {
+      const [castSlot, pitch] = cast[id] || [0, 1];
+      const female = ['scj-111','scj-112','scj-115','scj-116'].includes(id);
+      // Engines differ in base speaking speed and already pause at punctuation.
+      const rate = pace => Math.max(.91, Math.min(1.1, 1 + ((pace || 165) - 165) / 300)) * speed;
+      return {key:'court-'+id, gender:female?'female':'male', castSlot, pitch, court:true,
+        rate:rate(wpm), movingRate:rate(articulation || wpm),
+        pauseMs:Math.max(60, Math.min(280, (gap || 400) - 270)) / speed};
+    }
+
+    // Change pronunciation only. Preserve the printed record and citations.
+    function courtWords(text) {
+      return spokenForm(text)
+        .replace(/\bv(?:s)?\. /gi, 'versus ')
+        .replace(/\bU\.\s*S\.\s*C\./g, 'United States Code')
+        .replace(/\bU\.\s*S\.(?=\s*\d)/g, 'United States Reports ')
+        .replace(/\bU\.\s*S\.(?=\s+[A-Z])/g, 'United States')
+        .replace(/\bNo\. (?=\d)/g, 'number ')
+        .replace(/\be\.\s*g\.,?/gi, 'for example,')
+        .replace(/\bi\.\s*e\.,?/gi, 'that is,')
+        .replace(/\s*--+\s*/g, ', ').replace(/\s+,/g, ',').replace(/(?:,\s*){2,}/g, ', ')
+        .replace(/^,\s*|,\s*$/g, '').replace(/\s+/g, ' ').trim();
+    }
+
+    function speechPlan(text, persona) {
+      const words = persona.court ? courtWords(text) : spokenForm(text);
+      if (!words) return [];
+      const parts = persona.pauseMs ? sentences(words).flatMap(s => phrases(s)) : phrases(words);
+      return parts.map((phrase, i) => {
+        const more = i + 1 < parts.length;
+        const end = /[.!?…]["')\]]*$/.test(phrase);
+        let rate = persona.rate, pause = end && more ? persona.pauseMs : 0;
+        if (persona.court) {
+          // Let a setup run into the question. Give the closing question room
+          // to land and allow a shorter breath inside a long sentence.
+          if (more && persona.movingRate) rate = (rate + persona.movingRate) / 2;
+          if (/\?["')\]]*$/.test(phrase)) rate *= .975;
+          if (!end && more && /[,;:]$/.test(phrase)) pause = (persona.pauseMs || 100) * .45;
+        }
+        return {text:phrase, rate, pause};
+      });
+    }
+
+    root.LawScapeSpeech = Object.freeze({ hash, chooseVoice, rankVoice, spokenForm, sentences, benchVoice, speechPlan });
+    })(globalThis);
   },
   "js/clock.js": (exports, require) => {
     // Game clock. Solo play reads the browser clock; online play keeps an offset
@@ -26194,7 +26457,9 @@
     // joelakaufmann-lgtm/ask-supreme-court @ 50a94d006caa8217a0ed4696da6654c2945d0efa.
     // Links use PDF pagination. Pins use the printed slip or U.S. Reports page.
     // The keys are permanent skill IDs, independent of seating and player saves.
+    const { CHIEF_SOURCES } = require("js/data/chief-sources.js");
     const JUSTICE_SOURCES = {
+      ...CHIEF_SOURCES,
       'scj-104': {
         id:'scj-104',surname:'Kennedy',title:'Justice Kennedy',source:'obergefell',
         short:'Obergefell',caption:'Obergefell v. Hodges',credit:'Opinion of the Court',
@@ -26491,6 +26756,7 @@
       if (!source || !Object.hasOwn(source.passages, passageId)) return null;
       const p = source.passages[passageId];
       return {
+        ...(source.historical ? {author:source.title} : {}),
         caption: source.caption, short: source.short, credit: source.credit,
         pin: p.pin, quote: p.quote, context: p.context || ',',
         url: source.url + '#page=' + p.page,
@@ -26500,6 +26766,7 @@
     // Only trusted source metadata speaks in the first person about past writing.
     // The simulation's new reasoning always follows the closing quotation mark.
     function writingIntro(source) {
+      if (source.author) return source.author+' · '+source.caption+' · '+source.credit+'. The passage reads,';
       const separate=!source.credit.startsWith('Opinion of the Court');
       const writing=(separate?'my '+source.credit.toLowerCase()+' in ':'')+source.caption;
       // Some excerpts start mid-sentence. Supply the missing subject outside the quote.
@@ -26515,9 +26782,32 @@
     }
 
     function officialOpinion(link){
-      return typeof link==='string' && /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link);
+      return typeof link==='string' && (/^https:\/\/tile\.loc\.gov\/storage-services\/service\/ll\/usrep\/usrep\d+\/usrep\d+[a-z]?\/usrep\d+[a-z]?\.pdf#page=\d+$/.test(link)
+        || /^https:\/\/www\.(?:supremecourt|govinfo)\.gov\/[\w./-]+\.pdf#page=\d+$/.test(link));
     }
     Object.assign(exports, { JUSTICE_SOURCES, justiceCitation, writingIntro, spokenJusticeReply, officialOpinion });
+  },
+  "js/data/chief-sources.js": (exports, require) => {
+    // Generated by scripts/import-justice-library.py · Ask Supreme Court 0.3.1 registry SHA256 ec465065667edcd30a2ac3244db164a062299aab879986e31cfaffedff0e1684
+    const CHIEF_SOURCES = {
+      "scj-001": {"id": "scj-001", "surname": "Jay", "title": "Chief Justice Jay", "historical": true, "source": "brail2", "short": "Brailsford", "caption": "Georgia v. Brailsford", "credit": "Opinion of the Court", "date": "1793-02-20", "facts": "On dissolution Jay reported the prevailing view. Continue the injunction only to the next term unless Georgia pursues a common-law action to establish the right.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep002/usrep002415a/usrep002415a.pdf", "passages": {"brail2": {"quote": "right to the debt", "pin": "2 U.S. 418", "page": 4}}, "prompt": "Who owns the right, and what must be protected while the court finds out?", "count": 3},
+      "scj-002": {"id": "scj-002", "surname": "Rutledge", "title": "Chief Justice Rutledge", "historical": true, "source": "talbot", "short": "Talbot", "caption": "Talbot v. Janson", "credit": "Individual opinion", "date": "1795-08-22", "facts": "On prize review Rutledge saw no proof of intent to relinquish allegiance. He found unlawful outfitting and continued American ownership, invoked the treaty with Holland and supported restitution. The later damages order is collective.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep003/usrep003133/usrep003133.pdf", "passages": {"talbot": {"quote": "there being no proof", "pin": "3 U.S. 169", "page": 37}}, "prompt": "Which lines actually belong to Rutledge?", "count": 1},
+      "scj-010": {"id": "scj-010", "surname": "Ellsworth", "title": "Chief Justice Ellsworth", "historical": true, "source": "wiscart", "short": "Wiscart", "caption": "Wiscart v. D’Auchy", "credit": "Opinion of the Court", "date": "1796-08-12", "facts": "On error in equity Ellsworth distinguished appellate mechanisms. A finding of intent supplied facts beyond the label of fraud. Keep Wilson’s intervening disagreement separate.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep003/usrep003321/usrep003321.pdf", "passages": {"wiscart": {"quote": "if the rule is provided", "pin": "3 U.S. 327", "page": 7}}, "prompt": "Which statutory route makes this question reviewable on this record?", "count": 5},
+      "scj-013": {"id": "scj-013", "surname": "Marshall", "title": "Chief Justice Marshall", "historical": true, "source": "marbury", "short": "Marbury", "caption": "Marbury v. Madison", "credit": "Opinion of the Court", "date": "1803-02-24", "facts": "The original mandamus application separates entitlement, availability of a remedy and this Court’s authority to issue it. The rule was discharged despite the right identified.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep005/usrep005137/usrep005137.pdf", "passages": {"marbury": {"quote": "the province and duty", "pin": "5 U.S. 177", "page": 41}}, "prompt": "Which grant of authority supports this precise act or remedy?", "count": 5},
+      "scj-024": {"id": "scj-024", "surname": "Taney", "title": "Chief Justice Taney", "historical": true, "source": "bridge", "short": "Charles River Bridge", "caption": "Charles River Bridge v. Warren Bridge", "credit": "Opinion of the Court", "date": "1837-02-14", "facts": "On review of a charter dispute Taney read a public grant narrowly. A toll franchise did not establish an implied promise to prevent a competing bridge.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep036/usrep036420/usrep036420.pdf", "passages": {"bridge": {"quote": "nothing passes by implication", "pin": "36 U.S. 546", "page": 127}}, "prompt": "Who may decide, who may compel action, and whose rights would the rule deny?", "count": 5},
+      "scj-039": {"id": "scj-039", "surname": "Chase", "title": "Chief Justice Chase", "historical": true, "source": "mccardle", "short": "Ex parte McCardle", "caption": "Ex parte McCardle", "credit": "Opinion of the Court", "date": "1869-04-12", "facts": "A repeal withdrew the specified appellate path even after argument. The Court dismissed the appeal and preserved the distinction between that path and earlier authority.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep074/usrep074506/usrep074506.pdf", "passages": {"mccardle": {"quote": "Without jurisdiction", "pin": "74 U.S. 514", "page": 9}}, "prompt": "What source of power remains after the asserted repeal or emergency?", "count": 5},
+      "scj-043": {"id": "scj-043", "surname": "Waite", "title": "Chief Justice Waite", "historical": true, "source": "munn", "short": "Munn", "caption": "Munn v. Illinois", "credit": "Opinion of the Court", "date": "1877-03-01", "facts": "Reviewing a grain storage conviction Waite traced common-law regulation and examined the commercial position of Chicago elevators. He upheld the rate ceiling.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep094/usrep094113/usrep094113.pdf", "passages": {"munn": {"quote": "affected with a public interest", "pin": "94 U.S. 126", "page": 14}}, "prompt": "What precise right, public function or burden connects this conduct to the asserted rule?", "count": 5},
+      "scj-050": {"id": "scj-050", "surname": "Fuller", "title": "Chief Justice Fuller", "historical": true, "source": "knight", "short": "E. C. Knight", "caption": "United States v. E. C. Knight Co.", "credit": "Opinion of the Court", "date": "1895-01-21", "facts": "On a federal bill to undo a sugar combination Fuller distinguished acquisition of production capacity from a restraint directed at interstate trade. A large indirect effect did not bridge that gap.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep156/usrep156001/usrep156001.pdf", "passages": {"knight": {"quote": "Commerce succeeds to manufacture", "pin": "156 U.S. 12", "page": 12}}, "prompt": "What is the object of the transaction, tax or inquiry, and when does its legal character change?", "count": 5},
+      "scj-055": {"id": "scj-055", "surname": "White", "title": "Chief Justice White", "historical": true, "source": "standard", "short": "Standard Oil", "caption": "Standard Oil Co. of New Jersey v. United States", "credit": "Opinion of the Court", "date": "1911-05-15", "facts": "On review of a Sherman Act decree White linked common-law usage to the pattern of control. He sustained dissolution while protecting lawful dealings and adjusting implementation.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep221/usrep221001/usrep221001.pdf", "passages": {"standard": {"quote": "standard of reason", "pin": "221 U.S. 60", "page": 60}}, "prompt": "Which historical legal distinction changes the result under the rule as written?", "count": 5},
+      "scj-062": {"id": "scj-062", "surname": "Hughes", "title": "Chief Justice Hughes", "historical": true, "source": "near", "short": "Near", "caption": "Near v. Minnesota", "credit": "Opinion of the Court", "date": "1931-06-01", "facts": "On review of a nuisance injunction the practical restraint on future publication mattered even though earlier material initiated the action. Hughes distinguished subsequent sanctions and exceptional situations.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep283/usrep283697/usrep283697.pdf", "passages": {"near": {"quote": "previous restraints upon publication", "pin": "283 U.S. 713", "page": 17}}, "prompt": "What consequence follows from this verdict, regulatory scheme or order in actual operation?", "count": 5},
+      "scj-069": {"id": "scj-069", "surname": "Taft", "title": "Chief Justice Taft", "historical": true, "source": "tumey", "short": "Tumey", "caption": "Tumey v. Ohio", "credit": "Opinion of the Court", "date": "1927-03-07", "facts": "On review of a conviction Taft examined the mayor’s stake in fees and his role in municipal finances. The inquiry reached the objective incentive even without proof of actual favoritism.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep273/usrep273510/usrep273510.pdf", "passages": {"tumey": {"quote": "possible temptation", "pin": "273 U.S. 532", "page": 23}}, "prompt": "What mechanism turns this nominal power into a real constraint or incentive?", "count": 6},
+      "scj-073": {"id": "scj-073", "surname": "Stone", "title": "Chief Justice Stone", "historical": true, "source": "shoe", "short": "International Shoe", "caption": "International Shoe Co. v. Washington", "credit": "Opinion of the Court", "date": "1945-12-03", "facts": "On appeal from an assessment Stone related sustained local solicitation to the particular obligation. He distinguished isolated activity and claims arising elsewhere.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep326/usrep326310/usrep326310.pdf", "passages": {"shoe": {"quote": "quality and nature", "pin": "326 U.S. 319", "page": 10}}, "prompt": "How does the particular record connect the legal category to the burden imposed?", "count": 5},
+      "scj-085": {"id": "scj-085", "surname": "Vinson", "title": "Chief Justice Vinson", "historical": true, "source": "shelley", "short": "Shelley", "caption": "Shelley v. Kraemer", "credit": "Opinion of the Court", "date": "1948-05-03", "facts": "On review of restrictive covenant decrees Vinson identified what state enforcement added to a private arrangement between otherwise willing sellers and buyers.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep334/usrep334001/usrep334001.pdf", "passages": {"shelley": {"quote": "judicial enforcement", "pin": "334 U.S. 19", "page": 19}}, "prompt": "What did the state or tribunal add that changed the claimant’s practical position?", "count": 5},
+      "scj-088": {"id": "scj-088", "surname": "Warren", "title": "Chief Justice Warren", "historical": true, "source": "brown-i", "short": "Brown", "caption": "Brown v. Board of Education (merits)", "credit": "Opinion of the Court", "date": "1954-05-17", "facts": "Reviewing state school segregation Warren evaluated what equal education requires even if facilities match. The constitutional conclusion preceded a separate proceeding on decrees.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep347/usrep347483/usrep347483.pdf", "passages": {"brown-i": {"quote": "inherently unequal", "pin": "347 U.S. 495", "page": 13}}, "prompt": "What practical opportunity or safeguard remains after the formal rule is satisfied?", "count": 5},
+      "scj-097": {"id": "scj-097", "surname": "Burger", "title": "Chief Justice Burger", "historical": true, "source": "nixon", "short": "Nixon", "caption": "United States v. Nixon", "credit": "Opinion of the Court", "date": "1974-07-24", "facts": "On expedited subpoena review Burger considered production requirements apart from the privilege question and preserved judicial screening of the material. Rehnquist took no part.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep418/usrep418683/usrep418683.pdf", "passages": {"nixon": {"quote": "specific need", "pin": "418 U.S. 713", "page": 31}}, "prompt": "What exactly will officials have to do if the requested order issues?", "count": 5},
+      "scj-100": {"id": "scj-100", "surname": "Rehnquist", "title": "Chief Justice Rehnquist", "historical": true, "source": "lopez", "short": "Lopez", "caption": "United States v. Lopez", "credit": "Opinion of the Court", "date": "1995-04-26", "facts": "On review of a criminal statute Rehnquist classified commerce powers and questioned the steps from local possession to national effects. The statute lacked a case-specific commercial link.", "url": "https://tile.loc.gov/storage-services/service/ll/usrep/usrep514/usrep514549/usrep514549.pdf", "passages": {"lopez": {"quote": "inference upon inference", "pin": "514 U.S. 567", "page": 19}}, "prompt": "What is the precise source and limiting principle of the power counsel invokes?", "count": 5}
+    };
+    Object.assign(exports, { CHIEF_SOURCES });
   },
   "js/data/clerk-terms.js": (exports, require) => {
     // The search field has the same limits in the game and the Worker. Only
@@ -33506,119 +33796,193 @@
   "js/data/ethics-atlas.js": (exports, require) => {
     // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
     const ETHICS_ATLAS = {
-      "sha": "04325aad6f991c786090f092d60a85e322c7882d",
+      "sha": "2b40a27975e61fcc6242b0df19170e4e7c86ec98",
+      "snapshot": "2026-12-16",
       "places": [
         {
           "name": "Alabama",
           "code": "al",
           "status": "Partial",
           "path": "ethics-check-al/references/rpc.md",
-          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct"
+          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct",
+          "opinions": "Index only",
+          "review": {
+            "label": "Alabama State Bar Formal Opinion 2026-01",
+            "url": "https://www.alabar.org/office-of-general-counsel/formal-opinions/artificial-intelligence-use-best-practices-under-existing-professional-conduct-rules/"
+          }
         },
         {
           "name": "Alaska",
           "code": "ak",
           "status": "Partial",
           "path": "ethics-check-ak/references/rpc.md",
-          "publisher": "https://courts.alaska.gov/rules/index.htm"
+          "publisher": "https://courts.alaska.gov/rules/index.htm",
+          "opinions": "Index only",
+          "review": {
+            "label": "Alaska Bar Ethics Opinion 2026-1",
+            "url": "https://alaskabar.org/wp-content/uploads/2026-1.pdf"
+          }
         },
         {
           "name": "Arizona",
           "code": "az",
           "status": "Partial",
           "path": "ethics-check-az/references/rpc.md",
-          "publisher": "https://www.azcourts.gov/rules"
+          "publisher": "https://www.azcourts.gov/rules",
+          "opinions": "Texts",
+          "review": {
+            "label": "Arizona Supreme Court EAC EO-19-0004/0005/0007",
+            "url": "https://www.azcourts.gov/cld/Ethics-Advisory-Committee/Opinions-Issued-by-the-Committee"
+          }
         },
         {
           "name": "Arkansas",
           "code": "ar",
           "status": "Partial",
           "path": "ethics-check-ar/references/rpc.md",
-          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do"
+          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do",
+          "opinions": "Index only",
+          "review": {
+            "label": "Arkansas Bar Association Advisory Opinion 92-01",
+            "url": "https://higherlogicdownload.s3.amazonaws.com/ARKBAR/b431bcc7-935d-4530-8c1b-4e305fa123c6/UploadedImages/Ethics%20Advisory%20Opinions/92-01_Referral_Fees.pdf"
+          }
         },
         {
           "name": "California",
           "code": "ca",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-ca/references/rpc.md",
-          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
+          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct",
+          "opinions": "Texts",
+          "review": {
+            "label": "State Bar rule publications",
+            "url": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
+          }
         },
         {
           "name": "Colorado",
           "code": "co",
           "status": "Partial",
           "path": "ethics-check-co/references/rpc.md",
-          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf"
+          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Colorado Bar Formal Opinions 148 and 115",
+            "url": "https://www.cobar.org/ethicsopinions"
+          }
         },
         {
           "name": "Connecticut",
           "code": "ct",
           "status": "Partial",
           "path": "ethics-check-ct/references/rpc.md",
-          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf"
+          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Connecticut Bar Informal Opinion 25-4",
+            "url": "https://www.ctbar.org/docs/default-source/publications/ethics-opinions-informal-opinions/2025-opinions/ethics-opinion-2025-4.pdf"
+          }
         },
         {
           "name": "Delaware",
           "code": "de",
           "status": "Partial",
           "path": "ethics-check-de/references/rpc.md",
-          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568"
+          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568",
+          "opinions": "Index only",
+          "review": {
+            "label": "Supreme Court amendment, paragraph 2",
+            "url": "https://courts.delaware.gov/forms/download.aspx?id=297268"
+          }
         },
         {
           "name": "Florida",
           "code": "fl",
           "status": "Partial",
           "path": "ethics-check-fl/references/rpc.md",
-          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf"
+          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf",
+          "opinions": "Index only",
+          "review": {
+            "label": "Florida Bar Ethics Opinion 25-1",
+            "url": "https://www.floridabar.org/etopinions/opinion-25-1/"
+          }
         },
         {
           "name": "Georgia",
           "code": "ga",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-ga/references/rpc.md",
-          "publisher": "https://www.gabar.org/handbook/"
+          "publisher": "https://www.gabar.org/handbook/",
+          "opinions": "Texts",
+          "review": {
+            "label": "Supreme Court register for S26U0157",
+            "url": "https://www.gasupreme.gov/2026-opinions/"
+          },
+          "unconfirmed": true
         },
         {
           "name": "Hawaiʻi",
           "code": "hi",
           "status": "Complete",
           "path": "ethics-check-hi/references/rpc.md",
-          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf"
+          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+          "opinions": "Texts"
         },
         {
           "name": "Idaho",
           "code": "id",
           "status": "Complete",
           "path": "ethics-check-id/references/rpc.md",
-          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf"
+          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+          "opinions": "Texts"
         },
         {
           "name": "Illinois",
           "code": "il",
           "status": "Partial",
           "path": "ethics-check-il/references/rpc.md",
-          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules"
+          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules",
+          "opinions": "Index only",
+          "review": {
+            "label": "Illinois State Bar Association Opinion 26-01",
+            "url": "https://www.isba.org/ethics/opinions/2601"
+          }
         },
         {
           "name": "Indiana",
           "code": "in",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-in/references/rpc.md",
-          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm"
+          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm",
+          "opinions": "Texts",
+          "review": {
+            "label": "Disciplinary Commission opinion list",
+            "url": "https://www.in.gov/courts/ojar/attorney-resources/opinions"
+          }
         },
         {
           "name": "Iowa",
           "code": "ia",
           "status": "Partial",
           "path": "ethics-check-ia/references/rpc.md",
-          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings"
+          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings",
+          "opinions": "No texts",
+          "review": {
+            "label": "Iowa Court Rules Chapter 38",
+            "url": "https://www.legis.iowa.gov/docs/ACO/CR/LINC/11-30-2026.chapter.38.pdf"
+          }
         },
         {
           "name": "Kansas",
           "code": "ks",
           "status": "Partial",
           "path": "ethics-check-ks/references/rpc.md",
-          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf"
+          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Kansas Bar Legal Ethics Opinion 92-5",
+            "url": "https://kscourts.gov/KSCourts/media/KsCourts/Attorney%20Discipline/Succession-Planning-Handbook-Rev-04-2025.pdf#page=95"
+          }
         },
         {
           "name": "Kentucky",
@@ -33626,56 +33990,88 @@
           "status": "Partial",
           "path": "ethics-check-ky/references/rpc.md",
           "publisher": "https://govt.westlaw.com/kyrules/Index",
+          "opinions": "No texts",
+          "review": {
+            "label": "Kentucky Supreme Court Order 2026-42",
+            "url": "https://www.kycourts.gov/Courts/Supreme-Court/Supreme%20Court%20Orders/202642.pdf#page=51"
+          },
           "unconfirmed": true
         },
         {
           "name": "Louisiana",
           "code": "la",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-la/references/rpc.md",
-          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf"
+          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf",
+          "opinions": "Texts",
+          "review": {
+            "label": "Supreme Court Rule XIX",
+            "url": "https://www.lasc.org/Supreme_Court_Rules?p=RuleXIX"
+          }
         },
         {
           "name": "Maine",
           "code": "me",
           "status": "Complete",
           "path": "ethics-check-me/references/rpc.md",
-          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf"
+          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf",
+          "opinions": "Texts"
         },
         {
           "name": "Maryland",
           "code": "md",
-          "status": "Stub",
-          "path": "ethics-check-md/STATUS.md",
-          "publisher": "https://www.mdcourts.gov/attygrievance/rules"
+          "status": "Partial",
+          "path": "ethics-check-md/references/rpc.md",
+          "publisher": "https://www.mdcourts.gov/attygrievance/rules",
+          "opinions": "No texts",
+          "review": {
+            "label": "MSBA Ethics Docket 2020-01 on subscription fees",
+            "url": "https://www.msba.org/site/content/Resources-and-Tools-Content/Ethics-Opinions/2020/2020-01.aspx"
+          }
         },
         {
           "name": "Massachusetts",
           "code": "ma",
           "status": "Partial",
           "path": "ethics-check-ma/references/rpc.md",
-          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct"
+          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct",
+          "opinions": "No texts",
+          "review": {
+            "label": "Massachusetts Board of Bar Overseers rules",
+            "url": "https://bbopublic.massbbo.org/web/f/BBORules.pdf"
+          }
         },
         {
           "name": "Michigan",
           "code": "mi",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-mi/references/rpc.md",
-          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf"
+          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf",
+          "opinions": "Texts",
+          "review": {
+            "label": "State Bar opinion directory",
+            "url": "https://www.michbar.org/opinions/ethicsopinions"
+          }
         },
         {
           "name": "Minnesota",
           "code": "mn",
           "status": "Complete",
           "path": "ethics-check-mn/references/rpc.md",
-          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/"
+          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/",
+          "opinions": "Texts"
         },
         {
           "name": "Mississippi",
           "code": "ms",
           "status": "Partial",
           "path": "ethics-check-ms/references/rpc.md",
-          "publisher": "https://courts.ms.gov/research/rules/rules.php"
+          "publisher": "https://courts.ms.gov/research/rules/rules.php",
+          "opinions": "No texts",
+          "review": {
+            "label": "Mississippi court discussion of Ethics Opinion 80",
+            "url": "https://courts.ms.gov/images/OPINIONS/CO9664.PDF#page=20"
+          }
         },
         {
           "name": "Missouri",
@@ -33683,6 +34079,11 @@
           "status": "Partial",
           "path": "ethics-check-mo/references/rpc.md",
           "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
+          "opinions": "No texts",
+          "review": {
+            "label": "Missouri Advisory Committee formal opinions",
+            "url": "https://mo-legal-ethics.org/formal-opinions-search/"
+          },
           "unconfirmed": true
         },
         {
@@ -33690,28 +34091,40 @@
           "code": "mt",
           "status": "Partial",
           "path": "ethics-check-mt/references/rpc.md",
-          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf"
+          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Montana advisory opinion 001029",
+            "url": "https://www.montanabar.org/Portals/MONTANA/001029%20elected%20disposition%20of%20practice.pdf"
+          }
         },
         {
           "name": "Nebraska",
           "code": "ne",
           "status": "Complete",
           "path": "ethics-check-ne/references/rpc.md",
-          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct"
+          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct",
+          "opinions": "Texts"
         },
         {
           "name": "Nevada",
           "code": "nv",
           "status": "Complete",
           "path": "ethics-check-nv/references/nrpc.md",
-          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html"
+          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html",
+          "opinions": "Texts"
         },
         {
           "name": "New Hampshire",
           "code": "nh",
           "status": "Partial",
           "path": "ethics-check-nh/references/rpc.md",
-          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct"
+          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct",
+          "opinions": "No texts",
+          "review": {
+            "label": "NHBA advisory opinion 2012-13/04 on cloud computing",
+            "url": "https://www.nhbar.org/ethics/opinion-2012-13-04/"
+          }
         },
         {
           "name": "New Jersey",
@@ -33719,6 +34132,11 @@
           "status": "Partial",
           "path": "ethics-check-nj/references/rpc.md",
           "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
+          "opinions": "No texts",
+          "review": {
+            "label": "New Jersey Supreme Court review of ACPE Opinion 745",
+            "url": "https://www.njcourts.gov/system/files/court-opinions/2025/a_44_23.pdf"
+          },
           "unconfirmed": true
         },
         {
@@ -33726,183 +34144,301 @@
           "code": "nm",
           "status": "Partial",
           "path": "ethics-check-nm/references/rpc.md",
-          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do"
+          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do",
+          "opinions": "No texts",
+          "review": {
+            "label": "New Mexico Ethics Advisory Opinion 2000-1",
+            "url": "https://www.sbnm.org/Leadership/Committees/Ethics-Advisory-Committee/Ethics-Advisory-Opinions"
+          }
         },
         {
           "name": "New York",
           "code": "ny",
           "status": "Partial",
           "path": "ethics-check-ny/references/rpc.md",
-          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml"
+          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml",
+          "opinions": "No texts",
+          "review": {
+            "label": "NYSBA Ethics Opinion 1271 on referral fees",
+            "url": "https://nysba.org/ethics-opinion-1271-sharing-of-legal-fees-with-non-lawyer/"
+          },
+          "unconfirmed": true
         },
         {
           "name": "North Carolina",
           "code": "nc",
           "status": "Partial",
           "path": "ethics-check-nc/references/rpc.md",
-          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/"
+          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/",
+          "opinions": "No texts",
+          "review": {
+            "label": "North Carolina State Bar discipline rule .0127",
+            "url": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/governing-rules/1b-discipline-and-disability-rules/0100-discipline-and-disability-of-attorneys/0127-imposition-of-discipline-findings-of-incapacity-or-disability-notice-to-courts/"
+          }
         },
         {
           "name": "North Dakota",
           "code": "nd",
           "status": "Partial",
           "path": "ethics-check-nd/references/rpc.md",
-          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct"
+          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct",
+          "opinions": "Index only",
+          "review": {
+            "label": "State Bar opinion directory",
+            "url": "https://www.sband.org/for-lawyers/legal-resources/ethics-and-opinions"
+          }
         },
         {
           "name": "Ohio",
           "code": "oh",
           "status": "Complete",
           "path": "ethics-check-oh/references/rpc.md",
-          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf"
+          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+          "opinions": "Texts"
         },
         {
           "name": "Oklahoma",
           "code": "ok",
-          "status": "Stub",
-          "path": "ethics-check-ok/STATUS.md",
-          "publisher": "https://www.oscn.net/"
+          "status": "Partial",
+          "path": "ethics-check-ok/references/rpc.md",
+          "publisher": "https://www.oscn.net/applications/oscn/Index.asp?ftdb=STOKST05&level=1",
+          "opinions": "Index only",
+          "review": {
+            "label": "Oklahoma Supreme Court amendment to Rule 6.2A",
+            "url": "https://law.justia.com/cases/oklahoma/supreme-court/2023/2023-ok-37.html"
+          }
         },
         {
           "name": "Oregon",
           "code": "or",
           "status": "Partial",
           "path": "ethics-check-or/references/rpc.md",
-          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf"
+          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Oregon Formal Opinion 2025-205",
+            "url": "https://www.osbar.org/_docs/ethics/2025-205.pdf"
+          }
         },
         {
           "name": "Pennsylvania",
           "code": "pa",
           "status": "Partial",
           "path": "ethics-check-pa/references/rpc.md",
-          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce"
+          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce",
+          "opinions": "No texts",
+          "review": {
+            "label": "Pennsylvania and Philadelphia Joint Formal Opinion 2024-200",
+            "url": "https://www.padisciplinaryboard.org/attorney-news-june-2024"
+          }
         },
         {
           "name": "Rhode Island",
           "code": "ri",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-ri/references/rpc.md",
-          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf"
+          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf",
+          "opinions": "Texts",
+          "review": {
+            "label": "Panel general opinions",
+            "url": "https://www.courts.ri.gov/attorney-resources/Pages/EthicsAdvisoryGeneralOpinions.aspx"
+          }
         },
         {
           "name": "South Carolina",
           "code": "sc",
-          "status": "Stub",
-          "path": "ethics-check-sc/STATUS.md",
-          "publisher": "https://www.sccourts.org/"
+          "status": "Partial",
+          "path": "ethics-check-sc/references/rpc.md",
+          "publisher": "https://www.sccourts.org/resources/judicial-community/court-rules/",
+          "opinions": "Index only",
+          "review": {
+            "label": "South Carolina Ethics Advisory Opinion 22-01",
+            "url": "https://www.scbar.org/for-lawyers/quicklinks/legal-resources/ethics-advisory-opinions/ethics-advsory-opinion-22-01/"
+          }
         },
         {
           "name": "South Dakota",
           "code": "sd",
           "status": "Partial",
           "path": "ethics-check-sd/references/rpc.md",
-          "publisher": "https://sdlegislature.gov/Statutes/16-18-A"
+          "publisher": "https://sdlegislature.gov/Statutes/16-18-A",
+          "opinions": "No texts",
+          "review": {
+            "label": "Supreme Court Rule 25-06",
+            "url": "https://ujs.sd.gov/media/gbfh2qrv/scrule_rsrc_20250305134719.pdf"
+          }
         },
         {
           "name": "Tennessee",
           "code": "tn",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-tn/references/rpc.md",
           "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
-          "unconfirmed": true
+          "opinions": "Texts",
+          "review": {
+            "label": "Board opinion archive",
+            "url": "https://www.tbpr.org/for-legal-professionals/formal-ethics-opinions"
+          }
         },
         {
           "name": "Texas",
           "code": "tx",
           "status": "Complete",
           "path": "ethics-check-tx/references/rpc.md",
-          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf"
+          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+          "opinions": "Texts"
         },
         {
           "name": "Utah",
           "code": "ut",
           "status": "Partial",
           "path": "ethics-check-ut/references/rpc.md",
-          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03"
+          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03",
+          "opinions": "Index only",
+          "review": {
+            "label": "Standing Order 15",
+            "url": "https://legacy.utcourts.gov/rules/urapdocs/15.pdf"
+          }
         },
         {
           "name": "Vermont",
           "code": "vt",
-          "status": "Stub",
-          "path": "ethics-check-vt/STATUS.md",
-          "publisher": "https://www.vermontjudiciary.org/"
+          "status": "Partial",
+          "path": "ethics-check-vt/references/rpc.md",
+          "publisher": "https://www.vtcourts.gov/attorneys/rules",
+          "opinions": "Index only",
+          "review": {
+            "label": "Vermont Advisory Ethics Opinion 00-03",
+            "url": "https://www.vtbar.org/wp-content/uploads/2021/03/00-03.pdf"
+          }
         },
         {
           "name": "Virginia",
           "code": "va",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-va/references/rpc.md",
-          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf"
+          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf",
+          "opinions": "Texts",
+          "review": {
+            "label": "Supreme Court amendment register",
+            "url": "https://www.vacourts.gov/courts/scv/amend"
+          }
         },
         {
           "name": "Washington",
           "code": "wa",
           "status": "Complete",
           "path": "ethics-check-wa/references/rpc.md",
-          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC"
+          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC",
+          "opinions": "Texts"
         },
         {
           "name": "West Virginia",
           "code": "wv",
-          "status": "Partial",
+          "status": "Complete",
           "path": "ethics-check-wv/references/rpc.md",
-          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct"
+          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct",
+          "opinions": "Texts",
+          "review": {
+            "label": "Disciplinary Counsel opinion scans",
+            "url": "https://wvodc.org/Legal-Ethics-Opinion"
+          }
         },
         {
           "name": "Wisconsin",
           "code": "wi",
           "status": "Partial",
           "path": "ethics-check-wi/references/rpc.md",
-          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp"
+          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp",
+          "opinions": "No texts",
+          "review": {
+            "label": "Wisconsin Formal Ethics Opinion EF-21-02",
+            "url": "https://www.wisbar.org/formembers/ethics/Ethics%20Opinions/EF-21-02%20Working%20Remotely.pdf"
+          }
         },
         {
           "name": "Wyoming",
           "code": "wy",
           "status": "Partial",
           "path": "ethics-check-wy/references/rpc.md",
-          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf"
+          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Wyoming Rule 10 amendment effective January 26, 2026",
+            "url": "https://www.wyocourts.gov/app/uploads/2025/11/Order-Amending-Rule-10-for-the-Authorized-Practice-of-Law-Effective-Jan-2026.pdf"
+          }
         },
         {
           "name": "District of Columbia",
           "code": "dc",
           "status": "Partial",
           "path": "ethics-check-dc/references/rpc.md",
-          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct"
+          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct",
+          "opinions": "Texts",
+          "review": {
+            "label": "D.C. Bar Ethics Opinion 388",
+            "url": "https://www.dcbar.org/for-lawyers/legal-ethics/ethics-opinions-210-present/ethics-opinion-388"
+          }
         },
         {
           "name": "Puerto Rico",
           "code": "pr",
           "status": "Partial",
           "path": "ethics-check-pr/references/rpc.md",
-          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf"
+          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Puerto Rico ER-2025-02 special education requirement",
+            "url": "https://poderjudicial.pr/tribunal-supremo/programa-de-educacion-juridica-continua/requisito-especial/"
+          }
         },
         {
           "name": "Guam",
           "code": "gu",
           "status": "Partial",
           "path": "ethics-check-gu/references/rpc.md",
-          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf"
+          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf",
+          "opinions": "No texts",
+          "review": {
+            "label": "Guam Promulgation Order 11-004-01 on continuing education",
+            "url": "https://guamcourts.gov/sites/default/files/Rule_re_Mandatory_Continuing_Legal_Education.pdf"
+          }
         },
         {
           "name": "U.S. Virgin Islands",
           "code": "vi",
-          "status": "Stub",
-          "path": "ethics-check-vi/STATUS.md",
-          "publisher": "https://www.vicourts.org/"
+          "status": "Partial",
+          "path": "ethics-check-vi/references/rpc.md",
+          "publisher": "https://www.vicourts.org/rules",
+          "opinions": "No texts",
+          "review": {
+            "label": "Virgin Islands Supreme Court Rule 212",
+            "url": "https://supreme.vicourts.org/UserFiles/Servers/Server_12810860/File/Court%20Rules/Amendments%20to%20212%2012-2-14.pdf"
+          }
         },
         {
           "name": "Northern Mariana Islands",
           "code": "mp",
           "status": "Partial",
           "path": "ethics-check-mp/references/rpc.md",
-          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6"
+          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6",
+          "opinions": "No texts",
+          "review": {
+            "label": "Northern Mariana Islands Rule 5(d) adoption notice",
+            "url": "https://www.nmijudiciary.gov/news/supreme-court-issues-new-rule-on-lawyer-assistance-program"
+          }
         },
         {
           "name": "American Samoa",
           "code": "as",
           "status": "Partial",
           "path": "ethics-check-as/references/rpc.md",
-          "publisher": "https://asbar.org/court-rule/high-court-rules/"
+          "publisher": "https://asbar.org/court-rule/high-court-rules/",
+          "opinions": "No texts",
+          "review": {
+            "label": "American Samoa High Court Rule 104",
+            "url": "https://asbar.org/high-court-rules/"
+          }
         }
       ],
       "guides": [
@@ -33912,7 +34448,8 @@
           "roles": [
             "SRA solicitors and firms",
             "BSB barristers"
-          ]
+          ],
+          "lessons": 4
         },
         {
           "code": "gbr-sct",
@@ -33920,7 +34457,8 @@
           "roles": [
             "Scottish solicitors",
             "Faculty of Advocates members"
-          ]
+          ],
+          "lessons": 3
         },
         {
           "code": "gbr-nir",
@@ -33928,42 +34466,48 @@
           "roles": [
             "Northern Ireland solicitors",
             "Northern Ireland barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "deu",
           "name": "Germany",
           "roles": [
             "Rechtsanwältinnen und Rechtsanwälte"
-          ]
+          ],
+          "lessons": 4
         },
         {
           "code": "fra",
           "name": "France",
           "roles": [
             "avocats inscrits à un barreau français"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "chn",
           "name": "Mainland China",
           "roles": [
             "mainland 律师 and 律师事务所"
-          ]
+          ],
+          "lessons": 2
         },
         {
           "code": "sgp",
           "name": "Singapore",
           "roles": [
             "Singapore legal practitioners and law practices"
-          ]
+          ],
+          "lessons": 6
         },
         {
           "code": "jpn",
           "name": "Japan",
           "roles": [
             "弁護士 admitted in Japan"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "are-onshore",
@@ -33971,14 +34515,16 @@
           "roles": [
             "advocates (المحامون)",
             "legal consultants (المستشارون القانونيون)"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "are-difc",
           "name": "Dubai International Financial Centre (United Arab Emirates)",
           "roles": [
             "DIFC Courts legal practitioners"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "are-adgm",
@@ -33986,21 +34532,24 @@
           "roles": [
             "lawyers in ADGM Courts",
             "ADGM legal service providers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "cym",
           "name": "Cayman Islands",
           "roles": [
             "Cayman attorneys-at-law and recognised law entities"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "vgb",
           "name": "British Virgin Islands",
           "roles": [
             "BVI legal practitioners"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "lux",
@@ -34008,14 +34557,16 @@
           "roles": [
             "avocats du Barreau de Luxembourg",
             "avocats du Barreau de Diekirch"
-          ]
+          ],
+          "lessons": 3
         },
         {
           "code": "nld",
           "name": "Netherlands",
           "roles": [
             "Nederlandse advocaten"
-          ]
+          ],
+          "lessons": 4
         },
         {
           "code": "bel",
@@ -34023,14 +34574,16 @@
           "roles": [
             "avocats under the OBFG (AVOCATS.BE)",
             "advocaten under the Orde van Vlaamse Balies"
-          ]
+          ],
+          "lessons": 3
         },
         {
           "code": "che",
           "name": "Switzerland",
           "roles": [
             "lawyers under the BGFA / LLCA"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "hkg",
@@ -34038,7 +34591,8 @@
           "roles": [
             "Hong Kong solicitors",
             "Hong Kong barristers"
-          ]
+          ],
+          "lessons": 7
         },
         {
           "code": "aus-act",
@@ -34046,7 +34600,8 @@
           "roles": [
             "Australian Capital Territory solicitors",
             "Australian Capital Territory barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "aus-nsw",
@@ -34054,7 +34609,8 @@
           "roles": [
             "New South Wales solicitors",
             "New South Wales barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "aus-nt",
@@ -34062,7 +34618,8 @@
           "roles": [
             "Northern Territory solicitors",
             "Northern Territory barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "aus-qld",
@@ -34070,7 +34627,8 @@
           "roles": [
             "Queensland solicitors",
             "Queensland barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "aus-sa",
@@ -34078,7 +34636,8 @@
           "roles": [
             "South Australia solicitors",
             "South Australia barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "aus-tas",
@@ -34086,7 +34645,8 @@
           "roles": [
             "Tasmania solicitors",
             "Tasmania barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "aus-vic",
@@ -34094,7 +34654,8 @@
           "roles": [
             "Victoria solicitors",
             "Victoria barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "aus-wa",
@@ -34102,105 +34663,120 @@
           "roles": [
             "Western Australia solicitors",
             "Western Australia barristers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-ab",
           "name": "Alberta (Canada)",
           "roles": [
             "Alberta lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-bc",
           "name": "British Columbia (Canada)",
           "roles": [
             "British Columbia lawyers"
-          ]
+          ],
+          "lessons": 3
         },
         {
           "code": "can-mb",
           "name": "Manitoba (Canada)",
           "roles": [
             "Manitoba lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-nb",
           "name": "New Brunswick (Canada)",
           "roles": [
             "New Brunswick lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-nl",
           "name": "Newfoundland and Labrador (Canada)",
           "roles": [
             "Newfoundland and Labrador lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-ns",
           "name": "Nova Scotia (Canada)",
           "roles": [
             "Nova Scotia lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-nt",
           "name": "Northwest Territories (Canada)",
           "roles": [
             "Northwest Territories lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-nu",
           "name": "Nunavut (Canada)",
           "roles": [
             "Nunavut lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-on",
           "name": "Ontario (Canada)",
           "roles": [
             "Ontario lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-pe",
           "name": "Prince Edward Island (Canada)",
           "roles": [
             "Prince Edward Island lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-qc",
           "name": "Québec (Canada)",
           "roles": [
             "avocats du Québec"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-sk",
           "name": "Saskatchewan (Canada)",
           "roles": [
             "Saskatchewan lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "can-yt",
           "name": "Yukon (Canada)",
           "roles": [
             "Yukon lawyers"
-          ]
+          ],
+          "lessons": 0
         },
         {
           "code": "bra",
           "name": "Brazil",
           "roles": [
             "advocacia and OAB disciplinary matters"
-          ]
+          ],
+          "lessons": 0
         }
       ]
     };
@@ -34213,7 +34789,8 @@
     const { outfitWith } = require("js/apprenticeship.js");
     const { Actor } = require("js/entities/actor.js");
     const { drawPet, drawRobotButler } = require("js/entities/robots.js");
-    const { neon, aquarium, mansionModel, diploma } = require("js/world/luxury.js");
+    const { drawVillas } = require("js/world/villa-exterior.js");
+    const { neon, aquarium, diploma } = require("js/world/luxury.js");
 
     const number = n => Math.floor(n).toLocaleString('en-US');
     const ready = goals => goals.every(g => g.value >= g.target);
@@ -34294,7 +34871,7 @@
       } else if (item.id==='pet-suit') {
         ctx.scale(3.6,3.6);drawPet(ctx,0,10,0,{kind:state.pet?.kind||'dog',attire:state.petAttire==='suit'?'suit':'wig'});
       } else if (item.id==='mansion') {
-        ctx.translate(0,6);ctx.scale(.81,.81);mansionModel(ctx);
+        ctx.translate(0,26);ctx.scale(.33,.33);drawVillas(ctx,0,0);
       }
     }
 
@@ -34379,8 +34956,266 @@
     }
     Object.assign(exports, { renderWishes, openCollectibles, petButtons });
   },
+  "js/world/villa-exterior.js": (exports, require) => {
+    // Beach Front Villas. The street lot is three tiles wide and three deep.
+    // Project each storey from its seaward corner, leaving room for the walk.
+    const { line, oval, polygon } = require("js/entities/robots.js");
+    const { cachedArt, seeded } = require("js/world/landscape.js");
+    const { beachPalm } = require("js/world/planting.js");
+    const { goldPlaque } = require("js/world/signs.js");
+
+    const slope=48/122;
+    function tint(c,x,y,u,v,...colors){
+      const g=c.createLinearGradient(x,y,u,v);
+      colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+      return g;
+    }
+    function rect(c,x,y,w,h,color){
+      c.fillStyle=color;c.fillRect(x,y,w,h);
+    }
+    function glow(c,x,y,r){
+      const light=c.createRadialGradient(x,y,0,x,y,r);
+      light.addColorStop(0,'#fff9bd');light.addColorStop(.19,'#ffb83499');light.addColorStop(1,'#ff8f1b00');
+      rect(c,x-r,y-r,2*r,2*r,light);
+    }
+    function lamp(c,x,y){
+      rect(c,x-2.5,y-7,5,14,'#573523');
+      rect(c,x-1.8,y-6,3.6,12,'#ffcc60');
+      rect(c,x-.9,y-6,1.8,12,'#fffce1');
+      for(const dy of [-5,4])rect(c,x-2.2,y+dy,4.4,.8,'#995229');
+      glow(c,x,y,18);
+    }
+    function palm(c,x,y,scale){
+      oval(c,x,y,12,3.5,'#38241466');
+      c.save();c.translate(x,y);c.scale(scale,Math.abs(scale));beachPalm(c,0,0,{x:125});c.restore();
+    }
+    function flowers(c,x,y,w,h){
+      const r=seeded(Math.floor(x*127+y));
+      oval(c,x,y,w,3,'#351a0e66');
+      oval(c,x,y-4,w,h*.51,'#20442a');
+      for(let i=0;i<w*12;i++){
+        const u=r()*2-1,v=(h*r()+3)*Math.sqrt(1-u*u);
+        const color=['#112e23','#23543d','#448045','#7aa448','#bac259'][Math.min(4,Math.floor(r()*3+v*1.9/h))];
+        line(c,[[x+u*w,y-v+1],[x+u*(w+2.2),y-v-1-r()*2]],color,.9+r());
+      }
+      for(let i=-1;i<=1;i++){
+        const a=x+i*w*.66,b=y-h*(.63+r()*.54);
+        for(let j=0;j<28;j++){
+          const u=a+r()*7-3.5,v=b+r()*5-2.5;
+          oval(c,u,v,.6+r()*.48,.5+r()*.4,['#8e1640','#e02d68','#ff7284','#ffccd6'][j%4]);
+        }
+      }
+    }
+    // The face of a limestone terrace and the handrail follow the same rounded corner.
+    function edge(c,w,y,r){
+      c.beginPath();c.moveTo(-w,y-w*slope);c.lineTo(-r,y-r*slope);
+      c.quadraticCurveTo(0,y,r,y-r*slope);c.lineTo(w,y-w*slope);
+    }
+    function slab(c,y,w,h,r=12){
+      const stone=tint(c,-w,0,w,0,'#b17f5c','#fff0d8','#efd2a4','#a37456','#e2b788');
+      edge(c,w,y+h,r);c.lineTo(w,y-w*slope);c.lineTo(0,y-2*w*slope);
+      c.lineTo(-w,y-w*slope);c.closePath();c.fillStyle=stone;c.fill();
+      edge(c,w,y,r);c.lineTo(0,y-2*w*slope);c.closePath();
+      c.fillStyle=tint(c,-w,y,w,y-2*w*slope,'#e9bd90','#ffe9ca','#cf9a70');c.fill();
+      for(let u=-w+7;u<w;u+=10){
+        const v=y-Math.max(Math.abs(u),r*.6)*slope;
+        rect(c,u,v+2,.55,h-2,'#4a2b1938');
+      }
+      for(const [dy,sw,color] of [[h,1.5,'#422116'],[h-1,.85,'#f9ba64'],[2,1,'#aa6731'],[0,1.4,'#fffbe6']]){
+        edge(c,w,y+dy,r);c.strokeStyle=color;c.lineWidth=sw;c.stroke();
+      }
+    }
+    function railing(c,y,w,r=15){
+      edge(c,w,y,r);c.lineTo(w,y-w*slope-13);c.lineTo(r,y-r*slope-13);
+      c.quadraticCurveTo(0,y-13,-r,y-r*slope-13);c.lineTo(-w,y-w*slope-13);
+      c.closePath();c.fillStyle=tint(c,-w,0,w,0,'#7de7fa5c','#15505d8a','#bcffff96','#163f53ac','#41bed46e');c.fill();
+      for(const s of [-1,1])for(let x=r;x<=w;x+=18){
+        const v=y-x*slope;
+        rect(c,s*x-1,v-13,1.9,13,'#503a26');rect(c,s*x-1,v-13,.7,13,'#fff5c7');
+        line(c,[[s*(x-5),v-10],[s*(x-8),v+2]],'#caffff6b',1.4);
+      }
+      for(const [dy,sw,col] of [[-12,2,'#553723'],[-13,1,'#ffebaa'],[-3,.65,'#ffffff8a']]){
+        edge(c,w,y+dy,r);c.strokeStyle=col;c.lineWidth=sw;c.stroke();
+      }
+    }
+
+    function opening(c,x,w,h,entrance){
+      c.save();c.translate(x,0);
+      const spring=w/2-h;
+      c.beginPath();c.moveTo(0,0);c.arc(w/2,spring,w/2,Math.PI,Math.PI*2);c.lineTo(w,0);
+      for(const [sw,col] of [[7,'#946140'],[5,'#ffe8bd'],[3.5,'#50301b'],[1.6,'#faaf50']]){
+        c.lineWidth=sw;c.strokeStyle=col;c.stroke();
+      }
+      c.clip();
+      const glass=entrance?['#782d13','#ffdf86','#d17835','#392727','#1f191e']:
+        ['#112837','#245168','#6ea1b3','#f6ae69','#1a4156','#097786','#081630'];
+      rect(c,0,-h,w,h,tint(c,0,-h,0,0,...glass));
+      const r=seeded(723+Math.floor(x));
+      if(!entrance){
+        // Distant mountains and the sunlit water break up the reflection.
+        for(let i=0;i<w;i+=.5){
+          const height=3*Math.cos((x+i)*.24)+Math.sin((x+i)*.57)+r()*1.4;
+          rect(c,i,-h*.5+height,.8,h*.1-height,'#863e3269');
+        }
+        for(let i=0;i<80;i++)rect(c,r()*w,-h*.4+r()*18,1+r()*5,.5,i%2?'#c3ffff5c':'#2135416b');
+      }else{
+        for(let i=0;i<11;i++)rect(c,0,-i*4,w,.7,'#5d362d55');
+        for(const u of [w*.42,w*.58])rect(c,u,-h*.55,.8,5,'#ffe59e');
+      }
+      // Silhouettes behind each pane and a diagonal reflection across the glass.
+      for(let i=0;i<8;i++){
+        const top=-11-5*Math.sin(i*7+x);
+        rect(c,i*w/8,top,w/8,-top,'#30192385');
+        rect(c,i*w/8+1,top+2,1.2,2.6,'#ffdca49c');
+      }
+      for(const u of [-2,w*.63]){
+        polygon(c,[[u,-h],[u+8,-h],[u-6,0],[u-10,0]],'#fff4cf33');
+      }
+      for(const s of [-1,1]){
+        c.save();if(s<0){c.translate(w,0);c.scale(-1,1);}
+        const hem=entrance?w*.23:w*.17;
+        polygon(c,[[0,-h],[hem*1.5,-h],[hem*.53,-h*.32],[hem,0],[0,0]],tint(c,0,0,hem,0,'#6f331c','#ffbc6b','#ffdc92','#a95528'));
+        for(let i=0;i<3;i++)line(c,[[hem*i*.4,-h],[hem*i*.13,-h*.32],[hem*i*.25,0]],'#ffdba585',.6);
+        c.restore();
+      }
+      rect(c,0,-h,w,w/2,tint(c,0,-h,0,spring,'#452419','#c8702f','#ffe9a1'));
+      for(let i=1;i<8;i++){
+        const a=Math.PI*i/8;
+        line(c,[[w/2,spring],[w/2+w*.5*Math.cos(a),spring-w*.5*Math.sin(a)]],'#50261d',1);
+      }
+      oval(c,w/2,spring,w*.18,w*.18,'#582817');oval(c,w/2,spring,w*.13,w*.13,'#ffc974');
+      rect(c,0,spring,w,2.5,'#321a14');rect(c,0,spring,w,.8,'#e4ac5e');
+      rect(c,w/2-1,spring,2,-spring,'#421c12');rect(c,w/2-1,spring,.6,-spring,'#eca763');
+      if(entrance){
+        for(const u of [w*.23,w*.77]){
+          rect(c,u-1,spring,2,-spring,'#572719');
+          rect(c,u-.5,spring,1,-spring,'#f6b46b');
+          rect(c,u-8,-12,16,11,'#71331d');rect(c,u-6,-11,12,1,'#e5ab69');
+        }
+        for(const u of [w/2-3,w/2+3])rect(c,u,-28,1.2,11,'#ffdf77');
+      }
+      c.restore();
+    }
+    function floor(c,y,w,h,upper){
+      for(const s of [-1,1]){
+        c.save();c.transform(s,-slope,0,1,0,y);
+        rect(c,0,-h,w,h,tint(c,0,-h,0,0,'#6e3c1c',s===1?'#b7835c':'#e8ba82',s===1?'#d5a374':'#ffe0af','#9e613f'));
+        for(let v=0;v<h;v+=6)rect(c,0,-v,w,.55,'#5b342a44');
+        const r=seeded(w+h);
+        for(let i=0;i<1200;i++)rect(c,r()*w,-h*r(),.3+r(),.8,i%2?'#391c1033':'#fff6d633');
+        const street=s===-1&&!upper;
+        if(street){
+          opening(c,w/2-21,42,h-7,true);
+          for(const x of [14,w-14]){opening(c,x-6,12,h-11,false);lamp(c,x<20?x+10:x-10,-33);}
+        }else{
+          const pane=w/3-8;
+          for(let i=0;i<3;i++)opening(c,4+i*w/3,pane,h-8,false);
+        }
+        for(const x of [0,w-4.5]){
+          rect(c,x,-h,4.5,h,tint(c,x,0,x+4.5,0,'#9b6035','#ffe6ad','#fff1dc','#9b522f'));
+          for(const dy of [-h+4,-h+6,-4,-3])rect(c,x-.4,dy,5.3,1.3,'#98562b');
+        }
+        rect(c,0,-h,w,13,tint(c,0,-h,0,13-h,'#41160599','#41160500'));
+        for(const x of [w*.16,w*.5,w*.84]){
+          glow(c,x,-h+2,11);oval(c,x,-h+2,2.5,.8,'#fff7cf');
+        }
+        c.restore();
+      }
+    }
+
+    function rooftop(c){
+      // Cedar pergola over the shade deck beside the infinity pool.
+      c.save();c.transform(1,slope,-1,slope,0,-199);
+      rect(c,0,0,90,90,'#9d6239');
+      for(let i=0;i<30;i++)rect(c,0,i*3,90,2.5,i%2?'#bb8052':'#d7985f');
+      rect(c,48,2,40,84,'#fff8e7');
+      rect(c,50,4,36,80,tint(c,50,4,86,80,'#173e66','#16cbcf','#6affee','#077797'));
+      const r=seeded(80);
+      for(let i=0;i<110;i++){
+        const u=51+r()*30,v=5+r()*76;
+        line(c,[[u,v],[u+1,v-1],[u+3,v]],i%2?'#e1fffba6':'#01315c4f',.6);
+      }
+      for(const v of [30,53]){
+        rect(c,8,v+2,31,13,'#4e2618');rect(c,10,v-1,30,12,'#ffebc3');
+        rect(c,11,v-1,8,12,'#ffa660');rect(c,21,v-1,5,12,'#c53b28');
+      }
+      for(let v=20;v<80;v+=5)rect(c,0,v,45,2.7,'#3c211c47');
+      c.restore();
+      palm(c,22,-184,-.35);
+      for(const [u,v] of [[4,14],[39,14],[4,72],[39,72]]){
+        const x=u-v,y=-199+(u+v)*slope;
+        rect(c,x-1.7,y-32,3.4,32,'#452218');rect(c,x-1.5,y-32,1,32,'#f9b868');
+      }
+      c.save();c.transform(1,slope,-1,slope,0,-231);
+      for(const u of [1,38])rect(c,u,8,4,70,'#48271e');
+      for(let v=7;v<=78;v+=5){
+        rect(c,0,v,46,4,'#381d12');rect(c,0,v,46,2.5,'#f5c080');rect(c,0,v,46,.8,'#fff5d1');
+      }
+      c.restore();
+      flowers(c,-71,-157,10,5);
+    }
+
+    function building(c){
+      floor(c,62,100,80,false);
+      slab(c,-10,114,7,31);
+      floor(c,-26,84,91,true);
+      railing(c,-10,114,31);
+      for(const [x,y] of [[-83,-43],[83,-43],[-11,-18],[9,-18]])flowers(c,x,y,10,8);
+      slab(c,-123,96,9,16);
+      rooftop(c);
+      railing(c,-123,96);
+      for(let i=0;i<4;i++){
+        const x=-43-i*3,y=44+i*2;
+        polygon(c,[[x-20,y-8],[x-23,y-7],[x+17,y+9],[x+20,y+8]],i%2?'#ffebd4':'#cf9867');
+        line(c,[[x-23,y-7],[x+17,y+9]],'#7a462b',.65);
+      }
+    }
+    function grounds(c,built){
+      slab(c,73,121,7,1);
+      if(built)building(c);
+      else{
+        // The deed opens a landscaped plot before construction starts.
+        polygon(c,[[-110,26],[0,-15],[110,26],[0,69]],tint(c,-90,0,98,0,'#3a7950','#95ac61','#335040'));
+        for(const s of [-1,1])for(let i=1;i<=6;i++)flowers(c,s*i*15,-8+i*5.7,12,10);
+        for(let i=0;i<5;i++){
+          const x=-i*15,y=28+i*6;
+          polygon(c,[[x-16,y-5],[x-27,y],[x+3,y+12],[x+14,y+7]],'#ffe8bb');
+        }
+        for(const [w,color] of [[41,'#74432c'],[39,'#f4cca2'],[35,'#0a5c78'],[33,'#42cbc0'],[25,'#1292a1']]){
+          oval(c,0,26,w,w*slope,color);
+        }
+        for(let i=0;i<3;i++){
+          oval(c,0,24-i*9,10-i*2,5,'#d0914b');
+          oval(c,0,22-i*9,10-i*2,4,'#ffe5ae');
+          if(i<2)rect(c,-2,13-i*9,4,8,'#9f623f');
+        }
+        for(const x of [-12,-7,7,12]){
+          c.beginPath();c.moveTo(0,2);c.quadraticCurveTo(x*1.9,-16,x,25);c.strokeStyle='#c4ffffcc';c.lineWidth=1.6;c.stroke();
+        }
+        palm(c,48,10,-.54);palm(c,-54,10,.45);
+      }
+      for(let i=1;i<=6;i++)flowers(c,i*15,70-6*i,11,10);
+      palm(c,83,36,-.61);palm(c,-93,34,-.48);
+      for(const x of [-85,-12,57,88])flowers(c,x,69-Math.abs(x)*slope,12,9);
+      for(const x of [-20,48]){
+        const y=69-Math.abs(x)*slope;
+        rect(c,x-3,y-21,6,22,'#633618');lamp(c,x,y-20);
+      }
+      goldPlaque(c,5,55,131,21,'Beach Front Villas',13.5);
+    }
+
+    function drawVillas(ctx,x,y,built=true){
+      cachedArt(ctx,built?'beach-villas':'redacre-grounds',x-132,y-240,264,324,c=>{
+        c.translate(132,240);
+        grounds(c,built);
+      });
+    }
+    Object.assign(exports, { drawVillas });
+  },
   "js/world/luxury.js": (exports, require) => {
     // Depot catalogue studies and the delivered objects use the same canvas art.
+    const { texture } = require("js/engine/habitat.js");
+    const { cachedArt, seeded } = require("js/world/landscape.js");
     const { line, polygon, oval, rounded } = require("js/entities/robots.js");
 
     function neon(ctx, t, welcome) {
@@ -34451,78 +35286,373 @@
       ctx.restore();
     }
 
-    function mansionModel(ctx) {
+    // The sandstone horizon and the beach are a single continuous view across
+    // both open sides. Cache the static ripples separately from the sun glints.
+    function shoreline(ctx,t,height,poolRoom){
+      const horizon=texture('horizon');
+      const top=16-height;
       ctx.save();
-      // Cut limestone terraces, glazed galleries and a turquoise infinity pool.
-      for (const [v,w,h] of [[20,75,32],[-12,62,26],[-38,43,14]]) {
-        polygon(ctx,[[-w,v],[0,v+w*.46],[0,v+w*.46-h],[-w,v-h]],'#935c42');
-        polygon(ctx,[[w,v],[0,v+w*.46],[0,v+w*.46-h],[w,v-h]],'#e6bb87');
-        for (const s of [-1,1]) {
-          ctx.save();ctx.transform(s,-.46,0,1,0,v+w*.46-h+4);
-          ctx.fillStyle='#163343';ctx.fillRect(3,0,w-6,h-7);
-          for(let x=5;x<w-6;x+=10) {
-            ctx.fillStyle='#fcc577';ctx.fillRect(x,0,1.2,h-7);
-            ctx.fillStyle='#80c6d134';ctx.fillRect(x+2,0,4,h-7);
-          }
-          ctx.restore();
+      ctx.beginPath();ctx.moveTo(-256,144);ctx.lineTo(-256,top+128);ctx.lineTo(0,top);
+      ctx.lineTo(288,top+144);ctx.lineTo(288,161);ctx.lineTo(0,16);ctx.closePath();ctx.clip();
+      const sky=ctx.createLinearGradient(0,top,0,0);
+      for(const [p,c] of [[0,'#101d35'],[.52,'#873c39'],[.82,'#ffa14a'],[1,'#a95b40']])sky.addColorStop(p,c);
+      ctx.fillStyle=sky;ctx.fillRect(-260,top,560,height);
+      if(horizon){
+        const split=Math.round(horizon.height*.08);
+        function drawRange(){
+          ctx.drawImage(horizon,0,0,horizon.width,split,-220,top,780,-130-top);
+          ctx.drawImage(horizon,0,split,horizon.width,horizon.height-split,-220,-131,780,294);
         }
-        polygon(ctx,[[-w-3,v-h],[0,v-h-w*.46],[w+3,v-h],[0,v-h+w*.46]],'#fff0c5');
-        line(ctx,[[-w-3,v-h],[0,v-h+w*.46],[w+3,v-h]],'#ffcc76',2.3);
+        drawRange();
+        // Reflect just the outer edge hidden behind the left drape.
+        ctx.save();ctx.translate(-440,0);ctx.scale(-1,1);drawRange();ctx.restore();
+        const night=ctx.createLinearGradient(0,top,0,-94);
+        night.addColorStop(0,'#101d35');night.addColorStop(1,'#11162c00');
+        ctx.fillStyle=night;ctx.fillRect(-256,top,544,-94-top);
+      }else oval(ctx,-169,-92,16,16,'#fff0bf');
+      for(let i=0;i<50;i++)oval(ctx,Math.sin(i*37.1)*230,top+Math.cos(i*43.2)*82+24,i%3?.45:.85,.65,'#fff4d6ae');
+      cachedArt(ctx,'redacre-shore',-256,-8,544,172,c=>{
+        const rand=seeded(42);
+        const color=c.createLinearGradient(0,0,0,165);
+        for(const [p,s] of [[0,'#ffbc87'],[.05,'#9e8a7e'],[.17,'#506f7e'],[.55,'#086873'],[.85,'#239695'],[1,'#ffe5ae']])color.addColorStop(p,s);
+        c.fillStyle=color;c.fillRect(0,0,544,172);
+        const path=c.createRadialGradient(87,12,1,87,12,102);
+        path.addColorStop(0,'#fff8cbdf');path.addColorStop(.4,'#ffbf7382');path.addColorStop(1,'#ff8d3700');
+        c.fillStyle=path;c.fillRect(0,0,180,130);
+        for(let i=0;i<4900;i++){
+          const x=rand()*544,y=rand()**1.4*160,w=rand()*(5+y*.12);
+          c.fillStyle=i%3?'#99e6f443':'#15254329';
+          c.fillRect(x,y,w,.3+y*.005);
+        }
+        // A sliver of the artificial beach along the east shore.
+        for(let i=0;i<544;i++){
+          const bank=104+Math.sin(i*.033)*8+Math.sin(i*.12)*2;
+          c.fillStyle='#e9be86';c.fillRect(i,bank,1.2,77);
+          c.fillStyle='#fff2c1';c.fillRect(i,bank-2+rand()*2,1.2,4);
+          c.fillStyle='#e0fff9ad';c.fillRect(i,bank-8+Math.cos(i*.07)*2,1.2,1+rand());
+        }
+      });
+      if(poolRoom){
+        // Through the tinted pool-house glazing the cliffs fall into blue shade.
+        const dusk=ctx.createLinearGradient(0,top,0,120);
+        dusk.addColorStop(0,'#001034d9');dusk.addColorStop(.58,'#3d2b6269');
+        dusk.addColorStop(1,'#06315e92');
+        ctx.fillStyle=dusk;ctx.fillRect(-256,top,544,162-top);
+        for(let i=0;i<38;i++){
+          const x=164+27*Math.sin(9*i)+61*Math.cos(i*28),y=-13+3*Math.sin(i*12);
+          oval(ctx,x,y,1.3,.85,i%2?'#ffd684':'#fff3cc');
+        }
       }
-      polygon(ctx,[[-37,-52],[0,-69],[37,-52],[0,-35]],'#2199b8');
-      line(ctx,[[-24,-53],[-2,-42],[23,-54]],'#97ffeb',1.8);
+      for(let j=0;j<95;j++){
+        const y=(j*17)%91,x=-169+Math.sin(j*4.6)*(6+y*.39);
+        ctx.globalAlpha=.43+.35*Math.cos(j+t*1.6);
+        line(ctx,[[x,y-7],[x+4+2*Math.sin(t+j),y-7]],'#fff5c7',1);
+      }
       ctx.restore();
     }
 
-    // A rooftop in the same numbered private room as the Tudor. The pool surface
-    // uses the same 64 × 32 projection as the movement grid.
-    function terrace(ctx, t) {
-      ctx.save();
-      ctx.beginPath();ctx.moveTo(-256,144);ctx.lineTo(-256,-25);ctx.lineTo(0,-153);
-      ctx.lineTo(288,-9);ctx.lineTo(288,161);ctx.lineTo(0,17);ctx.closePath();ctx.clip();
-      const sky=ctx.createLinearGradient(0,-150,0,80);
-      for(const [p,c] of [[0,'#13192d'],[.34,'#7b425a'],[.54,'#ed8056'],[.73,'#f4ab62'],[1,'#502b2f']])sky.addColorStop(p,c);
-      ctx.fillStyle=sky;ctx.fillRect(-260,-160,560,340);
-      for(let i=0;i<90;i++) oval(ctx,Math.sin(i*437.15)*270,Math.sin(i*137.68)*66-77,i%2?.45:1,.65,'#fff4d6ab');
-      ctx.shadowColor='#ffae50';ctx.shadowBlur=35;oval(ctx,-92,-36,22,22,'#ffedb3');ctx.shadowBlur=0;
-      for(let j=0;j<3;j++){
-        const ridges=[[-270,200]];
-        for(let x=-270;x<=310;x+=8)ridges.push([x,15+j*26+Math.sin(x*.042+j)*19+Math.sin(x*.16+j)*5]);
-        polygon(ctx,[...ridges,[310,200]],['#a14736','#652d2b','#311e2b'][j]);
+    // Carved timber, tied linen and a low glass balustrade frame the sea.
+    function veranda(ctx,w,h,poolRoom){
+      const wood=ctx.createLinearGradient(0,-h,0,-h+18);
+      for(const [d,c] of [[0,'#352114'],[.16,'#cf9e6e'],[.33,'#694021'],[.77,'#2a1511'],[1,'#e3a65c']])wood.addColorStop(d,c);
+      ctx.fillStyle=wood;ctx.fillRect(0,-h,w,18);
+      ctx.fillStyle='#35251f';ctx.fillRect(0,-4,w,6);
+      ctx.fillStyle='#164c5b5b';ctx.fillRect(0,-37,w,33);
+      for(let i=0;i<=w;i+=32){
+        line(ctx,[[i,-36],[i,-4]],'#ffedbc9c',.9);
+        polygon(ctx,[[i+14,-36],[i+23,-36],[i+9,-4],[i,-4]],'#b6edee21');
       }
-      for(let i=0;i<48;i++){
-        const x=i*12-260, y=39+Math.cos(i*4)*19;
-        ctx.fillStyle='#312435';ctx.fillRect(x,y,11,120);
-        for(let n=0;n<8;n++) if((i+n)%3) {ctx.fillStyle='#ffca84';ctx.fillRect(x+3,y+n*7+4,4,1.5);}
+      line(ctx,[[0,-37],[w,-37]],'#4b2318',4);line(ctx,[[0,-38],[w,-38]],'#fbd597',2);
+      for(const side of [-1,1]){
+        ctx.save();
+        if(side<0){ctx.translate(w,0);ctx.scale(-1,1);}
+        const pillar=ctx.createLinearGradient(0,0,14,0);
+        for(const [d,c] of [[0,'#28120c'],[.2,'#9d501f'],[.5,'#643517'],[.8,'#deb17c'],[1,'#291610']])pillar.addColorStop(d,c);
+        ctx.fillStyle=pillar;ctx.fillRect(0,-h,14,h);
+        for(const y of [-h+14,-h+21,-20,-15,-5]){
+          ctx.fillStyle='#e9b457';ctx.fillRect(-1,y,17,2);
+        }
+        if(poolRoom){ctx.restore();continue;}
+        const silk=ctx.createLinearGradient(7,0,54,0);
+        for(let i=0;i<=10;i++)silk.addColorStop(i/10,i%2?'#eed7aec7':'#fffdeede');
+        ctx.beginPath();ctx.moveTo(10,-h+18);ctx.lineTo(68,-h+18);
+        ctx.quadraticCurveTo(60,-h*.6,25,-h*.4);
+        ctx.quadraticCurveTo(31,-39,49,-10);
+        ctx.lineTo(12,-6);ctx.closePath();ctx.fillStyle=silk;ctx.fill();
+        for(let i=0;i<6;i++){
+          ctx.beginPath();ctx.moveTo(18+i*9,-h+18);ctx.quadraticCurveTo(24+i*7,-h*.6,13+i*2,-h*.4);
+          ctx.quadraticCurveTo(13+i*4,-33,15+i*6,-10);ctx.strokeStyle='#a579486b';ctx.lineWidth=.9;ctx.stroke();
+        }
+        line(ctx,[[11,-h*.4],[25,-h*.4-3]],'#97652a',5);
+        line(ctx,[[11,-h*.4-1],[25,-h*.4-4]],'#ffe092',2);
+        ctx.restore();
+      }
+      if(poolRoom){
+        // Timber louvres above the deck and pendants reflected in the pool.
+        for(let x=15;x<w-15;x+=10){
+          polygon(ctx,[[x,-h+16],[x+7,-h+16],[x+3,-h+27],[x-4,-h+27]],'#633322');
+          line(ctx,[[x-4,-h+27],[x+3,-h+27]],'#ffc06c',1.2);
+        }
+        for(let i=0;i<5;i++){
+          const x=(i+.5)*w/5,y=-h+56-(i%2)*16;
+          line(ctx,[[x,-h+20],[x,y]],'#372216',1.1);
+          const glow=ctx.createRadialGradient(x,y,0,x,y,40);
+          glow.addColorStop(0,'#ffc96497');glow.addColorStop(1,'#ff974100');
+          oval(ctx,x,y,40,40,glow);
+          oval(ctx,x,y,8,10,'#fbc965');
+          oval(ctx,x,y,5,9,'#fff7d3');
+          for(const n of [4,8]){
+            ctx.beginPath();ctx.ellipse(x,y,n,10,0,0,Math.PI*2);
+            ctx.strokeStyle='#8e4b20';ctx.lineWidth=.7;ctx.stroke();
+          }
+          for(const dy of [-11,9])rounded(ctx,x-4,y+dy,8,2,1,'#78431d');
+        }
+        return;
+      }
+      // The bulbs hang from one catenary cable.
+      ctx.save();
+      const cableY=j=>-h+18+35*(Math.cosh(.95)-Math.cosh(.95*(1-j/6)));
+      for(let j=0;j<=12;j++){
+        const x=22+(w-44)*j/12;
+        const y=cableY(j);
+        if(j)line(ctx,[[x-(w-44)/12,cableY(j-1)],[x,y]],'#331c16',1.2);
+        rounded(ctx,x-2,y,4,5,.6,'#52331b');
+        ctx.shadowColor='#ffac4c';ctx.shadowBlur=9;oval(ctx,x,y+7,2.3,3.2,'#fffbc7');ctx.shadowBlur=0;
       }
       ctx.restore();
+    }
+
+    // Measure from the first walkable tile. The same bounds determine when a
+    // swimmer disappears beneath the surface, including diagonal approaches.
+    const basin={x:4,y:2,w:5,h:4};
+    function pool(ctx,t){
+      const {x,y,w,h}=basin,W=w*32,H=h*32;
+      ctx.save();ctx.transform(1,.5,-1,.5,0,16);ctx.translate((x-1)*32,(y-1)*32);
+      cachedArt(ctx,'redacre-pool',-17,-17,W+34,H+34,c=>{
+        c.translate(17,17);
+        // Inlaid travertine coping, drainage slot and two ranks of blue mosaic.
+        for(const [d,color] of [[15,'#271f1754'],[13,'#754525'],[12,'#fff3d7'],[10,'#cb9762'],
+          [9,'#502e23'],[8,'#f6dab0'],[5,'#d0fffc'],[4,'#022f49'],[1,'#98fcff']]){
+          rounded(c,-d,-d,W+d*2,H+d*2,d+5,color);
+        }
+        for(const flip of [false,true]){
+          c.save();if(flip)c.transform(-1,0,0,-1,W,H);
+          for(let i=0;i<W;i+=4)line(c,[[i,-3],[i,-2]],i%12?'#50c8d7':'#fbeabc',2);
+          for(let i=0;i<H;i+=4)line(c,[[-3,i],[-2,i]],i%12?'#50c8d7':'#fbeabc',2);
+          for(let i=0;i<W;i+=16)line(c,[[i,-8],[i,-5]],'#ad7950',.5);
+          for(let i=0;i<H;i+=16)line(c,[[-8,i],[-5,i]],'#ad7950',.5);
+          c.restore();
+        }
+        const water=c.createRadialGradient(20,120,4,85,88,114);
+        for(const [d,color] of [[0,'#52ffff'],[.25,'#18dddb'],[.6,'#0386aa'],[.85,'#034569'],[1,'#06233e']])
+          water.addColorStop(d,color);
+        rounded(c,0,0,W,H,5,water);c.clip();
+        for(let u=0;u<W;u+=5)line(c,[[u,0],[u,H]],'#d8ffff38',.5);
+        for(let v=0;v<H;v+=5)line(c,[[0,v],[W,v]],'#d8ffff38',.5);
+        for(let j=0;j<4;j++){
+          rounded(c,-20,H-48+j*11,70-j*12,72,14,'#9efffc60');
+          c.lineWidth=1;c.strokeStyle='#bcfffa';c.stroke();
+        }
+        const random=seeded(3874);
+        for(let i=0;i<220;i++){
+          const u=random()*W,v=random()*H;
+          c.beginPath();c.moveTo(u,v);c.quadraticCurveTo(u+3,v-3,u+7,v-2);
+          c.quadraticCurveTo(u+6,v+1,u+10,v+3);c.strokeStyle='#c8fff836';
+          c.stroke();
+        }
+        for(const u of [9,W-9])for(let v=9;v<H;v+=36){
+          const light=c.createRadialGradient(u,v,.8,u,v,20);
+          light.addColorStop(0,'#fff');light.addColorStop(.15,'#acffffdf');light.addColorStop(1,'#77fff000');
+          oval(c,u,v,20,20,light);
+        }
+        // Warm, stretched reflections of the pendant lights in the far end.
+        for(let u=32;u<W;u+=42)for(let i=0;i<17;i++){
+          const a=random()*5,v=i*1.6;
+          line(c,[[u-a+v*.5,v],[u+v*.5+3,v]],'#ffeabe59',1);
+        }
+      });
+      ctx.beginPath();ctx.roundRect(0,0,W,H,5);ctx.clip();
+      for(let i=0;i<115;i++){
+        const u=i*53%W+3*Math.cos(t+i),v=i*17%H;
+        line(ctx,[[u,v],[u+4,v-2],[u+9,v+Math.sin(i+t)]],'#ccffff70',.9);
+      }
+      ctx.restore();
+    }
+
+    function villaRug(ctx){
+      ctx.save();ctx.transform(1,.5,-1,.5,0,16);ctx.translate(196,121);
+      cachedArt(ctx,'villa-rug',-57,-57,114,114,c=>{
+        c.translate(57,57);
+        const rand=seeded(5340);
+        for(let i=0;i<180;i++){
+          c.rotate(Math.PI/90);line(c,[[50,0],[54+rand()*2,.6]],'#e0c38b',1.6);
+        }
+        for(const [r,color] of [[51,'#664629'],[50,'#e9d09c'],[48,'#236372'],[42,'#c79652'],[41,'#edd4a5'],[38,'#164052'],[37,'#225767']]){
+          oval(c,0,0,r,r,color);
+        }
+        for(let i=0;i<48;i++){
+          c.rotate(Math.PI/24);polygon(c,[[42.5,0],[45,-2.5],[47.5,0],[45,2.5]],'#ffe7ad');
+          if(i%3===0){
+            const h=i%6?21:33;
+            polygon(c,[[0,0],[-4,8],[0,h],[4,8]],'#af8044');
+            polygon(c,[[0,0],[0,h],[4,8]],'#ffebab');
+          }
+        }
+        for(const [r,color] of [[9,'#edc27b'],[7.5,'#1f5563'],[4,'#d09e59']])oval(c,0,0,r,r,color);
+        c.lineWidth=.5;c.strokeStyle='#fff4db2c';
+        for(let r=1;r<=50;r++){c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.stroke();}
+      });
+      ctx.restore();
+    }
+
+    // The suite and its pool pavilion share one continuous view over the water.
+    function terrace(ctx,t,height,zone){
+      const poolRoom=zone.poolRoom;
+      shoreline(ctx,t,height,poolRoom);
       for(const s of [-1,1]){
         const width=s<0?256:288;
         ctx.save();ctx.transform(s,.5,0,1,0,16);
-        ctx.fillStyle='#44839852';ctx.fillRect(0,-48,width,48);
-        for(let x=0;x<=width;x+=32) line(ctx,[[x,0],[x,-48]],'#ffdeb68c',1.4);
-        line(ctx,[[0,-48],[width,-48]],'#ffdd91',2.6);
-        line(ctx,[[0,-2],[width,-2]],'#483024',4);
-        ctx.restore();
+        veranda(ctx,width,height,poolRoom);ctx.restore();
       }
-      ctx.save();ctx.transform(1,.5,-1,.5,0,16);ctx.translate(5*32,32);
-      rounded(ctx,-6,-6,108,140,9,'#735338');
-      rounded(ctx,-5,-5,106,138,8,'#ffdfa7');
-      const water=ctx.createLinearGradient(0,0,96,128);
-      water.addColorStop(0,'#0b647b');water.addColorStop(.5,'#25bcce');water.addColorStop(1,'#087689');
-      rounded(ctx,0,0,96,128,5,water);ctx.clip();
-      for(let i=0;i<67;i++){
-        const x=i*53%98+3*Math.cos(t+i),y=i*17%128;
-        line(ctx,[[x,y],[x+4,y-2],[x+9,y+Math.sin(i+t)]],'#ccffff5e',.9);
-      }
-      ctx.restore();
+      if(poolRoom)pool(ctx,t);
+      else villaRug(ctx);
     }
 
     function poolDepth(zone, actor) {
-      if (!zone.mansion) return 0;
-      return Math.min(1, Math.max(0, Math.min(actor.x-5.5,8.5-actor.x,actor.y-1.5,5.5-actor.y)*2));
+      if (!zone.poolRoom) return 0;
+      const {x,y,w,h}=basin;
+      const u=actor.x-x+.5,v=actor.y-y+.5;
+      return Math.min(1, Math.max(0, Math.min(u,w-u,v,h-v)*2));
     }
-    Object.assign(exports, { neon, diploma, aquarium, mansionModel, terrace, poolDepth });
+
+    // Cushions run down the length of the teak base. A second projection tilts
+    // the backrest around its hinge without changing the chair's footprint.
+    function poolLounger(ctx,x,y,prop){
+      const coral=prop.y===5||prop.x===8;
+      cachedArt(ctx,'pool-lounger-'+coral,x-34,y-62,104,98,c=>{
+        c.translate(34,62);
+        const fabric=coral?'#b94d34':'#006475',light=coral?'#fe9e72':'#51ced4';
+        for(const u of [-7,38])for(const v of [-10,10]){
+          const a=u-v,b=(u+v)/2;
+          line(c,[[a,b],[a,b-9]],'#683217',3.4);
+          line(c,[[a-1,b],[a-1,b-9]],'#c4915c',.8);
+          oval(c,a,b-1,1.8,1,'#cc9441');
+        }
+        polygon(c,[[-26,-5],[20,-28],[57,10],[57,16],[30,29],[-26,1]],'#693821');
+        line(c,[[-25,-3],[30,24],[57,11]],'#c88444',1.7);
+        for(const v of [-12,12]){
+          line(c,[[2-v,-7+v/2],[-10-v,-32+v/2]],'#553223',3);
+          line(c,[[2-v,-7+v/2],[-10-v,-32+v/2]],'#c79557',1);
+        }
+        c.save();c.transform(1,.5,-1,.5,0,-10);
+        rounded(c,-14,-13,58,26,2,'#b97843');
+        for(let u=-12;u<44;u+=3)line(c,[[u,-12],[u,12]],'#643519',.55);
+        for(let i=0;i<6;i++)rounded(c,5-i,-12-i,37,24,3,i<2?'#ab6b38':'#dca45e');
+        const linen=c.createLinearGradient(0,-17,0,7);
+        for(const [d,s] of [[0,'#b87932'],[.2,'#efd9ab'],[.8,'#fff9dc'],[1,'#f2c096']])linen.addColorStop(d,s);
+        rounded(c,0,-17,37,24,3,linen);
+        for(const u of [6,14,22,30])line(c,[[u,-16],[u,6]],'#d9ad7a',.6);
+        // Folded towel with contrasting border and twisted fringe.
+        const towel=c.createLinearGradient(20,0,32,0);
+        towel.addColorStop(0,light);towel.addColorStop(.35,fabric);towel.addColorStop(1,light);
+        rounded(c,20,-17,12,25,1,towel);
+        for(const v of [-16,-14,4,6])line(c,[[20,v],[32,v]],'#fff4cd',.9);
+        c.restore();
+        c.save();c.transform(1,.5,0,1,8,1);
+        rounded(c,0,0,12,10,.5,fabric);
+        for(let i=0;i<12;i+=2)line(c,[[i,8],[i,11]],light,.7);
+        for(const v of [5,7])line(c,[[0,v],[12,v]],'#fad88c',.65);
+        c.restore();
+        c.save();c.transform(1,1.65,-1,.5,5,-13);
+        rounded(c,-16,-12,17,24,1.4,'#9d6738');
+        rounded(c,-17,-12,16,24,1.8,linen);
+        for(const v of [-10,-9,9,10])line(c,[[-16,v],[-1,v]],light,.6);
+        for(const u of [-10,-7,-4])line(c,[[u,-9],[u,9]],'#ccc194',.6);
+        const cloth=c.createLinearGradient(-16,0,-10,0);
+        cloth.addColorStop(0,light);cloth.addColorStop(.46,fabric);cloth.addColorStop(1,'#442e25');
+        rounded(c,-16,-10,5,20,2,cloth);
+        for(const v of [-8,8])line(c,[[-16,v],[-11,v]],'#faedbf',.6);
+        c.restore();
+        for(const v of [-12,12]){
+          const u=-v;
+          line(c,[[u+7,v/2-8],[u+7,v/2-18],[u+20,v/2-11],[u+20,v/2-2]],'#78431f',2.3);
+          line(c,[[u+7,v/2-19],[u+20,v/2-12]],'#ffc481',1.4);
+          oval(c,u+7,v/2-8,1.4,1.5,'#f5b565');
+        }
+      });
+    }
+
+    function villaCabana(ctx,x,y){
+      cachedArt(ctx,'villa-cabana',x-78,y-131,156,187,c=>{
+        c.translate(78,131);
+        const rhombus=(r,v)=>[[0,v-r*.5],[r,v],[0,v+r*.5],[-r,v]];
+        const wood=c.createLinearGradient(-52,0,52,0);
+        wood.addColorStop(0,'#714220');wood.addColorStop(.54,'#b96f31');wood.addColorStop(1,'#502714');
+        for(const [v,r,color] of [[17,56,'#371707'],[14,56,wood],[6,56,'#ffc073'],[5,54,'#9d7042'],[0,53,'#f4d1a3'],[-5,52,'#fff3d5']])
+          polygon(c,rhombus(r,v),color);
+        const linen=c.createLinearGradient(0,-30,0,17);
+        linen.addColorStop(0,'#d7b280');linen.addColorStop(.6,'#fff9da');linen.addColorStop(1,'#e0b77c');
+        polygon(c,rhombus(52,-5),linen);
+        for(const side of [-1,1]){
+          c.save();c.scale(side,1);
+          polygon(c,[[0,-31],[48,-7],[48,-30],[0,-54]],'#b6a381');
+          line(c,[[0,-54],[48,-30]],'#fff3d6',2);
+          line(c,[[0,20],[45,-3]],'#986441',1);
+          for(let i=0;i<3;i++){
+            c.save();c.translate(7+i*12,-32+i*6);c.rotate(.25);
+            const pillow=c.createRadialGradient(-2,-2,1,1,1,12);
+            pillow.addColorStop(0,i%2?'#ffbc85':'#51c5b1');
+            pillow.addColorStop(.65,i%2?'#b63a22':'#057583');pillow.addColorStop(1,'#382813');
+            oval(c,2,9,10,4,'#5e402478');
+            rounded(c,-8,-7,16,15,4,pillow);
+            c.strokeStyle='#f0d8ab';c.lineWidth=.8;c.stroke();
+            oval(c,-1,-1,1,1,'#ffe2b3');
+            line(c,[[-5,-5],[-1,-1],[5,-4]],'#ffefd896',.6);
+            c.restore();
+          }
+          c.restore();
+        }
+        // Velvet throw over the front of the daybed.
+        polygon(c,[[-22,10],[0,-1],[24,10],[0,21]],'#21777b');
+        for(let i=0;i<3;i++)line(c,[[-21+i*3,9-i],[0,19-i],[21-i*3,9-i]],i%2?'#fff1bd':'#197882',1);
+        for(const side of [-1,1]){
+          c.save();c.scale(side,1);
+          line(c,[[51,16],[51,-73]],'#532814',5);
+          line(c,[[50,16],[50,-73]],'#e3ae66',1);
+          for(const v of [-67,6])rounded(c,47,v,8,4,.6,'#e6b35c');
+          const silk=c.createLinearGradient(33,0,63,0);
+          for(let i=0;i<7;i++)silk.addColorStop(i/6,i%2?'#d3ac76ec':'#fff6e1ec');
+          c.beginPath();c.moveTo(20,-56);c.lineTo(56,-73);
+          c.quadraticCurveTo(59,-46,50,-19);c.lineTo(60,9);c.lineTo(40,16);
+          c.quadraticCurveTo(36,4,46,-19);c.quadraticCurveTo(33,-24,20,-56);
+          c.fillStyle=silk;c.fill();
+          line(c,[[44,-19],[52,-20]],'#cb873c',4);
+          line(c,[[44,-20],[52,-21]],'#ffe2a4',1.2);
+          c.restore();
+        }
+        // Alternating sailcloth panels converge at a turned brass finial.
+        const corners=rhombus(61,-70);
+        polygon(c,corners,'#b18048');
+        for(let i=0;i<4;i++){
+          const [a,b]=corners[i],[m,n]=corners[(i+1)%4];
+          const point=j=>[a+(m-a)*j/8,b+(n-b)*j/8];
+          for(let j=0;j<8;j++){
+            const [u,v]=point(j),[r,s]=point(j+1);
+            const cloth=c.createLinearGradient(u,v,r,s);
+            cloth.addColorStop(0,j%2?'#efc794':'#1a5a4d');
+            cloth.addColorStop(.55,j%2?'#fff2d1':i<2?'#0b6369':'#22898a');
+            cloth.addColorStop(1,j%2?'#e2b997':'#164d52');
+            polygon(c,[[0,-117],[u,v],[r,s]],cloth);
+            line(c,[[0,-117],[u,v]],'#f3d8999c',.8);
+            if(i!==1&&i!==2)continue;
+            polygon(c,[[u,v],[r,s],[r,s+7],[(u+r)/2,(v+s)/2+9],[u,v+7]],j%2?'#ebca90':'#165661');
+            line(c,[[u,v],[r,s]],'#efb76b',1.2);
+          }
+        }
+        oval(c,0,-118,3,5,'#e5a045');oval(c,-1,-119,1,2,'#fff4d8');
+      });
+    }
+    Object.assign(exports, { neon, diploma, aquarium, terrace, poolDepth, poolLounger, villaCabana });
   },
   "js/ui/dome.js": (exports, require) => {
     const { state, hasUpgrade } = require("js/state.js");
@@ -34599,7 +35729,7 @@
         button(box,'My library report · '+state.missed.length+' open',()=>report(false),'primary');
         button(box,'Session practice · '+session.size,()=>report(true));
         button(box,'Class notes · The missing mugs',()=>clinic.class());
-        button(box,'Press notes · Order 7',()=>clinic.headlines());
+        button(box,'Press notes · Career paths',()=>clinic.headlines());
       }
       function treatise(){
         const box=page('Law Library','OAK STACKS  /  REFERENCE','Treatises');
@@ -34703,19 +35833,19 @@
       function redacre(){
         const owned=state.redacreDay!=null;
         const gold=n=>Math.floor(n).toLocaleString('en-US')+' gold';
-        const box=page('Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
+        const box=page(owned?'Beach Front Villas':'Redacre','Judicial Dome  /  Land Registry',owned?'Deed of ownership':'Land for sale');
         const deed=add(box,'article',null,'redacre-deed');
         add(deed,'small','State Bar district  ·  East shore');
-        add(deed,'h4','Redacre');
+        add(deed,'h4',owned?'Beach Front Villas at Redacre':'Redacre');
         add(deed,'p','The parcel between the State Bar of Mars and the beach.');
         add(deed,'strong',owned?'Registered to '+state.name:'Asking price · '+gold(REDACRE_PRICE));
         if(owned){
           add(deed,'p','Recorded on Sol '+state.redacreDay+'   ·   '+gold(REDACRE_PRICE));
           if (hasUpgrade('mansion')) {
-            button(box,'Enter Redacre Luxury Mansion',api.mansion,'primary');
-            add(box,'p','Walk into the pool to swim or open the private library. Online guests can ring your Tudor bell while you host at Redacre.');
-          } else add(box,'p','Order a mansion from Shipping Depot → Collectibles for 25,000 gold.');
-          add(box,'p','Your deed appears in your professional record. Select the Redacre sign to view it again.');
+            button(box,'Enter Beach Front Villas',api.mansion,'primary');
+            add(box,'p','Choose Pool room to swim, or read at the desk in your suite. Online guests can ring your Tudor bell.');
+          } else add(box,'p','Build your suite and pool room for 25,000 gold at Shipping Depot → Collectibles.');
+          add(box,'p','Your deed appears in your professional record. Select the Beach Front Villas sign to view it again.');
         }else{
           const short=REDACRE_PRICE-state.gold;
           add(box,'p','You have '+gold(state.gold)+'. '+(short>0?'You need '+gold(Math.ceil(short))+' more to buy this parcel.':
@@ -34735,7 +35865,7 @@
           card(box,row.name,(row.up?'▲  ':'▼  ')+row.value+' MCr');
       }
       const actions={collectibles:()=>openCollectibles(ui),wishlist:()=>openCollectibles(ui,'Wishlist'),...clinic,...lq.actions,redacre,create_judge:()=>judgeTerminal(ui),
-        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>openWardrobe(ui,'ties'),wardrobe:()=>openWardrobe(ui),accessories:()=>openWardrobe(ui,'shop'),hat_rack:()=>openWardrobe(ui,'hats'),fish:()=>fish(),widget_lift:lift,firm_lift:firmElevator,market,registry:()=>registryDesk(ui)};
+        production_schedule:()=>productionSchedule(ui),reports,notes,treatise,owned:()=>openCollectibles(ui,'Owned'),ties:()=>openWardrobe(ui,'ties'),wardrobe:()=>openWardrobe(ui),accessories:()=>openWardrobe(ui,'shop'),hat_rack:()=>openWardrobe(ui,'hats'),fish:()=>fish(),widget_lift:lift,firm_lift:firmElevator,market,registry:()=>registryDesk(ui),visitor_ledger:()=>registryDesk(ui,true)};
       return {cleanup,remember,actions,guide,founder:lq.founder};
     }
     Object.assign(exports, { domeActivities });
@@ -35182,6 +36312,7 @@
     const { damagePlayer, healPlayer, playerMaxEthics } = require("js/state.js");
     const { advanceDay, newDay, DAWN, SOL_MS, elapsedDay, firmSol, MINUTE_MS } = require("js/day.js");
     const { CAFE_MENU, MEAL_HEAL, diningStage } = require("js/steakhouse.js");
+    const { CAREERS, isCareer } = require("js/data/careers.js");
     const { bonuses } = require("js/data/upgrades.js");
     const { hasBoard } = require("js/data/collectibles.js");
     const { COSMETICS } = require("js/data/apprenticeship.js");
@@ -35239,7 +36370,7 @@
       p.firmEpoch=w.epoch;
       p.clock={day:s.day,minute:s.minute,remainder:s.elapsed-(s.minute-DAWN)*MINUTE_MS,at:ctx.now};
       if(first){
-        p.atMansion=false;
+        p.atMansion=false;p.poolRoom=false;
         p.zone='apartment';p.pos={x:4,y:7};
         if(!p.visited.includes(p.zone))p.visited.push(p.zone);
         p.docReviewStartedAt=0;p.fishing.cast=null;
@@ -35260,7 +36391,7 @@
       if(ms<SOL_MS&&!sleep)return {ms};
       p.clock=newDay(p.clock.day+1,ctx.now);
       if(!sleep)return {transition:true,healed:0};
-      p.atMansion=false;
+      p.atMansion=false;p.poolRoom=false;
       p.zone='apartment';p.pos={x:4,y:7};
       p.docReviewStartedAt=0;p.fishing.cast=null;
       return {transition:true,healed:recover(p,ctx.now)};
@@ -35272,6 +36403,9 @@
       const at=(day-1)*SOL_MS+elapsed;
       return p.cafeAt==null ? 0 : Math.max(0, Math.ceil(Math.round((p.cafeAt+60*MINUTE_MS-at)*1000)/(MINUTE_MS*1000)));
     }
+    function cafeReminder(wait) {
+      return wait > 0 ? 'Please come back later. I can serve you again in '+wait+' game minute'+(wait===1?'':'s')+'.' : '';
+    }
     function eatAtCafe(p,a,ctx){
       requireZone(p,'steakhouse');
       const visit=ctx.online ? ctx.world?.dinner : a.visit;
@@ -35280,7 +36414,7 @@
         throw new Error('Wait for a fresh plate from Copper.');
       const {day,elapsed}=ctx.online ? firmSol(ctx.world,ctx.now) : {day:p.clock.day,elapsed:elapsedDay(p.clock)};
       const wait=cafeWait(p,elapsed,day);
-      if(wait)throw new Error('Come back in '+wait+' game minute'+(wait===1?'':'s')+'.');
+      if(wait)throw new Error(cafeReminder(wait));
       const cost=dish.cost||0;
       if(p.gold<cost)throw new Error('Green juice costs 100 gold.');
       const before=p.ethics;
@@ -35408,14 +36542,25 @@
         interviews[key]=(interviews[key]||0)|(1<<a.question);
         return {key};
       },
+      choose_career(p,a) {
+        requireZone(p,'courtroom','district_court','newsroom','law_library');
+        if(!isCareer(a.career))throw new Error('Choose a listed career.');
+        p.career=a.career;
+        return {career:p.career};
+      },
       press_statement(p,a) {
         requireZone(p,'courtroom','district_court','newsroom');
-        const {role,statements}=p.mineral;
-        if(!role||a.role!==role||!pressOptions(role).includes(a.quote))throw new Error('Check your file and role.');
+        const {role,quote}=a, {statements}=p.mineral;
+        // Older clients used the active criminal file. Both interviews share one
+        // saved, immutable decision per path, including after a career change.
+        const interview=isCareer(role)&&role===p.career&&['privileged','decline'].includes(quote);
+        const file=role===p.mineral.role&&role&&pressOptions(role).includes(quote);
+        if(!interview&&!file)throw new Error('Check your file and role.');
         if(statements[role])return {repeat:true,loss:0,quote:statements[role]};
-        statements[role]=a.quote;
-        const loss=['decline','schedule'].includes(a.quote)?0:infraction(p,'Press · Order 7',PRESS_COST);
-        return {loss,quote:a.quote};
+        statements[role]=quote;
+        const loss=['decline','schedule'].includes(quote)?0:
+          infraction(p,interview?'Press · '+CAREERS[role].name+' · Privileged disclosure':'Press · Order 7',PRESS_COST);
+        return {loss,quote};
       },
     };
 
@@ -35434,7 +36579,7 @@
       }
       return {tension,progress,surge,escaped:elapsed>=12000};
     }
-    Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, infraction, cafeWait, DOME_ACTIONS, reelState });
+    Object.assign(exports, { ROD_COST, FISH, REDACRE_PRICE, CLERK_COST, PRESS_COST, PRESS_ORDER, QUOTES, pressOptions, infraction, cafeWait, cafeReminder, DOME_ACTIONS, reelState });
   },
   "js/data/upgrades.js": (exports, require) => {
     // Upgrade catalogs, priced in gold earned from BarMail ethics scenarios.
@@ -36322,6 +37467,7 @@
   "js/ui/clinic.js": (exports, require) => {
     const { showDialogue } = require("js/ui/dialogue.js");
     const { state } = require("js/state.js");
+    const { CAREERS } = require("js/data/careers.js");
     const { PRESS_ORDER, PRESS_COST, QUOTES, pressOptions } = require("js/dome-life.js");
 
     const amendedOrder='Mars District Court • Amended Order 7. Until the hearing, only the court clerk may confirm the schedule. Counsel must not discuss the schedule, interviews, evidence or guilt with the press.';
@@ -36406,7 +37552,7 @@
         button(box,'Take file and stay here',async()=>{await act({type:'take_file'});close();});
       }
       function choose(box){
-        add(box,'p','Take a file at one of the two offices. Each role keeps separate interviews and a separate press decision.');
+        add(box,'p','Take a file at either office. Each side keeps separate interviews. Your press career stays the same.');
         button(box,'Public Defenders Office of Mars',()=>go('defenders_lobby'));
         button(box,'District Attorneys Office of Mars',()=>go('attorneys_lobby'));
       }
@@ -36433,53 +37579,89 @@
         button(box,'Stand and visit District Court',()=>go('district_court'));
         button(box,'Stand and visit the Supreme Court',()=>go('courtroom'));
       }
-      function press(practice=false,amended=false){
-        const {role,statements}=state.mineral;
-        if(role&&statements[role]&&!practice)return headlines();
-        const box=page('MBC · Live desk',(role||'PRESS')+'  /  '+(practice?'PRIVATE REPLAY':'FICTIONAL MARS FILE'),'“Did the courier tell you where the sample went?”',amended?amendedOrder:PRESS_ORDER);
-        if(!role)return choose(box);
-        if(!practice&&state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
-        card(box,'Instructions','You have express authority to confirm only the public schedule. '+(practice?'This replay cannot change your Ethics or your headline.':'Serious violations cost '+PRESS_COST+' Ethics once per role. Walking away is safe.'));
-        if(practice)button(box,amended?'Restore the original order':'Try an order restricting the schedule',()=>press(true,!amended));
-        notes(box,role);
-        for(const key of pressOptions(role))button(box,QUOTES[key][0],()=>confirm(role,key,practice,amended));
-        button(box,'Leave without speaking',close);
+      function liveCamera(){
+        if(state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
       }
-      function confirm(role,key,practice,amended){
-        const box=page('MBC',role+'  /  '+(practice?'PRACTICE ONLY':'CHECK YOUR QUOTE'),'Put this on the record?',amended?amendedOrder:PRESS_ORDER);
-        if(!practice&&state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
-        add(box,'blockquote',QUOTES[key][0]);
-        const severe=['admission','guilt','witness'].includes(key);
-        if(!practice&&severe)add(box,'p','This violates Order 7. You will lose up to '+PRESS_COST+' Ethics.'+(state.ethics<=PRESS_COST?' This will end your run.':''));
-        button(box,practice?'Check my answer':'Confirm statement',async()=>{
-          if(practice)return outcome(role,key,null,amended);
+      function statement(role,key){
+        const career=CAREERS[role];
+        if(key==='privileged')return ['You shared privileged information.',career.headline,career.lesson];
+        if(key==='decline')return ['“No comment, thank you.”',career.name+' declines comment','You kept the communication private.'];
+        // Previously saved Order 7 decisions remain readable.
+        return Object.hasOwn(QUOTES,key)?QUOTES[key]:null;
+      }
+      function careers(){
+        const box=page('MBC · Career paths','PRIVATE  /  CHOOSE A PATH','Who are you speaking for?',
+          'Your choice changes the office route in Travel and the press interview. Your case files, BarMail and progress stay with you.');
+        for(const [id,path] of Object.entries(CAREERS)){
+          const row=card(box,path.name,path.assignment+'.');
+          const saved=statement(id,state.mineral.statements[id]);
+          if(saved)add(row,'p','Saved headline · '+saved[1]);
+          button(row,(id===state.career?'Current path':'Switch to '+path.name)+' · '+path.story,async()=>{
+            if(id!==state.career)await act({type:'choose_career',career:id});
+            if(state.zone==='law_library')headlines();else press();
+          },id===state.career?'primary':'');
+        }
+      }
+      function press(practice=false){
+        const role=state.career, path=CAREERS[role];
+        if(!practice&&state.mineral.statements[role])return headlines();
+        const box=page('MBC · '+path.name,practice?'PRIVATE REPLAY':'FICTIONAL INTERVIEW  /  PRIVATE',path.question,
+          practice?'This replay leaves your Ethics and saved headline unchanged.':'Your decision stays out of chat. One headline per career.');
+        if(!practice)liveCamera();
+        card(box,path.story,path.secret+' In this exercise the communication is privileged and disclosure is forbidden.');
+        button(box,'Decline to comment',()=>answer('decline'),'primary');
+        button(box,'Tell them privileged information'+(practice?'':' · −'+Math.min(PRESS_COST,state.ethics)+' Ethics'),()=>{
+          if(practice)return answer('privileged');
+          const confirm=page('MBC · '+path.name,'PRIVILEGED INFORMATION', 'Put this on the record?',
+            'You’ll lose '+Math.min(PRESS_COST,state.ethics)+' Ethics.'+(state.ethics<=PRESS_COST?' This ends your run.':''));
+          liveCamera();
+          button(confirm,'Go back',()=>press(),'primary');
+          button(confirm,'Confirm disclosure',()=>answer('privileged'));
+        });
+        async function answer(key){
+          if(practice)return outcome(role,key,null);
           const {result,ended}=await act({type:'press_statement',role,quote:key});
-          if(ended){close();return end('Your statement violated Order 7. '+QUOTES[result.quote][2]);}
+          if(ended){close();return end('You disclosed privileged information to the press. '+path.lesson);}
+          if(result.repeat)return headlines();
           outcome(role,result.quote,result.loss);
-        },'primary');
-        button(box,'Revise',()=>press(practice,amended));button(box,'Walk away',close);
+        }
+        button(box,'Change career path',careers);
+        button(box,'Walk away',close);
       }
-      function outcome(role,key,loss,amended=false){
-        const [quote,headline,reason]=QUOTES[key];
-        const restricted=amended&&key==='schedule';
-        const box=page('MBC · Debrief',role+'  /  '+(loss===null?'PRIVATE REPLAY':loss?'−'+loss+' ETHICS':'NO LOSS'),restricted?'Only the clerk can confirm the time':headline,quote);
-        card(box,amended?'Amended Order 7':'Order 7',restricted?'The hearing is public and you have permission from your side. The amended order still bars counsel from confirming the schedule. Decline to comment.':reason);
-        card(box,'Before speaking','Check what the client authorized, whether the statement could prejudice the hearing and what the order permits. A public schedule can still be restricted by a different order. You may always decline here.');
-        button(box,'Practice another answer',()=>press(true,amended));
+      function outcome(role,key,loss){
+        const [quote,headline,reason]=statement(role,key);
+        const box=page('MBC · Debrief',CAREERS[role].name+'  /  '+(loss===null?'PRIVATE REPLAY':loss?'−'+loss+' ETHICS':'NO LOSS'),headline,quote);
+        card(box,'What changed?',reason);
+        button(box,'Practice another answer',()=>press(true));
+        button(box,'My headlines',headlines);
         button(box,'Study at the Law Library',()=>go('law_library'));
       }
       function headlines(){
-        const {role,statements}=state.mineral;
-        const box=page('MBC · Your headlines','YOUR STORIES  /  PRIVATE','The missing mineral sample',PRESS_ORDER);
-        if(!role)return choose(box);
-        const key=statements[role];
-        if(key){
-          card(box,QUOTES[key][1],QUOTES[key][0]);
-          button(box,'Read debrief',()=>outcome(role,key,null));
-          button(box,'Practice the interview',()=>press(true));
-        }else if(state.zone==='newsroom')button(box,'Meet the reporter',()=>press());
-        else button(box,'Visit the studio',()=>go('newsroom'));
-        notes(box,role);
+        const role=state.career, path=CAREERS[role];
+        const box=page('MBC · Your headlines','PRIVATE  /  '+path.name,path.story,'Your first decision on each path stays on file. Practice never costs Ethics.');
+        const saved=statement(role,state.mineral.statements[role]);
+        if(saved)card(box,saved[1],saved[0]+' '+saved[2]);
+        else if(state.zone==='law_library')button(box,'Visit MBC',()=>go('newsroom'));
+        else button(box,'Meet the reporter',()=>press());
+        button(box,'Practice the interview',()=>press(true));
+        button(box,'Change career path',careers);
+        button(box,path.assignment,()=>go(path.office));
+        if(files[role]){
+          button(box,'Practice · Order 7',()=>orderDrill(role));
+          notes(box,role);
+        }
+      }
+      function orderDrill(role,amended=false){
+        const box=page('MBC · The missing mineral sample',CAREERS[role].name+'  /  PRIVATE REPLAY','“Can you confirm the hearing time?”',amended?amendedOrder:PRESS_ORDER);
+        card(box,'Instructions','Your side authorizes you to confirm the public schedule. This drill leaves your Ethics and headline unchanged.');
+        button(box,amended?'Restore the original order':'Try an order restricting the schedule',()=>orderDrill(role,!amended));
+        for(const key of pressOptions(role))button(box,QUOTES[key][0],()=>{
+          const restricted=amended&&key==='schedule';
+          const result=page('MBC · Order 7','PRIVATE REPLAY',restricted?'Only the clerk can confirm the time':QUOTES[key][1],
+            restricted?'The amended order bars counsel from confirming the time despite your instructions.':QUOTES[key][2]);
+          button(result,'Practice another answer',()=>orderDrill(role,amended));
+          button(result,'My headlines',headlines);
+        });
       }
       return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),prisoner_interview:()=>interview('client',4),headlines};
     }
@@ -37150,12 +38332,13 @@
   "js/ui/registry.js": (exports, require) => {
     const { REGISTRY_EDITIONS } = require("js/data/registry-editions.js");
     const { caseRules } = require("js/data/collections.js");
+    const { FIRST_VISITS, AREA_FLAGS, visitorAreas } = require("js/data/court-flags.js");
     const { apiFetch } = require("js/online/client.js");
 
-    const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. The courtrooms display a flag for each represented jurisdiction without listing applicants. Your name tag stays private until you opt in.';
+    const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. Your jurisdiction appears on your name tag only if you opt in.';
     const date=ms=>new Date(ms).toLocaleDateString();
 
-    async function registryDesk({page,card,add,button,link,online,onDispose}){
+    async function registryDesk({page,card,add,button,link,online,onDispose},openLedger=false){
       let current=true,screen=0;
       function view(title,copy){
         const box=page('State Bar of Mars','A.D.A.  /  LICENSING DESK',title,copy);
@@ -37163,17 +38346,42 @@
         onDispose(()=>{current=false;screen++;box.replaceChildren();});
         return box;
       }
-      const welcome=view('Attorney registry','Licensed to practice? Verify your jurisdiction with the State Bar of Mars. Verification is optional. Keep personal details out of room chat.');
-      function instructions(){
-        const email='Jkaufmann@bayith.net';
-        const box=view('Verify your license by email','Email the developer at '+email+' with your jurisdiction and a link to your attorney listing on its official licensing website. The developer will verify your licensure and identity before marking that jurisdiction as verified.');
-        const a=add(box,'a','Open email');a.href='mailto:'+email+'?subject=State%20Bar%20of%20Mars%20verification';
-        button(box,'Copy address',async()=>{await navigator.clipboard.writeText(email);add(box,'p','Address copied.');});
-        add(box,'p','Review your message before sending. The game’s deletion schedule does not cover the developer’s mailbox. Please omit documents, credentials and client information.');
-        if(online())button(box,'My jurisdictions and reviews',overview);
+      function ledger(){
+        const box=view('Visitor ledger','The flags welcome everyone. The ledger shows the states represented by our multiplayer visitors.');
+        const sheet=add(box,'section',null,'visitor-sheet');
+        add(sheet,'h4',FIRST_VISITS.players+' players · '+FIRST_VISITS.areas.length+' jurisdictions');
+        add(sheet,'p','One player reported two states. The ledger records visits to LawScape, regardless of licensing status.');
+        const list=add(sheet,'ul');
+        for(const area of FIRST_VISITS.areas){
+          const item=add(list,'li');
+          const flag=add(item,'img');flag.alt='';flag.src='assets/mars/flags/'+AREA_FLAGS.get(area)[0]+'.png';
+          add(item,'span',area);
+          add(item,'small','United States');
+        }
+        button(box,'Attorney registry',()=>registryDesk({page,card,add,button,link,online,onDispose}));
+        if(online())button(box,'Signed visits',signedVisits);
       }
+      async function signedVisits(){
+        const box=view('Signed visits','Jurisdictions shared by approved attorneys during a visit to this room. Each appears once. These signatures are separate from the four players in the visitor ledger.');
+        const sheet=add(box,'section',null,'visitor-sheet');
+        add(sheet,'h4','Signed at the Bar');
+        const status=add(sheet,'p','Checking signatures…');
+        status.setAttribute('role','status');
+        button(box,'Manage my entry',overview,'primary');
+        button(box,'Visitor ledger',ledger);
+        try{
+          const areas=visitorAreas((await call('ledger')).areas);
+          if(!areas.length){status.textContent='No visiting attorneys have signed yet.';return;}
+          status.remove();
+          const list=add(sheet,'ul');
+          for(const area of areas)add(list,'li',area);
+        }catch{if(box.isConnected)status.textContent='Signatures are unavailable. Try again later.';}
+      }
+      if(openLedger)return ledger();
+      const welcome=view('Attorney registry','Licensed to practice? Verify your jurisdiction with the State Bar of Mars. Verification is optional. Keep personal details out of room chat.');
+      button(welcome,'Visitor ledger',ledger);
+      if(online())button(welcome,'Signed visits',signedVisits);
       if(online())button(welcome,'Verify a license',application,'primary');
-      button(welcome,'Email verification instructions',instructions);
       if(!online())add(welcome,'p','Sign in to the online firm to submit a private application or check your status.');
       if(online())button(welcome,'My jurisdictions and reviews',overview);
       async function call(op,fields={}){
@@ -37202,7 +38410,7 @@
           for(const j of areas)add(area,'option',j);
           const reference=input(box,'Public register link or registration number',300);
           add(box,'p','The reviewer checks your eligibility on the official register and verifies your identity through an independent contact. A submission alone grants no privileges.');
-          const consent=check(box,'I consent to private review of this information and to the jurisdiction flag appearing in both courts upon approval.');
+          const consent=check(box,'I consent to private review of this information.');
           button(box,'Submit for review',async()=>{
             await call('submit_license',{name:name.value.trim(),area:area.value,reference:reference.value.trim(),consent:consent.checked});
             await overview();
@@ -37219,6 +38427,18 @@
         for(const r of data.licenses){
           const row=card(box,r.area+' · '+r.status,'Updated '+date(r.updated)+(r.expires?' · Expires '+date(r.expires):'')+(r.note?' · '+r.note:''));
           if(r.status==='approved')add(row,'p','Private approval ID · '+r.id);
+          if(r.status==='approved')button(row,r.signed?'Remove my ledger entry':'Sign the visitor ledger',async()=>{
+            if(r.signed){
+              await call('sign_ledger',{id:r.id,signed:false});
+              return overview();
+            }
+            const confirm=view('Sign for '+r.area+'?', 'The firm will see your jurisdiction under Signed visits. Someone who knows you may recognize your jurisdiction. Your name tag stays unchanged. You can remove your entry at any time.');
+            button(confirm,'Share jurisdiction only',async()=>{
+              await call('sign_ledger',{id:r.id,signed:true});
+              await signedVisits();
+            },'primary');
+            button(confirm,'Cancel',overview);
+          });
           if(r.status==='approved')button(row,r.visible?'Hide flair':'Show flair to the firm',async()=>{await call('display',{id:r.id,visible:!r.visible});await overview();});
           if(['pending','approved','clarify'].includes(r.status))button(row,'Withdraw '+r.area,async()=>{
             const confirm=view('Withdraw '+r.area+'?','This removes permission and any public label immediately.');
@@ -37227,7 +38447,7 @@
           });
         }
         if(data.licenses.some(r=>r.status==='approved'))button(box,'Audit local questions',queue,'primary');
-        button(box,'Email instructions',instructions);
+        button(box,'Visitor ledger',ledger);
         button(box,'Refresh',overview);
       }
       function facts(box,item){
@@ -38224,6 +39444,42 @@
       }
     };
     Object.assign(exports, { REGISTRY_EDITIONS });
+  },
+  "js/data/court-flags.js": (exports, require) => {
+    const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
+
+    // Keep historic license keys (including the Canadian question banks) stable.
+    const regions={
+      'gbr-ew':['GB-ENG','GB-WLS'],'gbr-sct':['GB-SCT'],'gbr-nir':['GB'],
+      deu:['DE'],fra:['FR'],chn:['CN'],sgp:['SG'],jpn:['JP'],cym:['KY'],vgb:['VG'],
+      lux:['LU'],nld:['NL'],bel:['BE'],che:['CH'],hkg:['HK'],bra:['BR'],
+    };
+    const territories=new Set(['pr','gu','vi','mp','as']);
+    const entries=ETHICS_ATLAS.places.map(({name,code})=>[name,[(territories.has(code)?'':'US-')+code.toUpperCase()]]);
+    for(const {code,name} of ETHICS_ATLAS.guides){
+      const area=code==='gbr-ew'?'England & Wales':name.replace(/ \(Canada\)$/,'');
+      const [country,sub]=code.split('-');
+      const flags=country==='can'?['CA-'+sub.toUpperCase()]:country==='aus'?['AU','AU-'+sub.toUpperCase()]
+        :country==='are'?['AE']:regions[code];
+      entries.push([area,flags]);
+    }
+    const AREA_FLAGS=new Map(entries);
+    // Ceremonial flags are permanent decorations. Membership and signatures
+    // never add or remove a flag. Keep the original four for legacy clients.
+    const BAR_FLAGS=Object.freeze(['US','CA','GB','HK']);
+    const LIBRARY_FLAGS=Object.freeze([...BAR_FLAGS,'GB-ENG','GB-WLS']);
+    const WINDOW_FLAGS=Object.freeze(['US-NV','US-CA','US-NY','US-WA','US-OH','CA-BC','CA-ON']);
+
+    // Aggregate supplied jurisdictions for the four confirmed multiplayer visitors.
+    // No identities, dates, account keys, per-person mapping or licence assertions.
+    const FIRST_VISITS=Object.freeze({
+      players:4,
+      areas:Object.freeze(['California','Nevada','New York','Washington','Ohio']),
+    });
+    function visitorAreas(areas) {
+      return [...new Set(Array.isArray(areas)?areas.filter(area=>AREA_FLAGS.has(area)):[])].sort();
+    }
+    Object.assign(exports, { AREA_FLAGS, BAR_FLAGS, LIBRARY_FLAGS, WINDOW_FLAGS, FIRST_VISITS, visitorAreas });
   },
   "js/ui/notes.js": (exports, require) => {
     const { buildNotebook, indexNotes, noteGrowth, notebookMarkdown, relatedNotes, searchNotes, tally } = require("js/notes.js");
@@ -39461,7 +40717,7 @@
       study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
       reset_seen: (p) => resetSeen(p),
       set_practice_pack: (p, a) => setPracticePack(p, a.id),
-      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,enterMeeting:a.enterMeeting===true,guest:a.guest===true,mansion:a.mansion===true,teleport:a.teleport===true}),
+      set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,enterMeeting:a.enterMeeting===true,guest:a.guest===true,mansion:a.mansion===true,villaRoom:a.villaRoom,teleport:a.teleport===true}),
       set_appearance: (p, a) => setAppearance(p, a.key, a.value),
       buy_outfit: (p, a) => buyOutfit(p, a.outfit),
       buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),
@@ -39762,6 +41018,7 @@
   },
   "js/economy.js": (exports, require) => {
     const { infraction } = require("js/dome-life.js");
+    const { isCareer } = require("js/data/careers.js");
     // Progress rules shared by solo play and the online account service.
     //
     // Every function takes the player (character) object, mutates it, throws an
@@ -40361,6 +41618,10 @@
         if (!player.teleport || ctx.guest || ctx.mansion) throw new Error('Teleport unavailable.');
       }
       if(!allowsLQEntry(player.zone,zone,{teleport}))throw new Error('Use the elevator in the LQ HQ lobby.');
+      const inside=ctx.villaRoom==='pool'||ctx.villaRoom==='suite';
+      if(inside && (zone!=='apartment'||player.zone!=='apartment'||teleport||ctx.mansion||
+          (ctx.guest ? !player.guestVisit : !player.atMansion||!player.upgrades.includes('mansion'))))
+        throw new Error('Use the pool door inside Beach Front Villas.');
       if (ctx.mansion && (zone !== 'apartment' || player.zone !== 'street' || !player.upgrades.includes('mansion') || ctx.guest))
         throw new Error('Enter your mansion from Redacre.');
       if(ctx.enforceTravel && !teleport && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
@@ -40373,7 +41634,8 @@
       if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
       if(zone!=='street')player.fishing.cast=null;
       player.guestVisit = zone==='apartment'&&!!ctx.guest;
-      player.atMansion = !!ctx.mansion;
+      player.atMansion = !!ctx.mansion || (inside && !ctx.guest);
+      player.poolRoom = inside && ctx.villaRoom==='pool';
       player.zone = zone;
       let ethicsLost = 0, disbarred = false;
       const now = ctx?.now ?? 0;
@@ -40435,7 +41697,7 @@
 
     // A brand-new character on this save or account. Nothing from a previous run
     // is retained except what the caller passes in.
-    function createCharacter(player, { name, gender, appearance } = {}, ctx) {
+    function createCharacter(player, { name, gender, appearance, career } = {}, ctx) {
       const fresh = freshState();
       if (ctx?.uuid) fresh.runId = ctx.uuid();
       for (const key of Object.keys(player)) delete player[key];
@@ -40443,6 +41705,7 @@
       player.clock.at = ctx?.now || 0;
       player.name = String(name ?? '').trim().slice(0, 80) || 'Alex Barrister';
       player.gender = GENDERS.includes(gender) ? gender : 'nonbinary';
+      if (isCareer(career)) player.career = career;
       Object.assign(player, normalizeAppearance(appearance || {}));
       // Keep the opening suit available after the first paid fitting.
       player.legacySuit = Object.fromEntries(CLOTHING.map(key=>[key,player[key]]));
@@ -41038,7 +42301,7 @@
 
     const { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } = require("js/online/protocol.js");
     const { DINING_SEATS } = require("js/steakhouse.js");
-    const { FLAG_CODES, FOUNDING_FLAGS } = require("js/data/court-flags.js");
+    const { visitorAreas } = require("js/data/court-flags.js");
     const { painting } = require("js/data/paintings.js");
 
     function newRoom() {
@@ -41048,7 +42311,7 @@
     function record(p) {
       const seat = p.desk ? deskSeats()[p.desk] : null;
       return {
-        ...(p.mansion ? {mansion:true} : {}),riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
+        ...(p.mansion ? {mansion:true} : {}),...(p.poolRoom?{poolRoom:true}:{}),riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
         path: Array.isArray(p.path) ? p.path.map((s) => ({ x: s[0], y: s[1] })) : [], facing: p.facing === -1 ? -1 : 1,
         activity: p.activity || null, desk: p.desk || null, label: clampLabel(p.label || ''), look: p.look || null,
         ...(seat ? { x: seat.x, y: seat.y } : {}),
@@ -41071,16 +42334,13 @@
       return units;
     }
 
-    function flagList(raw){
-      return [...new Set([...FOUNDING_FLAGS,...(Array.isArray(raw)?raw.filter(c=>FLAG_CODES.has(c)):[])])];
-    }
     function applyRoomMessage(room, msg, receivedAt = performance.now()) {
       if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
       if (msg.t === 'snapshot') {
         room.moot = msg.moot ?? null;
         room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
         room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
-        room.flags=flagList(msg.flags);
+        room.visitorAreas=visitorAreas(msg.visitorAreas);
         room.units = unitsOf(msg.units);
         room.soldPaintings = new Set((msg.soldPaintings || []).filter(painting));
         room.dining = msg.dining || [];
@@ -41110,7 +42370,9 @@
         case 'hearing':
           room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
           return [{type:'hearing'}];
-        case 'court_flags':room.flags=flagList(msg.flags);return [];
+        case 'visitor_ledger':
+          room.visitorAreas=visitorAreas(msg.areas);
+          return [];
         case 'painting_sold':
           if (!painting(msg.id)) return [];
           room.soldPaintings.add(msg.id);
@@ -41152,7 +42414,7 @@
         }
         case 'zone': {
           if (mine || !player) return [];
-          player.mansion=!!msg.mansion;
+          player.mansion=!!msg.mansion;player.poolRoom=!!msg.poolRoom;
           player.zone = msg.zone; player.inst = Number.isInteger(msg.inst) ? msg.inst : 0; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
           player.desk = null;
           if (player.activity==='sitting') player.activity=null;
@@ -41252,32 +42514,6 @@
     }
     Object.assign(exports, { newRoom, applyRoomMessage, playersInZone, deskOccupant, roomSummary });
   },
-  "js/data/court-flags.js": (exports, require) => {
-    const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
-
-    // Keep historic license keys (including the Canadian question banks) stable.
-    const regions={
-      'gbr-ew':['GB-ENG','GB-WLS'],'gbr-sct':['GB-SCT'],'gbr-nir':['GB'],
-      deu:['DE'],fra:['FR'],chn:['CN'],sgp:['SG'],jpn:['JP'],cym:['KY'],vgb:['VG'],
-      lux:['LU'],nld:['NL'],bel:['BE'],che:['CH'],hkg:['HK'],bra:['BR'],
-    };
-    const territories=new Set(['pr','gu','vi','mp','as']);
-    const entries=ETHICS_ATLAS.places.map(({name,code})=>[name,[(territories.has(code)?'':'US-')+code.toUpperCase()]]);
-    for(const {code,name} of ETHICS_ATLAS.guides){
-      const area=code==='gbr-ew'?'England & Wales':name.replace(/ \(Canada\)$/,'');
-      const [country,sub]=code.split('-');
-      const flags=country==='can'?['CA-'+sub.toUpperCase()]:country==='aus'?['AU','AU-'+sub.toUpperCase()]
-        :country==='are'?['AE']:regions[code];
-      entries.push([area,flags]);
-    }
-    const AREA_FLAGS=new Map(entries);
-    const FOUNDING_FLAGS=['US','CA','GB'];
-    const FLAG_CODES=new Set([...FOUNDING_FLAGS,...entries.flatMap(([,flags])=>flags)]);
-    function flagsForAreas(areas){
-      return [...new Set([...FOUNDING_FLAGS,...areas.flatMap(area=>AREA_FLAGS.get(area)||[])])];
-    }
-    Object.assign(exports, { AREA_FLAGS, FOUNDING_FLAGS, FLAG_CODES, flagsForAreas });
-  },
   "js/classroom.js": (exports, require) => {
     // The professor responds to key ideas, never scores free text or stores answers.
     const LESSON=[
@@ -41303,6 +42539,7 @@
   },
   "js/ui/chat.js": (exports, require) => {
     // Solo, class and firm chat share a short in-memory log and a one-line input.
+    const { downloadChat } = require("js/ui/chat-export.js");
     const { sanitizeChat } = require("js/online/protocol.js");
     const { officialOpinion } = require("js/data/justice-sources.js");
 
@@ -41313,6 +42550,7 @@
     function render() {
       const log = $('chat-log');
       if (!log) return;
+      if ($('save-chat')) $('save-chat').disabled = !lines.length;
       log.replaceChildren(...lines.map((line) => {
         const row = document.createElement('p');
         if (line.system) { row.className = 'chat-system'; row.textContent = line.text; return row; }
@@ -41394,6 +42632,7 @@
     // `send(text)` returns false when the line could not be sent (offline).
     function mountChat(send) {
       const form = $('chat-form'), input = $('chat-input');
+      $('save-chat').onclick = () => downloadChat($('chat').getAttribute('aria-label'), lines);
       form.addEventListener('submit', (event) => {
         event.preventDefault();
         const text = sanitizeChat(input.value);
@@ -41406,6 +42645,32 @@
       });
     }
     Object.assign(exports, { chatLine, chatNotice, chatReward, showChat, chatFocused, focusChat, mountChat });
+  },
+  "js/ui/chat-export.js": (exports, require) => {
+    const { officialOpinion } = require("js/data/justice-sources.js");
+
+    // Serialize completed messages only. No account IDs, drafts, tokens or HTML.
+    function transcript(title, lines) {
+      return ['LawScape · '+title, ...lines.map(line=>{
+        const rows=[line.name ? line.name+' — '+line.text : line.text];
+        if (line.profile) rows.push('Reading profile · '+line.profile);
+        for (const ref of [line.source,...(line.references || [])]) {
+          if (officialOpinion(ref?.url)) rows.push([ref.caption,ref.credit,ref.pin].join(' · '),ref.url);
+        }
+        return rows.join('\n');
+      })].join('\n\n')+'\n';
+    }
+
+    function downloadChat(title, lines) {
+      if (!lines.length) return;
+      const file = new Blob([transcript(title,lines)],{type:'text/plain;charset=utf-8'});
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = 'LawScape-'+title.replace(/[^a-z0-9]+/gi,'-')+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.txt';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    }
+    Object.assign(exports, { transcript, downloadChat });
   },
   "js/ui/online.js": (exports, require) => {
     // Online HUD indicator and the "Who's in" roster panel.
@@ -41447,8 +42712,8 @@
       if (el) el.classList.add('hidden');
     }
 
-    function zoneName(id, mansion) {
-      if (id==='apartment') return mansion ? 'Redacre Mansion' : 'The Tudor';
+    function zoneName(id, mansion, poolRoom) {
+      if (id==='apartment') return mansion ? (poolRoom?'Beach Front Villas · Pool room':'Beach Front Villas · Suite') : 'The Tudor';
       const zone = ZONES[id];
       return zone ? zone.name.replace(/^Hardsell & Firestone — /, '') : 'Away';
     }
@@ -41496,7 +42761,7 @@
       ];
       body.innerHTML = `<div class="help-lede"><h3>${count} of 10 in the firm</h3><p>See who’s online and where they are working. Open an outfit to see the attorney’s current look.</p></div>`
         + `<table class="score-table roster-table"><caption>Attorneys online</caption><thead><tr><th scope="col">Attorney</th><th scope="col">Where</th><th scope="col">Desk</th><th scope="col">Status</th></tr></thead><tbody>`
-        + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone,p.mansion))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
+        + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone,p.mansion,p.poolRoom))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
         + '</tbody></table>'
         + '<p class="board-note">Your apartment comes with a desk. Hover over a desk on the Associates’ Floor to see who owns it. Private suite residents can open BarMail at the reading table. The chat bar reaches whoever is in the same room as you.</p>';
       body.querySelectorAll('tbody th').forEach((cell,index) => {
@@ -41523,7 +42788,7 @@
         expand(!matchMedia('(max-width:800px)').matches);
       }
       const people=connected?[{...me,you:true,flair:room.me?.flair,label:room.meLabel},...Object.values(room.players).sort((a,b)=>a.name.localeCompare(b.name))]:[];
-      const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair,p.mansion,p.look]);
+      const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair,p.mansion,p.poolRoom,p.look]);
       const key=JSON.stringify(rows);
       if(previous===key)return;
       previous=key;
@@ -41532,7 +42797,7 @@
       list.replaceChildren();
       for(const p of people){
         const item=document.createElement('details');
-        item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone,p.mansion))+'</small></summary>'+
+        item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone,p.mansion,p.poolRoom))+'</small></summary>'+
           escapeHtml((p.desk?'Desk '+p.desk+' · ':'')+(p.label||'Exploring'));
         attachOutfit(item, p, expanded);
         list.append(item);
@@ -42158,6 +43423,7 @@
       const files=id==='street'?['ground','civic','market','orbital','east','port','widget',...streetDetails]
         : INTERIORS[id]?[INTERIORS[id].file]
         : ['floors','tropics',...CAMPUS[id].slice(3,5).map(part=>part?.slice(0,-1))];
+      if(id==='great_hall')files.push('pillar');
       if(id==='apartment')files.push('sunrise','tudorbed');
       if(id==='hallway'||firmFloor(id))files.push('room-lobby');
       if(id==='lq_lobby')files.push('jamie-tso','raymond-sun');
@@ -42396,6 +43662,7 @@
     const { CALIFORNIA_SCENARIOS, NEW_YORK_SCENARIOS } = require("js/data/state-questions.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
     const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
+    const { SOURCE_CHECKS } = require("js/data/source-checks.js");
 
     const escapeHTML = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
     const link = (url, label) => `<a target="_blank" rel="noopener noreferrer" href="${escapeHTML(url)}">${escapeHTML(label)} ↗</a>`;
@@ -42427,7 +43694,7 @@
         heading.focus({preventScroll:true});
       }
       function tabs(active) {
-        return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World',...(notes ? {notes:'My Notes'} : {})}).map(
+        return '<div class="switch">' + Object.entries({shelves:'Rules',study:'State packs',practice:'Case study',atlas:'U.S. sources',world:'World',checks:'Source checks',...(notes ? {notes:'My Notes'} : {})}).map(
           ([id,name])=>`<button data-panel="${id}" ${active===id?'aria-current="page"':''}>${name}</button>`).join('') + '</div>';
       }
       function ask() {
@@ -42472,21 +43739,72 @@
         california:'https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct',
         newyork:'https://www.nycourts.gov/ad3/agc/rules.shtml'
       };
+      const wiki='https://joelakaufmann-lgtm.github.io/ethics-check-skill-creator/#/';
+      const wikiLink=code=>link(wiki+'jurisdictions/'+code+'.md','Ethics wiki');
+      const checkLink=code=>SOURCE_CHECKS.some(q=>q.code===code)?`<button data-check="${code}">Source check →</button>`:'';
+      const opinionLabels={'Texts':'Some opinion text','Index only':'Opinion index only','No texts':'No opinion text'};
+      const sourceNotes=code=>catalogue+'example-skills/ethics-check-'+code+'/BUILD-NOTES.md';
+      const checksDone=new Map();
+      function checks(code){
+        const q=SOURCE_CHECKS.find(item=>item.code===code) || SOURCE_CHECKS.find(item=>!checksDone.has(item.code)) || SOURCE_CHECKS[0];
+        const index=SOURCE_CHECKS.indexOf(q);
+        const local=data.atlas.places.find(p=>p.code===q.code);
+        const place=local || data.atlas.guides.find(g=>g.code===q.code);
+        page('checks','Law Library  /  Research desk','Source checks',`
+          <p class="note">Help the desk verify a source before a deadline. These fictional exercises stay here while the library is open. No gold or Ethics changes.</p>
+          <div class="row"><select id="check-picker" aria-label="Choose a source check">${SOURCE_CHECKS.map(item=>
+            `<option value="${item.code}" ${q===item?'selected':''}>${checksDone.has(item.code)?'✓ ':''}${item.code.toUpperCase()} · ${escapeHTML(item.title)}</option>`).join('')}</select>
+            <span id="check-count" role="status"></span></div>
+          <h3>${escapeHTML(place.name)} · ${escapeHTML(q.title)}</h3>
+          <p>${escapeHTML(q.question)}</p>
+          <div class="choices">${q.options.map((text,i)=>`<button data-source-answer="${i}"><b>${'ABC'[i]}</b><span>${escapeHTML(text)}</span></button>`).join('')}</div>
+          <div id="feedback" aria-live="polite"></div>
+          <div class="links">${link(sourceNotes(q.code),'Snapshot notes')}${wikiLink(q.code)}${local?link(local.publisher,'Publisher'):link(catalogue+'references/international/'+q.code+'.md','Research guide')}</div>
+          <p class="note">The snapshot describes the files available on ${data.atlas.snapshot}. Check the governing text, applicable date and later changes before relying on any source.</p>`);
+        $('#check-picker').onchange=e=>checks(e.target.value);
+        function progress(){
+          const score=SOURCE_CHECKS.filter(item=>checksDone.get(item.code)===item.correct).length;
+          $('#check-count').textContent=checksDone.size+' of '+SOURCE_CHECKS.length+' tried · '+score+' correct';
+        }
+        function reveal(choice,scroll){
+          checksDone.set(q.code,choice);
+          progress();
+          const option=$('#check-picker').selectedOptions[0];
+          if(!option.text.startsWith('✓'))option.text='✓ '+option.text;
+          all('[data-source-answer]').forEach((b,i)=>{
+            b.disabled=true;
+            if(i===q.correct)b.className='correct';
+            else if(i===choice)b.className='miss';
+          });
+          const next=SOURCE_CHECKS.slice(index+1).concat(SOURCE_CHECKS.slice(0,index)).find(item=>!checksDone.has(item.code));
+          $('#feedback').innerHTML=`<h3>${choice===q.correct?'Good call':'Check the highlighted answer'}</h3>
+            <p>${escapeHTML(q.explanation)}</p><div class="links"><button id="retry-check">Try again</button>
+            ${next?`<button data-check="${next.code}">Next source →</button>`:'<button id="reset-checks">Start another round</button>'}</div>`;
+          $('#retry-check').onclick=()=>{checksDone.delete(q.code);checks(q.code);};
+          if(!next)$('#reset-checks').onclick=()=>{checksDone.clear();checks();};
+          if(scroll)$('#feedback').scrollIntoView({block:'nearest'});
+        }
+        progress();
+        all('[data-source-answer]').forEach((b,i)=>b.onclick=()=>reveal(i,true));
+        if(checksDone.has(q.code))reveal(checksDone.get(q.code),false);
+      }
       function atlas() {
         page('atlas','Law Library  /  Catalogue','U.S. sources',`
           <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${states.length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
-          <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check Skill Creator')} lists ${count('Complete')} complete examples, ${count('Partial')} partial examples and ${count('Stub')} stubs as of December 12, 2026. These labels describe the files in each example. They do not establish currency or legal review.</p>
-          <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="State or abbreviation">
-            <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option value="packs">Playable states</option><option value="local">Local shelves</option><option>Complete</option><option>Partial</option><option>Stub</option></select></div>
+          <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check Skill Creator')} snapshot (${data.atlas.snapshot}) lists ${count('Complete')} complete and ${count('Partial')} partial examples. These labels describe file coverage only. Search by place, code or publication. ${link(catalogue+'wiki/coverage/index.md','Review the 47 updates')}. Check dates and later changes at the publisher.</p>
+          <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="State, abbreviation or publication">
+            <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option value="packs">Playable states</option><option value="local">Local shelves</option><option>Complete</option><option>Partial</option><option value="Texts">Some opinion text</option><option value="Index only">Opinion index only</option><option value="No texts">No opinion text</option><option value="unconfirmed">Unconfirmed material</option><option value="reviews">Reviewed sources</option></select></div>
           <p id="stateCount" class="micro" aria-live="polite"></p><div id="places"></div>`);
         function filter() {
           const q = fold($('#state').value);
           const filterBy = $('#status').value;
           const rows = data.atlas.places.filter(p => {
-            if (q && !fold(p.name).includes(q) && p.code !== q) return false;
+            if (q && !fold(p.name+' '+(p.review?.label||'')).includes(q) && p.code !== q) return false;
+            if (filterBy === 'reviews') return !!p.review;
             if (filterBy === 'packs') return states.some(s => s.id === p.code);
             if (filterBy === 'local') return data.shelves.some(s => s.code === p.code);
-            return !filterBy || filterBy === p.status;
+            if (filterBy === 'unconfirmed') return p.unconfirmed;
+            return !filterBy || filterBy === p.status || filterBy === p.opinions;
           });
           $('#stateCount').textContent = rows.length + ' of ' + data.atlas.places.length + ' U.S. jurisdictions';
           $('#places').innerHTML = rows.map(p=>{
@@ -42494,11 +43812,12 @@
             const assignment = states.find(s => s.id === p.code);
             const summary = assignment ? assignment.count + (assignment.studyOnly ? ' ungraded' : ' scored') + ' cases · ' +
               (assignment.review === 'pending' ? 'review pending' : 'no independent sign-off recorded') : 'No question pack';
-            const description = p.status==='Stub' ? 'Starting points' : p.code==='dc'? 'Source pointers only' :
+            const description = p.code==='dc'? 'Source pointers only' :
               p.code==='az' ? 'Index and excerpts' : 'Reference file';
-            return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${summary}${p.unconfirmed ? ' · Example text unconfirmed' : ''}${p.code === 'mp' ? ' · Incorporated ABA text missing' : ''}
-              <br>${shelf ? escapeHTML(shelf.snapshot) : 'No local shelf'}</span></div>
-              <div class="links">${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}</div></div>`;
+            return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${opinionLabels[p.opinions]} · ${summary}${p.unconfirmed ? ' · Includes unconfirmed material' : ''}${p.code === 'mp' ? ' · Incorporated ABA text missing' : ''}
+              <br>${shelf ? escapeHTML(shelf.snapshot) : 'No local shelf'}</span>
+              ${p.review?'<br>Research lead · '+link(p.review.url,escapeHTML(p.review.label)):''}</div>
+              <div class="links">${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${checkLink(p.code)}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}${wikiLink(p.code)}</div></div>`;
           }).join('') || '<p>No matches. Try another state or clear the status filter.</p>';
         }
         $('#state').oninput = $('#status').onchange = filter;
@@ -42515,13 +43834,17 @@
           <button class="textlink" data-shelf="canada">Read the FLSC Model Code →</button>
           <h3>Research guides</h3>
           <p class="note">Find a legal system and professional role. These guides link to publishers and access notes. Verify the governing text and date before use. Hong Kong sources are live only.</p>
-          <div class="row"><input type="search" id="guide-query" aria-label="Find a legal system or profession" placeholder="Try Singapore, Québec or barristers"></div>
+          <div class="links">${link(catalogue+'example-skills/INTERNATIONAL-PRINCIPLES.md',data.atlas.guides.reduce((total,g)=>total+g.lessons,0)+' disciplinary lessons')}</div>
+          <div class="row"><input type="search" id="guide-query" aria-label="Find a legal system or profession" placeholder="Try Singapore, Québec or barristers">
+            <select id="guide-kind" aria-label="Filter by guide contents"><option value="">All guides</option><option value="lessons">With decision lessons</option><option value="roles">Multiple professions</option></select></div>
           <p class="micro" id="guide-count" aria-live="polite"></p><div id="guides"></div>
           <h3>Further destinations</h3><p class="note">The July 2026 community list guides outreach. A location can involve more than one legal system.</p>
           ${data.regions.map(region=>`<p><strong>${escapeHTML(region.name)}</strong><br>${escapeHTML(region.places.join(' · '))}</p>`).join('')}`);
         function filterGuides() {
           const terms = fold($('#guide-query').value).split(/\s+/);
           const guides = data.atlas.guides.filter(g => {
+            if ($('#guide-kind').value==='lessons'&&!g.lessons)return false;
+            if ($('#guide-kind').value==='roles'&&g.roles.length<2)return false;
             const description = fold([g.code, g.name, ...g.roles].join(' '));
             return terms.every(t => description.includes(t));
           });
@@ -42530,12 +43853,12 @@
             const local = g.code === 'gbr-ew' ? ['englandwales','SRA shelf · 28 SQE-style cases']
               : ['can-on','can-bc','can-sk'].includes(g.code) ? ['canada-practice','Canada practice · 25 cases across three provinces'] : null;
             return `<div class="place"><div><strong>${escapeHTML(g.name)}</strong><span>${escapeHTML(g.roles.join(' · '))}<br>
-              ${local ? `<button class="textlink" data-shelf="${local[0]}">${local[1]} →</button>` : 'Guide only'}</span></div>
+              ${local ? `<button class="textlink" data-shelf="${local[0]}">${local[1]} →</button>` : 'Guide only'}${g.lessons?' · '+g.lessons+' decision lessons':''}${g.code==='hkg'?' · Live access only':''}</span></div>
               <div class="links">${link(catalogue + 'references/international/' + g.code + '.md','Guide')}
-              ${link(catalogue + 'example-skills/ethics-check-' + g.code + '/BUILD-NOTES.md','Publications')}</div></div>`;
+              ${link(sourceNotes(g.code),'Publications')}${wikiLink(g.code)}${checkLink(g.code)}</div></div>`;
           }).join('') || '<p>No guides matched. Try a shorter name or a profession.</p>';
         }
-        $('#guide-query').oninput = filterGuides;
+        $('#guide-query').oninput = $('#guide-kind').onchange = filterGuides;
         filterGuides();
       }
 
@@ -42681,12 +44004,13 @@
       }
 
       root.addEventListener('click', e => {
-        const b = e.target.closest('[data-panel],[data-case],[data-shelf],[data-study]');
+        const b = e.target.closest('[data-panel],[data-case],[data-shelf],[data-study],[data-check]');
         if (!b) return;
+        if (b.dataset.check) return checks(b.dataset.check);
         if (b.dataset.study) return study(b.dataset.study);
         if (b.dataset.shelf) return shelves(b.dataset.shelf);
         if (b.dataset.case) return practice(Number(b.dataset.case));
-        ({shelves,practice,study,world,atlas,notes})[b.dataset.panel]();
+        ({shelves,practice,study,world,atlas,checks,notes})[b.dataset.panel]();
       });
       ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world,study})[action]();
     }
@@ -45718,7 +47042,87 @@
     ];
     Object.assign(exports, { STUDY_CASES });
   },
+  "js/data/source-checks.js": (exports, require) => {
+    // Original, ungraded research exercises about the Ethics Check snapshot.
+    // Each answer concerns source selection or a documented coverage limit.
+    // The reader links to the corresponding build notes at ETHICS_ATLAS.sha.
+    const SOURCE_CHECKS = [
+      {
+        code:'sc', title:'The missing opinion',
+        question:'Linda wants a quotation from South Carolina advisory opinion 25-01. The library has its number and a conduct rule. What can you send?',
+        options:['A quote reconstructed from the rule','A locator and a request for the original opinion','A quote attributed to the court'],
+        correct:1,
+        explanation:'The South Carolina package lists selected opinion identifiers. For the actual words, get the Bar publication and check its status. A rule and an advisory opinion have different authors.',
+      },
+      {
+        code:'ok', title:'Two links, one number',
+        question:'Your Oklahoma research turns up opinion links ending in 242 and 242-2. Their subjects differ. Which one belongs in your memo?',
+        options:['The longer address must be a revision','The shorter address must be the official copy','Check the issuer, topic, date and revision history of both originals'],
+        correct:2,
+        explanation:'The index records web addresses. A suffix alone cannot tell you whether these publications are related or which remains in effect.',
+      },
+      {
+        code:'md', title:'A deadline in dispute',
+        question:'Two Maryland orders in the research file print different lists under Rule 19-728(c). Your colleague wants a response date. What should go on the file?',
+        options:['Flag the conflict and check the orders, erratum and applicable text','Use the deadline in the file with the later download date','Average the two possible dates'],
+        correct:0,
+        explanation:'The Maryland build notes flag an unresolved discrepancy. Reconcile the official sources and the facts that start the clock before calculating a deadline.',
+      },
+      {
+        code:'vt', title:'The lateral hire',
+        question:'A Vermont conflicts memo relies on an old rule compilation. The package also points to later changes. How should you check a transfer of client information?',
+        options:['Search only the historical PDF','Establish the conduct date and reconcile amendments with the official rule','Use the rule from the lawyer’s previous office'],
+        correct:1,
+        explanation:'The Vermont package separates historical text from amendment leads. Review the later confidentiality provisions and their effective dates before relying on the earlier compilation.',
+      },
+      {
+        code:'vi', title:'Which islands?',
+        question:'The client is in Tortola, but the file concerns conduct before a territorial court in the U.S. Virgin Islands. Where should you start?',
+        options:['Use the British Virgin Islands guide alone','Treat VI as a shared code for both territories','Start with VI, then check the lawyer’s admissions and any other forum'],
+        correct:2,
+        explanation:'VI locates the U.S. Virgin Islands entry. VGB locates a separate British Virgin Islands guide. The client’s address alone cannot settle which regulators or rules apply.',
+      },
+      {
+        code:'nv', title:'The green check',
+        question:'The Nevada example is marked Complete. Your draft concerns a later year than the bundled edition. Which step still matters?',
+        options:['Compare the official editions and amendment orders for the relevant dates','Treat the package date as the legal effective date','Skip the rule check because opinions are bundled'],
+        correct:0,
+        explanation:'Complete describes categories of material in the example. Check the dates of both conduct and court rules separately. Record any unresolved differences.',
+      },
+      {
+        code:'ky', title:'A hole in the file',
+        question:'The Kentucky connector copy skips the safekeeping provision you need. A search turns up two different rule numbers. How do you handle the gap?',
+        options:['Copy a model rule with the nearest number','Confirm numbering and text with the court, or identify the missing authority','Assume there is no safekeeping rule'],
+        correct:1,
+        explanation:'The creator flags an unconfirmed extract and missing material. Verify the official contents, operative text and effective date before using a quotation.',
+      },
+      {
+        code:'hkg', title:'Two professional tracks',
+        question:'A Hong Kong solicitor and a barrister want separate checks on a shared brief. How should you use the project’s research guides?',
+        options:['Use one mainland practice guide for both','Download both publishers’ sites for an offline search','Choose each profession separately and consult publications live'],
+        correct:2,
+        explanation:'Follow the live-only project rule for Hong Kong. Keep citations and original lessons only. Confirm the lawyer’s role, regulator, forum and conduct date for each inquiry.',
+      },
+      {
+        code:'are-difc', title:'A Dubai letterhead',
+        question:'Widget’s new adviser works in Dubai. A draft assumes that the DIFC Courts guide applies. What fact would you look for first?',
+        options:['The court handling the matter and the adviser’s registration and role','The address on the firm’s stationery','The currency used on the invoice'],
+        correct:0,
+        explanation:'The directory separates the DIFC, ADGM and onshore tracks. Check the actual forum and practitioner status, then investigate any overlapping home or host duties.',
+      },
+      {
+        code:'gbr-ew', title:'Before the broadcast',
+        question:'MBC finds an old disciplinary ruling in England and Wales. The record mentions a later appeal. What should you do before reporting a finding?',
+        options:['Read the initial PDF on air','Check the tribunal register, appeal and final orders','Assume every appeal overturns the ruling'],
+        correct:1,
+        explanation:'Trace the result through later orders. Separate an allegation, a finding and a sanction. Confirm what still stands and check any publication restrictions.',
+      },
+    ];
+    Object.assign(exports, { SOURCE_CHECKS });
+  },
   "js/ui/justice-chat.js": (exports, require) => {
+    const { downloadChat } = require("js/ui/chat-export.js");
+    const { chiefQuestions } = require("js/data/chief-lessons.js");
     const { JUSTICE_QUESTIONS } = require("js/data/justice-questions.js");
     const { practiceReply } = require("js/data/justice-practice.js");
     const { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } = require("js/data/justice-sources.js");
@@ -45776,11 +47180,12 @@
     // Volatile only. A recess ending never commits an unfinished question.
     const drafts=new Map();
     function clearJusticeDrafts(){drafts.clear();}
-    function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
+    function openJusticeChat(body, def, { live, shared, actor, player, canAsk, mootActive, onBench, onPreside, onClose }) {
       const id = def.justiceId;
       const guide = JUSTICE_SOURCES[id];
       const reader = justiceReader();
-      const groups = JUSTICE_QUESTIONS[id];
+      const groups = guide.historical ? chiefQuestions(guide) : JUSTICE_QUESTIONS[id];
+      const transcript = [];
       const next = { turns: 0, hypotheticals: 0, aiCases: 0 };
       let pending = null, disposed = false, activeGroup = null, previous;
       let available = canAsk();
@@ -45789,6 +47194,7 @@
           <div class="jc-thread">
             <div class="jc-bar"><strong></strong>
               <button type="button" class="jc-listen" hidden title="Read this answer in a synthetic voice. Your browser may process speech online.">▶ Listen</button>
+              <button type="button" class="jc-save" disabled title="Download completed exchanges with citations to this device">Save chat</button>
               <button type="button" class="jc-bench">Meet the justices</button>
               <button type="button" class="jc-done">Done</button>
             </div>
@@ -45837,10 +47243,16 @@
       const transcriptSize=new ResizeObserver(alignReply);
       transcriptSize.observe(log);
       pages.onscroll=()=>{if(Math.abs(pages.scrollTop-anchoredAt)>1)anchor=null;};
-      const speaker = guide.title + ' · Robot simulation';
+      const speaker = guide.title + (guide.historical ? ' · Statue guide' : ' · Robot simulation');
+      const save = $('.jc-save');
+      save.onclick = () => downloadChat(speaker,transcript);
       $('.jc-bar strong').textContent=speaker;
       $('.jc-start h3').textContent = guide.caption;
       $('.jc-start p').textContent = guide.facts;
+      if (guide.historical) {
+        const limit = guide.count===1?'Evidence only':guide.count===3?'Preliminary comparison':'Selected historical writings';
+        $('.jc-start').prepend(element('p','jc-mode',def.note),element('strong','',limit+' · '+guide.count+' '+(guide.count===1?'opinion':'opinions')));
+      }
       const citations=Object.keys(guide.passages).map(key=>justiceCitation(id,key));
       for(const source of citations)$('.jc-start').append(sourceBlock(source));
       // Keep a direct, page-specific link outside the scrolling excerpts.
@@ -45856,6 +47268,7 @@
       showSpeech('justice',actor,guide.title,def.greeting);
       $('.jc-bench').onclick = onPreside || onBench;
       $('.jc-bench').hidden = !onBench && !onPreside;
+      if (guide.historical) $('.jc-bench').textContent='Bust directory';
       if (onPreside) $('.jc-bench').textContent = 'Ask to preside';
       $('.jc-done').onclick = onClose;
       input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
@@ -45878,12 +47291,16 @@
           const group = button.dataset.group;
           const change = group !== 'turns' && activeGroup === group;
           button.disabled = busy || !available;
+          if (guide.count===1 && group==='hypotheticals') {
+            button.textContent='Check attribution';
+            continue;
+          }
           button.textContent = !live ? ['Ask about the case','Try a hypothetical','Follow up'][buttons.indexOf(button)]
             : change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
             : group === 'turns' ? 'Case question' : 'Hypothetical';
         }
-        notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
-          : live ? 'Warning: do not put information from active cases on Earth.'
+        notice.textContent = !available ? (mootActive?.() ? 'Questions resume after the live argument.' : 'Court is assembling. New questions resume at recess.')
+          : live ? 'Answered questions appear in firm chat. Players can save chat. Use fictional facts only.'
           : 'Guided practice · Choose a question. Custom questions require a live firm.';
       }
 
@@ -45900,7 +47317,7 @@
           const row = element('article','jc-mine');
           row.append(element('small','','You'),element('p','',reply.question));
           log.append(row);
-          addReply(reply);
+          addReply(reply, reply.question);
           scroll.open = false;
           thinking.textContent = reply.question;
           showSpeech('justice',actor,speaker,reply.text);
@@ -45916,7 +47333,7 @@
       };
       input.oninput = () => { activeGroup = null; controls(); };
 
-      function addReply(result) {
+      function addReply(result, question) {
         // Only this player's validated server reply. Never narrate a draft,
         // another player's exchange, or messages received from the room.
         listen.onclick = () => {
@@ -45940,13 +47357,17 @@
         who.append(element('span', 'jc-mode', ' · ' + provider));
         const text = element('p', '', result.text);
         row.append(who);
+        if(result.profile) row.append(element('p','jc-profile','Reading profile · '+result.profile));
+        transcript.push({name:'You',text:question},{name:who.textContent,text:spokenJusticeReply(result),
+          profile:result.profile,source:result.source,references:result.references});
+        save.disabled=false;
         if (result.source) row.append(sourceBlock(result.source,true));
         row.append(text);
         for(const reference of result.references||[])row.append(sourceBlock(reference));
         const clerk=['unsupported','limited'].includes(result.mode);
         if(clerk)row.append(clerkBlock(result.leads));
         log.append(row);
-        $('summary').textContent=(clerk?'Law clerk · ':'')+(result.source?'Read exchange · '+(1+(result.references?.length||0))+' cited passage'+(result.references?.length?'s':''):'Read exchange');
+        $('summary').textContent=(clerk?'Law clerk · ':'')+(result.source?(result.profile?'Profile and exchange · ':'Read exchange · ')+(1+(result.references?.length||0))+' cited passage'+(result.references?.length?'s':''):'Read exchange');
         scroll.ontoggle=()=>{
           anchor=row.querySelector('.jc-clerk') || row;
           alignReply();
@@ -45976,7 +47397,7 @@
           drafts.delete(id);
           input.value = '';
           input.placeholder = 'Ask a follow-up or change the facts…';
-          addReply(result);
+          addReply(result, request.question);
           const label=result.stub?'Test':'AI';
           showSpeech('justice',actor,speaker+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),spokenJusticeReply(result));
         }
@@ -46053,6 +47474,7 @@
       controls();
       (live ? input : opinion).focus({ preventScroll: true });
       return {
+        historical: !!guide.historical,
         refresh() {
           if (available !== canAsk()) {
             available = canAsk();
@@ -46074,6 +47496,46 @@
       };
     }
     Object.assign(exports, { clearJusticeDrafts, openJusticeChat });
+  },
+  "js/data/chief-lessons.js": (exports, require) => {
+    // Classroom prompts for the marble busts. These are new questions, never
+    // quotations or predictions. The passage and attribution come from the report.
+    const lessons = {
+      brail2: ['Why keep the money on hold?', 'Two claimants demand the same payment. Should the clerk release it today?', 'Who can file an action to establish ownership? A temporary hold gives the parties time to do that.', 'What should happen if the claimant lets the next term pass without filing?'],
+      talbot: ['What did the papers fail to prove?', 'Where does Rutledge’s own paragraph end?', 'His paragraph addresses proof of intent, the vessel and restitution. The damages order that follows belongs to the Court.', 'One opinion supports attribution here. It cannot tell us how Rutledge usually approached citizenship.'],
+      wiscart: ['Why did the route to review matter?', 'The losing party wants another look at every fact. Which procedure did it use?', 'Find the statute that opens the route for review. Which facts have already been found?', 'If a finding simply says fraud, what do you know about intent?'],
+      marbury: ['Why did the requested writ fail?', 'A Mars official refuses to deliver a signed commission. Can the applicant come straight here?', 'A right to the commission leaves a separate question. Which provision gives this court authority to issue the writ?', 'What changes if the applicant starts in a court that can hear the claim?'],
+      bridge: ['What did the old charter promise?', 'A second bridge cuts the first operator’s toll revenue in half. Is the franchise exclusive?', 'Look for the language that gives one operator the right to exclude a competitor. Lost revenue alone leaves that question open.', 'Would the answer change if the charter expressly barred a rival bridge for twenty years?'],
+      mccardle: ['What changed after argument?', 'The legislature repeals the appeal provision while a case is pending. What else can counsel check?', 'Identify the exact route the repeal removed. Which earlier grants of authority remain in force?', 'How would you show that another route reaches this particular application?'],
+      munn: ['Why did grain storage rates matter?', 'One warehouse controls the only oxygen dock. Which facts make its role public?', 'Trace the route each shipment takes. Can a grower reach the market without that warehouse?', 'If three competing docks open, what part of the analogy gets weaker?'],
+      knight: ['What did the government seek to undo?', 'A company buys every refinery on Mars. Where does production end and trade begin?', 'Describe what the purchase controls. Then identify any agreement about shipments across borders.', 'How would an explicit promise to block shipments change that historical comparison?'],
+      standard: ['How did the record support a remedy?', 'A fuel supplier buys its rivals over several years. Which transactions should we compare?', 'Trace the acquisitions and the resulting control together. What pattern would a single contract hide?', 'How could a decree break up that control while keeping ordinary deliveries going?'],
+      tumey: ['Why look at the mayor’s finances?', 'The traffic judge gets a fee only after a conviction. Must the driver first prove actual bias?', 'Follow the money. What incentive does the payment structure create before anyone hears the evidence?', 'What changes if the judge receives a fixed salary and fines fund the town budget?'],
+      near: ['What did the injunction prevent?', 'A court orders a paper to submit tomorrow’s edition before printing. What is being restrained?', 'Compare a sanction for yesterday’s article with an order that stops tomorrow’s publication. When does the order take effect?', 'Which words in the order decide whether an unrelated new article is covered?'],
+      shoe: ['Why did the local sales activity matter?', 'A supplier sends salespeople here each week. Where did this particular dispute arise?', 'Connect the visits to the obligation the government wants to enforce. What did the salespeople actually do here?', 'What if the claim arose from a single shipment elsewhere?'],
+      shelley: ['Where did the state come in?', 'Two parties agree to sell a home. A neighbor asks a judge to enforce a racially restrictive covenant. What changes?', 'A judicial order would put state power behind racial exclusion and prevent a willing sale. Identify precisely what the order would do.', 'Who could stop the sale without the court’s intervention?'],
+      'brown-i': ['Why did equal buildings fall short?', 'Officials point to identical facilities but still assign schools by race. What does their comparison miss?', 'The comparison leaves out the injury of state-imposed racial segregation itself. Consider what it meant for children to be excluded by law.', 'Distinguish the decision on equality from the later proceedings on how to end segregation.'],
+      nixon: ['How did the Court handle the tapes?', 'A prosecutor seeks one specific recording. Which parts of the request can a judge test?', 'Separate the need for the evidence from the privilege claim. How precisely has the prosecutor identified the material?', 'How could the court screen unrelated conversations before releasing evidence?'],
+      lopez: ['Where did the chain of reasoning stretch?', 'Congress regulates possession near a school. How does the government connect that act to interstate commerce?', 'List every step between the local act and the national effect. Where does the argument depend on an assumption?', 'What evidence would a case-specific commercial element require?'],
+    };
+
+    function chiefQuestions(guide) {
+      const [first, scenario, , follow] = lessons[guide.source];
+      return {
+        turns: [first+' Consider '+guide.caption+'.', 'What does the record in '+guide.caption+' leave unresolved?'],
+        hypotheticals: [scenario, follow],
+        aiCases: ['An AI summarizes '+guide.caption+'. What should I check against the opinion?',
+          'An AI uses this historical decision to predict a vote. What can the evidence actually support?'],
+      };
+    }
+
+    function chiefPractice(guide, index) {
+      const [first, scenario, reply, follow] = lessons[guide.source];
+      return {practice:true, mode:index && guide.count>1?'analogy':'record',
+        question:[first,scenario,guide.count===1?'What are the limits of that evidence?':'What should I consider next?'][index],
+        text:[guide.facts,reply,follow][index]};
+    }
+    Object.assign(exports, { chiefQuestions, chiefPractice });
   },
   "js/data/justice-questions.js": (exports, require) => {
     // Editable conversation starters. Every submission goes to the selected robot’s live service.
@@ -46283,6 +47745,7 @@
     // Authored prompts for the game's robots. Only a library passage can be a
     // quotation. Keep the case, the new classroom hypothetical and the follow-up
     // separate, including when two robots discuss different writings in one case.
+    const { chiefPractice } = require("js/data/chief-lessons.js");
     const exercises = {
       'scj-101':['jury','maximum','Suppose a disputed motive doubles the maximum sentence.','Who found the motive? Show me where that finding appears in the record.','Now keep the maximum unchanged. Which part of your argument depended on raising it?'],
       'scj-103':['testing','confrontation','Suppose a computer calls a recorded accusation reliable.','Tell me who had a chance to test the accusation and how.','What changes if counsel questioned the speaker under oath before trial?'],
@@ -46302,6 +47765,7 @@
 
     function practiceReply(id, index) {
       const guide = JUSTICE_SOURCES[id];
+      if (guide.historical) return {...chiefPractice(guide,index),source:justiceCitation(id,guide.source)};
       const [first,second,scenario,question,follow] = exercises[id];
       return {
         practice:true,mode:index ? 'analogy' : 'record',
@@ -47558,6 +49022,8 @@
     Object.assign(exports, { WATER_REPLAY_PACK });
   },
   "js/ui/oral-argument.js": (exports, require) => {
+    const { justiceReader } = require("js/audio/justice.js");
+
     // An invented rule and a closed record. The player can argue either side.
     // Each response gets specific feedback, with the answers kept off the ledger.
     const record = 'Tram Rule 8 permits a refund when “a cancellation by the operator prevents the passenger from reaching the booked destination that sol.” The last train to Crater End was cancelled. A free replacement rover stopped 2 km away. The passenger could not safely walk outside the dome. The transit board denied a refund.';
@@ -47602,6 +49068,12 @@
 
     function oralArgument(show) {
       const title = 'Vale v. Dome Transit · Practice argument';
+      const reader = justiceReader();
+      function bench(scene) {
+        show({...scene, onClose:reader.stop, choices:[...scene.choices,
+          {label:'Replay line',fn:()=>bench(scene)}]});
+        reader.play('mars-bench', scene.text);
+      }
       const brief = () => show({ name:title, text:record, choices:[
         { label:'Argue for the passenger', fn:()=>question(0,0,[]) },
         { label:'Defend the board', fn:()=>question(1,0,[]) },
@@ -47613,14 +49085,14 @@
         const choices = replies.map(([label,feedback,strong]) => ({label,fn:()=>{
           const answers = [...review,!!strong];
           const last = next === rounds[side].length;
-          show({name:strong?'Bench · Point taken':'Bench · A concern', text:feedback, choices:[
+          bench({name:strong?'Bench · Point taken':'Bench · A concern', text:feedback, choices:[
             {label:last?'Finish argument':'Next question', fn:()=>last ? debrief(side,answers) : question(side,next,answers)},
             ...(!strong?[{label:'Try that answer again',fn:()=>question(side,index,review)}]:[]),
           ]});
         }}));
         choices.push({label:'Read Rule 8 and the record',fn:()=>show({name:title,text:record,
           choices:[{label:'Back to the question',fn:()=>question(side,index,review)}]})});
-        show({name:'Supreme Court of Mars · '+next+' / 4',text,choices});
+        bench({name:'Supreme Court of Mars · '+next+' / 4',text,choices});
       }
       function debrief(side,answers) {
         const revisit = ['the opening','the hard fact','the other side’s argument','the requested order'].filter((_,i)=>!answers[i]);
@@ -51959,7 +53431,6 @@
           :mode==='gallery'?{x:gallery.x+40,y:gallery.y-50,width:458,height:267}
           :{x:-79+(wide.x+79)*pull,y:404+(wide.y-404)*pull,width:556+(wide.width-556)*pull,height:320+(wide.height-320)*pull};
         frame(dt,'courtroom',target);
-        view.flags=options.flags?.();
         view.render(room,player,stage,null,now/1000,others);
         if(!player.walking||elapsedRoom>.4)tag(view,player,'You',-3,'#ffdc8b',true);
         for(const r of others)if(!r.actor.walking && (others.length<3 || mode==='gallery')){
@@ -52367,12 +53838,12 @@
           if (zone.walls) flooring(ctx,zone);
           this.drawRoomLight(zone, t);
           if (zone.mansion) {
-            terrace(ctx,this.reducedMotion?.matches ? 0 : t);
+            terrace(ctx,this.reducedMotion?.matches ? 0 : t,zone.wallHeight,zone);
             furnished = true;
           } else furnished = zone.walls && elevation(ctx,zone);
         }
 
-        if(zone.id==='registry')districtStandards(ctx,this.flags,t,this.presentation?.assets);
+        if(zone.id==='registry')districtStandards(ctx,this.presentation?.assets);
         // ---- hover highlight (under the target) ----
         if (hover && hover.tiles) {
           ctx.strokeStyle = PAL.brassLight;
@@ -52580,6 +54051,18 @@
           if (zone.id==='lq_lobby' && portal.to==='lq_hq') {drawLQStairs(ctx);continue;}
           const s = gridToScreen(portal.x, portal.y);
           if(portal.lift)drawLQLanding(ctx,s.x,s.y);
+          if(zone.mansion){
+            // Name both thresholds on the floor, even with the toolbar hidden.
+            ctx.save();
+            ctx.transform(1,.5,-1,.5,s.x,s.y);
+            ctx.fillStyle=portal.villaRoom?'#075052':'#552b18';
+            ctx.fillRect(-16,-16,32,32);
+            ctx.strokeStyle='#eebb63';ctx.lineWidth=1.3;ctx.strokeRect(-15,-15,30,30);
+            ctx.fillStyle='#ffecae';ctx.textAlign='center';ctx.font='bold 9px Georgia';
+            ctx.fillText(portal.villaRoom?.toUpperCase()||'EXIT',0,4,26);
+            ctx.restore();
+            continue;
+          }
           const pulse = 0.45 + Math.sin(t * 2.2) * 0.15;
           diamondPath(ctx, s.x, s.y);
           ctx.fillStyle = `rgba(217,182,86,${pulse})`;
@@ -53129,11 +54612,13 @@
     Object.assign(exports, { sunlight, plantShadow, figureShadow });
   },
   "js/world/court-flags.js": (exports, require) => {
-    const { FLAG_CODES, FOUNDING_FLAGS } = require("js/data/court-flags.js");
+    const { LIBRARY_FLAGS, WINDOW_FLAGS } = require("js/data/court-flags.js");
+
+    const { cachedArt } = require("js/world/landscape.js");
 
     const images=new Map();
     function flagImage(code,assets){
-      if(!FLAG_CODES.has(code)||typeof Image==='undefined')return null;
+      if(typeof Image==='undefined')return null;
       if(!images.has(code)){
         const img=new Image();
         img.decoding='async';
@@ -53144,65 +54629,64 @@
       return image.complete && image.naturalWidth ? image : null;
     }
 
-    // Keep the three national standards in place. Cycle larger collections
-    // through the adjacent frames, without taking floor space from the gallery.
-    function displayedFlags(flags,t){
-      const extra=flags.slice(3);
-      const page=Math.floor(t/10)%Math.max(1,Math.ceil(extra.length/3));
-      return [...FOUNDING_FLAGS,...extra.slice(page*3,page*3+3)];
+    // Both walls use the same hanging silk and turned brass stand. The hoists
+    // follow the isometric wall planes. Keep the flags themselves right-reading.
+    function districtStandards(ctx,assets){
+      for(const [side,flags,first,gap] of [[-1,LIBRARY_FLAGS,38,37],[1,WINDOW_FLAGS,43,39]]){
+        for(const [i,code] of flags.entries()){
+          const image=flagImage(code,assets);
+          if(!image)continue;
+          const distance=first+i*gap;
+          cachedArt(ctx,'bar-standard-'+code,side*distance-26,32+distance/2-123,58,137,c=>{
+            c.translate(26,123);
+            drawStandard(c,image);
+          });
+        }
+      }
     }
 
-    // The State Bar displays all founding flags along the left wall.
-    function districtStandards(ctx,flags=FOUNDING_FLAGS,t=0,assets){
-      const positions=[0,1,2,3,4,5];
-      for(const [i,code] of displayedFlags(flags,t).entries()){
-        const image=flagImage(code,assets);
-        if(!image)continue;
-        const offset=positions[i]*43;
-        ctx.save();ctx.translate(-36-offset,55+offset/2);ctx.scale(.86,.86);
-        const brass=ctx.createLinearGradient(-13,0,13,0);
-        ['#5e2b0c','#dda045','#fff3aa','#a36220','#4d2109'].forEach((c,j)=>brass.addColorStop(j/4,c));
-        function ellipse(x,y,w,h,fill){
-          ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,w,h,0,0,Math.PI*2);ctx.fill();
-        }
-        ellipse(2,2,19,7,'#240a0477');
-        ellipse(0,0,14,6,'#431e08');
-        ellipse(0,-2,13,5,brass);
-        ellipse(0,-5,8,4,brass);
-        ctx.fillStyle='#764217';ctx.fillRect(-2,-109,4,104);
-        ctx.fillStyle='#ffcf75';ctx.fillRect(-1,-109,1.4,104);
-        ellipse(0,-111,3.6,5,brass);
+    function drawStandard(ctx,image){
+      const brass=ctx.createLinearGradient(-13,0,13,0);
+      ['#5e2b0c','#dda045','#fff3aa','#a36220','#4d2109'].forEach((c,j)=>brass.addColorStop(j/4,c));
+      function ellipse(x,y,w,h,fill){
+        ctx.fillStyle=fill;ctx.beginPath();ctx.ellipse(x,y,w,h,0,0,Math.PI*2);ctx.fill();
+      }
+      ellipse(2,2,19,7,'#240a0477');
+      ellipse(0,0,14,6,'#431e08');
+      ellipse(0,-2,13,5,brass);
+      ellipse(0,-5,8,4,brass);
+      ctx.fillStyle='#764217';ctx.fillRect(-2,-109,4,104);
+      ctx.fillStyle='#ffcf75';ctx.fillRect(-1,-109,1.4,104);
+      ellipse(0,-111,3.6,5,brass);
 
-        // Narrow strips follow the gathered hoist, then flare at the hem.
-        // Vary the fall of the cloth so the insignia bend with the folds.
-        const edge=(u,v)=>{
-          const pleat=Math.sin(u*5*Math.PI+.4);
-          return [-3+u*11+v*(-12+21*u)+v*v*3+pleat*v*1.6,
-            -106+v*(82+3.5*pleat+4*u)+u*3];
-        };
-        const outline=[];
-        for(let i=0;i<=30;i++)outline.push(edge(i/30,0));
-        for(let i=30;i>=0;i--)outline.push(edge(i/30,1));
-        ctx.beginPath();for(const [x,y] of outline)ctx.lineTo(x,y);ctx.closePath();
-        ctx.shadowColor='#1c0704c9';ctx.shadowOffsetX=3;ctx.shadowOffsetY=3;ctx.shadowBlur=4;
-        ctx.fillStyle='#581e0b';ctx.fill();
-        ctx.shadowColor='transparent';ctx.lineWidth=1.7;ctx.strokeStyle='#bc8031';ctx.stroke();ctx.clip();
-        const width=image.naturalWidth,height=image.naturalHeight;
-        for(let i=0;i<30;i++){
-          const u=i/30;
-          const [x,y]=edge(u,0),[a,b]=edge(u,1),[c,d]=edge((i+1)/30,1);
-          ctx.save();
-          ctx.transform(a-x,b-y,c-a,d-b,x,y);
-          ctx.drawImage(image,0,(29-i)*height/30,width,height/30,0,1.35,1.04,-1.55);
-          ctx.fillStyle='rgba(35,8,1,'+(.31+.23*Math.sin(u*5*Math.PI+1.7))+')';
-          ctx.fillRect(0,-.15,1.04,1.45);
-          ctx.restore();
-        }
-        const light=ctx.createLinearGradient(-12,-106,12,-22);
-        for(const [p,c] of [[0,'#ffbb6166'],[.22,'#40120c38'],[.52,'#ffe7aa11'],[.9,'#250e0855'],[1,'#ddb57566']])light.addColorStop(p,c);
-        ctx.fillStyle=light;ctx.fillRect(-20,-112,46,100);
+      // Narrow strips follow the gathered hoist, then flare at the hem.
+      // Vary the fall of the cloth so the insignia bend with the folds.
+      const edge=(u,v)=>{
+        const pleat=Math.sin(u*5*Math.PI+.4);
+        return [-3+u*11+v*(-12+21*u)+v*v*3+pleat*v*1.6,
+          -106+v*(82+3.5*pleat+4*u)+u*3];
+      };
+      const outline=[];
+      for(let i=0;i<=30;i++)outline.push(edge(i/30,0));
+      for(let i=30;i>=0;i--)outline.push(edge(i/30,1));
+      ctx.beginPath();for(const [x,y] of outline)ctx.lineTo(x,y);ctx.closePath();
+      ctx.shadowColor='#1c0704c9';ctx.shadowOffsetX=3;ctx.shadowOffsetY=3;ctx.shadowBlur=4;
+      ctx.fillStyle='#581e0b';ctx.fill();
+      ctx.shadowColor='transparent';ctx.lineWidth=1.7;ctx.strokeStyle='#bc8031';ctx.stroke();ctx.clip();
+      const width=image.naturalWidth,height=image.naturalHeight;
+      for(let i=0;i<30;i++){
+        const u=i/30;
+        const [x,y]=edge(u,0),[a,b]=edge(u,1),[c,d]=edge((i+1)/30,1);
+        ctx.save();
+        ctx.transform(a-x,b-y,c-a,d-b,x,y);
+        ctx.drawImage(image,0,(29-i)*height/30,width,height/30,0,1.35,1.04,-1.55);
+        ctx.fillStyle='rgba(35,8,1,'+(.31+.23*Math.sin(u*5*Math.PI+1.7))+')';
+        ctx.fillRect(0,-.15,1.04,1.45);
         ctx.restore();
       }
+      const light=ctx.createLinearGradient(-12,-106,12,-22);
+      for(const [p,c] of [[0,'#ffbb6166'],[.22,'#40120c38'],[.52,'#ffe7aa11'],[.9,'#250e0855'],[1,'#ddb57566']])light.addColorStop(p,c);
+      ctx.fillStyle=light;ctx.fillRect(-20,-112,46,100);
     }
     Object.assign(exports, { districtStandards });
   },
@@ -53214,7 +54698,9 @@
     //   prop   — the zone's prop entry ({type, x, y, ...extras})
     //   t      — time in seconds, for subtle animation (water, glows)
 
-    const { neon, diploma, aquarium, mansionModel } = require("js/world/luxury.js");
+    const { neon, diploma, aquarium, villaCabana, poolLounger } = require("js/world/luxury.js");
+    const { drawVillas } = require("js/world/villa-exterior.js");
+    const { registryDesk, visitorLedger } = require("js/world/civic-interiors.js");
     const { LQ_STORIES, MEETINGS } = require("js/data/legalquants.js");
     const { PAL, shade, litGradient } = require("js/engine/palette.js");
     const { drawJudgeChair } = require("js/entities/robots.js");
@@ -53736,6 +55222,29 @@
       return { ...p(0, -daisHeight, seat, row), plate: p(0, -29, seat, front) };
     });
 
+    // Rasterize each static sculpture once. Keep them separate so the existing
+    // depth sort can still put a visitor behind one plinth and in front of another.
+    const bustArt = new WeakMap();
+    function bustImage(prop) {
+      if(!bustArt.has(prop)) {
+        const image=document.createElement('canvas');
+        image.width=44*3;image.height=88*3;
+        const ctx=image.getContext('2d');
+        ctx.scale(3,3);
+        PROPS.bust.carve(ctx,22,76,prop);
+        bustArt.set(prop,image);
+      }
+      return bustArt.get(prop);
+    }
+    function warmBusts(hall) {
+      const pending=hall.props.filter(p=>p.type==='bust' && !bustArt.has(p));
+      function batch(){
+        for(let i=0;i<3 && pending.length;i++) bustImage(pending.pop());
+        if(pending.length) requestAnimationFrame(batch);
+      }
+      if(pending.length)requestAnimationFrame(batch);
+    }
+
     const PROPS = {
       founder:FOUNDER,
       // A curved walnut cabinet, a glowing horseshoe and paper title strips.
@@ -53879,19 +55388,19 @@
         ctx.fillStyle='#fff5d2';ctx.beginPath();ctx.ellipse(x,y-53,14,3,0,0,Math.PI*2);ctx.fill();
         ctx.restore();
       }},
-      archive: { w:1,h:3,solid:true, draw(ctx,x,y,prop){
-        goldPlaque(ctx,x-30,y-90,78,19,prop.interact.label,10);
-        box(ctx,x,y,-.46,-.45,.84,2.9,78,'#532f20');
+      archive: { w:1,h:2,solid:true, draw(ctx,x,y,prop){
+        box(ctx,x,y,-.46,-.45,.84,1.9,78,'#532f20');
         for(let row=0;row<5;row++){
-          for(let i=0;i<23;i++){
+          for(let i=0;i<15;i++){
             const n=i*23+row*5;
             box(ctx,x,y,.31,-.36+i*.115,.1,.102,9+n%5,
               ['#bb6244','#213b34','#a78047','#57272b','#68503a','#2b333e','#937359'][n%7],5+row*14);
           }
-          box(ctx,x,y,.23,-.43,.21,2.86,2,'#bb8850',3+row*14);
+          box(ctx,x,y,.23,-.43,.21,1.86,2,'#bb8850',3+row*14);
         }
-        box(ctx,x,y,-.5,-.5,1,3,4,'#845137',78);
-        box(ctx,x,y,-.45,-.43,.9,2.86,1,'#e3b268',82);
+        box(ctx,x,y,-.5,-.5,1,2,4,'#845137',78);
+        box(ctx,x,y,-.45,-.43,.9,1.86,1,'#e3b268',82);
+        faceU(ctx,x,y,.48,.5,65,()=>goldPlaque(ctx,0,0,59,16,prop.interact.label,9));
       }},
       study: {w:4,h:9,solid:true, draw(ctx,x,y){
         table(ctx,x,y,2,5,'#66341f',35);
@@ -54331,7 +55840,13 @@
       },
       cropbed:{w:2,h:1,solid:true,draw:cropBed,hitTest:cropHit},
       fir:{w:1,h:1,solid:true,draw:fir},
-      palm:{w:1,h:1,solid:true,draw:beachPalm},
+      palm:{w:1,h:1,solid:true,draw(ctx,x,y,prop){
+        if(!prop.potted)return beachPalm(ctx,x,y,prop);
+        box(ctx,x,y,-.32,-.32,.64,.64,13,'#96562a');
+        box(ctx,x,y,-.34,-.34,.68,.68,2,'#ffc781',13);
+        box(ctx,x,y,-.28,-.28,.56,.56,.5,'#492012',15);
+        beachPalm(ctx,x,y-15,prop);
+      }},
       parasol:{w:1,h:1,solid:true,draw:parasol},
       basalt:{w:1,h:1,solid:true,draw(ctx,x,y,prop){
         if(prop.variant===5 && cutout(ctx,x,y,3,53))return;
@@ -55288,9 +56803,32 @@
       // marble tones. `prop.look` picks the sitter's hair: { wig } for an
       // 18th-century side-curled wig, { beard }, { moustache }, { bald } (beard
       // and bald combine). Without it, short hair.
+      // The archive0 elevation already paints three bookcases on the left wall.
+      justice_shelves: {
+        w:1,h:1,solid:false,noShadow:true,
+        draw(ctx,x,y){
+          ctx.save();
+          ctx.transform(1,-.5,0,1,x,y-96);
+          goldPlaque(ctx,0,0,138,24,'Justices Library',15);
+          ctx.restore();
+        },
+        hitTest(view,prop,mx,my){
+          const origin=view.worldToScreen(0,0);
+          const x=(origin.x-mx)/view.viewScale, y=(my-origin.y)/view.viewScale-x*.5;
+          return x>5 && x<prop.y*64-7 && y<11 && y>-180;
+        },
+      },
       bust: {
         w:1,h:1,solid:true,
         draw(ctx,ox,oy,prop) {
+          if (!prop || typeof document==='undefined')return PROPS.bust.carve(ctx,ox,oy,prop);
+          ctx.drawImage(bustImage(prop),ox-22,oy-76,44,88);
+        },
+        hitTest(view,prop,mx,my) {
+          const {x,y}=view.worldToScreen(prop.x,prop.y);
+          return Math.abs(mx-x)<=19*view.viewScale && my>=y-74*view.viewScale && my<=y+10*view.viewScale;
+        },
+        carve(ctx,ox,oy,prop) {
           const look=prop?.look||{}, M='#ece6d8', MID=shade(M,-.09), DK=shade(M,-.2), LT=shade(M,.06), HAIR=shade(M,-.14);
           // pedestal: base and cap mouldings around a fluted shaft
           box(ctx,ox,oy,-.3,-.3,.6,.6,3,'#cfc8b8');
@@ -56169,14 +57707,96 @@
       barboard:pubFrame(322,9,82,77,false),
       entry:{w:3,h:1,solid:false,noShadow:true,draw:attorneysDoor},
       dome_lift:{w:3,h:1,solid:true,noShadow:true,draw:liftGate},
-      barcounter:furniture(3,1,(ctx,x,y)=>{
-        for(let i=0;i<9;i++){
-          const u=-.36+i*.31,v=.18-.033*(i-4)**2;
-          box(ctx,x,y,u,v,.34,.54,30,'#5a311e');
-          box(ctx,x,y,u,v,.34,.55,2,'#f4cd81',26);
-          box(ctx,x,y,u,v-.05,.34,.67,4,'#572416',30);
-          box(ctx,x,y,u,v-.05,.34,.67,1,'#8e452a',34);
+      barcounter:furniture(3,1,registryDesk),
+      visitor_ledger:{w:1,h:1,solid:true,draw:visitorLedger,
+        hitTest(renderer,prop,mx,my){
+          const pt=renderer.worldToScreen(prop.x,prop.y);
+          const u=(mx-pt.x)/renderer.viewScale,v=(my-pt.y)/renderer.viewScale;
+          return (Math.abs(u)<=46&&v>=-75&&v<=-15)||(Math.abs(u)<=25&&v>=-15&&v<=9)
+            ||(u>=32&&u<=54&&v>=-95&&v<=-56);
+        },
+      },
+      pooltable:furniture(1,1,(ctx,x,y)=>{
+        ellipse(ctx,x,y,12,6,'#542f13');
+        ellipse(ctx,x,y-2,11,5,'#eab863');
+        ellipse(ctx,x,y-3,9,4,'#a35e31');
+        stroke(ctx,[[x,y],[x,y-24]],'#cd9755',6);
+        stroke(ctx,[[x-2,y-3],[x-2,y-24]],'#ffeaa7',1.3);
+        const rim=ctx.createLinearGradient(x-18,0,x+18,0);
+        for(const [d,c] of [[0,'#502a14'],[.3,'#ffca6a'],[.6,'#733b1c'],[1,'#49270c']])rim.addColorStop(d,c);
+        ellipse(ctx,x,y-21,18,8,rim);ellipse(ctx,x,y-24,18,8,'#986340');ellipse(ctx,x,y-24,16.5,7.1,'#f0d298');
+        for(const side of [-1,1]){
+          const u=x+side*7;
+          ellipse(ctx,u,y-24,5,2,'#835523bc');
+          roundRect(ctx,u-4,y-37,8,13,2,'#b9fcffbd');
+          roundRect(ctx,u-3.5,y-34,7,10,2,side<0?'#ff7851':'#fcaf3d');
+          ellipse(ctx,u,y-34,3.5,1.8,'#fcd698');
+          stroke(ctx,[[u-2.5,y-35],[u-2.5,y-26]],'#fffce4b0',1);
+          stroke(ctx,[[u,y-33],[u+side*2,y-41],[u+side*6,y-43]],'#faf1cd',1.3);
+          ellipse(ctx,u-side*3,y-37,3,3,'#80b94d');
         }
+      }),
+      poolbed:furniture(2,1,poolLounger),
+      villaCabana:furniture(2,2,villaCabana),
+      villaReader:{
+        w:2,h:1,solid:true,
+        hitTest(renderer,prop,mx,my){
+          const at=renderer.worldToScreen(prop.x,prop.y);
+          const x=(mx-at.x)/renderer.viewScale,y=(my-at.y)/renderer.viewScale;
+          return (x>=-24&&x<=43&&y-x*.5>=-27&&y-x*.5<=12) ||
+            (x>=-11&&x<=46&&y>=-60&&y<=-10);
+        },
+        draw(ctx,x,y){
+          table(ctx,x,y,2,1,'#5f341e',26);
+          // Teal reading tablet with gilded frame, on an angled brass stand.
+          surface(ctx,x,y,-.2,-.29,30,()=>roundRect(ctx,0,0,42,20,3,'#17403e'));
+          box(ctx,x,y,.18,-.07,.4,.18,8,'#ce9b59',30);
+          face(ctx,x,y,-.17,.03,33,()=>{
+            ctx.transform(1,0,.24,1,0,0);
+            roundRect(ctx,-1,-26,36,26,2.3,'#e5ab59');
+            roundRect(ctx,0,-25,34,24,1.8,'#112938');
+            for(const u of [3,17]){
+              roundRect(ctx,u,-22,13.8,18,1.4,'#fff4cb');
+              for(let i=0;i<5;i++)roundRect(ctx,u+2,-17+i*2,10-i%3,.7,.3,'#3e676a');
+              roundRect(ctx,u+2,-20,7,1,.4,'#b47730');
+            }
+          });
+          face(ctx,x,y,-.32,.44,26,()=>goldPlaque(ctx,26,3,47,11,'Library',7));
+          const lamp=p(x,y,1.14,-.15);
+          glow(ctx,lamp.x,lamp.y-47,20,'255,187,74',.55);
+          ellipse(ctx,lamp.x,lamp.y-31,5,2,'#7d4c15');
+          stroke(ctx,[[lamp.x,lamp.y-31],[lamp.x,lamp.y-49]],'#d7a45a',1.8);
+          ellipse(ctx,lamp.x,lamp.y-46,7,3.2,'#fff4cd');
+          ellipse(ctx,lamp.x,lamp.y-48,7,4.6,'#0c6a54');
+          ellipse(ctx,lamp.x,lamp.y-50,5,1.8,'#4caa7f');
+        },
+      },
+      villaBar:furniture(2,1,(ctx,x,y)=>{
+        credenza(ctx,x,y,-.42,-.39,1.85,.73,31,'#57311c',3);
+        box(ctx,x,y,-.45,-.42,1.91,.79,2,'#cfa660',30);
+        box(ctx,x,y,-.45,-.42,1.91,.79,2,'#f0d9af',32);
+        const tray=p(x,y,.05,-.04);
+        ellipse(ctx,tray.x,tray.y-34,15,6,'#844f22');
+        ellipse(ctx,tray.x,tray.y-35,15,6,'#eeb365');
+        bottle(ctx,tray.x-10,tray.y-35,'#164f35',16);
+        bottle(ctx,tray.x-4,tray.y-38,'#258b8d',18);
+        bottle(ctx,tray.x+1,tray.y-34,'#8b4129',12);
+        for(const dx of [8,15]){
+          roundRect(ctx,tray.x+dx,tray.y-42,5,10,1,'#b1f3ffba');
+          roundRect(ctx,tray.x+dx,tray.y-39,5,6,1,'#f8a12d');
+          ellipse(ctx,tray.x+dx+2,tray.y-41,2.2,2.2,'#ffde5f');
+        }
+        const vase=p(x,y,1.13,-.18);
+        for(let i=0;i<6;i++){
+          const u=vase.x+12*Math.cos(3.7*i),v=vase.y-62+8*Math.sin(3.7*i);
+          stroke(ctx,[[vase.x,vase.y-43],[u,v]],'#496634',1.5);
+          leaf(ctx,vase.x,vase.y-46,14,-.42-i*.44,i%2?'#23705f':'#458058');
+          for(let j=0;j<5;j++)ball(ctx,u+Math.cos(j*1.257)*3,v+Math.sin(j*1.257)*3,2.6,i%2?'#f16045':'#fff1c2');
+          ball(ctx,u,v,1.5,'#ffa522');
+        }
+        ellipse(ctx,vase.x,vase.y-41,6,8,'#197981');
+        ellipse(ctx,vase.x-1.5,vase.y-43,2,4.5,'#86d6bf');
+        roundRect(ctx,vase.x-5,vase.y-49,10,2,1,'#dea557');
       }),
       seal:furniture(3,1,(ctx,x,y)=>{
         face(ctx,x,y,1,.5,95,()=>{
@@ -56293,23 +57913,22 @@
         hitTest(renderer,prop,mx,my){
           const center=renderer.worldToScreen(prop.x,prop.y);
           const u=(mx-center.x)/renderer.viewScale,v=(my-center.y)/renderer.viewScale;
-          if(prop.built?.() && Math.abs(u)<76 && v>=-74 && v<=58)return true;
+          if(prop.built?.() || prop.owned?.()){
+            const roof=prop.built?.() ? -231+Math.abs(u)*.35 : -80;
+            return Math.abs(u)<=115 && v>=roof && v<=Math.max(80-Math.abs(u)*.39,u>=-62&&u<=71?67:0);
+          }
           return (Math.abs(u)<=38&&v>=-35&&v<=8)||Math.abs(u)/2+Math.abs(v-32)<=48;
         },
         draw(ctx,x,y,prop){
-          if(prop.built?.()){
-            ctx.save();ctx.translate(x,y+3);mansionModel(ctx);
-            goldPlaque(ctx,0,52,90,20,['Redacre'],12);ctx.restore();return;
-          }
-          const owned=prop.owned();
+          if(prop.built?.() || prop.owned?.())return drawVillas(ctx,x,y,!!prop.built?.());
           const corners=[[-.45,-.45],[2.45,-.45],[2.45,2.45],[-.45,2.45],[-.45,-.45]].map(([i,j])=>p(x,y,i,j));
-          ctx.save();ctx.fillStyle=owned?'#15746766':'#ce835854';ctx.beginPath();
+          ctx.save();ctx.fillStyle='#ce835854';ctx.beginPath();
           corners.forEach(({x,y})=>ctx.lineTo(x,y));ctx.fill();ctx.setLineDash([5,4]);
-          stroke(ctx,corners.map(pt=>[pt.x,pt.y]),owned?'#b1ffdb':'#ffdb97',2);ctx.restore();
+          stroke(ctx,corners.map(pt=>[pt.x,pt.y]),'#ffdb97',2);ctx.restore();
           for(const pt of corners){ctx.fillStyle='#fff1d3';ctx.fillRect(pt.x-2,pt.y-18,4,18);ctx.fillStyle='#ce6044';ctx.fillRect(pt.x-2,pt.y-16,4,7);}
           ctx.save();ctx.translate(x,y+32);
           ctx.fillStyle='#452c21';ctx.fillRect(-3,-55,6,55);ctx.fillRect(-37,-65,74,42);
-          goldPlaque(ctx,0,-44,72,40,['Redacre',owned?'OWNED':'FOR SALE'],12);ctx.restore();
+          goldPlaque(ctx,0,-44,72,40,['Redacre','FOR SALE'],12);ctx.restore();
         },
       },
       cactus:furniture(1,1,(ctx,x,y,prop)=>{
@@ -56331,7 +57950,121 @@
         ctx.restore();
       }),
     });
-    Object.assign(exports, { box, shadow, PROPS });
+    Object.assign(exports, { box, shadow, warmBusts, PROPS });
+  },
+  "js/world/civic-interiors.js": (exports, require) => {
+    // The front of each console is an elliptical arc. The raised lip, inset
+    // surface and fluting share its projection so the desks read at walking zoom.
+    const { line, oval, rounded, polygon } = require("js/entities/robots.js");
+    const { goldPlaque } = require("js/world/signs.js");
+
+    function band(ctx,x,y,w,h,...colors){
+      const fill=ctx.createLinearGradient(x,y,x+w,y+h);
+      colors.forEach((c,i)=>fill.addColorStop(i/(colors.length-1),c));
+      return fill;
+    }
+
+    function counter(ctx,r,top,trim){
+      const front=band(ctx,-r,0,2*r,0,'#291314','#84412e','#341513','#75361c','#190d0b');
+      const brass=band(ctx,-r,0,2*r,0,'#753a19','#ffcc7c','#9f6122','#fdefb6','#8b481c');
+      for(const [z,w,h,c] of [[0,r-3,23,brass],[-3,r-4,22,front],[-28,r-3,23,brass],[-31,r,24,'#120d19'],[-34,r,24,brass],[-36,r-1,23,top]]){
+        if(z===-28){
+          for(let j=0;j<40;j++){
+            const theta=(j+.5)*Math.PI/40,x=(r-4)*Math.cos(theta),y=22*Math.sin(theta);
+            line(ctx,[[x,y-5],[x,y-28]],'#1e0f0c',Math.sin(theta)*2+.6);
+            line(ctx,[[x+1.4,y-5],[x+1.4,y-28]],'#ffd59070',.85);
+          }
+        }
+        ctx.fillStyle=c;ctx.fillRect(-w,z-3,2*w,3);
+        oval(ctx,0,z,w,h,c);
+        if(z===-3)ctx.fillRect(-w,-28,2*w,25);
+        if(z===-31){
+          ctx.save();ctx.beginPath();ctx.ellipse(0,z,w,24,0,0,Math.PI);
+          ctx.strokeStyle=trim;ctx.shadowColor=trim;ctx.shadowBlur=6;ctx.lineWidth=1.3;ctx.stroke();ctx.restore();
+        }
+      }
+    }
+
+    function registryDesk(ctx,x,y){
+      ctx.save();ctx.translate(x+32,y+16);
+      const jade=band(ctx,-45,-60,80,40,'#012123','#286261','#0e3435','#236059','#082021');
+      const metal=band(ctx,-12,-20,22,20,'#99501e','#ffe1a3','#b46728','#ffdf8e');
+      counter(ctx,62,jade,'#ffde90');
+      for(const [r,c] of [[16,metal],[14,'#0d3535'],[12,metal],[11,'#17423c']])oval(ctx,0,6,r,r,c);
+      ctx.textAlign='center';ctx.font='bold 15px Georgia, serif';ctx.fillStyle='#ffdf94';ctx.fillText('⚖',0,11);
+      for(const side of [-1,1]){
+        for(let i=0;i<3;i++)line(ctx,[[side*19,2+i*4],[side*(50-i*6),-5+i*5]],'#efbc75',1);
+      }
+      // An open ledger, signature line, stylus and brass seal.
+      ctx.save();ctx.transform(1,.13,-.21,.55,0,-37);
+      for(const side of [-1,1]){
+        ctx.save();ctx.scale(side,1);
+        rounded(ctx,0,-13,21,27,2,'#782e19');
+        rounded(ctx,0,-14,19,25,1,'#ffe3b0');
+        for(let i=0;i<5;i++)line(ctx,[[3,-10+i*4],[16,-10+i*4]],'#925532',.75);
+        ctx.restore();
+      }
+      oval(ctx,13,6,3,3,'#952721');line(ctx,[[22,-9],[25,10]],'#ebc973',2);
+      ctx.restore();
+      // The brass lamp casts a pool of green light on the stone.
+      ctx.save();ctx.translate(-39,-35);
+      oval(ctx,0,0,10,4,metal);line(ctx,[[0,0],[0,-25]],'#f7c379',2.5);
+      rounded(ctx,-14,-30,28,12,5,'#bb8938');
+      rounded(ctx,-12,-29,24,10,4,band(ctx,0,-29,0,10,'#70ffa7','#00613b','#048b4a'));
+      ctx.shadowBlur=10;ctx.shadowColor='#8affa0';oval(ctx,0,-19,13,2.1,'#f5ffd2');
+      ctx.restore();
+      ctx.transform(1,.24,0,1,40,-37);
+      rounded(ctx,-11,-2,22,4,1,metal);rounded(ctx,-2,-15,4,15,1,'#b17b36');
+      rounded(ctx,-14,-24,28,19,2,metal);rounded(ctx,-13,-23,26,17,2,'#0c2d33');
+      ctx.fillStyle='#a1ffe0';ctx.font='bold 6px Arial';ctx.fillText('BAR',0,-15);
+      for(const u of [-8,-4,0,4,8])oval(ctx,u,-10,.9,.9,'#ffc067');
+      ctx.restore();
+    }
+
+    function visitorLedger(ctx,x,y){
+      ctx.save();ctx.translate(x,y);
+      const wood=band(ctx,-19,0,38,0,'#38150d','#ae5b2a','#662712','#3d150b','#8f4521','#2b100b');
+      const brass=band(ctx,-19,0,38,0,'#7f420f','#ffe1a3','#ae612b','#ffea9f','#854310');
+      oval(ctx,3,1,30,10,'#2d0f0955');
+      for(const [v,w,c] of [[1,24,wood],[-2,24,brass],[-4,22,wood],[-8,18,brass]])oval(ctx,0,v,w,7,c);
+      rounded(ctx,-15,-37,30,30,3,wood);
+      for(let j=-12;j<=12;j+=4)line(ctx,[[j,-30],[j,-8]],'#ffcd718c',1);
+      oval(ctx,0,-9,16,3,brass);
+      rounded(ctx,-45,-44,90,26,3,'#30100b');
+      rounded(ctx,-44,-42,88,22,2,'#88411e');
+      goldPlaque(ctx,0,-30,85,18,'Visitor Ledger',11.5);
+      // Sloping writing surface and a bound ledger with raised, gilt-edged leaves.
+      polygon(ctx,[[-45,-41],[-36,-70],[36,-70],[45,-41]],'#c58133');
+      polygon(ctx,[[-43,-43],[-35,-69],[35,-69],[43,-43]],'#341510');
+      ctx.save();ctx.translate(-4,0);
+      for(const side of [-1,1]){
+        ctx.save();ctx.scale(side,1);
+        polygon(ctx,[[0,-41],[35,-44],[30,-71],[0,-69]],'#0b3836');
+        polygon(ctx,[[0,-43],[32,-46],[28,-71],[0,-69]],'#d39242');
+        for(const offset of [2,0]){
+          ctx.beginPath();ctx.moveTo(0,-68+offset);ctx.quadraticCurveTo(10,-76+offset,27,-72+offset);
+          ctx.lineTo(32,-48+offset);ctx.quadraticCurveTo(13,-52+offset,0,-45+offset);ctx.closePath();
+          ctx.fillStyle=offset?'#f2cb8f':band(ctx,0,0,31,0,'#af7344','#ffefc6','#fffae7','#f6d8a2');ctx.fill();
+        }
+        for(let i=0;i<5;i++){
+          const v=-66+i*4;
+          line(ctx,[[3,v],[10,v-2],[20,v-2.4],[25+i,v-2]],'#ad7549',.6);
+        }
+        for(let i=0;i<(side<0?4:2);i++){
+          const v=-66+i*4;
+          line(ctx,[[6,v-1],[10,v-4],[9,v-1],[14,v-4],[13,v-2],[19+i,v-3]],'#433e40',.9);
+        }
+        ctx.restore();
+      }
+      polygon(ctx,[[4,-49],[8,-50],[9,-37],[6,-39],[4,-36]],'#a12321');
+      ctx.restore();
+      // Brass quill and inkwell.
+      oval(ctx,34,-52,6,3,brass);rounded(ctx,29,-59,10,7,2,'#132432');oval(ctx,34,-59,5,2,'#e3b25d');
+      polygon(ctx,[[37,-65],[37,-77],[41,-84],[49,-92],[53,-93],[51,-82],[46,-77],[50,-78],[46,-72]],brass);
+      line(ctx,[[34,-59],[42,-77],[52,-92]],'#fff3b4',1.3);
+      ctx.restore();
+    }
+    Object.assign(exports, { registryDesk, visitorLedger });
   },
   "js/world/exhibits.js": (exports, require) => {
     const { depositionFile, exhibitsIntroduced } = require("js/deposition.js");
@@ -58446,6 +60179,7 @@
   },
   "js/ui/rehearsal.js": (exports, require) => {
     const { US_BENCH } = require("js/data/court.js");
+    const { prefs } = require("js/prefs.js");
     const { paintAvatar } = require("js/ui/bench.js");
 
     // Reuse the game's portrait art. No player, session or answer data crosses the
@@ -58474,7 +60208,7 @@
       const back = dialog.querySelector('button');
       const url = new URL('assets/mars/rehearsal/index.html', document.baseURI);
       url.searchParams.set('mode', mode);
-      if (muted) url.searchParams.set('muted', '1');
+      if (muted || !prefs.voices) url.searchParams.set('muted', '1');
       frame.src = url.href;
       // Chromium assigns opaque origins to local files. Check the sender window
       // in both directions, including there. Only public artwork is sent.
@@ -58859,7 +60593,7 @@
         draft.value = '';
         controls();
         transcript(entries);
-        audio.question(hearing,question?.clip);
+        audio.question(hearing,question?.clip,papers.packet.panel.find(p => p.jid === step?.jid));
         if (!watch && step && get('end').hidden && !matchMedia('(pointer:coarse)').matches) draft.focus({preventScroll:true});
       }
 
@@ -59191,7 +60925,7 @@
   },
   "js/audio/moot.js": (exports, require) => {
     const { justiceReader, voiceHint } = require("js/audio/justice.js");
-    const { applyAudioPrefs } = require("js/audio/music.js");
+    const { applyAudioPrefs, gameVoicesAllowed } = require("js/audio/music.js");
     const { primeSpeech } = require("js/audio/voice.js");
     const { prefs, setPref } = require("js/prefs.js");
     const { mootSpeech } = require("js/data/live-moot.js");
@@ -59225,7 +60959,7 @@
       }
       function play() {
         stop();
-        if (!enabled || !line || document.hidden) return;
+        if (!enabled || !line || document.hidden || !gameVoicesAllowed(true)) return;
         const current = token = {};
         const finish = status => {
           if (token !== current) return;
@@ -59238,7 +60972,7 @@
           track.onended = () => finish('ended');
           track.onerror = () => finish('error');
           track.play().catch(() => finish('error'));
-        } else if (!reader.play(line.jid, line.text, finish)) {
+        } else if (!reader.play(line.jid, line.text, finish, line.seat)) {
           finish('error');
           message.textContent = voiceHint() || message.textContent;
         }
@@ -59259,9 +60993,9 @@
       document.addEventListener('visibilitychange', visibility);
       controls();
       return {
-        question(state, clip) {
+        question(state, clip, seat) {
           const text = mootSpeech(state);
-          line = text ? {jid:state.step.jid, text, file:clip?.file} : null;
+          line = text ? {jid:state.step.jid, text, file:clip?.file, seat} : null;
           play();
         },
         get speaking() { return !!token; },
@@ -59521,7 +61255,7 @@
       body.innerHTML = `
         <section class="widget-preview">
           <div class="widget-banner">
-            <span>Coming soon</span>
+            <span>Widget, Inc.</span>
             <h3>In-house counsel</h3>
             <p>Try a call from Dispatch.</p>
           </div>
@@ -59842,7 +61576,7 @@
       const target=prop||door;
       if(!target)return null;
       const lift=door?.lift||['widget_lift','firm_lift','elevator'].includes(prop?.interact?.action);
-      return {next,target,prop,lift,label:(lift?'Lift → ':'Walk to ')+CAMPUS[next][1]};
+      return {next,target,prop,lift,label:door?.villaRoom ? door.label : (lift?'Lift → ':'Walk to ')+CAMPUS[next][1]};
     }
     Object.assign(exports, { itinerary, mapPoint, entrance });
   },
@@ -62306,10 +64040,243 @@
     }
     Object.assign(exports, { GITHUB_REPO, BUNDLE_PATH, githubUrl, splitBundle, MODULE_NOTES, FEATURED, orderModules, tokenizeLine, moduleStats });
   },
+  "js/ui/justice-library.js": (exports, require) => {
+    const { COURT_LIBRARY } = require("js/data/justice-library.js");
+    const { JUSTICE_SCHEDULE, JUSTICE_ERAS } = require("js/data/justice-schedule.js");
+    const { JUSTICE_SOURCES, justiceCitation } = require("js/data/justice-sources.js");
+    const { CHIEF_JUSTICES } = require("js/data/court.js");
+
+    const normalize = s => s.toLowerCase().replace(/[’'.]/g,'');
+    const date = day => day ? new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}) : 'present';
+
+    function findJustices(query, filter='all') {
+      const words=normalize(query).trim().split(/\s+/);
+      const entries=filter==='hall' ? CHIEF_JUSTICES.map(c=>c.justiceId) : Object.keys(COURT_LIBRARY);
+      return entries.filter(id=>{
+        const bio=COURT_LIBRARY[id], item=JUSTICE_SCHEDULE[Number(id.slice(4))-1];
+        if (filter==='chief' && !bio.service.some(([office])=>office==='chief')) return false;
+        if (filter==='sitting' && bio.service.at(-1)[2]) return false;
+        if (filter.startsWith('era-') && item.era!==Number(filter.slice(4))) return false;
+        const text=normalize([item.name,bio.name,bio.born,...bio.education,...bio.service.flat(),...item.cases,JUSTICE_SOURCES[id]?.caption].join(' '));
+        return words.every(word=>text.includes(word));
+      });
+    }
+
+    function append(parent,tag,text) {
+      const el=document.createElement(tag);
+      el.textContent=text;
+      parent.append(el);
+      return el;
+    }
+    function link(parent,title,url) {
+      const a=append(parent,'a',title+' ↗');
+      a.href=url;a.target='_blank';a.rel='noopener noreferrer';
+    }
+
+    function openJusticeLibrary(body, visit=null, initial=null) {
+      body.innerHTML=`<section class="justice-library">
+        <header><input aria-label="Search the justices" type="search" placeholder="Name, case, school or president">
+          <select aria-label="Filter justices"><option value="all">All Justices</option><option value="chief">Chief Justices</option><option value="sitting">Sitting bench</option></select>
+          <span role="status"></span></header>
+        <div class="jl-pages"><nav aria-label="Justice index"></nav><article tabindex="0" aria-label="Justice profile"></article></div>
+      </section>`;
+      const $=selector=>body.querySelector(selector);
+      const input=$('input'), filter=$('select'), list=$('nav'), page=$('article');
+      filter.hidden=!!visit;
+      JUSTICE_ERAS.forEach((era,i)=>append(filter,'option',era).value='era-'+i);
+      let current=initial;
+      function read(id){
+        current=id;
+        const bio=COURT_LIBRARY[id], item=JUSTICE_SCHEDULE[Number(id.slice(4))-1];
+        const guide=JUSTICE_SOURCES[id], chief=CHIEF_JUSTICES.find(c=>c.justiceId===id);
+        for (const b of list.children) b.setAttribute('aria-pressed',String(b.dataset.justice===id));
+        page.replaceChildren();
+        append(page,'small',visit?'GREAT HALL   /   MARBLE BUSTS':'U.S. SUPREME COURT   /   BIOGRAPHIES');
+        append(page,'h2',bio.name);
+        if (visit) {
+          const talk=append(page,'button','Talk to '+chief.name);
+          talk.className='jl-talk';
+          talk.onclick=()=>visit(id);
+        }
+        if (chief) append(page,'p',chief.note);
+        append(page,'h3','Service on the Court');
+        for (const [office,start,end,president] of bio.service) {
+          append(page,'strong',(office==='chief'?'Chief':'Associate')+' Justice');
+          append(page,'p',date(start)+' – '+date(end)+' · Appointed by '+president);
+        }
+        append(page,'h3','Background');
+        append(page,'p','Born in '+bio.born);
+        const schools=append(page,'ul','');
+        for (const line of bio.education) append(schools,'li',line);
+        if (guide) {
+          append(page,'h3',guide.historical?'From the Great Hall':'Reading from the robot bench');
+          if(guide.historical) append(page,'p',guide.prompt);
+          const source=justiceCitation(id,Object.keys(guide.passages)[0]);
+          link(page,guide.caption+' · '+source.credit+' · '+source.pin,source.url);
+          append(page,'p',guide.facts);
+        }
+        append(page,'h3','Cases to explore');
+        const cases=append(page,'ul','');
+        for (const title of item.cases) append(cases,'li',title);
+        append(page,'p','Check each report for participation and authorship. Historical decisions may have changed.');
+        const links=append(page,'footer','');
+        link(links,'Full biography · Federal Judicial Center','https://www.fjc.gov/node/'+bio.nid);
+        link(links,'Court register','https://www.supremecourt.gov/about/members_text.aspx');
+        append(links,'small','History of the Federal Judiciary · Ask Supreme Court · December 2026');
+        page.scrollTop=0;
+      }
+      function browse(){
+        const results=findJustices(input.value,visit?'hall':filter.value);
+        $('header span').textContent=results.length+(visit?' bust':' result')+(results.length===1?'':'s');
+        list.replaceChildren();
+        if(!results.length){
+          page.replaceChildren();
+          append(page,'p','No matches. Try a surname or a different filter.');
+          return;
+        }
+        for (const id of results){
+          const b=append(list,'button',COURT_LIBRARY[id].name);
+          b.dataset.justice=id;
+          append(b,'small',JUSTICE_SCHEDULE[Number(id.slice(4))-1].years);
+          b.onclick=()=>read(id);
+        }
+        read(results.includes(current)?current:results[0]);
+        const selected=list.querySelector('[aria-pressed=true]');
+        list.scrollTop=selected.offsetTop-list.offsetTop;
+        list.scrollLeft=selected.offsetLeft-list.offsetLeft;
+      }
+      input.oninput=filter.onchange=browse;
+      browse();body.scrollTop=0;
+    }
+    Object.assign(exports, { findJustices, openJusticeLibrary });
+  },
+  "js/data/justice-library.js": (exports, require) => {
+    // Generated by scripts/import-justice-library.py · Ask Supreme Court 0.3.1 registry SHA256 ec465065667edcd30a2ac3244db164a062299aab879986e31cfaffedff0e1684
+    // History of the Federal Judiciary · https://www.fjc.gov/node/7436 · judges.csv SHA256 dc86d08e7adab028f134b32cb93fb31d3d1c0fc21b0872c0731d4ed8ad47ce79
+    const COURT_LIBRARY = {
+      "scj-001": {"name": "John Jay", "nid": 1382771, "born": "New York, NY, 1745", "education": ["King's College (now Columbia University) · B.A. · 1764", "King's College (now Columbia University) · M.A. · 1767", "Read law · 1768"], "service": [["chief", "1789-10-19", "1795-06-29", "George Washington"]]},
+      "scj-002": {"name": "John Rutledge", "nid": 1387271, "born": "Charleston, SC, 1739", "education": ["Middle Temple, London, England", "Read law · 1760"], "service": [["associate", "1790-02-15", "1791-03-05", "George Washington"], ["chief", "1795-08-12", "1795-12-15", "George Washington"]]},
+      "scj-003": {"name": "William Cushing", "nid": 1379701, "born": "Scituate, MA, 1732", "education": ["Harvard College · A.B. · 1751", "Read law · 1755"], "service": [["associate", "1790-02-02", "1810-09-13", "George Washington"]]},
+      "scj-004": {"name": "James Wilson", "nid": 1389896, "born": "Carskerdo, Scotland, 1742", "education": ["University of Glasgow", "University of Edinburgh", "University of St. Andrews", "Read law · 1767"], "service": [["associate", "1789-10-05", "1798-08-21", "George Washington"]]},
+      "scj-005": {"name": "John Blair Jr.", "nid": 1377911, "born": "Williamsburg, VA, 1732", "education": ["College of William and Mary · A.B. · 1754", "Middle Temple, London, England · 1756"], "service": [["associate", "1790-02-02", "1795-10-25", "George Washington"]]},
+      "scj-006": {"name": "James Iredell", "nid": 1382676, "born": "Lewes, England, 1751", "education": ["Read law · 1770"], "service": [["associate", "1790-05-12", "1799-10-20", "George Washington"]]},
+      "scj-007": {"name": "Thomas Johnson", "nid": 1382861, "born": "Calvert County, MD, 1732", "education": ["Read law · 1760"], "service": [["associate", "1791-09-19", "1793-01-16", "George Washington"]]},
+      "scj-008": {"name": "William Paterson", "nid": 1386141, "born": "County Antrim, Ireland (now Northern Ireland), 1745", "education": ["College of New Jersey (now Princeton University) · 1763", "College of New Jersey (now Princeton University) · M.A. · 1766", "Read law · 1768"], "service": [["associate", "1793-03-11", "1806-09-09", "George Washington"]]},
+      "scj-009": {"name": "Samuel Chase", "nid": 1379031, "born": "Somerset County, MD, 1741", "education": ["Read law · 1763"], "service": [["associate", "1796-02-04", "1811-06-19", "George Washington"]]},
+      "scj-010": {"name": "Oliver Ellsworth", "nid": 1380476, "born": "Windsor, CT, 1745", "education": ["College of New Jersey (now Princeton University) · B.A. · 1766", "Read law · 1771"], "service": [["chief", "1796-03-08", "1800-12-15", "George Washington"]]},
+      "scj-011": {"name": "Bushrod Washington", "nid": 1389416, "born": "Westmoreland County, VA, 1762", "education": ["College of William and Mary · A.B. · 1778", "Read law · 1784"], "service": [["associate", "1798-11-09", "1829-11-26", "John Adams"]]},
+      "scj-012": {"name": "Alfred Moore", "nid": 1385281, "born": "New Hanover County, NC, 1755", "education": ["Read law · 1775"], "service": [["associate", "1800-04-21", "1804-01-26", "John Adams"]]},
+      "scj-013": {"name": "John Marshall", "nid": 1384351, "born": "Prince William County, VA, 1755", "education": ["College of William and Mary · 1780"], "service": [["chief", "1801-02-04", "1835-07-06", "John Adams"]]},
+      "scj-014": {"name": "William Johnson", "nid": 1382871, "born": "St. James Goose Creek, SC, 1771", "education": ["College of New Jersey (now Princeton University) · A.B. · 1790", "Read law · 1793"], "service": [["associate", "1804-05-07", "1834-08-04", "Thomas Jefferson"]]},
+      "scj-015": {"name": "Henry Brockholst Livingston", "nid": 1383961, "born": "New York, NY, 1757", "education": ["College of New Jersey (now Princeton University) · B.A. · 1774", "Read law · 1783"], "service": [["associate", "1807-01-20", "1823-03-18", "Thomas Jefferson"]]},
+      "scj-016": {"name": "Thomas Todd", "nid": 1388851, "born": "King and Queen County, VA, 1765", "education": ["Liberty Hall Academy (now Washington and Lee University) · 1783", "Read law · 1786"], "service": [["associate", "1807-05-04", "1826-02-07", "Thomas Jefferson"]]},
+      "scj-017": {"name": "Gabriel Duvall", "nid": 1380306, "born": "Prince George`s County, MD, 1752", "education": ["Read law · 1778"], "service": [["associate", "1811-11-23", "1835-01-14", "James Madison"]]},
+      "scj-018": {"name": "Joseph Story", "nid": 1388386, "born": "Marblehead, MA, 1779", "education": ["Harvard College · 1798", "Read law · 1801"], "service": [["associate", "1812-02-03", "1845-09-10", "James Madison"]]},
+      "scj-019": {"name": "Smith Thompson", "nid": 1388776, "born": "Amenia, NY, 1768", "education": ["College of New Jersey (now Princeton University) · 1788", "Read law · 1792"], "service": [["associate", "1823-09-01", "1843-12-18", "James Monroe"]]},
+      "scj-020": {"name": "Robert Trimble", "nid": 1388941, "born": "Augusta County, VA, 1776", "education": ["Read law · 1803"], "service": [["associate", "1826-06-16", "1828-08-25", "John Quincy Adams"]]},
+      "scj-021": {"name": "John McLean", "nid": 1384821, "born": "Morris County, NJ, 1785", "education": ["Read law · 1807"], "service": [["associate", "1829-03-12", "1861-04-04", "Andrew Jackson"]]},
+      "scj-022": {"name": "Henry Baldwin", "nid": 1377386, "born": "New Haven, CT, 1780", "education": ["Yale College · B.A. · 1797", "Read law · 1798"], "service": [["associate", "1830-01-18", "1844-04-21", "Andrew Jackson"]]},
+      "scj-023": {"name": "James Moore Wayne", "nid": 1389471, "born": "Savannah, GA, 1790", "education": ["College of New Jersey (now Princeton University) · 1808", "Read law · 1810"], "service": [["associate", "1835-01-14", "1867-07-05", "Andrew Jackson"]]},
+      "scj-024": {"name": "Roger B. Taney", "nid": 1388556, "born": "Calvert County, MD, 1777", "education": ["Dickinson College · 1795", "Read law · 1799"], "service": [["chief", "1836-03-28", "1864-10-12", "Andrew Jackson"]]},
+      "scj-025": {"name": "Philip Pendleton Barbour", "nid": 1377421, "born": "Orange County, VA, 1783", "education": ["Read law · 1800"], "service": [["associate", "1836-05-12", "1841-02-25", "Andrew Jackson"]]},
+      "scj-026": {"name": "John Catron", "nid": 1378956, "born": "PA, 1786", "education": ["Read law · 1815"], "service": [["associate", "1837-05-01", "1865-05-30", "Andrew Jackson"]]},
+      "scj-027": {"name": "John McKinley", "nid": 1384766, "born": "Culpeper County, VA, 1780", "education": ["Read law · 1800"], "service": [["associate", "1838-01-09", "1852-07-19", "Martin Van Buren"]]},
+      "scj-028": {"name": "Peter Vivian Daniel", "nid": 1379746, "born": "Stafford County, VA, 1784", "education": ["Princeton University", "Read law · 1808"], "service": [["associate", "1842-01-10", "1860-05-31", "Martin Van Buren"]]},
+      "scj-029": {"name": "Samuel Nelson", "nid": 1385636, "born": "Hebron, NY, 1792", "education": ["Middlebury College · 1813", "Read law · 1817"], "service": [["associate", "1845-02-27", "1872-11-28", "John Tyler"]]},
+      "scj-030": {"name": "Levi Woodbury", "nid": 1390061, "born": "Francestown, NH, 1789", "education": ["Litchfield (Tapping Reeve) Law School", "Dartmouth College · 1809", "Read law · 1812"], "service": [["associate", "1845-09-23", "1851-09-04", "James K. Polk"]]},
+      "scj-031": {"name": "Robert Cooper Grier", "nid": 1381521, "born": "Cumberland County, PA, 1794", "education": ["Dickinson College · B.A. · 1812", "Read law · 1817"], "service": [["associate", "1846-08-10", "1870-01-31", "James K. Polk"]]},
+      "scj-032": {"name": "Benjamin Robbins Curtis", "nid": 1379691, "born": "Watertown, MA, 1809", "education": ["Harvard Law School", "Harvard University · A.B. · 1829"], "service": [["associate", "1851-10-10", "1857-09-30", "Millard Fillmore"]]},
+      "scj-033": {"name": "John Archibald Campbell", "nid": 1378771, "born": "Washington, GA, 1811", "education": ["Franklin College (now University of Georgia) · 1825", "Read law · 1829"], "service": [["associate", "1853-04-11", "1861-04-30", "Franklin Pierce"]]},
+      "scj-034": {"name": "Nathan Clifford", "nid": 1379256, "born": "Rumney, NH, 1803", "education": ["Read law · 1827"], "service": [["associate", "1858-01-21", "1881-07-25", "James Buchanan"]]},
+      "scj-035": {"name": "Noah Haynes Swayne", "nid": 1388486, "born": "Frederick County, VA, 1804", "education": ["Read law · 1823"], "service": [["associate", "1862-01-27", "1881-01-24", "Abraham Lincoln"]]},
+      "scj-036": {"name": "Samuel Freeman Miller", "nid": 1385166, "born": "Richmond, KY, 1816", "education": ["Transylvania University · M.D. · 1838", "Read law · 1847"], "service": [["associate", "1862-07-21", "1890-10-13", "Abraham Lincoln"]]},
+      "scj-037": {"name": "David Davis", "nid": 1379821, "born": "Cecil County, MD, 1815", "education": ["Kenyon College · A.B. · 1832", "Read law · 1834", "New Haven Law School (now Yale Law School)"], "service": [["associate", "1862-12-10", "1877-03-04", "Abraham Lincoln"]]},
+      "scj-038": {"name": "Stephen Johnson Field", "nid": 1380706, "born": "Haddam, CT, 1816", "education": ["Williams College · B.A. · 1837", "Read law · 1841"], "service": [["associate", "1863-05-20", "1897-12-01", "Abraham Lincoln"]]},
+      "scj-039": {"name": "Salmon P. Chase", "nid": 1379026, "born": "Cornish, NH, 1808", "education": ["Dartmouth College · B.A. · 1826", "Read law · 1829"], "service": [["chief", "1864-12-15", "1873-05-07", "Abraham Lincoln"]]},
+      "scj-040": {"name": "William Strong", "nid": 1388411, "born": "Somers, CT, 1808", "education": ["Yale Law School", "Yale College · B.A. · 1828", "Yale College · M.A. · 1831", "Read law · 1832"], "service": [["associate", "1870-03-14", "1880-12-14", "Ulysses Grant"]]},
+      "scj-041": {"name": "Joseph P. Bradley", "nid": 1378156, "born": "Berne, NY, 1813", "education": ["Rutgers College · B.A. · 1836", "Read law · 1839"], "service": [["associate", "1870-03-23", "1892-01-22", "Ulysses Grant"]]},
+      "scj-042": {"name": "Ward Hunt", "nid": 1382556, "born": "Utica, NY, 1810", "education": ["Litchfield (Tapping Reeve) Law School", "Union College · B.A. · 1828", "Read law · 1831"], "service": [["associate", "1873-01-09", "1882-01-27", "Ulysses Grant"]]},
+      "scj-043": {"name": "Morrison R. Waite", "nid": 1389241, "born": "Lyme, CT, 1816", "education": ["Yale College · 1837", "Read law · 1839"], "service": [["chief", "1874-03-04", "1888-03-23", "Ulysses Grant"]]},
+      "scj-044": {"name": "John Marshall Harlan", "nid": 1381826, "born": "Boyle County, KY, 1833", "education": ["Transylvania University Law Department", "Centre College · B.A. · 1850", "Read law · 1853"], "service": [["associate", "1877-12-10", "1911-10-14", "Rutherford B. Hayes"]]},
+      "scj-045": {"name": "William Burnham Woods", "nid": 1390106, "born": "Newark, OH, 1824", "education": ["Yale College · A.B. · 1845", "Read law · 1847"], "service": [["associate", "1881-01-05", "1887-05-14", "Rutherford B. Hayes"]]},
+      "scj-046": {"name": "Stanley Matthews", "nid": 1384456, "born": "Cincinnati, OH, 1824", "education": ["Kenyon College · B.A. · 1840", "Read law · 1842"], "service": [["associate", "1881-05-17", "1889-03-22", "James A. Garfield"]]},
+      "scj-047": {"name": "Horace Gray", "nid": 1381461, "born": "Boston, MA, 1828", "education": ["Harvard College · B.A. · 1845", "Harvard Law School · LL.B. · 1849", "Read law · 1851"], "service": [["associate", "1882-01-09", "1902-09-15", "Chester A. Arthur"]]},
+      "scj-048": {"name": "Samuel Blatchford", "nid": 1377926, "born": "New York, NY, 1820", "education": ["Columbia College · B.A. · 1837", "Read law · 1843"], "service": [["associate", "1882-04-03", "1893-07-07", "Chester A. Arthur"]]},
+      "scj-049": {"name": "Lucius Quintus Cincinnatus Lamar", "nid": 1383581, "born": "Eatonton, GA, 1825", "education": ["Emory College · B.A. · 1845", "Read law · 1847"], "service": [["associate", "1888-01-18", "1893-01-23", "Grover Cleveland"]]},
+      "scj-050": {"name": "Melville W. Fuller", "nid": 1380971, "born": "Augusta, ME, 1833", "education": ["Read law", "Bowdoin College · A.B. · 1853", "Bowdoin College · A.M. · 1856"], "service": [["chief", "1888-10-08", "1910-07-04", "Grover Cleveland"]]},
+      "scj-051": {"name": "David Josiah Brewer", "nid": 1378221, "born": "Smyrna (now İzmir), Asia Minor (now Turkey), 1837", "education": ["Albany Law School", "Yale College · A.B. · 1856", "Read law · 1857"], "service": [["associate", "1890-01-06", "1910-03-28", "Benjamin Harrison"]]},
+      "scj-052": {"name": "Henry Billings Brown", "nid": 1378386, "born": "South Lee, MA, 1836", "education": ["Yale Law School", "Harvard Law School", "Yale College · B.A. · 1856", "Read law · 1860"], "service": [["associate", "1891-01-05", "1906-05-28", "Benjamin Harrison"]]},
+      "scj-053": {"name": "George Shiras Jr.", "nid": 1387781, "born": "Pittsburgh, PA, 1832", "education": ["Yale Law School", "Yale College · 1853", "Read law · 1855"], "service": [["associate", "1892-10-10", "1903-02-23", "Benjamin Harrison"]]},
+      "scj-054": {"name": "Howell Edmunds Jackson", "nid": 1382711, "born": "Paris, TN, 1832", "education": ["University of Virginia", "West Tennessee College (now Union University, Jackson, Tennessee) · A.B. · 1849", "Cumberland School of Law · LL.B. · 1856"], "service": [["associate", "1893-03-04", "1895-08-08", "Benjamin Harrison"]]},
+      "scj-055": {"name": "Edward Douglass White", "nid": 1389696, "born": "Lafourche Parish, LA, 1845", "education": ["Georgetown College (now Georgetown University)", "Read law · 1868"], "service": [["associate", "1894-03-12", "1910-12-18", "Grover Cleveland"], ["chief", "1910-12-19", "1921-05-19", "William H. Taft"]]},
+      "scj-056": {"name": "Rufus W. Peckham", "nid": 1386206, "born": "Albany, NY, 1838", "education": ["Read law · 1859"], "service": [["associate", "1896-01-06", "1909-10-24", "Grover Cleveland"]]},
+      "scj-057": {"name": "Joseph McKenna", "nid": 1384746, "born": "Philadelphia, PA, 1843", "education": ["Read law · 1865", "St. Augustine's College · 1865"], "service": [["associate", "1898-01-26", "1925-01-05", "William McKinley"]]},
+      "scj-058": {"name": "Oliver Wendell Holmes Jr.", "nid": 1382341, "born": "Boston, MA, 1841", "education": ["Harvard College · A.B. · 1861", "Harvard Law School · LL.B. · 1866"], "service": [["associate", "1902-12-08", "1932-01-12", "Theodore Roosevelt"]]},
+      "scj-059": {"name": "William R. Day", "nid": 1379896, "born": "Ravenna, OH, 1849", "education": ["University of Michigan", "University of Michigan · B.S. · 1870", "Read law · 1871"], "service": [["associate", "1903-03-02", "1922-11-13", "Theodore Roosevelt"]]},
+      "scj-060": {"name": "William Henry Moody", "nid": 1385276, "born": "Newbury, MA, 1853", "education": ["Harvard Law School", "Harvard College · A.B. · 1876", "Read law · 1878"], "service": [["associate", "1906-12-17", "1910-11-20", "Theodore Roosevelt"]]},
+      "scj-061": {"name": "Horace Harmon Lurton", "nid": 1384126, "born": "Newport, KY, 1844", "education": ["Douglas University, Chicago, Illinois", "Cumberland School of Law · LL.B. · 1867"], "service": [["associate", "1910-01-03", "1914-07-12", "William H. Taft"]]},
+      "scj-062": {"name": "Charles Evans Hughes", "nid": 1382496, "born": "Glens Falls, NY, 1862", "education": ["Brown University · A.B. · 1881", "Read law · 1882", "Columbia Law School · LL.B. · 1884"], "service": [["associate", "1910-10-10", "1916-06-10", "William H. Taft"], ["chief", "1930-02-24", "1941-06-30", "Herbert Hoover"]]},
+      "scj-063": {"name": "Willis Van Devanter", "nid": 1389071, "born": "Marion, IN, 1859", "education": ["Cincinnati Law School (now University of Cincinnati College of Law) · LL.B. · 1881"], "service": [["associate", "1911-01-03", "1937-06-02", "William H. Taft"]]},
+      "scj-064": {"name": "Joseph Rucker Lamar", "nid": 1383576, "born": "Cedar Grove, GA, 1857", "education": ["Washington and Lee University School of Law", "Bethany College · B.A. · 1877", "Read law · 1878"], "service": [["associate", "1911-01-03", "1916-01-02", "William H. Taft"]]},
+      "scj-065": {"name": "Mahlon Pitney", "nid": 1386361, "born": "Morristown, NJ, 1858", "education": ["College of New Jersey (now Princeton University) · A.B. · 1879", "Read law · 1882"], "service": [["associate", "1912-03-18", "1922-12-31", "William H. Taft"]]},
+      "scj-066": {"name": "James Clark McReynolds", "nid": 1384926, "born": "Elkton, KY, 1862", "education": ["Vanderbilt University · B.S. · 1882", "University of Virginia School of Law · 1884"], "service": [["associate", "1914-10-12", "1941-01-31", "Woodrow Wilson"]]},
+      "scj-067": {"name": "Louis Brandeis", "nid": 1378171, "born": "Louisville, KY, 1856", "education": ["Harvard Law School · LL.B. · 1877"], "service": [["associate", "1916-06-05", "1939-02-13", "Woodrow Wilson"]]},
+      "scj-068": {"name": "John Hessin Clarke", "nid": 1379186, "born": "New Lisbon, OH, 1857", "education": ["Western Reserve College (now Case Western Reserve University) · A.B. · 1877", "Read law · 1878"], "service": [["associate", "1916-10-09", "1922-09-18", "Woodrow Wilson"]]},
+      "scj-069": {"name": "William Howard Taft", "nid": 1388531, "born": "Cincinnati, OH, 1857", "education": ["Yale College · B.A. · 1878", "Cincinnati Law School (now University of Cincinnati College of Law) · LL.B. · 1880"], "service": [["chief", "1921-07-11", "1930-02-03", "Warren G. Harding"]]},
+      "scj-070": {"name": "George Sutherland", "nid": 1388456, "born": "Buckinghamshire, England, 1862", "education": ["University of Michigan Law School"], "service": [["associate", "1922-10-02", "1938-01-17", "Warren G. Harding"]]},
+      "scj-071": {"name": "Pierce Butler", "nid": 1378641, "born": "Dakota County, MN, 1866", "education": ["Carleton College · B.S. · 1887", "Read law · 1888"], "service": [["associate", "1923-01-02", "1939-11-16", "Warren G. Harding"]]},
+      "scj-072": {"name": "Edward Terry Sanford", "nid": 1387371, "born": "Knoxville, TN, 1865", "education": ["University of Tennessee · B.A., Ph.B. · 1883", "Harvard University · B.A. · 1885", "Harvard University · M.A. · 1889", "Harvard Law School · LL.B. · 1889"], "service": [["associate", "1923-02-19", "1930-03-08", "Warren G. Harding"]]},
+      "scj-073": {"name": "Harlan Fiske Stone", "nid": 1388371, "born": "Chesterfield, NH, 1872", "education": ["Amherst College · B.A. · 1894", "Amherst College · M.A. · 1897", "Columbia Law School · LL.B. · 1898"], "service": [["associate", "1925-03-02", "1941-07-02", "Calvin Coolidge"], ["chief", "1941-07-03", "1946-04-22", "Franklin D. Roosevelt"]]},
+      "scj-074": {"name": "Owen Roberts", "nid": 1387006, "born": "Philadelphia, PA, 1875", "education": ["University of Pennsylvania · A.B. · 1895", "University of Pennsylvania Law School (now Carey Law School) · LL.B. · 1898"], "service": [["associate", "1930-06-02", "1945-07-31", "Herbert Hoover"]]},
+      "scj-075": {"name": "Benjamin N. Cardozo", "nid": 1378836, "born": "New York, NY, 1870", "education": ["Columbia College · A.B. · 1889", "Columbia Law School · A.M. · 1890"], "service": [["associate", "1932-03-14", "1938-07-09", "Herbert Hoover"]]},
+      "scj-076": {"name": "Hugo Black", "nid": 1377871, "born": "Clay County, AL, 1886", "education": ["University of Alabama School of Law · LL.B. · 1906"], "service": [["associate", "1937-08-19", "1971-09-17", "Franklin D. Roosevelt"]]},
+      "scj-077": {"name": "Stanley Forman Reed", "nid": 1386811, "born": "Minerva, KY, 1884", "education": ["Columbia Law School", "University of Virginia School of Law", "Kentucky Wesleyan College · B.A. · 1902", "Yale College · B.A. · 1906", "Read law · 1910"], "service": [["associate", "1938-01-31", "1957-02-25", "Franklin D. Roosevelt"]]},
+      "scj-078": {"name": "Felix Frankfurter", "nid": 1380901, "born": "Vienna, Austria-Hungary (now Austria), 1882", "education": ["City College of New York · B.A. · 1902", "Harvard Law School · LL.B. · 1906"], "service": [["associate", "1939-01-30", "1962-08-28", "Franklin D. Roosevelt"]]},
+      "scj-079": {"name": "William O. Douglas", "nid": 1380151, "born": "Maine, MN, 1898", "education": ["Whitman College · A.B. · 1920", "Columbia Law School · LL.B. · 1925"], "service": [["associate", "1939-04-17", "1975-11-12", "Franklin D. Roosevelt"]]},
+      "scj-080": {"name": "Frank Murphy", "nid": 1385526, "born": "Sand Beach, MI, 1890", "education": ["University of Michigan · A.B. · 1912", "University of Michigan Law School · LL.B. · 1914"], "service": [["associate", "1940-02-05", "1949-07-19", "Franklin D. Roosevelt"]]},
+      "scj-081": {"name": "James F. Byrnes", "nid": 1378676, "born": "Charleston, SC, 1882", "education": ["Read law · 1903"], "service": [["associate", "1941-07-08", "1942-10-03", "Franklin D. Roosevelt"]]},
+      "scj-082": {"name": "Robert H. Jackson", "nid": 1382731, "born": "Spring Creek, PA, 1892", "education": ["Albany Law School", "Read law · 1913"], "service": [["associate", "1941-07-11", "1954-10-09", "Franklin D. Roosevelt"]]},
+      "scj-083": {"name": "Wiley Blount Rutledge", "nid": 1387276, "born": "Cloverport, KY, 1894", "education": ["University of Wisconsin · B.A. · 1914", "University of Colorado Law School · LL.B. · 1922"], "service": [["associate", "1943-02-15", "1949-09-10", "Franklin D. Roosevelt"]]},
+      "scj-084": {"name": "Harold Hitz Burton", "nid": 1378621, "born": "Jamaica Plain, MA, 1888", "education": ["Bowdoin College · A.B. · 1909", "Harvard Law School · LL.B. · 1912"], "service": [["associate", "1945-10-01", "1958-10-13", "Harry S Truman"]]},
+      "scj-085": {"name": "Fred M. Vinson", "nid": 1389186, "born": "Louisa, KY, 1890", "education": ["Centre College · B.A. · 1909", "College of Law of Central University · LL.B. · 1911"], "service": [["chief", "1946-06-24", "1953-09-08", "Harry S Truman"]]},
+      "scj-086": {"name": "Tom C. Clark", "nid": 1379176, "born": "Dallas, TX, 1899", "education": ["University of Texas · A.B. · 1921", "University of Texas School of Law · LL.B. · 1922"], "service": [["associate", "1949-08-24", "1967-06-12", "Harry S Truman"]]},
+      "scj-087": {"name": "Sherman Minton", "nid": 1385206, "born": "Georgetown, IN, 1890", "education": ["Indiana University School of Law -- Bloomington (now Maurer School of Law) · LL.B. · 1915", "Yale Law School · LL.M. · 1916"], "service": [["associate", "1949-10-12", "1956-10-15", "Harry S Truman"]]},
+      "scj-088": {"name": "Earl Warren", "nid": 1389396, "born": "Los Angeles, CA, 1891", "education": ["University of California, Berkeley · B.A. · 1912", "University of California, Berkeley, School of Jurisprudence · J.D. · 1914"], "service": [["chief", "1953-10-05", "1969-06-23", "Dwight D. Eisenhower"]]},
+      "scj-089": {"name": "John Marshall Harlan II", "nid": 1381831, "born": "Chicago, IL, 1899", "education": ["University of Oxford, Balliol College, Rhodes Scholar", "Princeton University · A.B. · 1920", "New York Law School · LL.B. · 1924"], "service": [["associate", "1955-03-28", "1971-09-23", "Dwight D. Eisenhower"]]},
+      "scj-090": {"name": "William J. Brennan Jr.", "nid": 1378211, "born": "Newark, NJ, 1906", "education": ["University of Pennsylvania · B.S. · 1928", "Harvard Law School · LL.B. · 1931"], "service": [["associate", "1956-10-16", "1990-07-20", "Dwight D. Eisenhower"]]},
+      "scj-091": {"name": "Charles Evans Whittaker", "nid": 1389716, "born": "near Troy, KS, 1901", "education": ["Kansas City School of Law (now University of Missouri-Kansas City School of Law) · LL.B. · 1924"], "service": [["associate", "1957-03-25", "1962-03-31", "Dwight D. Eisenhower"]]},
+      "scj-092": {"name": "Potter Stewart", "nid": 1388346, "born": "Jackson, MI, 1915", "education": ["Yale University · B.A. · 1937", "Yale Law School · LL.B. · 1941"], "service": [["associate", "1958-10-14", "1981-07-03", "Dwight D. Eisenhower"]]},
+      "scj-093": {"name": "Byron White", "nid": 1389691, "born": "Fort Collins, CO, 1917", "education": ["University of Oxford, Rhodes Scholar", "University of Colorado · B.A. · 1938", "Yale Law School · LL.B. · 1946"], "service": [["associate", "1962-04-16", "1993-06-28", "John F. Kennedy"]]},
+      "scj-094": {"name": "Arthur Goldberg", "nid": 1381321, "born": "Chicago, IL, 1908", "education": ["Northwestern University School of Law (now Pritzker School of Law) · B.S.L. · 1929", "Northwestern University School of Law (now Pritzker School of Law) · J.D. · 1930"], "service": [["associate", "1962-10-01", "1965-07-25", "John F. Kennedy"]]},
+      "scj-095": {"name": "Abe Fortas", "nid": 1380861, "born": "Memphis, TN, 1910", "education": ["Southwestern College (now Rhodes College) · A.B. · 1930", "Yale Law School · LL.B. · 1933"], "service": [["associate", "1965-10-04", "1969-05-14", "Lyndon B. Johnson"]]},
+      "scj-096": {"name": "Thurgood Marshall", "nid": 1384366, "born": "Baltimore, MD, 1908", "education": ["Lincoln University, Pennsylvania · A.B. · 1930", "Howard University School of Law · LL.B. · 1933"], "service": [["associate", "1967-10-02", "1991-10-01", "Lyndon B. Johnson"]]},
+      "scj-097": {"name": "Warren E. Burger", "nid": 1378561, "born": "St. Paul, MN, 1907", "education": ["St. Paul College of Law (now Mitchell Hamline School of Law) · LL.B. · 1931"], "service": [["chief", "1969-06-23", "1986-09-26", "Richard M. Nixon"]]},
+      "scj-098": {"name": "Harry Blackmun", "nid": 1377901, "born": "Nashville, IL, 1908", "education": ["Harvard College · A.B. · 1929", "Harvard Law School · LL.B. · 1932"], "service": [["associate", "1970-06-09", "1994-08-03", "Richard M. Nixon"]]},
+      "scj-099": {"name": "Lewis F. Powell Jr.", "nid": 1386536, "born": "Suffolk, VA, 1907", "education": ["Washington and Lee University · B.S. · 1929", "Washington and Lee University School of Law · LL.B. · 1931", "Harvard Law School · LL.M. · 1932"], "service": [["associate", "1972-01-07", "1987-06-26", "Richard M. Nixon"]]},
+      "scj-100": {"name": "William H. Rehnquist", "nid": 1386831, "born": "Milwaukee, WI, 1924", "education": ["Stanford University · B.A. · 1948", "Stanford University · M.A. · 1948", "Harvard University · M.A. · 1949", "Stanford Law School · LL.B. · 1952"], "service": [["associate", "1972-01-07", "1986-09-26", "Richard M. Nixon"], ["chief", "1986-09-26", "2005-09-03", "Ronald Reagan"]]},
+      "scj-101": {"name": "John Paul Stevens", "nid": 1388326, "born": "Chicago, IL, 1920", "education": ["University of Chicago · B.A. · 1941", "Northwestern University School of Law (now Pritzker School of Law) · J.D. · 1947"], "service": [["associate", "1975-12-19", "2010-06-29", "Gerald Ford"]]},
+      "scj-102": {"name": "Sandra Day O'Connor", "nid": 1385891, "born": "El Paso, TX, 1930", "education": ["Stanford University · A.B. · 1950", "Stanford Law School · LL.B. · 1952"], "service": [["associate", "1981-09-25", "2006-01-31", "Ronald Reagan"]]},
+      "scj-103": {"name": "Antonin Scalia", "nid": 1387421, "born": "Trenton, NJ, 1936", "education": ["Georgetown College (now Georgetown University) · B.A. · 1957", "Harvard Law School · LL.B. · 1960"], "service": [["associate", "1986-09-26", "2016-02-13", "Ronald Reagan"]]},
+      "scj-104": {"name": "Anthony M. Kennedy", "nid": 1383211, "born": "Sacramento, CA, 1936", "education": ["Stanford University · B.A. · 1958", "Harvard Law School · J.D. · 1961"], "service": [["associate", "1988-02-18", "2018-07-31", "Ronald Reagan"]]},
+      "scj-105": {"name": "David Souter", "nid": 1388096, "born": "Melrose, MA, 1939", "education": ["Harvard College · B.A. · 1961", "University of Oxford, Magdalen College · B.A. · 1963", "University of Oxford, Magdalen College · M.A. · 1963", "Harvard Law School · LL.B. · 1966"], "service": [["associate", "1990-10-09", "2009-06-29", "George H.W. Bush"]]},
+      "scj-106": {"name": "Clarence Thomas", "nid": 1388686, "born": "Savannah, GA, 1948", "education": ["College of the Holy Cross · B.A. · 1971", "Yale Law School · J.D. · 1974"], "service": [["associate", "1991-10-23", "", "George H.W. Bush"]]},
+      "scj-107": {"name": "Ruth Bader Ginsburg", "nid": 1381271, "born": "Brooklyn, NY, 1933", "education": ["Cornell University · A.B. · 1954", "Harvard Law School", "Columbia Law School · LL.B. · 1959"], "service": [["associate", "1993-08-10", "2020-09-18", "William J. Clinton"]]},
+      "scj-108": {"name": "Stephen G. Breyer", "nid": 1378241, "born": "San Francisco, CA, 1938", "education": ["Stanford University · A.B. · 1959", "University of Oxford · B.A. · 1961", "Harvard Law School · LL.B. · 1964"], "service": [["associate", "1994-08-03", "2022-06-30", "William J. Clinton"]]},
+      "scj-109": {"name": "John G. Roberts, Jr.", "nid": 1391841, "born": "Buffalo, NY, 1955", "education": ["Harvard College · A.B. · 1976", "Harvard Law School · J.D. · 1979"], "service": [["chief", "2005-09-29", "", "George W. Bush"]]},
+      "scj-110": {"name": "Samuel A. Alito, Jr.", "nid": 1377101, "born": "Trenton, NJ, 1950", "education": ["Princeton University · A.B. · 1972", "Yale Law School · J.D. · 1975"], "service": [["associate", "2006-01-31", "", "George W. Bush"]]},
+      "scj-111": {"name": "Sonia Sotomayor", "nid": 1388091, "born": "Bronx, NY, 1954", "education": ["Princeton University · B.A. · 1976", "Yale Law School · J.D. · 1979"], "service": [["associate", "2009-08-08", "", "Barack Obama"]]},
+      "scj-112": {"name": "Elena Kagan", "nid": 1393281, "born": "New York, NY, 1960", "education": ["Princeton University · A.B. · 1981", "University of Oxford, Worcester College · M.Phil. · 1983", "Harvard Law School · J.D. · 1986"], "service": [["associate", "2010-08-07", "", "Barack Obama"]]},
+      "scj-113": {"name": "Neil M. Gorsuch", "nid": 1392461, "born": "Denver, CO, 1967", "education": ["Columbia University · B.A. · 1988", "Harvard Law School · J.D. · 1991", "University of Oxford · D.Phil. · 2004"], "service": [["associate", "2017-04-10", "", "Donald J. Trump"]]},
+      "scj-114": {"name": "Brett M. Kavanaugh", "nid": 1392406, "born": "Washington, DC, 1965", "education": ["Yale College · B.A. · 1987", "Yale Law School · J.D. · 1990"], "service": [["associate", "2018-10-06", "", "Donald J. Trump"]]},
+      "scj-115": {"name": "Amy Coney Barrett", "nid": 3979311, "born": "New Orleans, LA, 1972", "education": ["Rhodes College · B.A. · 1994", "Notre Dame Law School · J.D. · 1997"], "service": [["associate", "2020-10-27", "", "Donald J. Trump"]]},
+      "scj-116": {"name": "Ketanji Brown Jackson", "nid": 1394151, "born": "Washington, DC, 1970", "education": ["Harvard University · B.A. · 1992", "Harvard Law School · J.D. · 1996"], "service": [["associate", "2022-06-30", "", "Joseph R. Biden"]]}
+    };
+    Object.assign(exports, { COURT_LIBRARY });
+  },
   "js/world/court.js": (exports, require) => {
     const { Actor } = require("js/entities/actor.js");
     const { findPath } = require("js/engine/pathfind.js");
-    const { chairRow, courtPeriod, justiceZone, chambersGroup } = require("js/data/mars-court.js");
+    const { chairRow, courtPeriod, justiceZone, courtRotation } = require("js/data/mars-court.js");
 
     const WALK = 1.85, PROCESSION = 3.65;
     const at = ([x, y]) => ({ x, y });
@@ -62318,7 +64285,7 @@
     // depth sorting. Behind the desk the bench paints it between chair and wood.
     function createCourt(zone, walkable, minute, reducedMotion = false) {
       const bench = zone.props.find(p => p.type === 'scotusbench');
-      let period = courtPeriod(minute), wanted = period, group=chambersGroup(minute);
+      let period = courtPeriod(minute), wanted = period, rotation=courtRotation(minute);
       const door=zone.portals.find(p=>p.to==='supreme_chambers');
       const members = bench.seats.map(def => {
         const { seat } = def;
@@ -62341,7 +64308,7 @@
         return member;
       });
       const court = {
-        bench, members, phase: 'recess', held: null,
+        bench, members, phase: 'recess', held: null, gathered:false,
         canTalk: m => court.phase === 'recess' && m?.place === 'floor',
         hold(m, speechSeconds = 0) {
           if (!court.canTalk(m)) return;
@@ -62351,8 +64318,9 @@
           if (actor.walking) actor.setPath([{ x: actor.tileX, y: actor.tileY }]);
           m.rest = 1.5;
         },
-        // Solo bailiff controls last until the next change of the court clock.
+        // A player's recess brings all nine to their floor until the next rotation.
         call(mode) { change(mode); },
+        gather() { change('recess',true); },
         update,
       };
 
@@ -62415,7 +64383,7 @@
         actor.activity = null;
         m.rest = 1;
         m.stop = 0;
-        if((m.destination=justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom'){
+        if((m.destination=court.gathered?'courtroom':justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom'){
           m.place='chambers';
           m.delay=0;
           return;
@@ -62439,7 +64407,8 @@
           actor.setPath(route(actor, m.home), () => { actor.speed = WALK; });
         });
       }
-      function change(mode) {
+      function change(mode, gathered=false) {
+        court.gathered=gathered;
         wanted = mode;
         court.held = null;
         if (mode === 'recess') {
@@ -62453,10 +64422,10 @@
       function update(dt, currentMinute, player, talking) {
         minute=currentMinute;
         const scheduled = courtPeriod(minute);
-        if (scheduled !== period || chambersGroup(minute)!==group) {
+        if (scheduled !== period || courtRotation(minute)!==rotation) {
           const speaker = talking && court.held;
           period = scheduled;
-          group=chambersGroup(minute);
+          rotation=courtRotation(minute);
           change(period);
           if (speaker && court.canTalk(speaker)) court.hold(speaker,speaker.actor.speechLeft);
         }

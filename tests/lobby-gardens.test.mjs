@@ -15,7 +15,7 @@ import { newRoom, applyRoomMessage } from '../js/online/room.js';
 import { SHELVES, hallTarget } from '../js/world/reading-hall.js';
 import { aislePath } from '../js/world/lq-lobby.js';
 import { BEACH_START } from '../js/world/landscape.js';
-import { homeOf } from '../server/account-logic.mjs';
+import { homeOf, loadDoc, presenceOf } from '../server/account-logic.mjs';
 import { createRoom, onConnect, onMessage, onProgress } from '../server/room-logic.mjs';
 import { validatePath, walkable } from '../server/movement.mjs';
 
@@ -76,6 +76,29 @@ test('each upstairs visit requires the elevator, and preview access does not cou
   assert.equal(allowsLQEntry('street','lq_lobby',{preview:false}),true);
 });
 
+test('solo and online saves from the retired MBC side room resume at the newsroom entrance',()=>{
+  const retired='podcast_studio';
+  assert.ok(!ZONES[retired] && !CAMPUS[retired]);
+  assert.deepEqual(ZONES.newsroom.portals.map(d=>d.to),['street']);
+  const old={...attorney(),zone:retired,visited:['street',retired],pos:{x:4,y:5},
+    met:{victor:{first:now,place:retired},iris:{first:now,place:'newsroom'}}};
+  const doc=loadDoc({character:old},'preview@example.com',now);
+  for(const p of [normalizeSave(old),doc.character]){
+    assert.equal(p.zone,'newsroom');
+    assert.deepEqual(p.pos,ZONES.newsroom.spawn);
+    assert.ok(walkable(p.zone,p.pos.x,p.pos.y));
+    assert.deepEqual(p.visited,['street','newsroom']);
+    assert.deepEqual(Object.keys(p.met),['iris']);
+    assert.throws(()=>act(p,{type:'set_zone',zone:retired}),/Unknown location/);
+  }
+  const room=createRoom();
+  onConnect(room,{cid:'guest',pid:'guest',...presenceOf(doc)},now);
+  onMessage(room,'guest',{v:1,t:'join',seq:1,zone:'newsroom',...doc.character.pos},now);
+  assert.equal(room.conns.get('guest').zone,'newsroom');
+  act(doc.character,{type:'set_zone',zone:'street'});
+  assert.equal(doc.character.zone,'street');
+});
+
 test('a prior visit alone cannot enter upstairs over presence, a saved upstairs reconnect works',()=>{
   const room=createRoom();
   const connect=(cid,zone)=>onConnect(room,{cid,pid:cid,name:'Attorney',zone,visited:['street',...LQ_FLOORS]},now);
@@ -130,7 +153,7 @@ test('the lobby, simulated lab, MBC and the three shelf signs have separate work
   assert.equal(FOUNDERS['raymond-sun'].role,'Co-founder');
   assert.ok(ZONES.newsroom.props.some(p=>p.interact?.action==='earth_news'));
   for(const source of ['newsroom','insights'])assert.equal(LQ_STORIES.filter(s=>s[4].startsWith(source+'/')).length,2);
-  assert.deepEqual(SHELVES.map(s=>s.label),['Treatises','My Library','Search Rules']);
+  assert.deepEqual(SHELVES.map(s=>s.label),['Treatises','My Library','My Notes','Search Rules']);
   for(const {center:x,action} of SHELVES){
     const y=548-.47*x;
     assert.equal(hallTarget((x-860)/80+(y-217)/40,(860-x)/80+(y-217)/40),action);

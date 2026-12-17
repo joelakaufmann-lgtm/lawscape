@@ -4,7 +4,7 @@
 
 import { clampLabel, deskSeats, sanitizeDeskLabel, sanitizeChat, LIMITS } from './protocol.js';
 import { DINING_SEATS } from '../steakhouse.js';
-import { FLAG_CODES, FOUNDING_FLAGS } from '../data/court-flags.js';
+import { visitorAreas } from '../data/court-flags.js';
 import { painting } from '../data/paintings.js';
 
 export function newRoom() {
@@ -14,7 +14,7 @@ export function newRoom() {
 function record(p) {
   const seat = p.desk ? deskSeats()[p.desk] : null;
   return {
-    ...(p.mansion ? {mansion:true} : {}),riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
+    ...(p.mansion ? {mansion:true} : {}),...(p.poolRoom?{poolRoom:true}:{}),riding:!!p.riding,...(p.flair?.length?{flair:p.flair}:{}), pid: String(p.pid), name: clampLabel(p.name || 'Attorney'), zone: p.zone, inst: Number.isInteger(p.inst) ? p.inst : 0, x: Number(p.x) || 0, y: Number(p.y) || 0,
     path: Array.isArray(p.path) ? p.path.map((s) => ({ x: s[0], y: s[1] })) : [], facing: p.facing === -1 ? -1 : 1,
     activity: p.activity || null, desk: p.desk || null, label: clampLabel(p.label || ''), look: p.look || null,
     ...(seat ? { x: seat.x, y: seat.y } : {}),
@@ -37,16 +37,13 @@ function unitsOf(raw) {
   return units;
 }
 
-function flagList(raw){
-  return [...new Set([...FOUNDING_FLAGS,...(Array.isArray(raw)?raw.filter(c=>FLAG_CODES.has(c)):[])])];
-}
 export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
   if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return [];
   if (msg.t === 'snapshot') {
     room.moot = msg.moot ?? null;
     room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
     room.me = msg.you ? { pid: String(msg.you.pid), name: clampLabel(msg.you.name || 'Attorney'), unit: Number.isInteger(msg.you.unit) ? msg.you.unit : 0, ...(msg.you.flair?.length?{flair:msg.you.flair}:{}), ...(msg.you.suite ? {suite:msg.you.suite} : {}) } : null;
-    room.flags=flagList(msg.flags);
+    room.visitorAreas=visitorAreas(msg.visitorAreas);
     room.units = unitsOf(msg.units);
     room.soldPaintings = new Set((msg.soldPaintings || []).filter(painting));
     room.dining = msg.dining || [];
@@ -76,7 +73,9 @@ export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
     case 'hearing':
       room.hearing=msg.hearing ? {...msg.hearing, receivedAt} : null;
       return [{type:'hearing'}];
-    case 'court_flags':room.flags=flagList(msg.flags);return [];
+    case 'visitor_ledger':
+      room.visitorAreas=visitorAreas(msg.areas);
+      return [];
     case 'painting_sold':
       if (!painting(msg.id)) return [];
       room.soldPaintings.add(msg.id);
@@ -118,7 +117,7 @@ export function applyRoomMessage(room, msg, receivedAt = performance.now()) {
     }
     case 'zone': {
       if (mine || !player) return [];
-      player.mansion=!!msg.mansion;
+      player.mansion=!!msg.mansion;player.poolRoom=!!msg.poolRoom;
       player.zone = msg.zone; player.inst = Number.isInteger(msg.inst) ? msg.inst : 0; player.x = Number(msg.x) || 0; player.y = Number(msg.y) || 0; player.path = [];
       player.desk = null;
       if (player.activity==='sitting') player.activity=null;

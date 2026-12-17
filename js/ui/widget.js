@@ -20,7 +20,7 @@ export function openWidgetPreview(openPanel) {
   body.innerHTML = `
     <section class="widget-preview">
       <div class="widget-banner">
-        <span>Coming soon</span>
+        <span>Widget, Inc.</span>
         <h3>In-house counsel</h3>
         <p>Try a call from Dispatch.</p>
       </div>

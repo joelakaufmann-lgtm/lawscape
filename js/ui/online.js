@@ -37,8 +37,8 @@ export function hideOnlineStatus() {
   if (el) el.classList.add('hidden');
 }
 
-function zoneName(id, mansion) {
-  if (id==='apartment') return mansion ? 'Redacre Mansion' : 'The Tudor';
+function zoneName(id, mansion, poolRoom) {
+  if (id==='apartment') return mansion ? (poolRoom?'Beach Front Villas · Pool room':'Beach Front Villas · Suite') : 'The Tudor';
   const zone = ZONES[id];
   return zone ? zone.name.replace(/^Hardsell & Firestone — /, '') : 'Away';
 }
@@ -86,7 +86,7 @@ export function renderRoster(body, room, me) {
   ];
   body.innerHTML = `<div class="help-lede"><h3>${count} of 10 in the firm</h3><p>See who’s online and where they are working. Open an outfit to see the attorney’s current look.</p></div>`
     + `<table class="score-table roster-table"><caption>Attorneys online</caption><thead><tr><th scope="col">Attorney</th><th scope="col">Where</th><th scope="col">Desk</th><th scope="col">Status</th></tr></thead><tbody>`
-    + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone,p.mansion))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
+    + rows.map((p) => `<tr${p.you ? ' class="roster-you"' : ''}><th scope="row">${escapeHtml(p.name)}${p.you ? ' <span class="muted">(you)</span>' : ''}${badges(p)}</th><td>${escapeHtml(zoneName(p.zone,p.mansion,p.poolRoom))}</td><td>${escapeHtml(p.desk || '—')}</td><td>${escapeHtml(p.label || '')}</td></tr>`).join('')
     + '</tbody></table>'
     + '<p class="board-note">Your apartment comes with a desk. Hover over a desk on the Associates’ Floor to see who owns it. Private suite residents can open BarMail at the reading table. The chat bar reaches whoever is in the same room as you.</p>';
   body.querySelectorAll('tbody th').forEach((cell,index) => {
@@ -113,7 +113,7 @@ export function dockRoster(room,me,connected){
     expand(!matchMedia('(max-width:800px)').matches);
   }
   const people=connected?[{...me,you:true,flair:room.me?.flair,label:room.meLabel},...Object.values(room.players).sort((a,b)=>a.name.localeCompare(b.name))]:[];
-  const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair,p.mansion,p.look]);
+  const rows=people.map(p=>[p.pid||'self',p.name,p.zone,p.label,p.desk,p.flair,p.mansion,p.poolRoom,p.look]);
   const key=JSON.stringify(rows);
   if(previous===key)return;
   previous=key;
@@ -122,7 +122,7 @@ export function dockRoster(room,me,connected){
   list.replaceChildren();
   for(const p of people){
     const item=document.createElement('details');
-    item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone,p.mansion))+'</small></summary>'+
+    item.innerHTML='<summary>'+escapeHtml(p.name)+(p.you?' · You':'')+'<div>'+badges(p)+'</div><small>'+escapeHtml(zoneName(p.zone,p.mansion,p.poolRoom))+'</small></summary>'+
       escapeHtml((p.desk?'Desk '+p.desk+' · ':'')+(p.label||'Exploring'));
     attachOutfit(item, p, expanded);
     list.append(item);

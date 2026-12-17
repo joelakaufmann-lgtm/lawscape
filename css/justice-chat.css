@@ -11,6 +11,7 @@
 .justice-chat [hidden],.jc-thinking:empty{display:none!important}
 .jc-thread{display:grid;gap:4px}
 .jc-bar,.jc-choices,.jc-compose {display:flex;align-items:center;gap:10px}
+.jc-bar{flex-wrap:wrap}
 .jc-bar strong{font:italic 20px var(--serif);margin-right:auto;color:#ffce94}
 .justice-chat button {font:600 13px var(--font);background:#1c3041;color:#ffdfb6;min-height:32px;padding:5px 12px;box-shadow:none;border:1px solid #766a5d;border-radius:6px}
 .justice-chat button:hover:enabled,.justice-chat button:focus-visible {background:#ffbd7c;color:#18100b}
@@ -82,8 +83,8 @@
 .ad-ballot button{padding:10px;text-align:left;font-weight:400;line-height:1.4}
 .ad-ballot b{display:block;font-size:15px}
 @media (max-width:730px) {
-  #hud #station-tools[data-zone=judges_chambers]{grid-template-columns:repeat(15,minmax(0,1fr))}
-  #hud #station-tools[data-zone=judges_chambers] button[data-station^="scj-"]{grid-column:span 3}
+  #hud #station-tools[data-zone=judges_chambers]{grid-template-columns:repeat(20,minmax(0,1fr))}
+  #hud #station-tools[data-zone=judges_chambers] button[data-station^="scj-"]{grid-column:span 4}
   #hud #station-tools[data-zone=judges_chambers] button[data-station]:not([data-station^="scj-"]){grid-column:span 5}
   #panel-body:has(.agent-debate){padding:0 12px 12px}
   .agent-debate canvas{margin-inline:-12px;width:calc(100% + 24px)}
@@ -95,7 +96,7 @@
   .ad-room,.ad-note{font-size:12px}
 }
 @media(min-width:480px) and (max-width:730px) and (max-height:500px) {
-  #hud #station-tools[data-zone=judges_chambers]{grid-template-columns:repeat(5,1fr) 1fr 1.4fr 1.4fr}
+  #hud #station-tools[data-zone=judges_chambers]{grid-template-columns:repeat(5,1fr) 1fr 1.2fr 1.4fr 1.4fr}
   #hud #station-tools[data-zone=judges_chambers] button[data-station][data-station]{grid-column:auto}
 }
 @media(min-width:545px) and (max-height:550px) {
@@ -219,3 +220,39 @@
  .water-replay .wr-nav button{font-size:13px;padding-inline:6px}
  .wr-grid>div{font-size:12px}
 }
+
+/* The catalogue and the Great Hall share the same two-page reader. */
+#panel-inner:has(.justice-library){width:min(920px,96vw);background:#101d27;border-color:#c89955}
+#panel-body:has(.justice-library){padding:0 16px 16px}
+.justice-library header,.jl-pages{display:flex;gap:12px}
+.justice-library header{align-items:center;flex-wrap:wrap;padding:8px 0 13px;color:#e0c18a}
+.justice-library :is(input,select){min-width:0;border:1px solid #8a7759;background:#09141c;color:#faebcf;padding:10px;border-radius:5px;font:15px var(--font)}
+.justice-library input{flex:1 1 200px}
+.jl-pages{height:min(60dvh,590px);gap:0;border:1px solid #976f44;border-radius:5px;overflow:hidden}
+.justice-library nav{flex:0 0 32%;overflow:auto;background:#0d1821;position:relative}
+.justice-library nav button{display:block;width:100%;text-align:left;font:17px var(--serif);padding:12px 14px;border:0;border-radius:0;border-bottom:1px solid #304052;background:none;color:#eee3cb;box-shadow:none}
+.justice-library nav button:is([aria-pressed=true],:hover,:focus-visible){background:#205255;color:#fff2cd;box-shadow:inset 4px 0 #dfb164}
+.justice-library nav small{display:block;font:12px var(--font);color:#b1d8d1;margin-top:4px}
+.justice-library article{overflow:auto;flex:1;min-width:0;padding:20px clamp(12px,3vw,32px);font:16px/1.45 var(--font);color:#362716;background:linear-gradient(95deg,#d2b98e,#f7ecd6 5%,#ede0c5);user-select:text}
+.justice-library article small{font:600 11px/1.25 var(--font);letter-spacing:.07em;color:#78512d}
+.justice-library h2,.justice-library h3{font:700 29px/1.1 var(--serif);color:#412618;margin:5px 0 12px}
+.justice-library h3{font-size:21px;margin-top:22px;padding-bottom:5px;border-bottom:1px solid #bda579}
+.justice-library article :is(p,ul){margin:5px 0 10px;color:inherit}
+.justice-library ul{padding-left:20px}
+.justice-library a{color:#105555;font-weight:700}
+.justice-library footer{display:grid;gap:8px;margin-top:20px}
+.justice-library .jl-talk{margin:0 0 8px;color:white;background:#155351;border:1px solid #173c3a;padding:10px 15px}
+.jc-profile{color:#a9dbd6}
+#chat-form button[type=submit]{border-radius:0}
+#chat-form #save-chat{padding:0 7px;white-space:nowrap}
+#hud #station-tools [data-station=recess]{background:#ffe2a0;color:#2a1c12}
+@media(max-width:620px){
+  .jl-pages{flex-direction:column;height:60dvh}
+  .justice-library nav{display:flex;flex:0 0 auto;max-width:100%}
+  .justice-library nav button{flex:0 0 auto;width:auto;white-space:nowrap;font-size:15px;padding:8px}
+  .justice-library article{padding:12px 15px}
+  .justice-library header{gap:6px}
+  .justice-library input{flex-basis:100%}
+  .justice-library h2{font-size:24px}
+}
+#chat[data-mode="solo"]:not(:focus-within) input:placeholder-shown ~ #save-chat{display:none}

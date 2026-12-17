@@ -1,5 +1,15 @@
 # LawScape changelog
 
+## 0.37.0 — December 16, 2026 · The Great Hall and Beach Front Villas
+
+- See all 13 flags on matching brass stands at the State Bar. The visitor ledger shows the five jurisdictions of four players. Separate signed visits remain optional.
+- Buying Redacre gives the property its Beach Front Villas sign. Build the suite and pool room at the Depot. Invited guests can swim or return to the suite, with separate conversations in each room.
+- Talk to all 16 former Chief Justice busts in the Great Hall. Read cited cases offline or ask for a reading profile and an answer in a configured firm. Search 116 biographies in either chambers.
+- Call a personal recess to meet all nine robots. Save chat and cited Justice conversations as text. Oral argument lines play automatically with voices enabled. The Great Hall preloads its columns and carved busts.
+- Choose Firm, In-House, District Attorney or Public Defender. Each has a different office and press interview. Revealing privileged information costs up to 45 Ethics.
+- Find the gold My Notes plaque in the Law Library. Explore the updated ethics research guides and try ten source checks.
+- The State Bar desk overlooks the dome. Copper tells you when you can eat again at the café.
+
 ## 0.36.0 — December 16, 2026 · Four minutes for water
 
 - Try **Four minutes for water** in Judge’s Chambers. Practice before voting or replay the revealed mandate. Compare 32 private scenarios and test a decision at minute two.

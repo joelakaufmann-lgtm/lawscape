@@ -1,4 +1,4 @@
-import { US_BENCH, BENCH_GREETINGS } from './court.js';
+import { US_BENCH, BENCH_GREETINGS, CHIEF_JUSTICES } from './court.js';
 
 // The route belongs to the seat, the artwork and greeting to the justice.
 // These are fictional lines for the robots in the Judicial Dome.
@@ -85,6 +85,7 @@ export function visitingRobots(zone,minute){
   });
 }
 export function justiceZone(id,minute) {
+  if(CHIEF_JUSTICES.some(j=>j.justiceId===id))return 'great_hall';
   if(DISTRICT_VISITORS.some(j=>j.justiceId===id))return 'judges_chambers';
   const seat=MARS_JUSTICES.findIndex(j=>j.justiceId===id);
   const group=chambersGroup(minute);
@@ -101,6 +102,13 @@ export function courtPeriod(minute) {
     if (minute >= start - 10 && minute < start) return 'returning';
   }
   return 'recess';
+}
+
+// Unique per schedule interval within a sol, even after a suspended tab
+// skips several sessions or a full cycle of the evening visitor groups.
+export function courtRotation(minute) {
+  if (minute < 530) return 0;
+  return Math.floor(minute/60)*2 + (courtPeriod(minute)==='returning' ? 1 : 0);
 }
 
 // Tile row behind the three sloping faces, relative to the bench origin.

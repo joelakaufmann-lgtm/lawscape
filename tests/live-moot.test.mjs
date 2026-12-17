@@ -201,3 +201,27 @@ test('the action history is bounded even if a sender keeps submitting passes', (
   assert.match(packet(action('host', 'submit', { rev: LIMITS.mootInputs, pass: true }), 'host', 'moot_error').message, /limit/);
   assert.equal(room.moot.inputs.length, LIMITS.mootInputs);
 });
+
+test('personal recess stays at the courtroom through a live argument and ends on departure', () => {
+  const { room, send, action } = court();
+  const host=room.conns.get('host'), guest=room.conns.get('guest');
+  send('host','recess',{active:true});
+  const called=host.recessAt;
+  assert.ok(called);
+  assert.equal(guest.recessAt,undefined);
+  send('host','moot',start);
+  action('guest','watch');
+  send('guest','recess',{active:true});
+  assert.equal(guest.recessAt,undefined);
+  action('host','end');
+  assert.equal(room.moot,null);
+  assert.equal(host.recessAt,called);
+  send('host','recess',{active:false});
+  assert.equal(host.recessAt,undefined);
+  send('host','recess',{active:true});
+  send('host','zone',{zone:'great_hall',...ZONES.great_hall.spawn});
+  assert.equal(host.zone,'great_hall');
+  assert.equal(host.recessAt,undefined);
+  send('host','recess',{active:true});
+  assert.equal(host.recessAt,undefined);
+});

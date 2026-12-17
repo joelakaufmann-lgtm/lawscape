@@ -11,7 +11,7 @@ function registry(){
   const sql={exec(stmt,...args){const result=db.prepare(stmt).all(...args);return {toArray:()=>result};}};
   installRegistry(sql);
   let now=10000;
-  const call=(op,fields={},owner='a')=>registryAction(sql,{owner,email:owner+'@example.com',admin:owner==='admin',enabled:true,applicant:owner==='admin'?{email:'a@example.com',owner:'a'}:null},{op,...fields},now);
+  const call=(op,fields={},owner='a',atBar=false)=>registryAction(sql,{owner,atBar,email:owner+'@example.com',admin:owner==='admin',enabled:true,applicant:owner==='admin'?{email:'a@example.com',owner:'a'}:null},{op,...fields},now);
   const request=area=>call('email_review',{area,consent:true,name:'Synthetic Reviewer',reference:'sample 37'},'admin').licenses.find(r=>r.area===area);
   function approve(area){
     const id=request(area).id;
@@ -109,35 +109,97 @@ test('the eleventh tenant gets a separate private suite, and only public badges 
   applyRoomMessage(view,{t:'flair',pid:'a',flair:[]});assert.deepEqual(view.players.a.flair,[]);
 });
 
-import { courtStandards } from '../server/registry.mjs';
-import { AREA_FLAGS, FLAG_CODES } from '../js/data/court-flags.js';
-import { existsSync } from 'node:fs';
-test('jurisdiction flags follow private identity checks, including the last withdrawal or expiration',()=>{
-  const {call,sql,approve,advance,flair}=registry();
-  const flags=()=>courtStandards(sql,10000);
+import { AREA_FLAGS, BAR_FLAGS, LIBRARY_FLAGS, WINDOW_FLAGS, FIRST_VISITS, visitorAreas } from '../js/data/court-flags.js';
+import { existsSync, readFileSync } from 'node:fs';
+
+test('public registry instructions do not publish personal email addresses',()=>{
+  const source=readFileSync('js/ui/registry.js','utf8');
+  assert.doesNotMatch(source,/mailto:|[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+});
+
+test('signed-in registry can open and refresh when private intake is closed',async t=>{
+  const {registryDesk}=await import('../js/ui/registry.js');
+  const controls=new Map();
+  const previous=globalThis.location;
+  globalThis.location=new URL('https://example.org/game');
+  t.after(()=>{if(previous===undefined)delete globalThis.location;else globalThis.location=previous;});
+  t.mock.method(globalThis,'fetch',async()=>Response.json({ok:true,enabled:false,licenses:[]}));
+  await registryDesk({
+    page(){controls.clear();return {};},add(){},onDispose(){},online:()=>true,
+    button(_box,label,action){controls.set(label,action);}
+  });
+  await controls.get('My jurisdictions and reviews')();
+  await controls.get('Refresh')();
+  assert.ok(controls.has('Visitor ledger'));
+  assert.ok(![...controls.keys()].some(label=>/email/i.test(label)));
+});
+
+test('the Bar retains four permanent flags and ignores old license-based flag broadcasts',()=>{
+  const room=newRoom();
+  applyRoomMessage(room,{t:'snapshot',flags:['US','CA','GB','US-NV','FR']});
+  applyRoomMessage(room,{t:'court_flags',seq:1,flags:['CA-ON','../ignore']});
+  assert.equal(room.flags,undefined);
+  assert.deepEqual(BAR_FLAGS,['US','CA','GB','HK']);
+  assert.ok(Object.isFrozen(BAR_FLAGS));
+  for(const code of BAR_FLAGS)assert.ok(existsSync('assets/mars/flags/'+code+'.png'),code);
+});
+
+test('approval, withdrawal and expiration do not change the Bar wall or opt players into name tags',()=>{
+  const {call,approve,advance,flair}=registry();
   const application={name:'Synthetic Applicant',reference:'NV123',area:'Nevada',consent:true,owner:'someone-else'};
   assert.equal(call('submit_license',{...application,consent:false}).ok,false);
   assert.equal(call('submit_license',application,'admin').ok,false);
   const pending=call('submit_license',application).licenses[0];
   assert.equal(pending.status,'pending');
   assert.equal(call('submit_license',application).ok,false);
-  assert.deepEqual(flags(),['US','CA','GB']);
   assert.equal(call('decide',{id:pending.id,decision:'approved',eligible:true,contactVerified:true},'admin').ok,true);
-  assert.deepEqual(flags(),['US','CA','GB','US-NV']);
-  assert.deepEqual(flair(),[]);
   approve('Ontario');approve('France');
-  assert.deepEqual(flags(),['US','CA','GB','FR','US-NV','CA-ON']);
-  call('withdraw',{id:pending.id});
-  assert.ok(!flags().includes('US-NV'));
+  assert.deepEqual(flair(),[]);
+  assert.deepEqual(BAR_FLAGS,['US','CA','GB','HK']);
+  assert.equal(call('withdraw',{id:pending.id}).ok,true);
   advance(366*86400000);
-  assert.deepEqual(flags(),['US','CA','GB']);
+  assert.deepEqual(BAR_FLAGS,['US','CA','GB','HK']);
   assert.equal(AREA_FLAGS.size,96);
-  for(const code of FLAG_CODES)assert.ok(existsSync('assets/mars/flags/'+code+'.png'),code);
+  for(const flags of AREA_FLAGS.values())for(const code of flags)assert.ok(existsSync('assets/mars/flags/'+code+'.png'),code);
+});
+
+test('one row per visited jurisdiction, independent of flair and owner count, never a roster',()=>{
+  const {call,approve,advance,sql}=registry();
+  const id=approve('Nevada');
+  const sign={id,signed:true};
+  const ledger=()=>call('ledger',{},'observer');
+  assert.deepEqual(ledger(),{ok:true,areas:[]});
+  assert.ok(!call('sign_ledger',{...sign,atBar:true}).ok);
+  assert.ok(!call('sign_ledger',sign,'other',true).ok);
+  assert.ok(call('sign_ledger',{...sign,area:'California'},'a',true).ok);
+  assert.ok(call('sign_ledger',sign,'a',true).ok);
+  assert.deepEqual(ledger(),{ok:true,areas:['Nevada']});
+  assert.equal(call('overview').licenses[0].visible,0);
+  const other=call('submit_license',{area:'Nevada',name:'Other visitor',reference:'123',consent:true},'other').licenses[0].id;
+  assert.ok(call('decide',{id:other,decision:'approved',contactVerified:true,eligible:true},'admin').ok);
+  assert.ok(call('sign_ledger',{id:other,signed:true},'other',true).ok);
+  assert.deepEqual(ledger(),{ok:true,areas:['Nevada']});
+  assert.ok(call('sign_ledger',{id,signed:false}).ok);
+  assert.deepEqual(ledger(),{ok:true,areas:['Nevada']});
+  assert.ok(call('decide',{id:other,decision:'revoked'},'admin').ok);
+  assert.deepEqual(ledger(),{ok:true,areas:[]});
+  assert.ok(call('sign_ledger',sign,'a',true).ok);
+  advance(366*86400000);
+  assert.deepEqual(ledger(),{ok:true,areas:[]});
+  assert.equal(sql.exec('SELECT * FROM visitor_signatures').toArray().length,0);
+});
+
+test('decorative flags do not imply a visit or change the original visitor ledger',()=>{
   const room=newRoom();
-  applyRoomMessage(room,{t:'snapshot',flags:['US-NV']});
-  assert.deepEqual(room.flags,['US','CA','GB','US-NV']);
-  applyRoomMessage(room,{t:'units',units:{}});
-  assert.deepEqual(room.flags,['US','CA','GB','US-NV']);
-  applyRoomMessage(room,{t:'court_flags',seq:1,flags:['CA-ON','../ignore']});
-  assert.deepEqual(room.flags,['US','CA','GB','CA-ON']);
+  applyRoomMessage(room,{t:'snapshot',visitorAreas:['Ohio','England & Wales','Ohio','Ontario','???']});
+  assert.deepEqual(room.visitorAreas,['England & Wales','Ohio','Ontario']);
+  applyRoomMessage(room,{t:'visitor_ledger',seq:7,areas:['British Columbia','New York','Ontario','US-NV']});
+  assert.deepEqual(room.visitorAreas,['British Columbia','New York','Ontario']);
+  applyRoomMessage(room,{t:'visitor_ledger',seq:8,areas:[]});
+  assert.deepEqual(room.visitorAreas,[]);
+  assert.deepEqual(LIBRARY_FLAGS,['US','CA','GB','HK','GB-ENG','GB-WLS']);
+  assert.deepEqual(WINDOW_FLAGS,['US-NV','US-CA','US-NY','US-WA','US-OH','CA-BC','CA-ON']);
+  for(const code of [...LIBRARY_FLAGS,...WINDOW_FLAGS])assert.ok(existsSync('assets/mars/flags/'+code+'.png'));
+  assert.deepEqual(FIRST_VISITS,{players:4,areas:['California','Nevada','New York','Washington','Ohio']});
+  assert.deepEqual(visitorAreas(['New York','../','Nevada','Nevada',false]),['Nevada','New York']);
 });

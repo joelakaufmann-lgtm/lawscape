@@ -153,6 +153,8 @@ export function validateClientMessage(raw) {
   if (raw.v !== PROTOCOL_VERSION || typeof raw.t !== 'string') return { ok: false, code: 'bad_message' };
   const seq = isInt(raw.seq) ? raw.seq : 0;
   switch (raw.t) {
+    case 'recess':
+      return typeof raw.active==='boolean' ? {ok:true,msg:{t:'recess',active:raw.active,seq}} : {ok:false,code:'bad_message'};
     case 'moot': return validateMoot(raw, seq);
     case 'debate': {
       const { op, step, choice } = raw;
@@ -175,7 +177,7 @@ export function validateClientMessage(raw) {
       if (!instanceOk(raw.zone, inst)) return { ok: false, code: 'bad_zone' };
       if (!tileInZone(raw.zone, raw.x, raw.y)) return { ok: false, code: 'bad_move' };
       const hearing = raw.t==='zone' && raw.zone==='courtroom' && raw.hearing===true;
-      return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(hearing?{hearing:true}:{}) } };
+      return { ok: true, msg: { t: raw.t, seq, zone: raw.zone, inst, x: raw.x, y: raw.y, ...(raw.zone==='apartment'&&raw.poolRoom===true?{poolRoom:true}:{}), ...(hearing?{hearing:true}:{}) } };
     }
     case 'move': {
       const path = raw.path;

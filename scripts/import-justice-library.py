@@ -1,0 +1,93 @@
+"""Optional offline refresh. Input is the flat judges.csv from https://www.fjc.gov/node/7436
+and an Ask Supreme Court checkout. Run its tools/chief_sources.py before importing.
+The game and release builds use the checked-in outputs only.
+"""
+import csv
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+root = Path(__file__).resolve().parents[1]
+src = Path(sys.argv[1])
+skills = Path(sys.argv[2]) / 'skills'
+registry = skills / 'ask-supreme-court/references/registry.json'
+people = json.loads(registry.read_text())['people']
+assert len(people) == 116
+with src.open(encoding='utf-8-sig') as file:
+    judges = [row for row in csv.DictReader(file) if 'Supreme Court of the United States' in row.values()]
+assert len(judges) == len(people)
+
+def identity(row, person, key):
+    if row['Last Name'] != person['court_index'].split(',')[0]:
+        return False
+    if key in ('scj-044', 'scj-089'):
+        return row['Birth Year'] == ('1833' if key == 'scj-044' else '1899')
+    return row['First Name'] == ('Frederick' if key == 'scj-085' else person['full_name'].split()[0])
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def module(name, rows, note):
+    data = ',\n'.join('  '+json.dumps(k)+': '+json.dumps(v, ensure_ascii=False) for k,v in rows.items())
+    return f'// {note}\nexport const {name} = {{\n{data}\n}};\n'
+
+shelf, profiles, starters = {}, {}, {}
+entry_points = set('brail2 talbot wiscart marbury bridge mccardle munn knight standard tumey near shoe shelley brown-i nixon lopez'.split())
+for key, person in sorted(people.items()):
+    row, = [j for j in judges if identity(j, person, key)]
+    judges.remove(row)
+    positions = [i for i in range(1,7) if row[f'Court Name ({i})'] == 'Supreme Court of the United States']
+    assert len(positions) == len(person['periods'])
+    service = []
+    for i, period in zip(positions, person['periods']):
+        chief = period['office'] == 'chief'
+        assert chief == row[f'Appointment Title ({i})'].startswith('Chief')
+        service.append([period['office'],period['judicial_oath'],period['service_terminated'],
+                        row[f'Appointing President ({i})'].strip()])
+    education = []
+    for i in range(1,6):
+        school, degree, year = [row[f'{field} ({i})'].strip() for field in ['School','Degree','Degree Year']]
+        if school:
+            education.append(' · '.join(filter(None, [school,degree,year])))
+    shelf[key] = dict(name=person['full_name'], nid=int(row['nid']),
+                      born=', '.join(v.strip() for v in [row['Birth City'],row['Birth State'],row['Birth Year']] if v.strip()),
+                      education=education, service=service)
+    if not any(term[0]=='chief' and term[2] for term in service):
+        continue
+
+    skill = (skills / person['skill'] / 'SKILL.md').read_text()
+    question = re.search(r'^\*\*(.+?\?)\*\*',skill, re.M)[1]
+    instructions = skill.split('## Evidence rules')[0].split(question+'**')[1].strip()
+    findings = skill.split('## Findings for an unrestricted historical inquiry')[1].split('## Style,')[0]
+    findings = re.sub(r'\[([^\]]+)\]\([^)]+\)',r'\1',findings)
+    works = []
+    for writing in person['core']:
+        url, page = writing['link'].split('#page=')
+        assert writing['quote'] and writing['scope'] and writing['pages'].isdigit()
+        role = {'Court':'Opinion of the Court','seriatim':'Individual opinion',
+                'dissent':'Dissent','concurrence':'Concurrence'}[writing['role']]
+        if writing['office'] == 'associate':
+            role += ' as Associate Justice'
+        pin = writing['citation'].split()[0]+' U.S. '+writing['pages']
+        item = dict(id=writing['id'], title=writing['title'], date=writing['date'], role=role,
+                    dockets=writing['dockets'], scope=writing['scope'], quote=writing['quote'], pin=pin, url=writing['link'])
+        if item['id'] in entry_points:
+            entry_points.remove(item['id'])
+            surname = person['court_index'].split(',')[0]
+            short = {'nixon':'Nixon', 'knight':'E. C. Knight', 'brail2':'Brailsford', 'lopez':'Lopez',
+                     'standard':'Standard Oil', 'shoe':'International Shoe'}.get(item['id'],item['title'].split(' v. ')[0])
+            starters[key] = dict(id=key, surname=surname, title='Chief Justice '+surname, historical=True,
+                source=item['id'], short=short, caption=item['title'], credit=role,
+                date=item['date'], facts=re.sub(r' \([\d–, –]+\)\.$','.',item['scope']), url=url,
+                passages={item['id']:dict(quote=item['quote'],pin=pin,page=int(page))},
+                prompt=question, count=len(person['core']))
+        works.append(item)
+    profiles[key] = dict(name=person['skill'],instructions=question+'\n'+instructions+'\n'+findings.strip(),works=works)
+
+assert not judges and not entry_points and len(starters)==16 and sum(len(p['works']) for p in profiles.values())==75
+note = 'Generated by scripts/import-justice-library.py · Ask Supreme Court 0.3.1 registry SHA256 '+digest(registry)
+(root/'js/data/justice-library.js').write_text(module('COURT_LIBRARY',shelf,note+'\n// History of the Federal Judiciary · https://www.fjc.gov/node/7436 · judges.csv SHA256 '+digest(src)))
+(root/'js/data/chief-sources.js').write_text(module('CHIEF_SOURCES',starters,note))
+(root/'server/chief-profiles.mjs').write_text(module('CHIEF_PROFILES',profiles,note))

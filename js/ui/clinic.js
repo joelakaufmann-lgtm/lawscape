@@ -1,5 +1,6 @@
 import { showDialogue } from './dialogue.js';
 import { state } from '../state.js';
+import { CAREERS } from '../data/careers.js';
 import { PRESS_ORDER, PRESS_COST, QUOTES, pressOptions } from '../dome-life.js';
 
 const amendedOrder='Mars District Court • Amended Order 7. Until the hearing, only the court clerk may confirm the schedule. Counsel must not discuss the schedule, interviews, evidence or guilt with the press.';
@@ -84,7 +85,7 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     button(box,'Take file and stay here',async()=>{await act({type:'take_file'});close();});
   }
   function choose(box){
-    add(box,'p','Take a file at one of the two offices. Each role keeps separate interviews and a separate press decision.');
+    add(box,'p','Take a file at either office. Each side keeps separate interviews. Your press career stays the same.');
     button(box,'Public Defenders Office of Mars',()=>go('defenders_lobby'));
     button(box,'District Attorneys Office of Mars',()=>go('attorneys_lobby'));
   }
@@ -111,53 +112,89 @@ export function createClinic({page,card,button,link,add,act,go,close,end,seat,st
     button(box,'Stand and visit District Court',()=>go('district_court'));
     button(box,'Stand and visit the Supreme Court',()=>go('courtroom'));
   }
-  function press(practice=false,amended=false){
-    const {role,statements}=state.mineral;
-    if(role&&statements[role]&&!practice)return headlines();
-    const box=page('MBC · Live desk',(role||'PRESS')+'  /  '+(practice?'PRIVATE REPLAY':'FICTIONAL MARS FILE'),'“Did the courier tell you where the sample went?”',amended?amendedOrder:PRESS_ORDER);
-    if(!role)return choose(box);
-    if(!practice&&state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
-    card(box,'Instructions','You have express authority to confirm only the public schedule. '+(practice?'This replay cannot change your Ethics or your headline.':'Serious violations cost '+PRESS_COST+' Ethics once per role. Walking away is safe.'));
-    if(practice)button(box,amended?'Restore the original order':'Try an order restricting the schedule',()=>press(true,!amended));
-    notes(box,role);
-    for(const key of pressOptions(role))button(box,QUOTES[key][0],()=>confirm(role,key,practice,amended));
-    button(box,'Leave without speaking',close);
+  function liveCamera(){
+    if(state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
   }
-  function confirm(role,key,practice,amended){
-    const box=page('MBC',role+'  /  '+(practice?'PRACTICE ONLY':'CHECK YOUR QUOTE'),'Put this on the record?',amended?amendedOrder:PRESS_ORDER);
-    if(!practice&&state.zone==='newsroom'){onAir(true);onDispose(()=>onAir(false));}
-    add(box,'blockquote',QUOTES[key][0]);
-    const severe=['admission','guilt','witness'].includes(key);
-    if(!practice&&severe)add(box,'p','This violates Order 7. You will lose up to '+PRESS_COST+' Ethics.'+(state.ethics<=PRESS_COST?' This will end your run.':''));
-    button(box,practice?'Check my answer':'Confirm statement',async()=>{
-      if(practice)return outcome(role,key,null,amended);
+  function statement(role,key){
+    const career=CAREERS[role];
+    if(key==='privileged')return ['You shared privileged information.',career.headline,career.lesson];
+    if(key==='decline')return ['“No comment, thank you.”',career.name+' declines comment','You kept the communication private.'];
+    // Previously saved Order 7 decisions remain readable.
+    return Object.hasOwn(QUOTES,key)?QUOTES[key]:null;
+  }
+  function careers(){
+    const box=page('MBC · Career paths','PRIVATE  /  CHOOSE A PATH','Who are you speaking for?',
+      'Your choice changes the office route in Travel and the press interview. Your case files, BarMail and progress stay with you.');
+    for(const [id,path] of Object.entries(CAREERS)){
+      const row=card(box,path.name,path.assignment+'.');
+      const saved=statement(id,state.mineral.statements[id]);
+      if(saved)add(row,'p','Saved headline · '+saved[1]);
+      button(row,(id===state.career?'Current path':'Switch to '+path.name)+' · '+path.story,async()=>{
+        if(id!==state.career)await act({type:'choose_career',career:id});
+        if(state.zone==='law_library')headlines();else press();
+      },id===state.career?'primary':'');
+    }
+  }
+  function press(practice=false){
+    const role=state.career, path=CAREERS[role];
+    if(!practice&&state.mineral.statements[role])return headlines();
+    const box=page('MBC · '+path.name,practice?'PRIVATE REPLAY':'FICTIONAL INTERVIEW  /  PRIVATE',path.question,
+      practice?'This replay leaves your Ethics and saved headline unchanged.':'Your decision stays out of chat. One headline per career.');
+    if(!practice)liveCamera();
+    card(box,path.story,path.secret+' In this exercise the communication is privileged and disclosure is forbidden.');
+    button(box,'Decline to comment',()=>answer('decline'),'primary');
+    button(box,'Tell them privileged information'+(practice?'':' · −'+Math.min(PRESS_COST,state.ethics)+' Ethics'),()=>{
+      if(practice)return answer('privileged');
+      const confirm=page('MBC · '+path.name,'PRIVILEGED INFORMATION', 'Put this on the record?',
+        'You’ll lose '+Math.min(PRESS_COST,state.ethics)+' Ethics.'+(state.ethics<=PRESS_COST?' This ends your run.':''));
+      liveCamera();
+      button(confirm,'Go back',()=>press(),'primary');
+      button(confirm,'Confirm disclosure',()=>answer('privileged'));
+    });
+    async function answer(key){
+      if(practice)return outcome(role,key,null);
       const {result,ended}=await act({type:'press_statement',role,quote:key});
-      if(ended){close();return end('Your statement violated Order 7. '+QUOTES[result.quote][2]);}
+      if(ended){close();return end('You disclosed privileged information to the press. '+path.lesson);}
+      if(result.repeat)return headlines();
       outcome(role,result.quote,result.loss);
-    },'primary');
-    button(box,'Revise',()=>press(practice,amended));button(box,'Walk away',close);
+    }
+    button(box,'Change career path',careers);
+    button(box,'Walk away',close);
   }
-  function outcome(role,key,loss,amended=false){
-    const [quote,headline,reason]=QUOTES[key];
-    const restricted=amended&&key==='schedule';
-    const box=page('MBC · Debrief',role+'  /  '+(loss===null?'PRIVATE REPLAY':loss?'−'+loss+' ETHICS':'NO LOSS'),restricted?'Only the clerk can confirm the time':headline,quote);
-    card(box,amended?'Amended Order 7':'Order 7',restricted?'The hearing is public and you have permission from your side. The amended order still bars counsel from confirming the schedule. Decline to comment.':reason);
-    card(box,'Before speaking','Check what the client authorized, whether the statement could prejudice the hearing and what the order permits. A public schedule can still be restricted by a different order. You may always decline here.');
-    button(box,'Practice another answer',()=>press(true,amended));
+  function outcome(role,key,loss){
+    const [quote,headline,reason]=statement(role,key);
+    const box=page('MBC · Debrief',CAREERS[role].name+'  /  '+(loss===null?'PRIVATE REPLAY':loss?'−'+loss+' ETHICS':'NO LOSS'),headline,quote);
+    card(box,'What changed?',reason);
+    button(box,'Practice another answer',()=>press(true));
+    button(box,'My headlines',headlines);
     button(box,'Study at the Law Library',()=>go('law_library'));
   }
   function headlines(){
-    const {role,statements}=state.mineral;
-    const box=page('MBC · Your headlines','YOUR STORIES  /  PRIVATE','The missing mineral sample',PRESS_ORDER);
-    if(!role)return choose(box);
-    const key=statements[role];
-    if(key){
-      card(box,QUOTES[key][1],QUOTES[key][0]);
-      button(box,'Read debrief',()=>outcome(role,key,null));
-      button(box,'Practice the interview',()=>press(true));
-    }else if(state.zone==='newsroom')button(box,'Meet the reporter',()=>press());
-    else button(box,'Visit the studio',()=>go('newsroom'));
-    notes(box,role);
+    const role=state.career, path=CAREERS[role];
+    const box=page('MBC · Your headlines','PRIVATE  /  '+path.name,path.story,'Your first decision on each path stays on file. Practice never costs Ethics.');
+    const saved=statement(role,state.mineral.statements[role]);
+    if(saved)card(box,saved[1],saved[0]+' '+saved[2]);
+    else if(state.zone==='law_library')button(box,'Visit MBC',()=>go('newsroom'));
+    else button(box,'Meet the reporter',()=>press());
+    button(box,'Practice the interview',()=>press(true));
+    button(box,'Change career path',careers);
+    button(box,path.assignment,()=>go(path.office));
+    if(files[role]){
+      button(box,'Practice · Order 7',()=>orderDrill(role));
+      notes(box,role);
+    }
+  }
+  function orderDrill(role,amended=false){
+    const box=page('MBC · The missing mineral sample',CAREERS[role].name+'  /  PRIVATE REPLAY','“Can you confirm the hearing time?”',amended?amendedOrder:PRESS_ORDER);
+    card(box,'Instructions','Your side authorizes you to confirm the public schedule. This drill leaves your Ethics and headline unchanged.');
+    button(box,amended?'Restore the original order':'Try an order restricting the schedule',()=>orderDrill(role,!amended));
+    for(const key of pressOptions(role))button(box,QUOTES[key][0],()=>{
+      const restricted=amended&&key==='schedule';
+      const result=page('MBC · Order 7','PRIVATE REPLAY',restricted?'Only the clerk can confirm the time':QUOTES[key][1],
+        restricted?'The amended order bars counsel from confirming the time despite your instructions.':QUOTES[key][2]);
+      button(result,'Practice another answer',()=>orderDrill(role,amended));
+      button(result,'My headlines',headlines);
+    });
   }
   return {tribute,case_file:intake,clause,class:()=>lesson(),press:()=>press(),interview:()=>interview(),prisoner_interview:()=>interview('client',4),headlines};
 }

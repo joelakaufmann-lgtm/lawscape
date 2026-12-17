@@ -3,30 +3,31 @@ import { gameVoicesAllowed, stopJusticeGreeting } from './music.js';
 import { prefs } from '../prefs.js';
 
 // Stock, synthetic character voices. The cast and pitch are fictional.
-// The device's speech engine may use a network service. Only play by request.
+// The device's speech engine may use a network service. Read chat replies
+// only by request. Oral arguments may read new public questions automatically.
 const delivery = {
   // Rate, pitch and cast slot. No acoustic sample for the visiting judges.
-  'scj-101': [.94, .94, 0], 'scj-103': [1.02, .89, 1], 'scj-104': [.93, 1.02, 3],
-  'scj-107': [.97, 1.03, 0], 'scj-108': [1, .99, 2],
+  'scj-101': [.94, .97, 0], 'scj-103': [1.02, .96, 1], 'scj-104': [.93, 1.02, 3],
+  'scj-107': [.97, 1.02, 0], 'scj-108': [1, .99, 2],
 };
-// Ask Supreme Court 0.2.0, Oct 5–Dec 9, 2026 question turns. Use only
-// aggregate pace and internal gap length to vary the rhythm of stock speech.
-// [words/min, gap ms, cast slot, fictional pitch]. See docs/COURT-VOICES.md.
+// Ask Supreme Court 0.3.1, Oct 5–Dec 9, 2026 question turns.
+// [words/min, words/min excluding quiet gaps, median gap ms].
+// See docs/COURT-VOICES.md. Rehearsals supply their own dated seat instead.
 const rhythm = {
-  'scj-109':[171,370,0,.98], 'scj-106':[145,450,1,.94], 'scj-110':[144,390,2,1],
-  'scj-111':[141,550,0,1.02], 'scj-112':[167,420,1,.98], 'scj-113':[178,400,3,.97],
-  'scj-114':[163,370,4,1.01], 'scj-115':[201,430,2,1.04], 'scj-116':[168,400,3,1],
+  'scj-109':[171,181,370], 'scj-106':[145,156,450], 'scj-110':[144,156,390],
+  'scj-111':[141,171,550], 'scj-112':[167,185,420], 'scj-113':[178,189,400],
+  'scj-114':[163,172,370], 'scj-115':[201,207,430], 'scj-116':[168,183,400],
 };
-export function justiceVoice(id) {
-  const female = ['scj-107','scj-111','scj-112','scj-115','scj-116'].includes(id);
+export function justiceVoice(id, seat) {
   if (rhythm[id]) {
-    const [pace,gap,castSlot,pitch] = rhythm[id];
-    // Engines already pause at punctuation and have different base speeds.
-    const rate = Math.max(.91,Math.min(1.1, 1+(pace-165)/300));
-    return {key:'court-'+id,gender:female?'female':'male',rate,pitch,castSlot,pauseMs:gap-270};
+    const [wpm,articulation,gap] = rhythm[id];
+    return globalThis.LawScapeSpeech.benchVoice(id, seat || {wpm,articulation,gap});
   }
-  const [rate, pitch, castSlot] = delivery[id] || [.97, female ? 1.03 : .96];
-  return { key: 'court-' + id, gender: female ? 'female' : 'male', rate, pitch, castSlot };
+  // Historical exhibits share a neutral narrator. There are no delivery
+  // measurements for these speakers in the source collection.
+  const [rate, pitch, castSlot] = delivery[id] || [.96, 1, 0];
+  return { key: 'court-' + id, gender: id==='scj-107' ? 'female' : 'male',
+    rate, pitch, castSlot, court:true, pauseMs:delivery[id] ? 0 : 150 };
 }
 
 export function voiceHint() {
@@ -46,17 +47,17 @@ export function justiceReader() {
     active = null;
     hush();
   }
-  function play(id, text, done) {
+  function play(id, text, done, seat) {
     stop();
     if (voiceHint()) return false;
     stopJusticeGreeting();
     const token = active = {};
-    const accepted = readSpeech(text.replace(/\bv\. /g, 'versus '), justiceVoice(id), {
+    const accepted = readSpeech(text, justiceVoice(id,seat), {
       explicitPlayback: true,
       onDone(status) {
         if (token !== active) return;
         active = null;
-        done(status);
+        done?.(status);
       },
     });
     if (!accepted) active = null;

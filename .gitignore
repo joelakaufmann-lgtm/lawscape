@@ -13,3 +13,6 @@ media/release-0.5/work/
 release/
 .wrangler/
 .dev.vars
+
+# Local operator records, excluded from source and release artifacts.
+/.lawscape-private/

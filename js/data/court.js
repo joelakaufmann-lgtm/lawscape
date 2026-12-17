@@ -38,6 +38,8 @@ export const BENCH_GREETINGS = {
 // Every former Chief Justice, in order. The Great Hall of the real building
 // keeps a marble bust of each along its side walls. `look` hints the likeness
 // (wig, beard, moustache, bald); the rest are plain heads.
+// Permanent Ask Supreme Court identities in order of elevation to Chief.
+const chiefIds = ['001','002','010','013','024','039','043','050','055','069','062','073','085','088','097','100'];
 export const CHIEF_JUSTICES = [
   { name: 'John Jay', look: { wig: true }, short: 'JAY', years: '1789–1795', note: 'The first Chief Justice. He negotiated the Jay Treaty with Britain while on the bench, then left to be governor of New York.' },
   { name: 'John Rutledge', look: { wig: true }, short: 'RUTLEDGE', years: '1795', note: 'Served a single term as a recess appointment. The Senate then rejected his nomination, the first time it refused a Chief Justice.' },
@@ -55,14 +57,14 @@ export const CHIEF_JUSTICES = [
   { name: 'Earl Warren', short: 'WARREN', years: '1953–1969', note: 'Brown v. Board of Education (1954), Gideon v. Wainwright and Miranda v. Arizona reshaped civil rights and criminal procedure.' },
   { name: 'Warren E. Burger', short: 'BURGER', years: '1969–1986', note: 'United States v. Nixon (1974) ordered a President to hand over the Watergate tapes. He also had the bench angled so the justices could see one another.' },
   { name: 'William H. Rehnquist', short: 'REHNQUIST', years: '1986–2005', note: 'Revived limits on federal power in United States v. Lopez (1995) and presided over the Senate impeachment trial of President Clinton.' },
-];
+].map((chief,i)=>({...chief,justiceId:'scj-'+chiefIds[i]}));
 
 // The courtroom sections, lettered as in the SCOTUSblog seating diagram, plus
 // the fixtures a visitor asks about.
 export const COURT_SECTIONS = {
   A: { letter: 'A', title: 'The Justices’ Bench', text: [
     'The nine justices sit at a raised mahogany bench. The Chief Justice takes the centre chair; the associate justices sit to either side in order of seniority, the most senior nearest the centre and alternating right and left.',
-    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. At recess, six robots walk the courtroom and three visit Judge’s Chambers to the right of the bench. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
+    'The bench was cut into three angled sections in 1972 so the justices could see and hear one another. During scheduled recess, four robots walk the courtroom, three visit chambers and two explore the dome. Choose Meet the justices to find one. Live questions and replies are shared with the online firm.',
   ] },
   B: { letter: 'B', title: 'Clerk of the Court', text: [
     'To the Chief Justice’s right, at the audience’s left, sits the Clerk of the Court. The Clerk keeps the docket and the Court’s records, and this is where lawyers are admitted to the Supreme Court Bar at the start of a session.',

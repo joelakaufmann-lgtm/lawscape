@@ -1,5 +1,5 @@
 import { justiceReader, voiceHint } from './justice.js';
-import { applyAudioPrefs } from './music.js';
+import { applyAudioPrefs, gameVoicesAllowed } from './music.js';
 import { primeSpeech } from './voice.js';
 import { prefs, setPref } from '../prefs.js';
 import { mootSpeech } from '../data/live-moot.js';
@@ -33,7 +33,7 @@ export function mootAudio(dialog) {
   }
   function play() {
     stop();
-    if (!enabled || !line || document.hidden) return;
+    if (!enabled || !line || document.hidden || !gameVoicesAllowed(true)) return;
     const current = token = {};
     const finish = status => {
       if (token !== current) return;
@@ -46,7 +46,7 @@ export function mootAudio(dialog) {
       track.onended = () => finish('ended');
       track.onerror = () => finish('error');
       track.play().catch(() => finish('error'));
-    } else if (!reader.play(line.jid, line.text, finish)) {
+    } else if (!reader.play(line.jid, line.text, finish, line.seat)) {
       finish('error');
       message.textContent = voiceHint() || message.textContent;
     }
@@ -67,9 +67,9 @@ export function mootAudio(dialog) {
   document.addEventListener('visibilitychange', visibility);
   controls();
   return {
-    question(state, clip) {
+    question(state, clip, seat) {
       const text = mootSpeech(state);
-      line = text ? {jid:state.step.jid, text, file:clip?.file} : null;
+      line = text ? {jid:state.step.jid, text, file:clip?.file, seat} : null;
       play();
     },
     get speaking() { return !!token; },

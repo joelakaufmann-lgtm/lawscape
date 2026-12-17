@@ -19,7 +19,8 @@ export function hallTile(x, y) {
 // also splits the painted wall into generous, non-overlapping touch targets.
 export const SHELVES = [
   {action:'treatise',label:'Treatises',center:335,row:10},
-  {action:'reports',label:'My Library',center:459,row:7},
+  {action:'reports',label:'My Library',center:459,row:8},
+  {action:'notes',label:'My Notes',center:577,row:6},
   {action:'rules',label:'Search Rules',center:695,row:4},
 ];
 

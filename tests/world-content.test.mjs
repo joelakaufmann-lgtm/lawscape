@@ -5,7 +5,8 @@ import { walkable } from '../server/movement.mjs';
 import { CAMPUS, travelImage } from '../js/data/campus.js';
 import { ETHICS_ATLAS } from '../js/data/ethics-atlas.js';
 import { existsSync } from 'node:fs';
-import { ZONES, tileBlocked, seatFacingAt } from '../js/world/zones.js';
+import { MANSION, VILLA_POOL, ZONES, tileBlocked, seatFacingAt } from '../js/world/zones.js';
+import { poolDepth } from '../js/world/luxury.js';
 import { facesAway } from '../js/entities/actor.js';
 import { homeHas, homePet, setHomeView, visitingHome } from '../js/state.js';
 import { INTERIORS } from '../js/engine/interiors.js';
@@ -556,6 +557,27 @@ test('the painted library fixtures line up with the station actions', () => {
   }
 });
 
+test('Redacre furnishings leave the pool, home amenities and exit reachable on the shared grid',()=>{
+  const swim={x:7,y:4};
+  assert.equal(poolDepth(MANSION,swim),0);
+  assert.equal(poolDepth(VILLA_POOL,swim),1);
+  assert.equal(MANSION.portals[1].villaRoom,'pool');
+  assert.equal(VILLA_POOL.portals[0].villaRoom,'suite');
+  assert.equal(VILLA_POOL.props.filter(p=>p.type==='poolbed').length,4);
+  assert.ok(!MANSION.props.some(p=>['bookshelf','poolbed'].includes(p.type)));
+  for(const room of [MANSION,VILLA_POOL]){
+    const walk=walkIn(room);
+    const {x,y}=room.spawn;
+    assert.equal(poolDepth(room,room.spawn),0);
+    const stops=room.props.map(p=>p.interact?.standAt).filter(Boolean);
+    for(const end of [swim,...stops,...room.portals,...(room.poolRoom?[{x:5,y:6}]:[VILLA_POOL.portals[0].dest])]){
+      const route=findPath(walk,room.w,room.h,x,y,end.x,end.y);
+      assert.ok(route,'A clear path to '+end.x+','+end.y);
+      assert.ok(route.every(point=>walkable(room.id,point.x,point.y)));
+    }
+  }
+});
+
 test('travel covers every zone and all Mars scenery ships with the game', () => {
   for (const zone of Object.values(ZONES).filter(z=>z.walls)) {
     const room = INTERIORS[zone.id];
@@ -583,7 +605,7 @@ test('LQ HQ and library stations have clear approach tiles from every entrance',
   assert.equal(hq.props.filter(p=>p.type==='discovery').length,1);
   assert.equal(hq.props.filter(p=>p.interact?.action==='lq_terminal').length,1);
   assert.ok(PROPS.bldg_lqhq.backdrop && PROPS.bldg_lqhq.w === 6);
-  for (const [zone,actions] of [[hq,['ask_lq','lq_terminal']], [ZONES.law_library,['rules','compare','us_atlas','world_atlas','reports']]]) {
+  for (const [zone,actions] of [[hq,['ask_lq','lq_terminal']], [ZONES.law_library,['rules','compare','us_atlas','world_atlas','reports','notes']]]) {
     const walk = walkIn(zone);
     for (let y=0;y<zone.h;y++) for (let x=0;x<zone.w;x++)
       assert.equal(walkable(zone.id,x,y),walk(x,y),zone.id+' online floor plan');

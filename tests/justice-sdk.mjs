@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JUSTICE_SOURCES } from '../js/data/justice-sources.js';
-import { handleJustice } from '../server/justice.mjs';
+import { handleJustice, handleFirmJustice } from '../server/justice.mjs';
 import { generateJustice } from '../server/justice-provider.mjs';
 
 const input = { justiceId: 'scj-106', question: 'Suppose the AI has only one report?', requestId: 'request_123456789' };
@@ -55,4 +55,29 @@ test('the installed Anthropic SDK can send and parse a structured reply without 
   assert.equal(result.body.text, argument.text);
   assert.equal(result.body.model, 'claude-opus-5-5');
   assert.equal(result.body.source.quote, JUSTICE_SOURCES[input.justiceId].passages.factors.quote);
+});
+
+test('a Great Hall turn sends the selected skill to Opus and keeps the reading profile with the asker', async t => {
+  const profile='The passage questions the chain of inferences. It cannot decide every application.';
+  const answer={mode:'record',passageId:'lopez',profile,text:'Which step connected possession to interstate commerce?'};
+  let sent, published;
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    sent=await new Request(url,init).json();
+    return Response.json({type:'message', role:'assistant',model:'claude-opus-5-5',...wrap(answer)});
+  });
+  const result=await handleFirmJustice({...env,JUSTICES_MODEL:'other'},'visitor@example.org',
+    {...input,justiceId:'scj-100',share:'firm'}, {atCourt:async ()=>'great_hall'},{
+      reserveJustice:async()=>({ok:true,remaining:1}),
+      finishJustice:async()=>{},
+      publishJustice:async (_,exchange)=>{published=exchange;},
+    },generateJustice);
+  assert.equal(result.status,200);
+  assert.equal(sent.model,'claude-opus-5-5');
+  assert.match(sent.system,/ask-justice-william-rehnquist/);
+  assert.ok(sent.output_config.format.schema.required.includes('profile'));
+  assert.equal(result.body.profile,profile);
+  assert.equal(result.body.model,sent.model);
+  assert.equal(published.source.author,'Chief Justice Rehnquist');
+  assert.equal(published.text,answer.text);
+  assert.equal(Object.hasOwn(published,'profile'),false);
 });

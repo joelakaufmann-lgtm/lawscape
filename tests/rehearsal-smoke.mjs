@@ -20,6 +20,25 @@ async function exercise(page) {
   save.clock.minute = 9 * 60 + 15;
   const muted = page.viewportSize().width < 600;
   await page.addInitScript(({ save, marker, muted }) => {
+    // Track actual clip playback and synthetic utterances separately. No
+    // installed voice, microphone or network speech provider is required.
+    window.readings = [];
+    window.clipsPlayed = [];
+    document.addEventListener('playing',event => {
+      window.clipsPlayed.push(event.target.currentSrc);
+      event.target.dataset.played = 'true';
+    },true);
+    const voices = ['Samantha', 'Daniel', 'Fred', 'Ava (Premium)', 'Tom (Premium)'].map(name =>
+      ({name, lang:'en-US', localService:true}));
+    voices.push({name:'Ryan (Natural)', lang:'en-US', localService:false});
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(window,'speechSynthesis',{value:Object.assign(new EventTarget(),{
+      getVoices:()=>voices, cancel() {},
+      speak(u) {
+        if (u.volume !== 0) window.readings.push({text:u.text, name:u.voice?.name, local:u.voice?.localService});
+        queueMicrotask(()=>{ u.onstart?.(); u.onend?.(); });
+      },
+    })});
     if (window !== top) return;
     localStorage.setItem('lawscape_save_v2', JSON.stringify(save));
     localStorage.setItem('lawscape_prefs_v1', JSON.stringify({ muted }));
@@ -39,6 +58,7 @@ async function exercise(page) {
   const click = selector => at(selector).click();
   const fill = answer => at('#answer').fill(answer);
   const text = selector => at(selector).innerText();
+  const spoken = () => at('html').evaluate(() => window.readings);
   const fingerprint = () => page.evaluate(() => {
     const { zone, clock, gold, ethics, billableStudyMs } = window.LS.state;
     return { zone, clock, gold, ethics, billableStudyMs };
@@ -64,6 +84,7 @@ async function exercise(page) {
   // A blind rehearsal must never fetch the case transcript or question clips.
   await desk.locator('[data-briefs]').click();
   await at('#begin').waitFor();
+  assert.equal(await at('#auto').isChecked(), !muted);
   await at('[data-seat="scj-109"] img').waitFor();
   assert.equal(await at('[data-seat] img:visible').count(), 9);
   await fit();
@@ -93,6 +114,10 @@ async function exercise(page) {
   await click('#send');
   await at('#export').waitFor();
   assert.match(await text('#stage'), /3 advocates/);
+  const readings = await spoken();
+  assert.equal(!!readings.length,!muted);
+  assert.ok(readings.every(u => u.local && u.name !== 'Fred' && !u.text.includes(marker)));
+  if (!muted) assert.ok(new Set(readings.map(u => u.name)).size >= 2);
   await fit();
   await checkPrivacy();
   const [download] = await Promise.all([page.waitForEvent('download'), click('#export')]);
@@ -121,6 +146,9 @@ async function exercise(page) {
   const clip = at('audio');
   assert.match(await clip.getAttribute('src'), /25-246-460\.mp3/);
   assert.equal(await clip.evaluate(audio => audio.muted), muted);
+  assert.equal(await at('#autoRead').isChecked(), !muted);
+  if (!muted) await at('audio[data-played]').waitFor();
+  assert.equal(await clip.evaluate(() => window.clipsPlayed.length), muted ? 0 : 1);
   await clip.evaluate(audio => audio.play());
   await clip.evaluate(audio => audio.pause());
   await fill(marker);
@@ -141,6 +169,8 @@ async function exercise(page) {
     assert.doesNotMatch(await text('#stage'), /one caveat/i);
     await click('#continue');
     assert.match(await text('.quote'), followup);
+    if (!muted) assert.match((await spoken()).at(-1).text,followup);
+    else assert.deepEqual(await spoken(),[]);
     await click('#retryLast');
     assert.equal(await at('#answer').inputValue(), answer);
   }
@@ -161,6 +191,13 @@ async function exercise(page) {
   await click('#clear');
   await click('#t460 [data-take]');
   assert.equal(await at('#answer').inputValue(), '');
+  if (!muted) await at('#autoRead').uncheck();
+  await click('#next');
+  await at('#speak').waitFor();
+  assert.deepEqual(await spoken(),[]);
+  await at('#autoRead').check();
+  assert.ok((await spoken()).length);
+  await at('#autoRead').uncheck();
   await click('#cases');
   await at('#findCase').fill('25-1311');
   await click('#caseList button');
@@ -227,6 +264,22 @@ async function exercise(page) {
   await live.locator('[data-moot-confirm]').click();
   await live.waitFor({state:'detached'});
   assert.equal(await page.evaluate(marker => JSON.stringify([window.LS.state,localStorage]).includes(marker),marker), false);
+
+  // The separate scripted appeal should speak the witness and the bench
+  // without an extra click, while keeping the player's drafts silent.
+  await page.evaluate(()=>{window.readings.length=0});
+  await page.locator('[data-station="vega"]').click();
+  await page.getByRole('button',{name:'Private practice',exact:true}).click();
+  for (const move of ['view','wheels','limit','seal','reserve','ready','motion']) {
+    await page.locator('[data-move="'+move+'"]').click();
+  }
+  const script = await page.evaluate(()=>window.readings.map(u=>u.text));
+  if (muted) assert.deepEqual(script,[]);
+  else {
+    assert.match(script[0],/camera caught the crossing/);
+    assert.match(script.at(-1),/sending a command/);
+  }
+  await page.locator('#panel-close').click();
 
   // Replacing the save in a second tab must close both dialogs even with an
   // unsent answer. Both tabs share only this disposable browser context.

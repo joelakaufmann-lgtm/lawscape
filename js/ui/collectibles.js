@@ -4,7 +4,8 @@ import { appearanceLook } from '../data/appearance.js';
 import { outfitWith } from '../apprenticeship.js';
 import { Actor } from '../entities/actor.js';
 import { drawPet, drawRobotButler } from '../entities/robots.js';
-import { neon, aquarium, mansionModel, diploma } from '../world/luxury.js';
+import { drawVillas } from '../world/villa-exterior.js';
+import { neon, aquarium, diploma } from '../world/luxury.js';
 
 const number = n => Math.floor(n).toLocaleString('en-US');
 const ready = goals => goals.every(g => g.value >= g.target);
@@ -85,7 +86,7 @@ function preview(canvas, item) {
   } else if (item.id==='pet-suit') {
     ctx.scale(3.6,3.6);drawPet(ctx,0,10,0,{kind:state.pet?.kind||'dog',attire:state.petAttire==='suit'?'suit':'wig'});
   } else if (item.id==='mansion') {
-    ctx.translate(0,6);ctx.scale(.81,.81);mansionModel(ctx);
+    ctx.translate(0,26);ctx.scale(.33,.33);drawVillas(ctx,0,0);
   }
 }
 

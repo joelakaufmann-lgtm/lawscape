@@ -1,3 +1,5 @@
+import { downloadChat } from './chat-export.js';
+import { chiefQuestions } from '../data/chief-lessons.js';
 import { JUSTICE_QUESTIONS } from '../data/justice-questions.js';
 import { practiceReply } from '../data/justice-practice.js';
 import { JUSTICE_SOURCES, justiceCitation, officialOpinion, spokenJusticeReply, writingIntro } from '../data/justice-sources.js';
@@ -55,11 +57,12 @@ function clerkBlock(leads) {
 // Volatile only. A recess ending never commits an unfinished question.
 const drafts=new Map();
 export function clearJusticeDrafts(){drafts.clear();}
-export function openJusticeChat(body, def, { live, shared, actor, player, canAsk, onBench, onPreside, onClose }) {
+export function openJusticeChat(body, def, { live, shared, actor, player, canAsk, mootActive, onBench, onPreside, onClose }) {
   const id = def.justiceId;
   const guide = JUSTICE_SOURCES[id];
   const reader = justiceReader();
-  const groups = JUSTICE_QUESTIONS[id];
+  const groups = guide.historical ? chiefQuestions(guide) : JUSTICE_QUESTIONS[id];
+  const transcript = [];
   const next = { turns: 0, hypotheticals: 0, aiCases: 0 };
   let pending = null, disposed = false, activeGroup = null, previous;
   let available = canAsk();
@@ -68,6 +71,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
       <div class="jc-thread">
         <div class="jc-bar"><strong></strong>
           <button type="button" class="jc-listen" hidden title="Read this answer in a synthetic voice. Your browser may process speech online.">▶ Listen</button>
+          <button type="button" class="jc-save" disabled title="Download completed exchanges with citations to this device">Save chat</button>
           <button type="button" class="jc-bench">Meet the justices</button>
           <button type="button" class="jc-done">Done</button>
         </div>
@@ -116,10 +120,16 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   const transcriptSize=new ResizeObserver(alignReply);
   transcriptSize.observe(log);
   pages.onscroll=()=>{if(Math.abs(pages.scrollTop-anchoredAt)>1)anchor=null;};
-  const speaker = guide.title + ' · Robot simulation';
+  const speaker = guide.title + (guide.historical ? ' · Statue guide' : ' · Robot simulation');
+  const save = $('.jc-save');
+  save.onclick = () => downloadChat(speaker,transcript);
   $('.jc-bar strong').textContent=speaker;
   $('.jc-start h3').textContent = guide.caption;
   $('.jc-start p').textContent = guide.facts;
+  if (guide.historical) {
+    const limit = guide.count===1?'Evidence only':guide.count===3?'Preliminary comparison':'Selected historical writings';
+    $('.jc-start').prepend(element('p','jc-mode',def.note),element('strong','',limit+' · '+guide.count+' '+(guide.count===1?'opinion':'opinions')));
+  }
   const citations=Object.keys(guide.passages).map(key=>justiceCitation(id,key));
   for(const source of citations)$('.jc-start').append(sourceBlock(source));
   // Keep a direct, page-specific link outside the scrolling excerpts.
@@ -135,6 +145,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   showSpeech('justice',actor,guide.title,def.greeting);
   $('.jc-bench').onclick = onPreside || onBench;
   $('.jc-bench').hidden = !onBench && !onPreside;
+  if (guide.historical) $('.jc-bench').textContent='Bust directory';
   if (onPreside) $('.jc-bench').textContent = 'Ask to preside';
   $('.jc-done').onclick = onClose;
   input.setAttribute('aria-label', 'Ask ' + guide.title + ' a question');
@@ -157,12 +168,16 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
       const group = button.dataset.group;
       const change = group !== 'turns' && activeGroup === group;
       button.disabled = busy || !available;
+      if (guide.count===1 && group==='hypotheticals') {
+        button.textContent='Check attribution';
+        continue;
+      }
       button.textContent = !live ? ['Ask about the case','Try a hypothetical','Follow up'][buttons.indexOf(button)]
         : change ? 'Change the facts' : group === 'aiCases' ? 'AI scenario'
         : group === 'turns' ? 'Case question' : 'Hypothetical';
     }
-    notice.textContent = !available ? 'Court is assembling. New questions resume at recess.'
-      : live ? 'Warning: do not put information from active cases on Earth.'
+    notice.textContent = !available ? (mootActive?.() ? 'Questions resume after the live argument.' : 'Court is assembling. New questions resume at recess.')
+      : live ? 'Answered questions appear in firm chat. Players can save chat. Use fictional facts only.'
       : 'Guided practice · Choose a question. Custom questions require a live firm.';
   }
 
@@ -179,7 +194,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
       const row = element('article','jc-mine');
       row.append(element('small','','You'),element('p','',reply.question));
       log.append(row);
-      addReply(reply);
+      addReply(reply, reply.question);
       scroll.open = false;
       thinking.textContent = reply.question;
       showSpeech('justice',actor,speaker,reply.text);
@@ -195,7 +210,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   };
   input.oninput = () => { activeGroup = null; controls(); };
 
-  function addReply(result) {
+  function addReply(result, question) {
     // Only this player's validated server reply. Never narrate a draft,
     // another player's exchange, or messages received from the room.
     listen.onclick = () => {
@@ -219,13 +234,17 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
     who.append(element('span', 'jc-mode', ' · ' + provider));
     const text = element('p', '', result.text);
     row.append(who);
+    if(result.profile) row.append(element('p','jc-profile','Reading profile · '+result.profile));
+    transcript.push({name:'You',text:question},{name:who.textContent,text:spokenJusticeReply(result),
+      profile:result.profile,source:result.source,references:result.references});
+    save.disabled=false;
     if (result.source) row.append(sourceBlock(result.source,true));
     row.append(text);
     for(const reference of result.references||[])row.append(sourceBlock(reference));
     const clerk=['unsupported','limited'].includes(result.mode);
     if(clerk)row.append(clerkBlock(result.leads));
     log.append(row);
-    $('summary').textContent=(clerk?'Law clerk · ':'')+(result.source?'Read exchange · '+(1+(result.references?.length||0))+' cited passage'+(result.references?.length?'s':''):'Read exchange');
+    $('summary').textContent=(clerk?'Law clerk · ':'')+(result.source?(result.profile?'Profile and exchange · ':'Read exchange · ')+(1+(result.references?.length||0))+' cited passage'+(result.references?.length?'s':''):'Read exchange');
     scroll.ontoggle=()=>{
       anchor=row.querySelector('.jc-clerk') || row;
       alignReply();
@@ -255,7 +274,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
       drafts.delete(id);
       input.value = '';
       input.placeholder = 'Ask a follow-up or change the facts…';
-      addReply(result);
+      addReply(result, request.question);
       const label=result.stub?'Test':'AI';
       showSpeech('justice',actor,speaker+' · '+label+(result.mode==='analogy'?' · Hypothetical':''),spokenJusticeReply(result));
     }
@@ -332,6 +351,7 @@ export function openJusticeChat(body, def, { live, shared, actor, player, canAsk
   controls();
   (live ? input : opinion).focus({ preventScroll: true });
   return {
+    historical: !!guide.historical,
     refresh() {
       if (available !== canAsk()) {
         available = canAsk();

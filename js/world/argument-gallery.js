@@ -267,7 +267,6 @@ export function argumentGallery(canvas,options) {
       :mode==='gallery'?{x:gallery.x+40,y:gallery.y-50,width:458,height:267}
       :{x:-79+(wide.x+79)*pull,y:404+(wide.y-404)*pull,width:556+(wide.width-556)*pull,height:320+(wide.height-320)*pull};
     frame(dt,'courtroom',target);
-    view.flags=options.flags?.();
     view.render(room,player,stage,null,now/1000,others);
     if(!player.walking||elapsedRoom>.4)tag(view,player,'You',-3,'#ffdc8b',true);
     for(const r of others)if(!r.actor.walking && (others.length<3 || mode==='gallery')){

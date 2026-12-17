@@ -1,4 +1,5 @@
 import { infraction } from './dome-life.js';
+import { isCareer } from './data/careers.js';
 // Progress rules shared by solo play and the online account service.
 //
 // Every function takes the player (character) object, mutates it, throws an
@@ -606,6 +607,10 @@ export function setZone(player, zone, ctx) {
     if (!player.teleport || ctx.guest || ctx.mansion) throw new Error('Teleport unavailable.');
   }
   if(!allowsLQEntry(player.zone,zone,{teleport}))throw new Error('Use the elevator in the LQ HQ lobby.');
+  const inside=ctx.villaRoom==='pool'||ctx.villaRoom==='suite';
+  if(inside && (zone!=='apartment'||player.zone!=='apartment'||teleport||ctx.mansion||
+      (ctx.guest ? !player.guestVisit : !player.atMansion||!player.upgrades.includes('mansion'))))
+    throw new Error('Use the pool door inside Beach Front Villas.');
   if (ctx.mansion && (zone !== 'apartment' || player.zone !== 'street' || !player.upgrades.includes('mansion') || ctx.guest))
     throw new Error('Enter your mansion from Redacre.');
   if(ctx.enforceTravel && !teleport && !ctx.mansion && !player.visited.includes(zone) && !connectedRooms(player.zone,zone))
@@ -618,7 +623,8 @@ export function setZone(player, zone, ctx) {
   if(!player.visited.includes(zone) && !ctx.guest)player.visited.push(zone);
   if(zone!=='street')player.fishing.cast=null;
   player.guestVisit = zone==='apartment'&&!!ctx.guest;
-  player.atMansion = !!ctx.mansion;
+  player.atMansion = !!ctx.mansion || (inside && !ctx.guest);
+  player.poolRoom = inside && ctx.villaRoom==='pool';
   player.zone = zone;
   let ethicsLost = 0, disbarred = false;
   const now = ctx?.now ?? 0;
@@ -680,7 +686,7 @@ export function buyHaircut(player, hairStyle, hair) {
 
 // A brand-new character on this save or account. Nothing from a previous run
 // is retained except what the caller passes in.
-export function createCharacter(player, { name, gender, appearance } = {}, ctx) {
+export function createCharacter(player, { name, gender, appearance, career } = {}, ctx) {
   const fresh = freshState();
   if (ctx?.uuid) fresh.runId = ctx.uuid();
   for (const key of Object.keys(player)) delete player[key];
@@ -688,6 +694,7 @@ export function createCharacter(player, { name, gender, appearance } = {}, ctx) 
   player.clock.at = ctx?.now || 0;
   player.name = String(name ?? '').trim().slice(0, 80) || 'Alex Barrister';
   player.gender = GENDERS.includes(gender) ? gender : 'nonbinary';
+  if (isCareer(career)) player.career = career;
   Object.assign(player, normalizeAppearance(appearance || {}));
   // Keep the opening suit available after the first paid fitting.
   player.legacySuit = Object.fromEntries(CLOTHING.map(key=>[key,player[key]]));

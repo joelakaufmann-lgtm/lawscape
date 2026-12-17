@@ -4,6 +4,7 @@ import { justiceReader, justiceVoice, voiceHint } from '../js/audio/justice.js';
 import { gameVoicesAllowed, playJusticeGreeting, setMusicZone, setRecordingActive, stopJusticeGreeting } from '../js/audio/music.js';
 import { chooseVoice, hush } from '../js/audio/voice.js';
 import { DISTRICT_VISITORS, MARS_JUSTICES } from '../js/data/mars-court.js';
+import { oralArgument } from '../js/ui/oral-argument.js';
 import { prefs } from '../js/prefs.js';
 
 const stock = [{ name: 'Samantha', lang: 'en-US' }, { name: 'Daniel', lang: 'en-GB' }];
@@ -13,6 +14,38 @@ test('the five speakers use distinct voices where possible and avoid novelty voi
   assert.equal(new Set(picked).size, 5);
   assert.ok(!picked.includes('Fred'));
   assert.deepEqual(picked, DISTRICT_VISITORS.map(j => chooseVoice([...voices].reverse(), justiceVoice(j.justiceId)).name));
+});
+
+test('the cast prefers natural voices and can fall back to an unlabelled voice', () => {
+  const voice = name => ({name, lang:'en-US'});
+  const choices = ['Daniel','Tom (Natural)','Guy (Neural)','Fred'].map(voice);
+  for (const {justiceId} of MARS_JUSTICES) {
+    if (justiceVoice(justiceId).gender==='male')
+      assert.match(chooseVoice(choices,justiceVoice(justiceId)).name, /Natural|Neural/);
+  }
+  const narrator = justiceVoice('scj-001');
+  assert.equal(narrator.pitch,1);
+  assert.equal(narrator.gender,'male');
+  assert.equal(chooseVoice([voice('Fred'),voice('English')],narrator).name,'English');
+});
+
+test('a dated rehearsal uses only its own timing and a natural pause before a closing question', () => {
+  const { speechPlan } = globalThis.LawScapeSpeech;
+  const voice = justiceVoice('scj-111', { wpm:151, articulation:174, gap:440 });
+  const text = 'Read 42 U.S.C. § 1983 alongside Ames v. West. Which words matter?';
+  const [setup,ask] = speechPlan(text,voice);
+  assert.equal(setup.text,'Read 42 United States Code section 1983 alongside Ames versus West.');
+  assert.equal(ask.text,'Which words matter?');
+  assert.ok(setup.rate>voice.rate && ask.rate<voice.rate);
+  assert.equal(setup.pause,170);
+  assert.equal(ask.pause,0);
+  assert.equal(justiceVoice('scj-111',{}).rate,1);
+  const long = 'Suppose the tribunal received the petition in time and the record was complete, but the rules required a second notice before the clerk could enter judgment in the case.';
+  const parts = speechPlan(long,voice);
+  assert.ok(parts.every(p=>p.text.length<=160));
+  assert.equal(parts.map(p=>p.text).join(' '),long);
+  assert.match(parts[0].text,/complete,$/);
+  assert.ok(parts[0].pause>0 && parts[0].pause<setup.pause);
 });
 
 function mockSpeech(t) {
@@ -38,6 +71,31 @@ function mockSpeech(t) {
   const play = text => reader.play('scj-103', text, status => outcomes.push(status));
   return { reader, spoken, outcomes, play, cancel };
 }
+
+test('the quick argument automatically voices only the current bench line and stops on leave', t => {
+  const { spoken, cancel } = mockSpeech(t);
+  let scene;
+  const choose = index => {
+    const next = scene.choices.at(index);
+    scene.onClose?.();
+    next.fn?.();
+  };
+  oralArgument(next=>{scene=next;});
+  assert.equal(spoken.length,0);
+  choose(0);
+  assert.equal(spoken[0].text, scene.text);
+  choose(-1);
+  assert.equal(spoken[1].text, scene.text);
+  assert.equal(cancel.mock.callCount(),1);
+  choose(1);
+  assert.match(spoken[2].text,/missing two kilometres/);
+  assert.equal(cancel.mock.callCount(),2);
+  scene.onClose();
+  assert.equal(cancel.mock.callCount(),3);
+  prefs.voices=false;
+  choose(0);
+  assert.equal(spoken.length,3);
+});
 
 test('the bench and visiting judges use stock voices with stable per-character delivery', t => {
   const { reader, spoken } = mockSpeech(t);

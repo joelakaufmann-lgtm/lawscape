@@ -182,8 +182,8 @@ exporting the accounts first.
   only when the building is full and its tenant has been away 30 days), and
   `board(run_id, pid, name, minutes, cases, ended, at, paperstack, paperstack_lines)`, the
   firm's billable-hours board and Paper Stack best scores (one row per run; the top 200 by
-  minutes and the top 50 filers kept). Chat and scenes are never stored.
-  The registry uses two additional tables, `licenses` and `audits`, described below.
+  minutes and the top 50 filers kept). The room retains no chat history. Players can download chat locally.
+  The registry uses `licenses`, `visitor_signatures` and `audits`, described below.
   The `paintings` table stores one row per sold ID and the account hash of
   its sole owner. Changing attorneys leaves the collection in storage.
   Room snapshots and sale notices share sold IDs only. A guest receives
@@ -290,9 +290,20 @@ desk** to review the evidence. Decide each jurisdiction separately and keep
 sensitive details out of the decision note. Expiry of in-game data has no
 effect on the developer’s email.
 
-Approved licenses contribute anonymous flag codes to the State Bar display. Withdrawal,
-revocation and expiry remove a jurisdiction once its last approval ends.
-The three founding national flags remain. Publishing a name tag is optional.
+The State Bar has six ceremonial flags by the shelves and seven state and
+provincial flags at the window. **Visitor ledger** shows five reported states
+for the four confirmed multiplayer visitors, independent of credentials.
+The build contains only the aggregate number and list of jurisdictions.
+
+**Signed visits** is a separate opt-in record. The game keeps an approval ID in
+`visitor_signatures` for each opt-in and publishes only the distinct area
+names. To sign, a player needs a current approval, a saved character at the
+State Bar and a connected attorney in the same room. The server checks all
+three. Removing an entry, withdrawing an application, revocation and expiry
+clear the corresponding signature. Another active signature can keep that
+jurisdiction on display. Name tags have their own separate visibility setting.
+
+No private contact list is imported by the build.
 
 The active license table clears those three fields upon decision, withdrawal
 or 30 days after submission. An alarm handles expiry even in an empty room.
@@ -361,13 +372,21 @@ only the introduced exhibit IDs and the public table state.
 
 ## Ask the Justices
 
-The fourteen robots share **one Anthropic API key**. Every submission sends
-question text, including the six editable starters for each Justice. The
+The fourteen robots and sixteen Great Hall guides share **one Anthropic API key**.
+Every submission sends question text, including editable starters. The
 Worker requires `share: "firm"` and rejects legacy suggestion indices.
 Without the key, players can use guided conversations, read the opinions
 and convene the scripted jury. Chief Justice Roberts uses `claude-fable-5-2`
 for live answers and the jury discussion. The other robots use
 `JUSTICES_MODEL`, which defaults to `claude-opus-5-5`.
+
+Each Great Hall guide uses `claude-opus-5-5` to create a brief reading profile
+and a reply in one request. The prompt draws on the selected former Chief
+Justice’s Ask Supreme Court 0.3.1 skill and authored passages. The service
+checks the selected IDs and supplies quotations and links. Jay’s profile is
+preliminary. Rutledge has only one eligible writing, so the guide limits the
+discussion to attribution. Guided conversations use local case exercises.
+Players can ask a bust throughout the sol in `great_hall`.
 
 After *Mars v. Moneybags*, **Ask the Chief** calls `POST /api/jury`.
 The Worker checks the account, court presence and question allowance. In
@@ -428,7 +447,9 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
   through `great_hall`, `law_library`, `steakhouse`, `law_school`, `street`
   and `registry`. The rotation continues hourly after the final sitting.
   Ginsburg, Scalia, Kennedy, Breyer and Stevens stay in the District Court’s
-  `judges_chambers` all day.
+  `judges_chambers` all day. A `recess` message can bring all nine sitting robots
+  to the requester’s courtroom until the next rotation or departure. The
+  override stays on the socket and cannot interrupt another player’s session.
   The server checks the Justice’s location again before publication.
 - Anthropic receives up to 500 characters of question text, the selected skill
   materials and that Justice’s evidence. A follow-up includes the preceding
@@ -436,7 +457,9 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
   Identity and other game data stay out of the prompt. The reply carries
   `Cache-Control: no-store`. FirmRoom sends the speaker, question, answer and
   citations to every joined player. Unsupported replies and clerk search
-  results stay with the asker. LawScape saves no transcript. The quota table
+  results and reading profiles stay with the asker. The game keeps no server
+  transcript. Players can download the latest 60 chat lines or the completed
+  turns of their open Justice conversation to their device. The quota table
   holds only hashed player and request IDs, UTC day and expiry through the
   following UTC day.
 - [Ask Supreme Court](https://github.com/joelakaufmann-lgtm/ask-supreme-court/tree/50a94d006caa8217a0ed4696da6654c2945d0efa)
@@ -450,7 +473,13 @@ the local stub to check the sender, a courtroom observer and an attorney in a di
   game supplies exact quotations, case names, opinion roles and pages from
   93 passages across 79 writings in 56 cases. Verify the model’s interpretation
   against the linked pages before relying on it.
-- To verify the bank, run
+- The [former Chiefs](../server/chief-profiles.mjs) have a separate bank of
+  75 writings. To refresh, use [Ask Supreme Court 0.3.1](https://github.com/joelakaufmann-lgtm/ask-supreme-court/tree/27944c24b650f462e51d775b497765f3a7ce9f33)
+  and run its `tools/chief_sources.py` and `tools/verify_chiefs.py` checks.
+  Download the flat [Federal Judicial Center directory](https://www.fjc.gov/node/7436),
+  then run `python3 scripts/import-justice-library.py /path/to/judges.csv ../ask-supreme-court`.
+  Check the import and test with `node --test tests/justice-library.test.mjs`.
+- To verify the robot bank, run
   `node scripts/build-justice-sources.mjs ../ask-supreme-court --check --reports=/path/to/reports`
   with the pinned sibling checkout, Python 3 and Poppler’s `pdftotext`. For each
   entry in [writings.json](../content/justices/writings.json), save the GovInfo

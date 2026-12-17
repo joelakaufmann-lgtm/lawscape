@@ -18,11 +18,11 @@ const additions={
     options:[['ready','For Movemo, ready for argument.','rule']]},
   rule:{turn:'rider',stage:'Opening · Uninterrupted',who:'derek_balam',line:'The first 15 seconds are yours. Choose your rule when ready.',prompt:'Lead with your theory of what it means to enter a stop.',
     options:[['motion','Rule 12 requires a physical response to the command.','open','You identified a physical threshold.'],['result','Rule 12 guarantees there will be no crash.','open','The rule speaks of entering a stop. Where is a guarantee in the text?']]},
-  finalR:{turn:'rider',stage:'Final questions · Seat 6',who:'bench',line:'What do you concede about the limits of this video?',prompt:'Answer the question, then state the relief you seek.',
+  finalR:{turn:'rider',stage:'Final questions · Seat 6',who:'scj-110',line:'What do you concede about the limits of this video?',prompt:'Answer the question, then state the relief you seek.',
     options:[['admit','We cannot see wheel speed. Vacate and remand for a finding on actual braking.','ruleM','A useful concession and a specific remedy.'],['no','Nothing is missing. Award damages now.','ruleM','Exhibit A has a blind spot. The tribunal still has fact finding to do.']]},
   ruleM:{turn:'movemo',stage:'Response · Uninterrupted',who:'linda',line:'Co-counsel, the first 15 seconds are yours. Give us a workable standard.',prompt:'Argue the narrowest reading that supports affirmance.',
     options:[['start','A verified start of the safety sequence suffices.','response','Explain how to verify entry.'],['risk','The rider accepted the risks of a robot taxi.','response','This introduces a fact outside the stipulated record.']]},
-  finalM:{turn:'movemo',stage:'Final questions · Seat 8',who:'bench',line:'What is the narrowest ground to affirm?',prompt:'State what Exhibit B does and does not prove.',
+  finalM:{turn:'movemo',stage:'Final questions · Seat 8',who:'scj-114',line:'What is the narrowest ground to affirm?',prompt:'State what Exhibit B does and does not prove.',
     options:[['affirm','Affirm if sending a verified command begins the sequence. The log alone cannot prove wheel speed.','reply','You linked the requested disposition to your reading of the rule.'],['deny','Affirm because a passenger can never recover.','reply','That categorical rule goes beyond the question presented.']]},
   reply:{turn:'rider',stage:'Rebuttal',who:'derek_balam',line:'Counsel for Vega, address the other side’s argument.',prompt:'Use your reserve to answer the command theory.',
     options:[['rejoin','A sent command can fail in transit. The cab must begin to respond.','rebut','You answered the other side’s proposed threshold.'],['repeat','The collision proves everything.','rebut','Address what the log can establish.']]},
@@ -42,7 +42,7 @@ export function mockTurn(s){
   }
   const node=additions[s.step]||hearing[s.step];
   const redirects={seal:'appear',boundary:'finalR',hard:'finalM',finalM:s.reserve?'reply':'end'};
-  return {...node,who:node.who.startsWith('scj-')?'bench':node.who,
+  return {...node,...(node.who.startsWith('scj-')?{who:'bench',justiceId:node.who}:{}),
     options:node.options.map(([id,text,to,reason])=>[id,text,redirects[s.step]||to,reason])};
 }
 export function newPractice(zone,judge,now){

@@ -4,6 +4,7 @@ import { BENCH_GREETINGS, US_BENCH } from '../js/data/court.js';
 import { practiceReply } from '../js/data/justice-practice.js';
 import { officialOpinion, spokenJusticeReply } from '../js/data/justice-sources.js';
 import { courtPeriod, justiceZone, visitingRobots, visitorStops, chamberVisitors, DISTRICT_VISITORS } from '../js/data/mars-court.js';
+import { canVisitJustice } from '../server/justice-quota.mjs';
 import { MINUTE_MS } from '../js/day.js';
 import { frameInterior } from '../js/engine/habitat.js';
 import { gridToScreen } from '../js/engine/iso.js';
@@ -273,6 +274,44 @@ test('entering District chambers frames the attorney and all five visitors above
       const label = (person.surname || 'Attorney') + ' at ' + width + '×' + height;
       assert.ok(x >= 16 && x <= width - 16, label);
       assert.ok(y - 82 * view.viewScale >= 120 && y <= height - bottom, label);
+    }
+  }
+});
+
+test('a requested recess brings nine walking robots to counsel, then restores the scheduled rotation', () => {
+  for (const minute of [370,530,581,985]) {
+    const court=courtAt(minute,false);
+    court.gather();
+    tick(court,12,minute);
+    assert.equal(court.gathered,true);
+    assert.equal(court.members.filter(court.canTalk).length,9);
+    court.call('session');
+    tick(court,16,minute);
+    checkSeats(court);
+    court.gather();
+    tick(court,14,minute);
+    assert.equal(court.members.filter(court.canTalk).length,9);
+    tick(court,14,minute<540?540:minute<600?600:1020);
+    assert.equal(court.gathered,false);
+    if(minute<540)checkSeats(court);
+    else assert.equal(court.members.filter(court.canTalk).length,4);
+  }
+});
+
+test('firm authorization follows local recess boundaries even when the player skips several rotations', () => {
+  const world={epoch:1e8,firstDay:1,age:0};
+  const at=minute=>world.epoch+Math.ceil((minute-360)*MINUTE_MS);
+  for (const [start,last] of [[360,529],[531,539],[551,599],[645,649],[900,959],[975,1019]]) {
+    const court=courtAt(start,true);
+    court.gather();
+    const conn={joined:true,zone:'courtroom',recessAt:at(start)};
+    for (const minute of [last,last+1,last+360,1800]){
+      tick(court,1,minute);
+      const canAsk=m=>canVisitJustice(conn,world,at(minute),m.def.justiceId);
+      const count=court.members.filter(canAsk).length;
+      assert.equal(count,minute===last?9:courtPeriod(minute)==='recess'?4:0);
+      assert.deepEqual(court.members.filter(canAsk),court.members.filter(court.canTalk));
+      assert.equal(canVisitJustice(conn,world,at(minute),'scj-001'),false);
     }
   }
 });

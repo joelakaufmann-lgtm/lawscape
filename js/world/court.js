@@ -1,6 +1,6 @@
 import { Actor } from '../entities/actor.js';
 import { findPath } from '../engine/pathfind.js';
-import { chairRow, courtPeriod, justiceZone, chambersGroup } from '../data/mars-court.js';
+import { chairRow, courtPeriod, justiceZone, courtRotation } from '../data/mars-court.js';
 
 const WALK = 1.85, PROCESSION = 3.65;
 const at = ([x, y]) => ({ x, y });
@@ -9,7 +9,7 @@ const at = ([x, y]) => ({ x, y });
 // depth sorting. Behind the desk the bench paints it between chair and wood.
 export function createCourt(zone, walkable, minute, reducedMotion = false) {
   const bench = zone.props.find(p => p.type === 'scotusbench');
-  let period = courtPeriod(minute), wanted = period, group=chambersGroup(minute);
+  let period = courtPeriod(minute), wanted = period, rotation=courtRotation(minute);
   const door=zone.portals.find(p=>p.to==='supreme_chambers');
   const members = bench.seats.map(def => {
     const { seat } = def;
@@ -32,7 +32,7 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     return member;
   });
   const court = {
-    bench, members, phase: 'recess', held: null,
+    bench, members, phase: 'recess', held: null, gathered:false,
     canTalk: m => court.phase === 'recess' && m?.place === 'floor',
     hold(m, speechSeconds = 0) {
       if (!court.canTalk(m)) return;
@@ -42,8 +42,9 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
       if (actor.walking) actor.setPath([{ x: actor.tileX, y: actor.tileY }]);
       m.rest = 1.5;
     },
-    // Solo bailiff controls last until the next change of the court clock.
+    // A player's recess brings all nine to their floor until the next rotation.
     call(mode) { change(mode); },
+    gather() { change('recess',true); },
     update,
   };
 
@@ -106,7 +107,7 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
     actor.activity = null;
     m.rest = 1;
     m.stop = 0;
-    if((m.destination=justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom'){
+    if((m.destination=court.gathered?'courtroom':justiceZone(m.def.justiceId,minute))&&m.destination!=='courtroom'){
       m.place='chambers';
       m.delay=0;
       return;
@@ -130,7 +131,8 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
       actor.setPath(route(actor, m.home), () => { actor.speed = WALK; });
     });
   }
-  function change(mode) {
+  function change(mode, gathered=false) {
+    court.gathered=gathered;
     wanted = mode;
     court.held = null;
     if (mode === 'recess') {
@@ -144,10 +146,10 @@ export function createCourt(zone, walkable, minute, reducedMotion = false) {
   function update(dt, currentMinute, player, talking) {
     minute=currentMinute;
     const scheduled = courtPeriod(minute);
-    if (scheduled !== period || chambersGroup(minute)!==group) {
+    if (scheduled !== period || courtRotation(minute)!==rotation) {
       const speaker = talking && court.held;
       period = scheduled;
-      group=chambersGroup(minute);
+      rotation=courtRotation(minute);
       change(period);
       if (speaker && court.canTalk(speaker)) court.hold(speaker,speaker.actor.speechLeft);
     }

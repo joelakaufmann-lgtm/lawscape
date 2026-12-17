@@ -41,5 +41,5 @@ export function entrance(room,destination,ownFloor=true,suite=false,guest=false)
   const target=prop||door;
   if(!target)return null;
   const lift=door?.lift||['widget_lift','firm_lift','elevator'].includes(prop?.interact?.action);
-  return {next,target,prop,lift,label:(lift?'Lift → ':'Walk to ')+CAMPUS[next][1]};
+  return {next,target,prop,lift,label:door?.villaRoom ? door.label : (lift?'Lift → ':'Walk to ')+CAMPUS[next][1]};
 }

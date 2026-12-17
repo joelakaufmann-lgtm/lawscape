@@ -1,6 +1,6 @@
 // Private account records in FirmRoom SQLite. No player save, character name,
 // chat message, or WebSocket look can grant a permission.
-import { AREA_FLAGS, flagsForAreas } from '../js/data/court-flags.js';
+import { AREA_FLAGS } from '../js/data/court-flags.js';
 import { ALL_MAIL_SCENARIOS } from '../js/data/mail.js';
 import { STUDY_CASES } from '../js/data/study-cases.js';
 import { PRACTICE_PACKS } from '../js/data/practice-packs.js';
@@ -23,6 +23,9 @@ export function installRegistry(sql){
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL,
     updated INTEGER NOT NULL, expires INTEGER, visible INTEGER DEFAULT 0,
     applicant TEXT, reference TEXT, contact TEXT, note TEXT, UNIQUE(owner,area))`);
+  // Key by the approval, never by a character name, email or a raw visit.
+  sql.exec('CREATE TABLE IF NOT EXISTS visitor_signatures (license TEXT PRIMARY KEY)');
+  sql.exec("CREATE TRIGGER IF NOT EXISTS clear_signature AFTER UPDATE OF status ON licenses WHEN NEW.status!='approved' BEGIN DELETE FROM visitor_signatures WHERE license=OLD.id; END");
   sql.exec(`CREATE TABLE IF NOT EXISTS audits(
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, area TEXT NOT NULL, question TEXT NOT NULL,
     revision TEXT NOT NULL, verdict TEXT NOT NULL, reason TEXT NOT NULL, citation TEXT NOT NULL,
@@ -34,12 +37,13 @@ export function expireCredentials(sql,now){
   sql.exec(`UPDATE licenses SET status='expired',visible=0,updated=?,expires=NULL,applicant=NULL,reference=NULL,contact=NULL,note=NULL
     WHERE expires IS NOT NULL AND expires<=?`,now,now);
 }
+export function visitorLedger(sql,now) {
+  return sql.exec(`SELECT DISTINCT area FROM licenses JOIN visitor_signatures ON licenses.id=visitor_signatures.license
+    WHERE status='approved' AND expires>? ORDER BY area`,now).toArray()
+    .map(r=>r.area).filter(area=>AREA_FLAGS.has(area));
+}
 export function nextExpiry(sql){
   return sql.exec('SELECT MIN(expires) AS at FROM licenses').toArray()[0]?.at;
-}
-// A court gets distinct flag codes only. Opt-in name tags are separate.
-export function courtStandards(sql,now){
-  return flagsForAreas(sql.exec("SELECT DISTINCT area FROM licenses WHERE status='approved' AND expires>? ORDER BY area",now).toArray().map(r=>r.area));
 }
 export function publicFlair(sql,owner,now){
   return sql.exec("SELECT area FROM licenses WHERE owner=? AND status='approved' AND expires>? AND visible=1 ORDER BY area",owner,now).toArray().map(r=>r.area);
@@ -50,14 +54,24 @@ function value(raw,max){
 const denied=(message='You do not have permission for that request.')=>({ok:false,message});
 const summary=({question,...meta})=>meta;
 
-export function registryAction(sql,{owner,email,admin,enabled,applicant},a,now){
+export function registryAction(sql,{owner,email,admin,enabled,applicant,atBar=false},a,now){
   const rows=(stmt,...args)=>sql.exec(stmt,...args).toArray();
   const area=value(a.area,90);
-  const own=()=>rows('SELECT id,area,status,updated,expires,visible,note FROM licenses WHERE owner=? ORDER BY area',owner);
+  const own=()=>rows('SELECT id,area,status,updated,expires,visible,note,EXISTS(SELECT 1 FROM visitor_signatures WHERE license=licenses.id) AS signed FROM licenses WHERE owner=? ORDER BY area',owner);
   const approved=()=>own().filter(r=>r.status==='approved'&&r.expires>now);
   const allowed=item=>item&&approved().some(r=>r.area===item.area);
   const overview=()=>({ok:true,admin,enabled,jurisdictions,licenses:own()});
   if(a.op==='overview')return overview();
+  if(a.op==='ledger')return {ok:true,areas:visitorLedger(sql,now)};
+  if(a.op==='sign_ledger'){
+    const row=approved().find(r=>r.id===a.id);
+    if(!row||typeof a.signed!=='boolean')return denied();
+    if(a.signed){
+      if(!atBar)return denied('Visit the State Bar of Mars to sign the ledger.');
+      sql.exec('INSERT OR IGNORE INTO visitor_signatures(license) VALUES(?)',row.id);
+    }else sql.exec('DELETE FROM visitor_signatures WHERE license=?',row.id);
+    return overview();
+  }
   if(a.op==='email_review'||a.op==='submit_license'){
     if(!enabled)return denied('License review is closed.');
     if(a.op==='email_review'){

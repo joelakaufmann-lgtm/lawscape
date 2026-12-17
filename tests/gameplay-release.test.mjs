@@ -31,6 +31,7 @@ test('Travel routes follow actual connections and preserve first visits',()=>{
     assert.ok(mapPoint(id).every(n=>n>=0&&n<=100));
   }
   assert.deepEqual(itinerary('apartment','courtroom'),['apartment','hallway','lobby','street','great_hall','courtroom']);
+  assert.deepEqual(itinerary('street','newsroom'),['street','newsroom']);
   assert.ok(entrance(ZONES.hallway,'courtroom').lift);
   assert.equal(entrance(ZONES.street,'courtroom').target.to,'great_hall');
   assert.equal(entrance(ZONES.apartment,'apartment'),null);

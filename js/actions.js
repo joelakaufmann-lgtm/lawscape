@@ -71,7 +71,7 @@ const HANDLERS = {
   study_tick: (p, a, ctx) => studyTick(p, a.ms, ctx),
   reset_seen: (p) => resetSeen(p),
   set_practice_pack: (p, a) => setPracticePack(p, a.id),
-  set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,enterMeeting:a.enterMeeting===true,guest:a.guest===true,mansion:a.mansion===true,teleport:a.teleport===true}),
+  set_zone: (p, a, ctx) => setZone(p, a.zone, {...ctx,enterMeeting:a.enterMeeting===true,guest:a.guest===true,mansion:a.mansion===true,villaRoom:a.villaRoom,teleport:a.teleport===true}),
   set_appearance: (p, a) => setAppearance(p, a.key, a.value),
   buy_outfit: (p, a) => buyOutfit(p, a.outfit),
   buy_haircut: (p, a) => buyHaircut(p, a.hairStyle, a.hair),

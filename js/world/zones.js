@@ -295,11 +295,12 @@ export const ZONES = {
       { type: 'sconce', x: 1, y: 0 },
       { type: 'sconce', x: 7, y: 0 },
       ...CHIEF_JUSTICES.map((chief, i) => ({
-        type: 'bust', x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short, look: chief.look,
+        type: 'bust', justiceId: chief.justiceId, x: i % 2 ? 8 : 1, y: 2 + Math.floor(i / 2) * 2, short: chief.short, look: chief.look,
         title: `${chief.name}, Chief Justice ${chief.years}`, text: [chief.note],
-        interact: { label: `Bust — ${chief.name} (${chief.years})`, action: 'court_plaque' },
+        interact: { label: `Talk to ${chief.name} (${chief.years})`, action: 'court_plaque' },
       })),
-      ...[3, 6, 9, 12, 15].flatMap((y) => [{ type: 'marblecolumn', x: 2, y }, { type: 'marblecolumn', x: 6, y }]),
+      // Stagger the near colonnade so no pillar shares a screen column with a bust.
+      ...[3, 6, 9, 12, 15].flatMap((y) => [{ type: 'marblecolumn', x: 2, y:y-y%2 }, { type: 'marblecolumn', x: 6, y }]),
       { type: 'plaque', x: 2, y: 17, short: 'THE BUILDING', title: COURT_PLAQUES.building.title, text: COURT_PLAQUES.building.text, panel: true,
         interact: { label: COURT_PLAQUES.building.title, action: 'court_plaque' } },
       { type: 'clerkcounter', x: 6, y: 17, title: COURT_PLAQUES.lines.title, text: COURT_PLAQUES.lines.text, panel: true,
@@ -373,6 +374,7 @@ export const ZONES = {
     tile(x,y){return inRect(x,y,3,3,14,10)?'r':'w';},
     light:{pool:'255,207,119',poolAlpha:.14,dark:.25},
     props:[
+      {type:'justice_shelves',x:0,y:7,interact:{label:'Supreme Court library',action:'justice_library',standAt:{x:2,y:9}}},
       {type:'plant',x:1,y:1},{type:'plant',x:15,y:2},{type:'plant',x:2,y:11},
       {type:'chesterfield_side',x:1,y:4},{type:'mahogany',x:3,y:5},
       {type:'chesterfield',x:6,y:1},{type:'chesterfield',x:11,y:1},
@@ -563,7 +565,7 @@ export const ZONES = {
       { type: 'tree', x: 16, y: 3 }, { type: 'tree', x: 26, y: 3 }, { type: 'tree', x: 28, y: 1 },
       ...EAST_GARDEN,
       {type:'lot',x:119,y:2,built:()=>hasUpgrade('mansion'),owned:()=>state.redacreDay!=null,
-        interact:{label:p=>p.built()?'Redacre · Enter mansion':p.owned()?'Redacre · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
+        interact:{label:p=>p.built()?'Beach Front Villas · Enter':p.owned()?'Beach Front Villas · View deed':'Redacre · For sale · 10,000 gold',action:'redacre',standAt:{x:120,y:5}}},
       { type: 'bldg_tavern', x: 29, y: 4 },
       { type: 'tree', x: 35, y: 4 },
       { type: 'bldg_steakhouse', x: 36, y: 4 },
@@ -577,7 +579,7 @@ export const ZONES = {
       { type: 'fountain', x: 24, y: 11 },
       ...STREET_BEDS,
       {type:'fir',x:2,y:12},{type:'fir',x:5,y:12},
-      {type:'palm',x:124,y:6},{type:'palm',x:123,y:18},
+      {type:'palm',x:125,y:6},{type:'palm',x:123,y:18},
       {type:'parasol',x:124,y:12},
       { type: 'lamppost', x: 20, y: 11 },
       { type: 'lamppost', x: 30, y: 13 },
@@ -831,26 +833,46 @@ export const ZONES = {
 // destination at the Redacre gate. Admitted visitors see the host's layout.
 // Keep shared, permanently blocked Tudor tiles occupied in both layouts.
 export const MANSION = {
-  id:'apartment', mansion:true, name:'Redacre Luxury Mansion', walls:'marble',
+  id:'apartment', mansion:true, name:'Beach Front Villas · Suite', walls:'marble',wallHeight:242,
   w:10, h:9, spawn:{x:4,y:7},
-  tile(x,y){return inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
+  tile(x,y){return !x||!y?'x':inRect(x,y,2,4,4,6)?'r':y>=6?'w':'m';},
   props:[
-    {type:'bigbed',x:1,y:1,interact:{label:'Rest at Redacre',action:'rest',standAt:{x:2,y:4}}},
-    {type:'bookshelf',x:3,y:1,label:'PRIVATE LIBRARY',interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
-    {type:'bookshelf',x:5,y:1,label:'MARS LAW',interact:{label:'Private library',action:'private_library',standAt:{x:5,y:2}}},
+    {type:'bigbed',x:1,y:1,interact:{label:'Rest in the suite',action:'rest',standAt:{x:2,y:4}}},
+    {type:'villaReader',x:3,y:1,interact:{label:'Private library',action:'private_library',standAt:{x:4,y:2}}},
+    {type:'villaBar',x:5,y:1},
     {type:'plant',x:7,y:1},{type:'plant',x:8,y:1},
     {type:'wardrobe',x:9,y:1,expanded:()=>true,interact:{label:'Wardrobe',action:'wardrobe',standAt:{x:9,y:2}}},
     {type:'sofa',x:1,y:5,facing:'e',leather:()=>true,interact:{label:'Sit on the terrace',action:'watch_tv',standAt:{x:2,y:5}}},
-    {type:'plant',x:1,y:7},{type:'plant',x:9,y:6},
+    {type:'palm',x:1,y:7,potted:true},{type:'palm',x:9,y:4,potted:true},
     {type:'lamptable',x:3,y:5},
     stereo(8, 2, true),
   ],
   npcs:[{id:'butler', get name() { return homeButlerName(); },x:5,y:6,talk:'butler',icon:'dot',
     look:{robotButler:true,coffee:true},visible:()=>homeHas('butler')}],
-  portals:[{x:4,y:8,label:'Leave Redacre',to:'street',dest:{x:120,y:5}}],
+  portals:[
+    {x:4,y:8,label:'Leave Beach Front Villas',to:'street',dest:{x:120,y:5}},
+    {x:8,y:8,station:'Pool room',label:'Walk to the pool room',to:'apartment',villaRoom:'pool'},
+  ],
 };
 
-for(const zone of [...Object.values(ZONES),MANSION]){
+// The pool and suite share the private unit and invitation, but have
+// independent furnishings, player positions and room chat.
+export const VILLA_POOL = {
+  id:'apartment',mansion:true,poolRoom:true,name:'Beach Front Villas · Pool room',
+  walls:'marble',wallHeight:242,w:10,h:9,spawn:{x:4,y:7},
+  tile(x,y){return !x||!y?'x':y>=6||x<4?'w':'m';},
+  props:[
+    {type:'villaCabana',x:1,y:1},
+    {type:'palm',x:1,y:4,potted:true},{type:'palm',x:1,y:7,potted:true},
+    {type:'poolbed',x:2,y:5},{type:'pooltable',x:2,y:6},{type:'poolbed',x:2,y:7},
+    {type:'poolbed',x:6,y:7},{type:'poolbed',x:8,y:7},{type:'pooltable',x:9,y:6},
+    {type:'plant',x:7,y:1},{type:'palm',x:8,y:1,potted:true},{type:'plant',x:9,y:1},
+  ],
+  npcs:[],
+  portals:[{x:4,y:8,station:'Back to suite',label:'Return to the suite',to:'apartment',villaRoom:'suite',dest:{x:8,y:7}}],
+};
+
+for(const zone of [...Object.values(ZONES),MANSION,VILLA_POOL]){
   for(const prop of zone.props){
     const shape=plantShape(prop,zone.id);
     if(shape)prop.growth=shape;

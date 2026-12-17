@@ -1,4 +1,5 @@
 import { US_BENCH } from '../data/court.js';
+import { prefs } from '../prefs.js';
 import { paintAvatar } from './bench.js';
 
 // Reuse the game's portrait art. No player, session or answer data crosses the
@@ -27,7 +28,7 @@ export function openRehearsal({ mode, muted, fromDesk, onClose }) {
   const back = dialog.querySelector('button');
   const url = new URL('assets/mars/rehearsal/index.html', document.baseURI);
   url.searchParams.set('mode', mode);
-  if (muted) url.searchParams.set('muted', '1');
+  if (muted || !prefs.voices) url.searchParams.set('muted', '1');
   frame.src = url.href;
   // Chromium assigns opaque origins to local files. Check the sender window
   // in both directions, including there. Only public artwork is sent.

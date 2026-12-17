@@ -6,6 +6,8 @@
 // and the save is wiped.
 
 import { CAMPUS } from './data/campus.js';
+import { EAST_ZONES } from './world/east.js';
+import { isCareer } from './data/careers.js';
 import { normalizeListening } from './data/soundtrack.js';
 import { paintingSlots } from './data/paintings.js';
 import { practicePack } from './data/practice-packs.js';
@@ -50,9 +52,10 @@ export function freshState() {
     runStatus: 'active',
     visited: [], met:{}, guestVisit:false, shipment:0, firmEpoch:0,restedDawn:0,board:false, riding:false, teleport:false,
     clock: newDay(), cafeAt: null, cafeDelivery: null, incidents: [], redacreDay: null,
-    wishlist: [], petAttire: 'off', atMansion: false,
+    wishlist: [], petAttire: 'off', atMansion: false, poolRoom: false,
     outfits: [], legacySuit: null,
     fishing: { rod:false, best:{}, cast:null, serial:0 },
+    career: 'firm',
     mineral: { role:null, interviews:{}, statements:{} },
     apprenticeship: freshApprenticeship(),
     canada: freshCanadaProgress(),
@@ -259,6 +262,12 @@ export function normalizeSave(data) {
     Array.isArray(data.missed)&&data.missed.some(m=>m?.reviewed)&&'law_library',
     data.mineral?.role==='defense'&&'defender',data.mineral?.role==='prosecution'&&'prosecutor'
   ];
+  // Return saves from the retired MBC side room to the newsroom entrance.
+  if(data.zone==='podcast_studio'){
+    next.zone='newsroom';
+    next.pos={...EAST_ZONES.newsroom.spawn};
+    visits.push(next.zone);
+  }
   next.guestVisit=data.guestVisit===true && data.zone==='apartment';
   next.shipment=[1,2,3].includes(data.shipment)?data.shipment:0;
   next.met={};
@@ -286,6 +295,7 @@ export function normalizeSave(data) {
   const mineral = data.mineral || {};
   next.mineral = {role:['defense','prosecution'].includes(mineral.role)?mineral.role:null,
     interviews:{...mineral.interviews}, statements:{...mineral.statements}};
+  next.career = isCareer(data.career) ? data.career : next.mineral.role || 'firm';
   next.canada = normalizeCanadaProgress(data.canada);
   Object.assign(next, normalizeAppearance(next));
   delete next.sidebar; // the lounge's private notes are gone
@@ -346,6 +356,7 @@ export function normalizeSave(data) {
     ? { kind: next.pet.kind, name: sanitizePetName(next.pet.name), adoptedAt: Number.isFinite(next.pet.adoptedAt) ? next.pet.adoptedAt : 0 }
     : null;
   next.atMansion = data.atMansion === true && next.zone === 'apartment' && next.upgrades.includes('mansion');
+  next.poolRoom = data.poolRoom === true && (next.atMansion || next.guestVisit);
   next.butlerName = next.upgrades.includes('butler') ? cleanButlerName(data.butlerName) : '';
   next.petAttire = next.pet && next.upgrades.includes('pet-suit') && ['suit','wig'].includes(data.petAttire) ? data.petAttire : 'off';
   // Credit practice done before the Depot opened. Never spend gold on migration.

@@ -7,7 +7,7 @@ const failure = (status, code) => ({ status, body: { ok: false, code } });
 function rehearsal(id) {
   const passageId = Object.keys(JUSTICE_SOURCES[id].passages)[0];
   const text = 'This is a local test. The source below comes from the selected Justice’s writing. No model was called.';
-  return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ mode: 'record', passageId, text, references:[], research:'' }) }] };
+  return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ ...(JUSTICE_SOURCES[id].historical?{profile:'Test profile. '+JUSTICE_SOURCES[id].prompt}:{}), mode: 'record', passageId, text, references:[], research:'' }) }] };
 }
 
 export async function handleJustice(env, email, body, account, room, provider) {
