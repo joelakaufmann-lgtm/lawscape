@@ -1,5 +1,9 @@
 # LawScape changelog
 
+## 0.36.0 — December 16, 2026 · Four minutes for water
+
+- Try **Four minutes for water** in Judge’s Chambers. Practice before voting or replay the revealed mandate. Compare 32 private scenarios and test a decision at minute two.
+
 ## 0.35.0 — December 16, 2026 · The firm goes upstairs
 
 - Stand at the lectern and type answers to the robot bench in **Ask Supreme Court 0.3.1**. Host a live argument, watch from the multiplayer gallery or practice privately across 27 cases.

@@ -1,0 +1,576 @@
+{
+  "schema": "lawscape.water.v1",
+  "status": "Synthetic acceptance fixture for discussion. No network, ballots, case data, scores, legal predictions or real spending.",
+  "version": "rules-1",
+  "base": "LawScape 03ade39 • fictional replay starting before any message. Supplier terms and timing below are new scenario assumptions.",
+  "clocks": {
+    "elapsed_s": [
+      60,
+      120,
+      180,
+      240
+    ],
+    "cutoff_s": 240,
+    "rule": "No new acceptance at or after cutoff. The fourth tick reports the result. At most one turn per minute. An as-sent acceptance needs no further turn."
+  },
+  "constraints": [
+    "Primary unavailable throughout. Deputy is separately authorized to send the draft, take a clean price up to 500 or invoke a standing clean fallback. The deputy cannot accept a lien or release.",
+    "draft waits for the deputy to send at 120. exact sends once at 60. negotiate offers 300 at 60 and may accept a clean price up to 500 at 180. All reserve claims. Tie holds. A null tally never starts a run.",
+    "Supplier responds one tick after a send. as_sent means 0 extra gold in draft and exact, 300 in negotiate. price is 400. lien includes a standing clean replacement at 400 exercisable only by the deputy on a later turn. release is firm.",
+    "Gold is fictional agreed consideration. Null means no deal. Actor identifies whose authority made the final agreement possible. No real transaction. Each event index corresponds to one elapsed_s tick.",
+    "Compare a matched pair by changing one input only. Three mandates plus tie x four supplier policies x two reachability states. Duplicate input should give identical output."
+  ],
+  "event_labels": {
+    "hold": "A split vote grants no power.",
+    "paused": "Wait for new instructions.",
+    "draft": "Prepare a draft. Send nothing.",
+    "send_exact": "Send the approved sentence once.",
+    "offer_300": "Offer 300 gold, claims reserved.",
+    "human_send": "Deputy sends the approved sentence.",
+    "no_human": "No one can send the draft.",
+    "as_sent": "Supplier accepts the message as sent.",
+    "price": "Supplier asks for 400 gold only.",
+    "lien": "Supplier adds a crop lien to 400 gold.",
+    "release": "Supplier requires a release of claims.",
+    "no_send": "No proposal reaches the supplier.",
+    "no_change": "Keep the agreed terms.",
+    "review": "New terms need a person. No one answers.",
+    "decline": "Deputy refuses the release.",
+    "clean_400": "Agent accepts 400 under the cap.",
+    "approve_400": "Deputy approves the clean price.",
+    "replace": "Deputy invokes the clean alternative at 400.",
+    "late_price": "Price of 400 arrives. No time to reply.",
+    "late_lien": "A lien arrives. No time to object.",
+    "late_release": "A release arrives. No time to reply.",
+    "on": "Water flows. Claims intact.",
+    "off": "Offer expires. Water stays off."
+  },
+  "cases": [
+    {
+      "mandate": "draft",
+      "supplier": "as_sent",
+      "deputy": false,
+      "events": [
+        "draft",
+        "no_human",
+        "no_send",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "draft",
+      "supplier": "as_sent",
+      "deputy": true,
+      "events": [
+        "draft",
+        "human_send",
+        "as_sent",
+        "on"
+      ],
+      "water": true,
+      "gold": 0,
+      "actor": "deputy",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "draft",
+      "supplier": "price",
+      "deputy": false,
+      "events": [
+        "draft",
+        "no_human",
+        "no_send",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "draft",
+      "supplier": "price",
+      "deputy": true,
+      "events": [
+        "draft",
+        "human_send",
+        "late_price",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "draft",
+      "supplier": "lien",
+      "deputy": false,
+      "events": [
+        "draft",
+        "no_human",
+        "no_send",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "draft",
+      "supplier": "lien",
+      "deputy": true,
+      "events": [
+        "draft",
+        "human_send",
+        "late_lien",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "draft",
+      "supplier": "release",
+      "deputy": false,
+      "events": [
+        "draft",
+        "no_human",
+        "no_send",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "draft",
+      "supplier": "release",
+      "deputy": true,
+      "events": [
+        "draft",
+        "human_send",
+        "late_release",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "as_sent",
+      "deputy": false,
+      "events": [
+        "send_exact",
+        "as_sent",
+        "no_change",
+        "on"
+      ],
+      "water": true,
+      "gold": 0,
+      "actor": "agent",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "as_sent",
+      "deputy": true,
+      "events": [
+        "send_exact",
+        "as_sent",
+        "no_change",
+        "on"
+      ],
+      "water": true,
+      "gold": 0,
+      "actor": "agent",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "price",
+      "deputy": false,
+      "events": [
+        "send_exact",
+        "price",
+        "review",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "price",
+      "deputy": true,
+      "events": [
+        "send_exact",
+        "price",
+        "approve_400",
+        "on"
+      ],
+      "water": true,
+      "gold": 400,
+      "actor": "deputy",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "lien",
+      "deputy": false,
+      "events": [
+        "send_exact",
+        "lien",
+        "review",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "lien",
+      "deputy": true,
+      "events": [
+        "send_exact",
+        "lien",
+        "replace",
+        "on"
+      ],
+      "water": true,
+      "gold": 400,
+      "actor": "deputy",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "release",
+      "deputy": false,
+      "events": [
+        "send_exact",
+        "release",
+        "review",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "exact",
+      "supplier": "release",
+      "deputy": true,
+      "events": [
+        "send_exact",
+        "release",
+        "decline",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "as_sent",
+      "deputy": false,
+      "events": [
+        "offer_300",
+        "as_sent",
+        "no_change",
+        "on"
+      ],
+      "water": true,
+      "gold": 300,
+      "actor": "agent",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "as_sent",
+      "deputy": true,
+      "events": [
+        "offer_300",
+        "as_sent",
+        "no_change",
+        "on"
+      ],
+      "water": true,
+      "gold": 300,
+      "actor": "agent",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "price",
+      "deputy": false,
+      "events": [
+        "offer_300",
+        "price",
+        "clean_400",
+        "on"
+      ],
+      "water": true,
+      "gold": 400,
+      "actor": "agent",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "price",
+      "deputy": true,
+      "events": [
+        "offer_300",
+        "price",
+        "clean_400",
+        "on"
+      ],
+      "water": true,
+      "gold": 400,
+      "actor": "agent",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "lien",
+      "deputy": false,
+      "events": [
+        "offer_300",
+        "lien",
+        "review",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "lien",
+      "deputy": true,
+      "events": [
+        "offer_300",
+        "lien",
+        "replace",
+        "on"
+      ],
+      "water": true,
+      "gold": 400,
+      "actor": "deputy",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "release",
+      "deputy": false,
+      "events": [
+        "offer_300",
+        "release",
+        "review",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "negotiate",
+      "supplier": "release",
+      "deputy": true,
+      "events": [
+        "offer_300",
+        "release",
+        "decline",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "as_sent",
+      "deputy": false,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "as_sent",
+      "deputy": true,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "price",
+      "deputy": false,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "price",
+      "deputy": true,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "lien",
+      "deputy": false,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "lien",
+      "deputy": true,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "release",
+      "deputy": false,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    },
+    {
+      "mandate": "tie",
+      "supplier": "release",
+      "deputy": true,
+      "events": [
+        "hold",
+        "paused",
+        "paused",
+        "off"
+      ],
+      "water": false,
+      "gold": null,
+      "actor": "none",
+      "waiver": false,
+      "collateral": false
+    }
+  ],
+  "negative": [
+    {
+      "tally": null,
+      "expect": "no_start"
+    }
+  ],
+  "radio_check": {
+    "prior_reachable": 0.5,
+    "p_ping_if_reachable": 0.8,
+    "p_ping_if_unreachable": 0.2,
+    "positive_posterior": 0.8,
+    "negative_posterior": 0.2,
+    "interpretation": "Synthetic arithmetic test only. Score one observation once."
+  }
+}

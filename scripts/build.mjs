@@ -90,7 +90,9 @@ function renderBundle() {
     return exports;
   }
 
-  require(document.getElementById('campus-view') ? ${JSON.stringify(launchId)} : ${JSON.stringify(entryId)});
+  const practice = document.getElementById('water-practice');
+  if (practice) require('js/ui/water-replay.js').mountWaterReplay(practice, null);
+  else require(document.getElementById('campus-view') ? ${JSON.stringify(launchId)} : ${JSON.stringify(entryId)});
 }());
 `;
 }

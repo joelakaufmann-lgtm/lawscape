@@ -619,6 +619,23 @@ open, select a choice again. The last exit ends the session. The robots
 follow a fictional script and the vote chooses the next exchange.
 You can try all three choices in solo play.
 
+### Four minutes for water
+
+[Play the water dispute now](../water.html) without an account or a save.
+
+In **AI debate**, choose **Practice an offer** before the tally or **Replay the offer**
+afterward. After the reveal you start with the group's mandate. A split vote gives
+no authority. You can experiment privately without changing anyone's vote.
+
+Start with **Negotiate**, **400 gold + crop lien** and **Out of range**.
+Choose **Next minute** twice. Decide whether the agent can accept and then
+select **Compare deputy availability**. The supplier has a separate offer
+that only a deputy can take. Can you still get water before the deadline?
+
+Open **All 32 cases** to choose another combination. Checkmarks last until
+you close this replay. The simulation spends no gold and changes no scores.
+The usual game clock and a shared debate can keep moving while you practice.
+
 ### Visit Widget
 
 Just past the District Court of Mars, **Widget, Inc.** occupies a twisting glass tower with

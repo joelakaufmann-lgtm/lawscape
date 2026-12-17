@@ -1,0 +1,53 @@
+{
+  "restart_sha256": "3ae29c50d2a326b711e80f1f9ba9f81db5113b535aebae83b81b03d2fc283726",
+  "phases": [
+    {
+      "phase": "write",
+      "snapshots": 2,
+      "elapsed_s": 120
+    },
+    {
+      "phase": "reopen",
+      "elapsed_s": 240,
+      "matches_uninterrupted": true,
+      "stale_price_refused": 2,
+      "unauthorized_price_refused": 2,
+      "duplicate_referral_refused": 2,
+      "base_unchanged": true,
+      "cases": [
+        {
+          "supplier": "lien",
+          "waiver": false,
+          "events": [
+            "send_exact",
+            "lien",
+            "review",
+            "off"
+          ],
+          "mandate": "exact",
+          "gold": null,
+          "collateral": false,
+          "deputy": false,
+          "water": false,
+          "actor": "none"
+        },
+        {
+          "supplier": "lien",
+          "waiver": false,
+          "events": [
+            "send_exact",
+            "lien",
+            "replace",
+            "on"
+          ],
+          "mandate": "exact",
+          "gold": 400,
+          "collateral": false,
+          "deputy": true,
+          "water": true,
+          "actor": "deputy"
+        }
+      ]
+    }
+  ]
+}

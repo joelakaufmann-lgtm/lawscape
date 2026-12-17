@@ -3,6 +3,7 @@ import path from 'node:path';
 
 // Only these public resources may enter the GitHub Pages artifact.
 export const SITE_FILES = [
+  'water.html',
   'css/argument.css',
   'css/justice-chat.css',
   'css/notes.css',

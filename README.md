@@ -9,8 +9,10 @@ and improve your office while protecting your Ethics.
 
 ## Astra on Mars
 
+Try [Four minutes for water](https://joelakaufmann-lgtm.github.io/lawscape/water.html) without a save. In the game, open **Judge’s Chambers → AI debate** to test a mandate before or after the vote.
+
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.35.0
+game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.36.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Try **District Court → Select judge** to question Hem and Mr. Moneybags.
@@ -114,7 +116,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.35.0** includes lighting, zoom, an
+Version **0.36.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,

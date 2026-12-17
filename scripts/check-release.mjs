@@ -76,10 +76,14 @@ for (const file of ['README.md', 'CONTRIBUTING.md', 'ROADMAP.md', 'docs/README.m
   ...SITE_FILES.filter(file => file.startsWith('content/questions/') && file.endsWith('.md'))]) {
   for (const match of (await read(file, root)).matchAll(/\]\(([^)]+)\)/g)) await checkLink(match[1], file, root);
 }
-for (const file of ['docs/PLAYING.html', 'docs/JURISDICTIONS.html']) {
+for (const file of ['docs/PLAYING.html', 'docs/JURISDICTIONS.html', 'water.html']) {
   for (const match of (await read(file)).matchAll(/(?:src|href)="([^"]+)"/g)) await checkLink(match[1], file, dist);
 }
 const bundle = await read('js/lawscape.bundle.js');
+assert.ok((await read('water.html')).includes('id="water-practice"'), 'Missing private water exercise');
+for (const module of ['js/ui/water-replay.js', 'js/data/water-replay.js', 'js/data/water-replay-pack.js']) {
+  assert.ok(bundle.includes(`"${module}": (exports, require)`), `Missing water module: ${module}`);
+}
 for (const module of ['js/launch.js', 'js/data/campus.js', 'js/data/study-cases.js', 'js/engine/habitat.js', 'js/engine/mars-dome.js', 'js/ui/campus.js', 'js/data/ethics-atlas.js', 'js/entities/actor.js', 'js/entities/robots.js', 'js/ui/appearance.js', 'js/world/zones.js', 'js/apprenticeship.js', 'js/lounge.js', 'js/economy.js', 'js/actions.js', 'js/progress.js', 'js/clock.js']) {
   assert.ok(bundle.includes(`"${module}": (exports, require)`), `Missing game module: ${module}`);
 }

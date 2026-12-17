@@ -2,11 +2,17 @@ import { mandates, debateLine, lastStep, voteStep, countVotes } from '../data/ag
 import { DISTRICT_VISITORS } from '../data/mars-court.js';
 import { justiceReader, voiceHint } from '../audio/justice.js';
 import { drawDebateBench } from './debate-bench.js';
+import { mountWaterReplay } from './water-replay.js';
+import { waterMandates } from '../data/water-replay.js';
 
 export function openDebate(body, client, onClose) {
   body.innerHTML = `
     <section class="justice-chat agent-debate" aria-label="How much authority should an AI agent have?">
-      <header><span>AI delegation · Fictional robot debate</span><button type="button" class="ad-close">Leave</button></header>
+      <header>
+        <span>AI delegation · Fictional robot debate</span>
+        <button type="button" class="ad-replay" aria-haspopup="dialog">Practice an offer</button>
+        <button type="button" class="ad-close">Leave</button>
+      </header>
       <canvas width="2000" height="600" aria-hidden="true"></canvas>
       <div class="ad-turn" aria-live="polite"><strong></strong><p></p></div>
       <div class="ad-ballot" role="group" aria-label="Choose the AI agent’s authority" hidden></div>
@@ -24,6 +30,32 @@ export function openDebate(body, client, onClose) {
   const bench = $('canvas'), note = $('.ad-note'), statusLine = $('.ad-status'), reader = justiceReader();
   let current, listening = false, timer, closed = false;
   $('.ad-close').onclick = onClose;
+
+  // The original panel keeps receiving room updates while this player explores.
+  // No session, ballot or room client passes to the private replay.
+  let replay;
+  $('.ad-replay').onclick = () => {
+    if (replay || closed) return;
+    stop();
+    const dialog = document.createElement('dialog');
+    dialog.className = 'wr-dialog';
+    dialog.setAttribute('aria-label', $('.ad-replay').textContent);
+    dialog.onkeydown = event => event.stopPropagation();
+    const mandate = waterMandates[current?.result?.branch];
+    const view = mountWaterReplay(dialog, () => replay.close(), { mandate });
+    replay = {
+      close() {
+        dialog.close();
+        view.close();
+        dialog.remove();
+        replay = null;
+        if (!closed) $('.ad-replay')?.focus({ preventScroll: true });
+      },
+    };
+    dialog.oncancel = event => { event.preventDefault(); replay.close(); };
+    document.body.append(dialog);
+    dialog.showModal();
+  };
 
   function action(op, choice) {
     if (closed) return;
@@ -100,6 +132,7 @@ export function openDebate(body, client, onClose) {
       statusLine.textContent = 'You now control the debate.';
     }
     current = msg;
+    $('.ad-replay').textContent = result ? 'Replay the offer' : 'Practice an offer';
     const room = client ? size + (size === 1 ? ' player' : ' players') +
       (host ? ' · You host' : ' · Host: ' + msg.hostName) : 'Solo';
     $('.ad-room').textContent = room + (poll ? ' · ' + voted + '/' + size + ' voted' :
@@ -147,6 +180,7 @@ export function openDebate(body, client, onClose) {
     reconnecting() {
       stop();
       current = null;
+      $('.ad-replay').textContent = 'Practice an offer';
       audio.hidden = next.hidden = ballot.hidden = true;
       note.textContent = statusLine.textContent = '';
       $('.ad-room').textContent = 'Reconnecting to chambers…';
@@ -158,6 +192,7 @@ export function openDebate(body, client, onClose) {
     },
     close() {
       closed = true;
+      replay?.close();
       stop();
       document.removeEventListener('visibilitychange', pause);
       client?.send('debate', { op: 'leave' });
