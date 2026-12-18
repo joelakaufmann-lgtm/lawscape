@@ -911,5 +911,677 @@ export const REGISTRY_EDITIONS = {
   "hi_co_counsel": {
     "revision": "bc05f446c0f3b953827d92bc",
     "edition": "Exhibit A with amendment notes through January 1, 2026"
+  },
+  "al_office_1": {
+    "revision": "c7120dd4f7b7fa82a1ba8187",
+    "edition": "Ethics Check · Alabama · a3d259b5b40f"
+  },
+  "al_office_2": {
+    "revision": "7da9826c3e65f96bb8689173",
+    "edition": "Ethics Check · Alabama · a3d259b5b40f"
+  },
+  "al_office_3": {
+    "revision": "ea1541679ea0b17108dc9ba7",
+    "edition": "Ethics Check · Alabama · a3d259b5b40f"
+  },
+  "ak_office_1": {
+    "revision": "4642e6db4d6282cda44d6f14",
+    "edition": "Ethics Check · Alaska · a3d259b5b40f"
+  },
+  "ak_office_2": {
+    "revision": "2b3c709dd928269cd28e0478",
+    "edition": "Ethics Check · Alaska · a3d259b5b40f"
+  },
+  "ak_office_3": {
+    "revision": "9865e15314e94839751278d7",
+    "edition": "Ethics Check · Alaska · a3d259b5b40f"
+  },
+  "az_office_1": {
+    "revision": "15a9833a3685bf42fe8bc7de",
+    "edition": "Ethics Check · Arizona · a3d259b5b40f"
+  },
+  "az_office_2": {
+    "revision": "44b4335c437099966279ab13",
+    "edition": "Ethics Check · Arizona · a3d259b5b40f"
+  },
+  "az_office_3": {
+    "revision": "4f00d6710138a1a09a35016c",
+    "edition": "Ethics Check · Arizona · a3d259b5b40f"
+  },
+  "ar_office_1": {
+    "revision": "8e10a523642d424e45554342",
+    "edition": "Ethics Check · Arkansas · a3d259b5b40f"
+  },
+  "ar_office_2": {
+    "revision": "37ad3e4f5b2406e43f52662b",
+    "edition": "Ethics Check · Arkansas · a3d259b5b40f"
+  },
+  "ar_office_3": {
+    "revision": "38c2eee4ed6c61542ef8f9e9",
+    "edition": "Ethics Check · Arkansas · a3d259b5b40f"
+  },
+  "ca_office_1": {
+    "revision": "e34309f5d0f9787a0a596621",
+    "edition": "Ethics Check · California · a3d259b5b40f"
+  },
+  "ca_office_2": {
+    "revision": "28b9f1ce2c44fa826a254b25",
+    "edition": "Ethics Check · California · a3d259b5b40f"
+  },
+  "ca_office_3": {
+    "revision": "01f8ba8c2b67632eb40622cb",
+    "edition": "Ethics Check · California · a3d259b5b40f"
+  },
+  "co_office_1": {
+    "revision": "c2284e97c0233d1f0ccfa999",
+    "edition": "Ethics Check · Colorado · a3d259b5b40f"
+  },
+  "co_office_2": {
+    "revision": "9e3049c16961ff48769cf94e",
+    "edition": "Ethics Check · Colorado · a3d259b5b40f"
+  },
+  "co_office_3": {
+    "revision": "63a6a58234234bd2f3c6c3dd",
+    "edition": "Ethics Check · Colorado · a3d259b5b40f"
+  },
+  "ct_office_1": {
+    "revision": "8fb3693303210948100ae9b3",
+    "edition": "Ethics Check · Connecticut · a3d259b5b40f"
+  },
+  "ct_office_2": {
+    "revision": "7fc325ef8c3440e05faa7867",
+    "edition": "Ethics Check · Connecticut · a3d259b5b40f"
+  },
+  "ct_office_3": {
+    "revision": "72adc7171359f5eb96375f24",
+    "edition": "Ethics Check · Connecticut · a3d259b5b40f"
+  },
+  "de_office_1": {
+    "revision": "2c7daa67dd1c015d0729ef09",
+    "edition": "Ethics Check · Delaware · a3d259b5b40f"
+  },
+  "de_office_2": {
+    "revision": "1c5d144b776f925d4116998b",
+    "edition": "Ethics Check · Delaware · a3d259b5b40f"
+  },
+  "de_office_3": {
+    "revision": "adcf70fa3dae64c587b1abf1",
+    "edition": "Ethics Check · Delaware · a3d259b5b40f"
+  },
+  "fl_office_1": {
+    "revision": "f0ac91acb53a0e6683da3d3e",
+    "edition": "Ethics Check · Florida · a3d259b5b40f"
+  },
+  "fl_office_2": {
+    "revision": "0afbab1ef0f5f267ec6fda7c",
+    "edition": "Ethics Check · Florida · a3d259b5b40f"
+  },
+  "fl_office_3": {
+    "revision": "92f1b0a5f698711f690c26f9",
+    "edition": "Ethics Check · Florida · a3d259b5b40f"
+  },
+  "ga_office_1": {
+    "revision": "3315ca9d85b2a58502aece92",
+    "edition": "Ethics Check · Georgia · a3d259b5b40f"
+  },
+  "ga_office_2": {
+    "revision": "c284262123e794b89f3249df",
+    "edition": "Ethics Check · Georgia · a3d259b5b40f"
+  },
+  "ga_office_3": {
+    "revision": "df2c0e8ef92a9cd9d64ac2da",
+    "edition": "Ethics Check · Georgia · a3d259b5b40f"
+  },
+  "hi_office_1": {
+    "revision": "2f3a75bc9549cf36cadebc0b",
+    "edition": "Ethics Check · Hawaiʻi · a3d259b5b40f"
+  },
+  "hi_office_2": {
+    "revision": "8418f0c00d8968bd79e62193",
+    "edition": "Ethics Check · Hawaiʻi · a3d259b5b40f"
+  },
+  "hi_office_3": {
+    "revision": "fcfbf5ed11cc4f31c5fe044f",
+    "edition": "Ethics Check · Hawaiʻi · a3d259b5b40f"
+  },
+  "id_office_1": {
+    "revision": "b4c9c3fb04fe68f1ff128d37",
+    "edition": "Ethics Check · Idaho · a3d259b5b40f"
+  },
+  "id_office_2": {
+    "revision": "fa73683232b82f7120d4eda1",
+    "edition": "Ethics Check · Idaho · a3d259b5b40f"
+  },
+  "id_office_3": {
+    "revision": "f371729c391934afa62dd049",
+    "edition": "Ethics Check · Idaho · a3d259b5b40f"
+  },
+  "il_office_1": {
+    "revision": "20c429ddd109ca2975f28b93",
+    "edition": "Ethics Check · Illinois · a3d259b5b40f"
+  },
+  "il_office_2": {
+    "revision": "bf49b8b6614e574e5cc5859b",
+    "edition": "Ethics Check · Illinois · a3d259b5b40f"
+  },
+  "il_office_3": {
+    "revision": "bf47f4c4fa116afc86c18bb8",
+    "edition": "Ethics Check · Illinois · a3d259b5b40f"
+  },
+  "in_office_1": {
+    "revision": "06b9e8046967e304e741f321",
+    "edition": "Ethics Check · Indiana · a3d259b5b40f"
+  },
+  "in_office_2": {
+    "revision": "86e6ec314b67c06ae67aa617",
+    "edition": "Ethics Check · Indiana · a3d259b5b40f"
+  },
+  "in_office_3": {
+    "revision": "dcdca1646117ad52fc465004",
+    "edition": "Ethics Check · Indiana · a3d259b5b40f"
+  },
+  "ia_office_1": {
+    "revision": "b3f03397c666bdbc886efa7f",
+    "edition": "Ethics Check · Iowa · a3d259b5b40f"
+  },
+  "ia_office_2": {
+    "revision": "6b195750ea69e736740a31d0",
+    "edition": "Ethics Check · Iowa · a3d259b5b40f"
+  },
+  "ia_office_3": {
+    "revision": "af094583e1b031f7294cfe0b",
+    "edition": "Ethics Check · Iowa · a3d259b5b40f"
+  },
+  "ks_office_1": {
+    "revision": "18ee7167a4fe94496d33a477",
+    "edition": "Ethics Check · Kansas · a3d259b5b40f"
+  },
+  "ks_office_2": {
+    "revision": "c424bc28fe444c5d0d0bf06a",
+    "edition": "Ethics Check · Kansas · a3d259b5b40f"
+  },
+  "ks_office_3": {
+    "revision": "2f12431732b97111f23ee412",
+    "edition": "Ethics Check · Kansas · a3d259b5b40f"
+  },
+  "ky_office_1": {
+    "revision": "ec7988df5e8543710b59ce1e",
+    "edition": "Ethics Check · Kentucky · a3d259b5b40f"
+  },
+  "ky_office_2": {
+    "revision": "41dea37b7b53e7cf05b84705",
+    "edition": "Ethics Check · Kentucky · a3d259b5b40f"
+  },
+  "ky_office_3": {
+    "revision": "cc792a9774723c9f08b83e5e",
+    "edition": "Ethics Check · Kentucky · a3d259b5b40f"
+  },
+  "la_office_1": {
+    "revision": "2f033afea957ce27d4b74d61",
+    "edition": "Ethics Check · Louisiana · a3d259b5b40f"
+  },
+  "la_office_2": {
+    "revision": "05ac0fe54fad353315230fd5",
+    "edition": "Ethics Check · Louisiana · a3d259b5b40f"
+  },
+  "la_office_3": {
+    "revision": "57581f7e9e8b3eae986ac1d1",
+    "edition": "Ethics Check · Louisiana · a3d259b5b40f"
+  },
+  "me_office_1": {
+    "revision": "ffd4e1da953a26d53e2618ec",
+    "edition": "Ethics Check · Maine · a3d259b5b40f"
+  },
+  "me_office_2": {
+    "revision": "7401a0f8855eda78c6b77557",
+    "edition": "Ethics Check · Maine · a3d259b5b40f"
+  },
+  "me_office_3": {
+    "revision": "d15cc05a704f0f01440bacc7",
+    "edition": "Ethics Check · Maine · a3d259b5b40f"
+  },
+  "md_office_1": {
+    "revision": "3bfbb6703efdff6ba8fb763a",
+    "edition": "Ethics Check · Maryland · a3d259b5b40f"
+  },
+  "md_office_2": {
+    "revision": "5567162735c0dab0c915e092",
+    "edition": "Ethics Check · Maryland · a3d259b5b40f"
+  },
+  "md_office_3": {
+    "revision": "b5c5840edfd957a425dc870d",
+    "edition": "Ethics Check · Maryland · a3d259b5b40f"
+  },
+  "ma_office_1": {
+    "revision": "1f6d0439fa74540a48e18dee",
+    "edition": "Ethics Check · Massachusetts · a3d259b5b40f"
+  },
+  "ma_office_2": {
+    "revision": "94be9a5e65e56b493b9175c6",
+    "edition": "Ethics Check · Massachusetts · a3d259b5b40f"
+  },
+  "ma_office_3": {
+    "revision": "6cd8239ca401f4c6192fb224",
+    "edition": "Ethics Check · Massachusetts · a3d259b5b40f"
+  },
+  "mi_office_1": {
+    "revision": "5b413c3056bc72fa573c5a76",
+    "edition": "Ethics Check · Michigan · a3d259b5b40f"
+  },
+  "mi_office_2": {
+    "revision": "aaafb4915a63d213f1215632",
+    "edition": "Ethics Check · Michigan · a3d259b5b40f"
+  },
+  "mi_office_3": {
+    "revision": "cc2e5aca4f9c78a2d8dcacd8",
+    "edition": "Ethics Check · Michigan · a3d259b5b40f"
+  },
+  "mn_office_1": {
+    "revision": "b9ef6801d0d50d587da7929a",
+    "edition": "Ethics Check · Minnesota · a3d259b5b40f"
+  },
+  "mn_office_2": {
+    "revision": "cca857f27eb95a7767cd7978",
+    "edition": "Ethics Check · Minnesota · a3d259b5b40f"
+  },
+  "mn_office_3": {
+    "revision": "016f04c03f0b696ac00e5564",
+    "edition": "Ethics Check · Minnesota · a3d259b5b40f"
+  },
+  "ms_office_1": {
+    "revision": "673da017adae243273b368f7",
+    "edition": "Ethics Check · Mississippi · a3d259b5b40f"
+  },
+  "ms_office_2": {
+    "revision": "ad4af195fe8af3fc13b8af25",
+    "edition": "Ethics Check · Mississippi · a3d259b5b40f"
+  },
+  "ms_office_3": {
+    "revision": "59753757449ed960d5d094bf",
+    "edition": "Ethics Check · Mississippi · a3d259b5b40f"
+  },
+  "mo_office_1": {
+    "revision": "604d5ee00632075512a101fb",
+    "edition": "Ethics Check · Missouri · a3d259b5b40f"
+  },
+  "mo_office_2": {
+    "revision": "c55e6796381fab2f630da6bc",
+    "edition": "Ethics Check · Missouri · a3d259b5b40f"
+  },
+  "mo_office_3": {
+    "revision": "e46bfde89ff8a7b241a841f8",
+    "edition": "Ethics Check · Missouri · a3d259b5b40f"
+  },
+  "mt_office_1": {
+    "revision": "09f1a8a41b8389b8507662ed",
+    "edition": "Ethics Check · Montana · a3d259b5b40f"
+  },
+  "mt_office_2": {
+    "revision": "e75c0f452ba0beabf709189c",
+    "edition": "Ethics Check · Montana · a3d259b5b40f"
+  },
+  "mt_office_3": {
+    "revision": "2862067790512d6189064e15",
+    "edition": "Ethics Check · Montana · a3d259b5b40f"
+  },
+  "ne_office_1": {
+    "revision": "8593b0208925d8be0f64097b",
+    "edition": "Ethics Check · Nebraska · a3d259b5b40f"
+  },
+  "ne_office_2": {
+    "revision": "ce9c357630c4174d6dcb5177",
+    "edition": "Ethics Check · Nebraska · a3d259b5b40f"
+  },
+  "ne_office_3": {
+    "revision": "aa35219ccb982988a56ebffe",
+    "edition": "Ethics Check · Nebraska · a3d259b5b40f"
+  },
+  "nv_office_1": {
+    "revision": "60b47fc59fe79c9ebeec072c",
+    "edition": "Ethics Check · Nevada · a3d259b5b40f"
+  },
+  "nv_office_2": {
+    "revision": "deb437c175aaa3ef94c51075",
+    "edition": "Ethics Check · Nevada · a3d259b5b40f"
+  },
+  "nv_office_3": {
+    "revision": "7f5d2f6b8578fee1d7dd26aa",
+    "edition": "Ethics Check · Nevada · a3d259b5b40f"
+  },
+  "nh_office_1": {
+    "revision": "f7a82ffa0044b8812349b5f3",
+    "edition": "Ethics Check · New Hampshire · a3d259b5b40f"
+  },
+  "nh_office_2": {
+    "revision": "448eddfd9ddfd1e45f259117",
+    "edition": "Ethics Check · New Hampshire · a3d259b5b40f"
+  },
+  "nh_office_3": {
+    "revision": "1df85d1e5641e58a3c0ba1d5",
+    "edition": "Ethics Check · New Hampshire · a3d259b5b40f"
+  },
+  "nj_office_1": {
+    "revision": "2cd81fe826127cd9a7dda865",
+    "edition": "Ethics Check · New Jersey · a3d259b5b40f"
+  },
+  "nj_office_2": {
+    "revision": "a503f4a028dd54ee3eaea06a",
+    "edition": "Ethics Check · New Jersey · a3d259b5b40f"
+  },
+  "nj_office_3": {
+    "revision": "c47fdd3bb3df67de65eacbea",
+    "edition": "Ethics Check · New Jersey · a3d259b5b40f"
+  },
+  "nm_office_1": {
+    "revision": "84d0afea264d784b1d237726",
+    "edition": "Ethics Check · New Mexico · a3d259b5b40f"
+  },
+  "nm_office_2": {
+    "revision": "69fec406948f310098a0fa58",
+    "edition": "Ethics Check · New Mexico · a3d259b5b40f"
+  },
+  "nm_office_3": {
+    "revision": "0926e8a4d086f15b160179a5",
+    "edition": "Ethics Check · New Mexico · a3d259b5b40f"
+  },
+  "ny_office_1": {
+    "revision": "58117d520ccf5ee982ae5543",
+    "edition": "Ethics Check · New York · a3d259b5b40f"
+  },
+  "ny_office_2": {
+    "revision": "c56f796dfa1cb65ec02ffa91",
+    "edition": "Ethics Check · New York · a3d259b5b40f"
+  },
+  "ny_office_3": {
+    "revision": "c45f45d2e229e42ff0954832",
+    "edition": "Ethics Check · New York · a3d259b5b40f"
+  },
+  "nc_office_1": {
+    "revision": "5b03305a64df61429e5c6f00",
+    "edition": "Ethics Check · North Carolina · a3d259b5b40f"
+  },
+  "nc_office_2": {
+    "revision": "d7253b7be685197dc424392b",
+    "edition": "Ethics Check · North Carolina · a3d259b5b40f"
+  },
+  "nc_office_3": {
+    "revision": "4c7caa882cf40215a28e5653",
+    "edition": "Ethics Check · North Carolina · a3d259b5b40f"
+  },
+  "nd_office_1": {
+    "revision": "ce51ca5f7bb9d598257380c3",
+    "edition": "Ethics Check · North Dakota · a3d259b5b40f"
+  },
+  "nd_office_2": {
+    "revision": "65b78685fd26453850b6409c",
+    "edition": "Ethics Check · North Dakota · a3d259b5b40f"
+  },
+  "nd_office_3": {
+    "revision": "5519953107ad85f8f4c9d3c2",
+    "edition": "Ethics Check · North Dakota · a3d259b5b40f"
+  },
+  "oh_office_1": {
+    "revision": "ca7195e4d392016041d3cd80",
+    "edition": "Ethics Check · Ohio · a3d259b5b40f"
+  },
+  "oh_office_2": {
+    "revision": "0702e6801f36ab31322dfc6e",
+    "edition": "Ethics Check · Ohio · a3d259b5b40f"
+  },
+  "oh_office_3": {
+    "revision": "d666fdae7a3c233e8607de2b",
+    "edition": "Ethics Check · Ohio · a3d259b5b40f"
+  },
+  "ok_office_1": {
+    "revision": "34b3eb6ebc532594dece50d6",
+    "edition": "Ethics Check · Oklahoma · a3d259b5b40f"
+  },
+  "ok_office_2": {
+    "revision": "51ca7ebcb5f34214f597d2b6",
+    "edition": "Ethics Check · Oklahoma · a3d259b5b40f"
+  },
+  "ok_office_3": {
+    "revision": "2e098f5680a2c3e44e229d02",
+    "edition": "Ethics Check · Oklahoma · a3d259b5b40f"
+  },
+  "or_office_1": {
+    "revision": "467a9ee71e27434822868c61",
+    "edition": "Ethics Check · Oregon · a3d259b5b40f"
+  },
+  "or_office_2": {
+    "revision": "b4aad848b621aacbbce69563",
+    "edition": "Ethics Check · Oregon · a3d259b5b40f"
+  },
+  "or_office_3": {
+    "revision": "785d6dc6b9d6ef7bd3289d82",
+    "edition": "Ethics Check · Oregon · a3d259b5b40f"
+  },
+  "pa_office_1": {
+    "revision": "853bc8ee99bd14872cc7a12c",
+    "edition": "Ethics Check · Pennsylvania · a3d259b5b40f"
+  },
+  "pa_office_2": {
+    "revision": "b914046cb99cb0d03b1e0660",
+    "edition": "Ethics Check · Pennsylvania · a3d259b5b40f"
+  },
+  "pa_office_3": {
+    "revision": "23c110084555dda1d873493b",
+    "edition": "Ethics Check · Pennsylvania · a3d259b5b40f"
+  },
+  "ri_office_1": {
+    "revision": "5dd7699cb7a2efdc3fec36e6",
+    "edition": "Ethics Check · Rhode Island · a3d259b5b40f"
+  },
+  "ri_office_2": {
+    "revision": "6b2df31abbaec4cb33ddfa6d",
+    "edition": "Ethics Check · Rhode Island · a3d259b5b40f"
+  },
+  "ri_office_3": {
+    "revision": "2cb3a88555599bbe23d19f34",
+    "edition": "Ethics Check · Rhode Island · a3d259b5b40f"
+  },
+  "sc_office_1": {
+    "revision": "477e0d040e3ba80746d5f7e5",
+    "edition": "Ethics Check · South Carolina · a3d259b5b40f"
+  },
+  "sc_office_2": {
+    "revision": "2a1c864c058a3599c3142adb",
+    "edition": "Ethics Check · South Carolina · a3d259b5b40f"
+  },
+  "sc_office_3": {
+    "revision": "06a0a6ff6f4d1abc6a1fa2b7",
+    "edition": "Ethics Check · South Carolina · a3d259b5b40f"
+  },
+  "sd_office_1": {
+    "revision": "9090e8d33943461ee2c8e334",
+    "edition": "Ethics Check · South Dakota · a3d259b5b40f"
+  },
+  "sd_office_2": {
+    "revision": "45dc1c8791df6bb196cbc94b",
+    "edition": "Ethics Check · South Dakota · a3d259b5b40f"
+  },
+  "sd_office_3": {
+    "revision": "af93f471a2d3a25b776a228f",
+    "edition": "Ethics Check · South Dakota · a3d259b5b40f"
+  },
+  "tn_office_1": {
+    "revision": "b9c109f9d43c2789b839d024",
+    "edition": "Ethics Check · Tennessee · a3d259b5b40f"
+  },
+  "tn_office_2": {
+    "revision": "6ee1ef4fe1fd0b3d39b25aef",
+    "edition": "Ethics Check · Tennessee · a3d259b5b40f"
+  },
+  "tn_office_3": {
+    "revision": "728102dd73c89188b1da084b",
+    "edition": "Ethics Check · Tennessee · a3d259b5b40f"
+  },
+  "tx_office_1": {
+    "revision": "c2672bf617297efcc5989784",
+    "edition": "Ethics Check · Texas · a3d259b5b40f"
+  },
+  "tx_office_2": {
+    "revision": "334f68db3fb383fa1ebdfc63",
+    "edition": "Ethics Check · Texas · a3d259b5b40f"
+  },
+  "tx_office_3": {
+    "revision": "41d17279ece86a9f4602cc7e",
+    "edition": "Ethics Check · Texas · a3d259b5b40f"
+  },
+  "ut_office_1": {
+    "revision": "8ce10ad8bf70bda6c2f42081",
+    "edition": "Ethics Check · Utah · a3d259b5b40f"
+  },
+  "ut_office_2": {
+    "revision": "3d8a6f6ad08f10bc3707c24e",
+    "edition": "Ethics Check · Utah · a3d259b5b40f"
+  },
+  "ut_office_3": {
+    "revision": "278c7157c5669dfb49e92609",
+    "edition": "Ethics Check · Utah · a3d259b5b40f"
+  },
+  "vt_office_1": {
+    "revision": "5e3eec3544e7037c8dbc19a1",
+    "edition": "Ethics Check · Vermont · a3d259b5b40f"
+  },
+  "vt_office_2": {
+    "revision": "85d5d1fc8ba5ab01df0fb8d2",
+    "edition": "Ethics Check · Vermont · a3d259b5b40f"
+  },
+  "vt_office_3": {
+    "revision": "b36c112cf52b0126c62004ba",
+    "edition": "Ethics Check · Vermont · a3d259b5b40f"
+  },
+  "va_office_1": {
+    "revision": "ef6c08f7b70ea819417b94ea",
+    "edition": "Ethics Check · Virginia · a3d259b5b40f"
+  },
+  "va_office_2": {
+    "revision": "24aa96b2f3d41e6f502389a6",
+    "edition": "Ethics Check · Virginia · a3d259b5b40f"
+  },
+  "va_office_3": {
+    "revision": "10ec5007003874518c633733",
+    "edition": "Ethics Check · Virginia · a3d259b5b40f"
+  },
+  "wa_office_1": {
+    "revision": "1b086c98d310bf2248177652",
+    "edition": "Ethics Check · Washington · a3d259b5b40f"
+  },
+  "wa_office_2": {
+    "revision": "ca4728ab0eb70188061c4471",
+    "edition": "Ethics Check · Washington · a3d259b5b40f"
+  },
+  "wa_office_3": {
+    "revision": "158bd7bafaf147cf5e31cb9d",
+    "edition": "Ethics Check · Washington · a3d259b5b40f"
+  },
+  "wv_office_1": {
+    "revision": "26465d71e8b2320f0cba0575",
+    "edition": "Ethics Check · West Virginia · a3d259b5b40f"
+  },
+  "wv_office_2": {
+    "revision": "d4e3d8aa2b5bebfdde9183fc",
+    "edition": "Ethics Check · West Virginia · a3d259b5b40f"
+  },
+  "wv_office_3": {
+    "revision": "67190a1f8e960c15a4d6ccc8",
+    "edition": "Ethics Check · West Virginia · a3d259b5b40f"
+  },
+  "wi_office_1": {
+    "revision": "5ac256ca9785ea4c0346b2d8",
+    "edition": "Ethics Check · Wisconsin · a3d259b5b40f"
+  },
+  "wi_office_2": {
+    "revision": "4e4d8af90f14b5496a37861a",
+    "edition": "Ethics Check · Wisconsin · a3d259b5b40f"
+  },
+  "wi_office_3": {
+    "revision": "2f9340aca5b2800e3603629e",
+    "edition": "Ethics Check · Wisconsin · a3d259b5b40f"
+  },
+  "wy_office_1": {
+    "revision": "f601b71d29c688564a1af68f",
+    "edition": "Ethics Check · Wyoming · a3d259b5b40f"
+  },
+  "wy_office_2": {
+    "revision": "6b77ef9bfe33055c936ccf98",
+    "edition": "Ethics Check · Wyoming · a3d259b5b40f"
+  },
+  "wy_office_3": {
+    "revision": "d81b7ddede86c1e8ffe0815e",
+    "edition": "Ethics Check · Wyoming · a3d259b5b40f"
+  },
+  "dc_office_1": {
+    "revision": "962479c916526fe07ac56dfd",
+    "edition": "Ethics Check · District of Columbia · a3d259b5b40f"
+  },
+  "dc_office_2": {
+    "revision": "524a10db85ff7d24fe45758b",
+    "edition": "Ethics Check · District of Columbia · a3d259b5b40f"
+  },
+  "dc_office_3": {
+    "revision": "9f0075ab5416ba0021d71b4b",
+    "edition": "Ethics Check · District of Columbia · a3d259b5b40f"
+  },
+  "pr_office_1": {
+    "revision": "c8afdb3a854a34ac93c5d5ad",
+    "edition": "Ethics Check · Puerto Rico · a3d259b5b40f"
+  },
+  "pr_office_2": {
+    "revision": "b96d557dc19d0f851f816c38",
+    "edition": "Ethics Check · Puerto Rico · a3d259b5b40f"
+  },
+  "pr_office_3": {
+    "revision": "e86a0acd2679a86917937174",
+    "edition": "Ethics Check · Puerto Rico · a3d259b5b40f"
+  },
+  "gu_office_1": {
+    "revision": "994e4de67d4a1ea3a34c0b8f",
+    "edition": "Ethics Check · Guam · a3d259b5b40f"
+  },
+  "gu_office_2": {
+    "revision": "123695559c8b10453750b50a",
+    "edition": "Ethics Check · Guam · a3d259b5b40f"
+  },
+  "gu_office_3": {
+    "revision": "09b281e10e5c9b74cff3b3b8",
+    "edition": "Ethics Check · Guam · a3d259b5b40f"
+  },
+  "vi_office_1": {
+    "revision": "ec2c3848e2f1875ecfc08708",
+    "edition": "Ethics Check · U.S. Virgin Islands · a3d259b5b40f"
+  },
+  "vi_office_2": {
+    "revision": "25d481e7902c054d4a35642e",
+    "edition": "Ethics Check · U.S. Virgin Islands · a3d259b5b40f"
+  },
+  "vi_office_3": {
+    "revision": "d998ea99bdef7f86cf7ea886",
+    "edition": "Ethics Check · U.S. Virgin Islands · a3d259b5b40f"
+  },
+  "mp_office_1": {
+    "revision": "d98a0e646b11e437d1ff8675",
+    "edition": "Ethics Check · Northern Mariana Islands · a3d259b5b40f"
+  },
+  "mp_office_2": {
+    "revision": "8527a4f7deb00654095ed39a",
+    "edition": "Ethics Check · Northern Mariana Islands · a3d259b5b40f"
+  },
+  "mp_office_3": {
+    "revision": "9490ba6f6d496d961338adf2",
+    "edition": "Ethics Check · Northern Mariana Islands · a3d259b5b40f"
+  },
+  "as_office_1": {
+    "revision": "dbf1bb503e618a76ac46a7e1",
+    "edition": "Ethics Check · American Samoa · a3d259b5b40f"
+  },
+  "as_office_2": {
+    "revision": "517cd9b0ebe30ae728da9aed",
+    "edition": "Ethics Check · American Samoa · a3d259b5b40f"
+  },
+  "as_office_3": {
+    "revision": "fa3ecba2b6452d05bfe33c64",
+    "edition": "Ethics Check · American Samoa · a3d259b5b40f"
   }
 };

@@ -5,6 +5,7 @@
 // `?dev_email=` can impersonate several players.
 
 import process from 'node:process';
+import { ETHICS_ATLAS } from '../js/data/ethics-atlas.js';
 import { ZONES } from '../js/world/zones.js';
 import { CUSTODY_POS } from '../js/world/east.js';
 import { DISTRICT_VISITORS } from '../js/data/mars-court.js';
@@ -143,6 +144,25 @@ await check('me reports the dev identity', async () => {
   expect(res.status === 200, `status ${res.status}`);
   const body = await res.json();
   expect(body.ok === true && body.email === email(1), JSON.stringify(body));
+});
+
+await check('BarMail persists all 56 jurisdiction assignments without changing account scores', async () => {
+  const who = email('barmail');
+  let seq = 0;
+  const act = async action => {
+    const res = await post('/api/account/act', who, {clientId:'mail-'+RUN,seq:++seq,action});
+    const body = await res.json();
+    expect(res.ok && body.ok, action.type+' '+res.status+' '+body.code);
+    return body.state;
+  };
+  const start = await act({type:'create_character', name:'Office Tester', gender:'female', appearance:{skin:3}});
+  for (const {code} of ETHICS_ATLAS.places) {
+    const player = await act({type:'set_practice_pack',id:code});
+    expect(player.practicePack === code, code+' assignment');
+    expect(player.gold === start.gold && player.ethics === start.ethics && player.casesDone === 0, code+' score');
+  }
+  const saved = await (await api('/api/account/state',who)).json();
+  expect(saved.state.practicePack === ETHICS_ATLAS.places.at(-1).code, 'saved assignment');
 });
 
 const clientId = `smoke-${Date.now()}`;

@@ -107,6 +107,7 @@ export function notebookMarkdown({ notes, pages }) {
         at && date.format(at)].filter(Boolean).join(' · '), '',
       topics.map(t => t.title).join(' · '), '', s.body, '', '**' + s.rule + '**', '', explanation, '',
       'Preferred reply — ' + preferred.text, '');
+    if (s.authorityUrl) out.push(s.authorityUrl, '');
     if (s.sourceNote) out.push(s.sourceNote, '');
     if (s.sourceUrl) out.push('[Cited source](' + s.sourceUrl + ')', '');
     if (note.preview) out.push('Session practice · ' + (note.preview.open ? 'To review' : 'Correct'), '');

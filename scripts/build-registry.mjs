@@ -6,6 +6,7 @@ import { readFile,writeFile } from 'node:fs/promises';
 import { ALL_MAIL_SCENARIOS } from '../js/data/mail.js';
 import { STUDY_CASES } from '../js/data/study-cases.js';
 import { caseRules } from '../js/data/collections.js';
+import { ETHICS_ATLAS } from '../js/data/ethics-atlas.js';
 import { CANADA_PACK } from '../js/data/canada.js';
 
 const index={};
@@ -13,7 +14,7 @@ for(const q of [...ALL_MAIL_SCENARIOS,...STUDY_CASES]){
   if(!q.jurisdiction)continue;
   if(index[q.id])throw new Error('Duplicate registry question '+q.id);
   const citations=caseRules(q).map(({shelf,rule})=>({edition:shelf.snapshot,rule}));
-  const edition=citations[0]?.edition||q.sourceChecked||(q.sourceType==='canada-style'?CANADA_PACK.version:q.sourceNote);
+  const edition=q.office ? 'Ethics Check · '+q.jurisdiction+' · '+ETHICS_ATLAS.sha.slice(0,12) : citations[0]?.edition||q.sourceChecked||(q.sourceType==='canada-style'?CANADA_PACK.version:q.sourceNote);
   const revision=createHash('sha256').update(JSON.stringify({q,edition,citations})).digest('hex').slice(0,24);
   index[q.id]={revision,edition};
 }

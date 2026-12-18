@@ -122,7 +122,7 @@ export async function registryDesk({page,card,add,button,link,online,onDispose,p
   function facts(box,item){
     const s=item.question;
     card(box,item.area+' · '+(item.graded?'Scored':'Ungraded')+' · Revision '+item.revision,s.subject+'\n'+s.body);
-    for(const c of s.choices)card(box,c.grade,c.text+'\n'+c.why);
+    for(const c of s.choices)card(box,c.grade,c.text+(c.why?'\n'+c.why:''));
     card(box,s.rule,s.explanation);
     if(s.sourceNote)add(box,'p',s.sourceNote);
     if(s.sourceUrl)link(box,'Publisher source ↗',s.sourceUrl);

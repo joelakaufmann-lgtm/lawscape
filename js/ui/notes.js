@@ -218,6 +218,7 @@ export function openNotebook(ui, player, sessionNotes, {reports, practice, revie
       add(source, 'p', rule.text);
     }
     if (s.sourceNote) add(reader, 'p', s.sourceNote, 'note-caption');
+    if (s.authorityUrl) link(reader, 'Source record ↗', s.authorityUrl);
     if (s.sourceUrl) link(reader, 'Cited source ↗', s.sourceUrl);
     if (outstanding) button(reader, 'Review question →', () => review(outstanding, s, temporary), 'note-review');
     if (note.preview) {

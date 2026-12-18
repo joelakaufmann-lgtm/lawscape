@@ -2,6 +2,8 @@
 // citations and source URLs travel to the account service, not the rule books.
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { ETHICS_ATLAS } from '../js/data/ethics-atlas.js';
+import { NOTE_TOPICS } from '../js/data/note-topics.js';
 import { RULE_LIBRARY } from '../js/data/rules.js';
 
 const read = file => readFile(new URL('../' + file, import.meta.url), 'utf8');
@@ -99,6 +101,27 @@ const header = '// Generated from content/questions/us by scripts/build-us-quest
 const emit = (name, data) => 'export const ' + name + ' = ' + JSON.stringify(data, null, 2) + ';\n';
 await writeFile(new URL('../js/data/us-questions.js', import.meta.url),
   header + emit('US_PACKS', packs) + emit('STUDY_PACKS', studyPacks) + emit('US_SCENARIOS', scenarios));
-// Keep study questions and reference books out of the server-side grading graph.
-await writeFile(new URL('../js/data/study-cases.js', import.meta.url), header + emit('STUDY_CASES', studyCases));
-console.log('Built ' + scenarios.length + ' scored and ' + studyCases.length + ' ungraded state questions.');
+// Three independent, ungraded emails per jurisdiction. Keep authoring rows
+// compact so adding a local edition does not copy its text into the Worker.
+const rows=[];
+const counts=new Map();
+for(const line of (await read('content/questions/us/barmail.md')).split('\n').filter(row=>/^\| [A-Z]{2} \|/.test(row))){
+  const fields=line.split('|').slice(1,-1).map(s=>s.trim());
+  assert.ok(fields.length===9 && fields.every(Boolean),line);
+  const [postal,rule,topics,subject,body,answer,a,b,note]=fields;
+  const code=postal.toLowerCase();
+  assert.ok(ETHICS_ATLAS.places.some(p=>p.code===code),postal);
+  assert.ok(topics.split(' ').every(id=>NOTE_TOPICS.some(t=>t.id===id)),line);
+  assert.equal(new Set([answer,a,b]).size,3,line);
+  const difficulty=(counts.get(code)||0)+1;
+  counts.set(code,difficulty);
+  rows.push([code,difficulty,rule,topics,subject,body,answer,a,b,note]);
+}
+for(const place of ETHICS_ATLAS.places)assert.equal(counts.get(place.code),3,place.name);
+assert.equal(new Set(rows.map(r=>r[5])).size,168);
+const records=rows.map(row=>'  '+JSON.stringify(row)).join(',\n');
+const source=header+"import { officeEmail } from './office-mail.js';\n"+
+  'const offices = [\n'+records+'\n].map(officeEmail);\n'+
+  'export const STUDY_CASES = [\n'+JSON.stringify(studyCases,null,2).slice(2,-2)+',\n  ...offices,\n];\n';
+await writeFile(new URL('../js/data/study-cases.js', import.meta.url),source);
+console.log('Built '+scenarios.length+' scored and '+(studyCases.length+rows.length)+' ungraded U.S. cases.');

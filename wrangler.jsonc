@@ -16,6 +16,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "lawscape",
   "main": "server/worker.mjs",
+  "minify": true,
   "compatibility_date": "2026-10-29",
   "assets": {
     "directory": "./dist",

@@ -98,11 +98,12 @@ export function domeActivities(api){
   }
   function review(entry,s,temporary,filter){
     const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
+    if(s.studyOnly)add(box,'p','Ungraded · Pending independent legal review');
     card(box,'Your last reply',s.choices[entry.choiceIndex]?.text||'Retired choice');
     const answers=add(box,'div');
     const reveal=async choice=>{
       answers.replaceChildren();
-      if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why);
+      if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why||choice.text);
       const key=s.choices.find(c=>c.grade==='correct');
       card(answers,'Preferred reply',key?.text);
       card(answers,s.rule,s.explanation||key?.why);

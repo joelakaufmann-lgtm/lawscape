@@ -1,6 +1,6 @@
 import { STUDY_CASES } from '../data/study-cases.js';
 import { caseRules, STUDY_SHELVES, shelfForPack, searchShelf } from '../data/collections.js';
-import { PRACTICE_PACKS } from '../data/practice-packs.js';
+import { PRACTICE_PACKS, packSummary } from '../data/practice-packs.js';
 import { CALIFORNIA_SCENARIOS, NEW_YORK_SCENARIOS } from '../data/state-questions.js';
 import { GLOBAL_CURRICULUM } from '../data/jurisdictions.js';
 import { ETHICS_ATLAS } from '../data/ethics-atlas.js';
@@ -73,7 +73,6 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, 
     canada:'Canada · FLSC Model Code', englandwales:'England & Wales · SRA'};
   const sourcePath = p => skill + '/blob/' + data.atlas.sha + '/example-skills/' + p.path;
   const states = PRACTICE_PACKS.filter(p => p.state);
-  const studyPacks = states.filter(p => p.studyOnly);
   const catalogue = skill + '/blob/' + data.atlas.sha + '/';
   const fold = word => word.normalize('NFD').replace(/[\u0300-\u036fʻ’']/g, '').toLowerCase().trim();
   const complete = data.atlas.places.filter(p => p.status === 'Complete').length;
@@ -152,7 +151,7 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, 
   function atlas() {
     page('atlas','Law Library  /  Catalogue','U.S. sources',`
       ${reviewNotice}
-      <p>Try a source check in any of the 50 states, D.C. and five territories. Linda also offers BarMail case packs in ${states.length} states.</p>
+      <p>Try a source check in any of the 50 states, D.C. and five territories. Linda also offers BarMail case packs in all ${states.length} jurisdictions.</p>
       <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check snapshot')} (${data.atlas.snapshot}) covers all four categories in ${complete} jurisdictions. Some files contain only historical or role-specific advice. Check current text with the publisher. See ${link(catalogue+'example-skills/DOWNLOADS-NEEDED.md','remaining gaps')}.</p>
       <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="Place, code, topic or publication">
         <select aria-label="Filter U.S. sources" id="status"><option value="">All jurisdictions</option><option value="packs">BarMail packs</option><option value="local">Local shelves</option><option value="unconfirmed">Unconfirmed material</option><option value="reviews">Research leads</option><option value="untried">Untried checks</option><option value="missed">Checks to review</option>${topics.map(t=>`<option>${t}</option>`).join('')}</select></div>
@@ -180,14 +179,13 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, 
       $('#places').innerHTML = rows.map(p=>{
         const shelf = data.shelves.find(s=>s.code===p.code);
         const assignment = states.find(s => s.id === p.code);
-        const summary = assignment ? assignment.count + (assignment.studyOnly ? ' ungraded' : ' scored') + ' cases · ' +
-          (assignment.review === 'pending' ? 'review pending' : 'no independent sign-off recorded') : 'No BarMail pack';
+        const summary = assignment ? packSummary(assignment) + ' · Pending independent legal review' : 'No BarMail pack';
         const exercise=exercises.get(p.code);
         const progress=missed(exercise)?' · Review':attempted(p.code)?' · Correct':'';
         return `<div class="source-entry"><div class="place"><div><strong>${escapeHTML(p.name)} · ${p.code.toUpperCase()}</strong>
           <span>${exercise.topic} · ${escapeHTML(exercise.title)}${progress}<br>${summary} · ${shelf?'Local shelf':'External references'}
           ${p.unconfirmed ? ' · Includes unconfirmed material' : ''}${p.code === 'mp' ? ' · Incorporated ABA text and signed Rule 5(d) order missing' : ''}</span></div>
-          <div class="links">${checkLink(p.code)}${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}</div></div>
+          <div class="links">${checkLink(p.code)}${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}</div></div>
           <details><summary>Sources and limits${p.leads.length?' · '+p.leads.length+' research lead'+(p.leads.length===1?'':'s'):''}</summary>
           <p class="note">${escapeHTML(exercise.explanation)}${shelf?' Local shelf · '+escapeHTML(shelf.snapshot):''}</p>
           <div class="links">${link(sourcePath(p),p.code==='dc'?'Conduct pointers':'Conduct record')}
@@ -283,9 +281,11 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, 
     <div class="rule">${escapeHTML(rule.text)}</div></details>`;
 
   function study(id) {
+    const chosen = states.find(p => p.id === (id || pack));
     const q = STUDY_CASES.find(item => item.id === id)
-      || STUDY_CASES.find(item => item.shelfId === shelfForPack(id || pack)) || STUDY_CASES[0];
-    const cases = STUDY_CASES.filter(item => item.shelfId === q.shelfId);
+      || STUDY_CASES.find(item => item.sourceType === chosen?.sourceType) || STUDY_CASES[0];
+    const cases = STUDY_CASES.filter(item => item.sourceType === q.sourceType);
+    const attachment = cases.find(item => parallels.includes(item));
     const index = cases.indexOf(q);
     const next = cases.slice(index + 1).concat(cases.slice(0, index)).find(item => !attempts.has(item.id));
     const comparing = parallels.includes(q);
@@ -297,23 +297,23 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, 
     }
     page('study','Law Library  /  Practice desk', q.jurisdiction + ' · ' + q.subject, `
       <div class="row">
-        <select id="study-pack" aria-label="Practice state">${studyPacks.map(p =>
-          `<option value="${p.id}" ${p.sourceType === q.sourceType ? 'selected' : ''}>${p.label} · ${p.count} cases</option>`).join('')}</select>
+        <select id="study-pack" aria-label="Practice jurisdiction">${states.map(p =>
+          `<option value="${p.id}" ${p.sourceType === q.sourceType ? 'selected' : ''}>${p.label} · ${p.studyCount} cases</option>`).join('')}</select>
         <select id="study-case" aria-label="Choose a case">${cases.map((item,i) =>
           `<option value="${item.id}" ${item === q ? 'selected' : ''}>${attempts.has(item.id) ? '✓ ' : ''}${i + 1}. ${escapeHTML(item.subject)}</option>`).join('')}</select>
       </div>
-      <p class="note">Ungraded · Independent review pending. Notes last for this session. Your assignment, gold and Ethics stay the same.</p>
+      <p class="note">Ungraded · Pending independent legal review. Notes last for this session. Your assignment, gold and Ethics stay the same.</p>
       ${comparing ? `<strong>Friday’s attachment · Try the same delivery in another state</strong><div class="questions">${compareButtons(q)}</div>` : ''}
-      <p class="micro">${index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
+      <p class="micro">${q.office ? 'BarMail' : index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
       <p>${escapeHTML(q.body)}</p>
       <div class="choices">${choices.map((choice,j) => `<button data-answer="${j}"><b>${'ABC'[j]}</b><span>${escapeHTML(choice.text)}</span></button>`).join('')}</div>
       <div id="feedback" aria-live="polite"></div>
       <div id="case-rules">${caseRules(q).map(studyRule).join('')}</div>
       <div class="links"><button data-study="${cases[(index + 1) % cases.length].id}">Next case →</button>
-        ${!comparing ? `<button data-study="${cases.find(item => parallels.includes(item)).id}">Compare Friday’s attachment →</button>` : ''}
-        <button data-shelf="${q.shelfId}">Browse ${q.jurisdiction} rules →</button></div>`);
+        ${!comparing && attachment ? `<button data-study="${attachment.id}">Compare Friday’s attachment →</button>` : ''}
+        ${q.shelfId ? `<button data-shelf="${q.shelfId}">Browse ${q.jurisdiction} rules →</button>` : link(q.sourceUrl, 'Publisher') + link(q.authorityUrl, 'Source record') + checkLink(q.office)}</div>`);
 
-    $('#study-pack').onchange = () => study(STUDY_CASES.find(item => item.shelfId === shelfForPack($('#study-pack').value)).id);
+    $('#study-pack').onchange = () => study($('#study-pack').value);
     $('#study-case').onchange = () => study($('#study-case').value);
     function reveal(selected, scroll) {
       attempts.set(q.id, selected);
@@ -328,8 +328,8 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, 
       if (comparing) $('.questions').innerHTML = compareButtons(q);
       const others = comparing ? parallels.filter(item => item !== q && attempts.has(item.id)) : [];
       $('#feedback').innerHTML = `<h3>${selected.grade === 'correct' ? 'That matches the key.' : 'Compare your reply'}</h3>
-        ${selected.why ? `<p>${escapeHTML(selected.why)}</p><p><strong>Preferred reply</strong> · ${escapeHTML(q.choices.find(c => c.grade === 'correct').text)}</p>` : ''}
-        <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>
+        ${selected.grade !== 'correct' ? `<p>${escapeHTML(selected.why || selected.text)}</p><p><strong>Preferred reply</strong> · ${escapeHTML(q.choices.find(c => c.grade === 'correct').text)}</p>` : ''}
+        <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>${q.office ? `<p>${escapeHTML(q.sourceNote)}</p>` : ''}
         ${q.id === 'id_unsigned' ? '<details><summary>What if the drafting fee was unpaid?</summary><p>Without payment, the unsigned document may fall within the exception. Separately, 1.16A(f) limits withholding file materials for nonpayment when it would cause imminent prejudice to the client.</p></details>' : ''}
         ${others.length ? `<h3>Compare your other offices</h3>${others.map(item => `<p><strong>${item.jurisdiction}</strong> · ${escapeHTML(item.explanation)}</p>${caseRules(item).map(studyRule).join('')}`).join('')}` : ''}
         <div class="links"><button id="retry-study">Try again</button>
@@ -371,7 +371,7 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, 
       });
       const done = answers[1-i]!=null;
       $('#feedback').innerHTML = `<h3>${correct?'That matches the key.':'Review the highlighted choice.'}</h3>
-        <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>
+        <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>${q.office ? `<p>${escapeHTML(q.sourceNote)}</p>` : ''}
         ${done?`<h3>What changed?</h3><p>The California example asks how much you can read once privilege and the error are apparent. The New York example asks what notice Rule 4.4(b) requires. Other law may impose additional duties. Compare both sources before drawing a broader conclusion.</p>
         <div class="links">${link(caseUrl('california'),'California 4.4')} ${link(caseUrl('newyork'),'New York 4.4(b)')}</div>`:''}
         <div class="links"><button data-case="${1-i}">${done?'Review':'Try'} ${data.cases[1-i].jurisdiction} →</button><button id="retry">Try again</button></div>`;

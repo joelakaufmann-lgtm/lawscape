@@ -37,7 +37,7 @@ test('proof stays private, approval requires two separate checks, display is opt
   assert.ok(call('display',{id,visible:true}).ok);
   assert.deepEqual(flair(),['Nevada']);
   const items=call('queue').items;
-  assert.equal(items.length,15);assert.ok(items.every(item=>item.area==='Nevada'));
+  assert.equal(items.length,18);assert.ok(items.every(item=>item.area==='Nevada'));
   const other=ALL_MAIL_SCENARIOS.find(s=>s.jurisdiction==='California');
   assert.equal(call('question',{id:other.id,revision:items[0].revision}).ok,false);
   assert.ok(call('question',items[0]).item.question.choices.length);
@@ -49,7 +49,7 @@ test('proof stays private, approval requires two separate checks, display is opt
 test('a correction binds to a revision, keeps the original key, accepts ungraded questions and never publishes',()=>{
   const {call,approve}=registry();approve('Nevada');approve('Idaho');
   const queue=call('queue').items;
-  assert.equal(queue.length,30);
+  assert.equal(queue.length,36);
   const testItem=queue.find(i=>i.area==='Idaho');assert.equal(testItem.graded,false);
   const q=queue.find(i=>i.area==='Nevada');
   const before=structuredClone(call('question',q).item);

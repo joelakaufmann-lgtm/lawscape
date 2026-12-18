@@ -12,7 +12,7 @@ and improve your office while protecting your Ethics.
 Try [Four minutes for water](https://joelakaufmann-lgtm.github.io/lawscape/water.html) without a save. In the game, open **Judge’s Chambers → AI debate** to test a mandate before or after the vote.
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.39.0
+game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.40.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Open **District Court → Mock Jury** to draw nine jurors and two alternates from
@@ -126,7 +126,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.39.0** includes lighting, zoom, an
+Version **0.40.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -135,7 +135,7 @@ exhibits, a robot court reporter, a 20-second objection clock and an exportable
 learning ledger, paying gold under federal or California rules, two arcade cabinets at Shannon's, a zen garden in Linda's office, and, in the online firm, a chat bar,
 named desks, a shared billable-hours board and a personal apartment for every
 attorney. The library and study list support practice across
-twelve U.S. states, Canada, England & Wales and the MPRE. Prefer a quick look first?
+56 U.S. jurisdictions, Canada, England & Wales and the MPRE. Prefer a quick look first?
 [Watch the pre-Mars 30-second demo](media/lawscape-demo-30s.mp4).
 
 ## Three ways to play
@@ -242,6 +242,7 @@ answers, the private attorney registry and State Bar flags.
 
 | Question pack | Questions | What you practice |
 | --- | ---: | --- |
+| [U.S. office emails](content/questions/us/barmail.md) | 168 | Three ungraded emails per jurisdiction, including D.C. and five territories. Pending independent legal review. |
 | California | 20 | California professional responsibility |
 | Hawaiʻi, Idaho, Maine and Nebraska | 60 | 15 ungraded cases per state. Compare Friday’s attachment in the Library. Independent review pending. |
 | Illinois, Minnesota, Nevada, Ohio, Texas and Washington | 90 | 15 per state with cited rule text and feedback. Independent review pending. |
@@ -251,8 +252,8 @@ answers, the private attorney registry and State Bar flags.
 | Canada | 25 | Ontario, BC and Saskatchewan practice; practitioner review pending |
 | LawScape original dilemmas | 21 | Fictional office dilemmas with mixed Arizona/Nevada rule labels |
 
-**346 BarMail questions.** Mixed practice draws on 286 scored questions. For the
-60 ungraded cases, choose a new state in BarMail or visit **Law Library →
+**514 BarMail questions.** Mixed practice draws on 286 scored questions. For the
+228 ungraded cases, choose a U.S. jurisdiction in BarMail or visit **Law Library →
 State packs**. Your assignment is saved. Ungraded replies last for the
 session and have no effect on gold, Ethics, streaks or billable time.
 Every question includes an explanation. The public Law Library and the

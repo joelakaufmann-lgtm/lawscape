@@ -1,5 +1,10 @@
 # LawScape changelog
 
+## 0.40.0 — December 18, 2026 · BarMail in 56 U.S. jurisdictions
+
+- Choose any state, D.C. or one of five territories in BarMail, Linda’s office or the Journal. Each has three new office emails with suggested replies and sources. All 168 are ungraded and pending independent legal review.
+- Practice the same cases at the Law Library. BarMail now has 514 questions, including 286 scored and 228 ungraded. Mixed MPRE, scored progress and existing saves carry forward.
+
 ## 0.39.0 — December 17, 2026 · Ethics research in 56 U.S. jurisdictions
 
 - Try one source check for every state, D.C. and five territories, plus three international exercises. All 59 are ungraded and pending independent legal review.

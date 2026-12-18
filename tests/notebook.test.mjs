@@ -83,7 +83,7 @@ test('a full notebook is bounded by the question bank and all topics have distin
   player.noteIds = ALL_MAIL_SCENARIOS.map(s => s.id);
   const session = new Map(STUDY_CASES.map(s => [s.id, {s, ...attempts(10)}]));
   const {notes, pages, edges} = buildNotebook(player,session);
-  assert.equal(notes.length, 346);
+  assert.equal(notes.length, 514);
   assert.ok(notes.every(n => n.preferred && n.explanation && n.topics.length));
   for (const {a,b,shared} of edges) {
     assert.notEqual(a,b);

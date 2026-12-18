@@ -84,18 +84,21 @@ Mixed practice rotates between scored packs at your level. Check the jurisdictio
 shown beside each subject line.
 
 For cases from one jurisdiction, use **Travel → Linda’s Office**. Talk to
-**Linda Firestone** and choose **Change case assignments**. Pick California,
-Illinois, Minnesota, Nevada, New York, Ohio, Texas, Washington, Canada or
+**Linda Firestone** and choose **Change case assignments**. Pick any U.S. jurisdiction, Canada or
 England & Wales. Choose **US MPRE-style** for ongoing exam practice or
 **Mixed practice** to return to rotating cases. Your choice is free, takes
 effect immediately and stays with your attorney. You keep your answers and
 rewards. Returning attorneys keep their previous selection.
 
-Choose **Hawaiʻi**, **Idaho**, **Maine** or **Nebraska** for 15 ungraded cases
-per state. Try any level. While the keys await independent practitioner review,
-these replies earn no gold or billable time and leave Ethics, streaks and your
-study list unchanged. BarMail remembers your selection across sessions. Reloading
-resets ungraded replies, so you can try them again.
+Each of the 50 states, D.C. and five territories offers three ungraded
+BarMail emails. **Pending independent legal review.** Open a subject at any
+level, pick a reply and compare it with the suggested response and source.
+Hawaiʻi, Idaho, Maine and Nebraska each offer 15 additional ungraded cases.
+California, Illinois, Minnesota, Nevada, New York, Ohio, Texas and Washington
+also have scored mail in a separate section.
+
+Ungraded replies leave gold, billable time, Ethics and streaks unchanged.
+BarMail remembers your selection. Reloading resets ungraded replies.
 
 You can also switch in BarMail or **Journal → Firm jurisdictions**.
 The [jurisdiction catalog](JURISDICTIONS.md)
@@ -423,7 +426,7 @@ catalogue for U.S. sources or the pearl reading room for world collections.
 - **Export Markdown** downloads the whole notebook, including any session notes. The game builds pages from its practice material. It leaves conversations, searches and private drafts out of the notebook.
 - Select **My Library** on the wall and open your report. Review scored misses by jurisdiction, try another reply and reveal the preferred answer and sources. A reviewed item stays open until a correct scored reply. Repeat misses replace the previous choice. Ungraded misses are available under **Session practice** until you leave. Practice remains private and carries no rewards, damage or billable time.
 - The **Treatises** shelf shows subscription access. **Search Rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. Rule search and personal reports are free. The 250-gold subscription unlocks the treatises, Desk research at both firm offices and eligibility for Riley’s 100-gold hints with the Paralegal upgrade.
-- **State packs** lets you practice all 60 new cases without changing your assignment. Start with the first five or jump to any subject. Open **Friday’s attachment** to compare the same delivery across four states. Try a reply, then select a second state to compare explanations and read both rules.
+- **State packs** lets you practice all 228 ungraded cases without changing your assignment. Start with the first five or jump to any subject. Open **Friday’s attachment** to compare the same delivery across four states. Try a reply, then select a second state to compare explanations and read both rules.
 - **Case study** puts the same problem in California and New York. Try both replies, check the explanations, then compare the authorities. Practice here leaves your gold, Ethics and BarMail progress alone.
 - **U.S. sources** covers 50 states, D.C. and five territories. Search by postal code, place, topic or publication. Open **Sources and limits** for the [Ethics Check](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) records and research leads. Every jurisdiction has material in all four categories. Some texts are historical, unconfirmed or specific to one role. Check the publisher and later changes. Use **BarMail packs** or **Local shelves** to find the separate case packs or offline rule collections.
 - **World** opens the England and Wales and Canadian shelves and lets you search 40 international research guides by legal system or profession. Filter by multiple professions or by decision lessons. Guide and publication links need internet access. The Canadian national model code is distinct from provincial practice rules.
@@ -886,8 +889,7 @@ feedback to see the relevant passages.
 The library includes 13 state collections, the FLSC Model Code and SRA
 standards, plus separate indexes of MPRE and Canadian practice notes. Check the
 edition and follow the publisher link for changes. Search by rule number or
-subsection, such as **1.15A(h)(5)** in Washington. After answering any of the
-12 state packs’ cases, expand the cited rules directly in BarMail.
+subsection, such as **1.15A(h)(5)** in Washington. After answering, open the publisher link or expand matching local rules in BarMail when available.
 Riley's paid hint identifies the rule for
 the open ethics question when the required upgrades are owned.
 

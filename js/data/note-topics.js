@@ -384,5 +384,6 @@ const topics = {
 };
 
 export function noteTopicIds(scenario) {
+  if (scenario.office && scenario.studyOnly) return scenario.topics;
   return Object.hasOwn(topics, scenario.id) ? topics[scenario.id].split(' ') : [];
 }

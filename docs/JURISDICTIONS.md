@@ -2,7 +2,7 @@
 
 [Play LawScape](https://joelakaufmann-lgtm.github.io/lawscape/) · [Player guide](PLAYING.md)
 
-## BarMail — 346 questions
+## BarMail — 514 questions
 
 New attorneys start with three **Mixed MPRE** cases from the existing U.S.
 exam-style pack. After those replies, **Mixed practice** rotates between the
@@ -11,17 +11,20 @@ Linda’s Office**, speak to **Linda Firestone** and choose **Change case
 assignments**. You can switch at any time, including before the first question.
 BarMail and **Journal → Firm jurisdictions** share that selection.
 
-**286 scored questions and 60 ungraded cases.** Choose one of the four
-ungraded packs in BarMail or open **Law Library → State packs**. Try all
+**286 scored questions and 228 ungraded cases.** All 50 states, D.C. and
+five territories have three ungraded office emails each, pending independent
+legal review. Eight states also have scored cases. Hawaiʻi, Idaho, Maine and
+Nebraska each have 15 additional ungraded cases. Choose a jurisdiction in BarMail or open **Law Library → State packs**. Try all
 levels freely. The assignment persists across sessions. Ungraded replies
 leave your gold, Ethics, billable time and progress unchanged.
 
-The table counts distinct questions across all levels. The ten linked state
+The first row counts the three emails per jurisdiction. The other rows list additional questions. The ten linked state
 packs each have five foundation, seven practice and three advanced cases.
 Follow a state link for the questions, answers and explanations.
 
 | Pack | Questions | Coverage |
 | --- | ---: | --- |
+| [U.S. office emails](../content/questions/us/barmail.md) | 168 | One foundation, one practice and one advanced email in each jurisdiction |
 | US MPRE-style | 69 | Original model-rule and exam-style practice |
 | California | 20 | California professional responsibility |
 | [Hawaiʻi](../content/questions/us/hi.md) | 15 | Ungraded · Short-term service, conflicts and follow-up at a clinic |
@@ -51,7 +54,7 @@ without a new legal review.
 
 The fictional **State of Juris** apprenticeship offers six writing assignments,
 two synthetic files and one capstone. It uses supplied office policies and
-authored checklist feedback. These activities are not included in the 346-question
+authored checklist feedback. These activities are not included in the 514-question
 total and do not imply a reviewed real-jurisdiction firm curriculum.
 
 Full jurisdiction-specific firm curricula remain future work. The **Canada**

@@ -24,8 +24,8 @@ test('all 118 released questions retain their content and identifiers after relo
 });
 
 test('California and New York remain isolated at every tier, with readable sources and explanations', async () => {
-  assert.deepEqual(PRACTICE_PACKS.map(pack => [pack.id, pack.count]),
-    [['mixed', 286], ['mpre', 69], ['ca', 20], ['hi', 15], ['id', 15], ['il', 15], ['me', 15], ['mn', 15], ['ne', 15], ['nv', 15], ['ny', 33],
+  assert.deepEqual(PRACTICE_PACKS.filter(p => !p.studyOnly).map(pack => [pack.id, pack.scored ?? pack.count]),
+    [['mixed', 286], ['mpre', 69], ['ca', 20], ['il', 15], ['mn', 15], ['nv', 15], ['ny', 33],
       ['oh', 15], ['tx', 15], ['wa', 15], ['canada', 25], ['sqe', 28], ['juris', 21]]);
   for (const s of [...CALIFORNIA_SCENARIOS, ...NEW_YORK_SCENARIOS]) {
     assert.equal(s.gold, s.difficulty === 1 ? 35 : s.difficulty === 2 ? 45 : 60, `${s.id} pays by difficulty, not by option count`);
@@ -181,13 +181,13 @@ test('all eight scored states link answers to their own rules and support subsec
 
 test('the library distinguishes local rules, exercise summaries and source-only gaps', () => {
   for (const p of ETHICS_ATLAS.places) assert.equal(new URL(p.publisher).protocol, 'https:');
-  for (const pack of PRACTICE_PACKS.filter(p => p.state)) {
+  for (const pack of PRACTICE_PACKS.filter(p => p.state && p.count > 3)) {
     assert.equal(STUDY_SHELVES.find(s => s.id === shelfForPack(pack.id))?.code, pack.id);
   }
   assert.equal(STUDY_SHELVES.find(s => s.id === 'mpre').rules.length, 69);
   assert.equal(STUDY_SHELVES.find(s => s.id === 'canada-practice').rules.length, 8);
   assert.ok(STUDY_SHELVES.find(s => s.code === 'tx').rules.find(r => r.number === '3.01').text);
   assert.ok(!STUDY_SHELVES.some(s => s.code === 'dc'));
-  assert.ok(!PRACTICE_PACKS.some(p => p.id === 'dc'));
+  assert.ok(PRACTICE_PACKS.some(p => p.id === 'dc' && p.studyOnly));
   assert.ok(ETHICS_ATLAS.places.find(p => p.code === 'ky').unconfirmed);
 });

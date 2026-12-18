@@ -118,7 +118,7 @@
     const { RULE_LIBRARY } = require("js/data/rules.js");
     const { caseRules } = require("js/data/collections.js");
     const { STUDY_CASES } = require("js/data/study-cases.js");
-    const { PRACTICE_PACKS, practicePack, packIdForSourceType } = require("js/data/practice-packs.js");
+    const { PRACTICE_PACKS, practicePack, packSummary, packIdForSourceType } = require("js/data/practice-packs.js");
     const { CANADA_PACK } = require("js/data/canada.js");
     const { canadaProgress } = require("js/canada.js");
     const { renderCanadaEmail } = require("js/ui/canada.js");
@@ -1754,7 +1754,7 @@
       const current = inMpreIntro(state) ? 'Mixed MPRE → Mixed practice' : practicePack(state.practicePack).label;
       const sections = [
         ['Practice', PRACTICE_PACKS.filter(p => !p.state && !p.international)],
-        ['U.S. states', PRACTICE_PACKS.filter(p => p.state)],
+        ['U.S. jurisdictions', PRACTICE_PACKS.filter(p => p.state)],
         ['Other jurisdictions', PRACTICE_PACKS.filter(p => p.international)],
       ];
       body.innerHTML = `<div class="study-ui" data-mode="assignments">
@@ -1764,7 +1764,7 @@
         <button class="textlink" id="assignment-sources">Practice research in all 56 U.S. jurisdictions · Pending independent legal review →</button>
         ${sections.map(([label, packs]) => `<h3>${label}</h3><div class="assignment-grid">${packs.map(p =>
           `<button data-assign="${p.id}" aria-pressed="${!inMpreIntro(state) && p.id === state.practicePack}"><strong>${escapeHtml(p.label)}</strong>
-            <span>${p.count} questions${p.studyOnly ? ' · Ungraded' : ''}${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
+            <span>${packSummary(p)}${p.review === 'pending' ? ' · Pending independent legal review' : ''}</span></button>`).join('')}</div>`).join('')}
         <p class="note">Canada covers Ontario, BC and Saskatchewan. LawScape originals mix Arizona and Nevada labels.</p></div>`;
       $('assignment-sources').onclick=()=>readingRoom('us_atlas');
       const buttons = [...body.querySelectorAll('[data-assign]')];
@@ -1986,7 +1986,7 @@
     const introOption = new Option('Mixed MPRE', 'intro');
     introOption.disabled = true;
     $('email-pack').add(introOption);
-    for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label + (pack.studyOnly ? ' · Ungraded' : ''), pack.id));
+    for (const pack of PRACTICE_PACKS) $('email-pack').add(new Option(pack.label + (pack.state ? ' · ' + packSummary(pack) : ''), pack.id));
     function syncMailPack() {
       const intro = inMpreIntro(state);
       introOption.hidden = !intro;
@@ -2041,7 +2041,9 @@
     let studyRun;
     function mailQuestions() {
       const pack = practicePack(state.practicePack);
-      if (!pack.studyOnly) return practiceInbox(state, ALL_MAIL_SCENARIOS);
+      return pack.studyOnly ? studyPool(pack) : practiceInbox(state, ALL_MAIL_SCENARIOS);
+    }
+    function studyPool(pack) {
       if (studyRun !== state.runId) {
         studySeen.clear();
         studyRun = state.runId;
@@ -2073,7 +2075,7 @@
       const pool = mailQuestions();
       const received = pool.studyOnly ? pool.unread : pool.unread.filter(q => delivery.get(state.runId,q.id));
       function status(q) {
-        if (pool.studyOnly) return 'Ungraded';
+        if (q.studyOnly) return 'Ungraded';
         const row = delivery.get(state.runId,q.id);
         return (row.read ? 'Read · Needs reply' : 'Unread') + '<small>' + escapeHtml(row.stamp) + '</small>';
       }
@@ -2082,10 +2084,12 @@
       const writingTasks = isCanada ? CANADA_PACK.emails.map(task => ({...task, partner: task.fromName, skill: task.jurisdiction})) : [...WRITING_TASKS,CAPSTONE];
       const showPractice = mailFolder !== 'writing', showWriting = mailFolder !== 'practice';
       const e = escapeHtml;
+      const extra = activePack.state && !pool.studyOnly ? studyPool(activePack) : null;
+      const mailRows = items => items.map((s) => `<button type="button" class="mail-row${!s.studyOnly && !delivery.get(state.runId,s.id).read ? ' delivered' : ''}${arrivalId === s.id ? ' just-in' : ''}" data-scenario="${e(s.id)}"><span class="mail-sender">${e(s.from)}<small>${e(s.role)}</small></span><span class="mail-subject">${e(s.subject)}<small>${e(s.body.slice(0,95))}…</small></span><span class="mail-status">${status(s)}<small>${e(s.jurisdiction || '') || (s.sourceType === 'mpre-style' ? 'MPRE-style' : s.sourceType === 'sqe-style' ? 'SQE-style' : 'LawScape original · AZ/NV mixed')}</small></span></button>`).join('');
       $('email-inbox').innerHTML = `<header class="mail-inbox-heading"><div><span class="mail-eyebrow">HARDSELL &amp; FIRESTONE · INTERNAL MAIL</span><h2>${showPractice && showWriting ? 'Your inbox' : showWriting ? 'Writing assignments' : 'Ethics practice inbox'}</h2><p>Open a subject line to read and reply. All senders and correspondence are synthetic.</p></div><span class="mail-device">${hasUpgrade('work_phone') ? 'Work phone connected' : 'Office terminal'}</span></header>`
         + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda is sending three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
         + (showPractice ? `<p class="mail-notice"><button type="button" id="mail-sources">Source checks · ${activePack.state?e(activePack.label):'56 U.S. jurisdictions'}</button> Ungraded · Pending independent legal review. ${activePack.id==='mixed'?'For state case assignments, visit Linda’s Office.':'Your assignment stays the same.'}</p>` : '')
-        + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} ${pool.studyOnly ? 'Replies last for this session only. No gold, Ethics changes or billable time.' : 'Independent practitioner review pending.'}</p>` : '')
+        + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${packSummary(activePack)} · Pending independent legal review. Ungraded replies last for this session only and leave gold, Ethics and billable time unchanged.</p>` : '')
         + (pendingAttempt(state) ? '<p class="mail-notice">A partner reply is pending. You can read your mail; another graded submission waits for that reply.</p>' : '')
         + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like other scored packs. Practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
         + (state.practicePack === 'juris' ? '<p class="mail-notice">LawScape original dilemmas use mixed Arizona/Nevada rule labels for a fictional firm. They are not jurisdiction-specific practice; some cited rules (for example ER 3.10) exist in one state and not the other.</p>' : '')
@@ -2095,7 +2099,8 @@
           const status = isCanada ? canadaProgress(state).drafts[task.id] ? 'Draft saved' : latest ? 'Committed · authored guidance' : 'Test assignment' : locked ? 'Complete six replies and two files' : latest?.status === 'pending' ? 'Sent · awaiting partner' : latest ? 'Partner replied' : state.apprenticeship.drafts[task.id] ? 'Draft saved' : 'New assignment';
           return `<button type="button" class="mail-row" data-writing="${task.id}" ${locked ? 'disabled' : ''}><span class="mail-sender">${e(task.partner)}</span><span class="mail-subject">${e(task.title)}<small>${e(task.skill)} · ${e(task.prompt.slice(0,105))}…</small></span><span class="mail-status">${status}</span></button>`;
         }).join('')}</div>` : '')
-        + (showPractice ? `<h3 class="mail-group-title">Ethics practice · ${pool.levelLabel} · ${received.length} unanswered</h3>${!received.length && pool.unread.length ? '<p class="mail-notice">Your next question will arrive within a minute of active play. You can close BarMail.</p>' : ''}<div class="mail-list">${received.map((s) => `<button type="button" class="mail-row${!pool.studyOnly && !delivery.get(state.runId,s.id).read ? ' delivered' : ''}${arrivalId === s.id ? ' just-in' : ''}" data-scenario="${e(s.id)}"><span class="mail-sender">${e(s.from)}<small>${e(s.role)}</small></span><span class="mail-subject">${e(s.subject)}<small>${e(s.body.slice(0,95))}…</small></span><span class="mail-status">${status(s)}<small>${s.jurisdiction || (s.sourceType === 'mpre-style' ? 'MPRE-style' : s.sourceType === 'sqe-style' ? 'SQE-style' : 'LawScape original · AZ/NV mixed')}</small></span></button>`).join('')}</div>${!pool.unread.length ? `<p class="mail-notice">${exhaustedTierCopy(pool)}</p><button type="button" id="mail-new-round">Start another study round</button>` : ''}` : '');
+        + (showPractice && extra ? `<h3 class="mail-group-title">Ungraded · All levels · ${extra.unread.length} unanswered</h3><div class="mail-list">${mailRows(extra.unread)}</div>${extra.unread.length ? '' : '<button type="button" id="office-replay">Replay ungraded emails</button>'}` : '')
+        + (showPractice ? `<h3 class="mail-group-title">Ethics practice · ${pool.levelLabel} · ${received.length} unanswered</h3>${!received.length && pool.unread.length ? '<p class="mail-notice">Your next question will arrive within a minute of active play. You can close BarMail.</p>' : ''}<div class="mail-list">${mailRows(received)}</div>${!pool.unread.length ? `<p class="mail-notice">${exhaustedTierCopy(pool)}</p><button type="button" id="mail-new-round">Start another study round</button>` : ''}` : '');
       $('email-inbox').querySelector('.mail-inbox-heading').insertAdjacentHTML('afterend',
         '<div class="mail-controls"><input type="search" placeholder="Search sender, subject or preview" aria-label="Search this folder"><span role="status"></span></div>');
       $('email-inbox').scrollTop = 0;
@@ -2119,6 +2124,10 @@
       }
       if (arrivalId) inbox.scrollTop = scroll;
       if ($('skip-intro')) $('skip-intro').onclick = () => changeMailPack('mixed');
+      if ($('office-replay')) $('office-replay').onclick = () => {
+        for (const q of extra.eligible) studySeen.delete(q.id);
+        renderInbox();
+      };
       if ($('mail-new-round')) $('mail-new-round').onclick = () => {
         if (pool.studyOnly) {
           for (const q of pool.eligible) studySeen.delete(q.id);
@@ -2131,7 +2140,9 @@
     function openScenario(id) {
       if (!mailAccess()) return;
       if (!mailWork()) { toast(DESK_ONLY); return; }
-      const scenario = mailQuestions().unread.find((item) => item.id === id);
+      const pack = practicePack(state.practicePack);
+      const scenario = mailQuestions().unread.find(item => item.id === id)
+        || (pack.state && !pack.studyOnly && studyPool(pack).unread.find(item => item.id === id));
       if (!scenario || (!scenario.studyOnly && !delivery.get(state.runId,id))) return;
       if (!scenario.studyOnly) { delivery.read(state.runId,id); refreshMailBadge(); }
       desk.releaseWriting();
@@ -2139,6 +2150,7 @@
       $('email-inbox').classList.add('hidden');
       $('email-writing-body').classList.add('hidden');
       $('email-body').classList.remove('hidden');
+      $('email-body').scrollTop = 0;
       $('email-difficulty').classList.remove('hidden');
       hintPurchasedForCurrent = false;
       const s = currentScenario;
@@ -2177,10 +2189,10 @@
         ? `You need ${RILEY_HINT_COST} gold for Riley to research this rule.`
         : 'Pay Riley to research the relevant rule before you answer.';
       hintEl.classList.toggle('hidden', !canAskRiley);
-      if (s.shelfId) {
-        const pack = practicePack(packIdForSourceType(s.sourceType));
-        sourceEl.textContent = s.jurisdiction + (s.studyOnly ? ' · Ungraded' : '')
-          + (pack.review === 'pending' ? ' · Review pending' : '');
+      const jurisdictionPack = practicePack(packIdForSourceType(s.sourceType));
+      $('email-review').classList.toggle('hidden', !jurisdictionPack.state || jurisdictionPack.review !== 'pending');
+      if (jurisdictionPack.state) {
+        sourceEl.textContent = s.jurisdiction + (s.studyOnly ? ' · Ungraded' : '');
       }
       if (s.sourceType === 'canada-style') sourceEl.textContent = `${s.jurisdiction} · CANADA · practitioner review pending`;
 
@@ -2255,9 +2267,9 @@
       if (s.studyOnly) {
         verdictEl.textContent = result.correct ? 'Preferred reply' : 'Compare your reply';
         verdictEl.className = result.correct ? 'good' : '';
-        const why = result.correct ? '' : choice.why + ' Preferred reply — ' + s.choices.find(c => c.grade === 'correct').text + ' ';
+        const why = result.correct ? '' : (choice.why || 'Your reply — ' + choice.text) + ' Preferred reply — ' + s.choices.find(c => c.grade === 'correct').text + ' ';
         explainEl.textContent = why + s.rule + '. ' + s.explanation;
-        deltaEl.textContent = 'Ungraded · Independent review pending · No change to gold, Ethics or progress';
+        deltaEl.textContent = 'Ungraded · Pending independent legal review · No change to gold, Ethics or progress';
       } else if (result.correct) {
         verdictEl.textContent = '✔ Sound professional judgment.';
         verdictEl.className = 'good';
@@ -2340,6 +2352,12 @@
       official.rel = 'noopener';
       official.textContent = scenario.officialSourceLabel || (isSqe ? 'SRA SQE1 sample questions' : 'NCBE preparation page');
       source.append(official);
+      if (scenario.authorityUrl) {
+        const record = official.cloneNode();
+        record.href = scenario.authorityUrl;
+        record.textContent = 'Source record';
+        source.append(' · ', record);
+      }
       if (scenario.studyGuideUrl) {
         const guide = document.createElement('a');
         guide.href = scenario.studyGuideUrl;
@@ -3900,7 +3918,7 @@
         <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to explore the topics, rules and explanations behind your BarMail replies. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
         <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Choose Firm, In-House, District Attorney or Public Defender. Travel shows your office route. At either court or MBC, face the press or switch paths. Sharing privileged information costs up to 45 Ethics once per path. Visit the State Bar of Mars online to request verification.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
-        <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. For ungraded research in all 56 U.S. jurisdictions, choose <b>Source checks</b> in BarMail.</p></div></div>
+        <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. All 56 U.S. jurisdictions have ungraded emails pending independent legal review. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. For ungraded research in all 56 U.S. jurisdictions, choose <b>Source checks</b> in BarMail.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all ${Object.keys(CAMPUS).length} destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At Hardsell &amp; Firestone, take the lobby’s brass elevator to the Conference Room (2), Linda (3) or Jim (4). Use the side door for the Associates’ Floor. Ask Mara for a guided tour of the Data Center. At LQ HQ, use the lobby computers or ride the elevator to the Observatory, Laboratory, Conference Room or Ray’s Regulatory Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Home or Tailor → Wardrobe</b> for owned accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
         <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>
@@ -4174,7 +4192,7 @@
       $('title-count').textContent = total >= 200 ? `${total} questions and growing` : 'Nearly 200 questions and growing';
       const names = { juris: 'LawScape originals', sqe: 'England & Wales' };
       const states = packs.filter(p => p.state);
-      $('title-jurisdictions').innerHTML = `<li title="${states.map(p => p.label).join(', ')}">${states.length} U.S. states</li>`
+      $('title-jurisdictions').innerHTML = `<li title="${states.map(p => p.label).join(', ')}">${states.length} U.S. jurisdictions</li>`
         + packs.filter(p => !p.state).map(pack => `<li title="${pack.count} questions">${escapeHtml(names[pack.id] || pack.label)}</li>`).join('');
     }
     renderTitleFacts();
@@ -12084,6 +12102,7 @@
     Object.assign(exports, { PAINTING_PRICE, POSITIONS, PAINTINGS, painting, paintingSlots, nextPaintingSlot, hangPainting });
   },
   "js/data/practice-packs.js": (exports, require) => {
+    const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
     const { US_PACKS, STUDY_PACKS } = require("js/data/us-questions.js");
     const { SCENARIOS } = require("js/data/ethics.js");
     const { CANADA_SCENARIOS } = require("js/data/canada.js");
@@ -12091,16 +12110,28 @@
     // Keep the desk, BarMail and question totals aligned with the actual pool.
     // Mixed is the default after the opening MPRE cases.
     const ALL = [...SCENARIOS, ...CANADA_SCENARIOS];
-    const states = [
+    const existing = [
       { id: 'ca', label: 'California', sourceType: 'california-style', note: 'Original California professional-responsibility questions.' },
       { id: 'ny', label: 'New York', sourceType: 'new-york-style', note: '28 workplace emails and five short New York dilemmas.' },
       ...US_PACKS, ...STUDY_PACKS,
-    ].sort((a, b) => a.label.localeCompare(b.label, 'en'));
+    ];
+    const states = ETHICS_ATLAS.places.map(({code:id,name:label})=>{
+      const previous=existing.find(p=>p.id===id);
+      const pack=previous || {id,label,sourceType:'us-'+id,studyOnly:true,note:'Three fictional office emails covering all three levels.'};
+      const scored=pack.studyOnly ? 0 : ALL.filter(s=>s.sourceType===pack.sourceType).length;
+      const studyCount=(pack.count||0)+3;
+      return {...pack, state:true, review:'pending', scored, studyCount, count:scored+studyCount};
+    }).sort((a,b)=>a.label.localeCompare(b.label,'en'));
+
+    function packSummary(pack) {
+      if (!pack.state) return pack.count+' questions';
+      return (pack.scored ? pack.scored+' scored + ' : '')+pack.studyCount+' ungraded';
+    }
 
     const PRACTICE_PACKS = [
       { id: 'mixed', label: 'Mixed practice', sourceType: null, note: 'Rotate through scored packs. Check the jurisdiction on each email.' },
       { id: 'mpre', label: 'US MPRE-style', sourceType: 'mpre-style', note: 'Model-rule and exam-style study, not a state-specific pack.' },
-      ...states.map(pack => ({ ...pack, state: true })),
+      ...states,
       { id: 'canada', international: true, label: 'Canada', sourceType: 'canada-style', review: 'pending', note: '25 questions + 5 emails · Ontario, BC and Saskatchewan · Practitioner review: pending.' },
       { id: 'sqe', international: true, label: 'England & Wales SQE-style', sourceType: 'sqe-style', note: 'Original ethics questions for England and Wales. Five correct answers earn the powdered wig.' },
       { id: 'juris', label: 'LawScape original dilemmas', sourceType: 'lawscape', note: 'Fictional office dilemmas with their original mixed Arizona/Nevada rule labels.' },
@@ -12108,7 +12139,1561 @@
 
     const practicePack = id => PRACTICE_PACKS.find(pack => pack.id === id) || PRACTICE_PACKS[0];
     const packIdForSourceType = sourceType => PRACTICE_PACKS.find(pack => pack.sourceType && pack.sourceType === sourceType)?.id || null;
-    Object.assign(exports, { PRACTICE_PACKS, practicePack, packIdForSourceType });
+    Object.assign(exports, { packSummary, PRACTICE_PACKS, practicePack, packIdForSourceType });
+  },
+  "js/data/ethics-atlas.js": (exports, require) => {
+    // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
+    const ETHICS_ATLAS = {
+      "sha": "a3d259b5b40f9f3e5bcd39c4bce84bd29e5247a0",
+      "snapshot": "2026-12-17",
+      "places": [
+        {
+          "name": "Alabama",
+          "code": "al",
+          "status": "Complete",
+          "path": "ethics-check-al/references/rpc.md",
+          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Fuston, 343 So. 3d 1118 (Ala. 2021)",
+              "url": "https://law.justia.com/cases/alabama/supreme-court/2021/1180875.html"
+            },
+            {
+              "label": "Alabama State Bar Formal Opinion 2026-01",
+              "url": "https://www.alabar.org/office-of-general-counsel/formal-opinions/artificial-intelligence-use-best-practices-under-existing-professional-conduct-rules/"
+            }
+          ],
+          "unconfirmed": true
+        },
+        {
+          "name": "Alaska",
+          "code": "ak",
+          "status": "Complete",
+          "path": "ethics-check-ak/references/rpc.md",
+          "publisher": "https://courts.alaska.gov/rules/index.htm",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Alaska Commission on Judicial Conduct 2019-01",
+              "url": "https://acjc.alaska.gov/docs/WEBav2019-01.pdf"
+            },
+            {
+              "label": "Alaska Bar 89-2, withdrawal cross-reference",
+              "url": "https://alaskabar.org/wp-content/uploads/89-2.pdf"
+            },
+            {
+              "label": "Alaska Bar topical directory",
+              "url": "https://alaskabar.org/ethics-discipline/ethics-opinions/adopted-ethics-opinions-topical/"
+            },
+            {
+              "label": "Alaska Bar Opinion 2003-2 and earlier 91-2",
+              "url": "https://alaskabar.org/wp-content/uploads/2003-2.pdf"
+            },
+            {
+              "label": "Alaska Bar Ethics Opinion 2026-1",
+              "url": "https://alaskabar.org/wp-content/uploads/2026-1.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Arizona",
+          "code": "az",
+          "status": "Complete",
+          "path": "ethics-check-az/references/rpc.md",
+          "publisher": "https://www.azcourts.gov/rules",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Arizona Attorney General, June 17, 1920, pp. 144–145",
+              "url": "https://archive.org/download/biennialreporta11offigoog/biennialreporta11offigoog.pdf#page=155"
+            },
+            {
+              "label": "Ethics Advisory Committee court directory",
+              "url": "https://www.azcourts.gov/cld/Ethics-Advisory-Committee/Opinions-Issued-by-the-Committee"
+            },
+            {
+              "label": "Arizona Supreme Court committee EO-20-0001",
+              "url": "https://www.azcourts.gov/Portals/0/26/AEA%20Committee/Issued%20Opinions/EO-20-0001.pdf"
+            },
+            {
+              "label": "Arizona Supreme Court EAC EO-19-0004/0005/0007",
+              "url": "https://www.azcourts.gov/cld/Ethics-Advisory-Committee/Opinions-Issued-by-the-Committee"
+            }
+          ]
+        },
+        {
+          "name": "Arkansas",
+          "code": "ar",
+          "status": "Complete",
+          "path": "ethics-check-ar/references/rpc.md",
+          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Arkansas Ethics Commission 91-EC-006, attachment 89-E-19",
+              "url": "https://www.arkansasethics.com/wp-content/uploads/2020/01/91-EC-006.pdf#page=7"
+            },
+            {
+              "label": "Arkansas Supreme Court, 2021 Ark. 123",
+              "url": "https://law.justia.com/cases/arkansas/supreme-court/2021/2021-ark-123.html"
+            },
+            {
+              "label": "In re Office of Ethics Counsel, 2023 Ark. 118",
+              "url": "https://law.justia.com/cases/arkansas/supreme-court/2023/2023-ark-118.html"
+            },
+            {
+              "label": "Arkansas Bar Association Advisory Opinion 92-01",
+              "url": "https://higherlogicdownload.s3.amazonaws.com/ARKBAR/b431bcc7-935d-4530-8c1b-4e305fa123c6/UploadedImages/Ethics%20Advisory%20Opinions/92-01_Referral_Fees.pdf"
+            }
+          ]
+        },
+        {
+          "name": "California",
+          "code": "ca",
+          "status": "Complete",
+          "path": "ethics-check-ca/references/rpc.md",
+          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "State Bar rule publications",
+              "url": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
+            }
+          ]
+        },
+        {
+          "name": "Colorado",
+          "code": "co",
+          "status": "Complete",
+          "path": "ethics-check-co/references/rpc.md",
+          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Colorado Judicial Ethics Advisory Board 2025-02",
+              "url": "https://www.coloradojudicial.gov/sites/default/files/2025-07/C.J.E.A.B.%20Ad.%20Op.%202025-02.pdf"
+            },
+            {
+              "label": "Colorado Bar Association status directory",
+              "url": "https://www.cobar.org/ethicsopinions"
+            },
+            {
+              "label": "Colorado Formal Opinions 65 and 66",
+              "url": "https://www.cobar.org/ethicsopinions"
+            },
+            {
+              "label": "Colorado Bar Formal Opinions 148 and 115",
+              "url": "https://www.cobar.org/ethicsopinions"
+            }
+          ]
+        },
+        {
+          "name": "Connecticut",
+          "code": "ct",
+          "status": "Complete",
+          "path": "ethics-check-ct/references/rpc.md",
+          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Connecticut Advisory Opinion 2025-3",
+              "url": "https://portal.ct.gov/-/media/ethics/advisory_opinions/2025/advisory-opinion-no-2025-3.pdf?rev=9dceed3d7cfa416692fc584758aee8d8&hash=E1BFCBC386C0797A0B0A1B9C30994EC0"
+            },
+            {
+              "label": "Connecticut Bar Informal Opinion 24-1",
+              "url": "https://www.ctbar.org/docs/default-source/publications/ethics-opinions-informal-opinions/2024-opinions/ethics-opinion-2024-01-on-cba-letterhead.pdf"
+            },
+            {
+              "label": "Connecticut Bar Informal Opinion 25-4",
+              "url": "https://www.ctbar.org/docs/default-source/publications/ethics-opinions-informal-opinions/2025-opinions/ethics-opinion-2025-4.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Delaware",
+          "code": "de",
+          "status": "Complete",
+          "path": "ethics-check-de/references/rpc.md",
+          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Delaware JEAC 2026-1",
+              "url": "https://courts.delaware.gov/forms/download.aspx?id=347998"
+            },
+            {
+              "label": "Delaware Public Integrity Commission 00-09",
+              "url": "https://depic.delaware.gov/wp-content/uploads/sites/48/2024/12/1991-2023-Personal-or-Private-Interest.pdf"
+            },
+            {
+              "label": "Delaware State Bar Association Committee on Professional Ethics",
+              "url": "https://www.dsba.org/sections-committees/standing-committees/professional-ethics/"
+            },
+            {
+              "label": "Supreme Court amendment, paragraph 2",
+              "url": "https://courts.delaware.gov/forms/download.aspx?id=297268"
+            }
+          ]
+        },
+        {
+          "name": "Florida",
+          "code": "fl",
+          "status": "Complete",
+          "path": "ethics-check-fl/references/rpc.md",
+          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Florida Supreme Court SC20-1220",
+              "url": "https://flcourts-media.flcourts.gov/content/download/743446/opinion/sc20-1220.pdf"
+            },
+            {
+              "label": "Florida Bar Ethics Opinion 25-1",
+              "url": "https://www.floridabar.org/etopinions/opinion-25-1/"
+            }
+          ]
+        },
+        {
+          "name": "Georgia",
+          "code": "ga",
+          "status": "Complete",
+          "path": "ethics-check-ga/references/rpc.md",
+          "publisher": "https://www.gabar.org/handbook/",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Supreme Court register for S26U0157",
+              "url": "https://www.gasupreme.gov/2026-opinions/"
+            }
+          ],
+          "unconfirmed": true
+        },
+        {
+          "name": "Hawaiʻi",
+          "code": "hi",
+          "status": "Complete",
+          "path": "ethics-check-hi/references/rpc.md",
+          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "Idaho",
+          "code": "id",
+          "status": "Complete",
+          "path": "ethics-check-id/references/rpc.md",
+          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "Illinois",
+          "code": "il",
+          "status": "Complete",
+          "path": "ethics-check-il/references/rpc.md",
+          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Cook County Board of Ethics 13 A 0006",
+              "url": "https://opendocs.cookcountyil.gov/ethics/advisory-opinions/13-A-0006-ADVISORY-OPINION-Providing-Volunteer-Legal-Services-to-Persons-in-Chicago-Policy-Custody-Redacted-for-Publication.pdf"
+            },
+            {
+              "label": "Illinois ARDC Rules 603–606",
+              "url": "https://iardc.org/Files/Rules_of_the_ARDC.pdf"
+            },
+            {
+              "label": "ISBA Opinion 89-04, July 1989",
+              "url": "https://www.isba.org/ethics/opinions/8904"
+            },
+            {
+              "label": "Illinois State Bar Association Opinion 26-01",
+              "url": "https://www.isba.org/ethics/opinions/2601"
+            }
+          ]
+        },
+        {
+          "name": "Indiana",
+          "code": "in",
+          "status": "Complete",
+          "path": "ethics-check-in/references/rpc.md",
+          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Disciplinary Commission opinion list",
+              "url": "https://www.in.gov/courts/ojar/attorney-resources/opinions"
+            }
+          ]
+        },
+        {
+          "name": "Iowa",
+          "code": "ia",
+          "status": "Complete",
+          "path": "ethics-check-ia/references/rpc.md",
+          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Iowa Attorney General, June 18, 1925, p. 103",
+              "url": "https://publications.iowa.gov/36929/1/Sixteenth_Biennial_Attorney_General_1926_.pdf#page=52"
+            },
+            {
+              "label": "Iowa Supreme Court Attorney Disciplinary Board v. Willey, No. 21-0214, pp. 9–10",
+              "url": "https://www.iowacourts.gov/courtcases/13956/embed/SupremeCourtOpinion#page=9"
+            },
+            {
+              "label": "Iowa Court Rules Chapter 38",
+              "url": "https://www.legis.iowa.gov/docs/ACO/CR/LINC/11-30-2026.chapter.38.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Kansas",
+          "code": "ks",
+          "status": "Complete",
+          "path": "ethics-check-ks/references/rpc.md",
+          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Kansas Commission on Governmental Standards and Conduct 1997-15",
+              "url": "https://www.kansas.gov/kpdc-opinion/opinion/view/971"
+            },
+            {
+              "label": "Kansas Attorney General Opinion 79-25, March 8, 1979",
+              "url": "https://ksag.washburnlaw.edu/opinions/1979/1979-025.pdf"
+            },
+            {
+              "label": "KBA Legal Ethics Opinion 15-01, September 28, 2015",
+              "url": "https://kscourts.gov/KSCourts/media/KsCourts/Attorney%20Discipline/Succession-Planning-Handbook-Rev-04-2025.pdf#page=99"
+            },
+            {
+              "label": "Kansas Bar Legal Ethics Opinion 92-5",
+              "url": "https://kscourts.gov/KSCourts/media/KsCourts/Attorney%20Discipline/Succession-Planning-Handbook-Rev-04-2025.pdf#page=95"
+            }
+          ]
+        },
+        {
+          "name": "Kentucky",
+          "code": "ky",
+          "status": "Complete",
+          "path": "ethics-check-ky/references/rpc.md",
+          "publisher": "https://govt.westlaw.com/kyrules/Index",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Kentucky Supreme Court Order 2009-05, § XXII, p. 75",
+              "url": "https://www.kycourts.gov/Courts/Supreme-Court/Supreme%20Court%20Orders/200905.pdf#page=75"
+            },
+            {
+              "label": "Shake v. Ethics Committee, 122 S.W.3d 577 (Ky. 2003)",
+              "url": "https://openjurist.org/122/sw3d/577/shake-v-ethics-committee-of-the-kentucky-judiciary-1881350"
+            },
+            {
+              "label": "Kentucky Supreme Court Rule 3.160, source locator",
+              "url": "https://govt.westlaw.com/kyrules/Document/NB633D110B59011ECB0EBBCB8C7078B8C?viewType=FullText&originationContext=documenttoc&transitionType=CategoryPageItem&contextData=%28sc.Default%29"
+            },
+            {
+              "label": "Kentucky Bar Association E-458",
+              "url": "https://kybar.org/Portals/0/Admin/Ethics%20Opinions/KBA%20E-458.pdf?ver=a96G8kBH-UZb9QXwPYYH_w%3d%3d"
+            },
+            {
+              "label": "Kentucky Bar Association ethics opinions",
+              "url": "https://kybar.org/For-Members/Rules-Ethics-Information/Ethics-Opinions"
+            },
+            {
+              "label": "Kentucky Supreme Court Order 2026-42",
+              "url": "https://www.kycourts.gov/Courts/Supreme-Court/Supreme%20Court%20Orders/202642.pdf#page=51"
+            }
+          ],
+          "unconfirmed": true
+        },
+        {
+          "name": "Louisiana",
+          "code": "la",
+          "status": "Complete",
+          "path": "ethics-check-la/references/rpc.md",
+          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Supreme Court Rule XIX",
+              "url": "https://www.lasc.org/Supreme_Court_Rules?p=RuleXIX"
+            }
+          ]
+        },
+        {
+          "name": "Maine",
+          "code": "me",
+          "status": "Complete",
+          "path": "ethics-check-me/references/rpc.md",
+          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Maine Professional Ethics Commission, Opinion 221, March 13, 2020",
+              "url": "https://web.archive.org/web/20210116212933/https://www.mebaroverseers.org/attorney_services/opinion.html?id=2261243"
+            },
+            {
+              "label": "Maine Board of Overseers of the Bar, Commission index",
+              "url": "https://www.mebaroverseers.org/attorney_services/ethics_opinions.html"
+            }
+          ]
+        },
+        {
+          "name": "Maryland",
+          "code": "md",
+          "status": "Complete",
+          "path": "ethics-check-md/references/rpc.md",
+          "publisher": "https://www.mdcourts.gov/attygrievance/rules",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Maryland State Ethics Commission Opinion 80-3",
+              "url": "https://dsd.maryland.gov/advisoryopinions/Pages/advisoryo.1980.03.aspx"
+            },
+            {
+              "label": "87 Opinions of the Maryland Attorney General 126 (2002)",
+              "url": "https://oag.maryland.gov/resources-info/Documents/pdfs/Opinions/2002/87oag126.pdf"
+            },
+            {
+              "label": "Maryland State Bar Association opinion index",
+              "url": "https://www.msba.org/site/site/content/Resources-and-Tools-Content/Ethics-Opinions-and-Hotline.aspx"
+            },
+            {
+              "label": "MSBA Ethics Docket 2020-01 on subscription fees",
+              "url": "https://www.msba.org/site/content/Resources-and-Tools-Content/Ethics-Opinions/2020/2020-01.aspx"
+            }
+          ]
+        },
+        {
+          "name": "Massachusetts",
+          "code": "ma",
+          "status": "Complete",
+          "path": "ethics-check-ma/references/rpc.md",
+          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Massachusetts State Ethics Commission EC-COI-87-34",
+              "url": "https://www.mass.gov/opinion/ec-coi-87-34"
+            },
+            {
+              "label": "Boston Bar Ethics Committee Opinion 2012-01",
+              "url": "https://bostonbar.org/wp-content/uploads/2022/06/opinion-2012-1.pdf"
+            },
+            {
+              "label": "Massachusetts Board of Bar Overseers rules",
+              "url": "https://bbopublic.massbbo.org/web/f/BBORules.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Michigan",
+          "code": "mi",
+          "status": "Complete",
+          "path": "ethics-check-mi/references/rpc.md",
+          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "State Bar opinion directory",
+              "url": "https://www.michbar.org/opinions/ethicsopinions"
+            }
+          ]
+        },
+        {
+          "name": "Minnesota",
+          "code": "mn",
+          "status": "Complete",
+          "path": "ethics-check-mn/references/rpc.md",
+          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "Mississippi",
+          "code": "ms",
+          "status": "Complete",
+          "path": "ethics-check-ms/references/rpc.md",
+          "publisher": "https://courts.ms.gov/research/rules/rules.php",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Mississippi Ethics Commission 20-050-E",
+              "url": "https://www.ms.gov/msec/ethics/Opinion/Document/20050.pdf"
+            },
+            {
+              "label": "Mississippi Judiciary conduct rules, code comparisons and comments",
+              "url": "https://www.courts.ms.gov/research/rules/msrulesofcourt/rules_of_professional_conduct.pdf"
+            },
+            {
+              "label": "Mississippi Bar Opinion 267 in The Mississippi Lawyer",
+              "url": "https://msbar.org/wp-content/uploads/2025/11/The-Mississippi-Lawyer_97006_Winter-2025.pdf#page=26"
+            },
+            {
+              "label": "Mississippi court discussion of Ethics Opinion 80",
+              "url": "https://courts.ms.gov/images/OPINIONS/CO9664.PDF#page=20"
+            }
+          ]
+        },
+        {
+          "name": "Missouri",
+          "code": "mo",
+          "status": "Complete",
+          "path": "ethics-check-mo/references/rpc.md",
+          "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Missouri Supreme Court Advisory Committee, Formal Opinion 127",
+              "url": "https://mo-legal-ethics.org/formal-opinion/127/"
+            },
+            {
+              "label": "Missouri Advisory Committee Formal Opinion 125",
+              "url": "https://mo-legal-ethics.org/formal-opinion/125/"
+            },
+            {
+              "label": "Missouri Advisory Committee formal opinions",
+              "url": "https://mo-legal-ethics.org/formal-opinions-search/"
+            }
+          ],
+          "unconfirmed": true
+        },
+        {
+          "name": "Montana",
+          "code": "mt",
+          "status": "Complete",
+          "path": "ethics-check-mt/references/rpc.md",
+          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Montana Attorney General, volume 10, pages 175–177",
+              "url": "https://courts.mt.gov/external/ag-opinions/10/175.pdf"
+            },
+            {
+              "label": "State v. Landis, 2002 MT 45, paragraph 45",
+              "url": "https://law.justia.com/cases/montana/supreme-court/2002/54370af8-89bc-467b-a3ad-07aac4bd8dd1.html"
+            },
+            {
+              "label": "Montana advisory opinion 001029",
+              "url": "https://www.montanabar.org/Portals/MONTANA/001029%20elected%20disposition%20of%20practice.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Nebraska",
+          "code": "ne",
+          "status": "Complete",
+          "path": "ethics-check-ne/references/rpc.md",
+          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "Nevada",
+          "code": "nv",
+          "status": "Complete",
+          "path": "ethics-check-nv/references/nrpc.md",
+          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "New Hampshire",
+          "code": "nh",
+          "status": "Complete",
+          "path": "ethics-check-nh/references/rpc.md",
+          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "New Hampshire Attorney General · Letter to Justice Gage (1913)",
+              "url": "https://archive.org/download/annualreports19142newh/annualreports19142newh.pdf#page=341"
+            },
+            {
+              "label": "NHBA Opinion 2022-23/02",
+              "url": "https://www.nhbar.org/2022-23-02-public-prosecutors-and-referral-fees/"
+            },
+            {
+              "label": "New Hampshire Bar Opinion 2005-06/04",
+              "url": "https://www.nhbar.org/ethics/opinion-2005-06-04/"
+            },
+            {
+              "label": "NHBA Ethics Committee notice on opinions and articles",
+              "url": "https://www.nhbar.org/a-note-about-ethics-materials/"
+            },
+            {
+              "label": "NHBA advisory opinion 2012-13/04 on cloud computing",
+              "url": "https://www.nhbar.org/ethics/opinion-2012-13-04/"
+            }
+          ],
+          "unconfirmed": true
+        },
+        {
+          "name": "New Jersey",
+          "code": "nj",
+          "status": "Complete",
+          "path": "ethics-check-nj/references/rpc.md",
+          "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "New Jersey ACPE Opinion 735 Supplement",
+              "url": "https://dspace.njstatelib.org/server/api/core/bitstreams/7c6986cb-65ab-4e9d-af56-1cd31c518fbd/content"
+            },
+            {
+              "label": "New Jersey Supreme Court review of Opinion 745",
+              "url": "https://www.njcourts.gov/system/files/court-opinions/2025/a_44_23.pdf"
+            },
+            {
+              "label": "New Jersey Supreme Court review of ACPE Opinion 745",
+              "url": "https://www.njcourts.gov/system/files/court-opinions/2025/a_44_23.pdf"
+            }
+          ],
+          "unconfirmed": true
+        },
+        {
+          "name": "New Mexico",
+          "code": "nm",
+          "status": "Complete",
+          "path": "ethics-check-nm/references/rpc.md",
+          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "New Mexico Judicial Advisory Opinion 18-09",
+              "url": "https://lawlibrary.nmcourts.gov/wp-content/uploads/sites/34/2024/03/JAO-No.-18-09.pdf"
+            },
+            {
+              "label": "New Mexico State Ethics Commission, February 2, 2024 minutes",
+              "url": "https://www.sec.nm.gov/wp-content/uploads/2024/03/Meeting-Minutes-for-2024-02-02.pdf"
+            },
+            {
+              "label": "New Mexico State Bar advisory opinion directory",
+              "url": "https://www.sbnm.org/Leadership/Committees/Ethics-Advisory-Committee/Ethics-Advisory-Opinions"
+            },
+            {
+              "label": "New Mexico Advisory Opinion 1988-8",
+              "url": "https://www.sbnm.org/Portals/NMBAR/AboutUs/committees/Ethics/1988/1988-8.pdf?ver=YacW-lHGVJub8ULH8BUYOw%3D%3D"
+            },
+            {
+              "label": "New Mexico Ethics Advisory Opinion 2000-1",
+              "url": "https://www.sbnm.org/Leadership/Committees/Ethics-Advisory-Committee/Ethics-Advisory-Opinions"
+            }
+          ]
+        },
+        {
+          "name": "New York",
+          "code": "ny",
+          "status": "Complete",
+          "path": "ethics-check-ny/references/rpc.md",
+          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "NYCLA ethics questions, Appendix B, pp. 333–380",
+              "url": "https://archive.org/details/lawbusinessorpro00coheiala/page/333/mode/1up"
+            },
+            {
+              "label": "NYSBA Ethics Opinion 1271 on referral fees",
+              "url": "https://nysba.org/ethics-opinion-1271-sharing-of-legal-fees-with-non-lawyer/"
+            }
+          ]
+        },
+        {
+          "name": "North Carolina",
+          "code": "nc",
+          "status": "Complete",
+          "path": "ethics-check-nc/references/rpc.md",
+          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "North Carolina State Bar reprint permission",
+              "url": "https://www.ncbar.gov/publications-resources/reprint-permission/"
+            },
+            {
+              "label": "North Carolina State Bar discipline rule .0127",
+              "url": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/governing-rules/1b-discipline-and-disability-rules/0100-discipline-and-disability-of-attorneys/0127-imposition-of-discipline-findings-of-incapacity-or-disability-notice-to-courts/"
+            }
+          ]
+        },
+        {
+          "name": "North Dakota",
+          "code": "nd",
+          "status": "Complete",
+          "path": "ethics-check-nd/references/rpc.md",
+          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "North Dakota Attorney General 95-L-154",
+              "url": "https://attorneygeneral.nd.gov/wp-content/uploads/2023/03/95burk03.pdf"
+            },
+            {
+              "label": "SBAND ethics opinion directory",
+              "url": "https://www.sband.org/for-lawyers/legal-resources/ethics-and-opinions"
+            },
+            {
+              "label": "North Dakota 2002-01 under Rule 1.15",
+              "url": "https://www.sband.org/for-lawyers/legal-resources/client-lawyer-relationship"
+            },
+            {
+              "label": "State Bar opinion directory",
+              "url": "https://www.sband.org/for-lawyers/legal-resources/ethics-and-opinions"
+            }
+          ]
+        },
+        {
+          "name": "Ohio",
+          "code": "oh",
+          "status": "Complete",
+          "path": "ethics-check-oh/references/rpc.md",
+          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "Oklahoma",
+          "code": "ok",
+          "status": "Complete",
+          "path": "ethics-check-ok/references/rpc.md",
+          "publisher": "https://www.oscn.net/applications/oscn/Index.asp?ftdb=STOKST05&level=1",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Oklahoma Judicial Ethics Advisory Panel 2007-2",
+              "url": "https://openjurist.org/162/p3d/985/judicial-ethics-opinion-2007-2-5324872"
+            },
+            {
+              "label": "Oklahoma Title 5, Attorneys and State Bar",
+              "url": "https://oksenate.gov/publications/oklahoma-statutes"
+            },
+            {
+              "label": "Oklahoma Legal Ethics Advisory Panel rules",
+              "url": "https://www.okbar.org/advisory-rules/"
+            },
+            {
+              "label": "Oklahoma Supreme Court amendment to Rule 6.2A",
+              "url": "https://law.justia.com/cases/oklahoma/supreme-court/2023/2023-ok-37.html"
+            }
+          ]
+        },
+        {
+          "name": "Oregon",
+          "code": "or",
+          "status": "Complete",
+          "path": "ethics-check-or/references/rpc.md",
+          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Oregon State Bar copyright notice",
+              "url": "https://www.osbar.org/copyright.html"
+            },
+            {
+              "label": "Oregon Formal Opinion 2025-205",
+              "url": "https://www.osbar.org/_docs/ethics/2025-205.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Pennsylvania",
+          "code": "pa",
+          "status": "Complete",
+          "path": "ethics-check-pa/references/rpc.md",
+          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Pennsylvania Attorney General · Attorneys at Law (1917)",
+              "url": "https://www.attorneygeneral.gov/wp-content/uploads/1917_1918_AG_Brown_opinions.pdf#page=355"
+            },
+            {
+              "label": "Philadelphia Board of Ethics General Counsel 2024-502",
+              "url": "https://www.phila.gov/ethicsboard/Advisory%20Opinions/gc.op.2024-502.pdf"
+            },
+            {
+              "label": "Philadelphia Board of Ethics General Counsel 2015-504",
+              "url": "https://www.phila.gov/ethicsboard/Advisory%20Opinions/GC.Op.2015-504.pdf"
+            },
+            {
+              "label": "Pennsylvania Disciplinary Board attorney resources",
+              "url": "https://www.padisciplinaryboard.org/for-attorneys/resources"
+            },
+            {
+              "label": "Pennsylvania and Philadelphia Joint Formal Opinion 2024-200",
+              "url": "https://www.padisciplinaryboard.org/attorney-news-june-2024"
+            }
+          ]
+        },
+        {
+          "name": "Rhode Island",
+          "code": "ri",
+          "status": "Complete",
+          "path": "ethics-check-ri/references/rpc.md",
+          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Panel general opinions",
+              "url": "https://www.courts.ri.gov/attorney-resources/Pages/EthicsAdvisoryGeneralOpinions.aspx"
+            }
+          ]
+        },
+        {
+          "name": "South Carolina",
+          "code": "sc",
+          "status": "Complete",
+          "path": "ethics-check-sc/references/rpc.md",
+          "publisher": "https://www.sccourts.org/resources/judicial-community/court-rules/",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "South Carolina State Ethics Commission, SEC AO92-169",
+              "url": "https://ethics.sc.gov/sites/ethics/files/Documents/Advisory%20Opinions/Advisory%20Opinion%20Topics/1992/AO92169N.NEW.pdf"
+            },
+            {
+              "label": "South Carolina Bar ethics advisory opinions",
+              "url": "https://www.scbar.org/for-lawyers/quicklinks/legal-resources/ethics-advisory-opinions/"
+            },
+            {
+              "label": "South Carolina Ethics Advisory Opinion 22-01",
+              "url": "https://www.scbar.org/for-lawyers/quicklinks/legal-resources/ethics-advisory-opinions/ethics-advsory-opinion-22-01/"
+            }
+          ]
+        },
+        {
+          "name": "South Dakota",
+          "code": "sd",
+          "status": "Complete",
+          "path": "ethics-check-sd/references/rpc.md",
+          "publisher": "https://sdlegislature.gov/Statutes/16-18-A",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "South Dakota Attorney General Official Opinion 24-01",
+              "url": "https://atg.sd.gov/OfficialOpinions/Official%20Opinion%2024-01.pdf"
+            },
+            {
+              "label": "South Dakota State Bar year tabs",
+              "url": "https://www.statebarofsouthdakota.com/ethics-opinions/"
+            },
+            {
+              "label": "South Dakota Ethics Committee 2023-05 and 2023-03",
+              "url": "https://www.statebarofsouthdakota.com/ethics-opinions/"
+            },
+            {
+              "label": "Supreme Court Rule 25-06",
+              "url": "https://ujs.sd.gov/media/gbfh2qrv/scrule_rsrc_20250305134719.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Tennessee",
+          "code": "tn",
+          "status": "Complete",
+          "path": "ethics-check-tn/references/rpc.md",
+          "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Board opinion archive",
+              "url": "https://www.tbpr.org/for-legal-professionals/formal-ethics-opinions"
+            }
+          ]
+        },
+        {
+          "name": "Texas",
+          "code": "tx",
+          "status": "Complete",
+          "path": "ethics-check-tx/references/rpc.md",
+          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "Utah",
+          "code": "ut",
+          "status": "Complete",
+          "path": "ethics-check-ut/references/rpc.md",
+          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Utah Ethics Advisory Committee, Informal Opinion 07-2",
+              "url": "https://www.utcourts.gov/en/court-records-publications/publications/judicial-ethics-opinions/ethics-opinions/2007/07-2.html"
+            },
+            {
+              "label": "Utah Supreme Court Rule 5.8, final clean PDF",
+              "url": "https://legacy.utcourts.gov/utc/rules-approved/wp-content/uploads/sites/4/2026/10/RPC-Rule-5.8-CLEAN-11.01.2026.pdf"
+            },
+            {
+              "label": "Utah Opinion 25-02 and later Rule 3-5.8",
+              "url": "https://legacy.utcourts.gov/rules/view.php?rule=3-5.8&type=scrp"
+            },
+            {
+              "label": "Standing Order 15",
+              "url": "https://legacy.utcourts.gov/rules/urapdocs/15.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Vermont",
+          "code": "vt",
+          "status": "Complete",
+          "path": "ethics-check-vt/references/rpc.md",
+          "publisher": "https://www.vtcourts.gov/attorneys/rules",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Vermont Judicial Ethics Committee Opinion 32",
+              "url": "https://www.vtcourts.gov/media/18627"
+            },
+            {
+              "label": "Vermont Bar Association Opinion 98-13",
+              "url": "https://www.vtbar.org/wp-content/uploads/2021/03/98-13.pdf"
+            },
+            {
+              "label": "Vermont Supreme Court, 2009 VT 115",
+              "url": "https://www.vtcourts.gov/sites/default/files/documents/2008-214.pdf"
+            },
+            {
+              "label": "Vermont Advisory Ethics Opinion 00-03",
+              "url": "https://www.vtbar.org/wp-content/uploads/2021/03/00-03.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Virginia",
+          "code": "va",
+          "status": "Complete",
+          "path": "ethics-check-va/references/rpc.md",
+          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Supreme Court amendment register",
+              "url": "https://www.vacourts.gov/courts/scv/amend"
+            }
+          ]
+        },
+        {
+          "name": "Washington",
+          "code": "wa",
+          "status": "Complete",
+          "path": "ethics-check-wa/references/rpc.md",
+          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC",
+          "opinions": "Texts",
+          "leads": []
+        },
+        {
+          "name": "West Virginia",
+          "code": "wv",
+          "status": "Complete",
+          "path": "ethics-check-wv/references/rpc.md",
+          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Disciplinary Counsel opinion scans",
+              "url": "https://wvodc.org/Legal-Ethics-Opinion"
+            }
+          ]
+        },
+        {
+          "name": "Wisconsin",
+          "code": "wi",
+          "status": "Complete",
+          "path": "ethics-check-wi/references/rpc.md",
+          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Wisconsin Ethics Commission 2017 ETH 01",
+              "url": "https://ethics.wi.gov/Resources/17-01ImproperUseOfOffice.pdf"
+            },
+            {
+              "label": "Wisconsin Supreme Court Chapter 20 notes",
+              "url": "https://www.wicourts.gov/supreme/sc_rules.jsp"
+            },
+            {
+              "label": "State v. Dorgay, court discussion of EF-20-01",
+              "url": "https://www.wicourts.gov/ca/opinion/DisplayDocument.pdf?content=pdf&seqNo=806115#page=9"
+            },
+            {
+              "label": "Wisconsin Formal Ethics Opinion EF-21-02",
+              "url": "https://www.wisbar.org/formembers/ethics/Ethics%20Opinions/EF-21-02%20Working%20Remotely.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Wyoming",
+          "code": "wy",
+          "status": "Complete",
+          "path": "ethics-check-wy/references/rpc.md",
+          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Legal Services Corporation, Office of Legal Affairs, AO-2017-003",
+              "url": "https://www.lsc.gov/about-lsc/laws-regulations-and-guidance/advisory-opinions/advisory-opinion-2017-003"
+            },
+            {
+              "label": "Wyoming Attorney General, AGO 1983-008",
+              "url": "https://wyoleg.gov/InterimCommittee/2019/05-20191024AGOpiniononCountyBoardRep.pdf"
+            },
+            {
+              "label": "Wyoming Judicial Ethics Advisory Committee 2016-03",
+              "url": "https://www.wyocourts.gov/app/uploads/2025/02/201603.pdf"
+            },
+            {
+              "label": "Wyoming Supreme Court 2003 order, printed page 32",
+              "url": "https://www.wyocourts.gov/app/uploads/2025/01/bardis_2003071000-1.pdf"
+            },
+            {
+              "label": "Wyoming State Bar client-file retention guidance",
+              "url": "https://www.wyomingbar.org/for-lawyers/lawyer-resources/client-file-retention/"
+            },
+            {
+              "label": "Wyoming Rule 10 amendment effective January 26, 2026",
+              "url": "https://www.wyocourts.gov/app/uploads/2025/11/Order-Amending-Rule-10-for-the-Authorized-Practice-of-Law-Effective-Jan-2026.pdf"
+            }
+          ]
+        },
+        {
+          "name": "District of Columbia",
+          "code": "dc",
+          "status": "Complete",
+          "path": "ethics-check-dc/references/rpc.md",
+          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "D.C. Court of Appeals, M-250-15",
+              "url": "https://www.dccourts.gov/sites/default/files/2017-06/M-250-15.pdf"
+            },
+            {
+              "label": "D.C. Court of Appeals UPL Committee Opinion 20-08",
+              "url": "https://www.dccourts.gov/sites/default/files/matters-docs/rule49_opinion20-08.pdf"
+            },
+            {
+              "label": "D.C. Bar Ethics Opinion 388",
+              "url": "https://www.dcbar.org/for-lawyers/legal-ethics/ethics-opinions-210-present/ethics-opinion-388"
+            }
+          ]
+        },
+        {
+          "name": "Puerto Rico",
+          "code": "pr",
+          "status": "Complete",
+          "path": "ethics-check-pr/references/rpc.md",
+          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Puerto Rico Attorney-General, December 16, 1901, vol. I, p. 87",
+              "url": "https://archive.org/download/opinionsattorne00genegoog/opinionsattorne00genegoog.pdf#page=108"
+            },
+            {
+              "label": "Oficina de Ética Gubernamental, Consultas Externas",
+              "url": "https://www.eticapr.com/asesoramiento"
+            },
+            {
+              "label": "In re Matías Balaguer, 2026 TSPR 21",
+              "url": "https://dts.poderjudicial.pr/ts/2026/2026tspr21.pdf"
+            },
+            {
+              "label": "In re Santiago Maldonado, 2024 TSPR 118",
+              "url": "https://dts.poderjudicial.pr/ts/2024/2024tspr118.pdf"
+            },
+            {
+              "label": "Puerto Rico ER-2025-02 special education requirement",
+              "url": "https://poderjudicial.pr/tribunal-supremo/programa-de-educacion-juridica-continua/requisito-especial/"
+            }
+          ]
+        },
+        {
+          "name": "Guam",
+          "code": "gu",
+          "status": "Complete",
+          "path": "ethics-check-gu/references/rpc.md",
+          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "U.S. Office of Legal Counsel, 20 Op. O.L.C. 326 (1996)",
+              "url": "https://www.justice.gov/sites/default/files/olc/opinions/1996/09/31/op-olc-v020-p0326_0.pdf"
+            },
+            {
+              "label": "Guam Compiler of Laws, 4 GCA chapter 15",
+              "url": "https://col.guamcourts.gov/sites/default/files/04gc015_Q.pdf"
+            },
+            {
+              "label": "People v. Crisostomo, 2026 Guam 4, ¶¶ 30–54",
+              "url": "https://guamcourts.gov/sites/default/files/SupremeCourtOpinions/Opinion%20%282026%20Guam%204%29.pdf"
+            },
+            {
+              "label": "Guam Bar Association’s 2019 regulatory report",
+              "url": "https://guambar.org/sites/default/files/3242_20190607-FINAL-REPORT-GUAM-TO-COURT-1.pdf"
+            },
+            {
+              "label": "Guam Promulgation Order 11-004-01 on continuing education",
+              "url": "https://guamcourts.gov/sites/default/files/Rule_re_Mandatory_Continuing_Legal_Education.pdf"
+            }
+          ]
+        },
+        {
+          "name": "U.S. Virgin Islands",
+          "code": "vi",
+          "status": "Complete",
+          "path": "ethics-check-vi/references/rpc.md",
+          "publisher": "https://www.vicourts.org/rules",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "U.S. DOJ, Office of Legal Counsel, 77-31, 1 Op. O.L.C. 123 (1977)",
+              "url": "https://www.justice.gov/olc/opinion/applicability-hatch-act-service-united-states-attorney-and-assistants-delegates-virgin"
+            },
+            {
+              "label": "U.S. DOJ, Office of Legal Counsel, 4B Op. O.L.C. 795 (1980)",
+              "url": "https://www.justice.gov/olc/opinion/federal-bureau-investigation-authority-investigate-killing-virgin-islands"
+            },
+            {
+              "label": "In re Virgin Islands Bar Association, 2021 VI 24",
+              "url": "https://supreme.vicourts.org/UserFiles/Servers/Server_12810860/File/Opinions/Published/2021/Opinion-In%20Re%20Virgin%20Islands%20Bar%20Association%20SCT-Misc-2021-0024.pdf"
+            },
+            {
+              "label": "Historical Territorial Court Rule 303",
+              "url": "https://superior.vicourts.org/court_rules/part_ix_virgin_islands_bar/rule_303_professional_responsibility"
+            },
+            {
+              "label": "Sekou v. Moorhead, 2020 VI 4",
+              "url": "https://supreme.vicourts.org/UserFiles/Servers/Server_12810860/File/Opinions/Published/2020/FINAL%20OPINION%20Sekou%20v_%20Moorhead%20_Civ%202018-0011%20%28003%29%20%28WS%29.pdf"
+            },
+            {
+              "label": "Virgin Islands Supreme Court Rule 212",
+              "url": "https://supreme.vicourts.org/UserFiles/Servers/Server_12810860/File/Court%20Rules/Amendments%20to%20212%2012-2-14.pdf"
+            }
+          ]
+        },
+        {
+          "name": "Northern Mariana Islands",
+          "code": "mp",
+          "status": "Complete",
+          "path": "ethics-check-mp/references/rpc.md",
+          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Northern Mariana Islands Judiciary, Rule 5(d) announcement",
+              "url": "https://www.nmijudiciary.gov/news/supreme-court-issues-new-rule-on-lawyer-assistance-program"
+            },
+            {
+              "label": "Legal Services Corporation, Office of Legal Affairs 2013-007",
+              "url": "https://www.lsc.gov/sites/default/files/LSC/laws/pdfs/olaeo/AD-OP_2013--007_%20MLSCs_Eligibility-for-LSC-Governing-Body-Waivers_10-1-13.pdf"
+            },
+            {
+              "label": "Commonwealth v. Torres, 2025 MP 6",
+              "url": "https://cnmilaw.org/pdf/supreme/2025-MP-06.pdf"
+            },
+            {
+              "label": "CNMI Office of the Public Auditor 2015-03",
+              "url": "https://opa.cnmi.gov/wp-content/uploads/2026/03/72815-GovernmentEthicsCodeAdvisoryOpinionon2015-03.pdf"
+            },
+            {
+              "label": "Law Revision Commission, attorney discipline rules effective September 17, 2019",
+              "url": "https://www.cnmilaw.gov/docs/courtrules/R07.pdf"
+            },
+            {
+              "label": "In re Feliciano, 1999 MP 3",
+              "url": "https://cnmilaw.gov/docs/supreme/1999-MP-03.pdf"
+            },
+            {
+              "label": "Northern Mariana Islands Rule 5(d) adoption notice",
+              "url": "https://www.nmijudiciary.gov/news/supreme-court-issues-new-rule-on-lawyer-assistance-program"
+            }
+          ]
+        },
+        {
+          "name": "American Samoa",
+          "code": "as",
+          "status": "Complete",
+          "path": "ethics-check-as/references/rpc.md",
+          "publisher": "https://asbar.org/court-rule/high-court-rules/",
+          "opinions": "Texts",
+          "leads": [
+            {
+              "label": "Legal Services Corporation, Office of Legal Affairs, AO-2014-008 (2014)",
+              "url": "https://www.lsc.gov/sites/default/files/LSC/pdfs/AO-2014-008.pdf"
+            },
+            {
+              "label": "American Samoa High Court, Parisi v. Parisi",
+              "url": "https://asbar.org/10asr2d106/"
+            },
+            {
+              "label": "American Samoa Government v. Amani, 2 A.S.R.3d 71",
+              "url": "https://asbar.org/case-law/2asr3d71/"
+            },
+            {
+              "label": "Haleck v. TRT, Inc., CA No. 20-02",
+              "url": "https://asbar.org/case-law/7asr3d133-d26/"
+            },
+            {
+              "label": "American Samoa Government v. Amani",
+              "url": "https://asbar.org/case-law/2asr3d71/"
+            },
+            {
+              "label": "American Samoa High Court Rule 104",
+              "url": "https://asbar.org/high-court-rules/"
+            }
+          ]
+        }
+      ],
+      "guides": [
+        {
+          "code": "gbr-ew",
+          "name": "England and Wales (United Kingdom)",
+          "roles": [
+            "SRA solicitors and firms",
+            "BSB barristers"
+          ],
+          "lessons": 4
+        },
+        {
+          "code": "gbr-sct",
+          "name": "Scotland (United Kingdom)",
+          "roles": [
+            "Scottish solicitors",
+            "Faculty of Advocates members"
+          ],
+          "lessons": 3
+        },
+        {
+          "code": "gbr-nir",
+          "name": "Northern Ireland (United Kingdom)",
+          "roles": [
+            "Northern Ireland solicitors",
+            "Northern Ireland barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "deu",
+          "name": "Germany",
+          "roles": [
+            "Rechtsanwältinnen und Rechtsanwälte"
+          ],
+          "lessons": 4
+        },
+        {
+          "code": "fra",
+          "name": "France",
+          "roles": [
+            "avocats inscrits à un barreau français"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "chn",
+          "name": "Mainland China",
+          "roles": [
+            "mainland 律师 and 律师事务所"
+          ],
+          "lessons": 2
+        },
+        {
+          "code": "sgp",
+          "name": "Singapore",
+          "roles": [
+            "Singapore legal practitioners and law practices"
+          ],
+          "lessons": 6
+        },
+        {
+          "code": "jpn",
+          "name": "Japan",
+          "roles": [
+            "弁護士 admitted in Japan"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "are-onshore",
+          "name": "United Arab Emirates (onshore)",
+          "roles": [
+            "advocates (المحامون)",
+            "legal consultants (المستشارون القانونيون)"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "are-difc",
+          "name": "Dubai International Financial Centre (United Arab Emirates)",
+          "roles": [
+            "DIFC Courts legal practitioners"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "are-adgm",
+          "name": "Abu Dhabi Global Market (United Arab Emirates)",
+          "roles": [
+            "lawyers in ADGM Courts",
+            "ADGM legal service providers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "cym",
+          "name": "Cayman Islands",
+          "roles": [
+            "Cayman attorneys-at-law and recognised law entities"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "vgb",
+          "name": "British Virgin Islands",
+          "roles": [
+            "BVI legal practitioners"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "lux",
+          "name": "Luxembourg",
+          "roles": [
+            "avocats du Barreau de Luxembourg",
+            "avocats du Barreau de Diekirch"
+          ],
+          "lessons": 3
+        },
+        {
+          "code": "nld",
+          "name": "Netherlands",
+          "roles": [
+            "Nederlandse advocaten"
+          ],
+          "lessons": 4
+        },
+        {
+          "code": "bel",
+          "name": "Belgium",
+          "roles": [
+            "avocats under the OBFG (AVOCATS.BE)",
+            "advocaten under the Orde van Vlaamse Balies"
+          ],
+          "lessons": 3
+        },
+        {
+          "code": "che",
+          "name": "Switzerland",
+          "roles": [
+            "lawyers under the BGFA / LLCA"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "hkg",
+          "name": "Hong Kong (SAR of China)",
+          "roles": [
+            "Hong Kong solicitors",
+            "Hong Kong barristers"
+          ],
+          "lessons": 7
+        },
+        {
+          "code": "aus-act",
+          "name": "Australian Capital Territory (Australia)",
+          "roles": [
+            "Australian Capital Territory solicitors",
+            "Australian Capital Territory barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "aus-nsw",
+          "name": "New South Wales (Australia)",
+          "roles": [
+            "New South Wales solicitors",
+            "New South Wales barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "aus-nt",
+          "name": "Northern Territory (Australia)",
+          "roles": [
+            "Northern Territory solicitors",
+            "Northern Territory barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "aus-qld",
+          "name": "Queensland (Australia)",
+          "roles": [
+            "Queensland solicitors",
+            "Queensland barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "aus-sa",
+          "name": "South Australia (Australia)",
+          "roles": [
+            "South Australia solicitors",
+            "South Australia barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "aus-tas",
+          "name": "Tasmania (Australia)",
+          "roles": [
+            "Tasmania solicitors",
+            "Tasmania barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "aus-vic",
+          "name": "Victoria (Australia)",
+          "roles": [
+            "Victoria solicitors",
+            "Victoria barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "aus-wa",
+          "name": "Western Australia (Australia)",
+          "roles": [
+            "Western Australia solicitors",
+            "Western Australia barristers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-ab",
+          "name": "Alberta (Canada)",
+          "roles": [
+            "Alberta lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-bc",
+          "name": "British Columbia (Canada)",
+          "roles": [
+            "British Columbia lawyers"
+          ],
+          "lessons": 3
+        },
+        {
+          "code": "can-mb",
+          "name": "Manitoba (Canada)",
+          "roles": [
+            "Manitoba lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-nb",
+          "name": "New Brunswick (Canada)",
+          "roles": [
+            "New Brunswick lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-nl",
+          "name": "Newfoundland and Labrador (Canada)",
+          "roles": [
+            "Newfoundland and Labrador lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-ns",
+          "name": "Nova Scotia (Canada)",
+          "roles": [
+            "Nova Scotia lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-nt",
+          "name": "Northwest Territories (Canada)",
+          "roles": [
+            "Northwest Territories lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-nu",
+          "name": "Nunavut (Canada)",
+          "roles": [
+            "Nunavut lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-on",
+          "name": "Ontario (Canada)",
+          "roles": [
+            "Ontario lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-pe",
+          "name": "Prince Edward Island (Canada)",
+          "roles": [
+            "Prince Edward Island lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-qc",
+          "name": "Québec (Canada)",
+          "roles": [
+            "avocats du Québec"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-sk",
+          "name": "Saskatchewan (Canada)",
+          "roles": [
+            "Saskatchewan lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "can-yt",
+          "name": "Yukon (Canada)",
+          "roles": [
+            "Yukon lawyers"
+          ],
+          "lessons": 0
+        },
+        {
+          "code": "bra",
+          "name": "Brazil",
+          "roles": [
+            "advocacia and OAB disciplinary matters"
+          ],
+          "lessons": 0
+        }
+      ]
+    };
+    Object.assign(exports, { ETHICS_ATLAS });
   },
   "js/data/us-questions.js": (exports, require) => {
     // Generated from content/questions/us by scripts/build-us-questions.mjs.
@@ -34524,1560 +36109,6 @@
     ];
     Object.assign(exports, { RULE_LIBRARY });
   },
-  "js/data/ethics-atlas.js": (exports, require) => {
-    // Reference inventory from ethics-check-skill-creator. Status describes file coverage only.
-    const ETHICS_ATLAS = {
-      "sha": "a3d259b5b40f9f3e5bcd39c4bce84bd29e5247a0",
-      "snapshot": "2026-12-17",
-      "places": [
-        {
-          "name": "Alabama",
-          "code": "al",
-          "status": "Complete",
-          "path": "ethics-check-al/references/rpc.md",
-          "publisher": "https://judicial.alabama.gov/library/RulesBarConduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Fuston, 343 So. 3d 1118 (Ala. 2021)",
-              "url": "https://law.justia.com/cases/alabama/supreme-court/2021/1180875.html"
-            },
-            {
-              "label": "Alabama State Bar Formal Opinion 2026-01",
-              "url": "https://www.alabar.org/office-of-general-counsel/formal-opinions/artificial-intelligence-use-best-practices-under-existing-professional-conduct-rules/"
-            }
-          ],
-          "unconfirmed": true
-        },
-        {
-          "name": "Alaska",
-          "code": "ak",
-          "status": "Complete",
-          "path": "ethics-check-ak/references/rpc.md",
-          "publisher": "https://courts.alaska.gov/rules/index.htm",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Alaska Commission on Judicial Conduct 2019-01",
-              "url": "https://acjc.alaska.gov/docs/WEBav2019-01.pdf"
-            },
-            {
-              "label": "Alaska Bar 89-2, withdrawal cross-reference",
-              "url": "https://alaskabar.org/wp-content/uploads/89-2.pdf"
-            },
-            {
-              "label": "Alaska Bar topical directory",
-              "url": "https://alaskabar.org/ethics-discipline/ethics-opinions/adopted-ethics-opinions-topical/"
-            },
-            {
-              "label": "Alaska Bar Opinion 2003-2 and earlier 91-2",
-              "url": "https://alaskabar.org/wp-content/uploads/2003-2.pdf"
-            },
-            {
-              "label": "Alaska Bar Ethics Opinion 2026-1",
-              "url": "https://alaskabar.org/wp-content/uploads/2026-1.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Arizona",
-          "code": "az",
-          "status": "Complete",
-          "path": "ethics-check-az/references/rpc.md",
-          "publisher": "https://www.azcourts.gov/rules",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Arizona Attorney General, June 17, 1920, pp. 144–145",
-              "url": "https://archive.org/download/biennialreporta11offigoog/biennialreporta11offigoog.pdf#page=155"
-            },
-            {
-              "label": "Ethics Advisory Committee court directory",
-              "url": "https://www.azcourts.gov/cld/Ethics-Advisory-Committee/Opinions-Issued-by-the-Committee"
-            },
-            {
-              "label": "Arizona Supreme Court committee EO-20-0001",
-              "url": "https://www.azcourts.gov/Portals/0/26/AEA%20Committee/Issued%20Opinions/EO-20-0001.pdf"
-            },
-            {
-              "label": "Arizona Supreme Court EAC EO-19-0004/0005/0007",
-              "url": "https://www.azcourts.gov/cld/Ethics-Advisory-Committee/Opinions-Issued-by-the-Committee"
-            }
-          ]
-        },
-        {
-          "name": "Arkansas",
-          "code": "ar",
-          "status": "Complete",
-          "path": "ethics-check-ar/references/rpc.md",
-          "publisher": "https://opinions.arcourts.gov/ark/cr/en/nav_date.do",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Arkansas Ethics Commission 91-EC-006, attachment 89-E-19",
-              "url": "https://www.arkansasethics.com/wp-content/uploads/2020/01/91-EC-006.pdf#page=7"
-            },
-            {
-              "label": "Arkansas Supreme Court, 2021 Ark. 123",
-              "url": "https://law.justia.com/cases/arkansas/supreme-court/2021/2021-ark-123.html"
-            },
-            {
-              "label": "In re Office of Ethics Counsel, 2023 Ark. 118",
-              "url": "https://law.justia.com/cases/arkansas/supreme-court/2023/2023-ark-118.html"
-            },
-            {
-              "label": "Arkansas Bar Association Advisory Opinion 92-01",
-              "url": "https://higherlogicdownload.s3.amazonaws.com/ARKBAR/b431bcc7-935d-4530-8c1b-4e305fa123c6/UploadedImages/Ethics%20Advisory%20Opinions/92-01_Referral_Fees.pdf"
-            }
-          ]
-        },
-        {
-          "name": "California",
-          "code": "ca",
-          "status": "Complete",
-          "path": "ethics-check-ca/references/rpc.md",
-          "publisher": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "State Bar rule publications",
-              "url": "https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct"
-            }
-          ]
-        },
-        {
-          "name": "Colorado",
-          "code": "co",
-          "status": "Complete",
-          "path": "ethics-check-co/references/rpc.md",
-          "publisher": "https://content.leg.colorado.gov/sites/default/files/images/olls/crs2023-court-rules.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Colorado Judicial Ethics Advisory Board 2025-02",
-              "url": "https://www.coloradojudicial.gov/sites/default/files/2025-07/C.J.E.A.B.%20Ad.%20Op.%202025-02.pdf"
-            },
-            {
-              "label": "Colorado Bar Association status directory",
-              "url": "https://www.cobar.org/ethicsopinions"
-            },
-            {
-              "label": "Colorado Formal Opinions 65 and 66",
-              "url": "https://www.cobar.org/ethicsopinions"
-            },
-            {
-              "label": "Colorado Bar Formal Opinions 148 and 115",
-              "url": "https://www.cobar.org/ethicsopinions"
-            }
-          ]
-        },
-        {
-          "name": "Connecticut",
-          "code": "ct",
-          "status": "Complete",
-          "path": "ethics-check-ct/references/rpc.md",
-          "publisher": "https://www.jud.ct.gov/Publications/PracticeBook/PB.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Connecticut Advisory Opinion 2025-3",
-              "url": "https://portal.ct.gov/-/media/ethics/advisory_opinions/2025/advisory-opinion-no-2025-3.pdf?rev=9dceed3d7cfa416692fc584758aee8d8&hash=E1BFCBC386C0797A0B0A1B9C30994EC0"
-            },
-            {
-              "label": "Connecticut Bar Informal Opinion 24-1",
-              "url": "https://www.ctbar.org/docs/default-source/publications/ethics-opinions-informal-opinions/2024-opinions/ethics-opinion-2024-01-on-cba-letterhead.pdf"
-            },
-            {
-              "label": "Connecticut Bar Informal Opinion 25-4",
-              "url": "https://www.ctbar.org/docs/default-source/publications/ethics-opinions-informal-opinions/2025-opinions/ethics-opinion-2025-4.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Delaware",
-          "code": "de",
-          "status": "Complete",
-          "path": "ethics-check-de/references/rpc.md",
-          "publisher": "https://courts.delaware.gov/forms/download.aspx?id=160568",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Delaware JEAC 2026-1",
-              "url": "https://courts.delaware.gov/forms/download.aspx?id=347998"
-            },
-            {
-              "label": "Delaware Public Integrity Commission 00-09",
-              "url": "https://depic.delaware.gov/wp-content/uploads/sites/48/2024/12/1991-2023-Personal-or-Private-Interest.pdf"
-            },
-            {
-              "label": "Delaware State Bar Association Committee on Professional Ethics",
-              "url": "https://www.dsba.org/sections-committees/standing-committees/professional-ethics/"
-            },
-            {
-              "label": "Supreme Court amendment, paragraph 2",
-              "url": "https://courts.delaware.gov/forms/download.aspx?id=297268"
-            }
-          ]
-        },
-        {
-          "name": "Florida",
-          "code": "fl",
-          "status": "Complete",
-          "path": "ethics-check-fl/references/rpc.md",
-          "publisher": "https://www-media.floridabar.org/uploads/2026/11/2027_04-OCT-Chapter-4-RRTFB.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Florida Supreme Court SC20-1220",
-              "url": "https://flcourts-media.flcourts.gov/content/download/743446/opinion/sc20-1220.pdf"
-            },
-            {
-              "label": "Florida Bar Ethics Opinion 25-1",
-              "url": "https://www.floridabar.org/etopinions/opinion-25-1/"
-            }
-          ]
-        },
-        {
-          "name": "Georgia",
-          "code": "ga",
-          "status": "Complete",
-          "path": "ethics-check-ga/references/rpc.md",
-          "publisher": "https://www.gabar.org/handbook/",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Supreme Court register for S26U0157",
-              "url": "https://www.gasupreme.gov/2026-opinions/"
-            }
-          ],
-          "unconfirmed": true
-        },
-        {
-          "name": "Hawaiʻi",
-          "code": "hi",
-          "status": "Complete",
-          "path": "ethics-check-hi/references/rpc.md",
-          "publisher": "https://www.courts.state.hi.us/wp-content/uploads/2024/09/hrpcond_ada.pdf",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "Idaho",
-          "code": "id",
-          "status": "Complete",
-          "path": "ethics-check-id/references/rpc.md",
-          "publisher": "https://isb.idaho.gov/wp-content/uploads/IRPC-acc.pdf",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "Illinois",
-          "code": "il",
-          "status": "Complete",
-          "path": "ethics-check-il/references/rpc.md",
-          "publisher": "https://www.illinoiscourts.gov/rules/supreme-court-rules",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Cook County Board of Ethics 13 A 0006",
-              "url": "https://opendocs.cookcountyil.gov/ethics/advisory-opinions/13-A-0006-ADVISORY-OPINION-Providing-Volunteer-Legal-Services-to-Persons-in-Chicago-Policy-Custody-Redacted-for-Publication.pdf"
-            },
-            {
-              "label": "Illinois ARDC Rules 603–606",
-              "url": "https://iardc.org/Files/Rules_of_the_ARDC.pdf"
-            },
-            {
-              "label": "ISBA Opinion 89-04, July 1989",
-              "url": "https://www.isba.org/ethics/opinions/8904"
-            },
-            {
-              "label": "Illinois State Bar Association Opinion 26-01",
-              "url": "https://www.isba.org/ethics/opinions/2601"
-            }
-          ]
-        },
-        {
-          "name": "Indiana",
-          "code": "in",
-          "status": "Complete",
-          "path": "ethics-check-in/references/rpc.md",
-          "publisher": "https://rules.incourts.gov/Content/prof-conduct/default.htm",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Disciplinary Commission opinion list",
-              "url": "https://www.in.gov/courts/ojar/attorney-resources/opinions"
-            }
-          ]
-        },
-        {
-          "name": "Iowa",
-          "code": "ia",
-          "status": "Complete",
-          "path": "ethics-check-ia/references/rpc.md",
-          "publisher": "https://www.legis.iowa.gov/law/courtRules/courtRulesListings",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Iowa Attorney General, June 18, 1925, p. 103",
-              "url": "https://publications.iowa.gov/36929/1/Sixteenth_Biennial_Attorney_General_1926_.pdf#page=52"
-            },
-            {
-              "label": "Iowa Supreme Court Attorney Disciplinary Board v. Willey, No. 21-0214, pp. 9–10",
-              "url": "https://www.iowacourts.gov/courtcases/13956/embed/SupremeCourtOpinion#page=9"
-            },
-            {
-              "label": "Iowa Court Rules Chapter 38",
-              "url": "https://www.legis.iowa.gov/docs/ACO/CR/LINC/11-30-2026.chapter.38.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Kansas",
-          "code": "ks",
-          "status": "Complete",
-          "path": "ethics-check-ks/references/rpc.md",
-          "publisher": "https://www.kscourts.gov/KSCourts/media/KsCourts/Rules/2026-RuleBook.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Kansas Commission on Governmental Standards and Conduct 1997-15",
-              "url": "https://www.kansas.gov/kpdc-opinion/opinion/view/971"
-            },
-            {
-              "label": "Kansas Attorney General Opinion 79-25, March 8, 1979",
-              "url": "https://ksag.washburnlaw.edu/opinions/1979/1979-025.pdf"
-            },
-            {
-              "label": "KBA Legal Ethics Opinion 15-01, September 28, 2015",
-              "url": "https://kscourts.gov/KSCourts/media/KsCourts/Attorney%20Discipline/Succession-Planning-Handbook-Rev-04-2025.pdf#page=99"
-            },
-            {
-              "label": "Kansas Bar Legal Ethics Opinion 92-5",
-              "url": "https://kscourts.gov/KSCourts/media/KsCourts/Attorney%20Discipline/Succession-Planning-Handbook-Rev-04-2025.pdf#page=95"
-            }
-          ]
-        },
-        {
-          "name": "Kentucky",
-          "code": "ky",
-          "status": "Complete",
-          "path": "ethics-check-ky/references/rpc.md",
-          "publisher": "https://govt.westlaw.com/kyrules/Index",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Kentucky Supreme Court Order 2009-05, § XXII, p. 75",
-              "url": "https://www.kycourts.gov/Courts/Supreme-Court/Supreme%20Court%20Orders/200905.pdf#page=75"
-            },
-            {
-              "label": "Shake v. Ethics Committee, 122 S.W.3d 577 (Ky. 2003)",
-              "url": "https://openjurist.org/122/sw3d/577/shake-v-ethics-committee-of-the-kentucky-judiciary-1881350"
-            },
-            {
-              "label": "Kentucky Supreme Court Rule 3.160, source locator",
-              "url": "https://govt.westlaw.com/kyrules/Document/NB633D110B59011ECB0EBBCB8C7078B8C?viewType=FullText&originationContext=documenttoc&transitionType=CategoryPageItem&contextData=%28sc.Default%29"
-            },
-            {
-              "label": "Kentucky Bar Association E-458",
-              "url": "https://kybar.org/Portals/0/Admin/Ethics%20Opinions/KBA%20E-458.pdf?ver=a96G8kBH-UZb9QXwPYYH_w%3d%3d"
-            },
-            {
-              "label": "Kentucky Bar Association ethics opinions",
-              "url": "https://kybar.org/For-Members/Rules-Ethics-Information/Ethics-Opinions"
-            },
-            {
-              "label": "Kentucky Supreme Court Order 2026-42",
-              "url": "https://www.kycourts.gov/Courts/Supreme-Court/Supreme%20Court%20Orders/202642.pdf#page=51"
-            }
-          ],
-          "unconfirmed": true
-        },
-        {
-          "name": "Louisiana",
-          "code": "la",
-          "status": "Complete",
-          "path": "ethics-check-la/references/rpc.md",
-          "publisher": "https://www.ladb.org/docs/Publication/ROPC/ROPC.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Supreme Court Rule XIX",
-              "url": "https://www.lasc.org/Supreme_Court_Rules?p=RuleXIX"
-            }
-          ]
-        },
-        {
-          "name": "Maine",
-          "code": "me",
-          "status": "Complete",
-          "path": "ethics-check-me/references/rpc.md",
-          "publisher": "https://www.courts.maine.gov/rules/text/mr_prof_conduct_plus_2023-09-28.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Maine Professional Ethics Commission, Opinion 221, March 13, 2020",
-              "url": "https://web.archive.org/web/20210116212933/https://www.mebaroverseers.org/attorney_services/opinion.html?id=2261243"
-            },
-            {
-              "label": "Maine Board of Overseers of the Bar, Commission index",
-              "url": "https://www.mebaroverseers.org/attorney_services/ethics_opinions.html"
-            }
-          ]
-        },
-        {
-          "name": "Maryland",
-          "code": "md",
-          "status": "Complete",
-          "path": "ethics-check-md/references/rpc.md",
-          "publisher": "https://www.mdcourts.gov/attygrievance/rules",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Maryland State Ethics Commission Opinion 80-3",
-              "url": "https://dsd.maryland.gov/advisoryopinions/Pages/advisoryo.1980.03.aspx"
-            },
-            {
-              "label": "87 Opinions of the Maryland Attorney General 126 (2002)",
-              "url": "https://oag.maryland.gov/resources-info/Documents/pdfs/Opinions/2002/87oag126.pdf"
-            },
-            {
-              "label": "Maryland State Bar Association opinion index",
-              "url": "https://www.msba.org/site/site/content/Resources-and-Tools-Content/Ethics-Opinions-and-Hotline.aspx"
-            },
-            {
-              "label": "MSBA Ethics Docket 2020-01 on subscription fees",
-              "url": "https://www.msba.org/site/content/Resources-and-Tools-Content/Ethics-Opinions/2020/2020-01.aspx"
-            }
-          ]
-        },
-        {
-          "name": "Massachusetts",
-          "code": "ma",
-          "status": "Complete",
-          "path": "ethics-check-ma/references/rpc.md",
-          "publisher": "https://www.mass.gov/supreme-judicial-court-rules/supreme-judicial-court-rule-307-rules-of-professional-conduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Massachusetts State Ethics Commission EC-COI-87-34",
-              "url": "https://www.mass.gov/opinion/ec-coi-87-34"
-            },
-            {
-              "label": "Boston Bar Ethics Committee Opinion 2012-01",
-              "url": "https://bostonbar.org/wp-content/uploads/2022/06/opinion-2012-1.pdf"
-            },
-            {
-              "label": "Massachusetts Board of Bar Overseers rules",
-              "url": "https://bbopublic.massbbo.org/web/f/BBORules.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Michigan",
-          "code": "mi",
-          "status": "Complete",
-          "path": "ethics-check-mi/references/rpc.md",
-          "publisher": "https://www.courts.michigan.gov/siteassets/rules-instructions-administrative-orders/rules-of-professional-conduct/michigan-rules-of-professional-conduct.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "State Bar opinion directory",
-              "url": "https://www.michbar.org/opinions/ethicsopinions"
-            }
-          ]
-        },
-        {
-          "name": "Minnesota",
-          "code": "mn",
-          "status": "Complete",
-          "path": "ethics-check-mn/references/rpc.md",
-          "publisher": "https://www.revisor.mn.gov/court_rules/rule/prcond-toh/",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "Mississippi",
-          "code": "ms",
-          "status": "Complete",
-          "path": "ethics-check-ms/references/rpc.md",
-          "publisher": "https://courts.ms.gov/research/rules/rules.php",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Mississippi Ethics Commission 20-050-E",
-              "url": "https://www.ms.gov/msec/ethics/Opinion/Document/20050.pdf"
-            },
-            {
-              "label": "Mississippi Judiciary conduct rules, code comparisons and comments",
-              "url": "https://www.courts.ms.gov/research/rules/msrulesofcourt/rules_of_professional_conduct.pdf"
-            },
-            {
-              "label": "Mississippi Bar Opinion 267 in The Mississippi Lawyer",
-              "url": "https://msbar.org/wp-content/uploads/2025/11/The-Mississippi-Lawyer_97006_Winter-2025.pdf#page=26"
-            },
-            {
-              "label": "Mississippi court discussion of Ethics Opinion 80",
-              "url": "https://courts.ms.gov/images/OPINIONS/CO9664.PDF#page=20"
-            }
-          ]
-        },
-        {
-          "name": "Missouri",
-          "code": "mo",
-          "status": "Complete",
-          "path": "ethics-check-mo/references/rpc.md",
-          "publisher": "https://www.courts.mo.gov/page.jsp?id=46",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Missouri Supreme Court Advisory Committee, Formal Opinion 127",
-              "url": "https://mo-legal-ethics.org/formal-opinion/127/"
-            },
-            {
-              "label": "Missouri Advisory Committee Formal Opinion 125",
-              "url": "https://mo-legal-ethics.org/formal-opinion/125/"
-            },
-            {
-              "label": "Missouri Advisory Committee formal opinions",
-              "url": "https://mo-legal-ethics.org/formal-opinions-search/"
-            }
-          ],
-          "unconfirmed": true
-        },
-        {
-          "name": "Montana",
-          "code": "mt",
-          "status": "Complete",
-          "path": "ethics-check-mt/references/rpc.md",
-          "publisher": "https://courts.mt.gov/external/rules/mtr_prof_cond.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Montana Attorney General, volume 10, pages 175–177",
-              "url": "https://courts.mt.gov/external/ag-opinions/10/175.pdf"
-            },
-            {
-              "label": "State v. Landis, 2002 MT 45, paragraph 45",
-              "url": "https://law.justia.com/cases/montana/supreme-court/2002/54370af8-89bc-467b-a3ad-07aac4bd8dd1.html"
-            },
-            {
-              "label": "Montana advisory opinion 001029",
-              "url": "https://www.montanabar.org/Portals/MONTANA/001029%20elected%20disposition%20of%20practice.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Nebraska",
-          "code": "ne",
-          "status": "Complete",
-          "path": "ethics-check-ne/references/rpc.md",
-          "publisher": "https://nebraskajudicial.gov/supreme-court-rules/chapter-3-attorneys-and-practice-law/article-5-nebraska-rules-professional-conduct",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "Nevada",
-          "code": "nv",
-          "status": "Complete",
-          "path": "ethics-check-nv/references/nrpc.md",
-          "publisher": "https://www.leg.state.nv.us/courtrules/rpc.html",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "New Hampshire",
-          "code": "nh",
-          "status": "Complete",
-          "path": "ethics-check-nh/references/rpc.md",
-          "publisher": "https://www.courts.nh.gov/new-hampshire-rules-professional-conduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "New Hampshire Attorney General · Letter to Justice Gage (1913)",
-              "url": "https://archive.org/download/annualreports19142newh/annualreports19142newh.pdf#page=341"
-            },
-            {
-              "label": "NHBA Opinion 2022-23/02",
-              "url": "https://www.nhbar.org/2022-23-02-public-prosecutors-and-referral-fees/"
-            },
-            {
-              "label": "New Hampshire Bar Opinion 2005-06/04",
-              "url": "https://www.nhbar.org/ethics/opinion-2005-06-04/"
-            },
-            {
-              "label": "NHBA Ethics Committee notice on opinions and articles",
-              "url": "https://www.nhbar.org/a-note-about-ethics-materials/"
-            },
-            {
-              "label": "NHBA advisory opinion 2012-13/04 on cloud computing",
-              "url": "https://www.nhbar.org/ethics/opinion-2012-13-04/"
-            }
-          ],
-          "unconfirmed": true
-        },
-        {
-          "name": "New Jersey",
-          "code": "nj",
-          "status": "Complete",
-          "path": "ethics-check-nj/references/rpc.md",
-          "publisher": "https://www.njcourts.gov/attorneys/rules-of-court",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "New Jersey ACPE Opinion 735 Supplement",
-              "url": "https://dspace.njstatelib.org/server/api/core/bitstreams/7c6986cb-65ab-4e9d-af56-1cd31c518fbd/content"
-            },
-            {
-              "label": "New Jersey Supreme Court review of Opinion 745",
-              "url": "https://www.njcourts.gov/system/files/court-opinions/2025/a_44_23.pdf"
-            },
-            {
-              "label": "New Jersey Supreme Court review of ACPE Opinion 745",
-              "url": "https://www.njcourts.gov/system/files/court-opinions/2025/a_44_23.pdf"
-            }
-          ],
-          "unconfirmed": true
-        },
-        {
-          "name": "New Mexico",
-          "code": "nm",
-          "status": "Complete",
-          "path": "ethics-check-nm/references/rpc.md",
-          "publisher": "https://nmonesource.com/nmos/nmra/en/item/5699/index.do",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "New Mexico Judicial Advisory Opinion 18-09",
-              "url": "https://lawlibrary.nmcourts.gov/wp-content/uploads/sites/34/2024/03/JAO-No.-18-09.pdf"
-            },
-            {
-              "label": "New Mexico State Ethics Commission, February 2, 2024 minutes",
-              "url": "https://www.sec.nm.gov/wp-content/uploads/2024/03/Meeting-Minutes-for-2024-02-02.pdf"
-            },
-            {
-              "label": "New Mexico State Bar advisory opinion directory",
-              "url": "https://www.sbnm.org/Leadership/Committees/Ethics-Advisory-Committee/Ethics-Advisory-Opinions"
-            },
-            {
-              "label": "New Mexico Advisory Opinion 1988-8",
-              "url": "https://www.sbnm.org/Portals/NMBAR/AboutUs/committees/Ethics/1988/1988-8.pdf?ver=YacW-lHGVJub8ULH8BUYOw%3D%3D"
-            },
-            {
-              "label": "New Mexico Ethics Advisory Opinion 2000-1",
-              "url": "https://www.sbnm.org/Leadership/Committees/Ethics-Advisory-Committee/Ethics-Advisory-Opinions"
-            }
-          ]
-        },
-        {
-          "name": "New York",
-          "code": "ny",
-          "status": "Complete",
-          "path": "ethics-check-ny/references/rpc.md",
-          "publisher": "https://www.nycourts.gov/ad3/agc/rules.shtml",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "NYCLA ethics questions, Appendix B, pp. 333–380",
-              "url": "https://archive.org/details/lawbusinessorpro00coheiala/page/333/mode/1up"
-            },
-            {
-              "label": "NYSBA Ethics Opinion 1271 on referral fees",
-              "url": "https://nysba.org/ethics-opinion-1271-sharing-of-legal-fees-with-non-lawyer/"
-            }
-          ]
-        },
-        {
-          "name": "North Carolina",
-          "code": "nc",
-          "status": "Complete",
-          "path": "ethics-check-nc/references/rpc.md",
-          "publisher": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/rules-of-professional-conduct/",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "North Carolina State Bar reprint permission",
-              "url": "https://www.ncbar.gov/publications-resources/reprint-permission/"
-            },
-            {
-              "label": "North Carolina State Bar discipline rule .0127",
-              "url": "https://www.ncbar.gov/for-lawyers/ethics-and-governing-rules/governing-rules/1b-discipline-and-disability-rules/0100-discipline-and-disability-of-attorneys/0127-imposition-of-discipline-findings-of-incapacity-or-disability-notice-to-courts/"
-            }
-          ]
-        },
-        {
-          "name": "North Dakota",
-          "code": "nd",
-          "status": "Complete",
-          "path": "ethics-check-nd/references/rpc.md",
-          "publisher": "https://www.ndcourts.gov/legal-resources/rules/ndrprofconduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "North Dakota Attorney General 95-L-154",
-              "url": "https://attorneygeneral.nd.gov/wp-content/uploads/2023/03/95burk03.pdf"
-            },
-            {
-              "label": "SBAND ethics opinion directory",
-              "url": "https://www.sband.org/for-lawyers/legal-resources/ethics-and-opinions"
-            },
-            {
-              "label": "North Dakota 2002-01 under Rule 1.15",
-              "url": "https://www.sband.org/for-lawyers/legal-resources/client-lawyer-relationship"
-            },
-            {
-              "label": "State Bar opinion directory",
-              "url": "https://www.sband.org/for-lawyers/legal-resources/ethics-and-opinions"
-            }
-          ]
-        },
-        {
-          "name": "Ohio",
-          "code": "oh",
-          "status": "Complete",
-          "path": "ethics-check-oh/references/rpc.md",
-          "publisher": "https://www.supremecourt.ohio.gov/docs/LegalResources/Rules/ProfConduct/profConductRules.pdf",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "Oklahoma",
-          "code": "ok",
-          "status": "Complete",
-          "path": "ethics-check-ok/references/rpc.md",
-          "publisher": "https://www.oscn.net/applications/oscn/Index.asp?ftdb=STOKST05&level=1",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Oklahoma Judicial Ethics Advisory Panel 2007-2",
-              "url": "https://openjurist.org/162/p3d/985/judicial-ethics-opinion-2007-2-5324872"
-            },
-            {
-              "label": "Oklahoma Title 5, Attorneys and State Bar",
-              "url": "https://oksenate.gov/publications/oklahoma-statutes"
-            },
-            {
-              "label": "Oklahoma Legal Ethics Advisory Panel rules",
-              "url": "https://www.okbar.org/advisory-rules/"
-            },
-            {
-              "label": "Oklahoma Supreme Court amendment to Rule 6.2A",
-              "url": "https://law.justia.com/cases/oklahoma/supreme-court/2023/2023-ok-37.html"
-            }
-          ]
-        },
-        {
-          "name": "Oregon",
-          "code": "or",
-          "status": "Complete",
-          "path": "ethics-check-or/references/rpc.md",
-          "publisher": "https://www.osbar.org/_docs/rulesregs/orpc.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Oregon State Bar copyright notice",
-              "url": "https://www.osbar.org/copyright.html"
-            },
-            {
-              "label": "Oregon Formal Opinion 2025-205",
-              "url": "https://www.osbar.org/_docs/ethics/2025-205.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Pennsylvania",
-          "code": "pa",
-          "status": "Complete",
-          "path": "ethics-check-pa/references/rpc.md",
-          "publisher": "https://www.pacodeandbulletin.gov/Display/pacode?file=/secure/pacode/data/204/chapter81/chap81toc.html&d=reduce",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Pennsylvania Attorney General · Attorneys at Law (1917)",
-              "url": "https://www.attorneygeneral.gov/wp-content/uploads/1917_1918_AG_Brown_opinions.pdf#page=355"
-            },
-            {
-              "label": "Philadelphia Board of Ethics General Counsel 2024-502",
-              "url": "https://www.phila.gov/ethicsboard/Advisory%20Opinions/gc.op.2024-502.pdf"
-            },
-            {
-              "label": "Philadelphia Board of Ethics General Counsel 2015-504",
-              "url": "https://www.phila.gov/ethicsboard/Advisory%20Opinions/GC.Op.2015-504.pdf"
-            },
-            {
-              "label": "Pennsylvania Disciplinary Board attorney resources",
-              "url": "https://www.padisciplinaryboard.org/for-attorneys/resources"
-            },
-            {
-              "label": "Pennsylvania and Philadelphia Joint Formal Opinion 2024-200",
-              "url": "https://www.padisciplinaryboard.org/attorney-news-june-2024"
-            }
-          ]
-        },
-        {
-          "name": "Rhode Island",
-          "code": "ri",
-          "status": "Complete",
-          "path": "ethics-check-ri/references/rpc.md",
-          "publisher": "https://www.courts.ri.gov/Courts/SupremeCourt/Documents/Supreme-Rules-Article5.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Panel general opinions",
-              "url": "https://www.courts.ri.gov/attorney-resources/Pages/EthicsAdvisoryGeneralOpinions.aspx"
-            }
-          ]
-        },
-        {
-          "name": "South Carolina",
-          "code": "sc",
-          "status": "Complete",
-          "path": "ethics-check-sc/references/rpc.md",
-          "publisher": "https://www.sccourts.org/resources/judicial-community/court-rules/",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "South Carolina State Ethics Commission, SEC AO92-169",
-              "url": "https://ethics.sc.gov/sites/ethics/files/Documents/Advisory%20Opinions/Advisory%20Opinion%20Topics/1992/AO92169N.NEW.pdf"
-            },
-            {
-              "label": "South Carolina Bar ethics advisory opinions",
-              "url": "https://www.scbar.org/for-lawyers/quicklinks/legal-resources/ethics-advisory-opinions/"
-            },
-            {
-              "label": "South Carolina Ethics Advisory Opinion 22-01",
-              "url": "https://www.scbar.org/for-lawyers/quicklinks/legal-resources/ethics-advisory-opinions/ethics-advsory-opinion-22-01/"
-            }
-          ]
-        },
-        {
-          "name": "South Dakota",
-          "code": "sd",
-          "status": "Complete",
-          "path": "ethics-check-sd/references/rpc.md",
-          "publisher": "https://sdlegislature.gov/Statutes/16-18-A",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "South Dakota Attorney General Official Opinion 24-01",
-              "url": "https://atg.sd.gov/OfficialOpinions/Official%20Opinion%2024-01.pdf"
-            },
-            {
-              "label": "South Dakota State Bar year tabs",
-              "url": "https://www.statebarofsouthdakota.com/ethics-opinions/"
-            },
-            {
-              "label": "South Dakota Ethics Committee 2023-05 and 2023-03",
-              "url": "https://www.statebarofsouthdakota.com/ethics-opinions/"
-            },
-            {
-              "label": "Supreme Court Rule 25-06",
-              "url": "https://ujs.sd.gov/media/gbfh2qrv/scrule_rsrc_20250305134719.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Tennessee",
-          "code": "tn",
-          "status": "Complete",
-          "path": "ethics-check-tn/references/rpc.md",
-          "publisher": "https://www.tncourts.gov/courts/supreme-court/rules/supreme-court-rules/rule-8-rules-professional-conduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Board opinion archive",
-              "url": "https://www.tbpr.org/for-legal-professionals/formal-ethics-opinions"
-            }
-          ]
-        },
-        {
-          "name": "Texas",
-          "code": "tx",
-          "status": "Complete",
-          "path": "ethics-check-tx/references/rpc.md",
-          "publisher": "https://www.txcourts.gov/media/1459244/texas-disciplinary-rules-of-professional-conduct-pdf.pdf",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "Utah",
-          "code": "ut",
-          "status": "Complete",
-          "path": "ethics-check-ut/references/rpc.md",
-          "publisher": "https://legacy.utcourts.gov/rules/viewall.php?type=SCRP&chapter=03",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Utah Ethics Advisory Committee, Informal Opinion 07-2",
-              "url": "https://www.utcourts.gov/en/court-records-publications/publications/judicial-ethics-opinions/ethics-opinions/2007/07-2.html"
-            },
-            {
-              "label": "Utah Supreme Court Rule 5.8, final clean PDF",
-              "url": "https://legacy.utcourts.gov/utc/rules-approved/wp-content/uploads/sites/4/2026/10/RPC-Rule-5.8-CLEAN-11.01.2026.pdf"
-            },
-            {
-              "label": "Utah Opinion 25-02 and later Rule 3-5.8",
-              "url": "https://legacy.utcourts.gov/rules/view.php?rule=3-5.8&type=scrp"
-            },
-            {
-              "label": "Standing Order 15",
-              "url": "https://legacy.utcourts.gov/rules/urapdocs/15.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Vermont",
-          "code": "vt",
-          "status": "Complete",
-          "path": "ethics-check-vt/references/rpc.md",
-          "publisher": "https://www.vtcourts.gov/attorneys/rules",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Vermont Judicial Ethics Committee Opinion 32",
-              "url": "https://www.vtcourts.gov/media/18627"
-            },
-            {
-              "label": "Vermont Bar Association Opinion 98-13",
-              "url": "https://www.vtbar.org/wp-content/uploads/2021/03/98-13.pdf"
-            },
-            {
-              "label": "Vermont Supreme Court, 2009 VT 115",
-              "url": "https://www.vtcourts.gov/sites/default/files/documents/2008-214.pdf"
-            },
-            {
-              "label": "Vermont Advisory Ethics Opinion 00-03",
-              "url": "https://www.vtbar.org/wp-content/uploads/2021/03/00-03.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Virginia",
-          "code": "va",
-          "status": "Complete",
-          "path": "ethics-check-va/references/rpc.md",
-          "publisher": "https://www.vsb.org/common/Uploaded%20files/docs/rules-rpc-complete.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Supreme Court amendment register",
-              "url": "https://www.vacourts.gov/courts/scv/amend"
-            }
-          ]
-        },
-        {
-          "name": "Washington",
-          "code": "wa",
-          "status": "Complete",
-          "path": "ethics-check-wa/references/rpc.md",
-          "publisher": "https://www.courts.wa.gov/court_rules/?fa=court_rules.list&group=ga&set=RPC",
-          "opinions": "Texts",
-          "leads": []
-        },
-        {
-          "name": "West Virginia",
-          "code": "wv",
-          "status": "Complete",
-          "path": "ethics-check-wv/references/rpc.md",
-          "publisher": "https://www.courtswv.gov/legal-community/court-rules/west-virginia-rules-professional-conduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Disciplinary Counsel opinion scans",
-              "url": "https://wvodc.org/Legal-Ethics-Opinion"
-            }
-          ]
-        },
-        {
-          "name": "Wisconsin",
-          "code": "wi",
-          "status": "Complete",
-          "path": "ethics-check-wi/references/rpc.md",
-          "publisher": "https://www.wicourts.gov/supreme/sc_rules.jsp",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Wisconsin Ethics Commission 2017 ETH 01",
-              "url": "https://ethics.wi.gov/Resources/17-01ImproperUseOfOffice.pdf"
-            },
-            {
-              "label": "Wisconsin Supreme Court Chapter 20 notes",
-              "url": "https://www.wicourts.gov/supreme/sc_rules.jsp"
-            },
-            {
-              "label": "State v. Dorgay, court discussion of EF-20-01",
-              "url": "https://www.wicourts.gov/ca/opinion/DisplayDocument.pdf?content=pdf&seqNo=806115#page=9"
-            },
-            {
-              "label": "Wisconsin Formal Ethics Opinion EF-21-02",
-              "url": "https://www.wisbar.org/formembers/ethics/Ethics%20Opinions/EF-21-02%20Working%20Remotely.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Wyoming",
-          "code": "wy",
-          "status": "Complete",
-          "path": "ethics-check-wy/references/rpc.md",
-          "publisher": "https://www.wyocourts.gov/app/uploads/2026/06/WY-Rules-Prof-Conduct-Eff.-9-21-26.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Legal Services Corporation, Office of Legal Affairs, AO-2017-003",
-              "url": "https://www.lsc.gov/about-lsc/laws-regulations-and-guidance/advisory-opinions/advisory-opinion-2017-003"
-            },
-            {
-              "label": "Wyoming Attorney General, AGO 1983-008",
-              "url": "https://wyoleg.gov/InterimCommittee/2019/05-20191024AGOpiniononCountyBoardRep.pdf"
-            },
-            {
-              "label": "Wyoming Judicial Ethics Advisory Committee 2016-03",
-              "url": "https://www.wyocourts.gov/app/uploads/2025/02/201603.pdf"
-            },
-            {
-              "label": "Wyoming Supreme Court 2003 order, printed page 32",
-              "url": "https://www.wyocourts.gov/app/uploads/2025/01/bardis_2003071000-1.pdf"
-            },
-            {
-              "label": "Wyoming State Bar client-file retention guidance",
-              "url": "https://www.wyomingbar.org/for-lawyers/lawyer-resources/client-file-retention/"
-            },
-            {
-              "label": "Wyoming Rule 10 amendment effective January 26, 2026",
-              "url": "https://www.wyocourts.gov/app/uploads/2025/11/Order-Amending-Rule-10-for-the-Authorized-Practice-of-Law-Effective-Jan-2026.pdf"
-            }
-          ]
-        },
-        {
-          "name": "District of Columbia",
-          "code": "dc",
-          "status": "Complete",
-          "path": "ethics-check-dc/references/rpc.md",
-          "publisher": "https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "D.C. Court of Appeals, M-250-15",
-              "url": "https://www.dccourts.gov/sites/default/files/2017-06/M-250-15.pdf"
-            },
-            {
-              "label": "D.C. Court of Appeals UPL Committee Opinion 20-08",
-              "url": "https://www.dccourts.gov/sites/default/files/matters-docs/rule49_opinion20-08.pdf"
-            },
-            {
-              "label": "D.C. Bar Ethics Opinion 388",
-              "url": "https://www.dcbar.org/for-lawyers/legal-ethics/ethics-opinions-210-present/ethics-opinion-388"
-            }
-          ]
-        },
-        {
-          "name": "Puerto Rico",
-          "code": "pr",
-          "status": "Complete",
-          "path": "ethics-check-pr/references/rpc.md",
-          "publisher": "https://poderjudicial.pr/Documentos/Supremo/Reglas/Reglas-Conducta-Profesional-Puerto-Rico.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Puerto Rico Attorney-General, December 16, 1901, vol. I, p. 87",
-              "url": "https://archive.org/download/opinionsattorne00genegoog/opinionsattorne00genegoog.pdf#page=108"
-            },
-            {
-              "label": "Oficina de Ética Gubernamental, Consultas Externas",
-              "url": "https://www.eticapr.com/asesoramiento"
-            },
-            {
-              "label": "In re Matías Balaguer, 2026 TSPR 21",
-              "url": "https://dts.poderjudicial.pr/ts/2026/2026tspr21.pdf"
-            },
-            {
-              "label": "In re Santiago Maldonado, 2024 TSPR 118",
-              "url": "https://dts.poderjudicial.pr/ts/2024/2024tspr118.pdf"
-            },
-            {
-              "label": "Puerto Rico ER-2025-02 special education requirement",
-              "url": "https://poderjudicial.pr/tribunal-supremo/programa-de-educacion-juridica-continua/requisito-especial/"
-            }
-          ]
-        },
-        {
-          "name": "Guam",
-          "code": "gu",
-          "status": "Complete",
-          "path": "ethics-check-gu/references/rpc.md",
-          "publisher": "https://guamcourts.gov/sites/default/files/Guam_Rules_of_Professional_Conduct.pdf",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "U.S. Office of Legal Counsel, 20 Op. O.L.C. 326 (1996)",
-              "url": "https://www.justice.gov/sites/default/files/olc/opinions/1996/09/31/op-olc-v020-p0326_0.pdf"
-            },
-            {
-              "label": "Guam Compiler of Laws, 4 GCA chapter 15",
-              "url": "https://col.guamcourts.gov/sites/default/files/04gc015_Q.pdf"
-            },
-            {
-              "label": "People v. Crisostomo, 2026 Guam 4, ¶¶ 30–54",
-              "url": "https://guamcourts.gov/sites/default/files/SupremeCourtOpinions/Opinion%20%282026%20Guam%204%29.pdf"
-            },
-            {
-              "label": "Guam Bar Association’s 2019 regulatory report",
-              "url": "https://guambar.org/sites/default/files/3242_20190607-FINAL-REPORT-GUAM-TO-COURT-1.pdf"
-            },
-            {
-              "label": "Guam Promulgation Order 11-004-01 on continuing education",
-              "url": "https://guamcourts.gov/sites/default/files/Rule_re_Mandatory_Continuing_Legal_Education.pdf"
-            }
-          ]
-        },
-        {
-          "name": "U.S. Virgin Islands",
-          "code": "vi",
-          "status": "Complete",
-          "path": "ethics-check-vi/references/rpc.md",
-          "publisher": "https://www.vicourts.org/rules",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "U.S. DOJ, Office of Legal Counsel, 77-31, 1 Op. O.L.C. 123 (1977)",
-              "url": "https://www.justice.gov/olc/opinion/applicability-hatch-act-service-united-states-attorney-and-assistants-delegates-virgin"
-            },
-            {
-              "label": "U.S. DOJ, Office of Legal Counsel, 4B Op. O.L.C. 795 (1980)",
-              "url": "https://www.justice.gov/olc/opinion/federal-bureau-investigation-authority-investigate-killing-virgin-islands"
-            },
-            {
-              "label": "In re Virgin Islands Bar Association, 2021 VI 24",
-              "url": "https://supreme.vicourts.org/UserFiles/Servers/Server_12810860/File/Opinions/Published/2021/Opinion-In%20Re%20Virgin%20Islands%20Bar%20Association%20SCT-Misc-2021-0024.pdf"
-            },
-            {
-              "label": "Historical Territorial Court Rule 303",
-              "url": "https://superior.vicourts.org/court_rules/part_ix_virgin_islands_bar/rule_303_professional_responsibility"
-            },
-            {
-              "label": "Sekou v. Moorhead, 2020 VI 4",
-              "url": "https://supreme.vicourts.org/UserFiles/Servers/Server_12810860/File/Opinions/Published/2020/FINAL%20OPINION%20Sekou%20v_%20Moorhead%20_Civ%202018-0011%20%28003%29%20%28WS%29.pdf"
-            },
-            {
-              "label": "Virgin Islands Supreme Court Rule 212",
-              "url": "https://supreme.vicourts.org/UserFiles/Servers/Server_12810860/File/Court%20Rules/Amendments%20to%20212%2012-2-14.pdf"
-            }
-          ]
-        },
-        {
-          "name": "Northern Mariana Islands",
-          "code": "mp",
-          "status": "Complete",
-          "path": "ethics-check-mp/references/rpc.md",
-          "publisher": "https://cnmilaw.gov/docs/lrc-uploads/2015/court_rule-r07-u72.pdf#page=6",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Northern Mariana Islands Judiciary, Rule 5(d) announcement",
-              "url": "https://www.nmijudiciary.gov/news/supreme-court-issues-new-rule-on-lawyer-assistance-program"
-            },
-            {
-              "label": "Legal Services Corporation, Office of Legal Affairs 2013-007",
-              "url": "https://www.lsc.gov/sites/default/files/LSC/laws/pdfs/olaeo/AD-OP_2013--007_%20MLSCs_Eligibility-for-LSC-Governing-Body-Waivers_10-1-13.pdf"
-            },
-            {
-              "label": "Commonwealth v. Torres, 2025 MP 6",
-              "url": "https://cnmilaw.org/pdf/supreme/2025-MP-06.pdf"
-            },
-            {
-              "label": "CNMI Office of the Public Auditor 2015-03",
-              "url": "https://opa.cnmi.gov/wp-content/uploads/2026/03/72815-GovernmentEthicsCodeAdvisoryOpinionon2015-03.pdf"
-            },
-            {
-              "label": "Law Revision Commission, attorney discipline rules effective September 17, 2019",
-              "url": "https://www.cnmilaw.gov/docs/courtrules/R07.pdf"
-            },
-            {
-              "label": "In re Feliciano, 1999 MP 3",
-              "url": "https://cnmilaw.gov/docs/supreme/1999-MP-03.pdf"
-            },
-            {
-              "label": "Northern Mariana Islands Rule 5(d) adoption notice",
-              "url": "https://www.nmijudiciary.gov/news/supreme-court-issues-new-rule-on-lawyer-assistance-program"
-            }
-          ]
-        },
-        {
-          "name": "American Samoa",
-          "code": "as",
-          "status": "Complete",
-          "path": "ethics-check-as/references/rpc.md",
-          "publisher": "https://asbar.org/court-rule/high-court-rules/",
-          "opinions": "Texts",
-          "leads": [
-            {
-              "label": "Legal Services Corporation, Office of Legal Affairs, AO-2014-008 (2014)",
-              "url": "https://www.lsc.gov/sites/default/files/LSC/pdfs/AO-2014-008.pdf"
-            },
-            {
-              "label": "American Samoa High Court, Parisi v. Parisi",
-              "url": "https://asbar.org/10asr2d106/"
-            },
-            {
-              "label": "American Samoa Government v. Amani, 2 A.S.R.3d 71",
-              "url": "https://asbar.org/case-law/2asr3d71/"
-            },
-            {
-              "label": "Haleck v. TRT, Inc., CA No. 20-02",
-              "url": "https://asbar.org/case-law/7asr3d133-d26/"
-            },
-            {
-              "label": "American Samoa Government v. Amani",
-              "url": "https://asbar.org/case-law/2asr3d71/"
-            },
-            {
-              "label": "American Samoa High Court Rule 104",
-              "url": "https://asbar.org/high-court-rules/"
-            }
-          ]
-        }
-      ],
-      "guides": [
-        {
-          "code": "gbr-ew",
-          "name": "England and Wales (United Kingdom)",
-          "roles": [
-            "SRA solicitors and firms",
-            "BSB barristers"
-          ],
-          "lessons": 4
-        },
-        {
-          "code": "gbr-sct",
-          "name": "Scotland (United Kingdom)",
-          "roles": [
-            "Scottish solicitors",
-            "Faculty of Advocates members"
-          ],
-          "lessons": 3
-        },
-        {
-          "code": "gbr-nir",
-          "name": "Northern Ireland (United Kingdom)",
-          "roles": [
-            "Northern Ireland solicitors",
-            "Northern Ireland barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "deu",
-          "name": "Germany",
-          "roles": [
-            "Rechtsanwältinnen und Rechtsanwälte"
-          ],
-          "lessons": 4
-        },
-        {
-          "code": "fra",
-          "name": "France",
-          "roles": [
-            "avocats inscrits à un barreau français"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "chn",
-          "name": "Mainland China",
-          "roles": [
-            "mainland 律师 and 律师事务所"
-          ],
-          "lessons": 2
-        },
-        {
-          "code": "sgp",
-          "name": "Singapore",
-          "roles": [
-            "Singapore legal practitioners and law practices"
-          ],
-          "lessons": 6
-        },
-        {
-          "code": "jpn",
-          "name": "Japan",
-          "roles": [
-            "弁護士 admitted in Japan"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "are-onshore",
-          "name": "United Arab Emirates (onshore)",
-          "roles": [
-            "advocates (المحامون)",
-            "legal consultants (المستشارون القانونيون)"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "are-difc",
-          "name": "Dubai International Financial Centre (United Arab Emirates)",
-          "roles": [
-            "DIFC Courts legal practitioners"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "are-adgm",
-          "name": "Abu Dhabi Global Market (United Arab Emirates)",
-          "roles": [
-            "lawyers in ADGM Courts",
-            "ADGM legal service providers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "cym",
-          "name": "Cayman Islands",
-          "roles": [
-            "Cayman attorneys-at-law and recognised law entities"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "vgb",
-          "name": "British Virgin Islands",
-          "roles": [
-            "BVI legal practitioners"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "lux",
-          "name": "Luxembourg",
-          "roles": [
-            "avocats du Barreau de Luxembourg",
-            "avocats du Barreau de Diekirch"
-          ],
-          "lessons": 3
-        },
-        {
-          "code": "nld",
-          "name": "Netherlands",
-          "roles": [
-            "Nederlandse advocaten"
-          ],
-          "lessons": 4
-        },
-        {
-          "code": "bel",
-          "name": "Belgium",
-          "roles": [
-            "avocats under the OBFG (AVOCATS.BE)",
-            "advocaten under the Orde van Vlaamse Balies"
-          ],
-          "lessons": 3
-        },
-        {
-          "code": "che",
-          "name": "Switzerland",
-          "roles": [
-            "lawyers under the BGFA / LLCA"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "hkg",
-          "name": "Hong Kong (SAR of China)",
-          "roles": [
-            "Hong Kong solicitors",
-            "Hong Kong barristers"
-          ],
-          "lessons": 7
-        },
-        {
-          "code": "aus-act",
-          "name": "Australian Capital Territory (Australia)",
-          "roles": [
-            "Australian Capital Territory solicitors",
-            "Australian Capital Territory barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "aus-nsw",
-          "name": "New South Wales (Australia)",
-          "roles": [
-            "New South Wales solicitors",
-            "New South Wales barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "aus-nt",
-          "name": "Northern Territory (Australia)",
-          "roles": [
-            "Northern Territory solicitors",
-            "Northern Territory barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "aus-qld",
-          "name": "Queensland (Australia)",
-          "roles": [
-            "Queensland solicitors",
-            "Queensland barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "aus-sa",
-          "name": "South Australia (Australia)",
-          "roles": [
-            "South Australia solicitors",
-            "South Australia barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "aus-tas",
-          "name": "Tasmania (Australia)",
-          "roles": [
-            "Tasmania solicitors",
-            "Tasmania barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "aus-vic",
-          "name": "Victoria (Australia)",
-          "roles": [
-            "Victoria solicitors",
-            "Victoria barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "aus-wa",
-          "name": "Western Australia (Australia)",
-          "roles": [
-            "Western Australia solicitors",
-            "Western Australia barristers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-ab",
-          "name": "Alberta (Canada)",
-          "roles": [
-            "Alberta lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-bc",
-          "name": "British Columbia (Canada)",
-          "roles": [
-            "British Columbia lawyers"
-          ],
-          "lessons": 3
-        },
-        {
-          "code": "can-mb",
-          "name": "Manitoba (Canada)",
-          "roles": [
-            "Manitoba lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-nb",
-          "name": "New Brunswick (Canada)",
-          "roles": [
-            "New Brunswick lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-nl",
-          "name": "Newfoundland and Labrador (Canada)",
-          "roles": [
-            "Newfoundland and Labrador lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-ns",
-          "name": "Nova Scotia (Canada)",
-          "roles": [
-            "Nova Scotia lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-nt",
-          "name": "Northwest Territories (Canada)",
-          "roles": [
-            "Northwest Territories lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-nu",
-          "name": "Nunavut (Canada)",
-          "roles": [
-            "Nunavut lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-on",
-          "name": "Ontario (Canada)",
-          "roles": [
-            "Ontario lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-pe",
-          "name": "Prince Edward Island (Canada)",
-          "roles": [
-            "Prince Edward Island lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-qc",
-          "name": "Québec (Canada)",
-          "roles": [
-            "avocats du Québec"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-sk",
-          "name": "Saskatchewan (Canada)",
-          "roles": [
-            "Saskatchewan lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "can-yt",
-          "name": "Yukon (Canada)",
-          "roles": [
-            "Yukon lawyers"
-          ],
-          "lessons": 0
-        },
-        {
-          "code": "bra",
-          "name": "Brazil",
-          "roles": [
-            "advocacia and OAB disciplinary matters"
-          ],
-          "lessons": 0
-        }
-      ]
-    };
-    Object.assign(exports, { ETHICS_ATLAS });
-  },
   "js/ui/collectibles.js": (exports, require) => {
     const { state } = require("js/state.js");
     const { COLLECTIBLES, collectible, goalsFor, ownsCollectible, tailorItem } = require("js/data/collectibles.js");
@@ -37051,11 +37082,12 @@
       }
       function review(entry,s,temporary,filter){
         const box=page('Law Library','PRIVATE PRACTICE  /  NO SCORE',s.subject,s.body);
+        if(s.studyOnly)add(box,'p','Ungraded · Pending independent legal review');
         card(box,'Your last reply',s.choices[entry.choiceIndex]?.text||'Retired choice');
         const answers=add(box,'div');
         const reveal=async choice=>{
           answers.replaceChildren();
-          if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why);
+          if(choice)card(answers,choice.grade==='correct'?'That’s right':'Look again',choice.why||choice.text);
           const key=s.choices.find(c=>c.grade==='correct');
           card(answers,'Preferred reply',key?.text);
           card(answers,s.rule,s.explanation||key?.why);
@@ -39750,7 +39782,7 @@
       function facts(box,item){
         const s=item.question;
         card(box,item.area+' · '+(item.graded?'Scored':'Ungraded')+' · Revision '+item.revision,s.subject+'\n'+s.body);
-        for(const c of s.choices)card(box,c.grade,c.text+'\n'+c.why);
+        for(const c of s.choices)card(box,c.grade,c.text+(c.why?'\n'+c.why:''));
         card(box,s.rule,s.explanation);
         if(s.sourceNote)add(box,'p',s.sourceNote);
         if(s.sourceUrl)link(box,'Publisher source ↗',s.sourceUrl);
@@ -40738,6 +40770,678 @@
       "hi_co_counsel": {
         "revision": "bc05f446c0f3b953827d92bc",
         "edition": "Exhibit A with amendment notes through January 1, 2026"
+      },
+      "al_office_1": {
+        "revision": "c7120dd4f7b7fa82a1ba8187",
+        "edition": "Ethics Check · Alabama · a3d259b5b40f"
+      },
+      "al_office_2": {
+        "revision": "7da9826c3e65f96bb8689173",
+        "edition": "Ethics Check · Alabama · a3d259b5b40f"
+      },
+      "al_office_3": {
+        "revision": "ea1541679ea0b17108dc9ba7",
+        "edition": "Ethics Check · Alabama · a3d259b5b40f"
+      },
+      "ak_office_1": {
+        "revision": "4642e6db4d6282cda44d6f14",
+        "edition": "Ethics Check · Alaska · a3d259b5b40f"
+      },
+      "ak_office_2": {
+        "revision": "2b3c709dd928269cd28e0478",
+        "edition": "Ethics Check · Alaska · a3d259b5b40f"
+      },
+      "ak_office_3": {
+        "revision": "9865e15314e94839751278d7",
+        "edition": "Ethics Check · Alaska · a3d259b5b40f"
+      },
+      "az_office_1": {
+        "revision": "15a9833a3685bf42fe8bc7de",
+        "edition": "Ethics Check · Arizona · a3d259b5b40f"
+      },
+      "az_office_2": {
+        "revision": "44b4335c437099966279ab13",
+        "edition": "Ethics Check · Arizona · a3d259b5b40f"
+      },
+      "az_office_3": {
+        "revision": "4f00d6710138a1a09a35016c",
+        "edition": "Ethics Check · Arizona · a3d259b5b40f"
+      },
+      "ar_office_1": {
+        "revision": "8e10a523642d424e45554342",
+        "edition": "Ethics Check · Arkansas · a3d259b5b40f"
+      },
+      "ar_office_2": {
+        "revision": "37ad3e4f5b2406e43f52662b",
+        "edition": "Ethics Check · Arkansas · a3d259b5b40f"
+      },
+      "ar_office_3": {
+        "revision": "38c2eee4ed6c61542ef8f9e9",
+        "edition": "Ethics Check · Arkansas · a3d259b5b40f"
+      },
+      "ca_office_1": {
+        "revision": "e34309f5d0f9787a0a596621",
+        "edition": "Ethics Check · California · a3d259b5b40f"
+      },
+      "ca_office_2": {
+        "revision": "28b9f1ce2c44fa826a254b25",
+        "edition": "Ethics Check · California · a3d259b5b40f"
+      },
+      "ca_office_3": {
+        "revision": "01f8ba8c2b67632eb40622cb",
+        "edition": "Ethics Check · California · a3d259b5b40f"
+      },
+      "co_office_1": {
+        "revision": "c2284e97c0233d1f0ccfa999",
+        "edition": "Ethics Check · Colorado · a3d259b5b40f"
+      },
+      "co_office_2": {
+        "revision": "9e3049c16961ff48769cf94e",
+        "edition": "Ethics Check · Colorado · a3d259b5b40f"
+      },
+      "co_office_3": {
+        "revision": "63a6a58234234bd2f3c6c3dd",
+        "edition": "Ethics Check · Colorado · a3d259b5b40f"
+      },
+      "ct_office_1": {
+        "revision": "8fb3693303210948100ae9b3",
+        "edition": "Ethics Check · Connecticut · a3d259b5b40f"
+      },
+      "ct_office_2": {
+        "revision": "7fc325ef8c3440e05faa7867",
+        "edition": "Ethics Check · Connecticut · a3d259b5b40f"
+      },
+      "ct_office_3": {
+        "revision": "72adc7171359f5eb96375f24",
+        "edition": "Ethics Check · Connecticut · a3d259b5b40f"
+      },
+      "de_office_1": {
+        "revision": "2c7daa67dd1c015d0729ef09",
+        "edition": "Ethics Check · Delaware · a3d259b5b40f"
+      },
+      "de_office_2": {
+        "revision": "1c5d144b776f925d4116998b",
+        "edition": "Ethics Check · Delaware · a3d259b5b40f"
+      },
+      "de_office_3": {
+        "revision": "adcf70fa3dae64c587b1abf1",
+        "edition": "Ethics Check · Delaware · a3d259b5b40f"
+      },
+      "fl_office_1": {
+        "revision": "f0ac91acb53a0e6683da3d3e",
+        "edition": "Ethics Check · Florida · a3d259b5b40f"
+      },
+      "fl_office_2": {
+        "revision": "0afbab1ef0f5f267ec6fda7c",
+        "edition": "Ethics Check · Florida · a3d259b5b40f"
+      },
+      "fl_office_3": {
+        "revision": "92f1b0a5f698711f690c26f9",
+        "edition": "Ethics Check · Florida · a3d259b5b40f"
+      },
+      "ga_office_1": {
+        "revision": "3315ca9d85b2a58502aece92",
+        "edition": "Ethics Check · Georgia · a3d259b5b40f"
+      },
+      "ga_office_2": {
+        "revision": "c284262123e794b89f3249df",
+        "edition": "Ethics Check · Georgia · a3d259b5b40f"
+      },
+      "ga_office_3": {
+        "revision": "df2c0e8ef92a9cd9d64ac2da",
+        "edition": "Ethics Check · Georgia · a3d259b5b40f"
+      },
+      "hi_office_1": {
+        "revision": "2f3a75bc9549cf36cadebc0b",
+        "edition": "Ethics Check · Hawaiʻi · a3d259b5b40f"
+      },
+      "hi_office_2": {
+        "revision": "8418f0c00d8968bd79e62193",
+        "edition": "Ethics Check · Hawaiʻi · a3d259b5b40f"
+      },
+      "hi_office_3": {
+        "revision": "fcfbf5ed11cc4f31c5fe044f",
+        "edition": "Ethics Check · Hawaiʻi · a3d259b5b40f"
+      },
+      "id_office_1": {
+        "revision": "b4c9c3fb04fe68f1ff128d37",
+        "edition": "Ethics Check · Idaho · a3d259b5b40f"
+      },
+      "id_office_2": {
+        "revision": "fa73683232b82f7120d4eda1",
+        "edition": "Ethics Check · Idaho · a3d259b5b40f"
+      },
+      "id_office_3": {
+        "revision": "f371729c391934afa62dd049",
+        "edition": "Ethics Check · Idaho · a3d259b5b40f"
+      },
+      "il_office_1": {
+        "revision": "20c429ddd109ca2975f28b93",
+        "edition": "Ethics Check · Illinois · a3d259b5b40f"
+      },
+      "il_office_2": {
+        "revision": "bf49b8b6614e574e5cc5859b",
+        "edition": "Ethics Check · Illinois · a3d259b5b40f"
+      },
+      "il_office_3": {
+        "revision": "bf47f4c4fa116afc86c18bb8",
+        "edition": "Ethics Check · Illinois · a3d259b5b40f"
+      },
+      "in_office_1": {
+        "revision": "06b9e8046967e304e741f321",
+        "edition": "Ethics Check · Indiana · a3d259b5b40f"
+      },
+      "in_office_2": {
+        "revision": "86e6ec314b67c06ae67aa617",
+        "edition": "Ethics Check · Indiana · a3d259b5b40f"
+      },
+      "in_office_3": {
+        "revision": "dcdca1646117ad52fc465004",
+        "edition": "Ethics Check · Indiana · a3d259b5b40f"
+      },
+      "ia_office_1": {
+        "revision": "b3f03397c666bdbc886efa7f",
+        "edition": "Ethics Check · Iowa · a3d259b5b40f"
+      },
+      "ia_office_2": {
+        "revision": "6b195750ea69e736740a31d0",
+        "edition": "Ethics Check · Iowa · a3d259b5b40f"
+      },
+      "ia_office_3": {
+        "revision": "af094583e1b031f7294cfe0b",
+        "edition": "Ethics Check · Iowa · a3d259b5b40f"
+      },
+      "ks_office_1": {
+        "revision": "18ee7167a4fe94496d33a477",
+        "edition": "Ethics Check · Kansas · a3d259b5b40f"
+      },
+      "ks_office_2": {
+        "revision": "c424bc28fe444c5d0d0bf06a",
+        "edition": "Ethics Check · Kansas · a3d259b5b40f"
+      },
+      "ks_office_3": {
+        "revision": "2f12431732b97111f23ee412",
+        "edition": "Ethics Check · Kansas · a3d259b5b40f"
+      },
+      "ky_office_1": {
+        "revision": "ec7988df5e8543710b59ce1e",
+        "edition": "Ethics Check · Kentucky · a3d259b5b40f"
+      },
+      "ky_office_2": {
+        "revision": "41dea37b7b53e7cf05b84705",
+        "edition": "Ethics Check · Kentucky · a3d259b5b40f"
+      },
+      "ky_office_3": {
+        "revision": "cc792a9774723c9f08b83e5e",
+        "edition": "Ethics Check · Kentucky · a3d259b5b40f"
+      },
+      "la_office_1": {
+        "revision": "2f033afea957ce27d4b74d61",
+        "edition": "Ethics Check · Louisiana · a3d259b5b40f"
+      },
+      "la_office_2": {
+        "revision": "05ac0fe54fad353315230fd5",
+        "edition": "Ethics Check · Louisiana · a3d259b5b40f"
+      },
+      "la_office_3": {
+        "revision": "57581f7e9e8b3eae986ac1d1",
+        "edition": "Ethics Check · Louisiana · a3d259b5b40f"
+      },
+      "me_office_1": {
+        "revision": "ffd4e1da953a26d53e2618ec",
+        "edition": "Ethics Check · Maine · a3d259b5b40f"
+      },
+      "me_office_2": {
+        "revision": "7401a0f8855eda78c6b77557",
+        "edition": "Ethics Check · Maine · a3d259b5b40f"
+      },
+      "me_office_3": {
+        "revision": "d15cc05a704f0f01440bacc7",
+        "edition": "Ethics Check · Maine · a3d259b5b40f"
+      },
+      "md_office_1": {
+        "revision": "3bfbb6703efdff6ba8fb763a",
+        "edition": "Ethics Check · Maryland · a3d259b5b40f"
+      },
+      "md_office_2": {
+        "revision": "5567162735c0dab0c915e092",
+        "edition": "Ethics Check · Maryland · a3d259b5b40f"
+      },
+      "md_office_3": {
+        "revision": "b5c5840edfd957a425dc870d",
+        "edition": "Ethics Check · Maryland · a3d259b5b40f"
+      },
+      "ma_office_1": {
+        "revision": "1f6d0439fa74540a48e18dee",
+        "edition": "Ethics Check · Massachusetts · a3d259b5b40f"
+      },
+      "ma_office_2": {
+        "revision": "94be9a5e65e56b493b9175c6",
+        "edition": "Ethics Check · Massachusetts · a3d259b5b40f"
+      },
+      "ma_office_3": {
+        "revision": "6cd8239ca401f4c6192fb224",
+        "edition": "Ethics Check · Massachusetts · a3d259b5b40f"
+      },
+      "mi_office_1": {
+        "revision": "5b413c3056bc72fa573c5a76",
+        "edition": "Ethics Check · Michigan · a3d259b5b40f"
+      },
+      "mi_office_2": {
+        "revision": "aaafb4915a63d213f1215632",
+        "edition": "Ethics Check · Michigan · a3d259b5b40f"
+      },
+      "mi_office_3": {
+        "revision": "cc2e5aca4f9c78a2d8dcacd8",
+        "edition": "Ethics Check · Michigan · a3d259b5b40f"
+      },
+      "mn_office_1": {
+        "revision": "b9ef6801d0d50d587da7929a",
+        "edition": "Ethics Check · Minnesota · a3d259b5b40f"
+      },
+      "mn_office_2": {
+        "revision": "cca857f27eb95a7767cd7978",
+        "edition": "Ethics Check · Minnesota · a3d259b5b40f"
+      },
+      "mn_office_3": {
+        "revision": "016f04c03f0b696ac00e5564",
+        "edition": "Ethics Check · Minnesota · a3d259b5b40f"
+      },
+      "ms_office_1": {
+        "revision": "673da017adae243273b368f7",
+        "edition": "Ethics Check · Mississippi · a3d259b5b40f"
+      },
+      "ms_office_2": {
+        "revision": "ad4af195fe8af3fc13b8af25",
+        "edition": "Ethics Check · Mississippi · a3d259b5b40f"
+      },
+      "ms_office_3": {
+        "revision": "59753757449ed960d5d094bf",
+        "edition": "Ethics Check · Mississippi · a3d259b5b40f"
+      },
+      "mo_office_1": {
+        "revision": "604d5ee00632075512a101fb",
+        "edition": "Ethics Check · Missouri · a3d259b5b40f"
+      },
+      "mo_office_2": {
+        "revision": "c55e6796381fab2f630da6bc",
+        "edition": "Ethics Check · Missouri · a3d259b5b40f"
+      },
+      "mo_office_3": {
+        "revision": "e46bfde89ff8a7b241a841f8",
+        "edition": "Ethics Check · Missouri · a3d259b5b40f"
+      },
+      "mt_office_1": {
+        "revision": "09f1a8a41b8389b8507662ed",
+        "edition": "Ethics Check · Montana · a3d259b5b40f"
+      },
+      "mt_office_2": {
+        "revision": "e75c0f452ba0beabf709189c",
+        "edition": "Ethics Check · Montana · a3d259b5b40f"
+      },
+      "mt_office_3": {
+        "revision": "2862067790512d6189064e15",
+        "edition": "Ethics Check · Montana · a3d259b5b40f"
+      },
+      "ne_office_1": {
+        "revision": "8593b0208925d8be0f64097b",
+        "edition": "Ethics Check · Nebraska · a3d259b5b40f"
+      },
+      "ne_office_2": {
+        "revision": "ce9c357630c4174d6dcb5177",
+        "edition": "Ethics Check · Nebraska · a3d259b5b40f"
+      },
+      "ne_office_3": {
+        "revision": "aa35219ccb982988a56ebffe",
+        "edition": "Ethics Check · Nebraska · a3d259b5b40f"
+      },
+      "nv_office_1": {
+        "revision": "60b47fc59fe79c9ebeec072c",
+        "edition": "Ethics Check · Nevada · a3d259b5b40f"
+      },
+      "nv_office_2": {
+        "revision": "deb437c175aaa3ef94c51075",
+        "edition": "Ethics Check · Nevada · a3d259b5b40f"
+      },
+      "nv_office_3": {
+        "revision": "7f5d2f6b8578fee1d7dd26aa",
+        "edition": "Ethics Check · Nevada · a3d259b5b40f"
+      },
+      "nh_office_1": {
+        "revision": "f7a82ffa0044b8812349b5f3",
+        "edition": "Ethics Check · New Hampshire · a3d259b5b40f"
+      },
+      "nh_office_2": {
+        "revision": "448eddfd9ddfd1e45f259117",
+        "edition": "Ethics Check · New Hampshire · a3d259b5b40f"
+      },
+      "nh_office_3": {
+        "revision": "1df85d1e5641e58a3c0ba1d5",
+        "edition": "Ethics Check · New Hampshire · a3d259b5b40f"
+      },
+      "nj_office_1": {
+        "revision": "2cd81fe826127cd9a7dda865",
+        "edition": "Ethics Check · New Jersey · a3d259b5b40f"
+      },
+      "nj_office_2": {
+        "revision": "a503f4a028dd54ee3eaea06a",
+        "edition": "Ethics Check · New Jersey · a3d259b5b40f"
+      },
+      "nj_office_3": {
+        "revision": "c47fdd3bb3df67de65eacbea",
+        "edition": "Ethics Check · New Jersey · a3d259b5b40f"
+      },
+      "nm_office_1": {
+        "revision": "84d0afea264d784b1d237726",
+        "edition": "Ethics Check · New Mexico · a3d259b5b40f"
+      },
+      "nm_office_2": {
+        "revision": "69fec406948f310098a0fa58",
+        "edition": "Ethics Check · New Mexico · a3d259b5b40f"
+      },
+      "nm_office_3": {
+        "revision": "0926e8a4d086f15b160179a5",
+        "edition": "Ethics Check · New Mexico · a3d259b5b40f"
+      },
+      "ny_office_1": {
+        "revision": "58117d520ccf5ee982ae5543",
+        "edition": "Ethics Check · New York · a3d259b5b40f"
+      },
+      "ny_office_2": {
+        "revision": "c56f796dfa1cb65ec02ffa91",
+        "edition": "Ethics Check · New York · a3d259b5b40f"
+      },
+      "ny_office_3": {
+        "revision": "c45f45d2e229e42ff0954832",
+        "edition": "Ethics Check · New York · a3d259b5b40f"
+      },
+      "nc_office_1": {
+        "revision": "5b03305a64df61429e5c6f00",
+        "edition": "Ethics Check · North Carolina · a3d259b5b40f"
+      },
+      "nc_office_2": {
+        "revision": "d7253b7be685197dc424392b",
+        "edition": "Ethics Check · North Carolina · a3d259b5b40f"
+      },
+      "nc_office_3": {
+        "revision": "4c7caa882cf40215a28e5653",
+        "edition": "Ethics Check · North Carolina · a3d259b5b40f"
+      },
+      "nd_office_1": {
+        "revision": "ce51ca5f7bb9d598257380c3",
+        "edition": "Ethics Check · North Dakota · a3d259b5b40f"
+      },
+      "nd_office_2": {
+        "revision": "65b78685fd26453850b6409c",
+        "edition": "Ethics Check · North Dakota · a3d259b5b40f"
+      },
+      "nd_office_3": {
+        "revision": "5519953107ad85f8f4c9d3c2",
+        "edition": "Ethics Check · North Dakota · a3d259b5b40f"
+      },
+      "oh_office_1": {
+        "revision": "ca7195e4d392016041d3cd80",
+        "edition": "Ethics Check · Ohio · a3d259b5b40f"
+      },
+      "oh_office_2": {
+        "revision": "0702e6801f36ab31322dfc6e",
+        "edition": "Ethics Check · Ohio · a3d259b5b40f"
+      },
+      "oh_office_3": {
+        "revision": "d666fdae7a3c233e8607de2b",
+        "edition": "Ethics Check · Ohio · a3d259b5b40f"
+      },
+      "ok_office_1": {
+        "revision": "34b3eb6ebc532594dece50d6",
+        "edition": "Ethics Check · Oklahoma · a3d259b5b40f"
+      },
+      "ok_office_2": {
+        "revision": "51ca7ebcb5f34214f597d2b6",
+        "edition": "Ethics Check · Oklahoma · a3d259b5b40f"
+      },
+      "ok_office_3": {
+        "revision": "2e098f5680a2c3e44e229d02",
+        "edition": "Ethics Check · Oklahoma · a3d259b5b40f"
+      },
+      "or_office_1": {
+        "revision": "467a9ee71e27434822868c61",
+        "edition": "Ethics Check · Oregon · a3d259b5b40f"
+      },
+      "or_office_2": {
+        "revision": "b4aad848b621aacbbce69563",
+        "edition": "Ethics Check · Oregon · a3d259b5b40f"
+      },
+      "or_office_3": {
+        "revision": "785d6dc6b9d6ef7bd3289d82",
+        "edition": "Ethics Check · Oregon · a3d259b5b40f"
+      },
+      "pa_office_1": {
+        "revision": "853bc8ee99bd14872cc7a12c",
+        "edition": "Ethics Check · Pennsylvania · a3d259b5b40f"
+      },
+      "pa_office_2": {
+        "revision": "b914046cb99cb0d03b1e0660",
+        "edition": "Ethics Check · Pennsylvania · a3d259b5b40f"
+      },
+      "pa_office_3": {
+        "revision": "23c110084555dda1d873493b",
+        "edition": "Ethics Check · Pennsylvania · a3d259b5b40f"
+      },
+      "ri_office_1": {
+        "revision": "5dd7699cb7a2efdc3fec36e6",
+        "edition": "Ethics Check · Rhode Island · a3d259b5b40f"
+      },
+      "ri_office_2": {
+        "revision": "6b2df31abbaec4cb33ddfa6d",
+        "edition": "Ethics Check · Rhode Island · a3d259b5b40f"
+      },
+      "ri_office_3": {
+        "revision": "2cb3a88555599bbe23d19f34",
+        "edition": "Ethics Check · Rhode Island · a3d259b5b40f"
+      },
+      "sc_office_1": {
+        "revision": "477e0d040e3ba80746d5f7e5",
+        "edition": "Ethics Check · South Carolina · a3d259b5b40f"
+      },
+      "sc_office_2": {
+        "revision": "2a1c864c058a3599c3142adb",
+        "edition": "Ethics Check · South Carolina · a3d259b5b40f"
+      },
+      "sc_office_3": {
+        "revision": "06a0a6ff6f4d1abc6a1fa2b7",
+        "edition": "Ethics Check · South Carolina · a3d259b5b40f"
+      },
+      "sd_office_1": {
+        "revision": "9090e8d33943461ee2c8e334",
+        "edition": "Ethics Check · South Dakota · a3d259b5b40f"
+      },
+      "sd_office_2": {
+        "revision": "45dc1c8791df6bb196cbc94b",
+        "edition": "Ethics Check · South Dakota · a3d259b5b40f"
+      },
+      "sd_office_3": {
+        "revision": "af93f471a2d3a25b776a228f",
+        "edition": "Ethics Check · South Dakota · a3d259b5b40f"
+      },
+      "tn_office_1": {
+        "revision": "b9c109f9d43c2789b839d024",
+        "edition": "Ethics Check · Tennessee · a3d259b5b40f"
+      },
+      "tn_office_2": {
+        "revision": "6ee1ef4fe1fd0b3d39b25aef",
+        "edition": "Ethics Check · Tennessee · a3d259b5b40f"
+      },
+      "tn_office_3": {
+        "revision": "728102dd73c89188b1da084b",
+        "edition": "Ethics Check · Tennessee · a3d259b5b40f"
+      },
+      "tx_office_1": {
+        "revision": "c2672bf617297efcc5989784",
+        "edition": "Ethics Check · Texas · a3d259b5b40f"
+      },
+      "tx_office_2": {
+        "revision": "334f68db3fb383fa1ebdfc63",
+        "edition": "Ethics Check · Texas · a3d259b5b40f"
+      },
+      "tx_office_3": {
+        "revision": "41d17279ece86a9f4602cc7e",
+        "edition": "Ethics Check · Texas · a3d259b5b40f"
+      },
+      "ut_office_1": {
+        "revision": "8ce10ad8bf70bda6c2f42081",
+        "edition": "Ethics Check · Utah · a3d259b5b40f"
+      },
+      "ut_office_2": {
+        "revision": "3d8a6f6ad08f10bc3707c24e",
+        "edition": "Ethics Check · Utah · a3d259b5b40f"
+      },
+      "ut_office_3": {
+        "revision": "278c7157c5669dfb49e92609",
+        "edition": "Ethics Check · Utah · a3d259b5b40f"
+      },
+      "vt_office_1": {
+        "revision": "5e3eec3544e7037c8dbc19a1",
+        "edition": "Ethics Check · Vermont · a3d259b5b40f"
+      },
+      "vt_office_2": {
+        "revision": "85d5d1fc8ba5ab01df0fb8d2",
+        "edition": "Ethics Check · Vermont · a3d259b5b40f"
+      },
+      "vt_office_3": {
+        "revision": "b36c112cf52b0126c62004ba",
+        "edition": "Ethics Check · Vermont · a3d259b5b40f"
+      },
+      "va_office_1": {
+        "revision": "ef6c08f7b70ea819417b94ea",
+        "edition": "Ethics Check · Virginia · a3d259b5b40f"
+      },
+      "va_office_2": {
+        "revision": "24aa96b2f3d41e6f502389a6",
+        "edition": "Ethics Check · Virginia · a3d259b5b40f"
+      },
+      "va_office_3": {
+        "revision": "10ec5007003874518c633733",
+        "edition": "Ethics Check · Virginia · a3d259b5b40f"
+      },
+      "wa_office_1": {
+        "revision": "1b086c98d310bf2248177652",
+        "edition": "Ethics Check · Washington · a3d259b5b40f"
+      },
+      "wa_office_2": {
+        "revision": "ca4728ab0eb70188061c4471",
+        "edition": "Ethics Check · Washington · a3d259b5b40f"
+      },
+      "wa_office_3": {
+        "revision": "158bd7bafaf147cf5e31cb9d",
+        "edition": "Ethics Check · Washington · a3d259b5b40f"
+      },
+      "wv_office_1": {
+        "revision": "26465d71e8b2320f0cba0575",
+        "edition": "Ethics Check · West Virginia · a3d259b5b40f"
+      },
+      "wv_office_2": {
+        "revision": "d4e3d8aa2b5bebfdde9183fc",
+        "edition": "Ethics Check · West Virginia · a3d259b5b40f"
+      },
+      "wv_office_3": {
+        "revision": "67190a1f8e960c15a4d6ccc8",
+        "edition": "Ethics Check · West Virginia · a3d259b5b40f"
+      },
+      "wi_office_1": {
+        "revision": "5ac256ca9785ea4c0346b2d8",
+        "edition": "Ethics Check · Wisconsin · a3d259b5b40f"
+      },
+      "wi_office_2": {
+        "revision": "4e4d8af90f14b5496a37861a",
+        "edition": "Ethics Check · Wisconsin · a3d259b5b40f"
+      },
+      "wi_office_3": {
+        "revision": "2f9340aca5b2800e3603629e",
+        "edition": "Ethics Check · Wisconsin · a3d259b5b40f"
+      },
+      "wy_office_1": {
+        "revision": "f601b71d29c688564a1af68f",
+        "edition": "Ethics Check · Wyoming · a3d259b5b40f"
+      },
+      "wy_office_2": {
+        "revision": "6b77ef9bfe33055c936ccf98",
+        "edition": "Ethics Check · Wyoming · a3d259b5b40f"
+      },
+      "wy_office_3": {
+        "revision": "d81b7ddede86c1e8ffe0815e",
+        "edition": "Ethics Check · Wyoming · a3d259b5b40f"
+      },
+      "dc_office_1": {
+        "revision": "962479c916526fe07ac56dfd",
+        "edition": "Ethics Check · District of Columbia · a3d259b5b40f"
+      },
+      "dc_office_2": {
+        "revision": "524a10db85ff7d24fe45758b",
+        "edition": "Ethics Check · District of Columbia · a3d259b5b40f"
+      },
+      "dc_office_3": {
+        "revision": "9f0075ab5416ba0021d71b4b",
+        "edition": "Ethics Check · District of Columbia · a3d259b5b40f"
+      },
+      "pr_office_1": {
+        "revision": "c8afdb3a854a34ac93c5d5ad",
+        "edition": "Ethics Check · Puerto Rico · a3d259b5b40f"
+      },
+      "pr_office_2": {
+        "revision": "b96d557dc19d0f851f816c38",
+        "edition": "Ethics Check · Puerto Rico · a3d259b5b40f"
+      },
+      "pr_office_3": {
+        "revision": "e86a0acd2679a86917937174",
+        "edition": "Ethics Check · Puerto Rico · a3d259b5b40f"
+      },
+      "gu_office_1": {
+        "revision": "994e4de67d4a1ea3a34c0b8f",
+        "edition": "Ethics Check · Guam · a3d259b5b40f"
+      },
+      "gu_office_2": {
+        "revision": "123695559c8b10453750b50a",
+        "edition": "Ethics Check · Guam · a3d259b5b40f"
+      },
+      "gu_office_3": {
+        "revision": "09b281e10e5c9b74cff3b3b8",
+        "edition": "Ethics Check · Guam · a3d259b5b40f"
+      },
+      "vi_office_1": {
+        "revision": "ec2c3848e2f1875ecfc08708",
+        "edition": "Ethics Check · U.S. Virgin Islands · a3d259b5b40f"
+      },
+      "vi_office_2": {
+        "revision": "25d481e7902c054d4a35642e",
+        "edition": "Ethics Check · U.S. Virgin Islands · a3d259b5b40f"
+      },
+      "vi_office_3": {
+        "revision": "d998ea99bdef7f86cf7ea886",
+        "edition": "Ethics Check · U.S. Virgin Islands · a3d259b5b40f"
+      },
+      "mp_office_1": {
+        "revision": "d98a0e646b11e437d1ff8675",
+        "edition": "Ethics Check · Northern Mariana Islands · a3d259b5b40f"
+      },
+      "mp_office_2": {
+        "revision": "8527a4f7deb00654095ed39a",
+        "edition": "Ethics Check · Northern Mariana Islands · a3d259b5b40f"
+      },
+      "mp_office_3": {
+        "revision": "9490ba6f6d496d961338adf2",
+        "edition": "Ethics Check · Northern Mariana Islands · a3d259b5b40f"
+      },
+      "as_office_1": {
+        "revision": "dbf1bb503e618a76ac46a7e1",
+        "edition": "Ethics Check · American Samoa · a3d259b5b40f"
+      },
+      "as_office_2": {
+        "revision": "517cd9b0ebe30ae728da9aed",
+        "edition": "Ethics Check · American Samoa · a3d259b5b40f"
+      },
+      "as_office_3": {
+        "revision": "fa3ecba2b6452d05bfe33c64",
+        "edition": "Ethics Check · American Samoa · a3d259b5b40f"
       }
     };
     Object.assign(exports, { REGISTRY_EDITIONS });
@@ -40999,6 +41703,7 @@
           add(source, 'p', rule.text);
         }
         if (s.sourceNote) add(reader, 'p', s.sourceNote, 'note-caption');
+        if (s.authorityUrl) link(reader, 'Source record ↗', s.authorityUrl);
         if (s.sourceUrl) link(reader, 'Cited source ↗', s.sourceUrl);
         if (outstanding) button(reader, 'Review question →', () => review(outstanding, s, temporary), 'note-review');
         if (note.preview) {
@@ -41151,6 +41856,7 @@
             at && date.format(at)].filter(Boolean).join(' · '), '',
           topics.map(t => t.title).join(' · '), '', s.body, '', '**' + s.rule + '**', '', explanation, '',
           'Preferred reply — ' + preferred.text, '');
+        if (s.authorityUrl) out.push(s.authorityUrl, '');
         if (s.sourceNote) out.push(s.sourceNote, '');
         if (s.sourceUrl) out.push('[Cited source](' + s.sourceUrl + ')', '');
         if (note.preview) out.push('Session practice · ' + (note.preview.open ? 'To review' : 'Correct'), '');
@@ -41547,6 +42253,7 @@
     };
 
     function noteTopicIds(scenario) {
+      if (scenario.office && scenario.studyOnly) return scenario.topics;
       return Object.hasOwn(topics, scenario.id) ? topics[scenario.id].split(' ') : [];
     }
     Object.assign(exports, { NOTE_TOPICS, noteTopicIds });
@@ -44122,7 +44829,7 @@
     const { viewMinute } = require("js/day.js");
     const { CAMPUS } = require("js/data/campus.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
-    const { PRACTICE_PACKS, practicePack } = require("js/data/practice-packs.js");
+    const { PRACTICE_PACKS, packSummary, practicePack } = require("js/data/practice-packs.js");
     const { inMpreIntro } = require("js/data/mail.js");
 
     const $ = (id) => document.getElementById(id);
@@ -44326,7 +45033,7 @@
         const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
         body.innerHTML = section('Your firm · Jurisdictions', 'Choose your practice', `Linda Firestone has you down for ${assignment}. Choose a pack here or speak to her in her office to change your BarMail cases for free.`)
           + button('Practice research in all 56 U.S. jurisdictions · Pending independent legal review', 'us-sources')
-          + `<div class="desk-card-grid">${PRACTICE_PACKS.map(pack => `<article class="desk-card"><span class="desk-badge">${pack.count} questions · ${pack.studyOnly ? 'Ungraded · review pending' : pack.review === 'pending' ? 'Playable · review pending' : 'Playable'}</span><h3>${e(pack.label)}</h3><p>${e(pack.note)}</p>${button('Play ' + pack.label, 'practice-pack', pack.id)}</article>`).join('')}</div>`
+          + `<div class="desk-card-grid">${PRACTICE_PACKS.map(pack => `<article class="desk-card"><span class="desk-badge">${packSummary(pack)} · ${pack.review === 'pending' ? 'Pending independent legal review' : 'Playable'}</span><h3>${e(pack.label)}</h3><p>${e(pack.note)}</p>${button('Play ' + pack.label, 'practice-pack', pack.id)}</article>`).join('')}</div>`
           + note('Unofficial educational questions with authored feedback. California and New York source checks: September 27, 2026. These question packs are separate from a full jurisdiction-specific firm curriculum.')
           + `<h3 class="desk-subheading">Your fictional firm apprenticeship</h3><p>State of Juris office policies govern six writing assignments, two synthetic files and one capstone. No real jurisdiction is implied.</p>${button('Open your journal', 'journal')}`
           + `<details class="desk-disclosure"><summary>Future firm curricula and worldwide expansion</summary><p>${e(GLOBAL_CURRICULUM.mission)}</p><div class="global-regions">${GLOBAL_CURRICULUM.regions.map(region => `<article><h4>${e(region.name)}</h4><p>${region.places.map(e).join(' · ')}</p></article>`).join('')}</div><p>These are future targets. Canada is playable above; practitioner review of its answer key and a full continuing-matter curriculum remain pending. A country may contain several legal systems.</p><div class="desk-card-grid">${FIRM_PACKS.filter(pack => pack.id !== 'juris').map(pack => `<article class="desk-card"><h4>${e(pack.label)} firm curriculum</h4><p>${e(pack.status)} · ${e(pack.note)}</p>${button('Request this curriculum', 'request-prefill', pack.label)}</article>`).join('')}</div></details>`
@@ -44964,7 +45671,7 @@
   "js/ui/campus.js": (exports, require) => {
     const { STUDY_CASES } = require("js/data/study-cases.js");
     const { caseRules, STUDY_SHELVES, shelfForPack, searchShelf } = require("js/data/collections.js");
-    const { PRACTICE_PACKS } = require("js/data/practice-packs.js");
+    const { PRACTICE_PACKS, packSummary } = require("js/data/practice-packs.js");
     const { CALIFORNIA_SCENARIOS, NEW_YORK_SCENARIOS } = require("js/data/state-questions.js");
     const { GLOBAL_CURRICULUM } = require("js/data/jurisdictions.js");
     const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
@@ -45037,7 +45744,6 @@
         canada:'Canada · FLSC Model Code', englandwales:'England & Wales · SRA'};
       const sourcePath = p => skill + '/blob/' + data.atlas.sha + '/example-skills/' + p.path;
       const states = PRACTICE_PACKS.filter(p => p.state);
-      const studyPacks = states.filter(p => p.studyOnly);
       const catalogue = skill + '/blob/' + data.atlas.sha + '/';
       const fold = word => word.normalize('NFD').replace(/[\u0300-\u036fʻ’']/g, '').toLowerCase().trim();
       const complete = data.atlas.places.filter(p => p.status === 'Complete').length;
@@ -45116,7 +45822,7 @@
       function atlas() {
         page('atlas','Law Library  /  Catalogue','U.S. sources',`
           ${reviewNotice}
-          <p>Try a source check in any of the 50 states, D.C. and five territories. Linda also offers BarMail case packs in ${states.length} states.</p>
+          <p>Try a source check in any of the 50 states, D.C. and five territories. Linda also offers BarMail case packs in all ${states.length} jurisdictions.</p>
           <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check snapshot')} (${data.atlas.snapshot}) covers all four categories in ${complete} jurisdictions. Some files contain only historical or role-specific advice. Check current text with the publisher. See ${link(catalogue+'example-skills/DOWNLOADS-NEEDED.md','remaining gaps')}.</p>
           <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="Place, code, topic or publication">
             <select aria-label="Filter U.S. sources" id="status"><option value="">All jurisdictions</option><option value="packs">BarMail packs</option><option value="local">Local shelves</option><option value="unconfirmed">Unconfirmed material</option><option value="reviews">Research leads</option><option value="untried">Untried checks</option><option value="missed">Checks to review</option>${topics.map(t=>`<option>${t}</option>`).join('')}</select></div>
@@ -45144,14 +45850,13 @@
           $('#places').innerHTML = rows.map(p=>{
             const shelf = data.shelves.find(s=>s.code===p.code);
             const assignment = states.find(s => s.id === p.code);
-            const summary = assignment ? assignment.count + (assignment.studyOnly ? ' ungraded' : ' scored') + ' cases · ' +
-              (assignment.review === 'pending' ? 'review pending' : 'no independent sign-off recorded') : 'No BarMail pack';
+            const summary = assignment ? packSummary(assignment) + ' · Pending independent legal review' : 'No BarMail pack';
             const exercise=exercises.get(p.code);
             const progress=missed(exercise)?' · Review':attempted(p.code)?' · Correct':'';
             return `<div class="source-entry"><div class="place"><div><strong>${escapeHTML(p.name)} · ${p.code.toUpperCase()}</strong>
               <span>${exercise.topic} · ${escapeHTML(exercise.title)}${progress}<br>${summary} · ${shelf?'Local shelf':'External references'}
               ${p.unconfirmed ? ' · Includes unconfirmed material' : ''}${p.code === 'mp' ? ' · Incorporated ABA text and signed Rule 5(d) order missing' : ''}</span></div>
-              <div class="links">${checkLink(p.code)}${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}</div></div>
+              <div class="links">${checkLink(p.code)}${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}</div></div>
               <details><summary>Sources and limits${p.leads.length?' · '+p.leads.length+' research lead'+(p.leads.length===1?'':'s'):''}</summary>
               <p class="note">${escapeHTML(exercise.explanation)}${shelf?' Local shelf · '+escapeHTML(shelf.snapshot):''}</p>
               <div class="links">${link(sourcePath(p),p.code==='dc'?'Conduct pointers':'Conduct record')}
@@ -45247,9 +45952,11 @@
         <div class="rule">${escapeHTML(rule.text)}</div></details>`;
 
       function study(id) {
+        const chosen = states.find(p => p.id === (id || pack));
         const q = STUDY_CASES.find(item => item.id === id)
-          || STUDY_CASES.find(item => item.shelfId === shelfForPack(id || pack)) || STUDY_CASES[0];
-        const cases = STUDY_CASES.filter(item => item.shelfId === q.shelfId);
+          || STUDY_CASES.find(item => item.sourceType === chosen?.sourceType) || STUDY_CASES[0];
+        const cases = STUDY_CASES.filter(item => item.sourceType === q.sourceType);
+        const attachment = cases.find(item => parallels.includes(item));
         const index = cases.indexOf(q);
         const next = cases.slice(index + 1).concat(cases.slice(0, index)).find(item => !attempts.has(item.id));
         const comparing = parallels.includes(q);
@@ -45261,23 +45968,23 @@
         }
         page('study','Law Library  /  Practice desk', q.jurisdiction + ' · ' + q.subject, `
           <div class="row">
-            <select id="study-pack" aria-label="Practice state">${studyPacks.map(p =>
-              `<option value="${p.id}" ${p.sourceType === q.sourceType ? 'selected' : ''}>${p.label} · ${p.count} cases</option>`).join('')}</select>
+            <select id="study-pack" aria-label="Practice jurisdiction">${states.map(p =>
+              `<option value="${p.id}" ${p.sourceType === q.sourceType ? 'selected' : ''}>${p.label} · ${p.studyCount} cases</option>`).join('')}</select>
             <select id="study-case" aria-label="Choose a case">${cases.map((item,i) =>
               `<option value="${item.id}" ${item === q ? 'selected' : ''}>${attempts.has(item.id) ? '✓ ' : ''}${i + 1}. ${escapeHTML(item.subject)}</option>`).join('')}</select>
           </div>
-          <p class="note">Ungraded · Independent review pending. Notes last for this session. Your assignment, gold and Ethics stay the same.</p>
+          <p class="note">Ungraded · Pending independent legal review. Notes last for this session. Your assignment, gold and Ethics stay the same.</p>
           ${comparing ? `<strong>Friday’s attachment · Try the same delivery in another state</strong><div class="questions">${compareButtons(q)}</div>` : ''}
-          <p class="micro">${index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
+          <p class="micro">${q.office ? 'BarMail' : index < 5 ? 'Opening five' : 'Further practice'} · ${['','Foundation','Practice','Advanced'][q.difficulty]} · ${escapeHTML(q.from + ' / ' + q.role)}</p>
           <p>${escapeHTML(q.body)}</p>
           <div class="choices">${choices.map((choice,j) => `<button data-answer="${j}"><b>${'ABC'[j]}</b><span>${escapeHTML(choice.text)}</span></button>`).join('')}</div>
           <div id="feedback" aria-live="polite"></div>
           <div id="case-rules">${caseRules(q).map(studyRule).join('')}</div>
           <div class="links"><button data-study="${cases[(index + 1) % cases.length].id}">Next case →</button>
-            ${!comparing ? `<button data-study="${cases.find(item => parallels.includes(item)).id}">Compare Friday’s attachment →</button>` : ''}
-            <button data-shelf="${q.shelfId}">Browse ${q.jurisdiction} rules →</button></div>`);
+            ${!comparing && attachment ? `<button data-study="${attachment.id}">Compare Friday’s attachment →</button>` : ''}
+            ${q.shelfId ? `<button data-shelf="${q.shelfId}">Browse ${q.jurisdiction} rules →</button>` : link(q.sourceUrl, 'Publisher') + link(q.authorityUrl, 'Source record') + checkLink(q.office)}</div>`);
 
-        $('#study-pack').onchange = () => study(STUDY_CASES.find(item => item.shelfId === shelfForPack($('#study-pack').value)).id);
+        $('#study-pack').onchange = () => study($('#study-pack').value);
         $('#study-case').onchange = () => study($('#study-case').value);
         function reveal(selected, scroll) {
           attempts.set(q.id, selected);
@@ -45292,8 +45999,8 @@
           if (comparing) $('.questions').innerHTML = compareButtons(q);
           const others = comparing ? parallels.filter(item => item !== q && attempts.has(item.id)) : [];
           $('#feedback').innerHTML = `<h3>${selected.grade === 'correct' ? 'That matches the key.' : 'Compare your reply'}</h3>
-            ${selected.why ? `<p>${escapeHTML(selected.why)}</p><p><strong>Preferred reply</strong> · ${escapeHTML(q.choices.find(c => c.grade === 'correct').text)}</p>` : ''}
-            <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>
+            ${selected.grade !== 'correct' ? `<p>${escapeHTML(selected.why || selected.text)}</p><p><strong>Preferred reply</strong> · ${escapeHTML(q.choices.find(c => c.grade === 'correct').text)}</p>` : ''}
+            <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>${q.office ? `<p>${escapeHTML(q.sourceNote)}</p>` : ''}
             ${q.id === 'id_unsigned' ? '<details><summary>What if the drafting fee was unpaid?</summary><p>Without payment, the unsigned document may fall within the exception. Separately, 1.16A(f) limits withholding file materials for nonpayment when it would cause imminent prejudice to the client.</p></details>' : ''}
             ${others.length ? `<h3>Compare your other offices</h3>${others.map(item => `<p><strong>${item.jurisdiction}</strong> · ${escapeHTML(item.explanation)}</p>${caseRules(item).map(studyRule).join('')}`).join('')}` : ''}
             <div class="links"><button id="retry-study">Try again</button>
@@ -45335,7 +46042,7 @@
           });
           const done = answers[1-i]!=null;
           $('#feedback').innerHTML = `<h3>${correct?'That matches the key.':'Review the highlighted choice.'}</h3>
-            <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>
+            <p>${escapeHTML(q.explanation)}</p><strong>${escapeHTML(q.rule)}</strong>${q.office ? `<p>${escapeHTML(q.sourceNote)}</p>` : ''}
             ${done?`<h3>What changed?</h3><p>The California example asks how much you can read once privilege and the error are apparent. The New York example asks what notice Rule 4.4(b) requires. Other law may impose additional duties. Compare both sources before drawing a broader conclusion.</p>
             <div class="links">${link(caseUrl('california'),'California 4.4')} ${link(caseUrl('newyork'),'New York 4.4(b)')}</div>`:''}
             <div class="links"><button data-case="${1-i}">${done?'Review':'Try'} ${data.cases[1-i].jurisdiction} →</button><button id="retry">Try again</button></div>`;
@@ -45361,6 +46068,177 @@
   },
   "js/data/study-cases.js": (exports, require) => {
     // Generated from content/questions/us by scripts/build-us-questions.mjs.
+    const { officeEmail } = require("js/data/office-mail.js");
+    const offices = [
+      ["al",1,"1.4","clients","The Birmingham kiln","The pottery studio needs a hearing update before renewing its lease. Our motion is still pending. What can I tell the owner?","Explain the pending motion and timing uncertainty today.","Wait until we win or lose.","Say the delay means approval.","A reasonable status request deserves an accurate response even when the court has not ruled."],
+      ["al",2,"4.2","contact","A call from the landlord","The landlord has counsel on this lease dispute but called us directly to bargain. Can I negotiate now?","Route the proposal through the landlord’s lawyer.","Continue because the landlord called first.","Discuss price but avoid legal terms.","Who dialed first does not settle consent. Price is part of the represented matter."],
+      ["al",3,"1.7","conflicts","Two sides of the eviction","The landlord now wants me to defend its counterclaim while I still represent the studio against it. Can I take both sides?","Decline the opposing engagement and document the conflict.","Open a separate billing number.","Ask only the landlord for a waiver.","Defending and prosecuting the same contested claim would put the lawyer directly against an existing client."],
+      ["ak",1,"1.3","clients practice","Last flight to Nome","Weather may cancel tomorrow’s flight and the filing deadline is tomorrow. Is the ticket enough of a plan?","Arrange a permitted backup filing route now.","Count the flight delay as an extension.","Wait until the clerk asks for the papers.","Foreseeable travel trouble calls for a plan that protects the deadline or timely relief from it."],
+      ["ak",2,"1.6","confidentiality","Radio check","A public radio producer wants the unfiled medical details behind our pilot’s claim. Our client has authorized no publicity. Reply?","Withhold the details and consult the pilot privately.","Share the diagnosis without the name.","Confirm the producer’s best guess.","A small group of pilots can make even an unnamed diagnosis identifying. A request for comment supplies no permission."],
+      ["ak",3,"3.3","courts integrity","Yesterday’s flight log","Our court brief is due. A draft says no plane departed. The signed log proves one did. May I leave it if the argument still works?","Fix the factual statement before filing.","Keep it and attach the log.","Repeat the assertion as a footnote.","An exhibit cannot cure a factual statement the advocate already knows is false."],
+      ["az",1,"ER 1.5(b)","fees clients","The Tucson rate change","We want to raise our hourly rate on a paid private matter next week. Can I wait for the next invoice to tell the client?","Communicate the rate change in writing before the higher charges accrue.","Mention it only in an internal entry.","Bill first and explain on request.","The Arizona extract addresses written notice of changed rates before work is billed at the higher rate."],
+      ["az",2,"ER 1.15(c)","fees property","The survey advance","A client prepaid a survey expense. The surveyor has done no work and we have incurred no cost. Where does the money go?","Hold the advance in client trust until the expense is incurred.","Credit it against our office rent.","Recognize it as an earned fee.","The designated advance belongs in trust while the underlying survey expense remains unincurred."],
+      ["az",3,"ER 1.15(e)","property","The disputed strip","The parties dispute $2,000 of $18,000 in cleared proceeds. The client is entitled to the rest without restriction. First transfer?","Deliver $16,000 promptly and safeguard the disputed $2,000.","Keep all $18,000 until both agree.","Transfer the disputed sum to operating.","The competing claims reach only part of the proceeds. Preserve that portion while following the local dispute process."],
+      ["ar",1,"1.1","practice scope","A rice dryer appeal","We have never handled this technical appeal. A filing deadline is close. What should I assess before committing?","Check the preparation time and arrange qualified help if needed.","Accept because the client trusts us.","Promise success and research later.","A new subject may be manageable with preparation or experienced assistance. The time actually available matters."],
+      ["ar",2,"4.3","contact integrity","Who represents the mill?","The unrepresented mill owner thinks I am the neutral appeal officer. I represent the grower against him. How do I begin?","Correct the misunderstanding and identify my client.","Let him assume I decide the case.","Give him advice on conceding the claim.","An adverse lawyer should correct a known misunderstanding about the lawyer’s role before discussing the dispute."],
+      ["ar",3,"3.4","evidence courts","The burner readings","An inspection order covers the original temperature logs. Our client asks us to erase the worst day before production. What now?","Preserve the complete logs and address objections openly.","Produce a rewritten weekly average.","Have the client delete that day instead.","Removing responsive evidence to defeat lawful access is a fairness problem even if somebody else performs the deletion."],
+      ["ca",1,"1.4.1","clients","The Oakland mural","A signed civil settlement offer arrived for the artist. It expires tonight and looks too low. May I file it away?","Promptly convey the written offer and its terms to the artist.","Wait for the next monthly meeting.","Send only the amount after expiration.","The written settlement terms matter even when counsel would recommend rejecting them."],
+      ["ca",2,"1.2","clients scope","Paint over the wall?","The city will pay if the artist agrees to remove the mural. She expressly reserved settlement decisions. Who decides?","Explain the removal term and obtain the artist’s decision.","Accept because payment is guaranteed.","Have the studio manager approve for her.","Removing the work is a material concession. Counsel’s view of the economics does not confer settlement authority."],
+      ["ca",3,"1.5.1","fees","An undisclosed split","Another firm wants a share of our fee. We have only an oral understanding and the artist knows nothing about it. First step?","Pause, document the firms’ agreement and obtain informed written client consent after the required disclosures.","Divide it privately if the total stays flat.","Identify the other firm only after payment.","California addresses a written agreement between lawyers and written client consent after disclosure of the division, participants and terms. Check the fee restrictions too."],
+      ["co",1,"1.6","confidentiality","Avalanche briefing","The resort wants our injured client’s confidential interview for staff training. The client has not agreed. Can I send the recording?","Hold it while checking authority with the client.","Send it under a staff-only label.","Remove the filename and share the voice.","The audience and a recognizable voice can reveal protected information despite a training purpose."],
+      ["co",2,"1.9","conflicts confidentiality","The same lift contract","I drafted the resort’s lift agreement as its lawyer. The skier wants me to attack it against my former client. Can I start?","Pause for former-client analysis before accepting.","Accept because the resort account is closed.","Start by reusing the resort’s private notes.","The same contract and adverse interests raise a substantial former-client concern. Check consent requirements before proceeding."],
+      ["co",3,"5.3","practice confidentiality","The transcription portal","Our contractor’s default lets anyone with a link hear deposition audio. What should the supervising lawyer do before uploading?","Restrict access and verify the vendor’s handling controls.","Rely on the contractor’s job title.","Upload now and review permissions next quarter.","Outsourcing transcription calls for reasonable oversight of access, retention and confidentiality."],
+      ["ct",1,"1.4","clients","The missed train","The hearing has moved to Hartford. The client is still planning to attend in New Haven. Should we wait for postal notice?","Call now and confirm the new location in writing.","Rely on the old calendar invite.","Tell the client after the hearing.","Information that affects attendance needs to reach the client in time to act."],
+      ["ct",2,"4.1","integrity","A fictitious inspection","The other lawyer asks whether the building passed inspection. We know it failed. May I say it passed to improve our leverage?","Refuse the false statement and plan an accurate response.","Say yes because talks are informal.","Send the false answer through an assistant.","A known inspection result is a concrete material fact, unlike an estimate of bargaining position."],
+      ["ct",3,"1.13","clients conflicts","The housing authority chair","Our engagement names the authority alone. Its chair now faces a personal claim and assumes we defend her too. What should I clarify?","Identify the authority as client and address the divergent interests.","Promise personal representation immediately.","Treat the chair as owner of the authority’s file.","Organizational counsel must distinguish the entity’s interests from those of a constituent whose position may conflict."],
+      ["de",1,"1.2","clients","The Wilmington buyout","Our founder client said to explore numbers only. The buyer requests a binding acceptance before lunch. Can I sign?","Get express direction on the actual settlement terms.","Accept because negotiation was authorized.","Let the buyer define our authority.","Permission to explore a transaction does not decide whether to compromise the client’s claim."],
+      ["de",2,"1.7","conflicts","Opposite sides of the vote","Two current clients demand that I advocate opposite outcomes in the same contested injunction hearing. What should I do?","Stop and address the conflict before advocating either position.","Alternate arguments for each side.","Keep separate notebooks and argue both.","A single advocate cannot provide undivided loyalty while pressing both sides of the same contested injunction. Protect both clients during any transition."],
+      ["de",3,"3.5","courts","A private chambers pitch","A director suggests I email the judge alone with our merits argument. No rule or order permits it. Reply?","Use the authorized process with notice to the other side.","Send it privately as background.","Ask a director to deliver it for me.","A private approach on the merits risks an unauthorized communication with the decision-maker."],
+      ["fl",1,"4-1.6","confidentiality","The marina newsletter","The marina wants to feature our client’s private settlement amount. The boat owner never authorized that. How should we respond?","Decline to confirm the amount without authority.","Offer a narrow dollar range.","Disclose it to members only.","Restricting readership does not establish permission to reveal a private recovery."],
+      ["fl",2,"4-4.2","contact","The captain’s invitation","The opposing captain has counsel on this collision and invited us to discuss fault alone. Can we interview him?","Seek counsel’s consent or another valid authorization first.","Take an unsigned statement immediately.","Limit the interview to who caused the crash.","An invitation from the represented opponent does not itself authorize a merits interview."],
+      ["fl",3,"4-5.3","practice","Dockside intake","Our intake assistant promised every passenger a six-figure result. The supervisor just learned of it. First response?","Stop the script, correct the assurances and supervise future calls.","Leave the promise in place for existing callers.","Add a disclaimer to next year’s brochure.","A supervisor who discovers harmful conduct should assess timely corrective measures and strengthen instructions."],
+      ["ga",1,"1.3","clients practice","The Savannah bid","A protest is due while our lead lawyer is on vacation. Nobody has taken the file. What should I arrange?","Assign competent coverage and verify timely filing.","Let the deadline roll to the return date.","Assume a clerk will call us first.","An internal absence does not protect the client from an external deadline."],
+      ["ga",2,"1.15(I)","property","The bid refund","A cleared refund belongs entirely to the contractor client. No lien or dispute exists. Can we use it for a week?","Keep it separate, notify the contractor and arrange prompt delivery.","Borrow it against our next invoice.","Count it as the firm’s operating reserve.","The firm holds the refund for its owner. Expected cash flow does not authorize a temporary loan."],
+      ["ga",3,"3.3","courts integrity","The bid timestamp","A draft affidavit says we filed at noon. We know the actual timestamp is 4 p.m. Can I submit it to support timeliness?","Stop the filing and obtain an accurate account.","File and hope the timestamp goes unnoticed.","Omit the exhibit but retain the false affidavit.","Knowingly offering a false account to the court is a separate issue from how to handle a missed deadline."],
+      ["hi",1,"1.6","confidentiality","The Hilo relief line","A donor wants the names and private loss estimates of families we advise. Nobody authorized the release. What can I offer?","Offer genuinely nonidentifying aggregate information after checking risk.","Send the family list to the largest donor.","Keep the addresses and remove first names.","Unique addresses or losses can identify families. A funding relationship supplies no automatic access to confidences."],
+      ["hi",2,"1.4","clients","The relocation grant","A client asks what accepting the grant would do to her pending claim. The deadline is close. What should I send?","Explain the known tradeoffs and promptly investigate what remains unclear.","Forward a blank acceptance page only.","Decide for her to save time.","A client needs understandable consequences and uncertainties before making a time-sensitive choice."],
+      ["hi",3,"4.3","contact","One lawyer at the table","The unrepresented adverse contractor thinks we advise every participant at the relief meeting. First words?","Explain whom we represent and suggest separate advice.","Recommend that he sign our release.","Describe ourselves as neutral meeting staff.","A community setting can obscure divided interests. Correct the misunderstanding before negotiating."],
+      ["id",1,"1.1","practice","The seed patent","A Boise nursery asks us to handle a technical dispute outside our experience. Can we promise immediate trial readiness?","Assess the work and arrange suitable expertise before committing.","Accept on the strength of our gardening hobby.","Say we specialize to reassure the nursery.","Competence depends on preparation, skills and available support for the specific task."],
+      ["id",2,"1.16A","property clients","The only signed original","The nursery requests its sole original signed supply agreement, entrusted to us for safekeeping. May we retain it for convenience?","Arrange a secure documented return of the original.","Withhold it until we close every file.","Destroy it after sending an unsigned draft.","Identify client property and distinguish an entrusted original from internal drafts when handling a file request."],
+      ["id",3,"4.1","integrity","A second buyer","The nursery wants us to claim another grower signed a $90,000 purchase order. We know no such order exists. Reply?","Refuse to invent a completed sale.","Call it a signed order during oral talks only.","Send a fabricated confirmation without a signature.","The existence of a particular order is a verifiable material fact. Negotiation does not excuse fabricating it."],
+      ["il",1,"1.4","clients","A new hearing link","Our Chicago client cannot open the remote hearing link and asks what to do. Can we leave it until after the hearing?","Help secure timely access and confirm the plan.","Assume the court will excuse absence.","Resend the same broken link without checking.","A reasonable request affecting participation calls for a practical, timely response."],
+      ["il",2,"1.7","conflicts","Both tenants want the unit","Two tenants ask me to litigate against each other for the same unit in one action. Can one joint letter resolve it?","Decline the dual litigation role and address separate counsel.","Have both initial the same engagement.","Let the higher payer direct both cases.","Directly opposing claims in one proceeding cannot be solved by a shared fee arrangement or routine waiver."],
+      ["il",3,"3.4","evidence","The lobby video","A preservation order covers lobby footage. The manager asks us to allow automatic deletion tonight. What next?","Stop deletion and document preservation of the original.","Allow the normal cycle to erase it.","Save a few favorable frames only.","The preservation obligation reaches the covered footage. A routine system setting cannot justify knowingly letting it disappear."],
+      ["in",1,"1.2","clients scope","The factory release","Our machinist authorized a demand only. The factory sent a full release. May I bind the client because the amount matches?","Explain the release and ask the machinist to decide.","Sign because the dollar figure matches.","Let the employer’s lawyer accept for us.","The release may surrender additional rights. Authority to make a demand leaves the settlement decision with the client."],
+      ["in",2,"1.6","confidentiality","At the union meeting","The shop steward asks me to recount a private medical consultation. I represent the worker alone. Who can authorize sharing?","Seek the worker’s informed direction before any disclosure.","Accept a vote of union members.","Read only the sensitive pages aloud.","The steward’s interest in the matter does not give the steward control over the worker’s information."],
+      ["in",3,"3.3","courts integrity","The contrary holding","I found controlling authority directly adverse to our court position. Opposing counsel missed it. Should I ignore it?","Identify it for the court and explain our distinction.","Cite only a favorable dissent.","Wait for the judge to discover it.","The adverse-authority duty matters precisely when the opponent has left controlling law out of the presentation."],
+      ["ia",1,"32:1.3","clients","A harvest deadline","Our client’s grain claim expires during harvest. The lead lawyer has no backup and will be offline. How do we protect the filing?","Confirm a responsible lawyer and calendar the filing now.","Rely on the client to remind us.","Assume harvest pauses the deadline.","Responsibility for timely action stays with counsel despite predictable seasonal absences."],
+      ["ia",2,"32:1.9","conflicts","A familiar boundary","I represented a farmer in fixing a boundary. The neighbor now wants me to attack that very agreement against him. Can I proceed?","Pause and evaluate the former-client conflict and consent requirements.","Proceed because the deed is recorded.","Use the farmer’s old confidential strategy.","The prior representation concerns the same boundary. Public recording does not erase duties to the former client."],
+      ["ia",3,"32:4.2","contact","A roadside discussion","The represented neighbor flags me down to negotiate the disputed line without counsel. What can I do?","Defer negotiations and contact the neighbor’s lawyer.","Take a roadside waiver from the neighbor alone.","Discuss concessions off the record.","A chance meeting does not supply permission to negotiate directly about the represented dispute."],
+      ["ks",1,"KRPC 1.4","clients","The wind lease map","The client asks which acreage the proposed wind lease covers before signing. What should I explain?","Walk through the map and identify unresolved boundary questions.","Send only the signature page.","Tell her acreage never affects lease value.","Meaningful consultation includes the extent of the land affected and uncertainties that could change the decision."],
+      ["ks",2,"KRPC 1.7","conflicts","A share in the developer","The lawyer advising the owner secretly holds a large stake in the developer. Should we issue an unqualified recommendation?","Stop and assess the financial conflict before giving advice.","Proceed if the fee is discounted.","Count silence as consent to the investment.","A significant personal stake may limit independent advice. Determine whether representation can continue and on what terms."],
+      ["ks",3,"KRPC 3.4","evidence","Draft maps under order","A valid court order covers all draft maps. One undermines our theory. May I omit it from production?","Preserve it and comply or seek relief from the order.","Rename it as a personal sketch.","Supply only the most recent map.","A damaging draft remains within an order that expressly covers drafts. Seek protection through the tribunal."],
+      ["ky",1,"SCR 3.130(1.4)","clients","The auction tomorrow","A horse owner asks whether the hearing will halt tomorrow’s auction. No stay has issued. What should we say?","Report the lack of a stay and discuss urgent options.","Say a hearing guarantees a pause.","Wait until after the auction.","The owner needs the actual procedural position while options remain. Verify the operative Kentucky rule."],
+      ["ky",2,"SCR 3.130(1.6)","confidentiality","The barn group chat","The trainer asks for our client’s private financial records in a shared chat. No permission is on file. Reply?","Withhold them and seek instructions through a private channel.","Post them for one minute.","Share only the bank balances.","Even a brief post discloses sensitive details to others. Confirm both authority and recipients."],
+      ["ky",3,"SCR 3.130(1.15)","property","Auction proceeds","The firm holds cleared sale proceeds belonging entirely to the client. Can we borrow against them for payroll?","Segregate the proceeds and arrange payment to the owner.","Use them until our next deposit.","Enter them as an advance to the firm.","Client proceeds cannot serve as payroll credit. The separate Kentucky safekeeping record is a dated quotation requiring an edition check."],
+      ["la",1,"1.2","clients","The oyster lease","Our client told us to seek compensation for lost access. The offer also gives up the lease. May we accept now?","Get the client’s decision on the full bargain.","Accept because the cash amount is fair.","Approve the surrender as a drafting detail.","Surrender of the lease changes the client’s rights. An instruction to seek money does not authorize that concession."],
+      ["la",2,"1.15","property","The settlement ledger","The client requests an accounting for money we received on the lease dispute. What should the team provide?","Promptly account for receipts, deductions and transfers.","Send only our final fee amount.","Withhold the ledger until another engagement.","An accounting lets the client trace funds received and disbursed on the client’s behalf."],
+      ["la",3,"4.1","integrity","The missing permit","The opposing lawyer asks whether our permit was renewed. The agency denied it. Can we claim renewal to force a better offer?","Reject the false claim and consider an accurate authorized reply.","Describe the denial as a renewal.","Say it orally so no record remains.","A regulator’s actual decision is a material fact. The form of the communication does not excuse a false statement."],
+      ["me",1,"1.3","clients practice","A snowbound hearing","A storm has shut down our road to court. The hearing is still scheduled. What should I do first?","Contact the court through proper channels and arrange coverage or relief.","Assume weather cancels the hearing.","Send apologies after the default.","A travel problem calls for active protection of the client’s appearance until the court confirms a change."],
+      ["me",2,"1.6","confidentiality","An island anecdote","A local paper requests the details of our only island ferry injury case. Could I drop the name and tell the story?","Withhold identifying details unless disclosure is authorized.","Use initials and name the crossing.","Replace the name but give the exact date and injury.","A distinctive location and incident can identify the client even without a name."],
+      ["me",3,"1.9","conflicts","The ferry sale returns","I advised a ferry operator on a sale. The buyer wants me to sue that former client over my own sale documents. How should I respond?","Stop for a former-client and personal-interest review.","Start suit before checking my prior file.","Accept because I no longer bill the seller.","Adversity on the very transaction previously handled raises continuing duties. The lawyer’s own drafting may create a second concern."],
+      ["md",1,"Md. Rule 19-301.6","confidentiality","The port hearing","A shipping newsletter wants our private notes from a dockworker’s interview. The client has authorized no release. Can I send them after removing his name?","Withhold the notes and check authority before sharing anything.","Send them without his name.","Give the editor an off-record copy.","The details can still identify the worker. A request from the press supplies no permission to disclose information about the representation."],
+      ["md",2,"Md. Rule 19-301.7","conflicts","Two bids for one berth","Our client seeks an injunction against a competing bidder whom we also represent. May I file first and check later?","Assess adversity and any limits on consent before filing.","Treat unrelated billing codes as consent.","Obtain permission only from the new client.","Litigation against a current client demands a conflict analysis even when the other engagement concerns different work."],
+      ["md",3,"Md. Rule 19-301.15","property","A fee under protest","A client disputes $900 of our fee from settled proceeds. Everyone agrees the remaining $7,100 belongs to her. How do we disburse?","Safeguard $900 and promptly send her $7,100.","Take the disputed fee immediately.","Hold her entire balance as leverage.","Only the contested amount needs to remain protected while the fee dispute is resolved."],
+      ["ma",1,"1.1","practice","The biotech injunction","The motion turns on a lab process none of us understands. What should we do before signing the technical argument?","Obtain qualified input and verify the argument ourselves.","Adopt the sales brochure as expert analysis.","Assume opposing counsel will correct errors.","Appropriate preparation may require specialized assistance. Counsel still needs a sound basis for the work submitted."],
+      ["ma",2,"1.6","confidentiality","The conference slide","An associate wants to show our client’s secret formula at a conference using a blank company logo. Is that enough?","Keep the formula out of the presentation absent authority.","Show only the critical ratios.","Display it briefly without printed copies.","The formula itself is sensitive. Concealing the owner’s identity does not protect its substance."],
+      ["ma",3,"3.3","courts integrity","The impossible test","Our draft tells the judge an experiment succeeded. The scientist confirms it never ran. May we describe it as a successful test?","Remove the claim and verify the scientific record.","Keep the statement because success was expected.","Attribute the imaginary result to the lab.","A prediction and an observed result have different evidentiary significance. Counsel cannot knowingly present one as the other."],
+      ["mi",1,"1.4","clients","The parts recall","A supplier asks which claims remain open before deciding whether to stop shipping. The ruling is mixed. What should we send?","Explain both the surviving and dismissed claims promptly.","Mention only the dismissed claims.","Say everything ended because one count did.","A partial result requires enough context for the client to make a considered operational decision."],
+      ["mi",2,"1.6","confidentiality","The supplier’s secret","A trade reporter asks about a damaging defect our client confidentially discussed while seeking advice. Can I confirm it for background?","Decline and assess any applicable disclosure duties privately.","Confirm it under an informal embargo.","Tell the reporter to omit our firm name.","An off-record label alone does not protect a client confidence or secret. Check any separate safety or reporting obligations."],
+      ["mi",3,"3.4","evidence","The returned parts","An order requires us to preserve every returned part. Our warehouse wants to scrap the worst samples. Instructions?","Suspend disposal and inventory the covered samples.","Keep only photographs without approval.","Allow destruction during the ordinary recycling run.","A specific preservation order governs the objects themselves. Administrative convenience cannot displace it."],
+      ["mn",1,"1.2","clients","The ice rink offer","The club offered cash and a public apology. The injured skater reserved all settlement decisions. Can I accept for her?","Present both terms and obtain her decision.","Accept because we demanded an apology.","Have the coach sign in her place.","Even a favorable nonfinancial term does not give counsel independent settlement authority."],
+      ["mn",2,"4.2","contact","After practice","The opposing skater has a lawyer on the claim. Can we question him alone about liability after practice?","Approach his counsel for permission first.","Ask while he is away from the rink.","Call it an informal sports conversation.","The substance of the proposed interview controls. An informal setting does not remove counsel from the matter."],
+      ["mn",3,"1.15","property","A check for the skater","A cleared payment belongs to our client and there are no competing claims. Can we delay delivery until next season?","Notify the skater and arrange prompt disbursement.","Hold the check for future legal work.","Invest it temporarily for the firm.","Once entitlement is clear, an unrelated future engagement supplies no reason to retain the money."],
+      ["ms",1,"1.3","clients","The river filing","A flood claim must be filed today. The assigned lawyer is ill and the signed papers are ready. Who handles it?","Arrange authorized coverage and confirm timely submission.","Leave the papers on the lawyer’s chair.","Wait for a courtesy reminder.","A known filing deadline needs active follow-through when the original assignee becomes unavailable."],
+      ["ms",2,"4.3","contact","A neighbor at mediation","An unrepresented adverse neighbor believes I am the mediator. I represent the homeowner. How should I proceed?","Explain my adverse role and suggest independent advice.","Advise the neighbor to waive damages.","Reinforce the misunderstanding to speed negotiations.","Clarifying the advocate’s role helps prevent reliance on an opponent’s lawyer as a neutral adviser."],
+      ["ms",3,"4.1","integrity","A fabricated appraisal","The client wants us to report a nonexistent appraisal as support for the claimed loss. Can we present it as a completed valuation?","Refuse and distinguish our demand from any actual appraisal.","Name a fictitious appraiser.","Tell the adjuster a signed valuation exists.","The existence of an expert valuation is a factual representation separate from a negotiating demand."],
+      ["mo",1,"4-1.4","clients","The permit expires","The restaurant asks whether its appeal automatically protects a permit. We have not confirmed that. What can we say?","Explain the uncertainty and investigate interim protection promptly.","Guarantee the permit stays active.","Ignore the inquiry until closing time.","A time-sensitive decision needs an honest account of what is known and what counsel is checking."],
+      ["mo",2,"4-1.6","confidentiality","A private kitchen audit","A rival requests the restaurant’s confidential audit under a handshake promise of secrecy. May I send it?","Decline until authorized disclosure is established.","Accept the rival’s promise as client consent.","Share the most damaging findings alone.","A recipient’s promise addresses later use. It does not give counsel permission to disclose the report."],
+      ["mo",3,"4-1.7","conflicts","The investor’s stake","I own a large share of a rival restaurant that benefits if our client loses. How do I handle the appeal?","Pause for a personal-interest conflict assessment and protect deadlines.","Proceed without disclosure because I own shares indirectly.","Ask my broker to approve the conflict.","A competing financial incentive may materially limit advice. Check whether continued representation is permissible."],
+      ["mt",1,"1.2","clients","The grazing easement","The rancher wants seasonal access only. A settlement would permanently burden her land. Can I approve it myself?","Explain the permanent restriction and obtain her decision.","Sign because seasonal access is included.","Let the surveyor decide what to concede.","The proposed burden goes beyond the stated objective. The client decides whether to accept the settlement."],
+      ["mt",2,"1.9","conflicts","A former ranch client","The proposed suit attacks an easement I negotiated for the adverse rancher last year. What comes before filing?","Examine the former-client restriction and any required consent.","Proceed if I remember no private facts.","Assume the end of billing ended all duties.","The same transaction and materially adverse interests create a former-client issue even without a plan to use confidences."],
+      ["mt",3,"3.4","evidence","The original field book","A production order includes the original survey notebook. An assistant suggests removing two unfavorable pages. Your instruction?","Preserve the entire notebook and address any objection lawfully.","Tear out the pages before scanning.","Substitute a favorable summary without permission.","Altering an ordered record would impair access to evidence. Challenge scope through the court instead."],
+      ["ne",1,"§ 3-501.4","clients","A grain elevator notice","A cooperative needs to know whether a hearing moved before chartering a bus. We have the new order. What now?","Give the authorized contact the updated time and place promptly.","Wait to see if members notice online.","Confirm the canceled date for now.","Timely status information lets the cooperative plan attendance and avoid needless cost."],
+      ["ne",2,"§ 3-501.6","confidentiality","The cooperative bulletin","A member requests the cooperative’s private litigation strategy for a public bulletin. We represent the entity alone. Reply?","Withhold the strategy and verify authorization with the client.","Publish because a member asked.","Send the strategy without counsel’s name.","Membership alone does not establish authority to release the organization’s confidential strategy."],
+      ["ne",3,"§ 3-504.2","contact","A call to the rival","The opposing owner has counsel for the grain dispute. Can I have my assistant negotiate a concession by phone?","Work through opposing counsel or establish proper permission.","Have the assistant call from home.","Ask for concessions by text instead.","Delegating the same merits contact does not resolve the represented-party concern."],
+      ["nv",1,"NRPC 1.3","clients","The Reno convention","The conference runs through our response deadline. The client expects us to defend. What should I arrange before leaving?","Complete the response or secure reliable filing coverage.","Assume the conference extends court time.","Let the client handle service without discussion.","A planned absence should not jeopardize an accepted task. Verify completion of any delegated filing."],
+      ["nv",2,"NRPC 1.6","confidentiality","The casino camera","A documentary crew requests a private client interview recorded in our office. No release exists. Can they preview it?","Decline access pending a check of authority and safeguards.","Allow viewing if nobody takes notes.","Play the audio but hide the client’s face.","A preview can itself reveal the communication. Hiding an image does not protect the spoken contents."],
+      ["nv",3,"NRPC 1.15","property","The disputed jackpot","We hold $40,000. A genuine fee dispute covers $4,000 only. The remaining funds belong outright to the client. What do I release?","Deliver $36,000 and keep $4,000 separate pending resolution.","Move the disputed fee into operating.","Hold all proceeds until the client yields.","Safeguard the precise sum in dispute and avoid using the undisputed balance to pressure the client."],
+      ["nh",1,"1.1","practice","A mountain rescue claim","The rescue claim requires technical navigation evidence. We lack the expertise to evaluate it today. Can we sign a detailed conclusion now?","Obtain qualified help and verify the navigation analysis first.","Treat an online comment as an expert report.","Certify the result before examining the data.","Competent preparation includes recognizing when specialized analysis is needed."],
+      ["nh",2,"1.4","clients","A hearing on the trail","The hiker asks whether she must attend a hearing while she is out of reach next week. The notice is ambiguous. Reply?","Clarify the requirement promptly and arrange a reliable update.","Assume attendance is optional.","Wait until she is unreachable.","A known communications gap makes prompt clarification especially important for client participation."],
+      ["nh",3,"3.3","courts integrity","The altered coordinates","Our draft map labels a guessed location as a verified GPS fix. We know the device was off. Can we file it that way?","Correct the label and disclose the limits of the estimate.","Retain the label because the guess is close.","Remove the device log and call the map verified.","Counsel cannot knowingly pass off an inference as a measurement to the tribunal."],
+      ["nj",1,"RPC 1.2","clients","The boardwalk kiosk","A concessionaire authorized us to explore settlement, but the offer requires abandoning the kiosk. Who can accept?","Take the full offer to the client for a decision.","Accept because we received negotiating authority.","Let the opposing manager bind both parties.","Losing the kiosk is a substantive concession that calls for the client’s settlement decision."],
+      ["nj",2,"RPC 1.7","conflicts","Two tenants, one stall","Two existing clients want me to sue each other over exclusive rights to the stall. Can I file both claims?","Stop and address the direct conflict before taking sides.","Promise to alternate which client goes first.","Open two separate digital folders.","Opposing claims in the same dispute put the advocate’s loyalties in direct collision. Confirm local limits on consent."],
+      ["nj",3,"RPC 4.1","integrity","An invented cash offer","A bidder asks if another buyer actually delivered a deposit. Nobody has. May I say a deposit cleared?","Refuse to invent a payment and plan an accurate response.","Confirm receipt because another bid is likely.","Claim only the bank has the evidence.","A cleared deposit is a specific verifiable event. An expected future transaction cannot establish it."],
+      ["nm",1,"16-104 NMRA","clients","The gallery deadline","A Santa Fe painter needs to understand a proposed exclusivity period before tonight’s show. What should we send?","Explain the duration, affected work and remaining choices.","Send only a link to the signature tool.","Say exclusivity has no practical effect.","An explanation tailored to the artist’s decision is more useful than an unexplained request to sign."],
+      ["nm",2,"16-106 NMRA","confidentiality","The gallery mailing list","A curator wants private pricing instructions the artist gave us as counsel. She never authorized disclosure. What should I do?","Keep the instructions confidential and seek direction if needed.","Share the minimum acceptable price privately.","Forward them after removing our letterhead.","Negotiating limits entrusted to counsel can be sensitive even when the artwork is on public display."],
+      ["nm",3,"16-102 NMRA","clients scope","Rights to future paintings","The artist asked us to negotiate over one painting. The settlement adds rights to future work. Can I approve it?","Seek specific client approval for the expanded terms.","Accept because the first painting is covered.","Ask the gallery to consent on the artist’s behalf.","A settlement that adds future works changes the scope of the concession and requires a client decision."],
+      ["ny",1,"1.4","clients","The Brooklyn buyout","A tenant asks what a relocation offer means for her right to return. She has a day to respond. Reply?","Explain the return provision and flag any unresolved terms now.","Send just the payment amount.","Delay until the acceptance window closes.","An informed decision depends on understanding important noncash consequences as well as the price."],
+      ["ny",2,"1.6","confidentiality","The tenants’ podcast","A producer wants a recording of the tenant’s private consultation. The client expressly told us to keep it confidential. May I play a clip?","Refuse the clip unless a valid basis for disclosure is established.","Play it without naming the building.","Share it as background with the host.","The client specifically requested secrecy. Changing the audience or removing a location does not resolve that instruction."],
+      ["ny",3,"4.2","contact","The owner texts back","The individual building owner has counsel in the dispute. He texts us asking to negotiate directly. Our firm has no permission. First move?","Seek the lawyer’s consent before discussing the matter with the owner.","Negotiate if he deletes the messages later.","Discuss only the contested move-out date.","An opponent’s initiative does not itself authorize the lawyer to bypass counsel in the represented matter."],
+      ["nc",1,"1.3","clients","The research park option","An option expires tonight. The client gave clear timely instructions and the assigned associate is unexpectedly unavailable. How do we respond?","Arrange immediate qualified coverage and verify delivery.","Wait for the associate to return next week.","Send a draft to ourselves as proof of effort.","A fixed exercise deadline calls for action that actually protects the client’s rights."],
+      ["nc",2,"1.15-2","property","A lab deposit","A client sends money to hold for a lab purchase. The purchase has not occurred. May the firm invest it in its own equipment?","Safeguard the funds under the trust rules for their designated purpose.","Borrow against a future reimbursement.","Apply the money to the firm’s microscope lease.","Entrusted funds must be handled for the authorized purpose. Identify the correct account and ownership before moving money."],
+      ["nc",3,"5.3","practice confidentiality","The sample database","A support vendor proposes giving every employee access to confidential client research. What should the supervising lawyer require?","Limit access by task and verify confidentiality controls.","Rely on the vendor’s enterprise pricing.","Grant access first and review complaints later.","Delegated support work still needs reasonable instructions, safeguards and oversight."],
+      ["nd",1,"1.4","clients","The mineral survey","A landowner asks why the title report excludes part of her acreage. What should we do before she signs?","Explain the exclusion and investigate the missing records.","Say the report covers everything.","Assume the landowner knows our abbreviations.","A material limitation needs a clear explanation so the client understands the proposed transaction."],
+      ["nd",2,"1.7","conflicts","The competing lease","I receive a personal bonus if our client chooses one mineral buyer. Can I present my recommendation as wholly independent?","Disclose the problem and evaluate whether the conflict permits continued work.","Conceal the bonus if the price seems adequate.","Ask the buyer alone to waive the conflict.","A financial incentive may compromise professional judgment. Disclosure alone may not resolve the conflict."],
+      ["nd",3,"3.3","courts integrity","A nonexistent deed","Our motion asserts that a deed was recorded last Friday. We know the deed was never signed. Can I submit it unchanged?","Correct the motion and verify the actual title record.","Leave it because recording is expected.","Blame a typist if challenged.","The tribunal needs an accurate account of an event central to the motion. An expected filing is not a recorded deed."],
+      ["oh",1,"1.4","clients","The insurer’s proposal","A Columbus client needs to decide whether to accept repairs instead of cash. What should our update cover?","Explain the material options and ask for instructions in time.","Forward the contractor’s name alone.","Tell the insurer we have already obtained consent.","A client needs enough information to compare outcomes and make the decision."],
+      ["oh",2,"1.15","property","The refund check","A cleared premium refund belongs entirely to our client. Can we treat it as a deposit for a different matter without asking?","Notify the client and arrange prompt delivery of the refund.","Apply it to next year’s work.","Retain it until the client complains.","Entitlement to the refund is settled. A different engagement supplies no authority to redirect client property."],
+      ["oh",3,"4.3","contact","The adjuster’s witness","An unrepresented adverse driver believes our team represents her too. She asks whether to waive her claim. What should I say?","Correct the misunderstanding and suggest separate counsel.","Recommend she sign our waiver.","Accept her confidence without explaining our role.","When interests conflict, avoid advising the other person on surrendering rights and make the lawyer’s role clear."],
+      ["ok",1,"1.15(c)","property fees","The drilling expert","A Tulsa client wires $5,000 for a future expert expense. We owe the expert nothing yet. Where should it go?","Put the advance in client trust pending the expense.","Treat the deposit as firm revenue.","Pay an unrelated vendor from it.","A payment for a future cost remains protected while that expense has yet to be incurred."],
+      ["ok",2,"1.15(b)","property","A $50 bank minimum","The bank requires $50 to maintain the trust account. Can our bookkeeper add $5,000 of firm cash as a general cushion?","Limit firm money to the necessary permitted bank amounts.","Add the whole cushion for convenience.","Use the account for all payroll reserves.","The provision for bank charges and minimum balances does not authorize a general operating reserve."],
+      ["ok",3,"1.15(e)","property fees","The contested invoice","We hold recovered funds. The client challenges our right to $1,200 in fees. May we transfer that part to ourselves today?","Keep the contested $1,200 separate pending resolution.","Withdraw it and offer a refund later.","Let our bookkeeper settle ownership unilaterally.","Competing lawyer and client claims call for separate protection of the disputed portion and an accounting."],
+      ["or",1,"1.6","confidentiality","A tasting room story","A winery client revealed its unreleased blend during a private consultation. Can I describe it on a public tasting tour?","Keep the details private absent authority to share them.","Tell the tour after asking for discretion.","Omit the winery name but give the formula.","A trade secret can be exposed through the details themselves. The tour supplies no professional reason to disclose it."],
+      ["or",2,"1.15-1","property","The labeled envelope","Our office holds a client’s original vineyard deed. The records team wants to mix it with scrap copies. What handling is appropriate?","Identify, secure and track the client’s original separately.","Shred the deed after a quick scan.","Put it in an unmarked common pile.","Safekeeping extends to tangible client property. The office must be able to identify and return the entrusted document."],
+      ["or",3,"1.9","conflicts","The next vineyard","I drafted a winery’s confidential purchase agreement. Its buyer now wants me to seek rescission against the winery. May I accept?","Check the former-client restriction before taking the adverse case.","Rely on the prior transaction having closed.","Offer to use the seller’s confidential notes.","The rescission claim directly concerns work done for the former client. Check whether valid consent is possible."],
+      ["pa",1,"1.2","clients","The print shop sale","The owner authorized preliminary discussions. A settlement includes a five-year restriction on operating another shop. Should I agree for her?","Explain the restriction and ask the owner to decide.","Accept because preliminary talks went well.","Approve it as an incidental expense.","A restriction on future work is a substantive term. Counsel cannot infer authority to accept it from permission to negotiate."],
+      ["pa",2,"4.2","contact","The buyer at lunch","The buyer has counsel on the disputed sale. Can I use a private lunch to press him to concede a warranty claim?","Request permission through the buyer’s lawyer first.","Talk because lunch is outside the office.","Present a written concession without discussing it.","A direct request for a concession concerns the represented subject regardless of the setting or medium."],
+      ["pa",3,"3.4","evidence","The proof sheets","A subpoena and preservation order cover the original print proofs. A manager wants to replace them with cleaner versions. Response?","Preserve the originals and raise any objection through proper process.","Swap in corrected proofs without comment.","Shred the marked proofs after photocopying.","Replacing covered evidence would compromise its authenticity and availability to the other side."],
+      ["ri",1,"1.1","practice courts","The citation assistant","A new drafting tool produced a Rhode Island case no one has opened. May I rely on its summary in a brief?","Locate the decision and verify the proposition before use.","Trust the formatted citation.","Assume a paid tool guarantees accuracy.","Competent use of a tool includes understanding its risks and checking the actual authority. Review the separate competence update."],
+      ["ri",2,"1.6","confidentiality practice","The public prompt","The same tool keeps inputs for public examples. Can I paste an unredacted private interview into it without authorization?","Keep the interview out and assess access, retention and permission.","Paste the interview but remove my name.","Agree to publication on the client’s behalf.","Provider access and reuse can expose information outside the representation. The lawyer needs a valid basis and safeguards."],
+      ["ri",3,"3.3","courts integrity","A fabricated holding","We found the cited decision and it says the opposite of our proposed quotation. What should happen before filing?","Remove the false quotation and state any relevant authority accurately.","Retain it as a loose paraphrase.","Attribute it to a nonexistent concurrence.","Once counsel knows the proposed legal statement is false, a formatting change cannot make it fit for the court."],
+      ["sc",1,"Rule 407, RPC 1.4","clients","The Charleston closing","The seller asks whether an unresolved lien could delay closing tomorrow. How should we respond?","Explain the risk and next steps before the client commits.","Guarantee closing despite the unresolved lien.","Wait until after the scheduled transfer.","A foreseeable obstacle to the transaction is material to the client’s choices and timing."],
+      ["sc",2,"Rule 407, RPC 1.15","property","Keys and escrow","The seller left signed originals and keys with us pending closing. Where should the assistant put them?","Label and safeguard them under the escrow instructions.","Lend the keys to a prospective buyer.","Place the originals in an open reception tray.","Entrusted property needs identification and protection until authorized delivery."],
+      ["sc",3,"Rule 407, RPC 4.1","integrity","A clean title claim","The buyer asks whether the lien has been released. We know it remains. Can I claim release to avoid a delay?","Decline to misstate the lien and arrange an accurate response.","Say the release is recorded because one is expected.","Ask the assistant to make the false claim.","The release status is an existing material fact. Anticipated resolution cannot substitute for it."],
+      ["sd",1,"1.3","clients","The roundup deadline","A livestock appeal is due during a week when the owner is away. We have instructions and all required signatures. What do we do?","Complete and confirm filing within the appeal period.","Wait for the owner to return.","Assume remoteness excuses a late filing.","A client’s scheduled absence does not suspend an accepted filing obligation."],
+      ["sd",2,"1.7","conflicts","Buying the herd","The lawyer advising on a sale stands to receive a large personal commission from one buyer. Can we recommend that bid without review?","Pause and examine the lawyer’s financial interest and alternatives.","Conceal the commission if the sale closes fast.","Treat the buyer’s approval as sufficient.","A personal commission may distort the advice. Assess whether counsel can act loyally before seeking any necessary consent."],
+      ["sd",3,"3.4","evidence","The missing ear tags","A court ordered preservation of the disputed animals’ tags. A ranch manager asks us to replace them before inspection. Instructions?","Preserve the original tags and document custody.","Exchange them for the new season’s labels.","Photograph and discard them without permission.","An original identifier covered by a preservation order cannot be silently substituted for convenience."],
+      ["tn",1,"RPC 1.2","clients","The Nashville recording","The songwriter authorized a licensing discussion only. A settlement transfers the entire catalog. Can we sign for her?","Present the transfer and obtain the songwriter’s decision.","Accept because royalties are included.","Let the producer consent for the artist.","A catalog transfer reaches beyond preliminary licensing talks and requires the client’s settlement choice."],
+      ["tn",2,"RPC 1.6","confidentiality","The unreleased demo","The lawyer holds a confidential demo as evidence. A friend wants to hear it before the album launch. May we play it once?","Decline the private preview absent authorization.","Play it with the screen turned off.","Share only the unreleased chorus.","A private performance can disclose the substance of protected client information even without transferring a file."],
+      ["tn",3,"RPC 4.2","contact","The producer’s backstage pass","The opposing producer has a lawyer in the royalties case. He invited us backstage to settle alone. What next?","Seek authorization through his counsel before discussing settlement.","Accept because he issued the invitation.","Negotiate only the disputed percentage.","The royalty percentage is at the heart of the represented matter. A social invitation does not resolve consent."],
+      ["tx",1,"TDRPC 1.03","clients","The Houston term sheet","A client needs to decide between a lump sum and installments. The draft gives no payment security. What should we explain?","Describe the payment risk and alternatives before the decision.","Give only the combined dollar total.","Tell the client both options are identical.","The timing and security of payment can affect an informed decision even where nominal totals match."],
+      ["tx",2,"TDRPC 1.05","confidentiality","The lender’s request","A lender wants the client’s confidential default analysis from our file. We have no authority to disclose it. Reply?","Withhold the analysis and check instructions privately.","Forward it because the lender finances the deal.","Read it over the phone to avoid a paper trail.","Financing the transaction does not make the lender the client or establish consent to reveal confidential analysis."],
+      ["tx",3,"TDRPC 4.02","contact","The borrower calls","The opposing borrower is represented on this default. He asks to negotiate with us without his lawyer. How should we respond?","Route the discussion through counsel unless properly authorized.","Negotiate because he initiated the call.","Request an admission by private email instead.","The Texas communication rule covers the represented dispute. Changing the channel alone leaves the concern in place."],
+      ["ut",1,"3-1.4","clients","The canyon permit","A permit holder asks what changed in an amended order before opening tomorrow. What belongs in our reply?","Explain the new conditions and identify unresolved limits now.","Send an outdated approval letter.","Say the permit is unchanged without checking.","Conditions affecting tomorrow’s operations deserve a timely explanation based on the actual order."],
+      ["ut",2,"3-1.9","conflicts","A guide changes sides","I drafted the outfitter’s permit application. A rival wants me to attack the same application against my former client. First step?","Check the former-client conflict and protect prior confidences.","Reuse my former client’s strategy immediately.","Assume the file closing ended every restriction.","The proposed attack concerns the same work and materially adverse interests. Check consent requirements before accepting."],
+      ["ut",3,"3-3.3","courts integrity","The permit map","An exhibit marks a trail open when we know the agency closed it. Can we knowingly offer that map as current?","Correct or replace the exhibit before presenting it.","Submit it because the trail once existed.","Call the map current but omit its date.","The proposed description would mislead the tribunal about a known material condition."],
+      ["vt",1,"1.3","clients","The sugarhouse appeal","We agreed to file an appeal before sugaring season. A staff change left the task unassigned. What is the immediate priority?","Verify the deadline and assign a lawyer to finish it promptly.","Wait for a replacement employee.","Assume the appeal filed itself electronically.","A staffing change requires a reliable handoff of pending responsibilities."],
+      ["vt",2,"1.6","confidentiality","The recipe on the screen","A visitor can read the producer’s confidential recipe on our shared display. What should the team do now?","End the display, contain exposure and assess any follow-up.","Let it run because visitors are quiet.","Hide the client name but leave the formula visible.","The protected information includes the substance of the recipe. Check the applicable confidentiality amendments as well as the historical text."],
+      ["vt",3,"4.1","integrity","The fictitious shipment","The producer asks me to tell the buyer a shipment went out Monday. It is still in the warehouse. What do I say?","Refuse to assert shipment and arrange a truthful response.","Report shipment because the labels are printed.","Tell the buyer it shipped but tracking is delayed.","Printing a label does not establish dispatch. A knowingly inaccurate report of shipment concerns a concrete fact."],
+      ["va",1,"1.2","clients","The Norfolk shipyard","The yard offers our client money in return for abandoning a repair warranty. The client has not approved that. Who decides?","Explain the warranty tradeoff and ask for a settlement decision.","Accept because we prefer cash.","Delegate acceptance to the repair crew.","The client controls whether to settle on terms that sacrifice an existing warranty."],
+      ["va",2,"1.6","confidentiality","A private repair estimate","Our client marked a damaging repair estimate confidential. A competitor wants it for bidding. May I share the figure?","Withhold it absent an authorized basis for disclosure.","Release just the damaging figure.","Let the competitor photograph our screen.","A sensitive estimate specifically entrusted in confidence cannot be given away merely because a bidder asks."],
+      ["va",3,"4.2","contact","An invitation aboard","The represented adverse owner invites me aboard to discuss the warranty without counsel. What is the appropriate route?","Contact the owner’s lawyer about permission before negotiating.","Obtain a signature during the tour.","Discuss the disputed terms as a personal favor.","A social visit leaves the restriction on direct communications about the represented matter in place."],
+      ["wa",1,"RPC 1.4","clients","Seattle option dates","Our client confused the option deadline with the payment date. How should I explain the two dates?","Clarify both events and confirm the decision needed before expiry.","Wait for the client to discover the error.","Say either deadline will work.","Timely clarification prevents a known misunderstanding from defeating the client’s intended choice."],
+      ["wa",2,"RPC 1.15A","property","A misdirected deposit","We received the client’s escrow money. The office wants to cover a shortfall in a different client’s account with it. May we?","Protect this client’s funds and investigate the shortfall separately.","Borrow the money until Friday.","Transfer it and omit the ledger entry.","Property held for one owner cannot cover another matter’s deficit. Identify and address each balance separately."],
+      ["wa",3,"RPC 1.15B","property practice","A vanished ledger","The bookkeeper proposes keeping only the trust bank’s monthly ending balance. Can that replace our accounting records?","Maintain transaction records and individual client ledgers.","Retain only the aggregate balance.","Delete transaction history after each deposit.","A total balance cannot establish each owner’s share or trace receipts and payments. Check the full local recordkeeping requirements."],
+      ["wv",1,"1.3","clients","The mine inspection","The inspection window closes Friday. The assigned lawyer forgot to confirm access for our expert. What is urgent?","Secure access now or promptly seek appropriate relief.","Wait until the report is overdue.","Treat the missed call as a cancellation by the client.","The lawyer should act while access can still be protected and keep the client informed of risk."],
+      ["wv",2,"3.4","evidence","The air readings","A preservation order covers all monitor data. Can we erase the readings from one malfunctioning unit before production?","Preserve the readings and document the suspected malfunction.","Destroy that unit’s records privately.","Keep only averages that support our case.","Reliability can be disputed without destroying covered evidence. Document the defect for transparent evaluation."],
+      ["wv",3,"3.3","courts integrity","An expert who never visited","Our pleading says the expert inspected the mine personally. We know she reviewed photographs only. Can I sign it?","Correct the account of the expert’s work before filing.","File it because photos show the same mine.","Use quotation marks around the false claim.","An expert’s basis of knowledge matters. Counsel cannot knowingly misstate the inspection method to the court."],
+      ["wi",1,"SCR 20:1.4","clients","The dairy deadline","The cooperative needs an explanation of a new recall agreement before a board vote. How should counsel respond?","Brief the authorized decision-makers on the material obligations in time.","Send only the document title.","Postpone the explanation until after voting.","An organization acts through people who need adequate information before making the client’s decision."],
+      ["wi",2,"SCR 20:1.13","conflicts clients","A director’s private defense","The cooperative’s director expects us to defend him individually against the cooperative. Our only client is the cooperative. First step?","Clarify the client’s identity and address the conflict.","Tell him the firm automatically represents every director.","Hand over the cooperative’s private strategy.","An organizational engagement does not automatically extend to a director facing the organization’s own claim."],
+      ["wi",3,"SCR 20:4.1","integrity","The recall certificate","A buyer asks if the regulator issued a certificate. We know the application is pending. Can I claim issuance?","Decline to misrepresent approval and verify any response.","Report issuance because approval looks likely.","Attach a draft labeled final.","A pending application and an issued certificate are materially different facts in the transaction."],
+      ["wy",1,"1.6","confidentiality","The ranch valuation","Our client’s confidential ranch valuation could help a neighbor bid. Can I tell the neighbor the minimum price?","Keep the valuation private absent authorization.","Whisper the number at the auction.","Signal the minimum through a relative.","A negotiating limit learned in representation can harm the client if disclosed directly or indirectly."],
+      ["wy",2,"1.15","property","A mineral certificate","Our office receives a client’s original mineral certificate for safekeeping. How do we handle this noncash asset?","Identify its owner and secure the certificate separately.","Place it with unclaimed office supplies.","Use it as collateral for firm credit.","The safekeeping inquiry includes property beyond cash. Check the edition of Rule 1.15 applicable to the date of receipt."],
+      ["wy",3,"1.7","conflicts","The auction partner","Our attorney is also a major investor in a company bidding for the client’s ranch. May she recommend the lowest price without review?","Assess the personal-interest conflict before advising the seller.","Accept the bidder’s permission instead.","Rely on a private promise to be impartial.","The lawyer could benefit from a lower price at the client’s expense. Consider whether independent advice is possible and what consent would require."],
+      ["dc",1,"1.4(a)","clients","The hearing docket","Our client reasonably requests a status update on a pending District of Columbia civil case. No hearing date has been assigned. Reply?","Report the pending status promptly and explain how we will follow up.","Ignore the request until trial is set.","Invent a likely date and call it final.","An unchanged docket is still useful information when the client has asked for a timely report."],
+      ["dc",2,"1.4(b)","clients scope","A release in tiny print","The client says she cannot understand a proposed release of future claims. Is sending the same dense document again enough?","Explain the material effect in language she can use to decide.","Ask her to sign first and call later.","Read only the payment paragraph.","Counsel should explain enough of the matter for the client to make an informed choice about the release."],
+      ["dc",3,"1.4(c)","clients","A courthouse offer","Opposing counsel made an oral settlement offer in our civil case this morning. It expires at noon. May I wait for a written version?","Promptly relay the substance and deadline to the client.","Suppress it because I dislike the terms.","Wait for a signed proposal despite the deadline.","The D.C. communication provision specifically addresses prompt notice of a civil settlement offer. Its substance matters even before a writing arrives."],
+      ["pr",1,"Regla 1.4","clients","The San Juan lease","Our tenant client asks for an explanation of the automatic extension before signing. What is the best response?","Explain the clause and confirm the client understands the choice.","Send the renewal page alone.","Tell the client to ask the landlord for legal advice.","A practical explanation should let the client decide whether the extension fits the intended lease term."],
+      ["pr",2,"Regla 1.6","confidentiality","The rent schedule","An outside broker asks for the tenant’s confidential rent ceiling. We have no authority to share it. How should I respond?","Protect the ceiling and consult the client about any proposed disclosure.","Give the broker an exact figure in confidence.","Share it only with the broker’s assistant.","The broker’s involvement does not authorize release of the client’s private bargaining limit. Consult the Spanish rule."],
+      ["pr",3,"Regla 4.2","contact","Negotiating in the lobby","The adverse landlord has counsel on this lease dispute. Can we negotiate concessions with him alone before the hearing?","Go through his lawyer or establish valid authorization.","Discuss only the disputed rent increase.","Present the concession as a casual favor.","A courthouse lobby is still a place where communication about a represented dispute can occur."],
+      ["gu",1,"1.4","clients","The Hagåtña storefront","Our client needs to understand the cost of accepting a proposed roof repair plan. What should we explain?","Identify the client’s share, exclusions and decision date.","Send only the total project price.","Wait until the contractor begins work.","The costs the client must bear and the limits of the proposal affect an informed choice."],
+      ["gu",2,"1.7","conflicts","Two roof claims","The shop and contractor want me to assert their opposing claims against one another in the same lawsuit. Can I represent both?","Decline the conflicting joint role and protect each party’s opportunity to seek counsel.","Let them split my hourly fee.","Use one engagement letter and alternate positions.","Opposing claims in one lawsuit require loyalty in incompatible directions. A fee arrangement cannot cure that problem."],
+      ["gu",3,"3.4","evidence","A discarded beam","A court ordered preservation of the damaged beam. The contractor wants to burn it after taking pictures. May I authorize that?","Preserve the beam and seek relief if storage is difficult.","Approve disposal after one photograph.","Move it secretly beyond the inspector’s reach.","A preservation order covering the physical item cannot be satisfied by a unilateral choice of substitute evidence."],
+      ["vi",1,"Rule 211.1.4","clients","The ferry timetable","Our St. Croix client needs to plan inter-island travel for court. The hearing just moved. What should I do?","Promptly confirm the new details and attendance requirements.","Wait until the ferry ticket expires.","Tell only our internal scheduling team.","A scheduling change needs to reach the person who must act on it."],
+      ["vi",2,"Rule 211.1.15-2","property","The original boat log","A client asks us to identify the original boat log she delivered. Staff call it internal research because we studied it. How should we classify it?","Treat the entrusted original as client file material and safeguard it.","Treat all reviewed documents as private lawyer notes.","Discard the log after drafting our summary.","The local file rule distinguishes materials provided by a client from particular categories of internal lawyer work."],
+      ["vi",3,"Rule 211.1.6","confidentiality","The dockside interview","A news crew asks us for the client’s private account of the crossing. The client has not authorized publicity. What should we do?","Withhold the account and check authority before speaking.","Play the interview without its introduction.","Confirm the account to a reporter off camera.","An off-camera disclosure still transmits information from the representation to a third party."],
+      ["mp",1,"Rule 3(5)","scope courts","An empty counsel table","A friend asks me to appear for his business partner in a Saipan case. I know the partner has not authorized me. Should I enter an appearance anyway?","Establish actual authority before appearing for the partner.","Appear now and seek permission next month.","Treat the friend’s preference as the partner’s instruction.","The local discipline provision addresses a willful appearance without authority. Check the client’s authorization and separate admission requirements."],
+      ["mp",2,"Rule 3(6)","integrity","The reinstatement form","A lawyer wants to conceal a material fact on a reinstatement application we are helping prepare. What should I do?","Insist on an accurate submission and refuse to support concealment.","Omit the fact unless the committee discovers it.","Attach an intentionally misleading explanation.","The local provision expressly reaches material misrepresentation or concealment in the reinstatement process."],
+      ["mp",3,"Rule 3(7)","reporting","The second license","A Commonwealth lawyer was suspended by a disciplinary authority in another jurisdiction. Can she assume the two offices will handle notice without her?","Check the reporting process immediately and make the required report.","Rely solely on a possible automatic database update.","Wait until a new client asks about it.","The local discipline text addresses a lawyer’s own failure to report discipline elsewhere. Verify the current procedure and timing."],
+      ["as",1,"HCR 102(c)","courts","Inside the rail","During a Pago Pago hearing the litigant’s brother wants to sit inside the bar solely to support her. He has no courtroom role. Who can permit it?","Ask the court for leave before bringing him inside.","Rely on the family relationship alone.","Let opposing counsel alone authorize seating.","The courtroom access provision includes relatives in its restriction. A family connection alone does not confer permission."],
+      ["as",2,"HCR 102(b)","courts integrity","A familiar juror","During a jury trial a lawyer wants to greet a juror with a private joke and an elaborate personal introduction. What should I advise?","Maintain professional distance and raise any relationship issue appropriately.","Use the joke to demonstrate local ties.","Ask the juror to introduce counsel to the panel.","The High Court rule addresses undue familiarity during jury trial. A personal connection can also warrant separate attention."],
+      ["as",3,"HCR 106","courts","The recess recording","A client wants counsel to film a video about the hearing inside the courthouse during recess. No judicial permission has been given. May we start?","Keep the camera off and seek permission from the presiding judge.","Record because the judge left the bench.","Film silently and add narration later.","The courthouse restriction extends to recording connected with proceedings during recess. Stopping the audio does not resolve it."]
+    ].map(officeEmail);
     const STUDY_CASES = [
       {
         "studyOnly": true,
@@ -48381,9 +49259,58 @@
         "localSourceFile": "content/questions/us/hi.md",
         "sourceLabel": "Hawaiʻi questions and answer key",
         "sourceNote": "Exhibit A with amendment notes through January 1, 2026. Original practice exercise. Check later amendments. Independent practitioner review pending."
-      }
+      },
+      ...offices,
     ];
     Object.assign(exports, { STUDY_CASES });
+  },
+  "js/data/office-mail.js": (exports, require) => {
+    // The authored record stays compact in the Worker. The browser and private
+    // review queue expand exactly the same question and source information.
+    const { ETHICS_ATLAS } = require("js/data/ethics-atlas.js");
+    const { practicePack } = require("js/data/practice-packs.js");
+
+    const staff = [
+      ['Mia Vale','Litigation associate'],
+      ['Riley Chen','Case coordinator'],
+      ['Linda Firestone','Supervising partner'],
+    ];
+    const exceptions = {
+      az: 'Verify the historical Arizona excerpt against the applicable edition.',
+      co: 'Check the amendment notes and current Colorado text, especially Rule 5.3.',
+      vt: 'Compare the Vermont compilation with later amendment orders.',
+      ky: 'Kentucky connector text is unconfirmed. Check the dated safekeeping extract separately.',
+      mo: 'Unconfirmed connector copy. Compare the official Missouri rule and its effective date.',
+      nj: 'Unconfirmed connector copy. Compare the official New Jersey rule and its effective date.',
+      dc: 'Consult the D.C. Bar publication for the operative text.',
+      pr: 'English exercise. Verify the Spanish original and transition provisions.',
+      mp: 'Check the local disciplinary text and later orders for the applicable date.',
+      ok: 'Verify the Oklahoma working copy with the court.',
+    };
+    const root='https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator/blob/'+ETHICS_ATLAS.sha+'/example-skills/';
+    function officeEmail([code, difficulty, citation, topics, subject, body, answer, first, second, explanation]) {
+      const place=ETHICS_ATLAS.places.find(p=>p.code===code);
+      const pack=practicePack(code);
+      const [from,role]=staff[difficulty-1];
+      const file=code==='ky' && citation.includes('1.15') ? 'safekeeping'
+        : code==='mp' ? 'discipline-2019' : code==='ri' && citation==='1.1' ? 'series-review' : null;
+      const sourceUrl=code==='dc'
+        ? 'https://www.dcbar.org/For-Lawyers/Legal-Ethics/Rules-of-Professional-Conduct/Client-Lawyer-Relationship/Communication'
+        : place.publisher;
+      return {
+        id:code+'_office_'+difficulty, office:code, studyOnly:true, difficulty, gold:0,
+        sourceType:pack.sourceType, jurisdiction:place.name, topics:topics.split(' '), subject, body, from, role,
+        choices:[{grade:'correct',text:answer}, ...[first,second].map(text=>({grade:'wrong',text}))],
+        explanation, rule:place.name+' · '+(/^\d/.test(citation) && code!=='nm' ? 'Rule ' : '')+citation,
+        ruleNumbers:[citation.replace(/^(§ |ER |NRPC |RPC |TDRPC )/,'').split('(')[0]],
+        sourceUrl, officialSourceLabel:'Publisher', localSourceFile:'content/questions/us/barmail.md',
+        sourceLabel:'U.S. office files and answer key',
+        authorityUrl:root+(file?'ethics-check-'+code+'/references/'+file+'.md':place.path),
+        sourceNote:'Ungraded · Pending independent legal review. Ethics Check snapshot '+ETHICS_ATLAS.snapshot+'. '+
+          (exceptions[code] || 'Check the original text, applicable date and later changes.'),
+      };
+    }
+    Object.assign(exports, { officeEmail });
   },
   "js/data/source-checks.js": (exports, require) => {
     // Original, ungraded research exercises about the Ethics Check snapshot.
