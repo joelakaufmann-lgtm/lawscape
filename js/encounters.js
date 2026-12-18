@@ -1,3 +1,4 @@
+import { JURY_POOL, neighborhoodStops, journalId } from './data/jury-pool.js';
 import { ZONES } from './world/zones.js';
 import { MARS_JUSTICES, DISTRICT_VISITORS, visitorStops, justiceZone } from './data/mars-court.js';
 
@@ -40,6 +41,12 @@ registry.get('prosecutor_clerk').rooms.push('attorneys_lobby');
 for(const id of ['tailor','moneybags','preet_bharara','john_adams',...DISTRICT_VISITORS.map(d=>d.justiceId)])
   registry.get(id).rooms.push('district_court');
 for(const id of ['linda','pix'])registry.get(id).rooms.push('courtroom');
+for(const person of JURY_POOL){
+  const id=journalId(person);
+  const entry={id,name:person.name,look:person.look,talk:person.job};
+  register(entry,'district_court');
+  if(id.startsWith('resident_'))register(entry,neighborhoodStops.find(stop=>stop[3]===person.place)[0]);
+}
 export const residents=[...registry.values()];
 // Discovered portraits come first. An unknown slot exposes only the artwork
 // for its silhouette, including to screen readers and keyboard navigation.

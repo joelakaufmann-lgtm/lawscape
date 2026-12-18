@@ -1,8 +1,9 @@
+import { jurors, journalId, seatChange } from '../data/jury-pool.js';
 import { DISTRICT_VISITORS } from '../data/mars-court.js';
 import { judges } from '../data/district-trial.js';
 import { COURT_VERSION, mockPlaces, courtRoles, roleLabels, newPractice, mockTurn, minutesOfCase, exhibits, decide, suggestMove } from '../data/mock-court.js';
 import { trialStage } from './trial-stage.js';
-import { mountJury } from './jury.js';
+import { mountJury, mountPanel, juryDirectory } from './jury.js';
 import { now } from '../clock.js';
 import { readSpeech, endNarration } from '../audio/voice.js';
 import { justiceVoice } from '../audio/justice.js';
@@ -109,7 +110,7 @@ export function createDistrictTrial(openPanel,close,api){
     const box=add(body,'section',null,'npc-panel');
     add(box,'strong',mockPlaces[zone]);
     add(box,'p',district?floor?'Tim Tungsten · '+floor.judge.name+' is presiding. Take an open seat below or start a private rehearsal.':
-      'Tim Tungsten · Choose a visiting judge. Question Hem and Mr. Moneybags and weigh the Gate 4 exhibits.':
+      'Mock Jury · 9 voting jurors and 2 alternates. Choose a visiting judge. Question Hem and Mr. Moneybags and weigh the Gate 4 exhibits.':
       'Interview P.I.X. and argue a robot taxi crash. Represent Rosa Vega or join Linda Firestone for Movemo. Private practice lets you play both sides.');
     const firm=!!api.client(),bar=add(box,'nav',null,'npc-actions');
     if(firm){
@@ -120,6 +121,7 @@ export function createDistrictTrial(openPanel,close,api){
         'Hosting shares the scripted record and your avatar with participants. A co-counsel seat stays reserved for 30 seconds after disconnect.');
     }
     if(district){
+      juryDirectory(box);
       const grid=add(box,'div',null,'district-grid');
       for(const person of DISTRICT_VISITORS){
         const row=add(grid,'article',null,'npc-card'),pic=add(row,'canvas');
@@ -175,8 +177,17 @@ export function createDistrictTrial(openPanel,close,api){
     }
     const main=add(panel,'div');main.hidden=compact;
     add(main,'p',node.prompt);
-    if(district&&s.step==='gap'){
-      const key=JSON.stringify([file.session,s.jury?null:file.roles,s.jury]);
+    if(district)mountPanel(main,s,{
+      host:!online||!spectator&&file.role===(file.roles.da?'da':'defense'),spectator,
+      meet(id){if(!spectator)api.remember(journalId(jurors.get(id)));},
+      act(move){
+        if(online){if(!pending)send('panel',{move});return;}
+        const next=seatChange(s,move,file.role,now());
+        if(next){file.state=next;present(file);}
+      },
+    });
+    if(district&&s.step==='gap'&&!s.panel?.adjourned){
+      const key=JSON.stringify([file.session,s.rev,s.jury?null:file.roles,s.jury]);
       if(jury?.key!==key){
         jury={key,element:document.createElement('section')};
         mountJury(jury.element,s,{shared:online,spectator,role:file.role,roles:file.roles,session:file.session,client:api.client(),live:api.liveChief?.()});
@@ -184,7 +195,7 @@ export function createDistrictTrial(openPanel,close,api){
       main.append(jury.element);
     }
     const choices=add(main,'div',null,'practice-choices');
-    if(node.turn&&(!online||node.turn===file.role)){
+    if(s.panel?.adjourned){choices.hidden=true;}else if(node.turn&&(!online||node.turn===file.role)){
       for(const [id,label] of node.options){
         const choice=button(choices,label,()=>{
           if(online){if(!pending)send('move',{move:id});return;}
@@ -225,14 +236,22 @@ export function createDistrictTrial(openPanel,close,api){
       add(facts,'p',label+' · '+text);
       if(key==='B'&&s.zone==='district_court')gateImage(facts);
     }
-    const record=add(main,'details');add(record,'summary',(s.zone==='district_court'?'Copperfield’s notes':'Transcript')+' · '+s.rev+' moves');
+    if(district&&s.step==='gap'){
+      const notebook=add(main,'details');
+      add(notebook,'summary','Evidence notebook · Admitted and excluded');
+      add(notebook,'p','Admitted · Receipt for cloth, hooded carrier, Hem’s view of a red seal, defendant’s denial and Customs findings.');
+      const excluded={leading:'Identity supplied by counsel',story:'Speculation about intent',attack:'Attack on wealth'};
+      const out=s.history.map(m=>excluded[m.step]).filter(Boolean);
+      add(notebook,'p','Excluded · '+(out.join(' · ')||'No sustained objections on this path.'));
+    }
+    const record=add(main,'details');add(record,'summary',(s.zone==='district_court'?'Copperfield’s notes':'Transcript')+' · '+minutes.length+' moves');
     for(const entry of minutes){
       add(record,'p',entry.stage+' · '+entry.line);
       add(record,'strong',roleLabels[entry.turn]+' · '+entry.answer);
       if(!spectator&&entry.note&&(!online||entry.turn===file.role))add(record,'p','Coaching · '+entry.note);
     }
     record.open=!node.turn;
-    if(!node.turn){
+    if(!node.turn&&!s.panel?.adjourned){
       add(controls,'strong','Record closed · Review the hearing below');
     }
     if(!district)button(controls,'View courtroom',close);
@@ -272,6 +291,7 @@ export function createDistrictTrial(openPanel,close,api){
     get watchable(){return !!floor&&!current();},
     get active(){return !!current();},
     depart,
+    get onDuty(){return local.get('district_court')?.state.panel?.seats||[];},
     get reserved(){return local.get('district_court')?.judge?.justiceId;},
     get judge(){return stage.judge;},get witness(){return stage.witness;}};
 }

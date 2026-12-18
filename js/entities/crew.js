@@ -3,11 +3,13 @@
 import { line, rounded, oval, polygon } from './robots.js';
 import { shade } from '../engine/palette.js';
 
+const accentCollar='#f6efe0';
 const ink='#12212e', gold='#efb75c', steel='#b7d3dd';
 const trim={
   tim:{shell:'#b8cbe0',accent:'#eab15c',eyes:'#9cfaff'},
   bobby:{shell:'#cc804a',accent:'#df553d',eyes:'#ffdb73'},
   mara:{shell:'#47998f',accent:'#ffa535',eyes:'#8affde'},
+  juniper:{shell:'#a9cdb4',accent:'#8b78d8',eyes:'#fff0b0'},
 };
 
 function cowl(ctx,look,t,talking){
@@ -42,6 +44,9 @@ function cowl(ctx,look,t,talking){
     polygon(ctx,[[-7,-64],[-5,-68],[1,-67],[7,-68],[9,-64],[4,-65],[1,-64],[-3,-65]],'#522d22');
     line(ctx,[[-12,-71],[-10,-64],[-4,-64]],ink,1.2);
     rounded(ctx,-6,-65.5,4,2.5,1,ink);
+  }else if(look.robotCrew==='juniper'){
+    // A broader smile for the judge who looks after young witnesses.
+    line(ctx,[[-3.4,-66.6],[-1.5,-65],[2.6,-65],[4.6,-66.6]],ink,1.2);
   }else{
     line(ctx,[[-2.4,-66],[-1,-65],[2,-65],[3.7,-66]],ink,1);
   }
@@ -60,6 +65,11 @@ function cowl(ctx,look,t,talking){
     rounded(ctx,-5,-87,15,10,5,accent);
     rounded(ctx,-8,-80,25,3,1.5,'#b8392a');
     polygon(ctx,[[0,-85],[5,-85],[8,-83],[5,-81],[0,-81],[3,-83]],'#fff2d1');
+  }else if(look.robotCrew==='juniper'){
+    // A juniper sprig with three berries.
+    line(ctx,[[0,-81],[1,-92]],'#3f6b4c',1.6);
+    for(let i=0;i<4;i++)for(const s of [-1,1])line(ctx,[[.2+i*.2,-83-i*2.2],[s*(6-i)+.4,-86-i*2.2]],i%2?'#5d9a6b':'#78b884',1.5);
+    for(const [x,y] of [[-3,-83],[3.5,-84],[0,-88]]){oval(ctx,x,y,1.8,1.8,'#4a4590');oval(ctx,x-.5,y-.5,.6,.6,'#b9b1f2');}
   }else{
     // Docket light and a brushed tungsten crest above the readers.
     line(ctx,[[-8,-80],[-11,-86]],ink,1.8);
@@ -106,6 +116,10 @@ export function drawCrew(ctx,look,seated,t,talking){
       for(const x of [6,8,9,11])rounded(ctx,x,-34,1,4,0,ink);
       grip(ctx,-13,-32);grip(ctx,15,-32);
     }
+  }else if(look.robotCrew==='juniper'){
+    // Open hands resting toward the witness.
+    for(const side of [-1,1]){arm(ctx,coat,side,side*9,-38);grip(ctx,side*9,-37);}
+    polygon(ctx,[[-5,-60],[0,-55],[5,-60],[3,-50],[0,-52],[-3,-50]],accentCollar);
   }else{
     // A survey screen and a yellow-handled spanner for the diggers.
     arm(ctx,coat,-1,-17,-39);arm(ctx,coat,1,10,-38);

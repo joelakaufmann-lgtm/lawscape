@@ -1,3 +1,4 @@
+import { seatChange } from '../js/data/jury-pool.js';
 import { COURT_VERSION, courtRoles, mockTurn, newPractice, decide, districtFloor } from '../js/data/mock-court.js';
 import { PROTOCOL_VERSION } from '../js/online/protocol.js';
 import { JURY_FOCUS } from '../js/data/jury.js';
@@ -33,7 +34,7 @@ function changed(room,fx,file){
 // Only the host of this completed record may convene a shared panel.
 export function juryFile(room, conn, session, now) {
   const file = room.practices?.district_court;
-  if (!file || file.id !== session || file.state.step !== 'gap' || file.state.jury ||
+  if (!file || file.id !== session || file.state.step !== 'gap' || file.state.panel?.adjourned || file.state.jury ||
       file.state.at + EXPIRE <= now || !conn?.joined || conn.zone !== 'district_court' ||
       conn.ended || conn.hearing || conn.pid !== (file.roles.da || file.roles.defense)) return null;
   return file;
@@ -126,6 +127,15 @@ export function practiceMessage(room,fx,conn,msg,now){
       file.entered??={};file.entered[pid]=null;changed(room,fx,file);return fx;
     }
     if(role==='watch')return reject('The gallery cannot direct testimony.');
+    if(msg.op==='panel'){
+      if(msg.rev!==file.state.rev){publish(room,fx,file,conn);return fx;}
+      if(msg.move==='alternate' && pid!==(file.roles.da||file.roles.defense))return reject('Only the host may simulate a late conflict.');
+      const next=seatChange(file.state,msg.move,role,now);
+      if(!next)return reject('That jury action is unavailable.');
+      file.state=next;
+      changed(room,fx,file);
+      return fx;
+    }
     if(msg.op==='jury'){
       if(typeof msg.focus!=='string'||!Object.hasOwn(JURY_FOCUS,msg.focus)||
          !publishDiscussion(room,fx,conn,msg.session,{focus:msg.focus,chair:null},now))

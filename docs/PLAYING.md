@@ -574,7 +574,7 @@ attorney on the same account inherits the collection in storage. Each solo
 character starts with an empty collection and a fresh catalog.
 
 Continue east past LQ HQ to the **District Court of Mars**. Enter through the rear gallery and follow the aisle toward the bench. The jury
-box is on your left and the witness box on your right. Use **Select judge**
+box is on your left and the witness box on your right. Choose **Mock Jury** or use **Select judge**
 at the empty bench or **Ask to preside** in chambers. In *Mars v. Moneybags*,
 question Hem and the defendant, respond to objections and compare two
 exhibits. District Clerk Tim Tungsten calls the matter and Copperfield keeps notes. Follow the
@@ -582,15 +582,45 @@ witness to the stand, choose **Focus speaker** or return to a view of the whole
 courtroom. **Skip walk** affects only your view. Close and reopen the bench
 to resume. Private practice ends when you adjourn or reload.
 
-After cross-examination, choose a finding and scroll to **Simulated jury**.
-Choose the first issue for Chief Justice Roberts to put to four jurors.
-**Call scripted jury** is free. **Ask the Chief** uses one live question
-when the firm has enabled it. Listen to the Chief, compare how each juror
-weighs the evidence and select **See finding**. In a shared trial, the host
-calls the jury. Counsel and gallery can read the same discussion at their own
-pace. Open **What if?** to see how a clear photo, a prior acknowledgment
-or both would change the jurors’ reasoning. This exercise stays on your
-device and leaves the shared record intact. The appeal in *Vega* stays with the bench.
+### Mock Jury
+
+Open **Meet the jury pool** to search 100 NPCs by name, job, location or service number.
+Choose a judge, then **Private practice** or **Host shared case**. The clerk screens
+15 candidates, seats nine voters and keeps two alternates. These are fictional Mars rules.
+Read the screening question for any name, ask a follow-up, or challenge for cause.
+The judge applies the conflict rules automatically. Call Hem to start testimony.
+Clicking a candidate’s seat as counsel adds that character to your journal.
+Look for off-duty residents in the Tudor Lobby, Law Library, Data Center, café,
+Shannon’s and on the avenue. The visitors rotate by half-hour at entry.
+
+Open the panel during testimony to **Practice a late conflict**. Only the host can
+do this in a shared hearing. A1 replaces the first excused voter, then A2. A new
+panel starts the discussion over. Losing a third voter halts the case without a finding.
+
+After cross-examination, choose a finding and open the evidence notebook.
+Pick an issue in **Mock Jury**. **Call scripted jury** is free. **Ask the Chief**
+uses one live question in a configured firm. The host calls the jury and everyone
+can read the same nine reasons at their own pace. Review the ballots, then try
+**What if?** with a clear photo, an acknowledgment or both. The hypothetical
+stays on your device. Changing the cast alone cannot change the evidence.
+The appeal in *Vega* stays with the bench.
+
+### Kids’ Court · Invited adult testers only
+
+Choose **Kids’ Court · Adults** in District Court or speak with Tim.
+A private tester code and confirmation of adult status are required for every visit.
+No children may participate. Use only the fictional story. This is independent
+of UNLV and its Kids’ Court School and makes no claim about reducing anxiety.
+
+Take a room tour, learn four witness tools and finish there, or try a separate
+visit as a bike owner or bystander. **Watch** demonstrates the process.
+**Take the stand** lets you answer away from the device, pass, ask for a rephrase,
+wait for a ruling or make a correction. Juniper uses fixed lines. No AI, recording,
+typed testimony, score, transcript or verdict is involved. **Take a break**
+keeps your place. **End visit**, closing the panel and **Stop for help** clear
+the visit. No one is notified by the game.
+
+### Arguing the appeal
 
 At the Great Hall desk or through Derek Balam, choose **Vega v. Movemo**.
 Interview P.I.X., respond to Linda Firestone’s objections and seal the record
@@ -608,7 +638,7 @@ Leaving the hearing releases a seat. A disconnected advocate has 30 seconds
 to return. Only confirmed moves are shared with participants.
 
 When a shared District Court trial is underway, you can see the attorneys,
-witnesses and four jurors as soon as you enter. Choose **Watch live** for
+witnesses, nine jurors and two alternates as soon as you enter. Choose **Watch live** for
 a gallery seat and captions, or **Join trial** to take an open counsel seat.
 **Walk around** returns you to the floor while keeping your place. Choose
 **Resume trial** to sit back down. Leaving the room releases your place.

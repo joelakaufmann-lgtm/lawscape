@@ -1,7 +1,8 @@
+import { summon } from './jury-pool.js';
 import { districtSteps, judges } from './district-trial.js';
 import { hearing, evidence } from './appeal.js';
 
-export const COURT_VERSION=1;
+export const COURT_VERSION=2;
 export const mockPlaces={district_court:'Mars v. Moneybags',courtroom:'Vega v. Movemo, LLC'};
 export const courtRoles={district_court:['da','defense'],courtroom:['rider','movemo']};
 export const roleLabels={da:'Prosecution',defense:'Defense',rider:'Vega',movemo:'Movemo',watch:'Gallery'};
@@ -30,10 +31,10 @@ const additions={
 const trialTurn={call:'da',direct:'da',leading:'da',ruling:'da',seen:'defense',story:'defense',limit:'defense',defendant:'da',attack:'da',receipt:'defense',signature:'defense'};
 // The ordinary room only needs to know who is standing and who is in the box.
 // The transcript and testimony are for players who join the hearing.
-export function districtFloor({at,rev,judge,step}){
+export function districtFloor({at,rev,judge,step,panel}){
   const witness=['direct','leading','ruling','seen','story','limit'].includes(step)?'tailor':
     ['defendant','attack','receipt'].includes(step)?'moneybags':null;
-  return {zone:'district_court',at,rev,judge,turn:trialTurn[step]||null,witness};
+  return {zone:'district_court',at,rev,judge,turn:trialTurn[step]||null,witness,seats:panel?.seats};
 }
 export function mockTurn(s){
   if(s.zone==='district_court'){
@@ -47,12 +48,12 @@ export function mockTurn(s){
 }
 export function newPractice(zone,judge,now){
   if(!Object.hasOwn(mockPlaces,zone)||(zone==='district_court'&&!Object.hasOwn(judges,judge)))throw Error('Choose a case and judge.');
-  return {zone,judge:zone==='district_court'?judge:null,version:COURT_VERSION,
+  return {zone,...(zone==='district_court'?{panel:summon()}:{}),judge:zone==='district_court'?judge:null,version:COURT_VERSION,
     step:zone==='district_court'?'call':'witness',history:[],rev:0,at:now,deadline:0,reserve:0,sealed:false};
 }
 export function decide(s,side,rev,id,now){
   const node=mockTurn(s);
-  if(!node.turn||side!==node.turn||rev!==s.rev||s.version!==COURT_VERSION||rev>=60)return null;
+  if(s.panel?.adjourned||!node.turn||side!==node.turn||rev!==s.rev||s.version!==COURT_VERSION||s.history.length>=60)return null;
   const answer=node.options.find(move=>move[0]===id);
   if(!answer)return null;
   const history=[...s.history,{step:s.step,id}];

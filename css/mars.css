@@ -1186,7 +1186,8 @@
   #hud #station-tools[data-zone=district_court]:has([data-station=watch_hearing]) button{grid-column:span 2}
   #hud #station-tools[data-zone=district_court]:has([data-station=watch_hearing]) button:nth-last-child(-n+2){grid-column:span 3}
   #hud #station-tools[data-zone=district_court] button{min-height:40px;padding:4px;font-size:11px}
-  #game:has(#station-tools[data-zone=district_court]) #chat{bottom:102px}
+  #hud #station-tools[data-zone=district_court] button[data-station=kids_court]{grid-column:1/-1}
+  #game:has(#station-tools[data-zone=district_court]) #chat{bottom:146px}
 }
 .practice-top,.practice-choices{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0}
 .practice-top button,.practice-choices button{background:#223951;box-shadow:none;border:1px solid #516477;color:white;font:13px/1.25 var(--font);padding:6px 10px;border-radius:6px}

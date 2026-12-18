@@ -199,6 +199,24 @@ exporting the accounts first.
 - Nothing is written to KV, D1 or R2. E-mails never reach other players: each player is
   identified to the room by `pid`, the first 12 hex characters of SHA-256(email).
 
+## Kids’ Court adult review
+
+The same private, scripted exercise runs on either site. The operator shares
+an invitation only with trusted adult testers. A fresh adult declaration is
+required each time. The code is a bearer credential. Possession and a declaration
+cannot independently verify age. Keep the code private. No child use is authorized.
+
+The browser decrypts the review packet in memory using Web Crypto. There is no
+witness endpoint, AI request or multiplayer witness event. The normal firm
+connection and hosting infrastructure remain active when playing online.
+A stop clears the script and offers no return to the same session.
+
+The operator keeps the editable script and invitation outside Git and dist in
+the ignored local operator directory. Run `node scripts/seal-court.mjs` to
+reseal after editing. For a new invitation, first archive the old one securely,
+then run `node scripts/seal-court.mjs --issue` and rebuild. Previously distributed
+copies can still open with their original invitation. CI uses the sealed packet.
+
 ## Shared practice hearings
 
 Each firm can host one Moneybags exercise at the District Court and one Vega
@@ -213,6 +231,13 @@ An advocate can stand in for an empty seat using scripted counsel. Disconnects
 reserve counsel seats for 30 seconds. Cases expire after 20 minutes without a
 move or when the last advocate leaves. Refresh clients on version mismatch.
 The recorded gallery and private practice remain separate.
+
+Court protocol 2 stores the draw, screening decisions and alternate order in
+the room. Walk-in observers get seat IDs for rendering without the evidence
+record. Counsel can request a ruling while the case is being called. The host
+can rehearse a late conflict after testimony starts. Revision checks prevent
+duplicate promotions. Votes are derived from the identical closed case on each
+client. A replacement restarts playback with the same chair questions.
 
 ## Live simulated oral argument
 
@@ -393,7 +418,7 @@ The Worker checks the account, court presence and question allowance. In
 private practice it replays the player’s move IDs. For shared hearings the
 room checks the host and uses the closed record. The model receives the
 fictional exhibits, trial judge’s prompt, focus and scripted juror replies.
-It orders and questions the four jurors and asks counsel one closing
+It orders four issues for nine voters and asks counsel one closing
 question. No player text, chat or identity enters that request. The game
 determines the jurors’ responses and findings. Only participants receive
 the shared discussion. Testing new evidence is local to each viewer.

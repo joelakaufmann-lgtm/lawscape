@@ -35,8 +35,8 @@ export const DISTRICT_COURT = {
     ...staff.map(({ x, y }) => ({ type: 'clientchair', x, y, facing: 's' })),
     { ...fixture('clerkcounter', 11, 4, 'Tim Tungsten · District Clerk', 'Tim Tungsten, the district clerk robot, calls the docket below the raised bench.'), screen: 'n' },
     fixture('reporterdesk', 16, 4, 'Court reporter', 'The robot court reporter’s desk faces the well, to the right of the clerk. Its stenotype travels with it, so the desk carries only paper.'),
-    ...[3, 5, 7, 9].flatMap(y => [2, 4].map(x => ({
-      ...fixture('pressbench', x, y, 'Jury box', 'These two banks of seats face across the well toward the witness.'), facing: 'e',
+    ...[3, 5, 7, 9].flatMap(y => (y===9?[2,4]:[1,2,4]).map(x => ({
+      ...fixture(y===9?'pressbench':'clientchair', x, y, y===9?'Alternate seats':'Jury box', y===9?'Two alternates hear the record and stand by.':'Nine voting seats face the witness across the well.'), facing: 'e',
     }))),
     ...Array.from({ length: 8 }, (_, index) => fixture('jurypartition', 5, 3 + index, 'Jury box', 'The low oak partition encloses the jury seats along the left wall.')),
     fixture('districtwitnessbox', 20, 5, 'Witness box', 'A single chair faces the jury from this wooden enclosure on the right side of the courtroom.'),

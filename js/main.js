@@ -5,6 +5,8 @@
 
 import { connectSpeakers, showSpeech, clearSpeech, positionSpeech, speakerFrame, dismissSpeech, voiceGreeting } from './ui/speech.js';
 import { createDistrictTrial } from './ui/district-trial.js';
+import { neighbors, jurors } from './data/jury-pool.js';
+import { createKidsCourt } from './ui/kids-court.js';
 import { openCaseLaw } from './ui/case-law.js';
 import { openNpcLessons } from './ui/npc-lessons.js';
 import { cleanButlerName, DEFAULT_BUTLER_NAME } from './data/pets.js';
@@ -277,11 +279,17 @@ const districtTrial=createDistrictTrial(openPanel,()=>$('panel-close').click(),{
   client:()=>online?.client,zone:()=>zone?.id,toast,remember,refreshStations:()=>refreshStations(true),
   liveChief:()=>!!(online?.client?.connected && serverFeatures?.justices),
 });
+const kidsCourt=createKidsCourt(openPanel,()=>$('panel-close').click(),{
+  toast,busy:()=>districtTrial.active,
+});
+// One bench and one witness box, shared by the trial and the demo.
+const courtScene={get judge(){return (kidsCourt.visible?kidsCourt:districtTrial).judge;},
+  get witness(){return (kidsCourt.visible?kidsCourt:districtTrial).witness;},atTable:()=>null};
 let spectator=null;
 function buildNpcs(refreshVisitors=false) {
   if(zone.id==='district_court') {
     for(const prop of zone.props) {
-      if(prop.party || prop.type==='districtbench' || prop.type==='districtwitnessbox') prop.trial=districtTrial;
+      if(prop.party || prop.type==='districtbench' || prop.type==='districtwitnessbox') prop.trial=courtScene;
     }
   }
   const table=state.deposition||spectator?.table;
@@ -301,6 +309,8 @@ function buildNpcs(refreshVisitors=false) {
   const minute=inGame ? viewMinute() : state.clock.minute;
   visitingGroup=chambersGroup(minute);
   const occupants=zone.id==='supreme_chambers'?chamberVisitors(minute):[...(zone.npcs||[]),...visitingRobots(zone.id,minute)];
+  const onDuty=districtTrial.onDuty;
+  occupants.push(...neighbors(zone.id,minute,onDuty));
   const available=zone.id==='judges_chambers'?occupants.filter(d=>d.justiceId!==districtTrial.reserved):occupants;
   npcs = (empty?[]:available || []).map((def) => {
     // Keep residents in place when a pair of visiting Justices changes.
@@ -309,6 +319,10 @@ function buildNpcs(refreshVisitors=false) {
     if(zone.id==='conference_room'&&!state.deposition&&def.id!=='depo_reporter'){
       const role=depositionRoles(table)[def.id==='depo_witness'?'witness':'counsel'];
       def={...def,look:role.look,name:role.name};
+    }
+    if(onDuty.some(num=>jurors.get(num).id===def.id)){
+      // Keep the desk service available while its regular occupant is away.
+      def={...def,name:'Relief staff · '+def.name+' on jury duty',look:{robotButler:true},relief:true};
     }
     const actor = new Actor(def.x, def.y, typeof def.look === 'function' ? def.look() : def.look, { npc: def, speed: def.speed || 3 });
     if (def.seated) actor.activity = 'sitting';
@@ -526,7 +540,7 @@ async function enterZone(id, pos = null, inst = 0, after, {mansion=false, villaR
     }
   } catch(error){toast(error.message);return;}
   finally{reveal();entering=false;}
-  if(zone?.id!==id)districtTrial.depart();
+  if(zone?.id!==id){districtTrial.depart();kidsCourt.depart();}
   spectator=null;zoneInst=nextInst;
   zone = currentZone();
   const p = pos || zone.spawn;
@@ -1045,7 +1059,7 @@ const stationNames = {
   law_school:{class:'Professor Jev',ethics_quiz:'Ethics quiz',ethics_question:'Ask about ethics'},jail:{interview:'Visiting table',prisoner_interview:'Client interview'},
   attorneys_lobby:{mateo_line:'Call Mateo · Case law'},
   defender:{tribute:'John Adams',case_file:'Client file',defense_clerk:'Nora · Case law'},prosecutor:{tribute:'Preet Bharara',case_file:'Charging summary',da_clerk:'Mateo · Case law'},
-  courtroom:{bailiff:'Derek Balam',vega:'Vega v. Movemo',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Select judge',district_staff:'Tim Tungsten · Clerk',chambers:'Judge’s Chambers',press:'Talk to the press'},
+  courtroom:{bailiff:'Derek Balam',vega:'Vega v. Movemo',judge:'Meet the justices',us_bench:'U.S. bench',press:'Talk to the press'},district_court:{district_judge:'Mock Jury',district_staff:'Tim Tungsten · Clerk',chambers:'Judge’s Chambers',press:'Talk to the press'},
   newsroom:{earth_news:'LegalQuants stories',press:'Go on air'},registry:{registry:'Attorney registry',visitor_ledger:'Visitor ledger'},judges_chambers:{justice_library:'Justices Library',create_judge:'Judge design terminal',production_schedule:'Production Schedule'},
   widget_exec:{widget_lift:'Elevator'},widget_board:{widget_lift:'Elevator'},
   widget_legal:{widget_lift:'Elevator'},
@@ -1211,6 +1225,14 @@ function refreshStations(force=false) {
     button.title=online?.room.moot ? 'Join the gallery for '+online.room.moot.name : 'Type your answers at the lectern';
     button.onclick=()=>{if(!overlayOpen())visitLiveMoot();};
     bar.append(button);
+  }
+  if(zone.id==='district_court'){
+    const kids=document.createElement('button');
+    kids.type='button';kids.dataset.station='kids_court';
+    kids.textContent='Kids’ Court · Adults';
+    kids.title='Practice being a witness in a pretend case';
+    kids.onclick=()=>{if(overlayOpen())return;hideDialogue();stopWatchingTV();kidsCourt.open();};
+    bar.append(kids);
   }
   if(zone.id==='district_court'&&districtTrial.watchable){
     const watch=document.createElement('button');
@@ -1534,7 +1556,8 @@ function remember(id) {
   dispatch({type:'encounter',id}).then(desk.refreshCharacters).catch(()=>{}).finally(()=>pendingEncounters.delete(key)); // optional journal, never block a service
 }
 function talkTo(def) {
-  if(!def.justiceId)remember(def.id);
+  if(def.relief)toast('Covering this shift during jury service.');
+  else if(!def.justiceId)remember(def.id);
   const invitation={
     sidebar_host:['Welcome to Shannon’s. What can I get you?','See the menu'],
     prisoner_interview:['One more espresso. One more filing. The clerk closes at five! Can we speak in private?','Start private interview'],
@@ -1591,7 +1614,7 @@ function talkTo(def) {
     const text=districtTrial.judge && def.id==='district_reporter'
       ? districtTrial.judge.name+' is presiding. I have your practice notes right here.' : def.note;
     const choices=[{label,fn:districtTrial.open}];
-    if(def.id==='district_clerk')choices.push({label:'Where are the judges?',fn:()=>showDialogue({name:'Tim Tungsten',
+    if(def.id==='district_clerk')choices.push({label:'Kids’ Court · Adults',fn:kidsCourt.open},{label:'Where are the judges?',fn:()=>showDialogue({name:'Tim Tungsten',
       text:'Five visiting judges take district cases. The Supreme Court robots follow a separate public schedule.',
       choices:[{label:'Visiting judges · Chambers',fn:()=>guideTo('judges_chambers')},...MARS_JUSTICES.map(j=>{
         const location=justiceZone(j.justiceId,viewMinute())||'courtroom';
@@ -2423,6 +2446,7 @@ function openPanel(title) {
 $('panel-close').addEventListener('click', () => {
   endNarration();
   districtTrial.roam();
+  kidsCourt.depart();
   // The transcript can be dismissed with its button, Escape or the panel X.
   if (!$('panel').classList.contains('hidden') && $('depo-back')) return $('depo-back').click();
   closeJusticeChat();
@@ -4332,7 +4356,7 @@ async function startGame() {
   if(trip!==visitNumber)return;
   show();
   court = null;
-  districtTrial.reset();
+  districtTrial.reset();kidsCourt.depart();
   visitorChair=null;
   watchReturnPos=null;
   localDinner = null;
@@ -4949,7 +4973,8 @@ function loop(frameNow) {
     renderer.speakerFrame=speakerFrame(justiceChat?$('panel-inner'):dialogueOpen()?$('dialogue'):null);
     renderer.tablePanel=$('dialogue').dataset.table ? $('dialogue').getBoundingClientRect() : null;
     renderer.bubbles = bubbles.size ? speechBubbles(remotes) : [];
-    const practice=districtTrial.frame({zone,player,npcs,remotes,me:online?.room.me?.pid,walkable:isWalkable,view:renderer},dt);
+    const courtEnv={zone,player,npcs,remotes,me:online?.room.me?.pid,walkable:isWalkable,view:renderer};
+    const practice=kidsCourt.frame(courtEnv,dt)||districtTrial.frame(courtEnv,dt);
     if(practice){
       if(renderer.trialFrame){renderer.bubbles=[];renderer.speakerFrame=null;}
       renderer.render(zone,practice.player,practice.npcs,renderer.trialFrame?null:hover,t,practice.remotes);

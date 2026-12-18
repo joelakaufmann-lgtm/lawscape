@@ -1,0 +1,56 @@
+/* Kids' Court School demo. The courtroom stays visible beside this panel. */
+.kids-court{--kc-mint:#9bebd6;--kc-sun:#ffd793;font-size:16px;line-height:1.5}
+.kids-court h3{margin:4px 0 8px;font:normal 24px/1.15 var(--serif);color:var(--kc-sun)}
+.kids-court p{margin:8px 0}
+.kids-court a{color:var(--kc-sun);text-underline-offset:3px}
+.kids-court blockquote{margin:12px 0;padding:4px 0 4px 14px;border-left:3px solid var(--kc-mint);font:italic 19px/1.35 var(--serif);color:#fff4df}
+.kids-court blockquote footer{font:13px/1.4 var(--font);color:#b3c6cd;margin-top:6px}
+.kids-court ul,.kids-court ol{margin:8px 0;padding-left:20px}.kids-court li{margin:6px 0}
+.kids-court .kc-box{margin:12px 0;padding:10px 14px;border:1px solid #56747b;border-radius:8px;background:#192d3e}
+.kids-court .kc-box strong{color:var(--kc-mint)}
+.kids-court .kc-check{display:flex;gap:10px;align-items:flex-start;margin:12px 0;cursor:pointer}
+.kids-court .kc-check input{flex:none;width:22px;height:22px;margin:2px 0 0;accent-color:var(--kc-mint)}
+.kids-court .kc-cards{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin:10px 0}
+.kids-court .kc-cards>div{padding:9px 12px;border:1px solid #47606d;border-radius:8px;background:#192d3e}
+.kids-court .kc-cards strong{display:block;color:var(--kc-sun)}.kids-court .kc-cards small{color:var(--kc-mint)}
+.kids-court .kc-cards p{margin:3px 0 0;font-size:15px}
+.kids-court .kc-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.kids-court button{min-height:44px;padding:8px 14px;border:1px solid #607782;border-radius:8px;background:#223951;color:#fff;font:15px/1.3 var(--font);box-shadow:none;cursor:pointer}
+.kids-court button:hover:enabled{background:#2d4e68}
+.kids-court button:disabled{opacity:.5;cursor:default}
+.kids-court button.kc-main{background:#176a62;border-color:var(--kc-mint);font-weight:600}
+.kids-court :is(button,textarea,summary,input,h3):focus-visible{outline:3px solid var(--kc-sun);outline-offset:2px}
+.kids-court .kc-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;color:var(--kc-mint);font-size:14px}
+.kids-court .kc-judge{padding:2px 9px;border:1px solid currentColor;border-radius:20px}
+.kids-court .kc-line{margin:10px 0;font:21px/1.35 var(--serif);color:#ffe9c5}
+.kids-court .kc-line b{display:block;font:600 14px/1.4 var(--font);color:var(--kc-mint)}
+.kids-court textarea{box-sizing:border-box;width:100%;min-height:70px;padding:10px;border:1px solid #607782;border-radius:8px;background:#0b1722;color:#fff;font:16px/1.4 var(--font);resize:vertical}
+.kids-court .kc-suggest button{flex:1 1 190px;text-align:left;background:#1b3347}
+.kids-court .kc-breathe{width:96px;height:96px;margin:18px auto;border-radius:50%;background:radial-gradient(circle,#c9fff0,#4fa796);animation:kc-breathe 8s ease-in-out infinite}
+@keyframes kc-breathe{0%,100%{transform:scale(.6)}50%{transform:scale(1.15)}}
+@media(prefers-reduced-motion:reduce){.kids-court .kc-breathe{animation:none}}
+@media(max-width:630px){#panel-inner:has(.kids-court){max-height:62dvh}.kids-court .kc-line{font-size:18px}}
+
+.kids-court label.kc-box{display:block}
+.kids-court .kc-box input,.jury-directory input,.jury-roll select{font:16px var(--font);box-sizing:border-box;max-width:100%;width:100%;padding:9px;background:#f4eee3;color:#142a38;border-radius:6px;border:1px solid #82765d;margin:6px 0}
+.kids-court .kc-safety{position:sticky;top:-8px;padding-block:6px;background:#101c29;z-index:3;gap:4px}
+.kids-court .kc-safety button{padding:7px;font-size:14px;flex:1 1 70px}
+.kids-court .kc-safety button:last-child{color:#ffceaa;border-color:#cc936a}
+.jury-roll{margin:10px 0}
+.jury-roll summary,.jury-directory summary{cursor:pointer;color:#9ce5d9;font-weight:600;padding:7px 0}
+.jury-roll>details,.jury-directory{border-block:1px solid #47606d;padding:6px 0;margin:8px 0}
+.jury-catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:8px;max-height:44dvh;overflow:auto}
+.jury-catalog article,.jury-profile,.jury-exchange{padding:10px;background:#1c3244;color:#edf5f1;border-radius:8px;overflow-wrap:anywhere}
+.jury-catalog article,.jury-exchange{display:flex;align-items:center;gap:10px}
+.jury-catalog article small,.jury-profile small,.jury-exchange small{display:block;color:#a9e4dc;margin-top:4px}
+.jury-catalog article p{font:14px/1.35 var(--font);color:#f9ddad;margin-block:4px}
+.jury-catalog canvas,.jury-exchange canvas{width:58px;flex:none;background:#e5e5cf;border-radius:6px}
+.jury-seats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:9px 0}
+.practice .jury-seats button{grid-column:span 2;display:grid;justify-items:center;align-content:start;min-width:0;padding:4px 2px;background:#213c4d;color:#fff;border-radius:6px;border:1px solid #4f707e;font:600 13px/1.25 var(--font);white-space:normal;overflow-wrap:anywhere;box-shadow:none}
+.practice .jury-seats button:nth-child(n+10){grid-column:span 3;background:#35384b}
+.practice .jury-seats button:is(:hover,:focus-visible,[aria-pressed=true]){border-color:#ffdb9c;background:#245958}
+.practice .jury-seats canvas{width:46px;background:#e5e5cf;border-radius:5px}
+.practice .jury-seats small{color:#ffda9a;margin:3px 0}
+.jury-profile button{min-height:40px;font-size:14px}
+.mock-jury select{display:block;margin-block:8px}
+@media(min-width:950px){.kids-court .kc-safety{top:-16px}}

@@ -6,6 +6,7 @@ export const SITE_FILES = [
   'water.html',
   'css/argument.css',
   'css/justice-chat.css',
+  'css/kids-court.css',
   'css/notes.css',
   'index.html', 'game.html', 'assets/start-page', 'assets/mars', 'css/mars.css', 'css/launch.css', 'LICENSE', '.nojekyll',
   'docs/PLAYING.md', 'docs/JURISDICTIONS.md',

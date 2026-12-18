@@ -1,3 +1,4 @@
+import { jurors } from './jury-pool.js';
 // This is a public teaching exercise after the case. Jurors weigh only the
 // closed Mars record. A moderator can question them but cannot set their votes.
 export const JURY_FOCUS = { still:'Gate 4 photo', receipt:'Signed receipt', witness:'Hem’s testimony', rule:'Knowledge' };
@@ -8,7 +9,7 @@ const seats = {
   rule: ['Ivo', 'What must we still establish under Gate Rule 4?', 'Customs found restricted spores and there was no permit. To find a knowing violation by Moneybags, I still need a link between him and the concealed goods.'],
 };
 
-export function jurySeats(state) {
+export function juryIssues(state) {
   const heard = new Set(state.history.map(m => m.step));
   const corrections = {
     still: heard.has('leading') && 'The leading question was excluded. I can’t use counsel’s identification as testimony.',
@@ -22,17 +23,56 @@ export function jurySeats(state) {
   }));
 }
 
-export function juryDiscussion(state, focus, chair) {
-  if (state.zone !== 'district_court' || state.step !== 'gap' || !Object.hasOwn(seats, focus)) return null;
-  const panel = jurySeats(state);
-  const order = chair?.order ?? [focus, ...panel.map(s => s.id).filter(id => id !== focus)];
-  const turns = order.map(id => {
-    const seat = panel.find(s => s.id === id);
-    return { ...seat, prompt: chair?.questions[id] ?? seat.prompt };
+// The Chief controls four issue prompts. The five follow-ups and every
+// vote come from the case, never from a moderator or a player profile.
+const followUps=[
+  ['still','What can the photo tell us about the contents?', 'The cloth is visible. The photo cannot show whether the carrier saw the parcel underneath.',
+    'The face is visible now. The cloth still covers the parcel.', 'The message cannot remove the hood from the photo.', 'The photo identifies the person who sent the acknowledgment.'],
+  ['receipt','Did the buyer have to push the cart?', 'Someone can approve a purchase without making the delivery. Exhibit A has no driver field.',
+    'The buyer pushed the cart, but the order says nothing about spores.', 'Knowing what is under the cloth does not prove delivery.', 'We now have proof of both delivery and knowledge beyond the order.'],
+  ['witness','How does the red seal help?', 'The seal connects the parcel with the cloth. It does not identify the person who put it there.',
+    'The driver is visible. Hem still cannot tell us what that person knew.', 'The message explains knowledge, but Hem saw no face.', 'Hem’s account fits the photograph and the earlier message.'],
+  ['rule','Which part is undisputed?', 'Customs found restricted spores and no permit. That establishes an unlawful crossing. We still need proof about this defendant.',
+    'An identified crossing alone is short of a knowing one.', 'The acknowledgment establishes knowledge but leaves the crossing unattributed.', 'The restricted cargo, missing permit and knowing crossing are all linked.'],
+  ['rule','What does the defendant’s denial change?', 'I can question his denial without assuming the opposite is proved. I need independent evidence of identity and knowledge.',
+    'The image challenges any denial of delivery, but not a denial of knowledge.', 'His message challenges his denial of knowledge. I still need the driver’s identity.', 'The independent evidence now answers both questions despite his denial.'],
+];
+export function jurySeats(state) {
+  const base=juryIssues(state);
+  if(!state.panel)return base; // Old local replay.
+  const {seats:ids,seed,adjourned}=state.panel;
+  if(adjourned||ids.length<9)return [];
+  const scripts=[...base,...followUps.map(([id,prompt,response],i)=>({
+    id,prompt,response,follow:i,finding:'Not proved',
+  }))];
+  return scripts.map((script,index)=>{
+    const position=(index+seed)%9, num=ids[position];
+    // A preliminary view on a single issue is distinct from a vote on
+    // the full record. Each speaker weighs both links after discussion.
+    const initial=script.id==='receipt'||script.id==='still'?'Undecided':'Not proved';
+    return {...script,num,position,initial,name:jurors.get(num).name};
   });
+}
+
+export function juryTally(ballots) {
+  if(ballots.length!==9)return 'Adjourned';
+  return ballots.every(v=>v===ballots[0])?ballots[0]:'No agreement';
+}
+
+export function juryDiscussion(state, focus, chair) {
+  if(state.zone!=='district_court'||state.step!=='gap'||!Object.hasOwn(seats,focus))return null;
+  const panel=jurySeats(state);
+  if(!panel.length)return null;
+  const order=chair?.order??[focus,...Object.keys(seats).filter(id=>id!==focus)];
+  const turns=order.flatMap(id=>panel.filter(s=>s.id===id).map(seat=>({
+    ...seat,prompt:seat.follow===undefined?chair?.questions[id]??seat.prompt:seat.prompt,
+  })));
+  const ballots=turns.map(s=>s.finding);
   return {
-    turns, count: turns.filter(s => s.finding === 'Not proved').length,
-    closing: chair?.closing ?? 'Which piece of evidence would change your assessment of who moved the parcel and what they knew?',
+    turns,count:ballots.filter(v=>v==='Not proved').length,
+    finding:state.panel?juryTally(ballots):'Not proved',
+    foreperson:state.panel?jurors.get(state.panel.seats[state.panel.seed%9]).name:null,
+    closing:chair?.closing??'Which piece of evidence would change your assessment of who moved the parcel and what they knew?',
   };
 }
 
@@ -62,7 +102,7 @@ export function juryWhatIf(turns, {photo, acknowledgment}) {
   const both = photo && acknowledgment;
   const reasons = both ? hypotheticalReasons.both : photo ? hypotheticalReasons.photo :
     acknowledgment ? hypotheticalReasons.acknowledgment : null;
-  return turns.map(({id, name, response, finding}) => ({
-    id, name, response: reasons?.[id] ?? response, finding: both ? 'Proved' : finding,
+  return turns.map(({id, name, response, finding, follow}) => ({
+    id, name, response: reasons && follow!==undefined ? followUps[follow][both?5:photo?3:4] : reasons?.[id] ?? response, finding: both ? 'Proved' : finding,
   }));
 }

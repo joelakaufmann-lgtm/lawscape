@@ -900,7 +900,8 @@ export const PROPS = {
       box(ctx, ox, oy, -.45, -.45, 4.9, 1.9, 8, '#8a654a');
       const chair = p(ox, oy, 2, -.05);
       const judge=prop?.trial?.judge;
-      if(judge) drawRobotJustice(ctx,chair.x,chair.y-8,judge.surname,{seated:true});
+      if(judge?.actor) judge.actor.draw(ctx,chair.x,chair.y-8,t);
+      else if(judge) drawRobotJustice(ctx,chair.x,chair.y-8,judge.surname,{seated:true});
       else drawJudgeChair(ctx,chair.x,chair.y-8);
       box(ctx, ox, oy, -.4, .4, 4.8, .68, 42, '#7c533b', 8);
       box(ctx, ox, oy, -.43, .37, 4.86, .74, 4, '#a9845c', 50);

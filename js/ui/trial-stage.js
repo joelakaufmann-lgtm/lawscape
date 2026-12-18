@@ -1,3 +1,4 @@
+import { jurors } from '../data/jury-pool.js';
 import { Actor } from '../entities/actor.js';
 import { findPath } from '../engine/pathfind.js';
 import { gridToScreen } from '../engine/iso.js';
@@ -9,13 +10,10 @@ const cast=new Map(['tailor','widget_exec','linda_office','newsroom'].flatMap(id
 const gallery=[14,16,18,20].flatMap(y=>[20,21].map(x=>({x,y})));
 const point=(x,y)=>({x,y});
 const bench=new Set(['bench','derek_balam','depo_reporter']);
-const jury=[
-  {skin:4,hair:2,hairStyle:4,suit:'#446978',tie:'#efbb78'},
-  {skin:1,hair:1,hairStyle:8,suit:'#96534d',tie:'#efe3cb'},
-  {skin:5,hair:0,hairStyle:2,suit:'#305a47',tie:'#a5d6cc'},
-  {skin:2,hair:4,hairStyle:6,suit:'#574872',tie:'#d4cbec'}
+const trialWitnesses=[
+  {id:'tailor',look:cast.get('tailor'),seat:point(16,14),aisle:point(16,13),delay:250},
+  {id:'moneybags',look:cast.get('moneybags'),seat:point(16,9),aisle:point(16,10),delay:850},
 ];
-
 // Use the existing world canvas and its walkability grid. A placed avatar is
 // a view of the player, never a move into a solid bench on the account.
 export function trialStage(){
@@ -88,7 +86,7 @@ export function trialStage(){
     const solo=scene.session.startsWith('private-');
     for(const [index,role] of ids.entries()){
       const pid=roles[role],side=index?1:-1;
-      if(roaming(pid)||(solo&&!index&&!element)){
+      if(!scene.cast&&(roaming(pid)||(solo&&!index&&!element))){
         counsel.push(pid===me||solo?player:remotes.find(r=>r.pid===pid)?.actor);
         continue;
       }
@@ -97,34 +95,33 @@ export function trialStage(){
         rising?point(12,6):point(12+side*4,8);
       const seat=district&&!rising?point(end.x,9):null;
       const fallback=index&&!district?cast.get('linda'):{robotLawClerk:true,suit:index?'#332745':'#234c59'};
-      const look=solo&&index===0?player.look:position(pid,fallback);
+      const look=scene.cast?scene.cast.counsel[index]:solo&&index===0?player.look:position(pid,fallback);
       counsel.push(place(role,look,end,!rising,{pid,seat,delay:index*480}));
     }
     let speaker=counsel[ids.indexOf(turn)]||counsel[0]||player;
     if(district){
       const assigned=scene.judge;
       if(assigned){
-        const presider=place('judge',{robotJustice:assigned.surname},point(9,1),false,{from:point(3,1)});
-        judge=presider.walking?null:assigned;
+        const presider=place('judge',scene.cast?assigned.look:{robotJustice:assigned.surname},point(9,1),!!scene.cast,{from:point(3,1)});
+        judge=presider.walking?null:scene.cast?{...assigned,actor:presider}:assigned;
         if(judge)staged.splice(staged.findIndex(p=>p.actor===presider),1);
         if(node?.who===state.judge)speaker=judge?point(12,1):presider;
       }
       witness=null;
-      for(const id of ['tailor','moneybags']){
+      for(const {id,look,seat,aisle,delay,from} of scene.cast?.witnesses||trialWitnesses){
         const testifying=id===floor.witness;
-        const seat=id==='moneybags'?point(16,9):point(16,14);
-        const aisle=point(seat.x,seat.y+(id==='moneybags'?1:-1));
-        const actor=place(id,cast.get(id),testifying?point(19,6):aisle,true,
-          {delay:id==='tailor'?250:850,seat:testifying?null:seat});
+        const actor=place(id,look,testifying?point(19,6):aisle,true,
+          {from,delay,seat:testifying?null:seat});
         const at=staged.findIndex(p=>p.actor===actor);
         if(testifying&&!actor.walking&&at>=0){
           witness=actor;staged.splice(at,1);
         }
         if(node?.who===id)speaker=witness===actor?point(20,5):actor;
       }
-      for(const [i,look] of jury.entries()){
-        const y=3+i*2;
-        place('juror-'+i,look,point(3,y),true,{seat:point(4,y),delay:1200+i*420});
+      // Juniper's private walkthrough has no active jury or remote observers.
+      if(!scene.cast)for(const [i,id] of (floor.seats||[]).entries()){
+        const x=i<9?[1,2,4][i%3]:i===9?2:4, y=3+Math.floor(i/3)*2;
+        place('juror-'+id,jurors.get(id).look,i<9?point(x,y+1):point(3,y),true,{seat:point(x,y),delay:400+i*175});
       }
       const reporter=npcs.find(p=>p.def.id==='district_reporter');
       if(reporter)reporter.actor.facing=speaker.x>16?1:-1;
@@ -145,11 +142,15 @@ export function trialStage(){
       place('watch-'+index,position(pid,{robotButler:true}),point(seat.x,seat.y-1),true,{pid,seat});
     }
     for(const id of people.keys())if(!onFloor.has(id))people.delete(id);
-    view.trialFrame=element?{rect:element.getBoundingClientRect(),anchor:gridToScreen(speaker.x,speaker.y),focus}:null;
-    const role=solo?ids[0]:scene.role;
+    view.trialFrame=element?{rect:element.getBoundingClientRect(),anchor:scene.cast?gridToScreen(16.5,5):gridToScreen(speaker.x,speaker.y),focus}:null;
+    const role=solo&&!scene.cast?ids[0]:scene.role;
     const local=element&&staged.find(p=>p.actor===people.get(role==='watch'?'watch-'+observers.indexOf(me):role)?.actor);
     const remaining=npcs.filter(p=>p.def.talk!=='mars_justice'&&(!district||p.def.justiceId!==state.judge));
-    return {player:local?.actor||player,npcs:remaining.concat(staged.filter(p=>p!==local)),remotes:remotes.filter(r=>!excluded.has(r.pid))};
+    // A seated player is drawn by the witness box. Keep the name tag and leave
+    // the standing figure out of the room.
+    const boxed=scene.cast&&witness&&people.get(scene.role)?.actor===witness
+      ?Object.create(witness,{x:{value:20},y:{value:5},draw:{value(){}}}):null;
+    return {player:boxed||local?.actor||player,npcs:remaining.concat(staged.filter(p=>p!==local)),remotes:scene.cast?[]:remotes.filter(r=>!excluded.has(r.pid))};
   }
   return {frame,clear,skip:()=>{skip=true;},focus:()=>focus=!focus,get focused(){return focus;},
     get judge(){return judge;},get witness(){return witness;}};

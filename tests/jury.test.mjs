@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { JURY_FOCUS, juryDiscussion, jurySeats, juryWhatIf } from '../js/data/jury.js';
+import { JURY_FOCUS, juryIssues, juryDiscussion, jurySeats, juryWhatIf } from '../js/data/jury.js';
 import { COURT_VERSION, newPractice } from '../js/data/mock-court.js';
 import { handleJury, parseChair, replayTrial } from '../server/jury.mjs';
 import { juryFile, practiceMessage, publishDiscussion } from '../server/mock-court.mjs';
@@ -11,7 +11,7 @@ const moves=['direct','seen','limit','defendant','receipt','gap'];
 const input={session:null, judge, requestId, focus:'receipt',moves};
 const record=replayTrial(judge,moves);
 const env={JUSTICES_API_KEY:'test-secret'};
-const questions=Object.fromEntries(jurySeats(record).map(s=>[s.id,s.prompt]));
+const questions=Object.fromEntries(juryIssues(record).map(s=>[s.id,s.prompt]));
 const chair={order:['receipt','rule','witness','still'],questions,closing:'What do we still need to know?'};
 const raw=data=>({model:'claude-fable-5-2',stop_reason:'end_turn',content:[{type:'thinking'},{type:'text',text:JSON.stringify(data)}]});
 
@@ -20,12 +20,12 @@ test('jury reconstructs valid records and distinguishes excluded questions',()=>
   assert.equal(replayTrial('scj-109',moves),null);
   assert.equal(juryDiscussion(newPractice(zone,judge,0),'rule'),null);
   const full=replayTrial(judge,['direct','leading','ruling','seen','story','limit','defendant','attack','receipt','signature','receipt','gap']);
-  assert.ok(jurySeats(full).every((s,i)=>s.response!==jurySeats(record)[i].response));
+  assert.ok(juryIssues(full).every((s,i)=>s.response!==juryIssues(record)[i].response));
   for(const focus of Object.keys(JURY_FOCUS)){
     const jury=juryDiscussion(full,focus);
     assert.equal(jury.turns[0].id,focus);
-    assert.equal(new Set(jury.turns.map(s=>s.name)).size,4);
-    assert.equal(jury.count,4);
+    assert.equal(new Set(jury.turns.map(s=>s.name)).size,9);
+    assert.equal(jury.count,9);
   }
   assert.equal(juryDiscussion(record,'other'),null);
 });
@@ -39,8 +39,8 @@ test('Fable chairs the panel without supplying juror responses or votes',()=>{
   const safe=parseChair(raw({...chair,verdict:'guilty',questions:{...questions,extra:'Who?'}}),'receipt');
   assert.deepEqual(safe,chair);
   const jury=juryDiscussion(record,'receipt',safe);
-  assert.deepEqual(jury.turns.map(s=>s.id),chair.order);
-  assert.equal(jury.count,4);
+  assert.deepEqual([...new Set(jury.turns.map(s=>s.id))],chair.order);
+  assert.equal(jury.count,9);
 });
 
 test('local what-if tests identity and knowledge independently without altering the hearing or the shared finding',()=>{
@@ -50,11 +50,11 @@ test('local what-if tests identity and knowledge independently without altering 
   const run=(photo,acknowledgment)=>juryWhatIf(discussion.turns,{photo,acknowledgment});
   const baseline=run(false,false), photo=run(true,false), message=run(false,true), both=run(true,true);
   for(const scenario of [baseline,photo,message,both]){
-    assert.deepEqual(scenario.map(s=>s.id),chair.order);
+    assert.deepEqual([...new Set(scenario.map(s=>s.id))],chair.order);
     assert.ok(scenario.every(s=>s.finding===(scenario===both?'Proved':'Not proved')));
-    assert.equal(new Set(scenario.map(s=>s.response)).size,4);
+    assert.equal(new Set(scenario.map(s=>s.response)).size,9);
   }
-  for(let i=0;i<4;i++){
+  for(let i=0;i<9;i++){
     assert.equal(baseline[i].response,discussion.turns[i].response);
     assert.equal(new Set([baseline,photo,message,both].map(panel=>panel[i].response)).size,4);
   }
@@ -104,4 +104,106 @@ test('only a current host can convene one shared panel with read-only gallery ac
   assert.deepEqual(results.map(e=>e.cid),['h','d','w']);
   assert.deepEqual(results[2].msg.state.jury,{focus:'still',chair:null});
   assert.equal(publishDiscussion(room,fx,host,'case',{focus:'rule',chair},2),false);
+});
+
+import { JURY_POOL, seatChange, summon } from '../js/data/jury-pool.js';
+import { juryTally } from '../js/data/jury.js';
+
+test('10,000 district summonses cover all 100 IDs without duplicate, conflicted or missing seats',()=>{
+  for(const key of ['name','id','check','num'])assert.equal(new Set(JURY_POOL.map(p=>p[key])).size,100);
+  assert.ok(JURY_POOL.every(p=>p.look&&p.job&&p.place));
+  const seen=new Set();
+  for(let seed=0;seed<10000;seed++){
+    const panel=summon(seed);
+    assert.equal(panel.roll.length,15);
+    assert.equal(new Set(panel.seats).size,11);
+    assert.equal(panel.seats.length,11);
+    for(const id of panel.seats){
+      assert.ok(panel.roll.includes(id)&&!Object.hasOwn(panel.conflicts,id));
+      seen.add(id);
+    }
+    const voters=jurySeats({...record,panel});
+    assert.deepEqual(voters.map(person=>person.num).sort(),panel.seats.slice(0,9).sort());
+  }
+  assert.equal(seen.size,100);
+  assert.deepEqual(summon(8),summon(8));
+  assert.equal(summon(8,JURY_POOL.slice(0,10)),null);
+  assert.equal(juryTally([...Array(5).fill('Proved'),...Array(4).fill('Not proved')]),'No agreement');
+});
+
+test('automatic conflicts, rulings, ordered alternates, restart and no third replacement',()=>{
+  const s=newPractice(zone,judge,0);
+  const [id,reason]=Object.entries(s.panel.conflicts)[0];
+  assert.equal(seatChange(s,id+'-'+reason,'watch',1),null);
+  const review=seatChange(s,id+'-'+reason,'defense',1);
+  assert.equal(review.panel.rulings[0].reason,reason);
+  assert.equal(seatChange(review,id+'-'+reason,'da',2),null);
+  assert.equal(seatChange(review,'alternate','da',2),null);
+  let caseFile={...record,jury:{focus:'rule',chair}};
+  for(const replacement of record.panel.seats.slice(9)){
+    caseFile=seatChange(caseFile,'alternate','da',3);
+    assert.equal(caseFile.jury.focus,'rule'); // Reuse approved questions, restart ballots.
+    const turns=juryDiscussion(caseFile,'rule',chair).turns;
+    assert.ok(turns.some(t=>t.num===replacement));
+    assert.equal(turns.length,9);
+    assert.ok(turns.every(t=>!caseFile.panel.excused.includes(t.num)));
+  }
+  caseFile=seatChange(caseFile,'alternate','da',4);
+  assert.equal(caseFile.panel.adjourned,true);
+  assert.equal(juryDiscussion(caseFile,'rule',chair),null);
+});
+
+test('four-player panel rejects gallery, forged and stale changes and restores the host draw',()=>{
+  const conns=new Map(['h','d','a','b'].map(pid=>[pid,{zone,pid,cid:pid,joined:true}]));
+  const room={conns};
+  function op(cid,op,body={}){
+    const fx={unicast:[]};
+    practiceMessage(room,fx,conns.get(cid),{version:COURT_VERSION,op,...body},50);
+    return fx.unicast.filter(e=>e.msg.t==='practice').map(e=>e.msg);
+  }
+  const [{state,session}]=op('h','host',{judge});
+  op('d','join');op('a','watch');op('b','watch');
+  const move={session,rev:0,move:state.panel.roll[0]+'-1'};
+  assert.match(op('a','panel',move)[0].error,/gallery/);
+  assert.ok(op('h','panel',{...move,move:'J999-0'})[0].error);
+  const updates=op('d','panel',move);
+  assert.equal(updates.length,4);
+  assert.ok(updates.every(m=>m.state.panel.rulings.length===1&&m.state.rev===1));
+  assert.equal(op('d','panel',move)[0].state.rev,1);
+  op('h','move',{session,rev:1,move:'direct'});
+  assert.ok(op('d','panel',{session,rev:2,move:'alternate'})[0].error);
+  const replaced=op('h','panel',{session,rev:2,move:'alternate'});
+  assert.equal(replaced.length,4);
+  const recovered=op('h','resume',{session});
+  assert.deepEqual(recovered[0].state.panel.seats,replaced[0].state.panel.seats);
+  assert.equal(recovered[0].state.panel.seats.length,10);
+});
+
+
+import { neighbors, neighborhoodStops, journalId } from '../js/data/jury-pool.js';
+import { residents, encounter } from '../js/encounters.js';
+import { normalizeSave, freshState } from '../js/state.js';
+import { walkable } from '../server/movement.mjs';
+
+test('off-duty rotations cover all new residents and the full cast survives a journal round trip',()=>{
+  const ids=new Set();
+  for(const zone of new Set(neighborhoodStops.map(stop=>stop[0]))){
+    for(let minute=0;minute<300;minute+=30){
+      for(const def of neighbors(zone,minute)){
+        ids.add(def.id);
+        assert.ok(walkable(zone,def.x,def.y));
+        const id=JURY_POOL.find(p=>p.id===def.id).num;
+        assert.ok(!neighbors(zone,minute,[id]).some(p=>p.id===def.id));
+      }
+    }
+  }
+  assert.equal(ids.size,75);
+  const player=freshState();
+  for(const person of residents){
+    player.zone=person.rooms[0];
+    encounter(player,{id:person.id},{now:1000});
+  }
+  const save=normalizeSave(player);
+  assert.equal(Object.keys(save.met).length,residents.length);
+  for(const p of JURY_POOL)assert.ok(residents.some(r=>r.id===journalId(p)&&r.rooms.includes(zone)));
 });

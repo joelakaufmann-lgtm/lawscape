@@ -1,5 +1,12 @@
 # LawScape changelog
 
+## 0.38.0 — December 17, 2026 · Mock Jury and Kids’ Court
+
+- Draw nine jurors and two alternates from 100 NPCs. Review 15 summonses, challenge for cause and practice a late disclosure in private or shared District Court.
+- Meet residents around Mars, review nine ballots and reasons, and try new evidence privately.
+- Invited adult testers can unlock two private Kids’ Court visits. Explore the courtroom, watch or practice as a witness in either of two stories, and pause or stop at any time. No live judge, testimony capture or verdict.
+- Solo saves carry forward. Reload to enter shared hearings on the new court protocol.
+
 ## 0.37.0 — December 16, 2026 · The Great Hall and Beach Front Villas
 
 - See all 13 flags on matching brass stands at the State Bar. The visitor ledger shows the five jurisdictions of four players. Separate signed visits remain optional.

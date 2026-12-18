@@ -1,6 +1,6 @@
 import { newPractice, decide, mockTurn, trialExhibits } from '../js/data/mock-court.js';
 import { judges } from '../js/data/district-trial.js';
-import { JURY_FOCUS, jurySeats } from '../js/data/jury.js';
+import { JURY_FOCUS, juryIssues } from '../js/data/jury.js';
 import { justicesEnabled, justiceStub, CHIEF_MODEL } from './justice-logic.mjs';
 
 const ids = Object.keys(JURY_FOCUS);
@@ -21,9 +21,9 @@ export function replayTrial(judge, moves) {
 export function juryRequest(state, focus) {
   return {
     model: CHIEF_MODEL, max_tokens: 2300,
-    system: 'Chair a public classroom exercise for LawScape as the fictional Chief Justice Roberts robot. Do not impersonate a real person, quote a Justice, describe private deliberations or predict a vote. Use only the fictional Mars record. The trial judge has finished. Invite the four jurors to explain their reasoning. Begin with the chosen focus and arrange all four IDs once in a useful order. For each ID write one short neutral question that its supplied answer will address. Let later questions follow up a specific detail from an earlier response. End with a separate open question to counsel about missing evidence. Every line must end in a question mark and fit 180 characters. No speaker labels, legal advice, external law, verdicts or links.',
+    system: 'Chair a public classroom exercise for LawScape as the fictional Chief Justice Roberts robot. Do not impersonate a real person, quote a Justice, describe private deliberations or predict a vote. Use only the fictional Mars record. The trial judge has finished. Invite nine jurors to discuss four issues. Begin with the chosen focus and arrange all four IDs once in a useful order. For each ID write one short neutral question that its supplied answer will address. Let later questions follow up a specific detail from an earlier response. End with a separate open question to counsel about missing evidence. Every line must end in a question mark and fit 180 characters. No speaker labels, legal advice, external law, verdicts or links.',
     messages: [{role:'user',content:JSON.stringify({focus, exhibits:trialExhibits,
-      trialJudgeQuestion:judges[state.judge], panel:jurySeats(state).map(({id, name, response})=>({id,name,response}))})}],
+      trialJudgeQuestion:judges[state.judge], panel:juryIssues(state).map(({id,response})=>({id,response}))})}],
     output_config: {effort:'low', format:{type:'json_schema',schema:{
       type:'object', additionalProperties:false, required:['order','questions','closing'],
       properties:{

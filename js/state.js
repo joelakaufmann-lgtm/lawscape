@@ -271,7 +271,7 @@ export function normalizeSave(data) {
   next.guestVisit=data.guestVisit===true && data.zone==='apartment';
   next.shipment=[1,2,3].includes(data.shipment)?data.shipment:0;
   next.met={};
-  for(const [id,event] of Object.entries(data.met||{}).slice(0,128)){
+  for(const [id,event] of Object.entries(data.met||{}).slice(0,192)){
     if(/^[a-z][a-z0-9_-]{0,39}$/.test(id)&&Number.isFinite(event?.first)&&Object.hasOwn(CAMPUS,event.place)){
       next.met[id]={first:event.first,place:event.place};
     }

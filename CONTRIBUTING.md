@@ -73,14 +73,14 @@ node --test tests/deposition.test.mjs tests/deposition-audio.test.mjs
 
 ## District Court of Mars
 
-**District Court → Select judge** at the bench, or **Ask to preside** in chambers. In *Mars v. Moneybags*, prosecution and defense examine witnesses, address objections, argue from the evidence and ask for a finding. The trial record includes Hem, the defendant, a signed receipt and the Gate 4 image. The jury deliberates on this record. Appellate argument follows a different route below.
+**District Court → Mock Jury** at the bench, or **Ask to preside** in chambers. In *Mars v. Moneybags*, prosecution and defense examine witnesses, address objections, argue from the evidence and ask for a finding. The trial record includes Hem, the defendant, a signed receipt and the Gate 4 image. The jury deliberates on this record. Appellate argument follows a different route below.
 
 ### Write a trial exchange
 
 1. Read [the trial script](js/data/district-trial.js) and [shared hearing rules](js/data/mock-court.js). Pick one disputed issue, such as whether a witness could identify the person at the gate. List the facts available at this step before writing a line.
 2. Write both sides of the exchange. Supply the speaker, stage position, prompt, available moves and response to each move. Give the judge a question that makes counsel point to an exhibit. Explain what remains uncertain. Keep excluded material out of later findings.
 3. Check [the hearing panel](js/ui/district-trial.js), [courtroom staging](js/ui/trial-stage.js) and [online hearing](server/mock-court.mjs). Play both sides privately, then try hosting, joining as opposing counsel and watching from the gallery. Check a late arrival, an occupied seat, reconnecting and leaving the room.
-4. If the record changes, review [jury reasoning](js/data/jury.js), [the jury panel](js/ui/jury.js) and [server validation](server/jury.mjs). Compare the four scripted jurors with **What if?** alternatives. A clearer image can affect identification without establishing knowledge. A local hypothetical must leave the shared finding intact.
+4. If the record changes, review [jury reasoning](js/data/jury.js), [the jury panel](js/ui/jury.js) and [server validation](server/jury.mjs). Compare the nine voting jurors and verify both alternates stay out of the vote with **What if?** alternatives. A clearer image can affect identification without establishing knowledge. A local hypothetical must leave the shared finding intact.
 
 ```sh
 node --test tests/district-floor.test.mjs tests/jury.test.mjs tests/room-logic.test.mjs

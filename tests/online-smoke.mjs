@@ -492,7 +492,7 @@ await check('jury moderator checks the closed record and shares the panel with t
     }
     const practice=(s,op,args={})=>s.send({t:'practice',version:COURT_VERSION,op,...args});
     practice(lead,'host',{judge});
-    const {session}=await lead.next(is('practice'));
+    const {session,state:initial}=await lead.next(is('practice'));
     expect(session,'hosted');
     practice(gallery,'watch');
     await gallery.next(is('practice'));
@@ -508,6 +508,14 @@ await check('jury moderator checks the closed record and shares the panel with t
     expect(response.ok && (await response.json()).jury.stub,'local moderator');
     const shared=await gallery.next(msg=>msg.t==='practice'&&!!msg.state?.jury);
     expect(shared.state.jury.focus==='still','panel shared');
+    const seats=initial.panel.seats;
+    expect(seats.length===11&&new Set(seats).size===11,'nine plus two');
+    expect(JSON.stringify(seats)===JSON.stringify(shared.state.panel.seats),'unchanged shared panel');
+    practice(gallery,'panel',{move:'alternate',session,rev:shared.state.rev});
+    expect((await gallery.next(m=>m.t==='practice'&&m.error)).error.includes('gallery'),'gallery cannot replace a juror');
+    practice(lead,'panel',{move:'alternate',session,rev:shared.state.rev});
+    const replacement=await gallery.next(m=>m.t==='practice'&&m.state?.panel?.excused.length===1);
+    expect(replacement.state.panel.seats.length===10&&replacement.state.panel.seats.slice(0,9).includes(seats[9]),'first alternate seated');
     expect((await ask(host,session,4)).status===409,'already convened');
     practice(lead,'end',{session});
     await lead.next(msg=>msg.t==='practice'&&msg.closed);
