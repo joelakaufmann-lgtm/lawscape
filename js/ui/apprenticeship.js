@@ -24,7 +24,7 @@ function linkedEvidence(text, sources) {
 const button = (text, action, value = '', extra = '') => `<button type="button" data-action="${action}" data-value="${e(value)}" ${extra}>${e(text)}</button>`;
 const note = (text) => `<p class="desk-note">${e(text)}</p>`;
 
-export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWriting, onWritingExit, guideTo, notify }) {
+export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onSources, onWriting, onWritingExit, guideTo, notify }) {
   const modal = $('apprenticeship'), body = $('desk-body');
   const home = body.parentElement;
   let writingEmbedded = false;
@@ -212,6 +212,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
   function renderFirm(prefill = '') {
     const assignment = inMpreIntro(state) ? 'Mixed MPRE, then Mixed practice' : practicePack(state.practicePack).label;
     body.innerHTML = section('Your firm · Jurisdictions', 'Choose your practice', `Linda Firestone has you down for ${assignment}. Choose a pack here or speak to her in her office to change your BarMail cases for free.`)
+      + button('Practice research in all 56 U.S. jurisdictions · Pending independent legal review', 'us-sources')
       + `<div class="desk-card-grid">${PRACTICE_PACKS.map(pack => `<article class="desk-card"><span class="desk-badge">${pack.count} questions · ${pack.studyOnly ? 'Ungraded · review pending' : pack.review === 'pending' ? 'Playable · review pending' : 'Playable'}</span><h3>${e(pack.label)}</h3><p>${e(pack.note)}</p>${button('Play ' + pack.label, 'practice-pack', pack.id)}</article>`).join('')}</div>`
       + note('Unofficial educational questions with authored feedback. California and New York source checks: September 27, 2026. These question packs are separate from a full jurisdiction-specific firm curriculum.')
       + `<h3 class="desk-subheading">Your fictional firm apprenticeship</h3><p>State of Juris office policies govern six writing assignments, two synthetic files and one capstone. No real jurisdiction is implied.</p>${button('Open your journal', 'journal')}`
@@ -263,6 +264,7 @@ export function createApprenticeshipUI({ beforeOpen, onChange, onPractice, onWri
     else if(action==='guide'){close();guideTo(value);}
     else if (action === 'task') navigate('writing', value);
     else if (action === 'file') navigate('files', value);
+    else if (action === 'us-sources') { close(); onSources(); }
     else if (action === 'practice-pack' && PRACTICE_PACKS.some(pack => pack.id === value)) { close(); onPractice(value); }
     else if (action === 'request-prefill') { renderFirm(value); $('request-label').focus(); }
     else if (action === 'revise') {

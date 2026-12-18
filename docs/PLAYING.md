@@ -425,9 +425,10 @@ catalogue for U.S. sources or the pearl reading room for world collections.
 - The **Treatises** shelf shows subscription access. **Search Rules** searches the local collections by number or text. Open an entry to read it and follow the publisher link. Check the snapshot date and verify the current text at the source. Rule search and personal reports are free. The 250-gold subscription unlocks the treatises, Desk research at both firm offices and eligibility for Riley’s 100-gold hints with the Paralegal upgrade.
 - **State packs** lets you practice all 60 new cases without changing your assignment. Start with the first five or jump to any subject. Open **Friday’s attachment** to compare the same delivery across four states. Try a reply, then select a second state to compare explanations and read both rules.
 - **Case study** puts the same problem in California and New York. Try both replies, check the explanations, then compare the authorities. Practice here leaves your gold, Ethics and BarMail progress alone.
-- **U.S. sources** covers 50 states, D.C. and five territories. Filter for **Playable states** or **Local shelves**. Each entry links to a publisher and an [Ethics Check Skill Creator](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) example. Search the 47 updated entries by publication or filter for opinion text, indexes only or unconfirmed material. Complete and partial describe file coverage only. Research leads may point to a directory or older edition.
+- **U.S. sources** covers 50 states, D.C. and five territories. Search by postal code, place, topic or publication. Open **Sources and limits** for the [Ethics Check](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator) records and research leads. Every jurisdiction has material in all four categories. Some texts are historical, unconfirmed or specific to one role. Check the publisher and later changes. Use **BarMail packs** or **Local shelves** to find the separate case packs or offline rule collections.
 - **World** opens the England and Wales and Canadian shelves and lets you search 40 international research guides by legal system or profession. Filter by multiple professions or by decision lessons. Guide and publication links need internet access. The Canadian national model code is distinct from provincial practice rules.
-- **Source checks** gives you ten ungraded research problems. Resolve conflicting links, find a missing opinion or select the correct professional track. Compare your choice with the snapshot notes and [interactive ethics wiki](https://joelakaufmann-lgtm.github.io/ethics-check-skill-creator/). Your results last while the panel is open. Hong Kong publications are for live consultation only.
+- **Source checks** lets you try one ungraded exercise for each of the 56 U.S. jurisdictions and three international exercises. All 59 are **pending independent legal review**. Pick a place or practice **Roles**, **Editions**, **Evidence** or **Status**. Retry a miss or return to **U.S. sources** and filter for **Checks to review**. Results last while the panel stays open. Your assignment, gold, Ethics and billable time stay unchanged. Consult Hong Kong publications live only.
+- You can also start from **BarMail → Source checks**, **Journal → Firm jurisdictions**, Linda’s **Change case assignments** menu or the **Attorney registry** at the State Bar of Mars. No license verification is needed to practice.
 
 ### Visit LegalQuants
 
@@ -712,8 +713,10 @@ on 5. The market is a simulation.
 Select **Ethics quiz** in the Law School to hear Professor Jev ask a question.
 You can also sit at a bench to join his class on ethics and the missing mugs. Answer in chat
 or type **Pass**. Online, the professor rotates among seated students.
-Choose **Ask about ethics** for office hours, then pick a state to see
-the matching library entry and its [Ethics Check source](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
+Choose **Ask about ethics** for office hours. Select any U.S. jurisdiction
+and choose **Try a source check**. Jev shows the local rule when available.
+For other jurisdictions he gives general guidance and links to the publisher
+and [Ethics Check source](https://github.com/joelakaufmann-lgtm/ethics-check-skill-creator).
 Choose **Quiz me** for three ungraded ethics decisions and a follow-up that
 changes one fact. Pick a jurisdiction, request a hint or replay an explanation.
 The final practice score counts all four decisions.

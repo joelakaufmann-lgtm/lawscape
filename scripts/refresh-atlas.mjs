@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { SOURCE_CHECKS } from '../js/data/source-checks.js';
 import { ETHICS_ATLAS } from '../js/data/ethics-atlas.js';
 
 const [checkout, sha] = process.argv.slice(2);
@@ -30,12 +31,21 @@ assert.equal(entries.size, 56);
 // Keep the labelled locators only. Reports may point to historical texts,
 // secondary publications or search pages rather than the full instrument.
 const reviews=new Map();
-for(const [,code,label,url] of read('wiki/coverage/index.md').matchAll(/^\| \[.+?\]\(\.\.\/jurisdictions\/([a-z]{2})\.md\) \| \[(.+?)\]\((https:\/\/.+?)\) —/gm)){
-  assert.ok(entries.has(code)&&!reviews.has(code),code);
-  assert.equal(new URL(url).protocol,'https:');
-  reviews.set(code,{label,url});
+for (const [report, expected] of Object.entries({
+  coverage:47, reuse:38, authority:33, advisories:26, provenance:12, reconciliation:5, recovery:3,
+})) {
+  const found=new Set();
+  const rows=read('wiki/'+report+'/index.md').matchAll(/^\| \[.+?\]\(\.\.\/jurisdictions\/([a-z]{2})\.md\) \| \[(.+?)\]\((https:\/\/.+?)\) —/gm);
+  for (const [,code,label,url] of rows) {
+    assert.ok(entries.has(code)&&!found.has(code),code);
+    found.add(code);
+    assert.equal(new URL(url).protocol,'https:');
+    const leads=reviews.get(code)||[];
+    if (!leads.some(lead=>lead.url===url && lead.label===label)) leads.unshift({label,url});
+    reviews.set(code,leads);
+  }
+  assert.equal(found.size,expected,report);
 }
-assert.equal(reviews.size,47);
 const publishers = {
   md:'https://www.mdcourts.gov/attygrievance/rules',
   ok:'https://www.oscn.net/applications/oscn/Index.asp?ftdb=STOKST05&level=1',
@@ -48,10 +58,19 @@ const places=ETHICS_ATLAS.places.map(({code,name,publisher})=>{
   const wiki=wikiEntry(code,status);
   const opinions=wiki.match(/^opinions: (.+)$/m)?.[1];
   assert.ok(['Texts','Index only','No texts'].includes(opinions), code);
-  const path='ethics-check-'+code+'/references/'+(code==='nv'?'nrpc':'rpc')+'.md';
-  checkFile('example-skills/'+path);
-  const unconfirmed=/Descrybe|unconfirmed/i.test(summary);
-  return {name,code,status,path,publisher:publishers[code]||publisher,opinions,review:reviews.get(code),...(unconfirmed?{unconfirmed}: {})};
+  const base='ethics-check-'+code+'/references/';
+  const conduct=code==='nv'?'nrpc':'rpc';
+  const admission=code==='nv'?'scr':'admission-discipline';
+  const exercise=SOURCE_CHECKS.find(q=>q.code===code);
+  assert.ok(exercise,code);
+  for(const file of [conduct,admission,'disciplinary-procedure','opinions-index','opinions-full',exercise.reference].filter(Boolean)) {
+    checkFile('example-skills/'+base+file+'.md');
+  }
+  // Kentucky's directory now describes recovered material. Its base copy
+  // remains unconfirmed, even though the row no longer names the connector.
+  const unconfirmed=['ky','mo','nj'].includes(code)||/Descrybe|unconfirmed/i.test(summary);
+  return {name,code,status,path:base+conduct+'.md',publisher:publishers[code]||publisher,
+    opinions,leads:reviews.get(code)||[],...(unconfirmed?{unconfirmed}: {})};
 });
 
 const index = read('example-skills/INTERNATIONAL.md');

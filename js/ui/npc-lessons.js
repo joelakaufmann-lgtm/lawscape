@@ -21,8 +21,18 @@ function link(parent,label,url) {
   a.rel='noopener noreferrer';
 }
 
-function showRule(box,shelf,lesson) {
-  const place = ETHICS_ATLAS.places.find(p=>p.code===shelf.code);
+function showRule(box,place,lesson) {
+  const shelf = shelves.find(s=>s.code===place.code);
+  if (!shelf) {
+    add(box,'strong',place.name+' · '+lesson.label);
+    add(box,'p','General issue spotting only. No local rule shelf. Confirm the applicable provision and date with the publisher.');
+    if(place.unconfirmed)add(box,'small','The snapshot includes unconfirmed research copies.');
+    const sources=add(box,'div',null,'npc-actions');
+    link(sources,'Publisher',place.publisher);
+    link(sources,'Conduct record',creator+place.path);
+    link(sources,'Coverage limits',creator+'ethics-check-'+place.code+'/BUILD-NOTES.md');
+    return;
+  }
   const number = localRuleNumber(shelf.code,lesson.rule);
   const rule = shelf.rules.find(r=>r.number===number);
   const citation = shelf.citation+' '+number;
@@ -40,22 +50,28 @@ function showRule(box,shelf,lesson) {
   link(sources,'Ethics Check · '+place.name,creator+place.path);
 }
 
-export function openNpcLessons(body,role,pack,online,startQuiz=false) {
+export function openNpcLessons(body,role,pack,online,startQuiz=false,openCheck) {
   const teaching=role==='professor', lessons=NPC_LESSONS[role];
   body.scrollTop=0;
   const panel = add(body,'section',null,'npc-panel');
   add(panel,'strong',teaching?'Office hours · Ethics practice':'Ask the bailiff · Supreme Court');
-  let selected = shelves.find(s=>s.code===pack);
+  const places=ETHICS_ATLAS.places;
+  let selected = places.find(p=>p.code===pack);
   let statePicker;
   if (teaching) {
     const label=add(panel,'label','Choose the jurisdiction for your hypothetical');
     statePicker=add(label,'select');
-    statePicker.append(new Option('Select a state…',''));
-    for(const s of [...shelves].sort((a,b)=>a.title.localeCompare(b.title))) {
-      statePicker.append(new Option(ETHICS_ATLAS.places.find(p=>p.code===s.code).name,s.code));
+    statePicker.append(new Option('Select a jurisdiction…',''));
+    for(const place of [...places].sort((a,b)=>a.name.localeCompare(b.name,'en'))) {
+      statePicker.append(new Option(place.name,place.code));
     }
+    statePicker.onchange=()=>{
+      selected=places.find(p=>p.code===statePicker.value);
+      if (topic) render();
+    };
+    if(openCheck)add(panel,'button','Try a source check','primary').onclick=()=>openCheck(selected?.code);
     statePicker.value=selected?.code || '';
-    add(panel,'small','Practice only. Check the applicable rule and date. This choice leaves your practice pack unchanged.');
+    add(panel,'small','Source checks are pending independent legal review. Check the applicable rule and date. This choice leaves your practice pack unchanged.');
   }
   if(teaching){
     const quiz=add(panel,'article',null,'npc-card');
@@ -66,12 +82,12 @@ export function openNpcLessons(body,role,pack,online,startQuiz=false) {
       ['confidence','One fact changes. You write a wholly fictional courier log with no client information. What changed?',['The exercise no longer exposes the original log','The real file can now be uploaded too'],0,'What information actually leaves the office?'],
     ];
     let index=0,score=0;
-    const start=()=>{index=score=0;selected??=shelves.find(s=>s.code==='nv')||shelves[0];statePicker.value=selected.code;question();};
+    const start=()=>{index=score=0;selected??=places.find(p=>p.code==='nv');statePicker.value=selected.code;question();};
     function question(){
       quiz.replaceChildren();
       const [key,text,answers,correct,hint]=problems[index];
-      const lesson=lessons[key], shelf=selected;
-      add(quiz,'small','Professor Jev · '+(index===3?'One fact changes':'Question '+(index+1)+' of 3')+' · '+shelf.title+' · Ungraded · Independent review pending');
+      const lesson=lessons[key], place=selected;
+      add(quiz,'small','Professor Jev · '+(index===3?'One fact changes':'Question '+(index+1)+' of 3')+' · '+place.name+' · General practice · Ungraded · Independent review pending');
       add(quiz,'strong',text);
       const actions=add(quiz,'div',null,'npc-actions');
       const audio=add(quiz,'small');
@@ -95,7 +111,7 @@ export function openNpcLessons(body,role,pack,online,startQuiz=false) {
             if(index===3)start();else{index++;question();}
             quiz.scrollIntoView({block:'nearest'});
           };
-          showRule(quiz,shelf,lesson);
+          showRule(quiz,place,lesson);
         };
       }
       add(actions,'button','Hint').onclick=e=>{e.currentTarget.textContent=hint;speak(hint);};
@@ -139,15 +155,11 @@ export function openNpcLessons(body,role,pack,online,startQuiz=false) {
       narrate(lesson.answer);
       add(box,'button','Replay lesson').onclick=()=>narrate(lesson.answer);
       if (selected) showRule(box,selected,lesson);
-      else add(box,'small','General issue spotting. Select a state above to see its rule and source.');
+      else add(box,'small','General issue spotting. Select a jurisdiction above for local sources.');
     } else if (lesson.source) {
       if(topic==='bench')add(box,'p',US_BENCH.map(j=>j.name).join(' · '));
       link(box,'U.S. Supreme Court · '+lesson.label,'https://www.supremecourt.gov/'+lesson.source);
     } else add(box,'small','LawScape · Mars court schedule');
-  };
-  if (statePicker) statePicker.onchange=()=>{
-    selected=shelves.find(s=>s.code===statePicker.value);
-    if (topic) render();
   };
   for (const [key,item] of Object.entries(lessons)) {
     const btn=add(choices,'button',item.label);

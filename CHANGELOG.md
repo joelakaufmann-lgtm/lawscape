@@ -1,5 +1,10 @@
 # LawScape changelog
 
+## 0.39.0 — December 17, 2026 · Ethics research in 56 U.S. jurisdictions
+
+- Try one source check for every state, D.C. and five territories, plus three international exercises. All 59 are ungraded and pending independent legal review.
+- Find publisher links, source limits and research leads in the Law Library. Start from BarMail, Professor Jev, Linda’s office, the Journal or the State Bar. Existing scores, assignments and saves carry forward.
+
 ## 0.38.0 — December 17, 2026 · Mock Jury and Kids’ Court
 
 - Draw nine jurors and two alternates from 100 NPCs. Review 15 summonses, challenge for cause and practice a late disclosure in private or shared District Court.

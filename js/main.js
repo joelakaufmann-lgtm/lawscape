@@ -190,6 +190,7 @@ const desk = createApprenticeshipUI({
   guideTo,
   beforeOpen: () => { activities.cleanup();closeEmail(); $('panel').classList.add('hidden'); hideDialogue(); stopDocumentReview(false); player?.stop(); },
   onChange: () => { if (player) player.look = playerLook(); updateHUD(); sendLook(); if (mailMode === 'inbox' && !$('email').classList.contains('hidden')) renderInbox(); },
+  onSources: () => readingRoom('us_atlas'),
   onPractice: (pack) => {
     if (!inGame) return;
     act({ type: 'set_practice_pack', id: pack }).then(() => {
@@ -1313,11 +1314,11 @@ const activities=domeActivities({
   go:(id,pos,lift=false)=>{$('panel-close').click();return lift?enterZone(id,pos):travelTo(id,pos);},online:()=>!!online,
   seat:x=>{watchReturnPos={x,y:8};player.x=x;player.y=7;player.facing=1;player.activity='sitting';},
   onAir:live=>{for(const p of ZONES.newsroom.props)if(['studio_cam','newsdesk'].includes(p.type))p.live=live;},
-  stand:stopWatchingTV,end:gameOver,research:openRuleLibrary,publicRules:()=>readingRoom('rules'),practice:()=>readingRoom('study')
+  stand:stopWatchingTV,end:gameOver,research:openRuleLibrary,publicRules:()=>readingRoom('rules'),publicSources:()=>readingRoom('us_atlas'),practice:()=>readingRoom('study')
 });
-function readingRoom(action){
+function readingRoom(action,checkCode,returnToMail){
   return openCampus(action, openPanel, state.practicePack, {
-    remember: activities.remember, notes: state.zone==='law_library' ? activities.actions.notes : null,
+    checkCode, returnToMail, remember: activities.remember, notes: state.zone==='law_library' ? activities.actions.notes : null,
   });
 }
 let student=null,soloTurn=0,classTimer=null;
@@ -1356,7 +1357,8 @@ function approachSeat(){
 
 function askGuide(role,quiz=false) {
   const title=role==='professor'?'Professor Jev':'Derek Balam';
-  openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev,quiz);
+  openNpcLessons(openPanel(title),role,state.practicePack,!!serverFeatures?.jev,quiz,
+    code=>readingRoom(code?'checks':'us_atlas',code));
 }
 
 function runAction(action, prop = null) {
@@ -1770,10 +1772,12 @@ function openAssignments(def) {
     <p class="micro">Linda Firestone · Partner</p>
     <h3>Currently assigned to ${escapeHtml(current)}</h3>
     <p>Choose one pack for all your BarMail ethics cases. Mixed practice rotates through scored packs. Ungraded replies have no effect on your record. Your answers, gold and writing assignments stay on file.</p>
+    <button class="textlink" id="assignment-sources">Practice research in all 56 U.S. jurisdictions · Pending independent legal review →</button>
     ${sections.map(([label, packs]) => `<h3>${label}</h3><div class="assignment-grid">${packs.map(p =>
       `<button data-assign="${p.id}" aria-pressed="${!inMpreIntro(state) && p.id === state.practicePack}"><strong>${escapeHtml(p.label)}</strong>
         <span>${p.count} questions${p.studyOnly ? ' · Ungraded' : ''}${p.review === 'pending' ? ' · Review pending' : ''}</span></button>`).join('')}</div>`).join('')}
     <p class="note">Canada covers Ontario, BC and Saskatchewan. LawScape originals mix Arizona and Nevada labels.</p></div>`;
+  $('assignment-sources').onclick=()=>readingRoom('us_atlas');
   const buttons = [...body.querySelectorAll('[data-assign]')];
   for (const button of buttons) button.onclick = async () => {
     buttons.forEach(b => b.disabled = true);
@@ -2091,7 +2095,7 @@ function renderInbox(arrivalId) {
   const e = escapeHtml;
   $('email-inbox').innerHTML = `<header class="mail-inbox-heading"><div><span class="mail-eyebrow">HARDSELL &amp; FIRESTONE · INTERNAL MAIL</span><h2>${showPractice && showWriting ? 'Your inbox' : showWriting ? 'Writing assignments' : 'Ethics practice inbox'}</h2><p>Open a subject line to read and reply. All senders and correspondence are synthetic.</p></div><span class="mail-device">${hasUpgrade('work_phone') ? 'Work phone connected' : 'Office terminal'}</span></header>`
     + (showPractice && pool.intro ? `<p class="mail-notice"><b>Mixed MPRE</b> · Linda is sending three opening cases. Mixed practice starts automatically when you finish. <button type="button" id="skip-intro">Start Mixed practice now</button></p>` : '')
-    + (showPractice && activePack.id === 'mixed' ? '<p class="mail-notice">Prefer one jurisdiction? Use Travel → Linda’s Office and ask Linda Firestone to change your case assignments.</p>' : '')
+    + (showPractice ? `<p class="mail-notice"><button type="button" id="mail-sources">Source checks · ${activePack.state?e(activePack.label):'56 U.S. jurisdictions'}</button> Ungraded · Pending independent legal review. ${activePack.id==='mixed'?'For state case assignments, visit Linda’s Office.':'Your assignment stays the same.'}</p>` : '')
     + (showPractice && activePack.state && activePack.review === 'pending' ? `<p class="mail-notice">${e(activePack.label)} · ${e(activePack.note)} ${pool.studyOnly ? 'Replies last for this session only. No gold, Ethics changes or billable time.' : 'Independent practitioner review pending.'}</p>` : '')
     + (pendingAttempt(state) ? '<p class="mail-notice">A partner reply is pending. You can read your mail; another graded submission waits for that reply.</p>' : '')
     + (isCanada ? '<p class="mail-notice">Canada pack · Ontario, BC and Saskatchewan. Questions pay gold and cost Ethics like other scored packs. Practitioner review of the answer key is pending. <a href="canada-test/review.html" target="_blank" rel="noopener">Reviewer notes</a></p>' : '')
@@ -2106,7 +2110,14 @@ function renderInbox(arrivalId) {
   $('email-inbox').querySelector('.mail-inbox-heading').insertAdjacentHTML('afterend',
     '<div class="mail-controls"><input type="search" placeholder="Search sender, subject or preview" aria-label="Search this folder"><span role="status"></span></div>');
   $('email-inbox').scrollTop = 0;
-  if (showPractice) renderWishes($('email-inbox').querySelector('.mail-inbox-heading > div'),activePack.id);
+  if (showPractice) {
+    renderWishes($('email-inbox').querySelector('.mail-inbox-heading > div'),activePack.id);
+    $('mail-sources').onclick=()=>{
+      const folder=mailFolder;
+      closeEmail();
+      readingRoom('checks',activePack.state?activePack.id:undefined,()=>openEmail(folder));
+    };
+  }
   $('email-inbox').querySelectorAll('[data-writing]').forEach((row) => row.onclick = () => openEmail('writing',row.dataset.writing));
   $('email-inbox').querySelectorAll('[data-scenario]').forEach((row) => row.onclick = () => openScenario(row.dataset.scenario));
   filterInbox(inbox, oldSearch?.value);
@@ -3900,7 +3911,7 @@ function openHelp() {
     <div class="row-item"><div class="grow"><h4>Start exploring</h4><p>Your first three correct scored replies add 40, 30 and 20 gold. Open <b>Law Library → My Notes</b> to explore the topics, rules and explanations behind your BarMail replies. Buy a rod or 2,500-gold hoverboard at Shipping Depot. Hem sells watches, ties and other clothing.</p></div></div>
     <div class="row-item"><div class="grow"><h4>East of Widget</h4><p>Meet the sales robots, sit in class to answer Professor Jev in chat or take a file at either criminal law office. Choose Firm, In-House, District Attorney or Public Defender. Travel shows your office route. At either court or MBC, face the press or switch paths. Sharing privileged information costs up to 45 Ethics once per path. Visit the State Bar of Mars online to request verification.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Your first five minutes</h4><p>Open <b>Journal</b> for a guided firm assignment, or <b>BarMail</b> in your office for a quick ethics question. Open a subject line, read the facts, choose a response and read the explanation.</p></div></div>
-    <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. Your choice is free and takes effect immediately.</p></div></div>
+    <div class="row-item"><div class="grow"><h4>Choose your practice</h4><p>New attorneys get three <b>Mixed MPRE</b> cases, then Mixed practice rotates between scored packs. Choose Hawaiʻi, Idaho, Maine or Nebraska to practice without rewards or penalties. For one jurisdiction, use <b>Travel → Linda’s Office</b>, talk to Linda Firestone and choose <b>Change case assignments</b>. You can also choose in BarMail or <b>Journal → Firm jurisdictions</b>. For ungraded research in all 56 U.S. jurisdictions, choose <b>Source checks</b> in BarMail.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Mars campus</h4><p>Press T for all ${Object.keys(CAMPUS).length} destinations. Hover to see a building’s name. Tap the building to walk to its entrance and unlock fast travel. Take the bronze door by the District Court jury box to meet Ginsburg, Scalia, Kennedy, Breyer and Stevens. The Supreme Court has a separate Judge’s Chambers to the right of its bench. In the Law Library, search the rule collections or try <b>State packs</b> to compare Friday’s attachment across four jurisdictions. At Hardsell &amp; Firestone, take the lobby’s brass elevator to the Conference Room (2), Linda (3) or Jim (4). Use the side door for the Associates’ Floor. Ask Mara for a guided tour of the Data Center. At LQ HQ, use the lobby computers or ride the elevator to the Observatory, Laboratory, Conference Room or Ray’s Regulatory Room. Select a station to walk there. Visit Shannon’s for darts or visit Mothership Cafe for a vegan meal. The Shipping Depot delivers apartment furnishings to The Tudor.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Move, explore, customize</h4><p>Click or tap to walk and interact. Use WASD or the arrows to walk and E beside a door or object to use it. Scroll, pinch or press + and − to zoom. Zoom all the way out to see The Judicial Dome from above. Press 0 to reset or M to mute. Press Enter to chat. Solo chat stays on your device. Online chat reaches everyone in the room. Visit <b>Home or Tailor → Wardrobe</b> for owned accessories, <b>Tailor</b> for a 100-gold outfit and the <b>barber shop</b> past the Data Center for a 100-gold haircut.</p><p>Use <b>Travel</b> for locations and Settings for volume. The Work Phone unlocks BarMail outside your office.</p></div></div>
     <div class="row-item"><div class="grow"><h4>Collectibles</h4><p>At <b>Shipping Depot → Collectibles</b>, save a goal to see your progress in BarMail. Ten correct Nevada answers earn the cowboy hat. Ten correct Texas answers earn the boots. Wear them in your wardrobe. In multiplayer, select a name under <b>Who’s in</b> to see their outfit.</p></div></div>

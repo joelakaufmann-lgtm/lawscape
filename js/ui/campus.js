@@ -18,7 +18,7 @@ const data = {
 };
 
 // Public reading-room practice is isolated from the graded inbox and saved progress.
-export function openCampus(action, openPanel, pack = 'mixed', {remember, notes} = {}) {
+export function openCampus(action, openPanel, pack = 'mixed', {remember, notes, checkCode, returnToMail} = {}) {
   const body = openPanel('');
   document.getElementById('panel-inner').classList.add('campus-panel');
   const root = document.createElement('div');
@@ -76,7 +76,7 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes} 
   const studyPacks = states.filter(p => p.studyOnly);
   const catalogue = skill + '/blob/' + data.atlas.sha + '/';
   const fold = word => word.normalize('NFD').replace(/[\u0300-\u036fʻ’']/g, '').toLowerCase().trim();
-  const count = status => data.atlas.places.filter(p => p.status === status).length;
+  const complete = data.atlas.places.filter(p => p.status === 'Complete').length;
   const publisher = {
     california:'https://www.calbar.ca.gov/legal-professionals/rules/rules-professional-conduct/current-rules-professional-conduct',
     newyork:'https://www.nycourts.gov/ad3/agc/rules.shtml'
@@ -84,46 +84,65 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes} 
   const wiki='https://joelakaufmann-lgtm.github.io/ethics-check-skill-creator/#/';
   const wikiLink=code=>link(wiki+'jurisdictions/'+code+'.md','Ethics wiki');
   const checkLink=code=>SOURCE_CHECKS.some(q=>q.code===code)?`<button data-check="${code}">Source check →</button>`:'';
-  const opinionLabels={'Texts':'Some opinion text','Index only':'Opinion index only','No texts':'No opinion text'};
+  const reference=(code,file)=>catalogue+'example-skills/ethics-check-'+code+'/references/'+file+'.md';
+  const exercises=new Map(SOURCE_CHECKS.map(q=>[q.code,q]));
+  const places=new Map([...data.atlas.places,...data.atlas.guides].map(p=>[p.code,p]));
+  const ordered=[...SOURCE_CHECKS].sort((a,b)=>places.get(a.code).name.localeCompare(places.get(b.code).name,'en'));
+  const topics=[...new Set(SOURCE_CHECKS.map(q=>q.topic))].sort();
   const sourceNotes=code=>catalogue+'example-skills/ethics-check-'+code+'/BUILD-NOTES.md';
+  const reviewNotice='<strong class="source-review">Pending independent legal review</strong>';
   const checksDone=new Map();
+  let topic='', search='', status='';
+  const attempted=code=>checksDone.has(code);
+  const missed=q=>attempted(q.code)&&checksDone.get(q.code)!==q.correct;
   function checks(code){
-    const q=SOURCE_CHECKS.find(item=>item.code===code) || SOURCE_CHECKS.find(item=>!checksDone.has(item.code)) || SOURCE_CHECKS[0];
-    const index=SOURCE_CHECKS.indexOf(q);
+    if(code && exercises.get(code)?.topic!==topic)topic='';
+    const round=topic?ordered.filter(item=>item.topic===topic):ordered;
+    const q=exercises.get(code) || round.find(item=>!attempted(item.code)) || round.find(missed) || round[0];
+    const index=round.indexOf(q);
     const local=data.atlas.places.find(p=>p.code===q.code);
-    const place=local || data.atlas.guides.find(g=>g.code===q.code);
+    const place=places.get(q.code);
     page('checks','Law Library  /  Research desk','Source checks',`
-      <p class="note">Help the desk verify a source before a deadline. These fictional exercises stay here while the library is open. No gold or Ethics changes.</p>
-      <div class="row"><select id="check-picker" aria-label="Choose a source check">${SOURCE_CHECKS.map(item=>
-        `<option value="${item.code}" ${q===item?'selected':''}>${checksDone.has(item.code)?'✓ ':''}${item.code.toUpperCase()} · ${escapeHTML(item.title)}</option>`).join('')}</select>
-        <span id="check-count" role="status"></span></div>
+      <p class="note">Linda needs a source for the file. Choose a jurisdiction or practice one research skill. Ungraded · Results last while this panel is open.</p>
+      <div class="row"><select id="check-topic" aria-label="Choose a research skill"><option value="">All skills</option>${topics.map(t=>
+        `<option ${topic===t?'selected':''}>${t}</option>`).join('')}</select>
+        <select id="check-picker" aria-label="Choose a source check">${round.map(item=>
+        `<option value="${item.code}" ${q===item?'selected':''}>${missed(item)?'↻ ':attempted(item.code)?'✓ ':''}${escapeHTML(places.get(item.code).name)}</option>`).join('')}</select></div>
+      <p class="micro" id="check-count" role="status"></p>
+      ${reviewNotice}
       <h3>${escapeHTML(place.name)} · ${escapeHTML(q.title)}</h3>
       <p>${escapeHTML(q.question)}</p>
       <div class="choices">${q.options.map((text,i)=>`<button data-source-answer="${i}"><b>${'ABC'[i]}</b><span>${escapeHTML(text)}</span></button>`).join('')}</div>
       <div id="feedback" aria-live="polite"></div>
-      <div class="links">${link(sourceNotes(q.code),'Snapshot notes')}${wikiLink(q.code)}${local?link(local.publisher,'Publisher'):link(catalogue+'references/international/'+q.code+'.md','Research guide')}</div>
-      <p class="note">The snapshot describes the files available on ${data.atlas.snapshot}. Check the governing text, applicable date and later changes before relying on any source.</p>`);
+      <div class="links">${q.reference?link(reference(q.code,q.reference),'Case source'):''}${link(sourceNotes(q.code),'Snapshot notes')}${wikiLink(q.code)}${local?link(local.publisher,'Publisher'):link(catalogue+'references/international/'+q.code+'.md','Research guide')}</div>
+      <p class="note">This exercise uses the source inventory dated ${data.atlas.snapshot}. Check the governing text, applicable date and later changes before relying on any source.</p>
+      ${returnToMail?'<button class="textlink" id="return-to-mail">Return to BarMail →</button>':''}`);
+    if(returnToMail)$('#return-to-mail').onclick=returnToMail;
+    $('#check-topic').onchange=e=>{topic=e.target.value;checks();};
     $('#check-picker').onchange=e=>checks(e.target.value);
     function progress(){
-      const score=SOURCE_CHECKS.filter(item=>checksDone.get(item.code)===item.correct).length;
-      $('#check-count').textContent=checksDone.size+' of '+SOURCE_CHECKS.length+' tried · '+score+' correct';
+      const tried=round.filter(item=>attempted(item.code)).length;
+      const score=tried-round.filter(missed).length;
+      $('#check-count').textContent=(topic||'All skills')+' · '+tried+' of '+round.length+' tried · '+score+' correct · '+(tried-score)+' to review';
     }
     function reveal(choice,scroll){
       checksDone.set(q.code,choice);
       progress();
       const option=$('#check-picker').selectedOptions[0];
-      if(!option.text.startsWith('✓'))option.text='✓ '+option.text;
+      option.text=(missed(q)?'↻ ':'✓ ')+option.text.replace(/^[↻✓] /,'');
       all('[data-source-answer]').forEach((b,i)=>{
         b.disabled=true;
         if(i===q.correct)b.className='correct';
         else if(i===choice)b.className='miss';
       });
-      const next=SOURCE_CHECKS.slice(index+1).concat(SOURCE_CHECKS.slice(0,index)).find(item=>!checksDone.has(item.code));
+      const remaining=round.slice(index+1).concat(round.slice(0,index));
+      const next=remaining.find(item=>!attempted(item.code));
+      const review=remaining.find(missed);
       $('#feedback').innerHTML=`<h3>${choice===q.correct?'Good call':'Check the highlighted answer'}</h3>
-        <p>${escapeHTML(q.explanation)}</p><div class="links"><button id="retry-check">Try again</button>
-        ${next?`<button data-check="${next.code}">Next source →</button>`:'<button id="reset-checks">Start another round</button>'}</div>`;
+        <p>${escapeHTML(q.explanation)}</p>${reviewNotice}<div class="links"><button id="retry-check">Try again</button>
+        ${next?`<button data-check="${next.code}">Next source →</button>`:(review?`<button data-check="${review.code}">Review a miss →</button>`:'')+'<button id="reset-checks">Restart round</button>'}</div>`;
       $('#retry-check').onclick=()=>{checksDone.delete(q.code);checks(q.code);};
-      if(!next)$('#reset-checks').onclick=()=>{checksDone.clear();checks();};
+      if(!next)$('#reset-checks').onclick=()=>{round.forEach(item=>checksDone.delete(item.code));checks();};
       if(scroll)$('#feedback').scrollIntoView({block:'nearest'});
     }
     progress();
@@ -132,34 +151,52 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes} 
   }
   function atlas() {
     page('atlas','Law Library  /  Catalogue','U.S. sources',`
-      <p>All 50 states, D.C. and five territories. Ask Linda Firestone for cases from any of the ${states.length} states with question packs. Local shelves work offline. External links include directories and historical editions.</p>
-      <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check Skill Creator')} snapshot (${data.atlas.snapshot}) lists ${count('Complete')} complete and ${count('Partial')} partial examples. These labels describe file coverage only. Search by place, code or publication. ${link(catalogue+'wiki/coverage/index.md','Review the 47 updates')}. Check dates and later changes at the publisher.</p>
-      <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="State, abbreviation or publication">
-        <select aria-label="Filter by example status" id="status"><option value="">All examples</option><option value="packs">Playable states</option><option value="local">Local shelves</option><option>Complete</option><option>Partial</option><option value="Texts">Some opinion text</option><option value="Index only">Opinion index only</option><option value="No texts">No opinion text</option><option value="unconfirmed">Unconfirmed material</option><option value="reviews">Reviewed sources</option></select></div>
+      ${reviewNotice}
+      <p>Try a source check in any of the 50 states, D.C. and five territories. Linda also offers BarMail case packs in ${states.length} states.</p>
+      <p class="note">The ${link(catalogue+'example-skills/README.md','Ethics Check snapshot')} (${data.atlas.snapshot}) covers all four categories in ${complete} jurisdictions. Some files contain only historical or role-specific advice. Check current text with the publisher. See ${link(catalogue+'example-skills/DOWNLOADS-NEEDED.md','remaining gaps')}.</p>
+      <div class="row"><input type="search" id="state" aria-label="Find a jurisdiction" placeholder="Place, code, topic or publication">
+        <select aria-label="Filter U.S. sources" id="status"><option value="">All jurisdictions</option><option value="packs">BarMail packs</option><option value="local">Local shelves</option><option value="unconfirmed">Unconfirmed material</option><option value="reviews">Research leads</option><option value="untried">Untried checks</option><option value="missed">Checks to review</option>${topics.map(t=>`<option>${t}</option>`).join('')}</select></div>
       <p id="stateCount" class="micro" aria-live="polite"></p><div id="places"></div>`);
+    $('#state').value=search;
+    $('#status').value=status;
     function filter() {
-      const q = fold($('#state').value);
-      const filterBy = $('#status').value;
+      search=$('#state').value;
+      const q=fold(search);
+      status=$('#status').value;
+      const exactCode=places.has(q) && q.length===2;
       const rows = data.atlas.places.filter(p => {
-        if (q && !fold(p.name+' '+(p.review?.label||'')).includes(q) && p.code !== q) return false;
-        if (filterBy === 'reviews') return !!p.review;
-        if (filterBy === 'packs') return states.some(s => s.id === p.code);
-        if (filterBy === 'local') return data.shelves.some(s => s.code === p.code);
-        if (filterBy === 'unconfirmed') return p.unconfirmed;
-        return !filterBy || filterBy === p.status || filterBy === p.opinions;
+        const exercise=exercises.get(p.code);
+        const terms=[p.name,exercise.title,exercise.topic,exercise.question,exercise.explanation,...p.leads.map(r=>r.label)];
+        if(exactCode ? p.code!==q : !fold(terms.join(' ')).includes(q))return false;
+        if (status === 'reviews') return p.leads.length;
+        if (status === 'untried') return !attempted(p.code);
+        if (status === 'missed') return missed(exercise);
+        if (status === 'packs') return states.some(s => s.id === p.code);
+        if (status === 'local') return data.shelves.some(s => s.code === p.code);
+        if (status === 'unconfirmed') return p.unconfirmed;
+        return !status || status === exercise.topic;
       });
       $('#stateCount').textContent = rows.length + ' of ' + data.atlas.places.length + ' U.S. jurisdictions';
       $('#places').innerHTML = rows.map(p=>{
         const shelf = data.shelves.find(s=>s.code===p.code);
         const assignment = states.find(s => s.id === p.code);
         const summary = assignment ? assignment.count + (assignment.studyOnly ? ' ungraded' : ' scored') + ' cases · ' +
-          (assignment.review === 'pending' ? 'review pending' : 'no independent sign-off recorded') : 'No question pack';
-        const description = p.code==='dc'? 'Source pointers only' :
-          p.code==='az' ? 'Index and excerpts' : 'Reference file';
-        return `<div class="place"><div><strong>${escapeHTML(p.name)}</strong><span>${p.status} example · ${opinionLabels[p.opinions]} · ${summary}${p.unconfirmed ? ' · Includes unconfirmed material' : ''}${p.code === 'mp' ? ' · Incorporated ABA text missing' : ''}
-          <br>${shelf ? escapeHTML(shelf.snapshot) : 'No local shelf'}</span>
-          ${p.review?'<br>Research lead · '+link(p.review.url,escapeHTML(p.review.label)):''}</div>
-          <div class="links">${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${checkLink(p.code)}${link(p.publisher, 'Publisher')}${link(sourcePath(p),description)}${wikiLink(p.code)}</div></div>`;
+          (assignment.review === 'pending' ? 'review pending' : 'no independent sign-off recorded') : 'No BarMail pack';
+        const exercise=exercises.get(p.code);
+        const progress=missed(exercise)?' · Review':attempted(p.code)?' · Correct':'';
+        return `<div class="source-entry"><div class="place"><div><strong>${escapeHTML(p.name)} · ${p.code.toUpperCase()}</strong>
+          <span>${exercise.topic} · ${escapeHTML(exercise.title)}${progress}<br>${summary} · ${shelf?'Local shelf':'External references'}
+          ${p.unconfirmed ? ' · Includes unconfirmed material' : ''}${p.code === 'mp' ? ' · Incorporated ABA text and signed Rule 5(d) order missing' : ''}</span></div>
+          <div class="links">${checkLink(p.code)}${shelf?`<button data-shelf="${shelf.id}">Local shelf →</button>`:''}${assignment?.studyOnly ? `<button data-study="${p.code}">Try a case →</button>` : ''}${link(p.publisher, 'Publisher')}</div></div>
+          <details><summary>Sources and limits${p.leads.length?' · '+p.leads.length+' research lead'+(p.leads.length===1?'':'s'):''}</summary>
+          <p class="note">${escapeHTML(exercise.explanation)}${shelf?' Local shelf · '+escapeHTML(shelf.snapshot):''}</p>
+          <div class="links">${link(sourcePath(p),p.code==='dc'?'Conduct pointers':'Conduct record')}
+          ${link(reference(p.code,p.code==='nv'?'scr':'admission-discipline'),'Admission and discipline')}
+          ${link(reference(p.code,'disciplinary-procedure'),'Procedure')}
+          ${link(reference(p.code,'opinions-index'),'Opinion index')}
+          ${link(reference(p.code,'opinions-full'),'Opinion record')}
+          ${link(sourceNotes(p.code),'Snapshot notes')}${wikiLink(p.code)}</div>
+          ${p.leads.map(r=>`<div>${link(r.url,escapeHTML(r.label))}</div>`).join('')}</details></div>`;
       }).join('') || '<p>No matches. Try another state or clear the status filter.</p>';
     }
     $('#state').oninput = $('#status').onchange = filter;
@@ -220,7 +257,7 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes} 
         ${s.id==='california'?'The original extract has spacing and page-break errors. Check the publisher’s text.':''}</p>
         <div class="links">${link(publisher[s.id] || s.officialUrl,s.study ? 'Study sources' : 'Publisher')}
         ${(s.resources || []).map(r => link(r.href, escapeHTML(r.title))).join(' ')}
-        ${us?link(sourcePath(us),'Ethics Check · '+us.status.toLowerCase()+' example'):''}
+        ${us?link(sourcePath(us),'Ethics Check · '+us.status.toLowerCase()+' by category')+checkLink(us.code):''}
         <button data-panel="atlas">All U.S. sources →</button></div>`;
       const matches = searchShelf(s, $('#query').value);
       $('#total').textContent = matches.length+' of '+s.rules.length+' entries · '+matches.filter(r=>r.text).length+' with text';
@@ -354,5 +391,5 @@ export function openCampus(action, openPanel, pack = 'mixed', {remember, notes} 
     if (b.dataset.case) return practice(Number(b.dataset.case));
     ({shelves,practice,study,world,atlas,checks,notes})[b.dataset.panel]();
   });
-  ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world,study})[action]();
+  ({ask_lq:ask,rules:shelves,compare:practice,us_atlas:atlas,world_atlas:world,checks:()=>checks(checkCode),study})[action]();
 }

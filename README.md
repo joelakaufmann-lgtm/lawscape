@@ -12,7 +12,7 @@ and improve your office while protecting your Ethics.
 Try [Four minutes for water](https://joelakaufmann-lgtm.github.io/lawscape/water.html) without a save. In the game, open **Judge’s Chambers → AI debate** to test a mandate before or after the vote.
 
 Open [the launch page](index.html) and choose **All zones** to see the live
-game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.38.0
+game art for all 39 destinations. Choose **Launch to Mars** to play. Version 0.39.0
 keeps existing solo saves and the invited firm’s separate account flow. Press **T** in game for illustrated travel.
 
 Open **District Court → Mock Jury** to draw nine jurors and two alternates from
@@ -126,7 +126,7 @@ case file or review marked documents during a deposition.
 ## Game features
 
 Free to play. No account, installation or API key required for the solo game.
-Version **0.38.0** includes lighting, zoom, an
+Version **0.39.0** includes lighting, zoom, an
 original score with Mars Mission Techno outdoors, The Judicial Dome with its glass law firm tower,
 the Supreme Court of Mars with its Great Hall and nine robot judges,
 an 1887 Tudor apartment block, driverless traffic and a park,
@@ -251,7 +251,7 @@ answers, the private attorney registry and State Bar flags.
 | Canada | 25 | Ontario, BC and Saskatchewan practice; practitioner review pending |
 | LawScape original dilemmas | 21 | Fictional office dilemmas with mixed Arizona/Nevada rule labels |
 
-**346 questions total.** Mixed practice draws on 286 scored questions. For the
+**346 BarMail questions.** Mixed practice draws on 286 scored questions. For the
 60 ungraded cases, choose a new state in BarMail or visit **Law Library →
 State packs**. Your assignment is saved. Ungraded replies last for the
 session and have no effect on gold, Ethics, streaks or billable time.
@@ -260,6 +260,11 @@ Every question includes an explanation. The public Law Library and the
 13 states, the FLSC Model Code and the SRA Standards. The library also
 indexes MPRE study notes and Canadian practice summaries. Check the edition
 and publisher before relying on any rule.
+
+**Law Library → Source checks** adds 59 ungraded research exercises, one
+for each of the 50 states, D.C. and five territories, plus three international
+problems. Check the sources, compare editions and retry missed questions.
+**Pending independent legal review.** These exercises are separate from BarMail scoring and require no subscription.
 
 The fictional **State of Juris apprenticeship** adds six writing assignments,
 two synthetic document files and one connected capstone. These activities are

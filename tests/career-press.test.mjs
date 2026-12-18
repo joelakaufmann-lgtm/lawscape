@@ -104,22 +104,34 @@ test('source exercises resolve to the new guides and preserve their coverage lim
   assert.equal(codes.size,96);
   assert.equal(guides.filter(g=>g.lessons>0).length,10);
   assert.equal(guides.reduce((total,g)=>total+g.lessons,0),39);
-  for(const p of places)assert.ok(['Texts','Index only','No texts'].includes(p.opinions));
-  const reviews=places.filter(p=>p.review);
-  assert.equal(reviews.length,47);
-  assert.equal(reviews.filter(p=>p.status==='Complete').length,9);
-  for(const p of reviews){
-    assert.equal(new URL(p.review.url).protocol,'https:');
-    assert.ok(p.review.label);
+  assert.equal(places.filter(p=>p.leads.length).length,48);
+  assert.equal(places.flatMap(p=>p.leads).length,162);
+  for(const p of places){
+    assert.equal(p.status,'Complete');
+    assert.equal(p.opinions,'Texts');
+    for(const lead of p.leads){
+      assert.equal(new URL(lead.url).protocol,'https:');
+      assert.ok(lead.label);
+    }
+    assert.equal(SOURCE_CHECKS.filter(q=>q.code===p.code).length,1,p.name);
   }
-  assert.equal(new Set(SOURCE_CHECKS.map(q=>q.code)).size,10);
+  assert.equal(SOURCE_CHECKS.length,59);
+  for(const field of ['code','title','question','explanation']){
+    assert.equal(new Set(SOURCE_CHECKS.map(q=>q[field])).size,SOURCE_CHECKS.length,field);
+  }
   for(const q of SOURCE_CHECKS){
     assert.ok(codes.has(q.code));
+    assert.ok(['Roles','Evidence','Status','Editions'].includes(q.topic));
     assert.equal(new Set(q.options).size,3);
-    assert.ok(q.explanation&&q.options[q.correct]);
+    assert.ok(q.explanation && q.options[q.correct]);
+    if(q.reference)assert.match(q.reference,/^[a-z0-9-]+$/);
   }
-  for(const code of ['md','sc','ok','vi','vt','hkg'])assert.ok(SOURCE_CHECKS.some(q=>q.code===code));
-  assert.equal(places.find(p=>p.code==='sc').opinions,'Index only');
-  assert.equal(places.find(p=>p.code==='ky').unconfirmed,true);
+  for(const code of ['ky','nj','mo'])assert.ok(places.find(p=>p.code===code).unconfirmed);
+  const check=code=>SOURCE_CHECKS.find(q=>q.code===code);
+  assert.equal(check('ky').reference,'safekeeping');
+  assert.match(check('sc').explanation,/separate index link/);
+  assert.match(check('mp').explanation,/signed order/);
+  assert.match(check('me').explanation,/archival citation/);
+  assert.match(check('hkg').explanation,/live-only/);
   assert.equal(guides.find(g=>g.code==='hkg').lessons,7);
 });

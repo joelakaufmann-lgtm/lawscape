@@ -6,7 +6,7 @@ import { apiFetch } from '../online/client.js';
 const privacy='Only the developer sees the name, official register reference and sign-in email. Please leave out documents and client data. Pending evidence expires in 30 days. A decision or withdrawal deletes the evidence from the active register. We keep account-linked status, dates and review history. These limits apply to the game register. Email stays in the developer’s mailbox. Approval lasts one year. Your jurisdiction appears on your name tag only if you opt in.';
 const date=ms=>new Date(ms).toLocaleDateString();
 
-export async function registryDesk({page,card,add,button,link,online,onDispose},openLedger=false){
+export async function registryDesk({page,card,add,button,link,online,onDispose,publicSources},openLedger=false){
   let current=true,screen=0;
   function view(title,copy){
     const box=page('State Bar of Mars','A.D.A.  /  LICENSING DESK',title,copy);
@@ -26,7 +26,7 @@ export async function registryDesk({page,card,add,button,link,online,onDispose},
       add(item,'span',area);
       add(item,'small','United States');
     }
-    button(box,'Attorney registry',()=>registryDesk({page,card,add,button,link,online,onDispose}));
+    button(box,'Attorney registry',()=>registryDesk({page,card,add,button,link,online,onDispose,publicSources}));
     if(online())button(box,'Signed visits',signedVisits);
   }
   async function signedVisits(){
@@ -48,6 +48,7 @@ export async function registryDesk({page,card,add,button,link,online,onDispose},
   if(openLedger)return ledger();
   const welcome=view('Attorney registry','Licensed to practice? Verify your jurisdiction with the State Bar of Mars. Verification is optional. Keep personal details out of room chat.');
   button(welcome,'Visitor ledger',ledger);
+  button(welcome,'Explore ethics sources · 56 U.S. jurisdictions',publicSources);
   if(online())button(welcome,'Signed visits',signedVisits);
   if(online())button(welcome,'Verify a license',application,'primary');
   if(!online())add(welcome,'p','Sign in to the online firm to submit a private application or check your status.');

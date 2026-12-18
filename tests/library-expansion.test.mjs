@@ -16,7 +16,7 @@ const shelfOf = code => RULE_LIBRARY.find(s => s.code === code);
 
 test('the catalogue separates publisher guides, rule text and inactive headings', () => {
   const { places, guides } = ETHICS_ATLAS;
-  assert.deepEqual(['Complete','Partial','Stub'].map(k => places.filter(p => p.status === k).length), [18,38,0]);
+  assert.deepEqual(['Complete','Partial','Stub'].map(k => places.filter(p => p.status === k).length), [56,0,0]);
   for (const code of ['hi','mp','md','ok','sc','vi','vt']) assert.equal(places.find(p => p.code === code).path, 'ethics-check-' + code + '/references/rpc.md');
   assert.equal(new Set(guides.map(g => g.code)).size, 40);
   assert.equal(new Set(guides.map(g => g.code.split('-')[0])).size, 17);

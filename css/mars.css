@@ -260,6 +260,8 @@
 .study-ui h3 {font:500 25px/1.18 var(--serif);margin:22px 0 6px;letter-spacing:-.025em}
 .study-ui p {margin:12px 0;color:#d7dddf;text-wrap:pretty}
 .study-ui .note {color:#bec5c6;font-size:14px}
+.study-ui .source-review {display:block;color:var(--sun);font:600 14px/1.5 var(--font)}
+.study-ui .source-review + h3 {margin-top:6px}
 .study-ui .micro {font-size:11px;letter-spacing:.08em;line-height:1.6;color:var(--accent);margin:18px 0 10px}
 .study-ui .switch {border-bottom:1px solid var(--line);gap:20px;margin-bottom:20px}
 .study-ui .switch button {padding:8px 0 12px;color:#c7cdd0;border-bottom:2px solid transparent;font-weight:500}
